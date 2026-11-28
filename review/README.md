@@ -73,6 +73,13 @@ review/
    its never-executed list.
 
 ## Current status (update this line every session)
+**Session 10 (2026-11-28):** the handoff queue items 1-6 done (3.8 C-4 and C-9 incl. a generated
+stub with stubtest / mypy tests, 3.6 C-16, 3.4 C-16 / C-18, 3.2 C-10 decided, PLAN 1.8 with ruff
+E/F/I/UP gated and "pycauset before NumPy" as a lint rule); Phase 6: 6.6 (import 2.2x NumPy,
+huge pages for large RAM objects), 6.0 (the engine's BLAS is the pinned scipy-openblas64,
+decided with the maintainer; no OpenBLAS build, Windows / macOS list in features/ONE_OPENBLAS.md),
+6.2 in part (one OpenBLAS thread count, no OpenMP). Next: review/NEXT.md §7.
+
 **Session 9 (2026-11-27):** cleanup finished except 4.3/4.4 (patch stack, `__init__` split:
 after the maintainer's Windows run); tests retired by coverage (4.5); causal sets, the
 d-dimensional Minkowski diamond and lightweight plots are R1 (fields and other spacetimes
