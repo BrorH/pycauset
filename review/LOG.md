@@ -879,3 +879,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (Blas.hpp: 51 ILP64 functions from one list, same-named wrappers; ~210 lines of OpenBLAS
   find/download/build CMake removed). Windows / macOS / CI to-do in features/ONE_OPENBLAS.md.
   Gates 6,079 / 6,073 / 45 / 4; parity unchanged or better (eigh 0.95 -> 1.16x).
+- PLAN 6.2 (part): OpenBLAS's thread count set once (budget for every call); the per-GEMM raise raced with other threads in OpenBLAS. Gates 6,080 / 6,074 / 45 / 4.

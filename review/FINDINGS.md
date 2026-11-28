@@ -247,7 +247,13 @@ the entry (the history is useful). New findings go at the bottom with the next f
   under any policy.
 
 ### F-014 Four thread pools in one process
-- **Status:** open
+- **Status:** the race fixed (session 10, PLAN 6.2): OpenBLAS's thread count is the budget for
+  every call, set at load and by `set_num_threads` only (GEMMs no longer raise it around each
+  call, LAPACK no longer defaults to 8). `test_6_2_blas_thread_count_is_set_once` (on a 4-core
+  machine the old code also stayed at 4: the test pins the rule; the race needed > 8 cores).
+  Pools now: PyCauset's ThreadPool, its OpenBLAS (scipy-openblas64, PLAN 6.0), NumPy's OpenBLAS,
+  and OpenMP only through Eigen's internal parallelism (no `omp parallel` in our code). Next:
+  Eigen single-threaded and the OpenMP runtime dropped (PLAN 6.2).
 - pycauset `ThreadPool` + OpenMP + pycauset's OpenBLAS + NumPy's bundled OpenBLAS.
   There's no coordination beyond the per-GEMM `openblas_set_num_threads` bump, which
   is itself a process-global race if two Python threads matmul concurrently.

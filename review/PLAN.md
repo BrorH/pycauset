@@ -433,7 +433,10 @@ are engine-owned metadata on the storage).
       packed storage, chunked sums, unit-vector dot, gemv forwarding. Left: per-call
       overhead (~2 us of Python layers per op), complex32 and bool structured operands,
       symmetric matvec (0.3x: needs a blocked symv-style kernel), page-faulting fresh results.
-- [ ] 6.2 Thread-pool consolidation (F-014)
+- [~] 6.2 Thread-pool consolidation (F-014). Session 10: one OpenBLAS thread count, set once (the
+      per-GEMM raise was a race with the GIL released). Next: Eigen without OpenMP and no OpenMP
+      runtime; then, if measured worth it, OpenBLAS's work on our pool
+      (`openblas_set_threads_callback_function`, exported by scipy-openblas64).
       - Tried and reverted (session 9): workers spinning 100 us before sleeping, plus the
         caller taking a share of the chunks. `dot` of 10^5 / 10^6 did not improve (0.0146 /
         0.13 ms; NumPy 0.005 / 0.036 ms, whose OpenBLAS threads spin between calls),

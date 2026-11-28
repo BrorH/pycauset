@@ -66,11 +66,8 @@ private:
 // One thread budget (review 3.4 C-6): pycauset.set_num_threads caps the pool and OpenBLAS
 // (products, every LAPACK kernel). Defined with the BLAS kernels (CpuMatmul.cpp).
 void set_num_threads(size_t n);
-// Called once when the extension loads: the OpenBLAS default for LAPACK kernels (at most 8
-// threads: more slow small factorizations down), unless the user limited threads.
+// Called once when the extension loads: OpenBLAS gets the budget (one count for every call).
 void init_thread_budget();
-// Threads for one GEMM: the budget when the user limited threads, else up to 20 (GEMM scales).
-int gemm_thread_count();
 
 // Template implementation must be in header
 template<class F, class... Args>

@@ -25,8 +25,8 @@ The default:
 * `OPENBLAS_NUM_THREADS` or `OMP_NUM_THREADS` when set (then also the BLAS budget, as in an
   MPI / Slurm job with one thread per rank);
 * otherwise the CPUs this process may run on (the affinity mask, `taskset`, not the host's
-  count). LAPACK kernels then use at most 8 threads (more slow small factorizations down) and
-  a matrix product up to 20.
+  count). Matrix products and LAPACK kernels use the same count (as NumPy's OpenBLAS does); it
+  is set once and changes only through `set_num_threads`.
 
 A forked child (`multiprocessing` with the fork start method) builds its own pool.
 

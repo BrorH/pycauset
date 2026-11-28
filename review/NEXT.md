@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,079 / 6,073 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,080 / 6,074 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -105,7 +105,8 @@ Counts at the last commit: 6,079 / 6,073 / 45 / 4. A drop in a count is a failur
 7. **Phase 6:** ~~6.6~~ (done, session 10), ~~6.0~~ (done on Linux, session 10: the engine links the
    pinned scipy-openblas64; the maintainer's decision and the **Windows / macOS / CI to-do list**
    are in `review/features/ONE_OPENBLAS.md`: do that list first when a Windows or Mac machine or
-   the CI matrix is available), 6.2 (thread pool), 6.4 (out-of-core benchmark on a real disk).
+   the CI matrix is available), 6.2 (thread pool: the race is fixed, session 10; next Eigen / OpenMP, see PLAN 6.2), 6.4
+   (out-of-core benchmark on a real disk).
 8. Then the remaining PLAN phases (4.x cleanup, L lazy features, F1 value bounds, D derived
    cache sections, 5.2 API docs) in PLAN order.
 

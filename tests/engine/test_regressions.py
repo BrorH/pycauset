@@ -1662,6 +1662,37 @@ def test_6_0_blas_is_the_pinned_scipy_openblas64():
     np.testing.assert_allclose(np.asarray(pc.solve(pc.matrix(a), pc.matrix(b))), np.linalg.solve(a, b), rtol=1e-12)
 
 
+def test_6_2_blas_thread_count_is_set_once():
+    """PLAN 6.2 / F-014: a float64 GEMM raised OpenBLAS's process-wide thread count around each
+    call and LAPACK defaulted to 8 threads; with the GIL released, another Python thread could be
+    inside OpenBLAS while the count changed, which OpenBLAS does not support. The count is the
+    budget now, for every call, and only set_num_threads changes it."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import ctypes, threading, numpy as np, pycauset as pc\n"
+        "get = ctypes.CDLL(pc._native._blas_info()['path']).scipy_openblas_get_num_threads64_\n"
+        "seen = set()\n"
+        "x = np.random.default_rng(0).random((400, 400))\n"
+        "a, f = pc.matrix(x), pc.matrix(x.astype(np.float32))\n"
+        "def work():\n"
+        "    for _ in range(5):\n"
+        "        a @ a; pc.inv(a); f @ f\n"
+        "        seen.add(get())\n"
+        "ts = [threading.Thread(target=work) for _ in range(4)]\n"
+        "[t.start() for t in ts]\n"
+        "while any(t.is_alive() for t in ts): seen.add(get())\n"
+        "print(sorted(seen) == [pc.get_num_threads()], get() == pc.get_num_threads())\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")}
+    env["PYTHONPATH"] = str(Path(pc.__file__).parent.parent)
+    out = subprocess.run([sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True)
+    assert out.stdout.split() == ["True", "True"], out.stdout + out.stderr
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""
