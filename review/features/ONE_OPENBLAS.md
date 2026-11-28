@@ -65,3 +65,15 @@ change an OpenBLAS that is already loaded. PLAN 6.2 (one thread budget) waits on
 - A NumPy upgrade changes the library under PyCauset: the table checks every symbol at
   resolution and falls back to the own OpenBLAS with `pc._blas_info()` saying why (an explicit
   choice, reported, not a silent value change).
+
+## Implementation notes (session 10, after a first look)
+- Call sites can stay textually as they are: `Blas.hpp` defines the CBLAS enums, `lapack_int`
+  (int64_t) and inline `cblas_*` / `LAPACKE_*` functions in namespace `pycauset` that call the
+  table; the four files include it instead of `cblas.h` / `lapacke.h`.
+- The fallback decides the effort. Two options:
+  (a) Build our own OpenBLAS ILP64 with `INTERFACE64=1 SYMBOLSUFFIX=64_` (source build on Linux /
+      macOS; the `x64-64` binaries on Windows; Ubuntu also packages `libopenblas64`): one
+      signature set, only the symbol prefix differs between NumPy's library and ours. Preferred.
+  (b) Keep the LP64 library and write 51 int64 -> int32 adapters with range checks.
+  Either way the build change has to be verified on Windows and macOS (CI or the maintainer's
+  run): it is the reason this was not done in a Linux-only session.

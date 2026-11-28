@@ -276,7 +276,8 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
   - session 9: tool re-run (vulture, cppcheck). Removed 4 Python + 20 C++ dead helpers and the
     uncalled device methods inverse / multiply_scalar / preferred_precision with their
     CPU, AutoSolver and CUDA implementations (~900 lines). Still open: the C++ coverage run
-    (runtime never-executed list), `_safe_rows_cols` copied in four Python files.
+    (runtime never-executed list). (`_safe_rows_cols`: one definition, `coercion.safe_rows_cols`,
+    imported by the others; checked session 10.)
 - [x] 4.1b Remove `precision_mode` / `set_precision_mode` / `get_precision_mode` end to end
       (code, C++ mode, docs, tests); update the under-promotion warning text
 - [x] 4.1d (now tracked by the atlas, Phase C) Dtype matrix completeness: every one of the 16 dtypes works with every other
