@@ -1,6 +1,6 @@
 # PyCauset: notes for agents and contributors
 
-PyCauset is "NumPy for causal sets": a C++20 engine (pybind11, OpenBLAS/LAPACK, OpenMP) with
+PyCauset is "NumPy for causal sets": a C++20 engine (pybind11, OpenBLAS/LAPACK from scipy-openblas64, OpenMP) with
 specialised matrix types (bit-packed causal matrices, triangular, symmetric, diagonal, …) for
 every dtype, behind a NumPy-like Python API. NumPy is the oracle for values and dtypes, never a
 backend. Pre-alpha: no backwards compatibility; removed things are removed with their docs.
@@ -24,6 +24,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 
 ## Build and test
 ```
+pip install scipy-openblas64==0.3.34.481.3              # the engine's BLAS (pinned in pyproject.toml)
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3)
 cmake --build build/cpp --target _pycauset -j1        # -j2 runs out of memory
 # Do not edit sources while a build runs: a compile that started before the edit finishes

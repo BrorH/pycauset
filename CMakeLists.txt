@@ -113,7 +113,7 @@ endif()
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-# Prevent Eigen from building its own BLAS/LAPACK to avoid collision with OpenBLAS
+# Prevent Eigen from building its own BLAS/LAPACK (the engine uses scipy-openblas64)
 set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
 
@@ -139,227 +139,35 @@ if(NOT TARGET Eigen3::Eigen)
   target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
 endif()
 
-# 3.5 OpenBLAS (Required for high-performance matrix ops)
-# Try to find it on the system first
-find_package(OpenBLAS)
-
-if(OpenBLAS_FOUND)
-   message(STATUS "Standard FindOpenBLAS succeeded.")
-   if(TARGET OpenBLAS::OpenBLAS)
-      message(STATUS "Target OpenBLAS::OpenBLAS exists.")
-   else()
-      message(STATUS "Target OpenBLAS::OpenBLAS DOES NOT EXIST despite Found=TRUE. Attempting to fix...")
-      set(OpenBLAS_FOUND FALSE) # Force retry
-   endif()
+# 3.5 BLAS / LAPACK: the official prebuilt OpenBLAS that NumPy and SciPy are built from, the
+# `scipy-openblas64` Python package (ILP64, symbols `scipy_<name>64_`; review PLAN 6.0,
+# include/pycauset/compute/cpu/Blas.hpp). pip installs it as a build requirement (pyproject.toml);
+# for a manual CMake build: `pip install scipy-openblas64==<the pinned version>`. Wheels ship it
+# (auditwheel / delocate / delvewheel copy it in). No OpenBLAS source build, no system OpenBLAS.
+execute_process(
+    COMMAND "${Python_EXECUTABLE}" -c
+            "import scipy_openblas64 as s; print(s.get_include_dir()); print(s.get_lib_dir()); print(s.get_library())"
+    OUTPUT_VARIABLE _PYCAUSET_SOB_OUT
+    RESULT_VARIABLE _PYCAUSET_SOB_RC
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT _PYCAUSET_SOB_RC EQUAL 0)
+    message(FATAL_ERROR "scipy-openblas64 not found for ${Python_EXECUTABLE}: pip install scipy-openblas64 (see pyproject.toml for the version)")
 endif()
-
-# Fallback: PkgConfig (Common on Linux)
-if(NOT OpenBLAS_FOUND)
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(PC_OPENBLAS openblas) # Removing QUIET to see why it fails
-        if(PC_OPENBLAS_FOUND)
-            message(STATUS "Found OpenBLAS via PkgConfig")
-            if(NOT TARGET OpenBLAS::OpenBLAS)
-                add_library(OpenBLAS::OpenBLAS INTERFACE IMPORTED)
-                set_target_properties(OpenBLAS::OpenBLAS PROPERTIES
-                    INTERFACE_INCLUDE_DIRECTORIES "${PC_OPENBLAS_INCLUDE_DIRS}"
-                    INTERFACE_LINK_LIBRARIES "${PC_OPENBLAS_LINK_LIBRARIES}"
-                    INTERFACE_LINK_DIRECTORIES "${PC_OPENBLAS_LIBRARY_DIRS}"
-                    INTERFACE_COMPILE_OPTIONS "${PC_OPENBLAS_CFLAGS_OTHER}"
-                )
-            endif()
-            set(OpenBLAS_FOUND TRUE)
-        endif()
-    endif()
+string(REPLACE "\n" ";" _PYCAUSET_SOB_OUT "${_PYCAUSET_SOB_OUT}")
+list(GET _PYCAUSET_SOB_OUT 1 PYCAUSET_BLAS_LIB_DIR)
+list(GET _PYCAUSET_SOB_OUT 2 _PYCAUSET_SOB_NAME)
+add_library(PyCausetBLAS SHARED IMPORTED)
+if(WIN32)
+    # The wheel's lib/ holds the import library and the DLL (Windows: to verify, ONE_OPENBLAS.md).
+    set_target_properties(PyCausetBLAS PROPERTIES
+        IMPORTED_IMPLIB "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.lib"
+        IMPORTED_LOCATION "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll")
+elseif(APPLE)
+    set_target_properties(PyCausetBLAS PROPERTIES IMPORTED_LOCATION "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.dylib")
+else()
+    set_target_properties(PyCausetBLAS PROPERTIES IMPORTED_LOCATION "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.so")
 endif()
-
-# Fallback: Manual find_library (Last Resort)
-if(NOT OpenBLAS_FOUND)
-    message(STATUS "Attempting manual find_library...")
-    
-    # Reset variables to ensure fresh search
-    unset(OpenBLAS_LIB CACHE)
-    unset(OpenBLAS_INC CACHE)
-
-    find_library(OpenBLAS_LIB NAMES openblas
-        PATHS 
-        /usr/lib/x86_64-linux-gnu
-        /usr/local/lib
-        /usr/lib
-        /opt/homebrew/lib
-        /opt/homebrew/opt/openblas/lib
-        /usr/local/opt/openblas/lib
-    )
-    
-    if(APPLE)
-        # On macOS, avoid finding Apple's vecLib (which has cblas.h but not lapacke.h)
-        find_path(OpenBLAS_INC NAMES lapacke.h cblas.h
-            PATHS 
-            /opt/homebrew/opt/openblas/include
-            /usr/local/opt/openblas/include
-            /opt/homebrew/include
-            /usr/local/include
-            NO_DEFAULT_PATH
-        )
-    else()
-        # On Linux/Windows, use standard search
-        find_path(OpenBLAS_INC NAMES cblas.h
-            PATHS 
-            /usr/include/openblas
-            /usr/include/x86_64-linux-gnu
-            /usr/local/include
-            /usr/include
-        )
-    endif()
-
-    if(NOT OpenBLAS_INC AND NOT APPLE)
-        # Fallback to default search on non-Apple
-        find_path(OpenBLAS_INC NAMES cblas.h)
-    endif()
-    
-    message(STATUS "Manual find result: LIB=${OpenBLAS_LIB} INC=${OpenBLAS_INC}")
-
-    if(OpenBLAS_LIB)
-        if(NOT TARGET OpenBLAS::OpenBLAS)
-            add_library(OpenBLAS::OpenBLAS UNKNOWN IMPORTED)
-            set_target_properties(OpenBLAS::OpenBLAS PROPERTIES
-                IMPORTED_LOCATION "${OpenBLAS_LIB}"
-            )
-            if(OpenBLAS_INC)
-                set_target_properties(OpenBLAS::OpenBLAS PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${OpenBLAS_INC}")
-            endif()
-        endif()
-        set(OpenBLAS_FOUND TRUE)
-    endif()
-endif()
-
-if(NOT OpenBLAS_FOUND)
-    message(STATUS "OpenBLAS not found on system. Downloading...")
-    
-    if(WIN32)
-        # On Windows, download pre-built binaries to avoid Fortran requirement
-        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-            set(OPENBLAS_ARCH_SUFFIX "x64")
-        else()
-             set(OPENBLAS_ARCH_SUFFIX "x86")
-        endif()
-
-        message(STATUS "Downloading OpenBLAS binaries for Windows (v0.3.26) for arch: ${OPENBLAS_ARCH_SUFFIX}...")
-        FetchContent_Declare(
-            OpenBLAS_Binaries
-            URL https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.26/OpenBLAS-0.3.26-${OPENBLAS_ARCH_SUFFIX}.zip
-        )
-        FetchContent_GetProperties(OpenBLAS_Binaries)
-        if(NOT openblas_binaries_POPULATED)
-            FetchContent_Populate(OpenBLAS_Binaries)
-        endif()
-        
-        # Define the target manually
-        if(MSVC)
-            set(OPENBLAS_IMPLIB "${openblas_binaries_SOURCE_DIR}/lib/libopenblas.lib")
-        else()
-            # MinGW/clang use the GNU-format import library.
-            set(OPENBLAS_IMPLIB "${openblas_binaries_SOURCE_DIR}/lib/libopenblas.dll.a")
-        endif()
-        if(NOT TARGET OpenBLAS::OpenBLAS)
-            add_library(OpenBLAS::OpenBLAS SHARED IMPORTED)
-            set(PYCAUSET_OPENBLAS_DLL "${openblas_binaries_SOURCE_DIR}/bin/libopenblas.dll")
-            set_target_properties(OpenBLAS::OpenBLAS PROPERTIES
-                INTERFACE_INCLUDE_DIRECTORIES "${openblas_binaries_SOURCE_DIR}/include"
-                IMPORTED_IMPLIB "${OPENBLAS_IMPLIB}"
-                IMPORTED_LOCATION "${PYCAUSET_OPENBLAS_DLL}"
-            )
-            message(STATUS "OpenBLAS configured from binaries at ${openblas_binaries_SOURCE_DIR}")
-            
-            # Install the DLL into the bundled libs/ dir (loaded via
-            # os.add_dll_directory in native.configure_windows_dll_search_paths).
-            install(FILES "${openblas_binaries_SOURCE_DIR}/bin/libopenblas.dll" DESTINATION pycauset/libs)
-        endif()
-        
-    else()
-        # On Linux/Mac, try to build from source (requires Fortran)
-        message(STATUS "Downloading OpenBLAS source...")
-        # OpenBLAS v0.3.26 declares a cmake_minimum_required older than 3.5,
-        # which CMake 4.x rejects. Pin the policy floor for this subproject.
-        if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0")
-            set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
-        endif()
-        # AppleClang rejects OpenBLAS's `getarch` probe (`-march=native`). Give
-        # OpenBLAS an explicit target instead of probing the host CPU: a fixed
-        # ARMV8 on Apple Silicon, and dynamic-arch on Intel.
-        if(APPLE)
-            if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
-                set(TARGET "ARMV8" CACHE STRING "" FORCE)
-            else()
-                set(DYNAMIC_ARCH ON CACHE BOOL "" FORCE)
-            endif()
-        endif()
-        FetchContent_Declare(
-            OpenBLAS
-            URL https://github.com/OpenMathLib/OpenBLAS/archive/v0.3.26.zip
-        )
-        FetchContent_MakeAvailable(OpenBLAS)
-
-        # Fix for missing OpenBLAS::OpenBLAS target when building from source.
-        # OpenBLAS usually creates a target named 'openblas'.
-        if(NOT TARGET OpenBLAS::OpenBLAS)
-            if(TARGET openblas)
-                # Check if 'openblas' is already an alias
-                get_target_property(_openblas_aliased openblas ALIASED_TARGET)
-                if(_openblas_aliased)
-                    message(STATUS "Target 'openblas' is an alias for '${_openblas_aliased}'")
-                    set(_ob_real_target ${_openblas_aliased})
-                else()
-                    set(_ob_real_target openblas)
-                endif()
-
-                message(STATUS "Found target 'openblas', aliasing OpenBLAS::OpenBLAS to ${_ob_real_target}")
-                add_library(OpenBLAS::OpenBLAS ALIAS ${_ob_real_target})
-                
-                # Check for include directory in binary dir (where generated headers live)
-                # The log indicates headers are in include/openblas/
-                set(OB_GEN_HEADERS "${openblas_BINARY_DIR}/include/openblas")
-                set(OB_GEN_HEADERS_ROOT "${openblas_BINARY_DIR}/include")
-                
-                # Save these for manual addition to pycauset_core later, to ensure order and visibility
-                set(PYCAUSET_OPENBLAS_BUILD_INCLUDES "${OB_GEN_HEADERS}" "${OB_GEN_HEADERS_ROOT}")
-                set(PYCAUSET_OPENBLAS_DEPENDS "${_ob_real_target}")
-                
-                # Check where cblas.h actually is (Debugging)
-                message(STATUS "CHECK: Expected OpenBLAS include dir: ${OB_GEN_HEADERS}")
-
-            else()
-                 # Try to find standard alternative names if 'openblas' isn't it
-                 if(TARGET openblas_static)
-                     add_library(OpenBLAS::OpenBLAS ALIAS openblas_static)
-                     set(PYCAUSET_OPENBLAS_DEPENDS openblas_static)
-                     
-                     # Assuming standard layout for static build too
-                     set(OB_GEN_HEADERS "${openblas_BINARY_DIR}/include/openblas")
-                     set(OB_GEN_HEADERS_ROOT "${openblas_BINARY_DIR}/include")
-                     set(PYCAUSET_OPENBLAS_BUILD_INCLUDES "${OB_GEN_HEADERS}" "${OB_GEN_HEADERS_ROOT}")
-                     
-                 elseif(TARGET openblas_shared)
-                     add_library(OpenBLAS::OpenBLAS ALIAS openblas_shared)
-                     set(PYCAUSET_OPENBLAS_DEPENDS openblas_shared)
-                 else()
-                     message(WARNING "OpenBLAS built via FetchContent but no expected target (openblas) found. Linking might fail.")
-                 endif()
-            endif()
-        endif()
-    endif()
-endif()
-
-# 3.9 LAPACKE Header Fix (Required on some Linux distros)
-if(UNIX AND NOT APPLE)
-    find_package(PkgConfig QUIET)
-    pkg_check_modules(PC_LAPACKE lapacke)
-    if(PC_LAPACKE_FOUND)
-        message(STATUS "Found LAPACKE via PkgConfig: ${PC_LAPACKE_INCLUDE_DIRS}")
-        include_directories(SYSTEM ${PC_LAPACKE_INCLUDE_DIRS})
-    endif()
-endif()
+message(STATUS "BLAS: scipy-openblas64 in ${PYCAUSET_BLAS_LIB_DIR}")
 
 # 4. OpenMP (Optional but recommended)
 find_package(OpenMP)
@@ -445,22 +253,7 @@ add_library(pycauset_core SHARED ${PYCAUSET_SOURCES})
 target_include_directories(pycauset_core PUBLIC include)
 target_include_directories(pycauset_core SYSTEM PRIVATE ${SPECTRA_INCLUDE_DIR})
 
-# Change linkage to PRIVATE to avoid propagating bad interface paths if OpenBLAS has them
-target_link_libraries(pycauset_core PRIVATE Eigen3::Eigen OpenBLAS::OpenBLAS)
-
-if(PYCAUSET_OPENBLAS_DEPENDS)
-    add_dependencies(pycauset_core ${PYCAUSET_OPENBLAS_DEPENDS})
-endif()
-
-if(PYCAUSET_OPENBLAS_BUILD_INCLUDES)
-    foreach(INC_DIR ${PYCAUSET_OPENBLAS_BUILD_INCLUDES})
-        target_include_directories(pycauset_core PRIVATE "$<BUILD_INTERFACE:${INC_DIR}>")
-    endforeach()
-endif()
-
-if(PC_LAPACKE_FOUND)
-    target_link_libraries(pycauset_core PUBLIC ${PC_LAPACKE_LINK_LIBRARIES})
-endif()
+target_link_libraries(pycauset_core PRIVATE Eigen3::Eigen PyCausetBLAS)
 # Warnings as errors for the engine's own sources (review PLAN 1.8): clean under GCC 13 with
 # -Wall -Wextra (unused parameters aside). Off by default; the Linux CI job turns it on.
 option(PYCAUSET_WERROR "Compile the engine core and the bindings with -Wall -Wextra -Werror" OFF)
@@ -474,17 +267,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"
 endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
 set_target_properties(pycauset_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
-
-if(WIN32 AND DEFINED PYCAUSET_OPENBLAS_DLL AND EXISTS "${PYCAUSET_OPENBLAS_DLL}")
-    add_custom_command(
-        TARGET pycauset_core
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${PYCAUSET_OPENBLAS_DLL}"
-                $<TARGET_FILE_DIR:pycauset_core>
-        VERBATIM
-    )
-endif()
 
 if(OpenMP_CXX_FOUND)
     target_link_libraries(pycauset_core PUBLIC OpenMP::OpenMP_CXX)
@@ -514,17 +296,13 @@ target_include_directories(_pycauset PRIVATE include)
 # if the bindings code includes Eigen headers (which it does).
 target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen)
 
-# Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) plus OpenBLAS's
-# directory when pkg-config found it outside the default paths. CMake's link-path RUNPATH had
-# empty entries, which the loader reads as the current directory: a library of a dependency's
-# name there was loaded (review 3.4 C-14).
+# Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the
+# scipy-openblas64 package's directory (a development build; a wheel's repair step copies the
+# library in and rewrites this). CMake's link-path RUNPATH had empty entries, which the loader
+# reads as the current directory: a library of a dependency's name there was loaded (review 3.4
+# C-14).
 if(UNIX AND NOT APPLE)
-    set(_PYCAUSET_RPATH "$ORIGIN")
-    foreach(_dir ${PC_OPENBLAS_LIBRARY_DIRS})
-        if(_dir)
-            list(APPEND _PYCAUSET_RPATH "${_dir}")
-        endif()
-    endforeach()
+    set(_PYCAUSET_RPATH "$ORIGIN" "${PYCAUSET_BLAS_LIB_DIR}")
     set_target_properties(pycauset_core _pycauset PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "${_PYCAUSET_RPATH}"

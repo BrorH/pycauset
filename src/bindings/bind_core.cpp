@@ -1,3 +1,9 @@
+#include "pycauset/compute/cpu/Blas.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -79,6 +85,26 @@ void bind_core_classes(py::module_& m) {
     // Exposes the promotion resolver without running kernels.
     // Internal: `a` converted to `dtype` in the engine (a dense copy; the block layer casts its
     // leaves to a grid's result dtype with it, review 3.10 C-4).
+    // The engine's BLAS (review PLAN 6.0): the scipy-openblas64 library it is linked against.
+    m.def("_blas_info", [] {
+        std::string path;
+#ifdef _WIN32
+        HMODULE h = nullptr;
+        char buf[MAX_PATH] = {0};
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(&pycauset::scipy_openblas_get_config64_), &h) &&
+            GetModuleFileNameA(h, buf, MAX_PATH))
+            path = buf;
+#else
+        Dl_info dl{};
+        if (dladdr(reinterpret_cast<void*>(&pycauset::scipy_openblas_get_config64_), &dl) && dl.dli_fname) path = dl.dli_fname;
+#endif
+        py::dict out;
+        out["path"] = path;
+        out["config"] = std::string(pycauset::openblas_get_config());
+        out["threads"] = pycauset::openblas_get_num_threads();
+        return out;
+    }, "Internal: the BLAS library the engine computes with (path, OpenBLAS config, threads).");
     m.def("_cast", [](const pycauset::MatrixBase& a, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser (review 3.7 C-12)
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");

@@ -8,13 +8,7 @@
 // (float64/float32 only; no complex eigh or Cholesky), behind which the Python layer fell back
 // to NumPy for every other input.
 #include <complex>
-#define lapack_complex_float std::complex<float>
-#define lapack_complex_double std::complex<double>
-#if __has_include(<lapacke.h>)
-#include <lapacke.h>
-#else
-#include <openblas/lapacke.h>
-#endif
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
 #include <stdexcept>

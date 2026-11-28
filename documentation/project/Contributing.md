@@ -19,7 +19,7 @@ To build PyCauset from source, you will need:
     *   **Linux**: GCC or Clang
     *   **macOS**: Xcode Command Line Tools
 *   **CMake 3.24+**
-*   **OpenBLAS and LAPACKE** (Linux: `libopenblas-dev liblapacke-dev`; the wheels bundle them)
+*   `pip install scipy-openblas64==0.3.34.481.3` (the engine's BLAS / LAPACK, pinned in `pyproject.toml`; no system OpenBLAS)
 
 ### Setting Up the Development Environment
 

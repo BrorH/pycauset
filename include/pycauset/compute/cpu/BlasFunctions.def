@@ -1,0 +1,66 @@
+// The BLAS / LAPACKE / OpenBLAS functions the engine calls, with their ILP64 signatures (64-bit
+// integers): one list, expanded twice by Blas.hpp (the library's renamed C symbols, then the
+// wrappers). PYCAUSET_BLAS_FN(return type, name, (parameters), (argument names)).
+// Adding a function: one line here, with the signature from scipy-openblas64's cblas.h / lapacke.h.
+// Complex BLAS scalars and arrays are `const void*` / `void*` as in cblas.h; LAPACKE's complex
+// arrays are std::complex<T>*, layout-compatible with C's `float complex` / `double complex`.
+
+// --- CBLAS level 1
+PYCAUSET_BLAS_FN(double, cblas_ddot, (blas_int n, const double* x, blas_int incx, const double* y, blas_int incy), (n, x, incx, y, incy))
+PYCAUSET_BLAS_FN(double, cblas_dsdot, (blas_int n, const float* x, blas_int incx, const float* y, blas_int incy), (n, x, incx, y, incy))
+PYCAUSET_BLAS_FN(void, cblas_zdotu_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))
+PYCAUSET_BLAS_FN(void, cblas_zdotc_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))
+PYCAUSET_BLAS_FN(void, cblas_cdotc_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))
+// --- CBLAS level 2
+PYCAUSET_BLAS_FN(void, cblas_dgemv, (CBLAS_ORDER o, CBLAS_TRANSPOSE t, blas_int m, blas_int n, double alpha, const double* a, blas_int lda, const double* x, blas_int incx, double beta, double* y, blas_int incy), (o, t, m, n, alpha, a, lda, x, incx, beta, y, incy))
+PYCAUSET_BLAS_FN(void, cblas_sgemv, (CBLAS_ORDER o, CBLAS_TRANSPOSE t, blas_int m, blas_int n, float alpha, const float* a, blas_int lda, const float* x, blas_int incx, float beta, float* y, blas_int incy), (o, t, m, n, alpha, a, lda, x, incx, beta, y, incy))
+PYCAUSET_BLAS_FN(void, cblas_zgemv, (CBLAS_ORDER o, CBLAS_TRANSPOSE t, blas_int m, blas_int n, const void* alpha, const void* a, blas_int lda, const void* x, blas_int incx, const void* beta, void* y, blas_int incy), (o, t, m, n, alpha, a, lda, x, incx, beta, y, incy))
+// --- CBLAS level 3
+PYCAUSET_BLAS_FN(void, cblas_dgemm, (CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, double alpha, const double* a, blas_int lda, const double* b, blas_int ldb, double beta, double* c, blas_int ldc), (o, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc))
+PYCAUSET_BLAS_FN(void, cblas_sgemm, (CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, float alpha, const float* a, blas_int lda, const float* b, blas_int ldb, float beta, float* c, blas_int ldc), (o, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc))
+PYCAUSET_BLAS_FN(void, cblas_zgemm, (CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, const void* alpha, const void* a, blas_int lda, const void* b, blas_int ldb, const void* beta, void* c, blas_int ldc), (o, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc))
+PYCAUSET_BLAS_FN(void, cblas_cgemm, (CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, const void* alpha, const void* a, blas_int lda, const void* b, blas_int ldb, const void* beta, void* c, blas_int ldc), (o, ta, tb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc))
+PYCAUSET_BLAS_FN(void, cblas_dtrsm, (CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, double alpha, const double* a, blas_int lda, double* b, blas_int ldb), (o, s, u, t, d, m, n, alpha, a, lda, b, ldb))
+PYCAUSET_BLAS_FN(void, cblas_strsm, (CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, float alpha, const float* a, blas_int lda, float* b, blas_int ldb), (o, s, u, t, d, m, n, alpha, a, lda, b, ldb))
+PYCAUSET_BLAS_FN(void, cblas_ztrsm, (CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, const void* alpha, const void* a, blas_int lda, void* b, blas_int ldb), (o, s, u, t, d, m, n, alpha, a, lda, b, ldb))
+PYCAUSET_BLAS_FN(void, cblas_ctrsm, (CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, const void* alpha, const void* a, blas_int lda, void* b, blas_int ldb), (o, s, u, t, d, m, n, alpha, a, lda, b, ldb))
+
+// --- LAPACKE
+PYCAUSET_BLAS_FN(void, LAPACKE_set_nancheck, (int flag), (flag))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgeev, (int l, char jvl, char jvr, lapack_int n, float* a, lapack_int lda, float* wr, float* wi, float* vl, lapack_int ldvl, float* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, wr, wi, vl, ldvl, vr, ldvr))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgeev, (int l, char jvl, char jvr, lapack_int n, double* a, lapack_int lda, double* wr, double* wi, double* vl, lapack_int ldvl, double* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, wr, wi, vl, ldvl, vr, ldvr))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgeev, (int l, char jvl, char jvr, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_complex_float* w, lapack_complex_float* vl, lapack_int ldvl, lapack_complex_float* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgeev, (int l, char jvl, char jvr, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_complex_double* w, lapack_complex_double* vl, lapack_int ldvl, lapack_complex_double* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgelqf, (int l, lapack_int m, lapack_int n, float* a, lapack_int lda, float* tau), (l, m, n, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgelqf, (int l, lapack_int m, lapack_int n, double* a, lapack_int lda, double* tau), (l, m, n, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgelqf, (int l, lapack_int m, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_complex_float* tau), (l, m, n, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgelqf, (int l, lapack_int m, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_complex_double* tau), (l, m, n, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sorglq, (int l, lapack_int m, lapack_int n, lapack_int k, float* a, lapack_int lda, const float* tau), (l, m, n, k, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dorglq, (int l, lapack_int m, lapack_int n, lapack_int k, double* a, lapack_int lda, const double* tau), (l, m, n, k, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cunglq, (int l, lapack_int m, lapack_int n, lapack_int k, lapack_complex_float* a, lapack_int lda, const lapack_complex_float* tau), (l, m, n, k, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zunglq, (int l, lapack_int m, lapack_int n, lapack_int k, lapack_complex_double* a, lapack_int lda, const lapack_complex_double* tau), (l, m, n, k, a, lda, tau))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgelsd, (int l, lapack_int m, lapack_int n, lapack_int nrhs, float* a, lapack_int lda, float* b, lapack_int ldb, float* s, float rcond, lapack_int* rank), (l, m, n, nrhs, a, lda, b, ldb, s, rcond, rank))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgelsd, (int l, lapack_int m, lapack_int n, lapack_int nrhs, double* a, lapack_int lda, double* b, lapack_int ldb, double* s, double rcond, lapack_int* rank), (l, m, n, nrhs, a, lda, b, ldb, s, rcond, rank))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgelsd, (int l, lapack_int m, lapack_int n, lapack_int nrhs, lapack_complex_float* a, lapack_int lda, lapack_complex_float* b, lapack_int ldb, float* s, float rcond, lapack_int* rank), (l, m, n, nrhs, a, lda, b, ldb, s, rcond, rank))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgelsd, (int l, lapack_int m, lapack_int n, lapack_int nrhs, lapack_complex_double* a, lapack_int lda, lapack_complex_double* b, lapack_int ldb, double* s, double rcond, lapack_int* rank), (l, m, n, nrhs, a, lda, b, ldb, s, rcond, rank))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgesdd, (int l, char jobz, lapack_int m, lapack_int n, float* a, lapack_int lda, float* s, float* u, lapack_int ldu, float* vt, lapack_int ldvt), (l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgesdd, (int l, char jobz, lapack_int m, lapack_int n, double* a, lapack_int lda, double* s, double* u, lapack_int ldu, double* vt, lapack_int ldvt), (l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgesdd, (int l, char jobz, lapack_int m, lapack_int n, lapack_complex_float* a, lapack_int lda, float* s, lapack_complex_float* u, lapack_int ldu, lapack_complex_float* vt, lapack_int ldvt), (l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgesdd, (int l, char jobz, lapack_int m, lapack_int n, lapack_complex_double* a, lapack_int lda, double* s, lapack_complex_double* u, lapack_int ldu, lapack_complex_double* vt, lapack_int ldvt), (l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgetrf, (int l, lapack_int m, lapack_int n, float* a, lapack_int lda, lapack_int* ipiv), (l, m, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgetrf, (int l, lapack_int m, lapack_int n, double* a, lapack_int lda, lapack_int* ipiv), (l, m, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgetrf, (int l, lapack_int m, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_int* ipiv), (l, m, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgetrf, (int l, lapack_int m, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_int* ipiv), (l, m, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_ssyevd, (int l, char jobz, char uplo, lapack_int n, float* a, lapack_int lda, float* w), (l, jobz, uplo, n, a, lda, w))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dsyevd, (int l, char jobz, char uplo, lapack_int n, double* a, lapack_int lda, double* w), (l, jobz, uplo, n, a, lda, w))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cheevd, (int l, char jobz, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda, float* w), (l, jobz, uplo, n, a, lda, w))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zheevd, (int l, char jobz, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, double* w), (l, jobz, uplo, n, a, lda, w))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_spotrf, (int l, char uplo, lapack_int n, float* a, lapack_int lda), (l, uplo, n, a, lda))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dpotrf, (int l, char uplo, lapack_int n, double* a, lapack_int lda), (l, uplo, n, a, lda))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cpotrf, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda), (l, uplo, n, a, lda))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zpotrf, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda), (l, uplo, n, a, lda))
+
+// --- OpenBLAS threads (`int` in every interface)
+PYCAUSET_BLAS_FN(void, openblas_set_num_threads, (int n), (n))
+PYCAUSET_BLAS_FN(int, openblas_get_num_threads, (), ())
+PYCAUSET_BLAS_FN(char*, openblas_get_config, (), ())

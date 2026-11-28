@@ -4,36 +4,7 @@
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
-#define lapack_complex_float std::complex<float>
-#define lapack_complex_double std::complex<double>
-// NOTE: the bundled OpenBLAS is the standard LP64 (32-bit lapack_int) build
-// (verified: DLL exports dgemm_/dgesv_/dgetrf_, NOT the ILP64 *_64_ symbols).
-// Therefore `lapack_int` (int) matches the DLL ABI and LAPACK_ILP64 MUST stay
-// undefined. Switching to an ILP64 OpenBLAS would require defining LAPACK_ILP64
-// here AND rebuilding, otherwise every LAPACK call would read a 64-bit int
-// where a 32-bit one was written (silent corruption).
-
-#ifdef _WIN32
-#include <cblas.h>
-#include <lapacke.h>
-#elif defined(__APPLE__)
-// On macOS, we can use Accelerate (native) or OpenBLAS (brew). 
-// Our CMake prefers OpenBLAS now.
-// If OpenBLAS is used, we need its specific headers.
-// However, the include path might be <openblas/cblas.h> or just <cblas.h>
-#include <cblas.h>
-// Check if lapacke.h exists or implicit
-#if __has_include(<lapacke.h>)
-#include <lapacke.h>
-#else
-// Fallback for Accelerate or weird paths
-#include <openblas/lapacke.h> 
-#endif
-#else
-// Linux
-#include <cblas.h>
-#include <lapacke.h>
-#endif
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"

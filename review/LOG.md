@@ -873,3 +873,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN 6.6 (part): the NumPy import skips zeroing storage it overwrites (1024^2: 0.8x -> 2x NumPy's copy); the 2048^2 gap is NumPy's MADV_HUGEPAGE (shown by turning NumPy's off).
 - PLAN 6.6 closed: huge pages for RAM objects >= 32 MiB (A/B: F-096's slowdown not reproduced; smaller reused blocks slower with it); parity import 2.2x; save at the crash-safe floor (NumPy atomic 13.7 ms vs ours 15.4). Gates 6,078 / 6,072 / 45 / 4.
 - PLAN 6.0 designed (features/ONE_OPENBLAS.md): NumPy's scipy-openblas is ILP64 with prefixed symbols and callable from outside (thread count settable); 51 functions, 70 call sites to move onto a runtime table.
+- PLAN 6.0 done on Linux. The maintainer asked for the most stable option; NumPy's own OpenBLAS
+  borrowed at run time was built and dropped (depends on NumPy's private packaging; absent on
+  macOS arm64 / conda). Chosen: the pinned scipy-openblas64 package linked at build time
+  (Blas.hpp: 51 ILP64 functions from one list, same-named wrappers; ~210 lines of OpenBLAS
+  find/download/build CMake removed). Windows / macOS / CI to-do in features/ONE_OPENBLAS.md.
+  Gates 6,079 / 6,073 / 45 / 4; parity unchanged or better (eigh 0.95 -> 1.16x).

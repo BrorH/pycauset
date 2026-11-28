@@ -2,7 +2,10 @@
 # pybind11 is pinned to match the CMake FetchContent version (v2.12.0): the
 # source is not yet compatible with pybind11 3.x (typing::Tuple return-type
 # deduction breaks in bind_vector.cpp). Keep these two in sync.
-requires = ["scikit-build-core>=0.3.3", "pybind11==2.12.0", "setuptools_scm"]
+# scipy-openblas64: the engine's BLAS / LAPACK, the prebuilt OpenBLAS NumPy and SciPy are built
+# from (review PLAN 6.0). Linked at build time and copied into the wheel by the repair step
+# (auditwheel / delocate / delvewheel); pinned so every build computes with the same library.
+requires = ["scikit-build-core>=0.3.3", "pybind11==2.12.0", "setuptools_scm", "scipy-openblas64==0.3.34.481.3"]
 build-backend = "scikit_build_core.build"
 
 [project]

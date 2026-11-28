@@ -1616,7 +1616,8 @@ def test_6_6_large_ram_objects_ask_for_huge_pages():
 
 def test_3_4_C6_blas_threads_follow_the_budget():
     """Review 3.4 C-6: every float64 GEMM raised OpenBLAS to all hardware threads, even with
-    OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS."""
+    OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS. (The engine's OpenBLAS is
+    scipy-openblas64 since PLAN 6.0: its thread count is read through that library.)"""
     import os
     import subprocess
     import sys
@@ -1624,21 +1625,41 @@ def test_3_4_C6_blas_threads_follow_the_budget():
 
     code = (
         "import ctypes, numpy as np, pycauset as pc\n"
-        "try:\n    blas = ctypes.CDLL('libopenblas.so.0')\nexcept OSError:\n    print('skip'); raise SystemExit\n"
+        "blas = ctypes.CDLL(pc._native._blas_info()['path'])\n"
+        "get = blas.scipy_openblas_get_num_threads64_\n"
         "a = pc.matrix(np.ones((300, 300)))\n"
         "_ = a @ a\n"
-        "first = blas.openblas_get_num_threads()\n"
+        "first = get()\n"
         "pc.set_num_threads(2)\n"
         "_ = a @ a\n"
-        "print(first, blas.openblas_get_num_threads(), pc.get_num_threads())\n"
+        "print(first, get(), pc.get_num_threads())\n"
     )
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONPATH": str(Path(pc.__file__).parent.parent)}
     out = subprocess.run(
         [sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True
     ).stdout.split()
-    if out == ["skip"]:
-        pytest.skip("no libopenblas.so.0 to query")
     assert out == ["1", "2", "2"]
+
+
+def test_6_0_blas_is_the_pinned_scipy_openblas64():
+    """PLAN 6.0: the engine computes with scipy-openblas64 (the prebuilt OpenBLAS NumPy and SciPy
+    are built from), pinned in pyproject.toml: ILP64 (no 2^31 limits) and symbols renamed
+    `scipy_<name>64_`, so it cannot clash with NumPy's own copy. It replaced a source build of
+    OpenBLAS that failed where GitHub downloads are blocked."""
+    import re
+    from pathlib import Path
+
+    info = pc._native._blas_info()
+    assert "scipy_openblas64_" in Path(info["path"]).name
+    assert "USE64BITINT" in info["config"]
+    pyproject = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text()
+    pinned = re.search(r'"scipy-openblas64==([0-9.]+)"', pyproject).group(1)
+    assert info["config"].split()[1] == pinned, (info, pinned)  # e.g. "OpenBLAS 0.3.34.481.3  USE64BITINT ..."
+    # Its results are NumPy's (same OpenBLAS version and kernels) on a product and a solve.
+    rng = np.random.default_rng(0)
+    a, b = rng.random((150, 150)) + 150 * np.eye(150), rng.random((150, 3))
+    np.testing.assert_allclose(np.asarray(pc.matrix(a) @ pc.matrix(b)), a @ b, rtol=1e-13)
+    np.testing.assert_allclose(np.asarray(pc.solve(pc.matrix(a), pc.matrix(b))), np.linalg.solve(a, b), rtol=1e-12)
 
 
 def test_3_4_C7_norm_and_dot_scale_each_value():

@@ -417,12 +417,13 @@ are engine-owned metadata on the storage).
       to the code, session 9)
 
 ## Phase 6: Performance (only after correctness)
-- [~] 6.0 One OpenBLAS per process: link against NumPy's bundled scipy-openblas (or share its
-      thread pool) instead of the system OpenBLAS; two spinning pools cost up to 50x on BLAS
-      calls when NumPy is imported first (F-096). Today: a warning and an import-order rule.
-      Session 10: designed in `features/ONE_OPENBLAS.md` (a runtime-resolved ILP64 table over
-      NumPy's `libscipy_openblas64_`, own OpenBLAS as the reported fallback; 51 functions, 70
-      call sites). Not implemented.
+- [x] 6.0 The engine's BLAS (was: "one OpenBLAS per process"). Session 10, maintainer + tech lead
+      decision (`features/ONE_OPENBLAS.md`): the pinned `scipy-openblas64` package (the prebuilt
+      OpenBLAS NumPy and SciPy are built from) linked at build time and shipped in the wheel,
+      ILP64, symbols renamed `scipy_*64_`; sharing NumPy's own copy at run time was built and
+      dropped as unstable (NumPy's private packaging; no OpenBLAS in NumPy on macOS arm64 or
+      conda). No OpenBLAS source build or system OpenBLAS any more. Done on Linux; the Windows /
+      macOS / CI list is in the feature file.
 - [x] 6.0a LAPACK without row-major LAPACKE transposes (F-108; done: see BENCHMARKS.md): solve / invert / det / eigh at
       0.5-0.7x NumPy, the column-major call on the same buffer is 2x faster than NumPy
 - [x] 6.0b `lstsq` through `?gelsd` (NumPy's routine) instead of `pinv(a) @ b` (0.65x)

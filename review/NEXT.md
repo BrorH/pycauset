@@ -36,20 +36,17 @@ cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
 If `pip install -e` tries to build the extension itself, skip it and install the test
 dependencies directly; the tests run from `PYTHONPATH=python` against the copied `.so`.
 
-If the container cannot download from GitHub (CMake's FetchContent fails with 403, as in
-session 10), use system packages instead:
+BLAS / LAPACK come from the pinned `scipy-openblas64` package (PLAN 6.0, session 10), not
+from the system or a source build, so no OpenBLAS download is needed. In a container without
+GitHub downloads (pybind11's and googletest's FetchContent fail with 403):
 ```
-apt-get update && apt-get install -y --no-install-recommends libopenblas-dev liblapacke-dev libspectra-dev libgtest-dev
-pip install pybind11==2.12.0 pytest psutil plotly ruff mypy pybind11-stubgen==3.0.0   # pybind11 3.x fails in bind_vector.cpp
+pip install pybind11==2.12.0 scipy-openblas64==0.3.34.481.3 pytest psutil plotly ruff mypy pybind11-stubgen==3.0.0
+apt-get update && apt-get install -y --no-install-recommends libspectra-dev libgtest-dev
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
   -Dpybind11_DIR=$(python3 -m pybind11 --cmakedir) \
-  -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest \
-
+  -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest
 cmake --build build/cpp -j1        # all targets: ctest needs the gtest binaries
 ```
-(Install liblapacke-dev before the first configure: CMakeLists finds it with pkg-config and links
-it; Ubuntu's OpenBLAS has no LAPACKE of its own. Timings with it
-may differ from the source-built OpenBLAS of earlier sessions.)
 
 ## 4. The gates (all must pass before every commit)
 ```
@@ -60,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,078 / 6,072 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,079 / 6,073 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -86,9 +83,9 @@ Counts at the last commit: 6,078 / 6,072 / 45 / 4. A drop in a count is a failur
   Phase 3 table. Session 10 closed 3.8 C-4 and C-9, 3.6 C-16, 3.4 C-16 / C-18 / C-5, and
   decided 3.2 C-10 (documented). The area files' "Open:" lines are the full list of leftovers.
 - Phase 1: 1.8 done (bindings under `PYCAUSET_WERROR`, ruff E/F/I/UP gated in CI).
-- Phase 6 (speed): 6.5 and 6.6 done. `benchmarks/parity.py` (session 10): 9 of 12 rows at
-  parity; below: dot 0.44x, save 0.81x (the crash-safe write's floor), matmul 0.85-1.2x (noisy).
-  6.0 designed (`review/features/ONE_OPENBLAS.md`).
+- Phase 6 (speed): 6.5, 6.6 and 6.0 (Linux) done. `benchmarks/parity.py` (session 10, on
+  scipy-openblas64): 9 of 12 rows at parity; below: dot 0.40x, matmul 0.84-1.2x (noisy), save
+  0.67-0.81x (the crash-safe write; varies with the disk).
 - Tooling added in session 10: `tools/gen_stub.py` (the stub's classes from the bindings; run it
   after a binding change), `tests/engine/test_typing.py` (stubtest + mypy), the isort rule
   "pycauset before NumPy".
@@ -105,9 +102,10 @@ Counts at the last commit: 6,078 / 6,072 / 45 / 4. A drop in a count is a failur
 5. ~~3.8 C-9~~ (done, session 10: `tools/gen_stub.py`, `tests/engine/test_typing.py`). After a
    binding change, regenerate the stub (CLAUDE.md).
 6. ~~PLAN 1.8~~ (done, session 10: bindings under `PYCAUSET_WERROR`; ruff E/F/I/UP gated).
-7. **Phase 6:** ~~6.6~~ (done, session 10: import 2.2x; save at the crash-safe design's floor), 6.0
-   (designed in `review/features/ONE_OPENBLAS.md`, session 10: implement it next; one OpenBLAS per process: the real fix for the
-   dot gap), 6.2 (thread pool), 6.4 (out-of-core benchmark on a real disk).
+7. **Phase 6:** ~~6.6~~ (done, session 10), ~~6.0~~ (done on Linux, session 10: the engine links the
+   pinned scipy-openblas64; the maintainer's decision and the **Windows / macOS / CI to-do list**
+   are in `review/features/ONE_OPENBLAS.md`: do that list first when a Windows or Mac machine or
+   the CI matrix is available), 6.2 (thread pool), 6.4 (out-of-core benchmark on a real disk).
 8. Then the remaining PLAN phases (4.x cleanup, L lazy features, F1 value bounds, D derived
    cache sections, 5.2 API docs) in PLAN order.
 

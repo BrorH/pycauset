@@ -22,7 +22,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
  ──────────────────────────────────────────────────────────────────────────────────
- libraries     OpenBLAS + LAPACKE, OpenMP, Eigen 3.4 (header-only), Spectra 1.0.1
+ libraries     scipy-openblas64 (OpenBLAS + LAPACKE, ILP64, pinned; compute/cpu/Blas.hpp),
+               OpenMP, Eigen 3.4 (header-only), Spectra 1.0.1
                (restarted Krylov eigensolvers), pybind11
 ```
 

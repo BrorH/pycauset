@@ -15,7 +15,7 @@ The plots in `pycauset.vis` use plotly, an optional extra: `pip install "pycause
 If you want to build from source or contribute to development, you will need a C++ compiler.
 
 ### Prerequisites for Source Build
-*   Python 3.10+ and NumPy 2; CMake 3.24+; OpenBLAS and LAPACKE (Linux: `sudo apt install libopenblas-dev liblapacke-dev`).
+*   Python 3.10+ and NumPy 2; CMake 3.24+. BLAS / LAPACK come from the `scipy-openblas64` package (the prebuilt OpenBLAS NumPy and SciPy are built from): pip installs it for a wheel build; for a manual CMake build run `pip install scipy-openblas64==0.3.34.481.3` first. No system OpenBLAS is needed.
 *   **Windows**: Install **Visual Studio Community 2022** (or Build Tools) with the **"Desktop development with C++"** workload.
 *   **Linux**: Install `g++` or `clang` (e.g., `sudo apt install build-essential`).
 *   **macOS**: Install Xcode Command Line Tools (`xcode-select --install`).
