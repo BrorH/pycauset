@@ -449,13 +449,15 @@ are engine-owned metadata on the storage).
       and the triangular cast runs per stored row (a bit -> int32 cast at n = 2000 was 165 ms, now
       1.6 ms). `(C @ C) @ C` at n = 2000: 221 -> 24 ms (NumPy 72 ms). Left: n = 256 powers at
       0.66x (per-call costs: the cast, pool wake-ups).
-- [~] 6.6 I/O rows of parity.py: `pc.matrix(ndarray)` 0.80x, `pc.save` 0.85x (both fsync'd).
+- [x] 6.6 I/O rows of parity.py: `pc.matrix(ndarray)` 0.80x, `pc.save` 0.85x (both fsync'd).
       Session 10: the import zeroed its storage and then overwrote it; it no longer zeroes
-      (bool aside): 1024^2 0.61 -> 0.30 ms (NumPy's copy 0.61 ms). At 2048^2 (32 MB, a fresh
-      glibc mmap per object) the copy is page faults: 7.6 ms on 4 threads, 18 ms on one, NumPy
-      4.5 ms because it marks large arrays MADV_HUGEPAGE (NumPy with that off: 18.7 ms). F-096
-      removed our hugepage hint; its measurement may have been confounded with the
-      NumPy-first OpenBLAS spinning (same norm figure): being re-tested (A/B, below).
+      (bool aside): 1024^2 0.61 -> 0.30 ms (NumPy 0.61). Objects of 32 MiB and more (a fresh
+      glibc mapping each time) ask for transparent huge pages, as NumPy does: a 2048^2 import
+      7.5 -> 3-5 ms (NumPy 4.5), `C + D` 7.5 -> 2-5 ms. A/B: F-096's first-call slowdown blamed
+      on the hint does not reproduce; for smaller, reused heap blocks the hint made `A + B`
+      slower, so it is not used there. parity.py import 2.2x. `save` stays 0.81x: it is the
+      crash-safe write (staging file, rename, directory fsync); NumPy written the same way is
+      13.7 ms against our 15.4 ms (NumPy's plain save 11.2 ms). Closed: the rest is the design.
 
 ---
 

@@ -9,7 +9,9 @@ PyCauset can handle matrices larger than RAM. It does that by keeping each objec
 in one of two places:
 
 - **RAM** — the C heap (`calloc`, or `malloc` for results every byte of which is written:
-  `UninitializedStorage`). The fast path.
+  `UninitializedStorage`, e.g. an import from NumPy). The fast path. On Linux, blocks of
+  32 MiB and more (a fresh mapping on every allocation) are marked `MADV_HUGEPAGE`, as NumPy
+  marks its arrays, so filling them faults per 2 MiB page instead of per 4 KiB.
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
   persisted `.pycauset` snapshot.
 

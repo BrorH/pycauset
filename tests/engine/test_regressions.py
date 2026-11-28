@@ -1591,6 +1591,29 @@ def test_6_6_import_writes_every_element_without_zeroing():
     assert pc.sum(m) == b.sum() and int(pc.sum(m @ m.T)) == int((b.astype(int) @ b.T.astype(int)).sum())
 
 
+def test_6_6_large_ram_objects_ask_for_huge_pages():
+    """PLAN 6.6: RAM objects of 32 MiB and more (a fresh mapping each time) are marked
+    MADV_HUGEPAGE, as NumPy marks its arrays: writing one faults per 2 MiB, not per 4 KiB."""
+    import sys
+    from pathlib import Path
+
+    thp = Path("/sys/kernel/mm/transparent_hugepage/enabled")
+    if not sys.platform.startswith("linux") or not thp.exists() or "[never]" in thp.read_text():
+        pytest.skip("no transparent huge pages here")
+
+    def huge_kb():
+        for line in Path("/proc/self/smaps_rollup").read_text().splitlines():
+            if line.startswith("AnonHugePages:"):
+                return int(line.split()[1])
+        return 0
+
+    before = huge_kb()
+    m = pc.ones((4096, 4096))  # 128 MiB, written by PyCauset (no NumPy array involved)
+    after = huge_kb()
+    assert m[4095, 4095] == 1.0
+    assert after - before >= 32 * 1024, (before, after)
+
+
 def test_3_4_C6_blas_threads_follow_the_budget():
     """Review 3.4 C-6: every float64 GEMM raised OpenBLAS to all hardware threads, even with
     OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS."""

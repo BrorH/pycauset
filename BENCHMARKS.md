@@ -23,8 +23,8 @@ the same machine only; BLAS timings differ a lot between machines and OpenBLAS b
 
 4-vCPU Linux container, system OpenBLAS 0.3.26 (NumPy 2.x with its bundled OpenBLAS
 0.3.34), float64, N = 1024 (n = 512 for `eig`), best of 4, 2026-11-27, PyCauset imported
-first. `benchmarks/parity.py` (2026-11-28 run: 9 of its 12 rows at or above 0.90x; below:
-`dot` 0.36x, `import` 0.80x, `save` 0.85x, PLAN 6.6).
+first. `benchmarks/parity.py` (2026-11-28, session 10: 9 of its 12 rows at or above 0.90x; below:
+`dot` 0.44x, `save` 0.81x, `matmul` 0.85-1.2x between runs).
 
 | op | NumPy | PyCauset | ratio |
 |---|---|---|---|
@@ -32,8 +32,8 @@ first. `benchmarks/parity.py` (2026-11-28 run: 9 of its 12 rows at or above 0.90
 | `A + B`, `A * B` | 1.3 ms | 0.45 ms | 2.7-3.2x |
 | `dot` (10^6 float64) | 0.05-0.1 ms | 0.2 ms | 0.36-0.5x (fixed-block sums: thread-count independent) |
 | export to NumPy | 0.6 ms | 0.7 ms | 0.96x |
-| import from NumPy (`pc.matrix(ndarray)`) | 0.6 ms | 0.8 ms | 0.80x |
-| `save` (both fsync'd) / `load` + a full read | 8.4 / 1.4 ms | 9.9 / 0.3 ms | 0.85x / 4.4x |
+| import from NumPy (`pc.matrix(ndarray)`) | 0.6 ms | 0.3 ms | 2.2x (2048^2: 4.5 vs 3-5 ms) |
+| `save` (both fsync'd) / `load` + a full read | 8.4 / 1.4 ms | 9.9 / 0.3 ms | 0.81-0.85x / 4.4x (`save` is crash-safe: staging file, rename, directory fsync; NumPy doing the same takes 13.7 ms against PyCauset's 15.4 ms, NumPy's plain save 11.2 ms) |
 | `solve` (matrix right-hand side) | 16 ms | 9.4 ms | 1.7x |
 | `solve` (vector) | 17 ms | 11 ms | 1.6x |
 | `inv` | 40 ms | 25 ms | 1.6x |

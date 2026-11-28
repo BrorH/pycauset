@@ -448,6 +448,19 @@ void MemoryMapper::open_file(bool create_new) {
         if (base_ptr_ == nullptr) throw std::bad_alloc();
         heap_ = true;
         mapped_ptr_ = base_ptr_;
+#ifdef __linux__
+        // Blocks of 32 MiB and more are a fresh mapping on every allocation (glibc's mmap ceiling;
+        // smaller ones are reused from the heap after a free): ask for transparent huge pages, as
+        // NumPy does, so writing them takes a fault per 2 MiB instead of per 4 KiB (PLAN 6.6: a
+        // 2048^2 import 7.5 -> 3-5 ms, `C + D` 7.5 -> 2-5 ms). Reused smaller blocks fault no
+        // more and gained nothing from the hint (1024^2 `A + B` got slower with it). The F-096
+        // first-call slowdown blamed on the hint did not reproduce (A/B, session 10).
+        if (map_size >= (size_t{32} << 20)) {
+            const uintptr_t p = reinterpret_cast<uintptr_t>(base_ptr_);
+            const uintptr_t a = (p + 4095) & ~uintptr_t{4095};
+            madvise(reinterpret_cast<void*>(a), map_size - (a - p), MADV_HUGEPAGE);
+        }
+#endif
         return;
     }
 
@@ -462,9 +475,8 @@ void MemoryMapper::open_file(bool create_new) {
 
     base_ptr_ = mmap(NULL, map_size, PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd, aligned_offset);
 #ifdef __linux__
-    // No MADV_HUGEPAGE: with the common `defrag = madvise` kernel setting it makes page faults
-    // compact memory synchronously and khugepaged collapse the region later; a freshly imported
-    // 8 MB matrix then read 50x slower for its first calls (norm 32 ms vs 0.6 ms, F-096).
+    // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap
+    // above (which marks blocks of 32 MiB and more); file mappings are page cache.
 #endif
     
     const int mmap_errno = errno;
