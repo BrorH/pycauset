@@ -1491,6 +1491,67 @@ def test_3_6_C16_closure_values_use_the_view_rule():
         assert got[0, 1] == want[0, 1] and got[1, 0] == want[1, 0]
 
 
+def test_3_4_C5_elementwise_ops_release_the_gil_on_large_operands():
+    """Review 3.4 C-5 rest: element-wise ops, scalar ops and sums held the GIL. They release it
+    from 2**14 elements on; concurrent calls on shared inputs give the serial results."""
+    import threading
+
+    rng = np.random.default_rng(1)
+    A = pc.matrix(rng.random((300, 300)))
+    B = pc.matrix(rng.random((300, 300)))
+    v = pc.vector(rng.random(40000))
+    small = pc.matrix(rng.random((4, 4)))
+    jobs = {
+        "add": lambda: np.asarray(A + B), "sub": lambda: np.asarray(A - B), "mul": lambda: np.asarray(A * B),
+        "div": lambda: np.asarray(A / B), "scalar": lambda: np.asarray(A * 3.0), "sum": lambda: pc.sum(A),
+        "vadd": lambda: np.asarray(v + v), "vscalar": lambda: np.asarray(v * 2.0), "vsum": lambda: pc.sum(v),
+        "small": lambda: np.asarray(small + small),
+    }
+    serial = {k: f() for k, f in jobs.items()}
+    errors: list = []
+    out: dict = {}
+
+    def run(k):
+        try:
+            for _ in range(5):
+                out.setdefault(k, []).append(jobs[k]())
+        except Exception as e:  # pragma: no cover - reported below
+            errors.append((k, e))
+
+    threads = [threading.Thread(target=run, args=(k,)) for k in jobs for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert not errors and not any(t.is_alive() for t in threads)
+    for k, rs in out.items():
+        for r in rs:
+            np.testing.assert_array_equal(r, serial[k], err_msg=k)
+
+    big = pc.matrix(rng.random((3000, 3000)))
+    done, ticks = threading.Event(), [0]
+    t = threading.Thread(target=lambda: ([big + big for _ in range(3)], done.set()))
+    t.start()
+    while not done.is_set():
+        ticks[0] += 1
+    t.join()
+    assert ticks[0] > 1000
+
+
+def test_3_4_C16_int_matmul_work_buffers_and_small_arnoldi():
+    """Review 3.4 C-16: the int-via-dgemm product kept its work buffers on the heap (now storage)
+    and eigvals_arnoldi's dense path read each element virtually; same values."""
+    rng = np.random.default_rng(2)
+    a = rng.integers(-5, 6, (70, 50), dtype=np.int16)
+    b = rng.integers(-5, 6, (50, 60), dtype=np.int16)
+    got = pc.matrix(a) @ pc.matrix(b)
+    assert "int_via_dgemm" in pc._debug_last_kernel_trace()
+    np.testing.assert_array_equal(np.asarray(got), a @ b)
+    s = pc.symmetric(np.array([[2.0, 1.0], [1.0, 3.0]])) * 2  # n <= 2: the dense path, a view
+    np.testing.assert_allclose(sorted(np.asarray(pc.eigvals_arnoldi(s, 2, 4)).real),
+                               sorted(np.linalg.eigvalsh(2 * np.array([[2.0, 1.0], [1.0, 3.0]]))))
+
+
 def test_3_4_C6_blas_threads_follow_the_budget():
     """Review 3.4 C-6: every float64 GEMM raised OpenBLAS to all hardware threads, even with
     OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS."""

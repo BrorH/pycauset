@@ -65,9 +65,14 @@ void bind_core_classes(py::module_& m) {
 
     // (norm is bound once, in bind_math.cpp; a second pair here was shadowed, review 3.7 C-14.)
 
-    m.def("sum", [](const pycauset::VectorBase& v) { return pycauset_bindings::reduction_to_py(pycauset::sum(v)); },
+    m.def("sum", [](const pycauset::VectorBase& v) {
+        return pycauset_bindings::reduction_to_py(::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::sum(v); }));
+    },
           py::arg("x"));
-    m.def("sum", [](const pycauset::MatrixBase& mat) { return pycauset_bindings::reduction_to_py(pycauset::sum(mat)); },
+    m.def("sum", [](const pycauset::MatrixBase& mat) {
+        return pycauset_bindings::reduction_to_py(
+            ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum(mat); }));
+    },
           py::arg("x"));
 
     // --- Internal / test-only helpers ---

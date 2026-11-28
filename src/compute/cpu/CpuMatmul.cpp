@@ -194,6 +194,9 @@ namespace {
                 uint64_t w = 0;
                 if (use_avx512) {
 #if defined(__x86_64__) || defined(_M_X64)
+                    // Whole groups of 8 words. When words_per_row is a multiple of 8 the last
+                    // word is read unmasked: correct because the transposed B built above has
+                    // zero padding bits (and a & 0 is 0), as the scalar tail's mask would give.
                     const uint64_t avx_limit = words_per_row & ~7ULL;
                     dot_product = dot_product_avx512(a_row, b_col, avx_limit);
                     w = avx_limit;
@@ -388,7 +391,11 @@ namespace {
                 }
             });
 
-            c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
+            // The entry writes integer operands out (the 128-bit sums read raw storage): a view
+            // factor here would be dropped, so it is a contract violation (review 3.4 C-18).
+            if (a_dense->get_scalar() != std::complex<double>(1.0, 0.0) || b_dense->get_scalar() != std::complex<double>(1.0, 0.0))
+                throw std::logic_error("integer matmul kernel: operands must carry no view factor");
+            c_dense->set_scalar(1.0);
             return;
         }
 
@@ -498,16 +505,27 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) return false;
     StridedReader<double> ra, rb;
     if (!make_strided_reader(a, m, k, ra) || !make_strided_reader(b, k, n, rb)) return false;
-    std::vector<double> A(m * k), B(k * n), C(m * n);
+    // Work buffers are storage, placed like any new object (protocol §7: no operand-size heap
+    // copies; review 3.4 C-16). Each is written in full before it is read.
+    std::unique_ptr<DenseMatrix<double>> Abuf, Bbuf, Cbuf;
+    {
+        UninitializedStorage u;
+        Abuf = std::make_unique<DenseMatrix<double>>(m, k, std::string());
+        Bbuf = std::make_unique<DenseMatrix<double>>(k, n, std::string());
+        Cbuf = std::make_unique<DenseMatrix<double>>(m, n, std::string());
+    }
+    double* const A = Abuf->data();
+    double* const B = Bbuf->data();
+    const double* const C = Cbuf->data();
     std::vector<double> amax(m, 0.0), bmax(k, 0.0);
     ParallelFor(0, m, [&](size_t i) {
-        ra.row(i, 0, k, A.data() + i * k);
+        ra.row(i, 0, k, A + i * k);
         double mx = 0.0;
         for (uint64_t q = 0; q < k; ++q) mx = std::max(mx, std::abs(A[i * k + q]));
         amax[i] = mx;
     });
     ParallelFor(0, k, [&](size_t i) {
-        rb.row(i, 0, n, B.data() + i * n);
+        rb.row(i, 0, n, B + i * n);
         double mx = 0.0;
         for (uint64_t q = 0; q < n; ++q) mx = std::max(mx, std::abs(B[i * n + q]));
         bmax[i] = mx;
@@ -519,8 +537,8 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     // covers the largest partial sum.
     if (static_cast<long double>(k) * ma * mb >= 9007199254740992.0L) return false;
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<int>(m), static_cast<int>(n),
-                static_cast<int>(k), 1.0, A.data(), static_cast<int>(k), B.data(), static_cast<int>(n), 0.0,
-                C.data(), static_cast<int>(n));
+                static_cast<int>(k), 1.0, A, static_cast<int>(k), B, static_cast<int>(n), 0.0,
+                Cbuf->data(), static_cast<int>(n));
     const double lo = static_cast<double>((std::numeric_limits<R>::lowest)());
     const double hi = static_cast<double>((std::numeric_limits<R>::max)());
     R* dst = c.data();

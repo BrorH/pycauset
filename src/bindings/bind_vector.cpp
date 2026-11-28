@@ -274,12 +274,14 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
         const VectorBinaryOp vop = op == Arith::Add ? VectorBinaryOp::Add
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
                                  : op == Arith::Mul ? VectorBinaryOp::Mul : VectorBinaryOp::Div;
-        return py::cast(std::shared_ptr<VectorBase>(pycauset::binary_op(x, y, vop).release()));
+        auto out = maybe_without_gil(std::max(x.size(), y.size()), {&x, &y}, [&] { return pycauset::binary_op(x, y, vop); });
+        return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
     ScalarArg s;
     if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
-    return py::cast(std::shared_ptr<VectorBase>(pycauset::scalar_op(a, scalar_kind(op, reflected), s).release()));
+    auto out = maybe_without_gil(a.size(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
+    return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting

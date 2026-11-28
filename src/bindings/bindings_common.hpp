@@ -4,6 +4,10 @@
 #include <pybind11/gil_safe_call_once.h>
 #include <pybind11/stl.h>
 #include <pybind11/complex.h>
+#include <algorithm>
+#include <cstdint>
+#include <initializer_list>
+#include <utility>
 
 namespace py = pybind11;
 
@@ -125,6 +129,16 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f)
     for (const auto* o : operands) pins.push_back(o->shared_mapper());
     py::gil_scoped_release release;
     return f();
+}
+
+// The same for element-wise operations, scalar operations and reductions, which are fast: the
+// GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
+// much as `a + b` of a small matrix, review 3.4 C-5 rest). Same values either way.
+inline constexpr uint64_t kGilFreeElements = 1u << 14;
+template <typename F>
+auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
+    if (elements < kGilFreeElements) return f();
+    return without_gil(operands, std::forward<F>(f));
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's

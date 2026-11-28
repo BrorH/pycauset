@@ -292,7 +292,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         // notice as for two matrices (DType System §9). It fired only for a scalar wider than the
         // matrix (review 3.7 C-10).
         if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
-        auto out = pycauset::scalar_op(a, scalar_kind(op, reflected), s);
+        auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
         return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     } else if (py::isinstance<py::array>(other)) {
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
@@ -305,23 +305,20 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const MatrixBase& x = reflected ? *b : a;
     const MatrixBase& y = reflected ? a : *b;
     maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), x, y);
-    std::unique_ptr<MatrixBase> out;
-    switch (op) {
-        case Arith::Add:
-            maybe_warn_bit_promotes_to_int32("add", promotion::BinaryOp::Add, x.get_data_type(), y.get_data_type());
-            out = pycauset::add(x, y, "");
-            break;
-        case Arith::Sub:
-            maybe_warn_bit_promotes_to_int32("subtract", promotion::BinaryOp::Subtract, x.get_data_type(), y.get_data_type());
-            out = pycauset::subtract(x, y, "");
-            break;
-        case Arith::Mul:
-            out = pycauset::elementwise_multiply(x, y, "");
-            break;
-        case Arith::Div:
-            out = pycauset::elementwise_divide(x, y, "");
-            break;
-    }
+    if (op == Arith::Add)
+        maybe_warn_bit_promotes_to_int32("add", promotion::BinaryOp::Add, x.get_data_type(), y.get_data_type());
+    if (op == Arith::Sub)
+        maybe_warn_bit_promotes_to_int32("subtract", promotion::BinaryOp::Subtract, x.get_data_type(), y.get_data_type());
+    const uint64_t elements = std::max(x.rows() * x.cols(), y.rows() * y.cols());
+    std::unique_ptr<MatrixBase> out = maybe_without_gil(elements, {&x, &y}, [&]() -> std::unique_ptr<MatrixBase> {
+        switch (op) {
+            case Arith::Add: return pycauset::add(x, y, "");
+            case Arith::Sub: return pycauset::subtract(x, y, "");
+            case Arith::Mul: return pycauset::elementwise_multiply(x, y, "");
+            case Arith::Div: return pycauset::elementwise_divide(x, y, "");
+        }
+        throw std::logic_error("unknown element-wise operation");
+    });
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
 }
 

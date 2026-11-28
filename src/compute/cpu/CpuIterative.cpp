@@ -177,9 +177,10 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m, std::max<int64_t>(min_ncv, 2 * k + 1)));
     if (ncv < min_ncv || n <= 2) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        Eigen::MatrixXd dense(n, n);
-        for (int64_t i = 0; i < n; ++i)
-            for (int64_t j = 0; j < n; ++j) dense(i, j) = a.get_element_as_double(i, j);
+        // The typed reader in one call (it read each element virtually, review 3.4 C-16).
+        auto plain = convert(a, DataType::FLOAT64);
+        const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
+            static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
         std::vector<std::complex<double>> vals;
         if (symmetric) {
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(dense, Eigen::EigenvaluesOnly);

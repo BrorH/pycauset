@@ -863,3 +863,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - 3.6 C-16 finished: one normaliser `convert(a, dt, Keep)` + `write_out` (materialize /
   cast_to / to_dense deleted), BitClosureMatrix on `view_value`, eight ignored `result_file`
   parameters deleted. Gates 6,070 / 6,064 / 45 / 4.
+- 3.4 C-16 / C-18 / C-5 rest: element-wise, scalar and sum calls release the GIL on large
+  operands; int-via-dgemm work buffers are storage; Arnoldi's dense path one typed read;
+  `-fopenmp-simd` always; integer matmul asserts factor 1. eig/lu row-major kept (reasons in the
+  area file). Gates 6,072 / 6,066 / 45 / 4.

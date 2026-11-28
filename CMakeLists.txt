@@ -467,6 +467,11 @@ option(PYCAUSET_WERROR "Compile the engine core with -Wall -Wextra -Werror" OFF)
 if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     target_compile_options(pycauset_core PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
+# `#pragma omp simd` also without the OpenMP runtime (optional, see find_package(OpenMP)): the
+# packed matvec's fused loop vectorises only through it (review 3.4 C-16).
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(pycauset_core PRIVATE -fopenmp-simd)
+endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
 set_target_properties(pycauset_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 

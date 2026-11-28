@@ -44,12 +44,11 @@ pip install pybind11==2.12.0 pytest psutil plotly ruff   # pybind11 3.x fails in
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
   -Dpybind11_DIR=$(python3 -m pybind11 --cmakedir) \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest \
-  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-as-needed -llapacke" \
-  -DCMAKE_MODULE_LINKER_FLAGS="-Wl,--no-as-needed -llapacke" \
-  -DCMAKE_EXE_LINKER_FLAGS="-Wl,--no-as-needed -llapacke"
+
 cmake --build build/cpp -j1        # all targets: ctest needs the gtest binaries
 ```
-(Ubuntu's OpenBLAS is the pthreads build without LAPACKE, hence the flag. Timings with it
+(Install liblapacke-dev before the first configure: CMakeLists finds it with pkg-config and links
+it; Ubuntu's OpenBLAS has no LAPACKE of its own. Timings with it
 may differ from the source-built OpenBLAS of earlier sessions.)
 
 ## 4. The gates (all must pass before every commit)
@@ -61,7 +60,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check --select F python tests benchmarks tools
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,070 / 6,064 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,072 / 6,066 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -97,8 +96,8 @@ Counts at the last commit: 6,070 / 6,064 / 45 / 4. A drop in a count is a failur
 1. ~~3.8 C-4, the rest~~ (done, session 10).
 2. ~~3.6 C-16, the rest~~ (done, session 10; one open note on float symmetric `materialize`
    in the area file).
-3. **3.4 C-16, the rest** (`review/areas/3.4-dispatch-kernels.md`), then 3.4's other "Open:"
-   lines (GIL for element-wise ops, BLAS dimension checks for gemv / gemm, include blocks).
+3. ~~3.4 C-16 and the GIL / BLAS / factor-assert lines~~ (done, session 10). Left in 3.4: the
+   duplicated include blocks of the Cpu*.cpp files (cosmetic) and C-15's AVX2 copies.
 4. **3.2 C-10:** the antisymmetric `-A` diagonal sign (`review/areas/3.2-object-model.md`).
 5. **3.8 C-9:** generate the stub's class sections from the bindings, plus a mypy check in
    the tests.
