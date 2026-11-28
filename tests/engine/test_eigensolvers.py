@@ -6,10 +6,11 @@ to rounding noise and would scramble a lexicographic complex sort.
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 

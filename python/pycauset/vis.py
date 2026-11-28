@@ -5,16 +5,14 @@ except ImportError:
     go = None
     px = None
 
+import os as _os
 import random
 import warnings
-from typing import Optional
 
 import numpy as np
 
 from ._internal.warnings import PyCausetPerformanceWarning, PyCausetWarning
 from .causet import CausalSet
-
-import os as _os
 
 _PACKAGE_DIR = _os.path.dirname(_os.path.abspath(__file__))
 
@@ -46,7 +44,7 @@ def _engine_subset(causet: CausalSet, indices) -> np.ndarray:
     return np.asarray(C).astype(bool, copy=False)
 
 
-def _subset(n: int, max_points: Optional[int], force: bool, kind: str):
+def _subset(n: int, max_points: int | None, force: bool, kind: str):
     """Return (indices_or_None, note) for the large-set policy .
 
     Above ``max_points`` a seeded random subset is drawn and a
@@ -135,7 +133,7 @@ def plot_embedding(
     causet: CausalSet,
     max_points: int = 50000,
     force: bool = False,
-    title: Optional[str] = None,
+    title: str | None = None,
     marker_size: int = 2,
     show_relations: bool = False,
     max_relations: int = 20000
@@ -286,7 +284,7 @@ def plot_hasse(
     causet: CausalSet,
     max_points: int = 500,
     force: bool = False,
-    title: Optional[str] = None,
+    title: str | None = None,
     marker_size: int = 5,
     line_width: int = 1,
     line_color: str = 'rgba(255, 255, 255, 0.3)'
@@ -406,8 +404,8 @@ def plot_causal_matrix(
     causet: CausalSet,
     max_points: int = 2000,
     force: bool = False,
-    title: Optional[str] = None,
-    color_scale: Optional[str] = None
+    title: str | None = None,
+    color_scale: str | None = None
 ):
     """Visualize the causal matrix as a heatmap.
 

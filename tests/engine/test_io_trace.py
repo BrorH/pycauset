@@ -5,10 +5,10 @@ threshold that the engine never read). Now it lists the kernels the engine ran.
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 native = pc._native
 

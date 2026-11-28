@@ -2,11 +2,11 @@
 import random
 import warnings
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset.causet import CausalSet
+
+import numpy as np
+import pytest
 
 pytest.importorskip("plotly")
 

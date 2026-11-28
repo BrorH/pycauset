@@ -80,7 +80,7 @@ operation, and [[project/protocols/Adding Types|Adding Types]] for a structure o
 
 ### Python
 *   Follow **PEP 8**; use type hints.
-*   `ruff check --select F python tests benchmarks` must be clean (CI gate).
+*   `ruff check python tests benchmarks tools` must be clean (CI gate; rules in pyproject.toml, including the import order: pycauset before NumPy).
 *   Every public function and class has a page under `documentation/docs/` (a test checks).
 
 ## Documentation

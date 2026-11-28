@@ -1,8 +1,8 @@
-import pytest
-
 import pycauset
 from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.submatrix_view import SubmatrixView
+
+import pytest
 
 
 class CountingMatrix:

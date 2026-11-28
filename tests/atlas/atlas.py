@@ -28,17 +28,17 @@ import tempfile
 import time
 import warnings
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
-
 
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
 
 # The atlas checks how each operation computes (values and kernel paths), so the derived-value
 # cache is off here; tests/engine/test_derived_cache.py covers the cache.
 pc._native._set_derived_cache(False)
-import numpy as np
-from pycauset._internal import export_guard
+from pycauset._internal import export_guard  # noqa: E402 (after pycauset and its set-up)
+
+import numpy as np  # noqa: E402 (after pycauset and its set-up)
 
 N = 16  # matrix side; even (antisymmetric inverses), > the accessor threshold's square root
 W = N - 2  # window side
@@ -220,7 +220,18 @@ VIEWS: dict[str, tuple[Callable, Callable, bool]] = {
     "rect_T": (lambda m: m[1:W + 1, 0:W - 3].T, lambda a: a[1:W + 1, 0:W - 3].T, False),
     "rect_T_scaled": (lambda m: m[0:W - 2, 1:W + 1].T * 2.5, None, False),
 }
-LINALG_VIEWS = {"plain", "T", "scaled_int", "scaled_float", "conj", "H", "window0", "window1", "lazy_sum", "conj_cscale"}
+LINALG_VIEWS = {
+    "plain",
+    "T",
+    "scaled_int",
+    "scaled_float",
+    "conj",
+    "H",
+    "window0",
+    "window1",
+    "lazy_sum",
+    "conj_cscale",
+}
 
 
 def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
@@ -283,9 +294,36 @@ def _svals(x):
 OPS: list[Op] = [
     # element-wise, matrix (+) matrix (same dtype, structure, view; a second seed)
     Op("add", "elementwise", lambda x, y: x + y, lambda a, b: a + b, 2, vector=True, exact_dtype=True, resolver="add"),
-    Op("sub", "elementwise", lambda x, y: x - y, lambda a, b: a - b, 2, vector=True, exact_dtype=True, resolver="subtract"),
-    Op("mul", "elementwise", lambda x, y: x * y, lambda a, b: a * b, 2, vector=True, exact_dtype=True, resolver="elementwise_multiply"),
-    Op("div", "elementwise", lambda x, y: x / y, lambda a, b: a / b, 2, vector=True, exact_dtype=True, resolver="divide"),
+    Op(
+        "sub",
+        "elementwise",
+        lambda x, y: x - y,
+        lambda a, b: a - b,
+        2,
+        vector=True,
+        exact_dtype=True,
+        resolver="subtract",
+    ),
+    Op(
+        "mul",
+        "elementwise",
+        lambda x, y: x * y,
+        lambda a, b: a * b,
+        2,
+        vector=True,
+        exact_dtype=True,
+        resolver="elementwise_multiply",
+    ),
+    Op(
+        "div",
+        "elementwise",
+        lambda x, y: x / y,
+        lambda a, b: a / b,
+        2,
+        vector=True,
+        exact_dtype=True,
+        resolver="divide",
+    ),
     Op("neg", "elementwise", lambda x, y: -x, lambda a, b: -a, vector=True, bool_ok=False),
     Op("add_scalar", "elementwise", lambda x, y: x + 3, lambda a, b: a + 3, vector=True),
     Op("radd_scalar", "elementwise", lambda x, y: 3 + x, lambda a, b: 3 + a, vector=True),
@@ -314,25 +352,99 @@ OPS: list[Op] = [
     Op("outer", "product", lambda x, y: pc.outer(x, y), lambda a, b: np.outer(a, b), 2, matrix=False, vector=True),
     # linear algebra
     Op("inv", "linalg", lambda x, y: pc.inv(x), lambda a, b: np.linalg.inv(a), linalg=True, o_n2=False),
-    Op("solve", "linalg", lambda x, y: pc.solve(x, RHS[0]), lambda a, b: np.linalg.solve(a, RHS_REF[0]), linalg=True, o_n2=False),
+    Op(
+        "solve",
+        "linalg",
+        lambda x, y: pc.solve(x, RHS[0]),
+        lambda a, b: np.linalg.solve(a, RHS_REF[0]),
+        linalg=True,
+        o_n2=False,
+    ),
     Op("det", "linalg", lambda x, y: pc.determinant(x), lambda a, b: np.linalg.det(a), linalg=True, o_n2=False),
-    Op("slogdet", "linalg", lambda x, y: pc.slogdet(x), lambda a, b: np.linalg.slogdet(a), linalg=True, o_n2=False, compare="slogdet"),
-    Op("eigvals", "linalg", lambda x, y: pc.eigvals(x), lambda a, b: np.linalg.eigvals(a), linalg=True, o_n2=False, compare="sorted"),
+    Op(
+        "slogdet",
+        "linalg",
+        lambda x, y: pc.slogdet(x),
+        lambda a, b: np.linalg.slogdet(a),
+        linalg=True,
+        o_n2=False,
+        compare="slogdet",
+    ),
+    Op(
+        "eigvals",
+        "linalg",
+        lambda x, y: pc.eigvals(x),
+        lambda a, b: np.linalg.eigvals(a),
+        linalg=True,
+        o_n2=False,
+        compare="sorted",
+    ),
     # Checked by residual (compare="eig"); the reference is what the timing pass measures.
     Op("eig", "linalg", lambda x, y: pc.eig(x), lambda a, b: np.linalg.eig(a), linalg=True, o_n2=False, compare="eig"),
-    Op("eigh", "linalg", lambda x, y: pc.eigh(x), lambda a, b: np.linalg.eigh(a), linalg=True, o_n2=False, compare="eig"),
-    Op("eigvalsh", "linalg", lambda x, y: pc.eigvalsh(x), lambda a, b: np.linalg.eigvalsh(a), linalg=True, o_n2=False, compare="sorted"),
-    Op("svdvals", "linalg", lambda x, y: pc.svdvals(x), lambda a, b: _svals(a), linalg=True, o_n2=False, compare="sorted"),
+    Op(
+        "eigh",
+        "linalg",
+        lambda x, y: pc.eigh(x),
+        lambda a, b: np.linalg.eigh(a),
+        linalg=True,
+        o_n2=False,
+        compare="eig",
+    ),
+    Op(
+        "eigvalsh",
+        "linalg",
+        lambda x, y: pc.eigvalsh(x),
+        lambda a, b: np.linalg.eigvalsh(a),
+        linalg=True,
+        o_n2=False,
+        compare="sorted",
+    ),
+    Op(
+        "svdvals",
+        "linalg",
+        lambda x, y: pc.svdvals(x),
+        lambda a, b: _svals(a),
+        linalg=True,
+        o_n2=False,
+        compare="sorted",
+    ),
     Op("qr", "linalg", lambda x, y: pc.qr(x), lambda a, b: np.linalg.qr(a), linalg=True, o_n2=False, compare="qr"),
     Op("lu", "linalg", lambda x, y: pc.lu(x), lambda a, b: None, linalg=True, o_n2=False, compare="lu"),
-    Op("cholesky", "linalg", lambda x, y: pc.cholesky(x), lambda a, b: np.linalg.cholesky(a), linalg=True, o_n2=False, compare="cholesky"),
+    Op(
+        "cholesky",
+        "linalg",
+        lambda x, y: pc.cholesky(x),
+        lambda a, b: np.linalg.cholesky(a),
+        linalg=True,
+        o_n2=False,
+        compare="cholesky",
+    ),
     Op("pinv", "linalg", lambda x, y: pc.pinv(x), lambda a, b: np.linalg.pinv(a), linalg=True, o_n2=False),
-    Op("matrix_power", "linalg", lambda x, y: pc.matrix_power(x, 3), lambda a, b: np.linalg.matrix_power(a, 3), o_n2=False),
-    Op("lstsq", "linalg", lambda x, y: pc.lstsq(x, RHS[0]), lambda a, b: np.linalg.lstsq(a, RHS_REF[0], rcond=None)[0], linalg=True, o_n2=False, compare="first"),
+    Op(
+        "matrix_power",
+        "linalg",
+        lambda x, y: pc.matrix_power(x, 3),
+        lambda a, b: np.linalg.matrix_power(a, 3),
+        o_n2=False,
+    ),
+    Op(
+        "lstsq",
+        "linalg",
+        lambda x, y: pc.lstsq(x, RHS[0]),
+        lambda a, b: np.linalg.lstsq(a, RHS_REF[0], rcond=None)[0],
+        linalg=True,
+        o_n2=False,
+        compare="first",
+    ),
     # construction, conversion, indexing, persistence
     Op("export", "io", lambda x, y: x, lambda a, b: a, vector=True),
-    Op("getitem", "io", lambda x, y: [x[i, (i * 5) % x.shape[1]] for i in range(x.shape[0])],
-       lambda a, b: [a[i, (i * 5) % a.shape[1]] for i in range(a.shape[0])], per_element=1),
+    Op(
+        "getitem",
+        "io",
+        lambda x, y: [x[i, (i * 5) % x.shape[1]] for i in range(x.shape[0])],
+        lambda a, b: [a[i, (i * 5) % a.shape[1]] for i in range(a.shape[0])],
+        per_element=1,
+    ),
     Op("save_load", "io", lambda x, y: _save_load(x), lambda a, b: a, vector=True),
 ]
 OP_BY_NAME = {o.name: o for o in OPS}
@@ -417,7 +529,11 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     if got.shape != ref.shape:
         return False
     if is_int(dtype) and not linalg:
-        return np.array_equal(got.astype(object), ref.astype(object)) if dtype != "bool" else np.array_equal(got.astype(bool), ref.astype(bool))
+        return (
+            np.array_equal(got.astype(object), ref.astype(object))
+            if dtype != "bool"
+            else np.array_equal(got.astype(bool), ref.astype(bool))
+        )
     tol = (LINALG_TOL if linalg else TOL).get(dtype, 1e-8 if linalg else 1e-12)
     g = got.astype(np.complex128)
     r = ref.astype(np.complex128)
@@ -433,7 +549,10 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
             return False
         g, r = np.where(special, 0, g), np.where(special, 0, r)
     scale = max(1.0, float(np.max(np.abs(r))) if r.size else 1.0)
-    return bool(np.all(np.abs(g - r) <= tol * scale + tol * np.abs(r)) or np.allclose(g, r, rtol=tol, atol=tol * scale, equal_nan=True))
+    return bool(
+        np.all(np.abs(g - r) <= tol * scale + tol * np.abs(r))
+        or np.allclose(g, r, rtol=tol, atol=tol * scale, equal_nan=True)
+    )
 
 
 def _wide(dtype: str):
@@ -595,7 +714,9 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
             pass
     if ok and cell.numpy_dtype and got_dtype in DTYPES:
         nk = np.dtype(cell.numpy_dtype).kind
-        if KIND_ORDER.get(kind(got_dtype), 0) < KIND_ORDER.get(nk, 0) and not (nk == "f" and op.group == "reduction" and op.name == "norm"):
+        if KIND_ORDER.get(kind(got_dtype), 0) < KIND_ORDER.get(nk, 0) and not (
+            nk == "f" and op.group == "reduction" and op.name == "norm"
+        ):
             ok, cell.error = False, f"result kind {got_dtype} below NumPy's {cell.numpy_dtype}"
     cell.outcome = "ok" if ok else "wrong"
     cell.path = classify(cell, op)
@@ -633,7 +754,9 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.compare == "lu":
         p, l, u = got
         recon = np.asarray(p) @ np.asarray(l) @ np.asarray(u)
-        return _close(recon, a.astype(np.complex128), arith, True) or _close(np.asarray(p).T @ np.asarray(l) @ np.asarray(u), a, arith, True)
+        return _close(recon, a.astype(np.complex128), arith, True) or _close(
+            np.asarray(p).T @ np.asarray(l) @ np.asarray(u), a, arith, True
+        )
     if op.compare == "cholesky":
         l = np.asarray(got).astype(np.complex128)
         return _close(l @ l.conj().T, a.astype(np.complex128), arith, True)
@@ -641,7 +764,9 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         s, ld = got
         rs, rld = np.linalg.slogdet(_arith_inputs([a], xdt, True)[0])
         tol_dt = xdt if xdt in _SINGLE else "float64"
-        return _close(np.asarray(ld), np.asarray(rld), tol_dt, True) and _close(np.asarray(s), np.asarray(rs), tol_dt, True)
+        return _close(np.asarray(ld), np.asarray(rld), tol_dt, True) and _close(
+            np.asarray(s), np.asarray(rs), tol_dt, True
+        )
     if op.compare == "first":
         got = got[0] if isinstance(got, tuple) else got
     if op.group == "compare":  # on the operands' own values (the bool result is not the arithmetic dtype)

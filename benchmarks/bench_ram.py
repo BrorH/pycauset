@@ -13,7 +13,6 @@ Usage: python benchmarks/bench_ram.py
 """
 from __future__ import annotations
 
-
 import pycauset as pc
 
 

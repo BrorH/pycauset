@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import contextlib
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import requires_lazy, to_np
 
 native = pc._native

@@ -1,8 +1,8 @@
-import pytest
-
 import pycauset
 from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.submatrix_view import SubmatrixView
+
+import pytest
 
 
 def test_refine_partitions_on_single_block_splits_into_views():

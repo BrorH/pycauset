@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import operator
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 _BIN = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}

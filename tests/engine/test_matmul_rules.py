@@ -5,10 +5,11 @@ what the atlas does not check: which structure each rule returns, and the overfl
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 REAL_TRI = ["float64", "float32", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]

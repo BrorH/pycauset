@@ -134,9 +134,10 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             self._close(a, b, expected)
 
     def test_nested_blockmatrix_matmul_and_persistence_complex(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
-        from pathlib import Path
         import tempfile
+        from pathlib import Path
+
+        from pycauset._internal.blockmatrix import BlockMatrix
 
         Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex_float64")
 
@@ -182,9 +183,10 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             self._close(inner, outer, loaded)
 
     def test_thunk_concurrency_single_eval(self):
-        from pycauset._internal.thunks import ThunkBlock
-        from pycauset._internal.blockmatrix import BlockMatrix
         import threading
+
+        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset._internal.thunks import ThunkBlock
 
         calls = []
 

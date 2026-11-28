@@ -2,10 +2,11 @@
 once and compared with NumPy (moved from the old suite while retiring it, TESTS.md §4)."""
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 
@@ -262,7 +263,9 @@ def test_every_public_name_has_a_doc_page():
 
     docs = Path(__file__).resolve().parents[2] / "documentation" / "docs"
     pages = {p.stem for p in docs.rglob("*.md")}
-    missing = [n for n in sorted(pc.__all__) if f"pycauset.{n}" not in pages and n not in ("spacetime", "synthetic", "vis")]
+    missing = [
+        n for n in sorted(pc.__all__) if f"pycauset.{n}" not in pages and n not in ("spacetime", "synthetic", "vis")
+    ]
     assert not missing, f"public names without a doc page: {missing}"
 
 

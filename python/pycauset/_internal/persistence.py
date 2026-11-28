@@ -9,7 +9,6 @@ import zlib
 from pathlib import Path
 from typing import Any, Protocol
 
-
 _MAGIC = b"PYCAUSET"  # 8 bytes
 _FORMAT_VERSION = 1
 _ENDIAN_LITTLE = 1
@@ -624,7 +623,9 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
     # The payload must be exactly the storage the metadata describes: a shape larger than the
     # payload read the metadata block as values (review 3.9 C-7).
     # (Identity matrices and unit vectors store nothing: their payload is empty.)
-    if structure not in ("identity", "unit_vector") and deps.native._storage_bytes(obj) != int(active_slot["payload_length"]):
+    if structure not in ("identity", "unit_vector") and deps.native._storage_bytes(obj) != int(
+        active_slot["payload_length"]
+    ):
         raise ValueError(
             f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
             f"{dtype} matrix of shape {(rows, cols)} needs {deps.native._storage_bytes(obj)}"
@@ -634,7 +635,11 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
         obj._restore_conjugated()
 
     derived = metadata.get("derived")
-    if derived and isinstance(obj, deps.native.MatrixBase) and metadata.get("derived_engine") == _engine_stamp(deps.native):
+    if (
+        derived
+        and isinstance(obj, deps.native.MatrixBase)
+        and metadata.get("derived_engine") == _engine_stamp(deps.native)
+    ):
         # Only for the bytes they were computed from: a payload edited outside PyCauset (an
         # np.memmap in r+ mode) served the old determinant (review 3.9 C-3). One O(n^2) read,
         # against the O(n^3) a saved determinant spares; files without a checksum are not trusted.

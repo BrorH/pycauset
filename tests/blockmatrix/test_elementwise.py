@@ -1,7 +1,7 @@
-import pytest
-
 from pycauset._internal.blockmatrix import BlockMatrix, block_add
 from pycauset._internal.thunks import StaleThunkError, ThunkBlock
+
+import pytest
 
 
 class ToyMatrix:

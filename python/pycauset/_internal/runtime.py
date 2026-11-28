@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import atexit
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 
 class Runtime:

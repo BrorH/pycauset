@@ -15,9 +15,9 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 
 import os
 import random
+from collections.abc import Sequence
 from importlib import import_module
 from pathlib import Path
-from typing import Optional, Sequence, Union
 
 # Import the native extension relative to this package
 try:
@@ -89,7 +89,7 @@ class CausalSet:
         n: int = None,
         density: float = None,
         spacetime=None,
-        seed: Union[int, str] = None,
+        seed: int | str = None,
         matrix=None,
         validate: bool = True,
     ):
@@ -112,7 +112,8 @@ class CausalSet:
             spacetime (pycauset.spacetime.MinkowskiDiamond, optional): the region to
                 sprinkle into. Defaults to the 2D diamond.
             seed (int | str, optional): Random seed. Defaults to random.
-            matrix (TriangularMatrix of dtype "bool", optional): Pre-existing matrix. If provided, sprinkling is skipped.
+            matrix (TriangularMatrix of dtype "bool", optional): Pre-existing matrix. If provided,
+                sprinkling is skipped.
             validate (bool): When True (default), a supplied `matrix` is validated as a
                 strict partial order (reflexive-free, antisymmetric, transitive).
         """
@@ -340,7 +341,7 @@ class CausalSet:
     def __len__(self):
         return self._n
 
-    def coordinates(self, indices: Optional[Sequence[int]] = None, force: bool = False):
+    def coordinates(self, indices: Sequence[int] | None = None, force: bool = False):
         """
         Retrieve spacetime coordinates for specific elements.
 

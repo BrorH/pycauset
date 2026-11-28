@@ -83,7 +83,7 @@ norecursedirs = [
 
 [tool.ruff]
 target-version = "py310"  # requires-python
-line-length = 100
+line-length = 120
 
 [tool.ruff.lint]
 # Baseline: mechanical, low-risk rules first (pyflakes E/F, import sorting I,
@@ -91,8 +91,25 @@ line-length = 100
 # is cleaned up.
 select = ["E", "F", "I", "UP"]
 
+[tool.ruff.lint.isort]
+# pycauset is imported before NumPy (the BLAS thread policy is set at pycauset's import, F-096):
+# its own section, ahead of the third-party one.
+section-order = ["future", "standard-library", "pycauset", "third-party", "first-party", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+pycauset = ["pycauset"]
+
+[tool.ruff.lint.per-file-ignores]
+# The native extension must be loaded (and the DLL paths set) before the modules that use it.
+"python/pycauset/__init__.py" = ["E402"]
+# Generated from the bindings (tools/gen_stub.py): long signatures, docstrings as written.
+"python/pycauset/__init__.pyi" = ["E501", "E402"]
+# Tests write the PyCauset and NumPy statements side by side (`B[i] = 5; b[i] = 5`) and use the
+# math names (`l` of an LU, `I` an identity).
+"tests/**" = ["E702", "E741", "E731"]
+
 [tool.mypy]
-python_version = "3.8"
+python_version = "3.10"
 # The native extension (pycauset._pycauset) and optional deps have no stubs;
 # ignore missing imports for a permissive baseline.
 ignore_missing_imports = true

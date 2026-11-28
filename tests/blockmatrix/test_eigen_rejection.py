@@ -6,7 +6,9 @@ Verifies that eigen operations properly handle block matrices:
 """
 
 import unittest
+
 import pycauset
+
 import numpy as np
 
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import warnings
 import operator
+import warnings
 from typing import Any
 
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype

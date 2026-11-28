@@ -1,8 +1,8 @@
 import unittest
-import numpy as np
-from pycauset import CausalSet
-from pycauset import spacetime
 
+from pycauset import CausalSet, spacetime
+
+import numpy as np
 import pytest
 
 # Plotly is optional: skip without it (a MagicMock in sys.modules made every test pass whatever
@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("plotly")
 
 from pycauset.vis import plot_embedding
+
 
 class TestVisualization(unittest.TestCase):
     def setUp(self):

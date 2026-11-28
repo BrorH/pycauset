@@ -463,7 +463,7 @@ if(PC_LAPACKE_FOUND)
 endif()
 # Warnings as errors for the engine's own sources (review PLAN 1.8): clean under GCC 13 with
 # -Wall -Wextra (unused parameters aside). Off by default; the Linux CI job turns it on.
-option(PYCAUSET_WERROR "Compile the engine core with -Wall -Wextra -Werror" OFF)
+option(PYCAUSET_WERROR "Compile the engine core and the bindings with -Wall -Wextra -Werror" OFF)
 if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     target_compile_options(pycauset_core PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
@@ -533,6 +533,12 @@ endif()
 
 if(MSVC)
     target_compile_options(_pycauset PRIVATE /bigobj)
+endif()
+
+# The bindings under the same warnings as the core (review PLAN 1.8); pybind11's headers are system
+# includes and stay out of it.
+if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+    target_compile_options(_pycauset PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
 
 # Export symbols for plugins

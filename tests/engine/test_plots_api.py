@@ -2,6 +2,7 @@
 
 import unittest
 import warnings
+
 import pytest
 
 pytest.importorskip("plotly")  # optional dependency: no mocks (review 3.12 C-7)

@@ -7,10 +7,11 @@ and over-allocated, review 3.5; broadcasting raised there, C-3.)
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 native = pc._native

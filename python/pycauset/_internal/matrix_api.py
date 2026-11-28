@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import export_guard
 from . import dtypes as _dtypes
+from . import export_guard
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype
 from .dtypes import normalize_dtype as _normalize_dtype
 from .formatting import MatrixMixin

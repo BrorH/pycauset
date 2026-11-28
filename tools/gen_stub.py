@@ -32,7 +32,9 @@ class _BuiltinBool(ast.NodeTransformer):
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         if node.id == "bool":
-            return ast.copy_location(ast.Attribute(value=ast.Name("builtins", ast.Load()), attr="bool", ctx=ast.Load()), node)
+            return ast.copy_location(
+                ast.Attribute(value=ast.Name("builtins", ast.Load()), attr="bool", ctx=ast.Load()), node
+            )
         return node
 
 

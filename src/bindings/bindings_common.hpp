@@ -11,6 +11,13 @@
 
 namespace py = pybind11;
 
+// pybind11's own types have hidden visibility on GCC / Clang; a struct holding them must too.
+#if defined(__GNUC__) && !defined(_WIN32)
+#define PYCAUSET_BINDINGS_HIDDEN __attribute__((visibility("hidden")))
+#else
+#define PYCAUSET_BINDINGS_HIDDEN
+#endif
+
 void bind_core_classes(py::module_& m);
 void bind_matrix_classes(py::module_& m);
 void bind_vector_classes(py::module_& m);
@@ -117,6 +124,9 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
         return storage_.call_once_and_store_result([]() -> py::object { return (expr); }).get_stored(); \
     }())
 
+// PYCAUSET_PY_ONCE gives a reference to a never-destroyed object; hold it as a py::handle (a
+// `const py::object&` bound to it reads to GCC 13 as a dangling temporary).
+
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile
 // (review 3.4 C-5). The operands' storage is pinned first (shared_mapper() by value), so a
 // close() from another thread cannot free memory the kernel reads (3.7 C-4); the threading
@@ -160,8 +170,8 @@ inline uint64_t index_arg(int64_t i, uint64_t dim) {
 // constructors had their own table: pc.DenseMatrix(2, dtype="bit") raised, pc.zeros accepted
 // it).
 inline pycauset::DataType dtype_arg(const py::handle& dtype) {
-    const py::object& normalize = PYCAUSET_PY_ONCE(py::module_::import("pycauset._internal.dtypes").attr("normalize_dtype"));
-    const py::object& np = PYCAUSET_PY_ONCE(py::module_::import("numpy"));
+    const py::handle normalize = PYCAUSET_PY_ONCE(py::module_::import("pycauset._internal.dtypes").attr("normalize_dtype"));
+    const py::handle np = PYCAUSET_PY_ONCE(py::module_::import("numpy"));
     py::object name = normalize(dtype, py::arg("np_module") = np);
     if (name.is_none()) throw py::type_error("unsupported dtype: " + py::repr(dtype).cast<std::string>());
     return pycauset::parse_dtype_name(name.cast<std::string>());

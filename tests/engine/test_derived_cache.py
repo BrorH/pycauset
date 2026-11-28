@@ -3,10 +3,10 @@ results are kept on the storage and dropped by any write. A cached answer must a
 what NumPy gives for the data as it is now."""
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 native = pc._native
 

@@ -68,7 +68,7 @@ class IOObservability:
             "timestamp": stamp,
         }
 
-    def trace(self, op: str, operands: list[Any]) -> "_Trace":
+    def trace(self, op: str, operands: list[Any]) -> _Trace:
         """Context manager recording `op`'s operands and the kernels the engine ran. A class,
         not a generator: it wraps every traced call (per-call overhead, F-096)."""
         return _Trace(self, op, operands)

@@ -213,11 +213,11 @@ def test_blockmatrix_save_load_roundtrip_with_view_blocks(tmp_path: Path):
 def test_view_blocks_keep_their_dtype_and_values(tmp_path):
     """3.9 C-5: view blocks were copied element by element into a NumPy array whose dtype came
     from a hint table (complex_float16 came back complex_float32)."""
-    import numpy as np
-
     import pycauset as pc
     from pycauset._internal.blockmatrix import BlockMatrix
     from pycauset._internal.submatrix_view import SubmatrixView
+
+    import numpy as np
 
     dense = pc.matrix(np.arange(36.0).reshape(6, 6))
     c16 = pc.zeros((4, 4), dtype="complex_float16")

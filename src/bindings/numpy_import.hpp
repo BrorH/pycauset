@@ -216,7 +216,9 @@ void fill_from_numpy(const py::buffer_info& buf, ptrdiff_t s0, ptrdiff_t s1, uin
 
 enum class ImportAs { Vector, Matrix, Row };  // Row: a 1-D array as a 1 x n matrix
 
-struct NumpyLayout {
+// Hidden like the pybind11 types it holds (-Wattributes: a struct with default visibility and
+// hidden-visibility members).
+struct PYCAUSET_BINDINGS_HIDDEN NumpyLayout {
     py::array array;  // normalised (kept alive while the copy reads it)
     py::buffer_info buf;
     DataType dt;

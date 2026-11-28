@@ -8,10 +8,10 @@ from __future__ import annotations
 import operator
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 REAL = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
         "float16", "float32", "float64"]
@@ -61,7 +61,9 @@ def _operand(dt: str):
         m = pc.zeros((2, 2), dtype=dt)
         m.fill(1 + 1j)
         return m
-    return pc.matrix(np.ones((2, 2), dtype={"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)))
+    return pc.matrix(
+        np.ones((2, 2), dtype={"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt))
+    )
 
 
 @pytest.mark.parametrize("op", list(OPS))

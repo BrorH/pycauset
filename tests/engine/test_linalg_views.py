@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 DTYPES = ["float32", "float64", "complex128", "int32"]

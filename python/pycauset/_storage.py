@@ -1,7 +1,8 @@
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
+
 
 def _normalize(path: Path) -> Path:
     return Path(path).expanduser().resolve()

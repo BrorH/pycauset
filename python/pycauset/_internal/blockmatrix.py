@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_right
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
+from .coercion import safe_rows_cols as _safe_rows_cols
 from .submatrix_view import SubmatrixView
 from .thunks import ThunkBlock
-from .coercion import safe_rows_cols as _safe_rows_cols
 
 _PYCAUSET_MODULE: Any | None = None
 

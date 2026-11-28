@@ -1,10 +1,10 @@
 """Comparisons (review F-128, 3.6 C-7): element-wise bool results against NumPy."""
 import operator
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 OPS = [operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge]
 DTYPES = [np.bool_, np.int8, np.int64, np.uint8, np.uint64, np.float16, np.float32, np.float64,
@@ -38,13 +38,24 @@ def test_views_structures_scalars_broadcasting(op):
     a = np.arange(9.0).reshape(3, 3) - 4
     A = pc.matrix(a)
     cases = [
-        (A.T, a.T), (A * 2, a * 2), (A[0:3, 0:3], a),
-        (pc.IdentityMatrix(3), np.eye(3)), (pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)), np.triu(np.ones((3, 3), bool), 1)),
+        (A.T, a.T),
+        (A * 2, a * 2),
+        (A[0:3, 0:3], a),
+        (pc.IdentityMatrix(3), np.eye(3)),
+        (pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)), np.triu(np.ones((3, 3), bool), 1)),
         (pc.symmetric(a + a.T), a + a.T),
     ]
     for m, x in cases:
-        for other, other_np in ((m, x), (0, 0), (1.5, 1.5), (np.int8(1), np.int8(1)), (x, x), (np.arange(3.0), np.arange(3.0)),
-                                (pc.matrix(np.ones((1, 3))), np.ones((1, 3))), (pc.matrix(np.ones((3, 1))), np.ones((3, 1)))):
+        for other, other_np in (
+            (m, x),
+            (0, 0),
+            (1.5, 1.5),
+            (np.int8(1), np.int8(1)),
+            (x, x),
+            (np.arange(3.0), np.arange(3.0)),
+            (pc.matrix(np.ones((1, 3))), np.ones((1, 3))),
+            (pc.matrix(np.ones((3, 1))), np.ones((3, 1))),
+        ):
             np.testing.assert_array_equal(np.asarray(op(m, other)), op(x, other_np))
     w = A[0:2, 1:3]
     np.testing.assert_array_equal(np.asarray(op(w, w)), op(a[0:2, 1:3], a[0:2, 1:3]))

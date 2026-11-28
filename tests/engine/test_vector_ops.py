@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint64",
@@ -83,7 +84,9 @@ def test_orientation_and_factor_carry_over():
 def test_bit_vectors_of_any_length(n):
     a = np.arange(n) % 3 == 1
     b = np.arange(n) % 2 == 0
-    np.testing.assert_array_equal(to_np(pc.vector(a) * pc.vector(b)), (a & b).astype(to_np(pc.vector(a) * pc.vector(b)).dtype))
+    np.testing.assert_array_equal(
+        to_np(pc.vector(a) * pc.vector(b)), (a & b).astype(to_np(pc.vector(a) * pc.vector(b)).dtype)
+    )
     np.testing.assert_array_equal(to_np(pc.vector(a) * 5), a.astype(np.int32) * 5)
 
 

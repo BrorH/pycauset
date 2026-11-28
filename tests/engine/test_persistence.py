@@ -9,11 +9,12 @@ from __future__ import annotations
 import os
 import struct
 
+import pycauset as pc
+from pycauset._internal import persistence as P
+
 import numpy as np
 import pytest
 
-import pycauset as pc
-from pycauset._internal import persistence as P
 from tests.conftest import to_np
 
 

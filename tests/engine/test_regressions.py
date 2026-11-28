@@ -7,13 +7,13 @@ finding's status.
 from __future__ import annotations
 
 import operator
-
 import warnings
+
+import pycauset as pc
 
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 _BIN = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}
@@ -823,7 +823,9 @@ def test_F126_hermitian_from_a_conjugated_triangle():
     t = pc.TriangularMatrix(2, dtype="complex_float64", has_diagonal=True)
     t[0, 0], t[0, 1], t[1, 1] = 1, 2 + 3j, 4
     u = np.conj(to_np(t))
-    np.testing.assert_array_equal(to_np(pc.HermitianMatrix.from_triangular(t.conj())), np.triu(u) + np.triu(u, 1).conj().T)
+    np.testing.assert_array_equal(
+        to_np(pc.HermitianMatrix.from_triangular(t.conj())), np.triu(u) + np.triu(u, 1).conj().T
+    )
 
 
 @pytest.mark.parametrize("view", [lambda h: h * 2.0, lambda h: h.T, lambda h: h.conj()])
@@ -1090,7 +1092,10 @@ def test_F136_nan_input_gives_numpy_results_not_errors(op):
     def arr(v):
         if isinstance(v, tuple):
             return np.concatenate([np.ravel(np.asarray(x, dtype=complex)) for x in v])
-        return np.ravel(np.asarray(v if not hasattr(v, "shape") or isinstance(v, np.ndarray) else to_np(v), dtype=complex))
+        return np.ravel(
+            np.asarray(v if not hasattr(v, "shape") or isinstance(v, np.ndarray) else to_np(v), dtype=complex)
+        )
+
     assert np.array_equal(np.isnan(arr(got)), np.isnan(arr(want)))
 
 
@@ -1372,7 +1377,9 @@ def test_3_8_C4_structured_constructors_do_not_export_pycauset_input():
         (pc.symmetric, s), (pc.antisymmetric, k), (pc.hermitian, h), (pc.hermitian, s),
         (pc.diagonal, s), (pc.causal_matrix, c), (pc.causal_matrix, c.astype(np.int32)),
     ]
-    inputs = [(f, pc.matrix(x), x) for f, x in cases] + [(pc.diagonal, pc.vector(np.arange(1.0, 5.0)), np.arange(1.0, 5.0))]
+    inputs = [(f, pc.matrix(x), x) for f, x in cases] + [
+        (pc.diagonal, pc.vector(np.arange(1.0, 5.0)), np.arange(1.0, 5.0))
+    ]
     for f, x, ref in inputs:
         before = _exports()
         got = f(x)
@@ -1584,7 +1591,9 @@ def test_3_4_C6_blas_threads_follow_the_budget():
         "print(first, blas.openblas_get_num_threads(), pc.get_num_threads())\n"
     )
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONPATH": str(Path(pc.__file__).parent.parent)}
-    out = subprocess.run([sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True
+    ).stdout.split()
     if out == ["skip"]:
         pytest.skip("no libopenblas.so.0 to query")
     assert out == ["1", "2", "2"]
@@ -1666,10 +1675,12 @@ def test_3_7_C1_closed_objects_raise_instead_of_crashing():
         "import numpy as np, pycauset as pc\n"
         "cases = []\n"
         "for make in (lambda: pc.zeros((3, 3)), lambda: pc.zeros(3)):\n"
-        "    for op in (np.asarray, pc.to_numpy, lambda m: m + 1, pc.sum, lambda m: m[0:2, 0:2] if isinstance(m, pc.MatrixBase) else m[0]):\n"
+        "    window = lambda m: m[0:2, 0:2] if isinstance(m, pc.MatrixBase) else m[0]\n"
+        "    for op in (np.asarray, pc.to_numpy, lambda m: m + 1, pc.sum, window):\n"
         "        m = make(); m.close()\n"
         "        try:\n            op(m); cases.append('no error')\n"
-        "        except ValueError as e:\n            cases.append('ValueError' if 'closed' in str(e) else 'other ' + str(e))\n"
+        "        except ValueError as e:\n"
+        "            cases.append('ValueError' if 'closed' in str(e) else 'other ' + str(e))\n"
         "        except Exception as e:\n            cases.append(type(e).__name__ + ' ' + str(e))\n"
         "print(cases)\n"
     )
@@ -1827,12 +1838,18 @@ def test_3_6_C8_vector_matrix_product_is_1d():
 
 def test_3_6_C9_dot_is_the_1d_matmul():
     """Review 3.6 C-9: three dot implementations with a rule different from matmul's."""
-    for a, b in ((np.array([1.0, 2.0]), np.array([3.0, 4.0])), (np.array([1 + 2j, 3]), np.array([2, 1j])),
-                 (np.array([True, True, False]), np.array([True, False, True])), (np.arange(4, dtype=np.int32), np.arange(4, dtype=np.int32))):
+    for a, b in (
+        (np.array([1.0, 2.0]), np.array([3.0, 4.0])),
+        (np.array([1 + 2j, 3]), np.array([2, 1j])),
+        (np.array([True, True, False]), np.array([True, False, True])),
+        (np.arange(4, dtype=np.int32), np.arange(4, dtype=np.int32)),
+    ):
         A, B = pc.vector(a), pc.vector(b)
         want = pc.matmul(pc.matrix(a.reshape(1, -1)), pc.matrix(b.reshape(-1, 1)))[0, 0]
         assert pc.dot(A, B) == want and A @ B == want
-    np.testing.assert_allclose(pc.dot(pc.vector([1 + 1j, 2]).conj(), pc.vector([1j, 1])), np.dot(np.conj([1 + 1j, 2]), [1j, 1]))
+    np.testing.assert_allclose(
+        pc.dot(pc.vector([1 + 1j, 2]).conj(), pc.vector([1j, 1])), np.dot(np.conj([1 + 1j, 2]), [1j, 1])
+    )
 
 
 def test_3_7_C14_public_surface():
@@ -1900,11 +1917,21 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
     import copy
     import pickle
 
-    objs = [pc.matrix(np.arange(6.0).reshape(2, 3)), pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)) * 3,
-            pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)), pc.TriangularMatrix(3, dtype="float64", has_diagonal=True),
-            pc.symmetric(np.eye(3) + 1), pc.hermitian(np.array([[1, 1j], [-1j, 2]])), pc.diagonal([1.0, 2.0]),
-            pc.IdentityMatrix(3) * 2.0, pc.IdentityMatrix(2, 3), pc.vector([1.0, 2.0]), pc.vector([1, 2]).T, pc.UnitVector(4, 2, dtype="float64") * 3.0,
-            pc.matrix(np.eye(2)).T]
+    objs = [
+        pc.matrix(np.arange(6.0).reshape(2, 3)),
+        pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)) * 3,
+        pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)),
+        pc.TriangularMatrix(3, dtype="float64", has_diagonal=True),
+        pc.symmetric(np.eye(3) + 1),
+        pc.hermitian(np.array([[1, 1j], [-1j, 2]])),
+        pc.diagonal([1.0, 2.0]),
+        pc.IdentityMatrix(3) * 2.0,
+        pc.IdentityMatrix(2, 3),
+        pc.vector([1.0, 2.0]),
+        pc.vector([1, 2]).T,
+        pc.UnitVector(4, 2, dtype="float64") * 3.0,
+        pc.matrix(np.eye(2)).T,
+    ]
     for o in objs:
         for c in (pickle.loads(pickle.dumps(o)), copy.deepcopy(o)):
             assert type(c) is type(o) and c.dtype == o.dtype and c.shape == o.shape, (type(o), type(c))
@@ -1968,7 +1995,16 @@ def test_3_7_C13_indexing_as_numpy():
     """Single-axis keys, masks, 0-d indices, vector keys and structured slices (they raised)."""
     a = np.arange(12.0).reshape(3, 4)
     A = pc.matrix(a)
-    for key in (0, -1, np.int64(2), slice(1, None), [0, 2], a > 5, (np.array(1), 2), (np.array([0, 2]), np.array([1, 3]))):
+    for key in (
+        0,
+        -1,
+        np.int64(2),
+        slice(1, None),
+        [0, 2],
+        a > 5,
+        (np.array(1), 2),
+        (np.array([0, 2]), np.array([1, 3])),
+    ):
         np.testing.assert_array_equal(np.asarray(A[key]), a[key])
     np.testing.assert_array_equal(np.asarray(A[A > 5]), a[a > 5])  # a pycauset bool matrix as mask
     assert [np.asarray(r).tolist() for r in A] == a.tolist()
@@ -2175,7 +2211,9 @@ def test_3_7_C6_element_values_and_arguments_as_numpy():
 
     for dt in ("float64", "float32", "float16", "complex128", "int32", "int8", "bool"):
         for value in (None, "abc", "1.5", "3", "1+2j", 2.5, 1000):
-            assert outcome(pc.matrix(np.zeros((2, 2), dtype=dt)), value) == outcome(np.zeros((2, 2), dtype=dt), value), (dt, value)
+            assert outcome(pc.matrix(np.zeros((2, 2), dtype=dt)), value) == outcome(
+                np.zeros((2, 2), dtype=dt), value
+            ), (dt, value)
     for make in (lambda: pc.DenseMatrix(-1), lambda: pc.TriangularMatrix(-2), lambda: pc.DiagonalMatrix(-1),
                  lambda: pc.SymmetricMatrix(-1), lambda: pc.IdentityMatrix(-1), lambda: pc.DenseVector(-1)):
         with pytest.raises(ValueError, match="negative"):
@@ -2323,8 +2361,14 @@ def test_3_8_C17_dtype_compares_with_numpy_and_every_token():
     A, C = pc.zeros((2, 2)), pc.zeros(2, dtype="complex64")
     assert A.dtype == np.float64 and A.dtype == "float64" and A.dtype == pc.float64 and A.dtype == np.dtype("float64")
     assert A.dtype != np.float32 and not (A.dtype == "nonsense")
-    assert C.dtype == "complex_float32" and C.dtype == "complex64" and C.dtype == np.complex64 and C.dtype == pc.complex64
-    assert {A.dtype: 1}["float64"] == 1 and repr(A.dtype) == "'float64'" and pickle.loads(pickle.dumps(A.dtype)) == "float64"
+    assert (
+        C.dtype == "complex_float32" and C.dtype == "complex64" and C.dtype == np.complex64 and C.dtype == pc.complex64
+    )
+    assert (
+        {A.dtype: 1}["float64"] == 1
+        and repr(A.dtype) == "'float64'"
+        and pickle.loads(pickle.dumps(A.dtype)) == "float64"
+    )
     assert pc.TriangularMatrix(2).dtype == np.float64 and pc.vector([1, 2]).dtype == np.int32
     assert pc.int_ == "int64" and pc.zeros(1, dtype=pc.int_).dtype == np.int_
     assert not hasattr(pc, "float_") and "uint" not in pc.__all__
@@ -2418,9 +2462,15 @@ def test_3_4_C5_kernels_release_the_gil_and_threads_agree():
     A = pc.matrix(a)
     v = pc.vector(rng.random(120))
     jobs = {
-        "matmul": lambda: np.asarray(A @ A), "matvec": lambda: np.asarray(A @ v), "inv": lambda: np.asarray(pc.inv(A)),
-        "solve": lambda: np.asarray(pc.solve(A, v)), "det": lambda: pc.slogdet(A)[1], "eigvalsh": lambda: np.asarray(pc.eigvalsh(A + A.T)),
-        "svd": lambda: np.asarray(pc.svd(A)[1]), "qr": lambda: np.asarray(pc.qr(A)[1]), "cholesky": lambda: np.asarray(pc.cholesky(A @ A.T)),
+        "matmul": lambda: np.asarray(A @ A),
+        "matvec": lambda: np.asarray(A @ v),
+        "inv": lambda: np.asarray(pc.inv(A)),
+        "solve": lambda: np.asarray(pc.solve(A, v)),
+        "det": lambda: pc.slogdet(A)[1],
+        "eigvalsh": lambda: np.asarray(pc.eigvalsh(A + A.T)),
+        "svd": lambda: np.asarray(pc.svd(A)[1]),
+        "qr": lambda: np.asarray(pc.qr(A)[1]),
+        "cholesky": lambda: np.asarray(pc.cholesky(A @ A.T)),
     }
     serial = {k: f() for k, f in jobs.items()}
     results: dict = {}
@@ -2483,7 +2533,9 @@ def test_6_5_bit_matvec_sums_over_the_packed_bits(n, dense):
                         r = v @ M if left else M @ v
                     except OverflowError:
                         assert dt in ("int8", "uint8", "int16", "uint16"), dt
-                        exact = x.astype(np.int64) @ R.astype(np.int64) if left else R.astype(np.int64) @ x.astype(np.int64)
+                        exact = (
+                            x.astype(np.int64) @ R.astype(np.int64) if left else R.astype(np.int64) @ x.astype(np.int64)
+                        )
                         info = np.iinfo(dt)
                         assert exact.min() < info.min or exact.max() > info.max
                         continue

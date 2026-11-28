@@ -7,11 +7,11 @@ operand); values are NumPy's.
 """
 from __future__ import annotations
 
+import pycauset as pc
 
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 DTYPES = ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
@@ -61,7 +61,13 @@ def _scalar_dtype(matrix_dtype: str, s) -> str:
         return "int32" if m == "bool" else m
     if isinstance(s, float):
         return "float64" if m in ints else {"complex_float32": "float32", "complex_float64": "float64"}.get(m, m)
-    return m if m.startswith("complex") else "complex_float64" if m in ints else {"float32": "complex_float32", "float64": "complex_float64", "float16": "complex_float16"}[m]
+    return (
+        m
+        if m.startswith("complex")
+        else "complex_float64"
+        if m in ints
+        else {"float32": "complex_float32", "float64": "complex_float64", "float16": "complex_float16"}[m]
+    )
 
 
 def _expected_dtype(opname: str, matrix_dtype: str, s) -> str | None:

@@ -10,12 +10,12 @@ import gc
 import os
 import threading
 
+import pycauset as pc
+from pycauset._internal import persistence as P
+
 import numpy as np
 import psutil
 import pytest
-
-import pycauset as pc
-from pycauset._internal import persistence as P
 
 
 def test_header_fuzzing_never_loads_garbage(tmp_path):

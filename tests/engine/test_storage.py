@@ -5,10 +5,10 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 @pytest.fixture

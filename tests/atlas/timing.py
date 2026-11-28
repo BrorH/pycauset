@@ -27,14 +27,14 @@ import time
 import warnings
 import zlib
 
-
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
 
 # Time the computation, not the derived-value cache (a repeated det / sum / norm of the same
 # object is served from it).
 pc._native._set_derived_cache(False)
-import numpy as np
-from tests.atlas import atlas as A
+import numpy as np  # noqa: E402 (after pycauset and its set-up)
+
+from tests.atlas import atlas as A  # noqa: E402 (after pycauset and its set-up)
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "review", "atlas")
 N_QUADRATIC = 1024  # O(n^2) operations: 1M elements
@@ -70,7 +70,7 @@ def _paired(f_np, f_pc, rounds=2):
 
 # Built operands, reused across the views of one cell (the innermost loop). A small LRU: an
 # unbounded cache held every 1024 x 1024 operand of the pass (14 GB, OOM-killed).
-_OPERANDS: "collections.OrderedDict" = collections.OrderedDict()
+_OPERANDS: collections.OrderedDict = collections.OrderedDict()
 _OPERANDS_MAX = 6
 
 
@@ -268,7 +268,13 @@ def render(rows, overhead=None) -> str:
         worst = min(rs, key=lambda r: r["speed"])
         out.append(f"| {op} | {len(rs)} | {statistics.median(sp):.2f} | {worst['speed']:.2f} "
                    f"({worst['dtype']} {worst['structure']} {worst['view']}) | {sum(s < 0.9 for s in sp)} |")
-    out += ["", "## Per dtype (all operations)", "", "| dtype | cells | median speed | below 0.9 |", "|---|---|---|---|"]
+    out += [
+        "",
+        "## Per dtype (all operations)",
+        "",
+        "| dtype | cells | median speed | below 0.9 |",
+        "|---|---|---|---|",
+    ]
     by_dt = collections.defaultdict(list)
     for r in ok:
         by_dt[r["dtype"]].append(r["speed"])
@@ -280,7 +286,13 @@ def render(rows, overhead=None) -> str:
     for r in sorted(ok, key=lambda r: r["speed"])[:60]:
         out.append(f"| {r['key']} | {r['n']} | {r['t_pc'] * 1e3:.2f} | {r['t_np'] * 1e3:.2f} | {r['speed']:.2f} |")
     if overhead:
-        out += ["", "## Per-call overhead (4-element operands)", "", "| call | PyCauset µs | NumPy µs |", "|---|---|---|"]
+        out += [
+            "",
+            "## Per-call overhead (4-element operands)",
+            "",
+            "| call | PyCauset µs | NumPy µs |",
+            "|---|---|---|",
+        ]
         out += [f"| {k} | {v[0]:.1f} | {v[1]:.1f} |" for k, v in overhead.items()]
     errs = [r for r in rows if "error" in r]
     if errs:

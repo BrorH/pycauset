@@ -11,10 +11,10 @@ import subprocess
 import sys
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 def _caught(fn):
@@ -75,7 +75,9 @@ def test_numpy_imported_first_imports_under_warnings_as_errors():
     code = "import numpy; import pycauset; print(pycauset._numpy_imported_first)"
     env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_THREAD_TIMEOUT"}
     env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(pc.__file__)))
-    r = subprocess.run([sys.executable, "-W", "error", "-c", code], capture_output=True, text=True, env=env, timeout=120)
+    r = subprocess.run(
+        [sys.executable, "-W", "error", "-c", code], capture_output=True, text=True, env=env, timeout=120
+    )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "True"
 

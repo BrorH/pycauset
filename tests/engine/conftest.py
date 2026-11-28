@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import warnings
 
-import pytest
-
 import pycauset as pc
+
+import pytest
 
 
 @pytest.fixture(autouse=True, scope="session")

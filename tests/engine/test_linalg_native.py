@@ -6,10 +6,11 @@ NumPy runs behind the call.
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 
@@ -174,7 +175,9 @@ def test_outer_any_lengths_numpy_dtype(da, db):
 
 def test_outer_of_views():
     v = pc.vector(np.array([1 + 2j, 3j]))
-    np.testing.assert_array_equal(to_np(pc.outer(v.conj(), v * 2)), np.outer(np.conj([1 + 2j, 3j]), np.array([1 + 2j, 3j]) * 2))
+    np.testing.assert_array_equal(
+        to_np(pc.outer(v.conj(), v * 2)), np.outer(np.conj([1 + 2j, 3j]), np.array([1 + 2j, 3j]) * 2)
+    )
 
 
 @pytest.mark.parametrize("dtype", ["int32", "float64", "complex128", "float16"])

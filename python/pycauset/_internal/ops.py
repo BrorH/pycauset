@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import functools
-
 from typing import Any
 
 from .coercion import safe_rows_cols as _safe_rows_cols

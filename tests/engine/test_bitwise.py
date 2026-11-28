@@ -5,10 +5,11 @@ the vector path, the PyCauset extras (nand, nor, xnor) and the error types.
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 PAIRS = [("bool", "bool"), ("bool", "int32"), ("int8", "uint8"), ("uint8", "uint16"), ("int32", "uint32"),

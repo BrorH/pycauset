@@ -23,7 +23,7 @@ if pc._numpy_imported_first:
     raise SystemExit("scenario_benchmarks.py: NumPy was imported before pycauset; run it as a script")
 pc._native._set_derived_cache(False)  # time the computation, not a cached answer
 
-import numpy as np
+import numpy as np  # noqa: E402 (after pycauset and its set-up)
 
 
 def _best(fn, *, repeat: int, number: int) -> float:
@@ -57,7 +57,9 @@ def main() -> None:
         pc_t = _best(pc_fn, repeat=repeat, number=number)
         it = _best(int_fn, repeat=repeat, number=number) if n <= 1024 else float("nan")  # int64 is O(n^3) Python-speed
         ft = _best(f32_fn, repeat=repeat, number=number)
-        print(f"{name:<34} {pc_t * 1e3:>10.3f} {it * 1e3:>10.3f} {ft * 1e3:>10.3f} {it / pc_t:>8.2f}x {ft / pc_t:>7.2f}x")
+        print(
+            f"{name:<34} {pc_t * 1e3:>10.3f} {it * 1e3:>10.3f} {ft * 1e3:>10.3f} {it / pc_t:>8.2f}x {ft / pc_t:>7.2f}x"
+        )
 
     with warnings.catch_warnings():
         # bit @ bit counts in int32: the notice is expected here, not news.

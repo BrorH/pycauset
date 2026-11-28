@@ -62,7 +62,9 @@ def test_3_8_C9_mypy_resolves_the_stub(tmp_path):
     env["MYPYPATH"] = str(stubs)
     r = subprocess.run([sys.executable, "-m", "mypy", "--config-file", "/dev/null", "--no-incremental",
                         "--follow-imports", "silent", str(use)], cwd=tmp_path, env=env, capture_output=True, text=True)
-    revealed = {int(m.group(1)): m.group(2) for m in re.finditer(r"use\.py:(\d+): note: Revealed type is \"(.*)\"", r.stdout)}
+    revealed = {
+        int(m.group(1)): m.group(2) for m in re.finditer(r"use\.py:(\d+): note: Revealed type is \"(.*)\"", r.stdout)
+    }
     expected = {i + 1: m.group(1) for i, line in enumerate(use.read_text().splitlines())
                 if (m := re.search(r"# R: (.*)$", line))}
     assert expected and revealed == expected, r.stdout

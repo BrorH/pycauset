@@ -8,8 +8,8 @@ R1 offers the Minkowski causal diamond in any dimension; the rest of the spaceti
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from importlib import import_module
-from typing import Sequence
 
 import numpy as np
 

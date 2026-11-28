@@ -6,10 +6,11 @@ with NumPy on the same computation, exactly (integer arithmetic wraps like NumPy
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import LAZY, requires_lazy, to_np
 
 N = 9

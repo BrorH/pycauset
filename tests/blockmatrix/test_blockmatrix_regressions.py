@@ -1,10 +1,10 @@
 """Block-matrix regressions from review 3.10 (review/areas/3.10-block-matrices.md)."""
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.thunks import StaleThunkError
+
+import numpy as np
+import pytest
 
 
 def _grid(a):
@@ -141,7 +141,9 @@ def test_3_10_C6_block_exports_go_through_the_one_guard():
     for obj in (product, grid, product.get_block(0, 0)):
         with pytest.raises(ValueError, match="copy"):
             np.asarray(obj, copy=False)
-    np.testing.assert_array_equal(np.asarray(grid, dtype=np.float32), np.hstack([np.ones((4, 4)), np.full((4, 4), 2.0)]))
+    np.testing.assert_array_equal(
+        np.asarray(grid, dtype=np.float32), np.hstack([np.ones((4, 4)), np.full((4, 4), 2.0)])
+    )
 
 
 def test_3_10_C8_scalars_negation_transposes_slices_and_indices():
@@ -194,12 +196,15 @@ def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
     grids = [
         BlockMatrix([[BlockMatrix([[a]])]]).refine_partitions(row_partitions=[0, 1, 4], col_partitions=[0, 4]),
         BlockMatrix([[(BlockMatrix([[a]]) @ BlockMatrix([[b]])).get_block(0, 0)]]).refine_partitions(
-            row_partitions=[0, 2, 4], col_partitions=[0, 4]),
+            row_partitions=[0, 2, 4], col_partitions=[0, 4]
+        ),
         BlockMatrix([[np.arange(4.0).reshape(2, 2)]]),
-        BlockMatrix([[pc.diagonal([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]).refine_partitions(
-            row_partitions=[0, 2, 4], col_partitions=[0, 2, 4, 6, 8]),
+        BlockMatrix(
+            [[pc.diagonal([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]
+        ).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 2, 4, 6, 8]),
         BlockMatrix([[pc.matrix(np.array([[1 + 1j, 2], [3, 4j]]), dtype="complex_float16")]]).refine_partitions(
-            row_partitions=[0, 1, 2], col_partitions=[0, 2]),
+            row_partitions=[0, 1, 2], col_partitions=[0, 2]
+        ),
     ]
     for k, g in enumerate(grids):
         p = tmp_path / f"g{k}.pycauset"

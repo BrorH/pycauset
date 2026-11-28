@@ -1,9 +1,9 @@
 # Type-checked by tests/engine/test_typing.py (mypy, against python/pycauset/__init__.pyi only).
 from typing import reveal_type
 
-import numpy as np
-
 import pycauset as pc
+
+import numpy as np
 
 A = pc.matrix(np.ones((2, 2)))
 reveal_type(A)  # R: pycauset.MatrixBase

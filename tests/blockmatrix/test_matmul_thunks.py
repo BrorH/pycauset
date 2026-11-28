@@ -1,10 +1,10 @@
-import pytest
-
 import threading
 import time
 
 from pycauset._internal.blockmatrix import BlockMatrix, block_matmul
 from pycauset._internal.thunks import StaleThunkError, ThunkBlock
+
+import pytest
 
 
 class ToyMatrix:

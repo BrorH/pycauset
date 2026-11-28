@@ -52,7 +52,12 @@ def _merge(cells, only):
 def summary_line(cells) -> str:
     n = collections.Counter(c.outcome for c in cells)
     p = collections.Counter(c.path for c in cells if c.outcome == "ok")
-    return f"{len(cells)} cells: " + ", ".join(f"{k} {v}" for k, v in n.most_common()) + " | ok paths: " + ", ".join(f"{k} {v}" for k, v in p.most_common())
+    return (
+        f"{len(cells)} cells: "
+        + ", ".join(f"{k} {v}" for k, v in n.most_common())
+        + " | ok paths: "
+        + ", ".join(f"{k} {v}" for k, v in p.most_common())
+    )
 
 
 def render(cells) -> str:
@@ -75,23 +80,44 @@ def render(cells) -> str:
         for c in sel:
             groups[(c.op, (c.error or ",".join(c.kernels))[:90])].append(c)
         for (op, why), cs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
-            keys = ", ".join(sorted({f"{c.dtype}{'x' + c.dtype2 if c.dtype2 else ''}/{c.structure}{'x' + c.structure2 if c.structure2 else ''}/{c.view}" for c in cs})[:8])
+            keys = ", ".join(
+                sorted(
+                    {
+                        f"{c.dtype}{'x' + c.dtype2 if c.dtype2 else ''}/"
+                        f"{c.structure}{'x' + c.structure2 if c.structure2 else ''}/{c.view}"
+                        for c in cs
+                    }
+                )[:8]
+            )
             more = f" (+{len(cs) - 8})" if len(cs) > 8 else ""
             out.append(f"* **{op}** ×{len(cs)} — {why or 'no error'}: {keys}{more}")
         out.append("")
 
-    unavailable = collections.Counter((c.structure, c.dtype) for c in cells if c.outcome == "unavailable" and not c.error.startswith("view"))
+    unavailable = collections.Counter(
+        (c.structure, c.dtype) for c in cells if c.outcome == "unavailable" and not c.error.startswith("view")
+    )
     views_missing = collections.Counter((c.structure, c.dtype, c.view) for c in cells if c.error.startswith("view"))
-    out += ["## Operand availability", "",
-            "Structures not offered for a dtype: " + ", ".join(sorted({f"{s}/{d}" for s, d in unavailable})) + ".", "",
-            "Views not offered (structure/dtype/view): " + ", ".join(sorted({f"{s}/{d}/{v}" for s, d, v in views_missing})) + ".", ""]
+    out += [
+        "## Operand availability",
+        "",
+        "Structures not offered for a dtype: " + ", ".join(sorted({f"{s}/{d}" for s, d in unavailable})) + ".",
+        "",
+        "Views not offered (structure/dtype/view): "
+        + ", ".join(sorted({f"{s}/{d}/{v}" for s, d, v in views_missing}))
+        + ".",
+        "",
+    ]
 
     untraced = collections.Counter(c.op for c in cells if c.outcome == "ok" and not c.kernels)
     out += ["## Cells with no kernel trace", "", "Kernels that set no `debug_trace` name (the path is then inferred "
             "from the counters alone): " + ", ".join(f"{k} ×{v}" for k, v in untraced.most_common()) + ".", ""]
 
     # per-operation grids (same-operand cells, RAM)
-    by = {(c.op, c.structure, c.dtype, c.view): c for c in cells if not c.dtype2 and not c.structure2 and c.storage == "ram"}
+    by = {
+        (c.op, c.structure, c.dtype, c.view): c
+        for c in cells
+        if not c.dtype2 and not c.structure2 and c.storage == "ram"
+    }
     for op in OPS:
         views = [v for v in VIEWS if any((op.name, s, d, v) in by for s in STRUCTURES for d in DTYPES)]
         if not views:

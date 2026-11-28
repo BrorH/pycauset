@@ -28,7 +28,7 @@ if pc._numpy_imported_first:  # (NumPy's timings would be the spinning threads, 
 # object is served from it).
 pc._native._set_derived_cache(False)
 
-import numpy as np
+import numpy as np  # noqa: E402 (after pycauset and its set-up)
 
 N = 1024  # matrix ops
 NV = 1_000_000  # vector/memory-bound ops

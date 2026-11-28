@@ -9,7 +9,6 @@ except ImportError:
 import contextlib as _contextlib
 import operator as _operator
 import os
-import warnings
 
 # Thread pools: OpenMP (our element-wise kernels), our OpenBLAS, and NumPy's own bundled
 # OpenBLAS share the cores. By default each pool spins after a call (libgomp's active wait;
@@ -18,6 +17,7 @@ import warnings
 # Both libraries read these once when they load, so they are set before the native module is
 # imported (NumPy's OpenBLAS may already be loaded and keep its setting). A user value wins.
 import sys as _sys
+import warnings
 
 # NumPy imported first, with no timeout set: its OpenBLAS threads already spin after every call
 # and PyCauset's BLAS operations next to them ran up to 50x slower (norm of 1024 x 1024: 32 ms
@@ -35,22 +35,23 @@ from pathlib import Path
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 
+import numpy as _np  # a dependency (pyproject); the native module needs it too
+
 from ._internal import coercion as _coercion
+from ._internal import dtypes as _dtypes
 from ._internal import export_guard as _export_guard
 from ._internal import factories as _factories
 from ._internal import formatting as _formatting
 from ._internal import io_observability as _io_observability
-from ._internal import dtypes as _dtypes
 from ._internal import matrix_api as _matrix_api
 from ._internal import native as _native_mod
 from ._internal import ops as _ops
-from ._internal.thunks import StaleThunkError as StaleThunkError
 from ._internal import persistence as _persistence
 from ._internal import runtime as _runtime_mod
+from ._internal.thunks import StaleThunkError as StaleThunkError
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
 )
-
 from ._internal.warnings import (
     PyCausetOverflowRiskWarning as PyCausetOverflowRiskWarning,
 )
@@ -63,8 +64,6 @@ from ._internal.warnings import (
 from ._internal.warnings import (
     PyCausetWarning as PyCausetWarning,
 )
-
-import numpy as _np  # a dependency (pyproject); the native module needs it too
 
 # Public dtype tokens (NumPy's names): the constructors take them, and a matrix's `.dtype`
 # compares equal to them (and to NumPy's own dtypes). `int_` is NumPy's (int64; PyCauset's
@@ -149,15 +148,13 @@ def _matrix_desc(matrix: Any) -> str:
 _native_mod.configure_windows_dll_search_paths(package_dir=os.path.dirname(__file__))
 _native = _native_mod.import_native_extension(package=__name__)
 
-from ._storage import cleanup_storage
-
 # Causal sets (R1: sprinkling into the Minkowski diamond, the order methods, synthetic
 # orders). Fields, plots and the rest of the spacetime library are parked in
 # experimental/physics.
 from . import spacetime as spacetime
 from . import synthetic as synthetic
+from ._storage import cleanup_storage
 from .causet import CausalSet
-
 
 # Internal/test helper: the promotion resolver's decision for (op, a_dtype, b_dtype).
 _debug_resolve_promotion = _native._debug_resolve_promotion
@@ -850,7 +847,9 @@ def asarray(a: Any, dtype: Any = None) -> Any:
     """A pycauset vector (1-D) or matrix (2-D) of an array-like, as NumPy's `asarray`: a pycauset
     object is returned as it is (no copy) when no other dtype is asked for; NumPy arrays, lists and
     tuples are imported (one import path with `matrix` / `vector`)."""
-    if isinstance(a, (_native.MatrixBase, _native.VectorBase)) and (dtype is None or _matrix_api.dtype_or_raise(dtype) == a.dtype):
+    if isinstance(a, (_native.MatrixBase, _native.VectorBase)) and (
+        dtype is None or _matrix_api.dtype_or_raise(dtype) == a.dtype
+    ):
         return a
     arr = _np.asarray(a)
     if arr.ndim not in (1, 2):

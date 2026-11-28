@@ -7,10 +7,11 @@ applied exactly once.
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 N = 37  # odd, and not a multiple of the 64-element tile
@@ -116,7 +117,9 @@ def _structured(kind, dtype, rng):
     return m
 
 
-STRUCT_CASES = [("dense", d) for d in ("float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64")]
+STRUCT_CASES = [
+    ("dense", d) for d in ("float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64")
+]
 STRUCT_CASES += [(k, "float64") for k in ("triangular", "symmetric", "antisymmetric", "diagonal")]
 SCALAR_VIEWS = {"T": lambda m: m.T, "conj": lambda m: m.conj(), "H": lambda m: m.H, "scaled_T": lambda m: (m * 2.0).T}
 SCALAR_OPS = {"A+s": lambda x: x + 1.5, "s-A": lambda x: 1.5 - x, "A-s": lambda x: x - 1.5,

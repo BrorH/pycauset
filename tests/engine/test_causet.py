@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import math
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 def _minkowski_order(x: np.ndarray) -> np.ndarray:
