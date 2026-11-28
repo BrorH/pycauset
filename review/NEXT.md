@@ -81,16 +81,19 @@ Counts at the last commit: 6,078 / 6,072 / 45 / 4. A drop in a count is a failur
 - Commit with a message saying what changed and why (review item / F-id), then push. Use the
   commit trailer your session's instructions give you.
 
-## 6. State at handoff
+## 6. State at handoff (session 10)
 - Phase 3 (area reviews): every R1 area is reviewed; the status of each is in the PLAN.md
-  Phase 3 table (updated at this handoff). Leftovers worth doing next are in §7; the
-  area files' "Open:" lines are the full list.
-- Phase 6 (speed): PLAN 6.5 (causal-matrix kernels) done tonight: `C @ C` at n = 2000 6 ms
-  vs NumPy float32 25 ms; `(C @ C) @ C` 24 vs 72 ms; bit matvec 0.007 ms at n = 256.
-  `benchmarks/parity.py` (2026-11-28): 8 of 12 rows at parity; below: dot 0.39x, import
-  0.83x, save 0.84x, matmul 0.90-1.2x (noisy).
+  Phase 3 table. Session 10 closed 3.8 C-4 and C-9, 3.6 C-16, 3.4 C-16 / C-18 / C-5, and
+  decided 3.2 C-10 (documented). The area files' "Open:" lines are the full list of leftovers.
+- Phase 1: 1.8 done (bindings under `PYCAUSET_WERROR`, ruff E/F/I/UP gated in CI).
+- Phase 6 (speed): 6.5 and 6.6 done. `benchmarks/parity.py` (session 10): 9 of 12 rows at
+  parity; below: dot 0.44x, save 0.81x (the crash-safe write's floor), matmul 0.85-1.2x (noisy).
+  6.0 designed (`review/features/ONE_OPENBLAS.md`).
+- Tooling added in session 10: `tools/gen_stub.py` (the stub's classes from the bindings; run it
+  after a binding change), `tests/engine/test_typing.py` (stubtest + mypy), the isort rule
+  "pycauset before NumPy".
 - Tried and reverted (do not retry as is): 2,048-element dot blocks; a spinning thread pool
-  (PLAN 6.2 records why).
+  (PLAN 6.2 records why); MADV_HUGEPAGE for heap blocks below 32 MiB (slower `A + B`, PLAN 6.6).
 
 ## 7. Work queue, in this order
 1. ~~3.8 C-4, the rest~~ (done, session 10).
