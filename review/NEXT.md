@@ -19,7 +19,7 @@ previous conversation.
 2. `review/README.md`: how the review workspace is organised and its rules.
 3. `review/PLAN.md`: phases and what is open (`[ ]` and `[~]`).
 4. The end of `review/LOG.md` (session 9).
-5. `review/RESTRUCTURE.md` §3.1: decisions already made (item 12: session 9). Do not
+5. `review/RESTRUCTURE.md` §3.1: decisions already made (item 12: session 9, item 13: session 10). Do not
    re-open them.
 6. For any item you pick up: its `review/areas/<area>.md` section and its FINDINGS entry.
 7. Before changing an operation or a type: `documentation/project/protocols/Adding
@@ -60,7 +60,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check --select F python tests benchmarks tools
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,072 / 6,066 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,073 / 6,067 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -98,7 +98,7 @@ Counts at the last commit: 6,072 / 6,066 / 45 / 4. A drop in a count is a failur
    in the area file).
 3. ~~3.4 C-16 and the GIL / BLAS / factor-assert lines~~ (done, session 10). Left in 3.4: the
    duplicated include blocks of the Cpu*.cpp files (cosmetic) and C-15's AVX2 copies.
-4. **3.2 C-10:** the antisymmetric `-A` diagonal sign (`review/areas/3.2-object-model.md`).
+4. ~~3.2 C-10~~ (decided, session 10: documented; RESTRUCTURE §3.1 item 13).
 5. **3.8 C-9:** generate the stub's class sections from the bindings, plus a mypy check in
    the tests.
 6. **PLAN 1.8:** warnings-as-errors build for our own code.

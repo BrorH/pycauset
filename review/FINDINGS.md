@@ -1661,7 +1661,8 @@ the entry (the history is useful). New findings go at the bottom with the next f
     the accelerator up per call; the `IOAccelerator` Python class is gone.
 
 ### F-126 Object-model view bugs: structure kept wrongly, views ignored or dropped
-- **Status:** fixed (session 9; area 3.2 review, C-4 to C-9, C-11 to C-13). Open: C-10
+- **Status:** fixed (session 9; area 3.2 review, C-4 to C-9, C-11 to C-13). C-10 decided (session
+  10): documented as the one NumPy difference (signed zero), not changed. Was open: C-10
   (antisymmetric `-A` diagonal is +0.0, NumPy -0.0) and C-14 (`A / s` computed as
   `A * (1/s)`, an ulp off; an eager path would make `H / 3` dense, since complex results
   lose their structure class there).

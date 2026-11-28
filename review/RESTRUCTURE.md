@@ -216,6 +216,17 @@ engine and everything behind it is C++.* Python is a thin packaging layer.
     - Benchmarks: five scripts deleted; `parity.py`, `scenario_benchmarks.py`, `bench_ram.py`
       kept (BENCHMARKS.md).
 
+13. **Technical decisions of session 10** (tech lead). Do not re-open them without a new reason:
+    - The antisymmetric diagonal reads +0.0 for `A.T`, `-A` and `A * -1.0` (3.2 C-10): `A.T` and
+      `-A` share one representation (factor -1). Telling them apart needs a new view flag through
+      every typed reader, the raw-row reader, persistence and pickling, for the sign of a zero on
+      a diagonal that is zero by construction. Documented on the class page as the one difference.
+    - One normaliser `convert(a, dt, Keep)` plus `write_out` (3.6 C-16).
+    - `eig` / `lu` keep LAPACKE's row-major layout (3.4 C-16): `getrf` of A^T is not the LU of A,
+      and geev of A^T orders eigenvalues differently from NumPy.
+    - `causal_matrix(data, **kwargs)` raises TypeError for keyword arguments (they applied only
+      to a size).
+
 ### 3.2 Product questions for the creative director (open)
 A. **[Decided by maintainer 2026-11-24] Scope for R1:** all 16 dtypes (§3.1 item 10).
    **Keep and test:** skew-symmetric eigensolvers (`eigvals_skew`, `eig_skew`) and

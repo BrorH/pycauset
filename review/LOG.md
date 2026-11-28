@@ -867,3 +867,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   operands; int-via-dgemm work buffers are storage; Arnoldi's dense path one typed read;
   `-fopenmp-simd` always; integer matmul asserts factor 1. eig/lu row-major kept (reasons in the
   area file). Gates 6,072 / 6,066 / 45 / 4.
+- 3.2 C-10 decided: documented (signed zero on the antisymmetric diagonal), RESTRUCTURE §3.1 item 13.

@@ -1552,6 +1552,19 @@ def test_3_4_C16_int_matmul_work_buffers_and_small_arnoldi():
                                sorted(np.linalg.eigvalsh(2 * np.array([[2.0, 1.0], [1.0, 3.0]]))))
 
 
+def test_3_2_C10_antisymmetric_diagonal_is_plus_zero_documented():
+    """Review 3.2 C-10 (decided, session 10: documented, not changed): A.T and -A share one
+    representation (factor -1), so the diagonal is +0.0 for both; NumPy's -a has -0.0. Every
+    other value matches NumPy."""
+    k = np.array([[0.0, 2.0, -1.0], [-2.0, 0.0, 4.0], [1.0, -4.0, 0.0]])
+    A = pc.antisymmetric(k)
+    for got, want in ((A, k), (A.T, k.T), (-A, -k), (A * -1.0, k * -1.0)):
+        g = np.asarray(got)
+        np.testing.assert_array_equal(g, want)
+        assert not np.signbit(np.diag(g)).any()
+        assert got[1, 1] == 0.0 and not np.signbit(got[1, 1])
+
+
 def test_3_4_C6_blas_threads_follow_the_budget():
     """Review 3.4 C-6: every float64 GEMM raised OpenBLAS to all hardware threads, even with
     OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS."""
