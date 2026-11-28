@@ -34,4 +34,5 @@ PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cachepr
 PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x structure x view
 PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md
 PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, review/atlas/TIMING.md
+PYTHONPATH=python python tools/gen_stub.py               # after a binding change: the stub's classes
 ```

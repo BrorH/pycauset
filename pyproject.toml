@@ -38,10 +38,15 @@ test = [
     "pytest",
     "psutil",
     "plotly>=5.0.0",
+    # The type stub's checks (tests/engine/test_typing.py, tools/gen_stub.py): the stubgen version
+    # is pinned because its output format is the committed stub's.
+    "mypy>=1.10",
+    "pybind11-stubgen==3.0.0",
 ]
 dev = [
     "ruff",
-    "mypy",
+    "mypy>=1.10",
+    "pybind11-stubgen==3.0.0",
     "pytest",
     "psutil",
 ]

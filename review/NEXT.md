@@ -40,7 +40,7 @@ If the container cannot download from GitHub (CMake's FetchContent fails with 40
 session 10), use system packages instead:
 ```
 apt-get update && apt-get install -y --no-install-recommends libopenblas-dev liblapacke-dev libspectra-dev libgtest-dev
-pip install pybind11==2.12.0 pytest psutil plotly ruff   # pybind11 3.x fails in bind_vector.cpp
+pip install pybind11==2.12.0 pytest psutil plotly ruff mypy pybind11-stubgen==3.0.0   # pybind11 3.x fails in bind_vector.cpp
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
   -Dpybind11_DIR=$(python3 -m pybind11 --cmakedir) \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest \
@@ -60,7 +60,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check --select F python tests benchmarks tools
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,073 / 6,067 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,076 / 6,070 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -99,8 +99,8 @@ Counts at the last commit: 6,073 / 6,067 / 45 / 4. A drop in a count is a failur
 3. ~~3.4 C-16 and the GIL / BLAS / factor-assert lines~~ (done, session 10). Left in 3.4: the
    duplicated include blocks of the Cpu*.cpp files (cosmetic) and C-15's AVX2 copies.
 4. ~~3.2 C-10~~ (decided, session 10: documented; RESTRUCTURE §3.1 item 13).
-5. **3.8 C-9:** generate the stub's class sections from the bindings, plus a mypy check in
-   the tests.
+5. ~~3.8 C-9~~ (done, session 10: `tools/gen_stub.py`, `tests/engine/test_typing.py`). After a
+   binding change, regenerate the stub (CLAUDE.md).
 6. **PLAN 1.8:** warnings-as-errors build for our own code.
 7. **Phase 6:** 6.6 (import / save rows), 6.0 (one OpenBLAS per process: the real fix for the
    dot gap), 6.2 (thread pool), 6.4 (out-of-core benchmark on a real disk).

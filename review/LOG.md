@@ -868,3 +868,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `-fopenmp-simd` always; integer matmul asserts factor 1. eig/lu row-major kept (reasons in the
   area file). Gates 6,072 / 6,066 / 45 / 4.
 - 3.2 C-10 decided: documented (signed zero on the antisymmetric diagonal), RESTRUCTURE §3.1 item 13.
+- 3.8 C-9 finished: stub classes and __all__ generated from the bindings (tools/gen_stub.py); stubtest and mypy in tests/engine/test_typing.py found missing int8/int64/uint tokens, a placeholder CausalSet and wrong zeros/ones/empty defaults (fixed). Gates 6,076 / 6,070 / 45 / 4.

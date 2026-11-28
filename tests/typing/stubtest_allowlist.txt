@@ -1,0 +1,8 @@
+# mypy.stubtest allowlist for python/pycauset/__init__.pyi (tests/engine/test_typing.py).
+# pybind11 classes use pybind11's metaclass; a stub cannot name it.
+pycauset\.[A-Za-z]+$
+# Abstract bindings without a constructor: pybind11 gives them __init__(self, *args, **kwargs),
+# which raises TypeError ("No constructor defined").
+pycauset\.(MatrixBase|VectorBase|MemoryGovernor)\.__init__
+# Submodules: Python sources with inline types, not covered by __init__.pyi (placeholders here).
+pycauset\.(_internal|causet|spacetime|synthetic|vis|libpycauset_core)(\..*)?

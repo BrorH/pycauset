@@ -190,6 +190,8 @@ as storage (a temporary matrix), so it is placed like one. See
 - [ ] No forbidden pattern (§5).
 - [ ] Suites pass in both lazy modes; regression tests for bugs found.
 - [ ] API docs and CHANGELOG updated; atlas reports committed.
+- [ ] A new or changed binding: the stub regenerated (`PYTHONPATH=python python tools/gen_stub.py`;
+      `tests/engine/test_typing.py` fails while it is stale).
 
 ## See also
 
