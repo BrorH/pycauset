@@ -881,3 +881,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Gates 6,079 / 6,073 / 45 / 4; parity unchanged or better (eigh 0.95 -> 1.16x).
 - PLAN 6.2 (part): OpenBLAS's thread count set once (budget for every call); the per-GEMM raise raced with other threads in OpenBLAS. Gates 6,080 / 6,074 / 45 / 4.
 - PLAN 6.2: OpenMP removed (Eigen single-threaded, no runtime linked, OMP_WAIT_POLICY no longer set): pools are now ours + our OpenBLAS + NumPy's. parity.py 10/12 (dot 0.47x; save 0.70x, which is the disk: NumPy's atomic save is within 5-9%). Gates 6,081 / 6,075 / 45 / 4.
+- PLAN 4.1e assessed (feasible; plan written in PLAN.md); not started in this session (long refactor, needs a fresh context).

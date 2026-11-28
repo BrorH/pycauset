@@ -287,7 +287,22 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
       complex structured storage. Session 9: closed (N.5); the atlas's 103 "unsupported"
       cells are all deliberate raises (integer matmul overflow raises where NumPy wraps;
       signed x uint64 raises, F-035b).
-- [ ] 4.1e Fold `ComplexFloat16Matrix/Vector` into the generic templates if feasible
+- [ ] 4.1e Fold `ComplexFloat16Matrix/Vector` into the generic templates if feasible.
+      Session 10 assessment: feasible, worth it, not started (a long refactor; do it in a fresh
+      session). Facts: the dense complex_float16 classes store two float16 planes (all real
+      parts, then all imaginary parts; 163 + 116 lines) while every structured class already
+      stores interleaved `complex_half` (Float16.hpp); no recorded reason for the planes.
+      References: ~60 in 20 files (most in DTypeDispatch.hpp `complex_float16_marker` /
+      `DenseMatrixOf`, ScalarOps.cpp's `convert` half-precision branch, CpuElementwise.cpp,
+      RawRows.hpp, numpy_import.hpp, bind_vector.cpp, ObjectFactory.cpp). Steps: (1)
+      `DenseMatrixOf<marker>` -> `DenseMatrix<complex_half>` and the vector likewise, check
+      `DenseMatrix<T>` / `DenseVector<T>` compile for `complex_half` (the structured templates
+      already do); (2) `visit_dtype` yields `complex_half` and the marker type goes (then
+      `structured_element_t` goes); (3) delete the plane special cases (convert's direct
+      plane write, the element-wise and raw-row plane readers, the import / export paths);
+      (4) saved complex_float16 files change layout (pre-alpha: no compatibility; the
+      persistence tests regenerate their files); (5) atlas + timing for complex_float16 cells
+      (the plane layout may have been faster for some kernels: measure before deleting).
 - [x] 4.1c bit/bool arithmetic = integer counting everywhere (RESTRUCTURE §3.2 B, F-013).
       Checked session 9: + - @ and scalar products count in int32, * is AND (the 0/1
       product), unary minus raises as in NumPy; documented in DType System section 6.

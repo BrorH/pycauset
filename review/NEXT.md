@@ -108,7 +108,8 @@ Counts at the last commit: 6,081 / 6,075 / 45 / 4. A drop in a count is a failur
    the CI matrix is available), 6.2 (thread pool: the race fixed and OpenMP gone, session 10; what is left is optional, PLAN
    6.2), 6.4
    (out-of-core benchmark on a real disk).
-8. Then the remaining PLAN phases (4.x cleanup, L lazy features, F1 value bounds, D derived
+8. Then the remaining PLAN phases: 4.1e first (assessed and planned in PLAN.md, session 10),
+   then (4.x cleanup, L lazy features, F1 value bounds, D derived
    cache sections, 5.2 API docs) in PLAN order.
 
 ## 8. For the maintainer, not the agent
