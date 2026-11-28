@@ -28,6 +28,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include "pycauset/core/MemoryMapper.hpp"
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #include <immintrin.h>
 #endif
@@ -249,14 +250,27 @@ inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, I
     const NumpyLayout l = numpy_layout(array, as);
     // No RAM check: allocation puts an object above the memory threshold (or one that does not
     // fit in RAM) in a file.
-    std::shared_ptr<MatrixBase> out = pycauset::ObjectFactory::create_matrix(l.rows, l.cols, l.dt, pycauset::Structure::DENSE);
+    // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
+    // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy, review PLAN 6.6). Bool
+    // rows are packed into words that may leave stride padding unwritten: those stay zeroed.
+    std::shared_ptr<MatrixBase> out;
+    {
+        std::optional<pycauset::UninitializedStorage> u;
+        if (l.dt != DataType::BIT) u.emplace();
+        out = pycauset::ObjectFactory::create_matrix(l.rows, l.cols, l.dt, pycauset::Structure::DENSE);
+    }
     fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
 
 inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Vector);
-    std::shared_ptr<VectorBase> out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
+    std::shared_ptr<VectorBase> out;
+    {
+        std::optional<pycauset::UninitializedStorage> u;  // as import_numpy_matrix
+        if (l.dt != DataType::BIT) u.emplace();
+        out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
+    }
     fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }

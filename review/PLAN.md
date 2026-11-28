@@ -449,7 +449,13 @@ are engine-owned metadata on the storage).
       and the triangular cast runs per stored row (a bit -> int32 cast at n = 2000 was 165 ms, now
       1.6 ms). `(C @ C) @ C` at n = 2000: 221 -> 24 ms (NumPy 72 ms). Left: n = 256 powers at
       0.66x (per-call costs: the cast, pool wake-ups).
-- [ ] 6.6 I/O rows of parity.py: `pc.matrix(ndarray)` 0.80x, `pc.save` 0.85x (both fsync'd).
+- [~] 6.6 I/O rows of parity.py: `pc.matrix(ndarray)` 0.80x, `pc.save` 0.85x (both fsync'd).
+      Session 10: the import zeroed its storage and then overwrote it; it no longer zeroes
+      (bool aside): 1024^2 0.61 -> 0.30 ms (NumPy's copy 0.61 ms). At 2048^2 (32 MB, a fresh
+      glibc mmap per object) the copy is page faults: 7.6 ms on 4 threads, 18 ms on one, NumPy
+      4.5 ms because it marks large arrays MADV_HUGEPAGE (NumPy with that off: 18.7 ms). F-096
+      removed our hugepage hint; its measurement may have been confounded with the
+      NumPy-first OpenBLAS spinning (same norm figure): being re-tested (A/B, below).
 
 ---
 

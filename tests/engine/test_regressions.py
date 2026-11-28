@@ -1572,6 +1572,25 @@ def test_3_2_C10_antisymmetric_diagonal_is_plus_zero_documented():
         assert got[1, 1] == 0.0 and not np.signbit(got[1, 1])
 
 
+def test_6_6_import_writes_every_element_without_zeroing():
+    """PLAN 6.6: pc.matrix(ndarray) no longer zeroes its storage before the copy (0.8x NumPy's
+    copy at 1024^2, now ~2x). Storage reused from freed results must never show through, for
+    every dtype and layout; bool keeps zeroed storage (packed rows may leave stride padding)."""
+    rng = np.random.default_rng(3)
+    for _ in range(3):  # leave garbage in the allocator's free blocks
+        junk = [pc.matrix(np.full((300, 300), 7.0)) for _ in range(4)]
+        del junk
+    for dt in (np.float64, np.float32, np.int8, np.uint16, np.int64, np.complex128, np.float16):
+        a = (rng.standard_normal((300, 300)) * 50).astype(dt)
+        for x in (a, a.T, a[::2, ::3], np.asfortranarray(a)):
+            np.testing.assert_array_equal(np.asarray(pc.matrix(x)), x)
+        v = a[0]
+        np.testing.assert_array_equal(np.asarray(pc.vector(v)), v)
+    b = rng.random((5, 70)) < 0.5
+    m = pc.matrix(b)
+    assert pc.sum(m) == b.sum() and int(pc.sum(m @ m.T)) == int((b.astype(int) @ b.T.astype(int)).sum())
+
+
 def test_3_4_C6_blas_threads_follow_the_budget():
     """Review 3.4 C-6: every float64 GEMM raised OpenBLAS to all hardware threads, even with
     OPENBLAS_NUM_THREADS=1, and set_num_threads did not reach BLAS."""
