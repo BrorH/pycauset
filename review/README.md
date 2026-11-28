@@ -39,7 +39,8 @@ review/
   LOG.md            session log
   areas/            per-area deep-review notes (Phase 3), one file per area
   deadcode/         snapshots of dead-code/coverage reports (regenerate per DEADCODE.md §2)
-  features/         specs for features accepted into the overhaul (LAZY, VALUE_BOUNDS, ATLAS, BIT_PLANES)
+  features/         specs for features accepted into the overhaul (LAZY, VALUE_BOUNDS, ATLAS, BIT_PLANES,
+                    DERIVED_CACHE, ONE_OPENBLAS)
   probes/           runnable investigation scripts (candidates to become tests)
   scripts/          inventory generator, coverage analysers (Python + C++)
 ```

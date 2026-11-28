@@ -102,7 +102,8 @@ Counts at the last commit: 6,078 / 6,072 / 45 / 4. A drop in a count is a failur
 5. ~~3.8 C-9~~ (done, session 10: `tools/gen_stub.py`, `tests/engine/test_typing.py`). After a
    binding change, regenerate the stub (CLAUDE.md).
 6. ~~PLAN 1.8~~ (done, session 10: bindings under `PYCAUSET_WERROR`; ruff E/F/I/UP gated).
-7. **Phase 6:** ~~6.6~~ (done, session 10: import 2.2x; save at the crash-safe design's floor), 6.0 (one OpenBLAS per process: the real fix for the
+7. **Phase 6:** ~~6.6~~ (done, session 10: import 2.2x; save at the crash-safe design's floor), 6.0
+   (designed in `review/features/ONE_OPENBLAS.md`, session 10: implement it next; one OpenBLAS per process: the real fix for the
    dot gap), 6.2 (thread pool), 6.4 (out-of-core benchmark on a real disk).
 8. Then the remaining PLAN phases (4.x cleanup, L lazy features, F1 value bounds, D derived
    cache sections, 5.2 API docs) in PLAN order.
