@@ -1693,6 +1693,29 @@ def test_6_2_blas_thread_count_is_set_once():
     assert out.stdout.split() == ["True", "True"], out.stdout + out.stderr
 
 
+def test_6_2_no_openmp_runtime():
+    """PLAN 6.2 / F-014: OpenMP was a fourth thread pool (through Eigen's internal parallelism;
+    our code has no `omp parallel`), outside the thread budget. The engine links no OpenMP runtime
+    and Eigen runs single-threaded; `omp simd` loops vectorise through -fopenmp-simd."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("reads /proc/self/maps")
+    code = (
+        "import numpy as np, pycauset as pc\n"
+        "a = pc.symmetric(np.eye(50) + 0.01)\n"
+        "pc.eigvals_arnoldi(a, 3, 10); pc.eigvalsh(a); a + a; pc.sum(a)\n"
+        "print(any('libgomp' in l or 'libomp' in l for l in open('/proc/self/maps')))\n"
+    )
+    import os
+
+    env = {**os.environ, "PYTHONPATH": str(Path(pc.__file__).parent.parent)}
+    out = subprocess.run([sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True)
+    assert out.stdout.split() == ["False"], out.stdout + out.stderr
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

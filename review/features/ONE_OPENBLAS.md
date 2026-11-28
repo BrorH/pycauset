@@ -57,7 +57,9 @@ Status: implemented and tested on Linux (session 10); Windows and macOS to verif
    install name (`@rpath/...`), that `delocate` vendors it into the wheel, and add the package
    directory to the build RPATH like Linux if a development build cannot find it.
 3. **CI and release workflows** (`ci.yml`, `asan.yml`, `publish.yml`): drop the `apt-get install
-   libopenblas-dev liblapacke-dev gfortran`, `brew install openblas` and `yum install
-   openblas-devel lapack-devel` steps (no longer used) and run the 3-OS matrix and one wheel build.
+   libopenblas-dev liblapacke-dev gfortran`, `brew install openblas libomp` and `yum install
+   openblas-devel lapack-devel` steps (no longer used: PLAN 6.0 and 6.2 removed OpenBLAS and
+   OpenMP from the build) and run the 3-OS matrix and one wheel build. MSVC: `#pragma omp simd`
+   without `/openmp` is ignored (warning C4068): check the build stays warning-clean or guard it.
 4. `require_blas_dims` (the LP64 2^31 guard, review 3.4 C-12) is unnecessary with ILP64: remove it
    once the ILP64 path is confirmed on every platform.

@@ -10,12 +10,12 @@ import contextlib as _contextlib
 import operator as _operator
 import os
 
-# Thread pools: OpenMP (our element-wise kernels), our OpenBLAS, and NumPy's own bundled
-# OpenBLAS share the cores. By default each pool spins after a call (libgomp's active wait;
-# OpenBLAS spins ~2^28 cycles), starving whichever pool runs next: a 1M-element dot took
-# 1-4 ms instead of 0.1, NumPy's own matmul ran 1.7x slower next to us (FINDINGS F-012).
-# Both libraries read these once when they load, so they are set before the native module is
-# imported (NumPy's OpenBLAS may already be loaded and keep its setting). A user value wins.
+# Thread pools: PyCauset's own (core/ParallelUtils.hpp), its OpenBLAS and NumPy's own bundled
+# OpenBLAS share the cores (no OpenMP since PLAN 6.2). By default OpenBLAS spins ~2^28 cycles
+# after a call, starving whichever pool runs next: a 1M-element dot took 1-4 ms instead of 0.1,
+# NumPy's own matmul ran 1.7x slower next to us (FINDINGS F-012). OpenBLAS reads the timeout once
+# when it loads, so it is set before the native module is imported (NumPy's OpenBLAS may already
+# be loaded and keep its setting). A user value wins.
 import sys as _sys
 import warnings
 
@@ -25,7 +25,6 @@ import warnings
 # Guide says how to avoid it; there is no import-time warning (it broke `-W error` for the usual
 # import order, review 3.8 C-13). `_numpy_imported_first` records the case for diagnostics.
 _numpy_imported_first = "numpy" in _sys.modules and "OPENBLAS_THREAD_TIMEOUT" not in os.environ
-os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 # 2^18 cycles (~0.1 ms): long enough to keep threads awake between the many small BLAS calls
 # inside one LAPACK factorization (at 2^4, qr / eigh / svd ran 2x slower: F-108), far shorter
 # than the default 2^28 (~0.1 s) whose spinning starved the other pool (8 ms -> 28 ms).

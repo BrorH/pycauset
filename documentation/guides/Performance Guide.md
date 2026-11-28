@@ -8,17 +8,16 @@ supported.)
 
 ## Threads
 
-NumPy brings its own OpenBLAS. By default each thread pool (OpenMP, PyCauset's OpenBLAS,
-NumPy's OpenBLAS) keeps its threads spinning after a call (OpenBLAS for about 0.1 s), which
-starves whichever pool runs next: alternating NumPy and PyCauset calls made either one up
-to ~3× slower.
+NumPy brings its own OpenBLAS. By default each thread pool (PyCauset's own threads, PyCauset's
+OpenBLAS, NumPy's OpenBLAS) can keep its threads spinning after a call (OpenBLAS for about
+0.1 s), which starves whichever pool runs next: alternating NumPy and PyCauset calls made either
+one up to ~3× slower.
 
-`import pycauset` therefore sets two defaults before any BLAS library loads (values you set
-yourself are kept):
+`import pycauset` therefore sets one default before any BLAS library loads (a value you set
+yourself is kept):
 
 | variable | default set by PyCauset | effect |
 |---|---|---|
-| `OMP_WAIT_POLICY` | `PASSIVE` | OpenMP threads sleep instead of spinning between kernels |
 | `OPENBLAS_THREAD_TIMEOUT` | `18` | OpenBLAS threads spin about 0.1 ms after a call (default: about 0.1 s): enough to stay awake inside one factorization, too short to starve the other pool |
 
 NumPy's OpenBLAS reads the variable when NumPy is first imported, so **import pycauset

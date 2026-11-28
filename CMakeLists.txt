@@ -169,28 +169,10 @@ else()
 endif()
 message(STATUS "BLAS: scipy-openblas64 in ${PYCAUSET_BLAS_LIB_DIR}")
 
-# 4. OpenMP (Optional but recommended)
-find_package(OpenMP)
-if(NOT OpenMP_CXX_FOUND AND APPLE)
-    # Try to find OpenMP in Homebrew paths on macOS. AppleClang does not ship
-    # OpenMP, so FindOpenMP usually fails without the -Xpreprocessor -fopenmp
-    # flags; build the OpenMP::OpenMP_CXX imported target manually from libomp.
-    file(GLOB OPENMP_DIRS "/opt/homebrew/opt/libomp" "/usr/local/opt/libomp")
-    foreach(DIR ${OPENMP_DIRS})
-        if(EXISTS "${DIR}/include/omp.h")
-            add_library(OpenMP::OpenMP_CXX INTERFACE IMPORTED)
-            set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
-                INTERFACE_INCLUDE_DIRECTORIES "${DIR}/include"
-                INTERFACE_LINK_DIRECTORIES "${DIR}/lib"
-                INTERFACE_LINK_LIBRARIES "omp"
-                INTERFACE_COMPILE_OPTIONS "-Xpreprocessor;-fopenmp"
-            )
-            set(OpenMP_CXX_FOUND TRUE)
-            message(STATUS "Found OpenMP via Homebrew at ${DIR}")
-            break()
-        endif()
-    endforeach()
-endif()
+# 4. No OpenMP: the engine's parallel work runs on its own thread pool (core/ParallelUtils.hpp)
+# and OpenBLAS's; `#pragma omp simd` needs only -fopenmp-simd (below). Eigen's own OpenMP
+# parallelism is off (EIGEN_DONT_PARALLELIZE): its work here is small and would run on a third
+# pool outside the thread budget (review PLAN 6.2, F-014).
 
 # Spectra (header-only, MPL-2.0): ARPACK-style restarted Lanczos/Arnoldi eigensolvers
 # on top of Eigen, used by eigvals_arnoldi. Use a system copy if present (e.g. Debian/Ubuntu
@@ -254,13 +236,14 @@ target_include_directories(pycauset_core PUBLIC include)
 target_include_directories(pycauset_core SYSTEM PRIVATE ${SPECTRA_INCLUDE_DIR})
 
 target_link_libraries(pycauset_core PRIVATE Eigen3::Eigen PyCausetBLAS)
+target_compile_definitions(pycauset_core PRIVATE EIGEN_DONT_PARALLELIZE)
 # Warnings as errors for the engine's own sources (review PLAN 1.8): clean under GCC 13 with
 # -Wall -Wextra (unused parameters aside). Off by default; the Linux CI job turns it on.
 option(PYCAUSET_WERROR "Compile the engine core and the bindings with -Wall -Wextra -Werror" OFF)
 if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     target_compile_options(pycauset_core PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
-# `#pragma omp simd` also without the OpenMP runtime (optional, see find_package(OpenMP)): the
+# `#pragma omp simd` without the OpenMP runtime (there is none, section 4): the
 # packed matvec's fused loop vectorises only through it (review 3.4 C-16).
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(pycauset_core PRIVATE -fopenmp-simd)
@@ -268,9 +251,6 @@ endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
 set_target_properties(pycauset_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
-if(OpenMP_CXX_FOUND)
-    target_link_libraries(pycauset_core PUBLIC OpenMP::OpenMP_CXX)
-endif()
 
 if(MSVC)
     target_compile_options(pycauset_core PRIVATE /bigobj)
@@ -295,6 +275,7 @@ target_include_directories(_pycauset PRIVATE include)
 # Note: pycauset_core links to Eigen privately, so we must re-link Eigen here 
 # if the bindings code includes Eigen headers (which it does).
 target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen)
+target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
 # Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the
 # scipy-openblas64 package's directory (a development build; a wheel's repair step copies the
@@ -322,9 +303,6 @@ endif()
 # Export symbols for plugins
 set_target_properties(_pycauset PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
-if(OpenMP_CXX_FOUND)
-    target_link_libraries(_pycauset PRIVATE OpenMP::OpenMP_CXX)
-endif()
 
 # --- CUDA acceleration: on hold, lives in experimental/cuda (not built by default) ---
 option(ENABLE_CUDA "Build the experimental CUDA accelerator (experimental/cuda)" OFF)
@@ -359,9 +337,6 @@ if(BUILD_TESTS)
     add_executable(test_memory_governor tests/test_memory_governor.cpp)
     target_include_directories(test_memory_governor PRIVATE include)
     target_link_libraries(test_memory_governor PRIVATE GTest::gtest_main pycauset_core)
-    if(OpenMP_CXX_FOUND)
-        target_link_libraries(test_memory_governor PRIVATE OpenMP::OpenMP_CXX)
-    endif()
     add_test(NAME MemoryGovernorTests COMMAND test_memory_governor)
 
     # IO Accelerator Tests

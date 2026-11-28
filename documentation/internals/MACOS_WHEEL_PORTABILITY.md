@@ -1,5 +1,15 @@
 # macOS wheel portability
 
+## Update (session 10)
+
+Both native dependencies named below are gone from the build: BLAS / LAPACK come from the
+`scipy-openblas64` wheel (built for macOS 10.13+ x86-64 and 11.0+ arm64, review PLAN 6.0), and
+the engine no longer uses OpenMP (no libomp, PLAN 6.2). The deployment target can therefore be
+lowered to what the compiler toolchain and `scipy-openblas64` allow; `publish.yml` still pins
+15.0 and installs Homebrew's `openblas` / `libomp`, which are no longer used: change and verify it
+together with the Windows / macOS list in `review/features/ONE_OPENBLAS.md`. The rest of this page
+is the earlier analysis.
+
 ## Current state
 
 `publish.yml` pins `MACOSX_DEPLOYMENT_TARGET="15.0"` and installs `openblas` and
