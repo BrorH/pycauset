@@ -114,6 +114,10 @@ Counts at the last commit: 6,087 / 6,081 / 45 / 4. A drop in a count is a failur
    cache sections, 5.2 API docs) in PLAN order.
 
 ## 8. For the maintainer, not the agent
+- **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value
+  that might overflow switch to a bigger integer type (the value-bounds design), or keep
+  NumPy's type and wrap, using bounds only to pick smaller types when values provably fit?
+  Recommendation: the second. Needed before the dtype-choosing part of F1.
 - Windows run: `pytest tests/engine tests/blockmatrix`, `python benchmarks/parity.py`. Check
   that MSVC compiles (`__int128` is used in the integer kernels and will likely need
   replacing), FILE_SHARE_DELETE, the GIL release, the generational block saves, and the AVX2

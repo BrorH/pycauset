@@ -240,6 +240,17 @@ B. **[Decided by maintainer 2026-11-24]** bit/bool `A + B` **adds into integers*
    deliberate NumPy divergence. (F-013)
 C. **[New feature requested by maintainer 2026-11-24]** value bounds and
    bounds-aware dtype selection → `review/features/VALUE_BOUNDS.md`.
+   **Open question (tech lead, session 10), needed before building the part that picks dtypes:**
+   the value-bounds design says integer arithmetic should stop wrapping: when an overflow is
+   possible the result gets a bigger integer type. NumPy instead keeps the type and wraps
+   (int8 120 + 10 gives -126), and since session 9 PyCauset matches NumPy's result types
+   everywhere (the operation atlas checks it). The two rules conflict for ordinary values: two
+   int8 matrices whose values are not known would add into int16 under value bounds, int8 in
+   NumPy. Options: (1) keep NumPy's result types and use bounds only to choose *smaller* types
+   where values provably fit (`C @ C` of a causal matrix in int16 instead of int32) and to warn
+   about overflow; (2) the design as written (wider types when overflow is possible, a
+   documented divergence from NumPy). Tech-lead recommendation: (1). Tracking bounds and
+   showing them (`A.value_bounds`) does not depend on the answer.
 
 ## 4. Sequencing
 Don't restructure before the safety net exists (PLAN phase 1). Moves that change no
