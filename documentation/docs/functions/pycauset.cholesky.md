@@ -13,8 +13,8 @@ Cholesky factorisation of a symmetric / Hermitian positive-definite matrix, as
 
 ## Raises
 
-* **ValueError**: the matrix is not positive definite (NumPy raises `LinAlgError`, a
-  `ValueError`), or not square.
+* **numpy.linalg.LinAlgError** (a `ValueError`): the matrix is not positive definite, or not
+  square ("Last 2 dimensions of the array must be square"), as NumPy.
 
 ## Notes
 

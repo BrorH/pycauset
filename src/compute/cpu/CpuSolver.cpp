@@ -1044,7 +1044,7 @@ void CpuSolver::solve_triangular(const MatrixBase& a, const MatrixBase& b, Matri
 
 // Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
 void CpuSolver::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    if (a.rows() != a.cols()) throw std::invalid_argument("solve: A must be square");
+    if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
     if (a.rows() != b.rows()) throw std::invalid_argument("solve: A and B must have same row count");
     if (solve_dense<double>(a, b, x) || solve_dense<float>(a, b, x) ||
         solve_dense<std::complex<double>>(a, b, x) || solve_dense<std::complex<float>>(a, b, x)) {

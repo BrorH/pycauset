@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -24,7 +25,7 @@ namespace pycauset {
 // complex128 buffer (every input was a generic, double-precision path).
 static LuPivots pivots_of(const MatrixBase& a) {
     const uint64_t n = a.rows();
-    if (n != a.cols()) throw std::invalid_argument("det: matrix must be square");
+    if (n != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     const Structure st = a.get_structure();
     LuPivots out;
     if (st == Structure::IDENTITY) {

@@ -131,6 +131,7 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if (!copy_input<T>(in, a)) return false;
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w, "eig");
+    if (n == 0) return true;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
     std::vector<T> vr(v ? static_cast<size_t>(n) * n : 1);
     const char jobvr = v ? 'V' : 'N';
     const lapack_int ldvr = v ? n : 1;
@@ -307,42 +308,42 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
 }  // namespace
 
 void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v, char) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("eigh: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eigh_t<float>(in, w, &v) || eigh_t<double>(in, w, &v) || eigh_t<std::complex<float>>(in, w, &v) ||
         eigh_t<std::complex<double>>(in, w, &v)) return;
     contract("eigh");
 }
 
 void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w, char) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("eigvalsh: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eigh_t<float>(in, w, nullptr) || eigh_t<double>(in, w, nullptr) || eigh_t<std::complex<float>>(in, w, nullptr) ||
         eigh_t<std::complex<double>>(in, w, nullptr)) return;
     contract("eigvalsh");
 }
 
 void CpuSolver::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("eig: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eig_t<float>(in, w, &v) || eig_t<double>(in, w, &v) || eig_t<std::complex<float>>(in, w, &v) ||
         eig_t<std::complex<double>>(in, w, &v)) return;
     contract("eig");
 }
 
 void CpuSolver::eigvals(const MatrixBase& in, VectorBase& w) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("eigvals: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eig_t<float>(in, w, nullptr) || eig_t<double>(in, w, nullptr) || eig_t<std::complex<float>>(in, w, nullptr) ||
         eig_t<std::complex<double>>(in, w, nullptr)) return;
     contract("eigvals");
 }
 
 void CpuSolver::cholesky(const MatrixBase& in, MatrixBase& out) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("cholesky: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (cholesky_t<float>(in, out) || cholesky_t<double>(in, out) || cholesky_t<std::complex<float>>(in, out) ||
         cholesky_t<std::complex<double>>(in, out)) return;
     contract("cholesky");
 }
 
 LuPivots CpuSolver::lu_pivots(const MatrixBase& in) {
-    if (in.rows() != in.cols()) throw std::invalid_argument("det: matrix must be square");
+    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     LuPivots out;
     if (pivots_t<float>(in, out) || pivots_t<double>(in, out) || pivots_t<std::complex<float>>(in, out) ||
         pivots_t<std::complex<double>>(in, out)) return out;

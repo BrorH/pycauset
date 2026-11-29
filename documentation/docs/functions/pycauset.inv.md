@@ -15,8 +15,8 @@ upper triangular matrix is a `TriangularMatrix`, of a diagonal matrix a `Diagona
 
 ## Raises
 
-*   **ValueError**: the matrix is not square.
-*   **numpy.linalg.LinAlgError** (a `ValueError`): the matrix is singular (a zero pivot),
+*   **numpy.linalg.LinAlgError** (a `ValueError`): the matrix is not square, as NumPy, or it
+    is singular (a zero pivot),
     including every strictly upper triangular matrix such as a causal matrix, as NumPy.
 
 ## Example

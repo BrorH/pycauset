@@ -1000,3 +1000,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Wider special-value sweep (float32 / float64 / complex128, inf / -inf / nan / 1e308 in several
   places, 17 functions): `eigh` non-convergence is LinAlgError now; the rest are inf-only
   differences recorded as F-144 (open, low).
+- Shape sweep (0 x 0, 0 x 3, 3 x 0, 1 x 1, 1 x 3, 3 x 1, 2 x 3; area 3.6 item 12): non-square
+  operands of the NumPy-named square-only functions raise LinAlgError with NumPy's message (they
+  raised ValueError), cond of an empty matrix raises NumPy's LinAlgError, and eig of 0 x 0 is
+  empty (geev rejected ldvr = 0 with a RuntimeError).

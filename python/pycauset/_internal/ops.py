@@ -200,6 +200,8 @@ def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
     """Condition number, NumPy's definition (F-003): p None/2 is smax/smin, -2 is smin/smax
     (singular values from the engine's SVD); other p is ||A||_p * ||A^-1||_p. Singular: inf."""
     a = _engine_matrix(a, deps=deps)
+    if a.rows() == 0 or a.cols() == 0:
+        raise deps.np_module.linalg.LinAlgError("cond is not defined on empty arrays")  # NumPy's
 
     def numpy_nan_rule(r: float) -> float:
         # NumPy: a nan result from an input without nan is inf (an infinite element makes the
@@ -380,7 +382,7 @@ def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
     """Integer power of a square matrix (A^n) via binary exponentiation; n < 0 inverts first."""
     shape = _safe_rows_cols(a)
     if shape is not None and shape[0] != shape[1]:
-        raise ValueError("matrix_power requires a square matrix")
+        raise deps.np_module.linalg.LinAlgError("Last 2 dimensions of the array must be square")  # NumPy's
 
     if n == 0:
         return _identity_like(a, shape, deps)

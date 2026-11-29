@@ -3136,3 +3136,30 @@ def test_eigh_non_convergence_is_linalg_error():
                     pc_f(pc.matrix(a))
             else:
                 np.testing.assert_array_equal(pc_f(pc.matrix(a)), want)
+
+
+@pytest.mark.parametrize("shape", [(0, 0), (0, 3), (3, 0), (1, 1), (1, 3), (3, 1), (2, 3)])
+def test_square_only_functions_raise_as_numpy(shape):
+    """Empty and non-square shapes (area 3.6 item 12; session 10 shape sweep): a non-square operand
+    of det, slogdet, inv, solve, eig, eigvals, eigh, eigvalsh, cholesky and matrix_power raised
+    ValueError, NumPy LinAlgError ("Last 2 dimensions of the array must be square"); cond of an
+    empty matrix raised the norm's ValueError; eig of 0 x 0 raised RuntimeError (empty in NumPy)."""
+    a = (np.arange(shape[0] * shape[1]).reshape(shape) % 3 + 1).astype(float)
+    m = pc.matrix(a)
+    pairs = {
+        "det": (np.linalg.det, pc.det), "slogdet": (np.linalg.slogdet, pc.slogdet), "inv": (np.linalg.inv, pc.inv),
+        "solve": (lambda x: np.linalg.solve(x, np.ones(x.shape[0])),
+                  lambda x: pc.solve(x, pc.vector(np.ones(x.rows())))),
+        "eig": (np.linalg.eig, pc.eig), "eigvals": (np.linalg.eigvals, pc.eigvals), "eigh": (np.linalg.eigh, pc.eigh),
+        "eigvalsh": (np.linalg.eigvalsh, pc.eigvalsh), "cholesky": (np.linalg.cholesky, pc.cholesky),
+        "matrix_power": (lambda x: np.linalg.matrix_power(x, 0), lambda x: pc.matrix_power(x, 0)),
+        "cond": (np.linalg.cond, pc.cond),
+    }
+    for name, (np_f, pc_f) in pairs.items():
+        try:
+            np_f(a)
+        except np.linalg.LinAlgError as e:
+            with pytest.raises(np.linalg.LinAlgError, match=str(e)[:20]):
+                pc_f(m)
+        else:
+            pc_f(m)

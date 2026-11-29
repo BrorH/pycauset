@@ -1030,8 +1030,11 @@ static DataType complex_dtype(DataType d) {
     return d == DataType::FLOAT32 ? DataType::COMPLEX_FLOAT32 : d == DataType::FLOAT64 ? DataType::COMPLEX_FLOAT64 : d;
 }
 
+// NumPy's LinAlgError and message for a non-square operand of a square-only function (it was a
+// ValueError; LinAlgError is a ValueError subclass, so both still catch it; session 10 sweep).
 static void require_square(const MatrixBase& a, const char* op) {
-    if (a.rows() != a.cols()) throw std::invalid_argument(std::string(op) + ": matrix must be square");
+    (void)op;
+    if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
 }
 
 // Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
@@ -1128,7 +1131,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, const std::string& result_file)
 {
     if (a.rows() != a.cols()) {
-        throw std::invalid_argument("solve: coefficient matrix 'a' must be square");
+        throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
     }
     if (a.rows() != b.rows()) {
         throw std::invalid_argument("solve: 'b' must have the same number of rows as 'a'");
@@ -1193,7 +1196,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
-    if (a.rows() != a.cols()) throw std::invalid_argument("inverse: matrix must be square");
+    if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
     return cached_matrix(a, "inv", [&] { return inverse_compute(a); });  // PLAN D.4
 }
 
