@@ -1865,6 +1865,37 @@ def test_diagonal_times_triangular_is_triangular():
         big @ tt
 
 
+def test_N7_complex_structured_results():
+    """Review N.7 (session 10): element-wise results of structured complex operands were always
+    dense, and with a view operand (conj, a scale) some raised "Unsupported result type in
+    binary_op_impl"; complex multiples of causal / triangular matrices were dense too. They keep
+    the structure their zero pattern or symmetry implies now, with NumPy's values."""
+    rng = np.random.default_rng(10)
+    n = 6
+    z = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    up = np.triu(z)
+    T = pc._native._pack_as(pc.matrix(up), "triangular", True)
+    S = pc._native._pack_as(pc.matrix(z + z.T), "symmetric")
+    D = pc.diagonal(pc.matrix(np.diag(np.diag(z))))
+    cases = [
+        (lambda: T + T, pc.TriangularMatrix, up + up),
+        (lambda: T * T.conj(), pc.TriangularMatrix, up * up.conj()),
+        (lambda: T - 2 * T, pc.TriangularMatrix, up - 2 * up),
+        (lambda: S + S.conj(), pc.SymmetricMatrix, (z + z.T) + (z + z.T).conj()),
+        (lambda: S * (1j * S), pc.SymmetricMatrix, (z + z.T) * (1j * (z + z.T))),
+        (lambda: D * S, pc.DiagonalMatrix, np.diag(np.diag(z)) * (z + z.T)),
+        (lambda: T + D, pc.TriangularMatrix, up + np.diag(np.diag(z))),
+    ]
+    for f, cls, ref in cases:
+        r = f()
+        assert type(r) is cls and r.dtype == "complex_float64", (type(r), cls)
+        np.testing.assert_allclose(np.asarray(r), ref, rtol=1e-14, atol=1e-14)
+    c = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
+    r = (0.5 - 2j) * c
+    assert type(r) is pc.TriangularMatrix and r.dtype == "complex_float64"
+    np.testing.assert_array_equal(np.asarray(r), (0.5 - 2j) * np.asarray(c))
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

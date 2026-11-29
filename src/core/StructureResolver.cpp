@@ -45,14 +45,14 @@ bool diagonal_is_finite(const MatrixBase& a) {
 }
 
 // Can an element-wise result keep structure t in dtype dt? The pair must exist (the catalogue,
-// DTypeDispatch.hpp) and the element-wise kernels must be able to write it: they write real,
-// non-bit structured results (complex structured results: review N.7).
+// DTypeDispatch.hpp) and the element-wise kernels must be able to write it: every dtype but bit
+// (the word kernels, math/Bitwise.cpp) and complex_float16 (its kernel writes dense results).
+// Complex32 / complex64 structured results since session 10 (they were dense, review N.7): the
+// zero-pattern and symmetry rules hold for complex values (Hermitian has its own rules below).
 bool can_make(Structure t, DataType dt) {
     if (t == Structure::DENSE) return true;
-    const bool real_non_bit = dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 &&
-                              dt != DataType::COMPLEX_FLOAT32 && dt != DataType::COMPLEX_FLOAT64 &&
-                              dt != DataType::UNKNOWN;
-    return real_non_bit && is_offered(t, dt);
+    const bool writable = dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 && dt != DataType::UNKNOWN;
+    return writable && is_offered(t, dt);
 }
 
 Structure or_dense(Structure t, DataType dt) { return can_make(t, dt) ? t : Structure::DENSE; }

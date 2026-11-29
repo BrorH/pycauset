@@ -369,9 +369,9 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     const R sv = scalar_as<R>(s);
     TypedReader<In, Src> read{src, int_view_factor(a), is_real_float_dtype(a.get_data_type()) ? a.get_scalar().real() : 1.0};
 
-    // Triangular results for every real element type (each has a Python class since the
-    // structure classes, F-032); complex results become dense.
-    constexpr bool tri_capable = !std::is_same_v<R, std::complex<float>> && !std::is_same_v<R, std::complex<double>>;
+    // Triangular results for every element type (each has a Python class since the structure
+    // classes, F-032; complex since session 10: they became dense, e.g. 1j * C).
+    constexpr bool tri_capable = true;
     if constexpr (tri_capable) if (keep_structure && triangular_in && preserves_zero(op, s)) {
         auto out = std::make_unique<TriangularMatrix<R>>(rows, std::string(), has_diag);
         const bool lower = a.is_transposed();

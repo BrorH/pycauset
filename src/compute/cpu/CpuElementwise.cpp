@@ -498,9 +498,10 @@ namespace {
             return;
         }
 
-        if constexpr (!is_std_complex_v<T>) {
-            // Structured results: the typed row reader over the stored positions; the virtual
-            // accessor only for operands the reader cannot read.
+        {
+            // Structured results (every element type, complex included since session 10): the
+            // typed row reader over the stored positions; the virtual accessor only for operands
+            // the reader cannot read.
             if (rows == cols) {
                 // A fresh result (no view): written straight into its packed rows, one pointer per
                 // row; set() per element paid ensure_unique and the triangle checks every time.
@@ -543,8 +544,13 @@ namespace {
                         return;
                 }
             }
-            auto read_a = [&](uint64_t i, uint64_t j) -> T { return static_cast<T>(a.get_element_as_double(i, j)); };
-            auto read_b = [&](uint64_t i, uint64_t j) -> T { return static_cast<T>(b.get_element_as_double(i, j)); };
+            // (Complex results read complex values: the real accessor dropped every imaginary part.)
+            auto read_any = [](const MatrixBase& m, uint64_t i, uint64_t j) -> T {
+                if constexpr (is_std_complex_v<T>) return static_cast<T>(m.get_element_as_complex(i, j));
+                else return static_cast<T>(m.get_element_as_double(i, j));
+            };
+            auto read_a = [&](uint64_t i, uint64_t j) -> T { return read_any(a, i, j); };
+            auto read_b = [&](uint64_t i, uint64_t j) -> T { return read_any(b, i, j); };
             // 2. TriangularMatrix Result
             if (auto* res_tri = dynamic_cast<TriangularMatrix<T>*>(&result)) {
                 if (rows != cols) {
@@ -577,7 +583,8 @@ namespace {
                          const uint64_t jb = broadcast_index(0, b.cols());
                          T val = op(read_a(ia, ja),
                                     read_b(ib, jb));
-                         result.set_scalar(static_cast<double>(val));
+                         if constexpr (is_std_complex_v<T>) result.set_scalar(std::complex<double>(val));
+                         else result.set_scalar(static_cast<double>(val));
                      }
                      return;
                 }
