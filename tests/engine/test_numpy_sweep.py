@@ -319,3 +319,34 @@ def test_vector_compositions_match_numpy(seed, threshold):
     finally:
         pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
     assert not bad, bad[:10]
+
+
+INT_DTYPES = ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]
+BOUNDARY_OPS = {
+    "a+b": lambda x, y: x + y, "a-b": lambda x, y: x - y, "a*b": lambda x, y: x * y, "-a": lambda x, y: -x,
+    "a*2": lambda x, y: x * 2, "a+1": lambda x, y: x + 1, "a-1": lambda x, y: x - 1, "a.T*3": lambda x, y: x.T * 3,
+    "3*(2*a)": lambda x, y: 3 * (2 * x), "a&b": lambda x, y: x & y, "a^b": lambda x, y: x ^ y, "~a": lambda x, y: ~x,
+    "a<b": lambda x, y: x < y, "a==b": lambda x, y: x == y,
+}
+
+
+@pytest.mark.parametrize("dtype", INT_DTYPES)
+def test_integer_boundaries_wrap_as_numpy(dtype):
+    """Area 3.6 item 12 (boundary cells): every pair of min, min + 1, -1 / 0, 0, 1, max - 1, max of
+    each integer dtype under the element-wise operations: NumPy's wrapped values and dtypes. Sums
+    are exact Python ints (F-051), where NumPy wraps (uint64)."""
+    info = np.iinfo(dtype)
+    vals = np.array([info.min, info.min + 1, -1 if info.min < 0 else 0, 0, 1, info.max - 1, info.max], dtype=dtype)
+    a = np.tile(vals, (7, 1))
+    b = a.T.copy()
+    m, n = pc.matrix(a), pc.matrix(b)
+    for name, f in BOUNDARY_OPS.items():
+        with np.errstate(all="ignore"):
+            want = np.asarray(f(a, b))
+        got = to_np_any(f(m, n))
+        assert got.dtype == want.dtype and np.array_equal(got, want), (dtype, name)
+    assert pc.sum(m) == int(a.astype(object).sum())
+
+
+def to_np_any(x):
+    return np.asarray(pc.to_numpy(x, allow_huge=True))
