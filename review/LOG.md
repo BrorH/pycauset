@@ -1116,3 +1116,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   is installed beside the core now (tested: `pip install .` in a fresh venv imports and uses
   `pycauset/libscipy_openblas64_.so`; the build environment is gone); (3) ruff 0.8 flags two F811s
   0.16 does not: fixed, and CI pins ruff 0.16.9.
+- Session 11 speed (after a full atlas timing on the merged branch, the baseline): integer dot has
+  its own kernel (in place, int64 accumulation where the bound fits, the matmul dtype rule;
+  2^20 int32 11.9 ms -> 0.56 ms, NumPy 0.53; int8 0.22 ms, NumPy 0.49); complex dot of plain
+  vectors (zdotu blocks for complex128: 3.4 ms -> 0.21 ms, NumPy 0.16; complex64 a double loop,
+  0.73 ms, NumPy 0.33); the extremes loop is a typed span with an AVX2 copy and 256 KiB chunks
+  (int8 1024^2 max 985 -> 22 us, NumPy 17), floats through an omp simd reduction with the nan test
+  as a sum of v - v (float32 1024^2 1475 -> 209 us, NumPy 160; float64 at 3000^2 2x NumPy).

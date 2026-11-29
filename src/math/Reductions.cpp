@@ -15,6 +15,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -513,6 +514,81 @@ Ext<W> scan_extremes(const MatrixBase& m) {
     return out;
 }
 
+// The extremes of p[0, n) into lo / hi (seeded by the caller), nan set if one is nan. The loop
+// vectorizes (min / max as selects; the nan test apart); the AVX2 copy is the same loop compiled
+// for AVX2 (GCC / Clang `target`, chosen at run time), as the matmul kernels' row updates. The
+// baseline is SSE2: 16-byte lanes, no 32-bit-lane integer min.
+template <typename T>
+void minmax_span(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
+    T lo = olo, hi = ohi;
+    bool nan = false;
+    if constexpr (std::is_floating_point_v<T>) {
+        // A sum of v - v is nan iff an element is nan or infinite: it vectorizes, a per-element
+        // nan test did not (float64 max ran at 0.5x NumPy). Only then is the span searched for a nan.
+        // The reductions are reordered (omp simd, as CpuSolver's dot): exact for min / max, and
+        // `bad` only says whether a nan or an infinity was seen.
+        T bad = 0;
+#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
+        for (uint64_t k = 0; k < n; ++k) {
+            const T v = p[k];
+            lo = v < lo ? v : lo;
+            hi = hi < v ? v : hi;
+            bad += v - v;
+        }
+        if (bad != bad)
+            for (uint64_t k = 0; k < n && !nan; ++k) nan = p[k] != p[k];
+    } else {
+        for (uint64_t k = 0; k < n; ++k) {
+            const T v = p[k];
+            lo = v < lo ? v : lo;
+            hi = hi < v ? v : hi;
+        }
+    }
+    olo = lo;
+    ohi = hi;
+    onan = onan || nan;
+}
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+#define PYCAUSET_HAS_AVX2_MINMAX 1
+template <typename T>
+__attribute__((target("avx2"))) void minmax_span_avx2(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
+    T lo = olo, hi = ohi;
+    bool nan = false;
+    if constexpr (std::is_floating_point_v<T>) {
+        // A sum of v - v is nan iff an element is nan or infinite: it vectorizes, a per-element
+        // nan test did not (float64 max ran at 0.5x NumPy). Only then is the span searched for a nan.
+        // The reductions are reordered (omp simd, as CpuSolver's dot): exact for min / max, and
+        // `bad` only says whether a nan or an infinity was seen.
+        T bad = 0;
+#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
+        for (uint64_t k = 0; k < n; ++k) {
+            const T v = p[k];
+            lo = v < lo ? v : lo;
+            hi = hi < v ? v : hi;
+            bad += v - v;
+        }
+        if (bad != bad)
+            for (uint64_t k = 0; k < n && !nan; ++k) nan = p[k] != p[k];
+    } else {
+        for (uint64_t k = 0; k < n; ++k) {
+            const T v = p[k];
+            lo = v < lo ? v : lo;
+            hi = hi < v ? v : hi;
+        }
+    }
+    olo = lo;
+    ohi = hi;
+    onan = onan || nan;
+}
+#endif
+template <typename T>
+auto pick_minmax_span() -> void (*)(const T*, uint64_t, T&, T&, bool&) {
+#ifdef PYCAUSET_HAS_AVX2_MINMAX
+    if (cpu_detail::cpu_has_avx2()) return minmax_span_avx2<T>;
+#endif
+    return minmax_span<T>;
+}
+
 // A dense matrix (no window: transposition does not change the extremes) read as stored, the
 // typed loop vectorizes (the widening row reader ran at 0.2x - 0.4x NumPy). The logical extremes
 // follow from the stored ones where the view is a monotone map: factor 1, a finite real factor
@@ -527,23 +603,19 @@ std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>
     }
     const T* x = d.data();
     const uint64_t len = m.rows() * m.cols();
-    // At least 64 chunks once there is work for them (ParallelFor runs fewer than 32 inline: at
-    // 1024 x 1024 the 16 chunks of 2^16 ran on one thread, 0.06x NumPy).
-    const uint64_t chunk = std::max<uint64_t>(uint64_t{1} << 12, (len + 63) / 64), chunks = (len + chunk - 1) / chunk;
+    // Chunks of at least 256 KiB, at most 64 of them: an array below 8 MiB is read on one thread
+    // or a few (handing 1 MiB of int8 to 64 workers cost more than the read: 0.2x NumPy), a large
+    // one in parallel.
+    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 18) / sizeof(T), (len + 63) / 64);
+    const uint64_t chunks = (len + chunk - 1) / chunk;
     struct Part { T lo, hi; bool nan; };
     std::vector<Part> part(chunks);
+    const auto span = pick_minmax_span<T>();
     ParallelFor(0, chunks, [&](size_t c) {
         const uint64_t k0 = c * chunk, k1 = std::min(len, k0 + chunk);
-        const T* __restrict p = x;
-        T lo = p[k0], hi = p[k0];
-        bool nan = false;
-        for (uint64_t k = k0; k < k1; ++k) {
-            const T v = p[k];
-            lo = v < lo ? v : lo;
-            hi = hi < v ? v : hi;
-            if constexpr (std::is_floating_point_v<T>) nan |= v != v;
-        }
-        part[c] = {lo, hi, nan};
+        Part q{x[k0], x[k0], false};
+        span(x + k0, k1 - k0, q.lo, q.hi, q.nan);
+        part[c] = q;
     });
     T lo = part[0].lo, hi = part[0].hi;
     bool nan = false;

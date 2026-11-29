@@ -126,3 +126,41 @@ def test_scalar_results_carry_their_bounds():
         assert hits() == before + 1  # kept, not scanned
         a = to_np(r)
         assert (int(a.min()), int(a.max())) == want
+
+
+@pytest.mark.parametrize("dt", ["int8", "uint8", "int16", "int32", "int64", "uint64", "bool"])
+def test_integer_dot_matches_the_matmul_rule(dt):
+    # Session 11: integer dot has its own kernel (the 1 x n @ n x 1 product wrote the column out:
+    # 0.04x NumPy). The value and the dtype rule are matmul's (value bounds), exact.
+    rng = np.random.default_rng(5)
+    n = 3000
+    hi = 2 if dt == "bool" else min(np.iinfo(dt).max, 100)
+    a = rng.integers(0, hi, n).astype(dt)
+    b = rng.integers(0, hi, n).astype(dt)
+    x, y = pc.vector(a), pc.vector(b)
+    exact = int(np.dot(a.astype(object), b.astype(object)))
+    got = pc.dot(x, y)
+    assert type(got) is int and got == exact
+    prod = pc.matrix(a[None, :]) @ pc.matrix(b[:, None])  # the same rule as a product
+    assert int(to_np(prod)[0, 0]) == exact
+    if dt != "bool":
+        assert pc.dot(x * 3, y) == 3 * exact  # a factor view: the typed reader
+    big = pc.vector(np.full(4, 2**62, np.int64))
+    with pytest.raises(OverflowError):
+        pc.dot(big, big)
+    u = pc.vector(np.array([2**63 + 1, 1], np.uint64))
+    assert pc.dot(u, pc.vector(np.array([1, 0], np.uint64))) == 2**63 + 1
+
+
+@pytest.mark.parametrize("dt", [np.complex64, np.complex128])
+def test_complex_dot_as_numpy(dt):
+    rng = np.random.default_rng(6)
+    n = 20000
+    a = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(dt)
+    b = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(dt)
+    got = pc.dot(pc.vector(a), pc.vector(b))
+    want = np.dot(a.astype(np.complex128), b.astype(np.complex128))
+    assert abs(complex(got) - want) <= (1e-4 if dt == np.complex64 else 1e-10) * np.abs(a).dot(np.abs(b))
+    got_c = pc.dot(pc.vector(a).conj(), pc.vector(b))  # a conjugated operand: the product path
+    want_c = np.dot(np.conj(a).astype(np.complex128), b.astype(np.complex128))
+    assert abs(complex(got_c) - want_c) <= (1e-4 if dt == np.complex64 else 1e-10) * np.abs(a).dot(np.abs(b))

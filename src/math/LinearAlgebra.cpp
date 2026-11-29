@@ -28,6 +28,7 @@
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ValueBounds.hpp"
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/ComputeContext.hpp"
 #include <stdexcept>
@@ -532,6 +533,136 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     throw std::logic_error("dot: the typed reader could not read a real vector");
 }
 
+// The value-bounds dtype of an integer product with inner dimension k (PLAN F1.4c): NumPy's r
+// when k x the corner products fit it, the smallest wider integer dtype otherwise, past 64 bits
+// int64 / uint64 (where the exact accumulation raises on an actual overflow). One rule for
+// matmul and dot.
+static DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64_t k, DataType r) {
+    const IntRange sum = range_scale(range_mul(ra, rb), k);
+    if (const auto dt = bounded_int_dtype(sum, r)) return *dt;
+    return (sum.lo < 0 || !is_unsigned_int_dtype(r)) ? DataType::INT64 : DataType::UINT64;
+}
+
+// Integer dot (the 1-D case of matmul, same dtype rule): the exact sum of products, blocks in
+// parallel, read in place for two plain dense vectors of one dtype and through the typed reader
+// otherwise; int64 accumulation where the bound fits int64, 128 bits elsewhere. As a 1 x n @
+// n x 1 product it wrote the transposed column out and ran the general integer kernel: 0.04x
+// NumPy at n = 2^20 (session 11).
+static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase& b, DataType r) {
+    const auto ra = int_range(a), rb = int_range(b);
+    if (!ra || !rb) return nullptr;
+    const uint64_t n = a.size();
+    const DataType target = product_int_dtype(*ra, *rb, n, r);
+    const bool fits64 = bounded_int_dtype(range_scale(range_mul(*ra, *rb), n), DataType::INT64).has_value();
+    const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
+    constexpr uint64_t kBlock = uint64_t{1} << 14;
+    const uint64_t blocks = (n + kBlock - 1) / kBlock;
+    std::vector<int128> part(std::max<uint64_t>(blocks, 1), int128{0});
+    auto run = [&](auto xp, auto yp) {  // element readers: i -> int128
+        ParallelFor(0, blocks, [&](size_t blk) {
+            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+            if (fits64) {
+                int64_t acc = 0;  // the bound fits int64: no partial sum can leave it
+                for (uint64_t i = i0; i < i1; ++i) acc += static_cast<int64_t>(xp(i)) * static_cast<int64_t>(yp(i));
+                part[blk] = int128{acc};
+            } else {
+                int128 acc{0};
+                for (uint64_t i = i0; i < i1; ++i) acc += xp(i) * yp(i);
+                part[blk] = acc;
+            }
+        });
+    };
+    bool done = false;
+    const bool plain = a.get_scalar() == std::complex<double>(1.0, 0.0) && b.get_scalar() == std::complex<double>(1.0, 0.0) &&
+                       a.get_data_type() == b.get_data_type() && a.get_data_type() != DataType::BIT;
+    if (plain) {
+        visit_dtype(a.get_data_type(), [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+                const auto* da = dynamic_cast<const DenseVector<T>*>(&a);
+                const auto* db = dynamic_cast<const DenseVector<T>*>(&b);
+                if (!da || !db) return;
+                const T* x = da->data();
+                const T* y = db->data();
+                run([x](uint64_t i) { return int128{x[i]}; }, [y](uint64_t i) { return int128{y[i]}; });
+                done = true;
+            }
+        });
+    }
+    if (!done) {
+        std::vector<int64_t> x(n), y(n);
+        if (!read_rows(*as_row_matrix(a), 0, 1, x.data()) || !read_rows(*as_row_matrix(b), 0, 1, y.data())) return nullptr;
+        auto rd = [](const std::vector<int64_t>& v, bool u) {
+            return [&v, u](uint64_t i) { return u ? int128{static_cast<uint64_t>(v[i])} : int128{v[i]}; };
+        };
+        run(rd(x, ua), rd(y, ub));
+    }
+    int128 total{0};
+    for (const auto& p : part) total += p;  // block order: deterministic
+    IntRange tr{total, total};
+    if (bounded_int_dtype(tr, target) != target)
+        throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    debug_trace::set_last("cpu.dot.int");
+    auto out = ObjectFactory::create_matrix(1, 1, target, Structure::DENSE, std::string());
+    visit_dtype(target, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) static_cast<DenseMatrix<T>&>(*out).data()[0] = static_cast<T>(total);
+    });
+    return out;
+}
+
+// Complex dot of two plain dense vectors of one complex dtype (complex64 / complex128; no factor,
+// no conjugation): fixed blocks summed in double in block order (deterministic, as the real
+// dot), each product NumPy's plain formula. Through the 1 x n @ n x 1 product the column was
+// written out first: 0.05x NumPy at n = 2^20 (session 11).
+static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const VectorBase& b, DataType r) {
+    if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0) ||
+        a.is_conjugated() || b.is_conjugated())
+        return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    auto run = [&](auto tag) {
+        using C = typename decltype(tag)::type;
+        const auto* da = dynamic_cast<const DenseVector<C>*>(&a);
+        const auto* db = dynamic_cast<const DenseVector<C>*>(&b);
+        if (!da || !db) return;
+        const C* x = da->data();
+        const C* y = db->data();
+        const uint64_t n = a.size();
+        constexpr uint64_t kBlock = 8192;
+        const uint64_t blocks = (n + kBlock - 1) / kBlock;
+        std::vector<double> re(std::max<uint64_t>(blocks, 1), 0.0), im(std::max<uint64_t>(blocks, 1), 0.0);
+        ParallelFor(0, blocks, [&](size_t blk) {
+            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+            if constexpr (std::is_same_v<C, std::complex<double>>) {
+                // complex128: BLAS zdotu per block (its AVX kernel; the plain loop ran at 0.35x NumPy).
+                std::complex<double> d;
+                cblas_zdotu_sub(static_cast<blas_int>(i1 - i0), x + i0, 1, y + i0, 1, &d);
+                re[blk] = d.real();
+                im[blk] = d.imag();
+                return;
+            }
+            double sr = 0.0, si = 0.0;
+            for (uint64_t i = i0; i < i1; ++i) {
+                const double xr = x[i].real(), xi = x[i].imag(), yr = y[i].real(), yi = y[i].imag();
+                sr += xr * yr - xi * yi;
+                si += xr * yi + xi * yr;
+            }
+            re[blk] = sr;
+            im[blk] = si;
+        });
+        double sr = 0.0, si = 0.0;
+        for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
+        auto res = std::make_unique<DenseMatrix<C>>(1, 1, std::string());
+        res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
+        out = std::move(res);
+    };
+    if (r == DataType::COMPLEX_FLOAT64) run(type_tag<std::complex<double>>{});
+    else if (r == DataType::COMPLEX_FLOAT32) run(type_tag<std::complex<float>>{});
+    if (out) debug_trace::set_last("cpu.dot.complex");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     if (a.size() != b.size()) throw std::invalid_argument("dot: vector sizes differ");
     // One rule with matmul (review 3.6 C-9: three implementations; the integer one in the
@@ -544,6 +675,11 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
         out->set(0, 0, dot_real(a, b));
         return out;
     }
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
+        if (auto out = int_dot(a, b, r)) return out;
+    if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32)
+        if (auto out = complex_dot(a, b, r)) return out;
     auto row = as_row_matrix(a);
     auto col = as_row_matrix(b);
     col->set_transposed(true);  // n x 1
@@ -870,11 +1006,8 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     if (a.cols() == 0) return nullptr;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
-    const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
-    const auto dt = bounded_int_dtype(sum, r);
-    if (dt && *dt == r) return nullptr;
-    const DataType target = dt ? *dt : ((sum.lo < 0 || !is_unsigned_int_dtype(r)) ? DataType::INT64 : DataType::UINT64);
-    if (target == r) return nullptr;  // already 64-bit: the kernels' check decides
+    const DataType target = product_int_dtype(*ra, *rb, a.cols(), r);
+    if (target == r) return nullptr;  // NumPy's dtype holds it, or already 64-bit: the kernels' check decides
     auto keep = [](const MatrixBase& m) {
         auto c = m.clone();
         return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
