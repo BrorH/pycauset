@@ -888,3 +888,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN D.2: singular values cached (svdvals, compute_uv=False SVDs). Gates 6,085 / 6,079 / 45 / 4.
 - PLAN D.4 (part): inv, eig, eigh cached in memory (RAM results <= 64 MiB, copy-on-write clones). Gates 6,086 / 6,080 / 45 / 4.
 - PLAN D.4: factorizations cached too (cholesky, lu, qr, full svd). Gates 6,087 / 6,081 / 45 / 4.
+- PLAN L2: scalar ops on closures have the eager class (they came out dense); complex multiples of real (anti)symmetric matrices keep the structure (1j * (C - C.T) packed complex antisymmetric). Gates 6,104 / 6,098 / 45 / 4.

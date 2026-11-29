@@ -371,8 +371,13 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
 - [~] L2 Closures `A ± Aᵀ` over triangular storage, diagonal shift `A + cI`; eigensolvers
       consume them without materializing (Pauli–Jordan)
       Session 10: `C ± C.T` over causal bits are closures (BitClosureMatrix, sessions 5 / 9) and
-      the eigensolvers and matvec read them without materializing. Left: the diagonal shift
-      `A + cI` (`C + I` is a copy today).
+      the eigensolvers and matvec read them without materializing. Session 10: scalar ops on a
+      closure that are not integer views came out dense where the eager result is packed
+      (0.5 * (C - C.T), (C + C.T) + 1): computed on the packed form now (the eager class);
+      complex multiples of real (anti)symmetric storage keep the structure (1j * (C - C.T) is
+      packed complex antisymmetric, half of dense). `test_closure_scalar_ops_have_the_eager_class`.
+      Left: closures with float / complex factors as views (the closure's write path holds int32:
+      typed storage behind it first), the diagonal shift `A + cI` (`C + I` is a copy).
 - [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)

@@ -11,8 +11,13 @@ laziness only changes speed and memory.
 |---|---|---|
 | `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
-| `C + C.T`, `C - C.T` for a causal matrix `C` | O(1) | nothing: computed from `C`'s bits |
+| `C + C.T`, `C - C.T` for a causal matrix `C`, and integer multiples of them | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
+
+Other scalar operations on `C + C.T` / `C - C.T` (`0.5 * (C - C.T)`, `1j * (C - C.T)`, `(C + C.T) + 1`)
+are computed into the packed symmetric / antisymmetric result, the same class as computing
+`C - C.T` first. A complex multiple of a real symmetric or antisymmetric matrix keeps its
+structure (it is complex symmetric / antisymmetric).
 
 `A.is_lazy` says whether elements are computed when read: a factor, a transpose, conjugation, or
 a closure such as `C + C.T`. A dense slice with step 1 shares `A`'s storage (O(1)), but its

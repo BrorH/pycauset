@@ -410,8 +410,13 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // Symmetric input: every scalar op keeps A == A^T; only zero-preserving ones keep
     // A == -A^T. Keeping the structure here makes the eager result the same class as the
     // lazy view (LAZY.md section 2; found by the PYCAUSET_LAZY=0 oracle run).
-    if constexpr (is_symmetric_src_v<Src> && !std::is_same_v<R, std::complex<float>> &&
-                  !std::is_same_v<R, std::complex<double>>) if (keep_structure) {
+    // (A complex result keeps the structure only from a real source: a scalar multiple of a real
+    // symmetric / antisymmetric matrix is complex symmetric / antisymmetric, 1j * (C - C.T) included;
+    // a complex Hermitian source times a complex factor is not Hermitian, review 3.2 C-4.)
+    if constexpr (is_symmetric_src_v<Src> &&
+                  (!(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
+                   !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
+                     std::is_same_v<In, complex_half>))) if (keep_structure) {
         const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
         if (!anti || preserves_zero(op, s)) {
             auto out = std::make_unique<SymmetricMatrix<R>>(rows, std::string(), anti ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
@@ -598,6 +603,11 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
         if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<float>>*>(&a); m && plain)
             return run<R, std::complex<float>>(*m, a, op, s, false, false, keep_structure);
+        // Real symmetric / antisymmetric storage times a complex scalar: complex, structure kept.
+        if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a); m && plain)
+            return run<R, double>(*m, a, op, s, false, false, keep_structure);
+        if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a); m && plain)
+            return run<R, float>(*m, a, op, s, false, false, keep_structure);
         if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<double>>*>(&a); m && plain)
             return run<R, std::complex<double>>(*m, a, op, s, false, false, keep_structure);
     }
@@ -677,6 +687,14 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     if (op == ScalarOpKind::Mul && is_int_dtype(in) && out == in && s.kind == ScalarArg::Kind::Int) {
         const int64_t k = s.negative ? s.i : static_cast<int64_t>(s.u);  // mod 2^64 is exact here
         if (auto view = int_scale_view(a, k)) return view;
+    }
+
+    // A lazy closure C +- C^T (int32 values over C's bits) under any other scalar operation:
+    // computed on its packed int32 form, which is what the eager C +- C^T is, so the result has
+    // the eager class (0.5 * (C - C.T) is an AntiSymmetricMatrix float64, (C + C.T) + 1 a
+    // SymmetricMatrix; both came out dense: LAZY.md section 2, review session 10).
+    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a); cl && !cl->is_materialized()) {
+        return scalar_op(*cl->materialized_copy(), op, s);
     }
 
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.

@@ -131,3 +131,48 @@ def test_closure_save_load(causal, tmp_path):
     loaded = pc.load(p)
     assert type(loaded) is pc.AntiSymmetricMatrix and loaded.dtype == "int32"
     np.testing.assert_array_equal(to_np(loaded), a - a.T)
+
+
+SCALAR_OPS = {
+    "0.5*": (lambda m: 0.5 * m, lambda x: 0.5 * x),
+    "-2.5*": (lambda m: m * -2.5, lambda x: x * -2.5),
+    "1j*": (lambda m: 1j * m, lambda x: 1j * x),
+    "(0.5-2j)*": (lambda m: (0.5 - 2j) * m, lambda x: (0.5 - 2j) * x),
+    "+1": (lambda m: m + 1, lambda x: x + 1),
+    "-0.5": (lambda m: m - 0.5, lambda x: x - 0.5),
+    "/3": (lambda m: m / 3, lambda x: x / 3),
+    "2*": (lambda m: 2 * m, lambda x: 2 * x),
+}
+
+
+@pytest.mark.parametrize("expr", ["C+C.T", "C-C.T"])
+@pytest.mark.parametrize("op", list(SCALAR_OPS))
+def test_closure_scalar_ops_have_the_eager_class(expr, op, causal):
+    """Review session 10 (LAZY.md section 2): a scalar operation on a closure that is not an
+    integer view came out dense while the eager result kept its structure (0.5 * (C - C.T),
+    (C + C.T) + 1). It is computed on the packed form now: the eager class and values."""
+    c, a = causal
+    pc_expr, np_expr = EXPRS[expr]
+    f, g = SCALAR_OPS[op]
+    got = f(pc_expr(c))
+    with eager():
+        want = f(pc_expr(c))
+    assert type(got) is type(want) and got.dtype == want.dtype, (type(got), type(want))
+    np.testing.assert_array_equal(to_np(got), to_np(want))
+    np.testing.assert_allclose(to_np(got), g(np_expr(a)), rtol=1e-15)
+
+
+def test_complex_multiples_of_real_symmetric_matrices_keep_the_structure(causal):
+    """A scalar multiple of a real symmetric / antisymmetric matrix is complex symmetric /
+    antisymmetric for any scalar: 1j * (C - C.T) (the Pauli-Jordan operator up to a real factor)
+    and 1j * S of a float64 symmetric matrix were dense."""
+    c, a = causal
+    k = 1j * (c - c.T)
+    assert type(k) is pc.AntiSymmetricMatrix and k.dtype == "complex_float64"
+    np.testing.assert_array_equal(to_np(k), 1j * (a - a.T))
+    s = pc.symmetric(np.array([[1.0, 2.0], [2.0, -3.0]]))
+    z = s * (2 - 1j)
+    assert type(z) is pc.SymmetricMatrix and z.dtype == "complex_float64"
+    np.testing.assert_array_equal(to_np(z), np.array([[1.0, 2.0], [2.0, -3.0]]) * (2 - 1j))
+    h = pc.hermitian(np.array([[1.0, 1j], [-1j, 2.0]]))
+    assert type(h * 1j) is not pc.HermitianMatrix  # a Hermitian matrix times 1j is not Hermitian (3.2 C-4)
