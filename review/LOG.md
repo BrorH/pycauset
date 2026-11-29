@@ -894,3 +894,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Diagonal @ triangular / triangular @ diagonal (causal too) are triangular (were dense). Structure-retention sweep: the other real-dtype pairs were right; complex element-wise structured results stay dense (N.7, open). Gates 6,153 / 6,147 / 45 / 4.
 - N.7 rest: complex element-wise results keep their structure (were dense; views raised 'Unsupported result type'); complex scalar multiples of triangular / causal keep the triangle. Left: complex triangular @ (no kernel). Gates 6,154 / 6,148 / 45 / 4.
 - Complex upper @ upper is triangular (dense GEMM packed: NumPy's values; a packed complex kernel without SIMD was 0.6x NumPy, not kept). The structure sweep is clean for every pair. Gates 6,154 / 6,148 / 45 / 4.
+- Structure retention is a test now (`tests/engine/test_structure_retention.py`, 147 cases):
+  for every pair of 7 structures under + - * @ in int32 / float64 / complex128 the result is
+  at least as structured as the mathematics implies (the session's sweep, made permanent).
