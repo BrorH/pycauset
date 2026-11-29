@@ -9,6 +9,8 @@ import zlib
 from pathlib import Path
 from typing import Any, Protocol
 
+from .fs import replace as _replace
+
 _MAGIC = b"PYCAUSET"  # 8 bytes
 _FORMAT_VERSION = 1
 _ENDIAN_LITTLE = 1
@@ -622,7 +624,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             # rename itself after (only the staging copy was synced, review 3.9 C-2).
             out_f.flush()
             os.fsync(out_f.fileno())
-        os.replace(part, path)
+        _replace(part, path)  # also over a loaded (mapped) file on Windows (fs.py)
         part = None
         _fsync_dir(path.parent)
 
@@ -903,7 +905,7 @@ def _save_blockmatrix(
             out_f.flush()
             os.fsync(out_f.fileno())
 
-        os.replace(str(tmp_path), str(path))
+        _replace(str(tmp_path), str(path))
         _fsync_dir(path.parent)
     except BaseException:
         _safe_rmtree(blocks_dir)  # the new tree is referenced by nothing: the old snapshot stands

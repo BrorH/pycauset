@@ -48,6 +48,16 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
     except OSError:  # an unreadable parent directory: no extra search path
         pass
 
+    # The engine's BLAS (review PLAN 6.0): a development build links scipy-openblas64's DLL in
+    # place, so its directory must be searched. A wheel vendors the DLL (delvewheel), found first
+    # through the directories above; scipy_openblas64 is then usually absent, which is fine.
+    try:
+        import scipy_openblas64
+
+        dirs.append(str(Path(scipy_openblas64.get_lib_dir()).resolve()))
+    except (ImportError, OSError, AttributeError):
+        pass
+
     seen: set[str] = set()
     for d in dirs:
         if not d or d in seen:
