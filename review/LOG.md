@@ -947,3 +947,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   each lazy-only view made (integer scale views, cast views), kept by every clone; the
   transpose-pair rule requires one. `test_two_evaluations_of_a_cast_view_are_two_matrices`,
   the extended `test_lazy_contract.py`.
+- Lazy / eager sweep (random expressions of depth 1-3 over causal, int32, float triangular, float
+  symmetric, int32 diagonal and complex sources, 18,000 expressions, class + dtype + values): one
+  difference, `-((-D).conj())` of an int diagonal dense lazily (an integer view with a
+  conjugation flag was not "plain" and int_scale_view refused it; conjugation changes no integer
+  value). Fixed; the sweep is clean. Its expressions with two views of one source are in
+  `test_lazy_contract.py` now.

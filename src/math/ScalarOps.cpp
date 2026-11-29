@@ -592,8 +592,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     // views (complex factors, bit with a factor) use the generic accessor.
     const std::complex<double> sc = a.get_scalar();
     const DataType dt = a.get_data_type();
+    // (Conjugation is a no-op on integer values: an integer view with the flag is still plain;
+    // -(D.conj() * -1) of an int diagonal came out dense lazily, diagonal eagerly; session 10.)
     const bool plain = sc == std::complex<double>(1.0, 0.0) ? (!a.is_conjugated() || !is_complex_dtype(dt))
-                     : is_int_dtype(dt) ? (!a.is_conjugated() && scalar::is_exact_int_factor(sc))
+                     : is_int_dtype(dt) ? scalar::is_exact_int_factor(sc)
                      : (is_real_float_dtype(dt) && sc.imag() == 0.0);
 #define PYCAUSET_TRY_DENSE(T)                                                              \
     if (auto* m = dynamic_cast<const DenseMatrix<T>*>(&a); m && plain)                    \
@@ -693,8 +695,9 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
 std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     if (!lazy_enabled().load()) return nullptr;
     const Structure st = a.get_structure();
-    if ((st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
-         st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL) || a.is_conjugated()) return nullptr;
+    // (Integer storage only: a conjugation flag on it changes no value.)
+    if (st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
+        st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL) return nullptr;
     int64_t f = 0;
     if (!scalar::fold_int_factors(a.get_scalar(), k, f)) return nullptr;
     auto c = a.clone();

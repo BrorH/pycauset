@@ -30,6 +30,8 @@ OPS = {
     "A+I": lambda a: a + pc.IdentityMatrix(5), "I-A": lambda a: pc.IdentityMatrix(5) - a,
     "A.T+I": lambda a: a.T + pc.IdentityMatrix(5), "(A-A.T)*0.5": lambda a: (a - a.T) * 0.5,
     "0.5*(A-A.T)+A": lambda a: 0.5 * (a - a.T) + a, "A.T*A": lambda a: a.T * a,
+    # A conjugation flag on integer values changes nothing (it made -(...) dense lazily).
+    "-((-A).conj())": lambda a: -((-a).conj()), "2*((-A).conj())": lambda a: 2 * ((-a).conj()),
 }
 
 
