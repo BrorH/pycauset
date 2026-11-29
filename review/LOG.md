@@ -886,3 +886,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - F-142 fixed: complex_float16 import from NumPy is one engine conversion (850 -> 5.5 ms). Gates 6,083 / 6,077 / 45 / 4.
 - PLAN L1 (part): probe of view-vs-copy for every dtype x structure; integer scale views extended to diagonal matrices and integer / complex_float16 vectors (vector element read, gather and write learned the integer factor). PLAN L1 / L2 boxes now say what is left (cast views, diagonal shift). Gates 6,084 / 6,078 / 45 / 4.
 - PLAN D.2: singular values cached (svdvals, compute_uv=False SVDs). Gates 6,085 / 6,079 / 45 / 4.
+- PLAN D.4 (part): inv, eig, eigh cached in memory (RAM results <= 64 MiB, copy-on-write clones). Gates 6,086 / 6,080 / 45 / 4.

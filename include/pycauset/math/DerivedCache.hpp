@@ -1,6 +1,6 @@
 #pragma once
 
-// Derived-value cache (review/features/DERIVED_CACHE.md, steps D.1-D.2): scalar results of
+// Derived-value cache (review/features/DERIVED_CACHE.md, steps D.1-D.4): scalar results of
 // whole-matrix computations (determinant, slogdet, trace, sum, norms, rank) are kept on the
 // matrix's storage and dropped the moment the storage can change (MemoryMapper::bump_version,
 // called by PersistentObject::ensure_unique before every write).
@@ -87,6 +87,73 @@ std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quant
     });
     if (fresh) return fresh;  // computed now: the caller gets the original
     return clone_of(*held);
+}
+
+// Matrix-valued results (the inverse, eigenvectors; PLAN D.4), as cached_vector: one
+// copy-on-write clone held, a new clone per call. Kept only while small and in RAM: an entry
+// keeps its result alive as long as the source storage, and a NumPy user does not expect
+// inv(A) to hold memory afterwards. A result above kMatrixEntryBytes or in a file is returned
+// and not kept (a memory rule: the values are the same either way). Not saved with files.
+inline constexpr uint64_t kMatrixEntryBytes = uint64_t{64} << 20;
+
+namespace derived_cache {
+template <typename O>
+bool keepable(const O& o) {
+    const auto mapper = o.shared_mapper();
+    return mapper && o.get_backing_file() == ":memory:" && mapper->get_data_size() <= kMatrixEntryBytes;
+}
+template <typename O>
+std::unique_ptr<O> clone_as(const O& o) { return std::unique_ptr<O>(static_cast<O*>(o.clone().release())); }
+
+// compute() through m's cache when keep(result) allows; Held is the stored (shared) form.
+template <typename Held, typename F, typename ToHeld, typename FromHeld, typename Keep>
+auto cached_if(const MatrixBase& m, const char* quantity, F&& compute, ToHeld&& to_held, FromHeld&& from_held, Keep&& keep)
+    -> decltype(compute()) {
+    if (!enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
+    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && cl->is_materialized()) return compute();
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return compute();
+    const std::string key = view_key(m, quantity, "");
+    std::any hit;
+    if (mapper->cache_get(key, hit)) {
+        if (const Held* h = std::any_cast<Held>(&hit)) {
+            hits().fetch_add(1, std::memory_order_relaxed);
+            return from_held(*h);
+        }
+    }
+    const uint64_t version = mapper->version();
+    auto fresh = compute();
+    if (keep(fresh)) {
+        mapper->cache_put(key, version, std::any(to_held(fresh)));
+        stores().fetch_add(1, std::memory_order_relaxed);
+    }
+    return fresh;
+}
+}  // namespace derived_cache
+
+template <typename F>
+std::unique_ptr<MatrixBase> cached_matrix(const MatrixBase& m, const char* quantity, F&& compute) {
+    using derived_cache::clone_as;
+    using Held = std::shared_ptr<const MatrixBase>;
+    return derived_cache::cached_if<Held>(
+        m, quantity, std::forward<F>(compute),
+        [](const std::unique_ptr<MatrixBase>& r) { return Held(clone_as(*r)); },
+        [](const Held& h) { return clone_as(*h); },
+        [](const std::unique_ptr<MatrixBase>& r) { return derived_cache::keepable(*r); });
+}
+
+// (values, vectors) pairs: eig, eigh.
+template <typename F>
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(const MatrixBase& m, const char* quantity,
+                                                                                F&& compute) {
+    using derived_cache::clone_as;
+    using Held = std::pair<std::shared_ptr<const VectorBase>, std::shared_ptr<const MatrixBase>>;
+    using Result = std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>>;
+    return derived_cache::cached_if<Held>(
+        m, quantity, std::forward<F>(compute),
+        [](const Result& r) { return Held(clone_as(*r.first), clone_as(*r.second)); },
+        [](const Held& h) { return Result(clone_as(*h.first), clone_as(*h.second)); },
+        [](const Result& r) { return derived_cache::keepable(*r.first) && derived_cache::keepable(*r.second); });
 }
 
 }  // namespace pycauset

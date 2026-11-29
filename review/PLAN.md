@@ -397,7 +397,7 @@ are engine-owned metadata on the storage).
 - [x] D.1 Storage version counter; every mutable path invalidates (test walks every writer).
       Session 9: `MemoryMapper::version`, bumped by `PersistentObject::ensure_unique` (the
       copy-on-write gate every writer passes); `tests/engine/test_derived_cache.py`.
-- [~] D.2 Cache map + view rules for scalar and vector quantities. Session 9: the map on the
+- [x] D.2 Cache map + view rules for scalar and vector quantities. Session 9: the map on the
       storage and `cached()` (math/DerivedCache.hpp) for det, slogdet, trace, sum, matrix
       norms, rank. Keyed on the exact view instead of the spec's view rules (bit-identical to
       recomputation; the rules round differently). eigvals / eigvalsh too (a copy-on-write clone
@@ -406,7 +406,12 @@ are engine-owned metadata on the storage).
       `derived` metadata list written by save, restored by load; loaded files are private
       copy-on-write mappings, so a write copies and drops the entries and the file never
       changes; the crash case of the spec does not arise)
-- [ ] D.4 Matrix-valued results (inverse, eigenvectors, factors) as container sections
+- [~] D.4 Matrix-valued results (inverse, eigenvectors, factors) as container sections. Session
+      10: in memory for `inv`, `eig`, `eigh` (`cached_matrix` / `cached_pair`, DerivedCache.hpp):
+      copy-on-write clones, kept only for RAM results of at most 64 MiB (a kept result lives as
+      long as its matrix). `test_D4_inverse_and_eigenvectors_are_cached_while_small`. Open: the
+      factorizations (cholesky, qr, lu, full svd) and saving them as container sections (a
+      format change).
 - [ ] D.5 Closures and expression nodes (with phase L)
 
 ## Phase 5: Documentation truth pass

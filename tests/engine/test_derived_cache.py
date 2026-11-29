@@ -198,3 +198,40 @@ def test_D2_singular_values_are_cached(m):
     i = pc.matrix(np.array([[3, 0], [0, 4]], np.int8))
     np.testing.assert_allclose(np.asarray(pc.svdvals(i)), [4.0, 3.0])
     assert pc.svdvals(i).dtype == "float64"
+
+
+def test_D4_inverse_and_eigenvectors_are_cached_while_small(m):
+    """PLAN D.4: the inverse and (values, vectors) of eig / eigh are kept on the storage like the
+    scalar results, as independent copy-on-write copies, only while small and in RAM (a kept
+    result lives as long as its matrix)."""
+    mat, a = m
+    i1 = pc.inv(mat)
+    before = _hits()
+    i2 = pc.inv(mat)
+    assert _hits() == before + 1
+    np.testing.assert_allclose(np.asarray(i2), np.linalg.inv(a))
+    i2[0, 0] = 123.0  # a write to a returned inverse reaches neither the cache nor i1
+    np.testing.assert_allclose(np.asarray(pc.inv(mat)), np.linalg.inv(a))
+    np.testing.assert_allclose(np.asarray(i1), np.linalg.inv(a))
+    s = mat + mat.T
+    w1, v1 = pc.eigh(s)
+    before = _hits()
+    w2, v2 = pc.eigh(s)
+    assert _hits() == before + 1
+    np.testing.assert_array_equal(np.asarray(w2), np.asarray(w1))
+    np.testing.assert_array_equal(np.asarray(v2), np.asarray(v1))
+    w, v = pc.eig(mat)
+    before = _hits()
+    w3, v3 = pc.eig(mat)
+    assert _hits() == before + 1
+    av = a @ np.asarray(v3)
+    np.testing.assert_allclose(av, np.asarray(v3) * np.asarray(w3), atol=1e-9)
+    mat[0, 1] = 5.0  # a write drops every entry
+    a2 = a.copy(); a2[0, 1] = 5.0
+    np.testing.assert_allclose(np.asarray(pc.inv(mat)), np.linalg.inv(a2))
+    # above the size cap (64 MiB): computed, not kept
+    big = pc.matrix(np.eye(3000) * 2.0)  # inverse 72 MB
+    pc.inv(big)
+    before = _hits()
+    pc.inv(big)
+    assert _hits() == before

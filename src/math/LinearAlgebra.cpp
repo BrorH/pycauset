@@ -990,8 +990,14 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 //                        upper triangle, so the dense solve's lower part is exactly zero)
 // Replaces the per-class inverse() methods (float32/float64 dense only, a triangular one that
 // called every triangle singular) and the silent NumPy fallback in Python.
+static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
+
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
     if (a.rows() != a.cols()) throw std::invalid_argument("inverse: matrix must be square");
+    return cached_matrix(a, "inv", [&] { return inverse_compute(a); });  // PLAN D.4
+}
+
+static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const uint64_t n = a.rows();
     const DataType in = a.get_data_type();
     const DataType dt = lapack_dtype(in, in);
@@ -1258,8 +1264,12 @@ int64_t matrix_rank(const MatrixBase& a, double tol) {
 // in the LAPACK dtype (float16 and float32 in single precision, as NumPy). eig: complex
 // eigenvalues and right eigenvectors (?geev); eigh: real ascending eigenvalues of the lower
 // triangle (?syevd / ?heevd) and eigenvectors in the input's LAPACK dtype.
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in) {
     require_square(in, "eig");
+    return cached_pair(in, "eig", [&] { return eig_compute(in); });  // PLAN D.4
+}
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in) {
     DataType dt;
     auto h = lapack_input(in, dt);
     const uint64_t n = in.rows();
@@ -1282,8 +1292,12 @@ std::unique_ptr<VectorBase> eigvals(const MatrixBase& in) {
     return cached_vector(in, "eigvals", [&] { return eigvals_compute(in); });
 }
 
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& in) {
     require_square(in, "eigh");
+    return cached_pair(in, "eigh", [&] { return eigh_compute(in); });  // PLAN D.4
+}
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in) {
     DataType dt;
     auto h = lapack_input(in, dt);
     const uint64_t n = in.rows();
