@@ -90,7 +90,7 @@ Example:
 ```python
 import pycauset as pc
 # Call once, early in your program.
-pc.set_backing_dir(r"D:\\pycauset_tmp")
+pc.set_backing_dir("pycauset_tmp")  # e.g. r"D:\pycauset_tmp" or "/scratch/pycauset_tmp": a disk with room
 ```
 
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last

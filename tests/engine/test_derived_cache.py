@@ -334,9 +334,13 @@ def test_D4_saved_sections_are_never_served_stale(tmp_path):
     from pycauset._internal import persistence
     meta = persistence._read_active_slot_and_typed_metadata(p)[2]
     inv_part = next(e for e in meta["derived_objects"] if e["key"].startswith("inv|"))["parts"][0]
-    raw = bytearray(p.read_bytes())
-    raw[inv_part["offset"]] ^= 0x40  # the first byte of the saved inverse
-    p.write_bytes(bytes(raw))
+    # Flip the first byte of the saved inverse in place: `loaded` maps the file, and Windows
+    # refuses to truncate a mapped file (write_bytes: OSError EINVAL).
+    with p.open("r+b") as f:
+        f.seek(inv_part["offset"])
+        b = f.read(1)[0]
+        f.seek(inv_part["offset"])
+        f.write(bytes([b ^ 0x40]))
     tampered = pc.load(p)
     before = _hits()
     np.testing.assert_allclose(_to_np(pc.inv(tampered)), inv_a, rtol=1e-12)  # recomputed

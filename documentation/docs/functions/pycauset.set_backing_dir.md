@@ -14,7 +14,7 @@ Call it **once**, immediately after importing PyCauset, and **before** creating 
 ```python
 import pycauset as pc
 
-pc.set_backing_dir(r"D:\\pycauset_tmp")
+pc.set_backing_dir("pycauset_tmp")  # e.g. r"D:\pycauset_tmp" or "/scratch/pycauset_tmp": a disk with room
 
 M = pc.zeros((5000, 5000), dtype=pc.int32)
 M[0, 0] = 42

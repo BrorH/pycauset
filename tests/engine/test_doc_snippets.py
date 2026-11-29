@@ -14,7 +14,7 @@ _PAGES = [ROOT / "README.md", *sorted((ROOT / "documentation" / "guides").glob("
 
 
 def _code(page: pathlib.Path) -> list[str]:
-    blocks = re.findall(r"```python\n(.*?)```", page.read_text(), re.S)
+    blocks = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
     first = next((i for i, b in enumerate(blocks) if re.search(r"^\s*(import|from) ", b, re.M)), None)
     return [] if first is None else blocks[first:]
 

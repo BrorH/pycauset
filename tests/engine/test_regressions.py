@@ -17,6 +17,10 @@ import pytest
 from tests import value_bounds
 from tests.conftest import to_np
 
+# np.longdouble is float64 where the C long double is 64-bit (MSVC: Windows), a stored dtype there.
+_LONGDOUBLE_IS_WIDER = np.dtype(np.longdouble).itemsize > np.dtype(np.float64).itemsize
+_UNSTORED_LONG = [np.longdouble, np.clongdouble] if _LONGDOUBLE_IS_WIDER else []
+
 _BIN = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}
 
 native = pc._native
@@ -948,7 +952,7 @@ def test_F133_dtype_tokens_mean_what_numpy_says(token, want):
     assert pc.zeros((1, 1), dtype=token).dtype == want
 
 
-@pytest.mark.parametrize("token", [np.longdouble, np.clongdouble, "f16", "float_"])
+@pytest.mark.parametrize("token", _UNSTORED_LONG + ["f16", "float_"])
 def test_F133_unstored_dtypes_raise(token):
     with pytest.raises((TypeError, ValueError)):
         pc.zeros((1, 1), dtype=token)
@@ -1036,6 +1040,7 @@ def test_F133_class_constructors_take_every_dtype_token(cls, args, token, want):
     assert str(cls(*args, dtype=token).dtype) == want
 
 
+@pytest.mark.skipif(not _LONGDOUBLE_IS_WIDER, reason="np.longdouble is float64 here")
 def test_F133_class_constructors_reject_unstored_dtypes():
     with pytest.raises(TypeError, match="unsupported dtype"):
         pc.DenseMatrix(2, dtype=np.longdouble)
@@ -1257,8 +1262,9 @@ def test_3_8_C3_constructors_reject_bad_dtypes_and_keywords(make):
     keywords, and storage= for NumPy vector input."""
     with pytest.raises(TypeError, match="dtype"):
         make(dtype="junk")
-    with pytest.raises(TypeError, match="dtype"):
-        make(dtype=np.longdouble)
+    if _LONGDOUBLE_IS_WIDER:
+        with pytest.raises(TypeError, match="dtype"):
+            make(dtype=np.longdouble)
     with pytest.raises(TypeError, match="unexpected keyword"):
         make(foo=1)
     with pytest.raises(ValueError, match="storage"):
@@ -2461,11 +2467,17 @@ def test_3_7_C11_first_write_into_a_scale_view_folds_in_place():
     import sys
 
     code = (
-        "import resource, pycauset as pc\n"
+        "import sys, pycauset as pc\n"
+        "def peak_kb():  # resource is POSIX-only; Windows: the peak working set\n"
+        "    if sys.platform == 'win32':\n"
+        "        import psutil\n"
+        "        return psutil.Process().memory_info().peak_wset / 1024\n"
+        "    import resource\n"
+        "    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
         "B = pc.zeros((2000, 2000)) * 2\n"
-        "r0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+        "r0 = peak_kb()\n"
         "B[0, 0] = 1\n"
-        "r1 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+        "r1 = peak_kb()\n"
         "assert B[0, 0] == 1 and B[1, 1] == 0 and B.scalar == 1\n"
         "print((r1 - r0) / 1024)\n"
     )
@@ -2508,8 +2520,9 @@ def test_3_7_C12_one_numpy_importer_for_every_path():
             assert (np.asarray(pc.zeros(x.shape, dtype="bool") | (x != 0)) == (x != 0)).all()  # operand path
             row = np.asarray(pc.matrix(np.zeros(x.shape, dtype=x.dtype)) + x[0])  # a 1-D operand is a row
             assert (row == np.zeros(x.shape, dtype=x.dtype) + x[0]).all()
-    with pytest.raises(TypeError):
-        pc.asarray(np.zeros(3, dtype=np.longdouble))
+    if _LONGDOUBLE_IS_WIDER:
+        with pytest.raises(TypeError):
+            pc.asarray(np.zeros(3, dtype=np.longdouble))
     b = rng.random((2000, 2000)) > 0.5
     Z = pc.zeros((2000, 2000), dtype="bool")
 
