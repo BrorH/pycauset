@@ -3100,3 +3100,21 @@ def test_max_and_min_norms_propagate_nan():
     for p in (np.inf, -np.inf):
         assert np.isnan(pc.norm(pc.vector([1.0, np.nan, 2.0]), p))
     assert pc.norm(pc.matrix(np.array([[1.0, -4.0], [2.0, 3.0]])), 1) == 7.0
+
+
+def test_svd_family_takes_infinities_as_numpy():
+    """Session 10 special-value sweep: a matrix with an infinite element raised LinAlgError in
+    every SVD-based function (the NaN check refused inf too); NumPy passes it to LAPACK: nan
+    singular values, rank 0, cond inf, pinv / norm 2 / nuclear norm nan. A NaN still raises, as in
+    NumPy, and lstsq with a non-finite b gives nan (it raised)."""
+    a = np.array([[1.0, np.inf], [2.0, 3.0]])
+    m = pc.matrix(a)
+    assert np.isnan(to_np(pc.svd(m)[1])).all() and np.isnan(np.linalg.svd(a, compute_uv=False)).all()
+    assert pc.matrix_rank(m) == np.linalg.matrix_rank(a) == 0
+    for p in (None, -2, 1, "fro"):
+        assert pc.cond(m, p) == np.linalg.cond(a, p) == np.inf, p
+    assert np.isnan(to_np(pc.pinv(m))).all() and np.isnan(pc.norm(m, 2)) and np.isnan(pc.norm(m, "nuc"))
+    with pytest.raises(np.linalg.LinAlgError, match="SVD did not converge"):
+        pc.svd(pc.matrix(np.array([[1.0, np.nan], [2.0, 3.0]])))
+    for b in ([np.inf, 1.0], [np.nan, 1.0]):
+        assert np.isnan(to_np(pc.lstsq(pc.matrix(np.eye(2)), pc.vector(b)))).all()

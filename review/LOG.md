@@ -992,3 +992,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (std::max_element), fixed. Otherwise only documented rules: structural zeros skip 0 * nan and
   are +0.0 in a computed structured result (now documented beside the 0 * nan rule), and chained
   factors fold (`2 * (0.5 * x)` keeps an inf + inf j that NumPy's middle step makes nan).
+- Special-value sweep of the linear-algebra functions against NumPy (nan, inf, complex nan
+  inputs): with nan everything matched; with an infinite element the SVD family raised where
+  NumPy passes it to LAPACK (nan singular values, rank 0, cond inf, pinv / norm 2 / nuc nan), and
+  lstsq raised for a non-finite b. The SVD refuses NaN only now; cond applies NumPy's nan -> inf
+  rule; lstsq checks A only.

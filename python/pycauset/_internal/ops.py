@@ -200,17 +200,26 @@ def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
     """Condition number, NumPy's definition (F-003): p None/2 is smax/smin, -2 is smin/smax
     (singular values from the engine's SVD); other p is ||A||_p * ||A^-1||_p. Singular: inf."""
     a = _engine_matrix(a, deps=deps)
+
+    def numpy_nan_rule(r: float) -> float:
+        # NumPy: a nan result from an input without nan is inf (an infinite element makes the
+        # singular values nan; session 10 sweep). Checked only when the result is nan.
+        if r == r:
+            return r
+        has_nan = deps.native.sum(a != a) > 0
+        return r if has_nan else float("inf")
+
     if p is None or p == 2 or p == -2:
         smax = deps.native._matrix_norm(a, "2")
         smin = deps.native._matrix_norm(a, "-2")
         if p == -2:
-            return smin / smax if smax != 0 else float("inf")
-        return smax / smin if smin != 0 else float("inf")
+            return numpy_nan_rule(smin / smax if smax != 0 else float("inf"))
+        return numpy_nan_rule(smax / smin if smin != 0 else float("inf"))
     try:
         inv_a = inv(a, deps=deps)
     except deps.np_module.linalg.LinAlgError:  # singular: NumPy returns inf here too
         return float("inf")
-    return float(norm(a, p, deps=deps) * norm(inv_a, p, deps=deps))
+    return numpy_nan_rule(float(norm(a, p, deps=deps) * norm(inv_a, p, deps=deps)))
 
 
 def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
