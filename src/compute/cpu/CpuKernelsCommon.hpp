@@ -77,14 +77,17 @@ namespace pycauset::cpu_detail {
     template <typename T> struct real_of<std::complex<T>> { using type = T; };
     template <typename T> using real_of_t = typename real_of<T>::type;
 
+    // `inline`: an explicit specialization is an ordinary variable with external linkage, defined
+    // in every file that includes this header. GCC emits it weak; the MSVC ABI (clang-cl) emits it
+    // strong and the link fails with duplicate symbols.
     template <typename T>
-    constexpr bool is_std_complex_v = false;
+    inline constexpr bool is_std_complex_v = false;
 
     template <>
-    constexpr bool is_std_complex_v<std::complex<float>> = true;
+    inline constexpr bool is_std_complex_v<std::complex<float>> = true;
 
     template <>
-    constexpr bool is_std_complex_v<std::complex<double>> = true;
+    inline constexpr bool is_std_complex_v<std::complex<double>> = true;
 
     inline bool is_broadcast_compatible_dim(uint64_t in_dim, uint64_t out_dim) {
         return (in_dim == out_dim) || (in_dim == 1);

@@ -149,9 +149,8 @@ inline bool fold_int_factors(std::complex<double> a, int64_t k, int64_t& out) {
 #include <atomic>
 namespace pycauset {
 // Global switch for lazy results (views, closures). Off = everything computed eagerly; the
-// test oracle (LAZY.md section 10) runs expressions both ways and compares.
-inline std::atomic<bool>& lazy_enabled() {
-    static std::atomic<bool> flag{true};
-    return flag;
-}
+// test oracle (LAZY.md section 10) runs expressions both ways and compares. Defined in the core
+// library (core/ProcessState.cpp), not here: a function-local static of an inline function is
+// one per DLL on Windows, so the bindings switched their own copy and the engine never saw it.
+std::atomic<bool>& lazy_enabled();
 }  // namespace pycauset

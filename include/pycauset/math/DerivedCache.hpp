@@ -28,10 +28,11 @@ namespace pycauset {
 
 namespace derived_cache {
 // Counters for tests and the atlas (hits and stores since start); the switch is for timing
-// a cold computation.
-inline std::atomic<uint64_t>& hits() { static std::atomic<uint64_t> h{0}; return h; }
-inline std::atomic<uint64_t>& stores() { static std::atomic<uint64_t> s{0}; return s; }
-inline std::atomic<bool>& enabled() { static std::atomic<bool> e{true}; return e; }
+// a cold computation. One copy per process: defined in core/ProcessState.cpp (inline functions'
+// statics are one per DLL on Windows).
+std::atomic<uint64_t>& hits();
+std::atomic<uint64_t>& stores();
+std::atomic<bool>& enabled();
 
 // The key names the matrix by what makes its values differ for the same storage: dtype,
 // structure (a C + C^T closure is int32 symmetric over C's bool triangular bits), a triangle's

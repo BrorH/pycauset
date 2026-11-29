@@ -97,10 +97,9 @@ public:
     }
 
 private:
-    static uint64_t next_version() {
-        static std::atomic<uint64_t> counter{0};
-        return counter.fetch_add(1, std::memory_order_acq_rel) + 1;
-    }
+    // Out of line (MemoryMapper.cpp): one counter per process. An inline function's static is
+    // one per DLL on Windows, and versions bumped in the bindings would repeat the core's.
+    static uint64_t next_version();
     std::atomic<uint64_t> version_{next_version()};
     std::atomic<bool> has_cache_{false};
     mutable std::mutex cache_mutex_;

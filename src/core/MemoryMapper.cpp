@@ -7,6 +7,11 @@
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
+uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
+    static std::atomic<uint64_t> counter{0};
+    return counter.fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
 namespace {
 thread_local int g_uninitialized_depth = 0;
 }

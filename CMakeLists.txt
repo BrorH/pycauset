@@ -27,8 +27,11 @@ if(MSVC)
     # Define NOMINMAX to prevent Windows.h from defining min/max macros that conflict with std::min/std::max
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
 
-    # /MP: Multi-processor compilation (CXX Only - NVCC doesn't like it directly)
-    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/MP>)
+    # /MP: Multi-processor compilation (CXX Only - NVCC doesn't like it directly). cl only:
+    # clang-cl ignores it with a warning on every file.
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/MP>)
+    endif()
 
     # /wd4251: Suppress "needs to have dll-interface" warning
     # /wd4996: Suppress "deprecated/unsafe" warnings (getenv, etc.)
@@ -198,6 +201,7 @@ set(PYCAUSET_SOURCES
     src/core/MemoryMapper.cpp
     src/core/MemoryGovernor.cpp
     src/core/DebugTrace.cpp
+    src/core/ProcessState.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
@@ -246,7 +250,10 @@ if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPIL
 endif()
 # `#pragma omp simd` without the OpenMP runtime (there is none, section 4): the
 # packed matvec's fused loop vectorises only through it (review 3.4 C-16).
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+# clang-cl (Clang with the MSVC driver) takes GCC options through /clang: (it ignored -fopenmp-simd).
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    target_compile_options(pycauset_core PRIVATE /clang:-fopenmp-simd)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(pycauset_core PRIVATE -fopenmp-simd)
 endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
@@ -275,7 +282,9 @@ target_include_directories(_pycauset PRIVATE include)
 # Link libraries
 # Note: pycauset_core links to Eigen privately, so we must re-link Eigen here 
 # if the bindings code includes Eigen headers (which it does).
-target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen)
+# PyCausetBLAS: `_blas_info` calls the BLAS directly. Linux resolves it through the core at load
+# time; a Windows link needs every symbol, so it fails without it.
+target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen PyCausetBLAS)
 target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
 # Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the

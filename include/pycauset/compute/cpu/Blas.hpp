@@ -31,11 +31,19 @@ inline constexpr int LAPACK_COL_MAJOR = 102;
 // The library's symbols (C linkage; a function declared extern "C" in a namespace is the C
 // function of that name).
 #define PYCAUSET_BLAS_SYMBOL(name) scipy_##name##64_
+// Windows: imported from the DLL. Without dllimport `&f` is a jump thunk inside the calling
+// module (_blas_info reported _pycauset.pyd as the BLAS library) and every call takes one jump more.
+#if defined(_WIN32)
+#define PYCAUSET_BLAS_IMPORT __declspec(dllimport)
+#else
+#define PYCAUSET_BLAS_IMPORT
+#endif
 extern "C" {
-#define PYCAUSET_BLAS_FN(ret, name, params, args) ret PYCAUSET_BLAS_SYMBOL(name) params;
+#define PYCAUSET_BLAS_FN(ret, name, params, args) PYCAUSET_BLAS_IMPORT ret PYCAUSET_BLAS_SYMBOL(name) params;
 #include "pycauset/compute/cpu/BlasFunctions.def"
 #undef PYCAUSET_BLAS_FN
 }
+#undef PYCAUSET_BLAS_IMPORT
 
 #define PYCAUSET_BLAS_FN(ret, name, params, args) \
     inline ret name params { return PYCAUSET_BLAS_SYMBOL(name) args; }
