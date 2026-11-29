@@ -148,6 +148,32 @@ static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const Ma
     return op(*at, *bt)->transpose();
 }
 
+// Normaliser rule: an operand lower triangular (a transposed triangle: T.T, C.T * 2) and none
+// upper: A op B = (A^T op B^T)^T, so the structure rules (which know the upper triangle) keep
+// the lower one: lower + diagonal, lower + lower and lower * anything are lower triangular.
+// They came out dense (review session 10, area 3.6 item 13). Division keeps no structure.
+template <typename Op>
+static std::unique_ptr<MatrixBase> lower_pair(const MatrixBase& a, const MatrixBase& b, bool multiply,
+                                              const std::string& result_file, Op op) {
+    if (!result_file.empty() || a.is_subview() || b.is_subview()) return nullptr;
+    if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return nullptr;
+    auto tri = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR; };
+    auto lower = [&](const MatrixBase& m) { return tri(m) && m.is_transposed(); };
+    auto upper = [&](const MatrixBase& m) { return tri(m) && !m.is_transposed(); };
+    auto diag = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY;
+    };
+    if (!(lower(a) || lower(b)) || upper(a) || upper(b)) return nullptr;
+    // + and -: the other operand must have no upper part either (lower or diagonal).
+    if (!multiply && !((lower(a) || diag(a)) && (lower(b) || diag(b)))) return nullptr;
+    for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
+        if (dt == DataType::COMPLEX_FLOAT16) return nullptr;
+    }
+    const auto at = a.transpose();
+    const auto bt = b.transpose();
+    return op(*at, *bt)->transpose();
+}
+
 namespace {
 enum class Ew { Add, Sub, Mul, Div };
 
@@ -167,6 +193,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             return elementwise_entry(op, x, y, "");
         })) return r;
     if (op != Ew::Div) {
+        if (auto r = lower_pair(a, b, op == Ew::Mul, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
+                return elementwise_entry(op, x, y, "");
+            })) return r;
         if (auto r = identity_pair(a, b, bop, name, result_file)) return r;
     }
     if (op == Ew::Add || op == Ew::Sub) {

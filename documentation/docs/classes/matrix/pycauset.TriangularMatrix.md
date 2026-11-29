@@ -35,6 +35,7 @@ dense result: 0/0 is NaN):
 | `U + U`, `U - U` | `TriangularMatrix`, with a diagonal if either operand has one |
 | `U ± DiagonalMatrix / IdentityMatrix` | `TriangularMatrix` with a diagonal |
 | `U * X` (`X` anything but a lower triangle) | `TriangularMatrix`, with a diagonal only if both can be non-zero there |
+| `L` lower (`U.T`, `C.T * 2`) in any of the rows above, with no upper operand (`L + L`, `L ± DiagonalMatrix`, `L * X`) | `TriangularMatrix` viewed transposed (lower), by the same rules |
 | `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix) |
 
 Values and dtypes are NumPy's; only the storage is smaller. One exception, as for structured matmul: a product with a structural zero is 0 even where the

@@ -2919,3 +2919,30 @@ def test_float_symmetric_divided_by_a_scalar_stays_packed():
         with np.errstate(divide="ignore", invalid="ignore"):
             assert type(a / 0) is pc.DenseMatrix and type(2 / a) is pc.DenseMatrix
         assert not np.signbit(to_np(a.T)[0, 0])  # the antisymmetric diagonal is +0.0 (F-078)
+
+
+@pytest.mark.parametrize("dtype", ["int32", "float64", "complex_float64"])
+def test_lower_triangular_results_stay_lower_triangular(dtype):
+    """Review session 10 (area 3.6 item 13): a lower triangular matrix (a transposed upper one)
+    plus a diagonal, the identity or another lower one, and times anything, came out dense; the
+    structure rules only knew the upper triangle. A op B = (A^T op B^T)^T now."""
+    u = np.triu(np.arange(1, 26).reshape(5, 5) % 4 + 1)
+    t = pc._native._pack_as(pc.matrix(u, dtype=dtype), "triangular", True)
+    low, lt = t.T, u.T
+    d = pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype=dtype))
+    dense = pc.matrix(np.arange(25).reshape(5, 5) % 3 + 1, dtype=dtype)
+    cases = {
+        "L + D": (lambda: low + d, lt + np.diag([1, 2, 3, 4, 5])),
+        "D - L": (lambda: d - low, np.diag([1, 2, 3, 4, 5]) - lt),
+        "L + I": (lambda: low + pc.IdentityMatrix(5, dtype=dtype), lt + np.eye(5)),
+        "L + L": (lambda: low + low, 2 * lt),
+        "L * dense": (lambda: low * dense, lt * (np.arange(25).reshape(5, 5) % 3 + 1)),
+        "dense * L": (lambda: dense * low, lt * (np.arange(25).reshape(5, 5) % 3 + 1)),
+    }
+    for name, (f, ref) in cases.items():
+        r = f()
+        assert type(r) is pc.TriangularMatrix and r.is_transposed, (name, type(r))
+        np.testing.assert_array_equal(to_np(r), ref.astype(to_np(r).dtype), err_msg=name)
+    assert type(low + dense) is pc.DenseMatrix  # lower + full is full
+    other = pc._native._pack_as(pc.matrix(u + np.triu(np.ones((5, 5))), dtype=dtype), "triangular", True)
+    assert type(low + other) is pc.DenseMatrix  # lower + upper is full (T.T + T is symmetric)

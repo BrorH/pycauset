@@ -916,5 +916,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `3 * C` share C's storage with the factor 1). Matmul converts them (`mm_triangular_ready`
   passed the view to a kernel that needs `TriangularMatrix<r>`), `run_for_result` reads them as
   the triangular class (one rule for the empty triangle's signed zero), matvec / vecmat read the
-  bits (`cpu.matvec.bit_scaled`; the block reader was 14x slower than eager). Seen, open: a lower
-  triangular plus a diagonal is dense (eager too; area 3.6 item 13).
+  bits (`cpu.matvec.bit_scaled`; the block reader was 14x slower than eager).
+- Area 3.6 item 13: a lower triangular operand (and none upper) under + - * gave a dense result
+  (the structure rules know the upper triangle); normaliser rule `lower_pair`: A op B =
+  (A^T op B^T)^T, a lower triangular result.
