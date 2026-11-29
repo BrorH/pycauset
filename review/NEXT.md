@@ -137,6 +137,13 @@ Counts at the last commit: 6,740 / 6,710 / 45 / 4. A drop in a count is a failur
    and NumPy paths too).
 
 ## 8. For the maintainer, not the agent
+- **User-visible changes of session 10's later work** (each toward NumPy or the structure rule;
+  say if one should go): a principal window of a structured matrix keeps the structure
+  (`C[2:5, 2:5]` of a causal matrix is a causal matrix); lazy views over causal bits (`0.5 * C`,
+  `I - C`, `0.5 * (C - C.T)` keep only C's bits); `v.T` (shape (1, n)) is indexed as a (1, n)
+  array (`v.T[0]` is the whole row); exceptions as NumPy's (the export guard's MemoryError, `-B`
+  of a bool matrix TypeError, non-square input to square-only functions LinAlgError); 8 / 16-bit
+  integer division (float32) warns as documented; `debug_mode` logs `pc.matmul`, not `@`.
 - **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value
   that might overflow switch to a bigger integer type (the value-bounds design), or keep
   NumPy's type and wrap, using bounds only to pick smaller types when values provably fit?
