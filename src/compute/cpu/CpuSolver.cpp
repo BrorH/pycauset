@@ -838,19 +838,6 @@ lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_
     else return LAPACKE_cgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
 }
 
-// gesdd fails to converge on a NaN (NumPy raises "SVD did not converge"), and some LAPACK
-// versions loop on one: refused first. An infinity it takes, as NumPy passes it: the singular
-// values come back nan, so rank is 0, cond inf, norm 2 nan (it raised; session 10 sweep).
-template <typename T>
-void require_no_nan(const T* p, std::size_t n, const char* numpy_message) {
-    for (std::size_t i = 0; i < n; ++i) {
-        bool nan;
-        if constexpr (std::is_arithmetic_v<T>) nan = std::isnan(p[i]);
-        else nan = std::isnan(p[i].real()) || std::isnan(p[i].imag());
-        if (nan) throw pycauset::linalg_error(numpy_message);
-    }
-}
-
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     using R = real_of_t<T>;
@@ -870,7 +857,11 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
         return true;
     }
     std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
-    require_no_nan(a.data(), a.size(), "SVD did not converge");  // NumPy's message
+    // A non-finite element: refused with NumPy's error (maintainer decision, session 11). gesdd
+    // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
+    // with an infinity the result depends on the LAPACK build (NumPy 2.5 raises on Windows and
+    // returns nan values on Linux). Some LAPACK versions loop on a NaN.
+    require_finite(a.data(), a.size(), "SVD did not converge");
     // U's shape says which: (m, m) is NumPy's full_matrices=True (job 'A'), (m, k) reduced
     // ('S'), (m, 0) singular values only ('N').
     const char job = U.cols() == 0 ? 'N'

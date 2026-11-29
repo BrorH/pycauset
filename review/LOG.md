@@ -1108,3 +1108,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   its operands); the extremes kernel's chunking was the main cost (16 chunks ran inline on one
   thread: 1024^2 int8 max 985 us, now 76 us; NumPy 15 us). TIMING.md not committed from that run
   (it predates the fix); regenerate it (NEXT.md §6).
+- Session 11: the Windows run's branch merged (fast-forward; portable int128, Windows fixes,
+  review/WINDOWS_RUN.md). Its notes: (1) maintainer decision, SVD-based functions raise
+  "SVD did not converge" for an infinite element as for a NaN (gesdd is undefined there: NumPy
+  2.5.3 on Linux returns nan values with LAPACK "illegal value" messages, on Windows it raises);
+  (2) Linux / macOS source installs linked OpenBLAS in pip's deleted build environment: the library
+  is installed beside the core now (tested: `pip install .` in a fresh venv imports and uses
+  `pycauset/libscipy_openblas64_.so`; the build environment is gone); (3) ruff 0.8 flags two F811s
+  0.16 does not: fixed, and CI pins ruff 0.16.9.

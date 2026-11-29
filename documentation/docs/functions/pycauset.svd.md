@@ -25,3 +25,8 @@ U, S, Vh = pc.svd(pc.matrix(a), full_matrices=False)
 np.testing.assert_allclose(np.asarray(U) @ np.diag(np.asarray(S)) @ np.asarray(Vh), a, atol=1e-12)
 np.testing.assert_allclose(np.asarray(pc.svd(pc.matrix(a), compute_uv=False)), np.linalg.svd(a, compute_uv=False))
 ```
+
+A matrix with an infinite or NaN element raises `numpy.linalg.LinAlgError("SVD did not converge")`
+(also `svdvals`, `matrix_rank`, `pinv`, `norm(A, 2)`, `norm(A, "nuc")` and `cond(A)`, which use the
+SVD). LAPACK's SVD is undefined for such input, and NumPy's answer for an infinity depends on the
+platform's LAPACK (an error on Windows, nan values on Linux): PyCauset raises everywhere.

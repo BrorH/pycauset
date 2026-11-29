@@ -336,6 +336,16 @@ install(TARGETS _pycauset DESTINATION pycauset)
 # (_internal/native.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
 if(WIN32)
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
+elseif(APPLE)
+    # The same on macOS (not tested here: check the dylib's install name, `otool -D`, resolves
+    # through @loader_path; the Windows run's notes, review/WINDOWS_RUN.md §6).
+    install(FILES "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.dylib" DESTINATION pycauset)
+else()
+    # Linux: the RUNPATH's second entry is the build environment's scipy-openblas64, which pip's
+    # isolated build deletes; a source install then failed to import. The library (its soname is
+    # its file name) ships beside the core, found through $ORIGIN. A wheel's auditwheel repair
+    # finds it inside the wheel and leaves it.
+    install(FILES "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.so" DESTINATION pycauset)
 endif()
 
 # --- Testing (Only if explicitly requested or not a pip build) ---

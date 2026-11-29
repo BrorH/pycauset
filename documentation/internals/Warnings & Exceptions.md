@@ -109,7 +109,10 @@ for the engine's own types (`include/pycauset/core/Errors.hpp`):
 - `pycauset::dtype_error` → `TypeError` (an operand of a dtype the operation does not take, as
   NumPy: `float_matrix & 1`)
 - `pycauset::linalg_error` → `numpy.linalg.LinAlgError` (singular, not positive definite, NaN
-  into LAPACK)
+  into LAPACK; an infinite or NaN element in an SVD-based function: `svd`, `svdvals`,
+  `matrix_rank`, `pinv`, `norm(A, 2)`, `norm(A, "nuc")`, `cond(A)` raise "SVD did not converge"
+  on every platform, as NumPy 2.5 on Windows; LAPACK's result for an infinity is undefined and
+  NumPy's varies with the platform)
 - `pycauset::interrupted` → the pending `KeyboardInterrupt` (Ctrl-C during a long kernel)
 - `py::cast_error` → `TypeError` (a value of the wrong type reached a cast)
 - `std::invalid_argument`, `std::domain_error`, `std::length_error` → `ValueError` (pybind11)

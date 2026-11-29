@@ -3140,33 +3140,22 @@ def test_max_and_min_norms_propagate_nan():
     assert pc.norm(pc.matrix(np.array([[1.0, -4.0], [2.0, 3.0]])), 1) == 7.0
 
 
-def test_svd_family_takes_infinities_as_numpy():
-    """Session 10 special-value sweep: a matrix with an infinite element raised LinAlgError in
-    every SVD-based function (the NaN check refused inf too); NumPy passes it to LAPACK: nan
-    singular values, rank 0, cond inf, pinv / norm 2 / nuclear norm nan. A NaN still raises, as in
-    NumPy, and lstsq with a non-finite b gives nan (it raised).
-
-    NumPy 2.5 raises "SVD did not converge" for an infinity too (svd, matrix_rank, pinv, norm 2;
-    2.4 gave the values above): compared with NumPy where it does not raise. Whether to follow
-    2.5 is open (review/WINDOWS_RUN.md)."""
-    a = np.array([[1.0, np.inf], [2.0, 3.0]])
-    m = pc.matrix(a)
-
-    def numpy_or_none(f):
-        try:
-            return f()
-        except np.linalg.LinAlgError:
-            return None
-
-    want_s = numpy_or_none(lambda: np.linalg.svd(a, compute_uv=False))
-    assert np.isnan(to_np(pc.svd(m)[1])).all() and (want_s is None or np.isnan(want_s).all())
-    want_rank = numpy_or_none(lambda: np.linalg.matrix_rank(a))
-    assert pc.matrix_rank(m) == 0 and want_rank in (None, 0)
-    for p in (None, -2, 1, "fro"):
-        assert pc.cond(m, p) == np.inf and numpy_or_none(lambda: np.linalg.cond(a, p)) in (None, np.inf), p
-    assert np.isnan(to_np(pc.pinv(m))).all() and np.isnan(pc.norm(m, 2)) and np.isnan(pc.norm(m, "nuc"))
-    with pytest.raises(np.linalg.LinAlgError, match="SVD did not converge"):
-        pc.svd(pc.matrix(np.array([[1.0, np.nan], [2.0, 3.0]])))
+def test_svd_family_refuses_non_finite_input():
+    """Maintainer decision (session 11): an SVD-based function of a matrix with an infinite or NaN
+    element raises LinAlgError("SVD did not converge"), as NumPy 2.5 does on Windows. LAPACK's
+    gesdd is undefined for such input: NumPy 2.5 on Linux returns nan values for an infinity (and
+    LAPACK prints "illegal value"), so PyCauset decides the same way everywhere. A NaN raised
+    before. cond with p = 1 / inf / 'fro' does not use the SVD (inf, as NumPy); lstsq with a
+    non-finite b gives nan."""
+    for bad in (np.inf, -np.inf, np.nan):
+        m = pc.matrix(np.array([[1.0, bad], [2.0, 3.0]]))
+        for f in (lambda: pc.svd(m), lambda: pc.matrix_rank(m), lambda: pc.pinv(m), lambda: pc.norm(m, 2),
+                  lambda: pc.norm(m, "nuc"), lambda: pc.cond(m), lambda: pc.cond(m, -2)):
+            with pytest.raises(np.linalg.LinAlgError, match="SVD did not converge"):
+                f()
+    m = pc.matrix(np.array([[1.0, np.inf], [2.0, 3.0]]))
+    for p in (1, "fro"):
+        assert pc.cond(m, p) == np.inf and np.linalg.cond(np.array([[1.0, np.inf], [2.0, 3.0]]), p) == np.inf
     for b in ([np.inf, 1.0], [np.nan, 1.0]):
         assert np.isnan(to_np(pc.lstsq(pc.matrix(np.eye(2)), pc.vector(b)))).all()
 
