@@ -120,6 +120,10 @@ void bind_core_classes(py::module_& m) {
             pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
+    m.def("_diagonal", [](const pycauset::MatrixBase& a, int64_t offset) {
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::diagonal_of(a, offset).release());
+    }, py::arg("a"), py::arg("offset") = 0, "Internal: NumPy's diagonal(a, offset), a vector of a's dtype.");
+
     m.def(
         "_debug_resolve_promotion",
         [](const std::string& op, const std::string& a_dtype, const std::string& b_dtype) {

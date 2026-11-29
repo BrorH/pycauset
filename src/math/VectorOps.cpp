@@ -1,6 +1,8 @@
 #include "pycauset/math/VectorOps.hpp"
 
+#include <complex>
 #include <stdexcept>
+#include <vector>
 #include <string>
 
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -10,6 +12,10 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/ViewValue.hpp"
 
 namespace pycauset {
 
@@ -104,6 +110,46 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
         case VectorBinaryOp::Div: r = elementwise_divide(*ra, *rb); break;
     }
     return as_vector(std::move(r), a.is_transposed());
+}
+
+// Entry: diagonal_of (protocol: Adding Operations).
+//   result:     a dense vector of a's dtype (NumPy's diagonal keeps the dtype), length
+//               diagonal_length(rows, cols, offset)
+//   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
+//               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
+//               complex128); a class it cannot read (windows of structured matrices, of bit
+//               matrices) is written out once in its own dtype first (O(window) work)
+//   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16 and
+//               complex_float16 round once from the double they came from)
+std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
+    const DataType dt = a.get_data_type();
+    const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
+    debug_trace::set_last("diagonal");
+    auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
+    auto read = [&](auto* buf) {
+        if (read_diagonal(a, offset, buf)) return;
+        auto h = write_out(a);
+        if (!read_diagonal(*h, offset, buf)) throw std::logic_error("diagonal: the written-out matrix is not readable");
+    };
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using W = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
+                                     std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
+        std::vector<W> buf(n);
+        if (n) read(buf.data());
+        if constexpr (std::is_same_v<T, bool>) {
+            auto& r = static_cast<DenseMatrix<bool>&>(*row);
+            for (uint64_t j = 0; j < n; ++j) r.set(0, j, buf[j] != 0);
+        } else {
+            T* p = static_cast<DenseMatrix<T>&>(*row).data();
+            for (uint64_t j = 0; j < n; ++j) {
+                if constexpr (std::is_integral_v<T>) p[j] = static_cast<T>(buf[j]);  // a's own values
+                else if constexpr (is_complex_storage_v<T>) p[j] = T(buf[j]);
+                else p[j] = static_cast<T>(buf[j]);
+            }
+        }
+    });
+    return as_vector(std::move(row), false);
 }
 
 }  // namespace pycauset

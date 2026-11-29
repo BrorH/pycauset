@@ -78,7 +78,7 @@ def test_3_10_C3_refined_matmul_stays_in_the_engine(leaf):
     x = np.arange(1.0, 1.0 + n * n).reshape(n, n)
     leaves = {
         "dense": (lambda: pc.matrix(x), x),
-        "diagonal": (lambda: pc.diagonal(np.array([1.0, 2.0, 3.0, 4.0])), np.diag([1.0, 2.0, 3.0, 4.0])),
+        "diagonal": (lambda: pc.diag(np.array([1.0, 2.0, 3.0, 4.0])), np.diag([1.0, 2.0, 3.0, 4.0])),
         "identity": (lambda: pc.IdentityMatrix(n), np.eye(n)),
         "symmetric": (lambda: pc.symmetric(x + x.T), x + x.T),
         "causal": (lambda: pc.causal_matrix(np.triu(np.ones((n, n), bool), 1)), np.triu(np.ones((n, n)), 1)),
@@ -164,7 +164,7 @@ def test_3_10_C8_scalars_negation_transposes_slices_and_indices():
     with pytest.raises(TypeError):
         bm[0:4:2, 0:4]
     # A cut tile of a structured leaf is the engine's slice of just the tile.
-    D = pc.diagonal([1.0, 2.0, 3.0, 4.0])
+    D = pc.diag([1.0, 2.0, 3.0, 4.0])
     g = BlockMatrix([[D]]).refine_partitions(row_partitions=[0, 1, 4], col_partitions=[0, 3, 4])
     np.testing.assert_allclose(np.asarray(g + g), 2 * np.diag([1.0, 2.0, 3.0, 4.0]))
 
@@ -200,7 +200,7 @@ def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
         ),
         BlockMatrix([[np.arange(4.0).reshape(2, 2)]]),
         BlockMatrix(
-            [[pc.diagonal([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]
+            [[pc.diag([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]
         ).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 2, 4, 6, 8]),
         BlockMatrix([[pc.matrix(np.array([[1 + 1j, 2], [3, 4j]]), dtype="complex_float16")]]).refine_partitions(
             row_partitions=[0, 1, 2], col_partitions=[0, 2]

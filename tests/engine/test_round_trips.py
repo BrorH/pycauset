@@ -28,7 +28,7 @@ def _objects():
         "symmetric*1j": pc._native._pack_as(pc.matrix(B + B.T), "symmetric") * 1j,
         "antisymmetric.T": pc._native._pack_as(pc.matrix(B - B.T), "antisymmetric").T,
         "hermitian.T": pc.hermitian(np.array([[1.0, 1j], [-1j, 2.0]])).T,
-        "diagonal int*3": pc.diagonal(pc.matrix(B, dtype="int32")) * 3, "2.5*I": 2.5 * i,
+        "diagonal int*3": pc.diag(pc.diagonal(pc.matrix(B, dtype="int32"))) * 3, "2.5*I": 2.5 * i,
         "I(2,3)*2": pc.IdentityMatrix(2, 3) * 2, "dense window": pc.matrix(B)[1:4, 2:6],
         "dense.T.conj": pc.matrix(B + 1j).T.conj(), "float16*0.5": pc.matrix(B, dtype="float16") * 0.5,
         "complex_float16": pc.matrix(B + 1j, dtype="complex_float16"), "uint8*3": pc.matrix(B, dtype="uint8") * 3,

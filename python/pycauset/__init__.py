@@ -1339,23 +1339,59 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     return _native._pack_as(m, "hermitian")
 
 
-def diagonal(data: Any) -> Any:
-    """A `DiagonalMatrix` of the input's dtype from a 1-D vector of entries or the diagonal of
-    a square 2-D matrix (off-diagonal values are ignored)."""
-    if isinstance(data, _native.VectorBase):
-        return _native._diagonal_from_vector(data)
-    if not isinstance(data, _native.MatrixBase) and not _ops._is_block(data):
-        arr = _input_array(data)
-        if arr.ndim == 1:
-            return _native._diagonal_from_vector(_native._asarray(arr))
+def diag(v: Any, k: int = 0) -> Any:
+    """NumPy's ``diag``: a 1-D input (vector or array-like) gives a ``DiagonalMatrix`` with
+    ``v`` on the diagonal, in its dtype (written straight onto the diagonal, no n x n array);
+    a 2-D input gives its ``k``-th diagonal as a vector (``diagonal(v, k)``)."""
+    if isinstance(v, _native.VectorBase):
+        _diag_offset(k)
+        return _native._diagonal_from_vector(v)
+    if isinstance(v, _native.MatrixBase) or _ops._is_block(v):
+        return diagonal(v, k)
+    arr = _input_array(v)
+    if arr.ndim == 1:
+        _diag_offset(k)
+        return _native._diagonal_from_vector(_native._asarray(arr))
+    if arr.ndim == 2:
+        return diagonal(matrix(arr), k)
+    raise ValueError("Input must be 1- or 2-d.")  # NumPy's message
+
+
+def _diag_offset(k: Any) -> None:
+    # np.diag(v, k) with k != 0 is an (n + |k|)^2 matrix with v off the main diagonal: no
+    # PyCauset class holds that (a DiagonalMatrix is the main diagonal).
+    if int(k) != 0:
+        raise TypeError(f"diag: k={k!r} is not supported for a 1-D input (a DiagonalMatrix holds the main diagonal)")
+
+
+def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
+    """NumPy's ``diagonal``: the elements ``a[i, i + offset]`` as a new vector of ``a``'s dtype
+    (``offset`` > 0 above the main diagonal, < 0 below; empty past the corner). Every
+    structure and view; computed by the engine (NumPy's result is a read-only view, this is a
+    copy)."""
+    if axis1 % 2 == axis2 % 2:
+        raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
+    if isinstance(a, _native.VectorBase):
+        raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
+    if _ops._is_block(a):
+        raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
+    if not isinstance(a, _native.MatrixBase):
+        arr = _input_array(a)
+        if arr.ndim < 2:
+            raise ValueError("diag requires an array of at least two dimensions")
         if arr.ndim != 2:
-            raise ValueError("diagonal() expects a 1D vector or a 2D square matrix")
-        data = arr
-    try:
-        m = _square_source(data, name="diagonal")
-    except ValueError:
-        raise ValueError("diagonal() expects a 1D vector or a 2D square matrix") from None
-    return _native._pack_as(m, "diagonal")
+            raise ValueError(f"diagonal() expects a 2D array, got {arr.ndim}D")
+        a = matrix(arr)
+    if axis1 % 2 == 1:  # axis1=1, axis2=0: the diagonal of the transpose
+        offset = -offset
+    return _native._diagonal(a, int(offset))
+
+
+def _method_diagonal(self: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
+    return diagonal(self, offset, axis1, axis2)
+
+
+_MatrixBaseType.diagonal = _method_diagonal
 
 
 # Alias for IdentityMatrix
@@ -1502,6 +1538,7 @@ _extra_exports = [
     "eig_skew",
     "eigvals_arnoldi",
     "identity",
+    "diag",
     "diagonal",
     "symmetric",
     "antisymmetric",

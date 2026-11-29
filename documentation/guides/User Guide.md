@@ -55,7 +55,7 @@ stores the upper part.
 ## Structure is kept when the result has it
 
 ```python
-D = pc.diagonal([1.0, 2.0, 3.0])
+D = pc.diag([1.0, 2.0, 3.0])
 type(D @ D).__name__                                 # 'DiagonalMatrix'
 S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 2.0]]))
 type(S + S).__name__                                 # 'SymmetricMatrix'

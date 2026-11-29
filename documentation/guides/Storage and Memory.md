@@ -64,7 +64,7 @@ This specific format enables two user-facing behaviors:
 
 What a saved object carries: shape, dtype, its structure (the class: `TriangularMatrix`,
 `SymmetricMatrix`, `HermitianMatrix`, `DiagonalMatrix`, ...; or build one with
-`pc.symmetric(...)`, `pc.hermitian(...)`, `pc.diagonal(...)`), the view state, and for causal
+`pc.symmetric(...)`, `pc.hermitian(...)`, `pc.diag(...)`), the view state, and for causal
 sets the spacetime and seed. Structure is part of the storage, so it cannot disagree with the
 values.
 

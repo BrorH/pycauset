@@ -15,6 +15,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- `pc.diagonal` and `pc.diag` follow NumPy: `pc.diagonal(A, offset=0)` (and `A.diagonal()`)
+  returns the diagonal as a vector of A's dtype; `pc.diag(v)` builds a `DiagonalMatrix` from a
+  1-D input and returns the diagonal of a 2-D one. `pc.diagonal(v)` used to build the
+  matrix: write `pc.diag(v)`.
+- `CausalSet.links()` returns the engine's bool `TriangularMatrix` (packed bits), not a dense
+  NumPy array.
 - Storage: an object is placed in RAM or a file once, when it is made; nothing is moved to
   disk later (the memory governor used to spill live objects, which could crash an operation
   under memory pressure). A temporary `.tmp` file is deleted when the last object using it

@@ -33,7 +33,7 @@ dense = np.asarray(C)                  # bool array, C[i, j] is True when i prec
 
 ```python
 S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 3.0]]))   # stores one triangle
-D = pc.diagonal([1.0, 2.0, 3.0])                       # stores n values
+D = pc.diag([1.0, 2.0, 3.0])                       # stores n values
 T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
 T[0, 1] = 5.0                                          # writes below the diagonal raise
 type(T + T).__name__                                   # 'TriangularMatrix'

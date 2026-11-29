@@ -213,7 +213,7 @@ def test_F129_payload_shorter_than_the_shape_raises(tmp_path):
     lambda: pc.TriangularMatrix(5, dtype="bool", has_diagonal=True),
     lambda: pc.TriangularMatrix(5, dtype="int16"),
     lambda: pc.symmetric(np.eye(4)),
-    lambda: pc.diagonal(np.arange(4.0)),
+    lambda: pc.diag(np.arange(4.0)),
     lambda: pc.IdentityMatrix(3),
     lambda: pc.vector(np.arange(5.0)),
     lambda: pc.matrix(np.ones((3, 70), dtype=bool)),

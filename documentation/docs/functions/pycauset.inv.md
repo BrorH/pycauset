@@ -28,7 +28,7 @@ import numpy as np
 A = pc.matrix([[4.0, 7.0], [2.0, 6.0]])
 np.testing.assert_allclose(np.asarray(pc.inv(A)), [[0.6, -0.7], [-0.2, 0.4]])
 assert pc.inv(pc.matrix([[4, 7], [2, 6]])).dtype == "float64"
-assert type(pc.inv(pc.diagonal([2.0, 4.0]))).__name__ == "DiagonalMatrix"
+assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
 ```
 
 ## See also

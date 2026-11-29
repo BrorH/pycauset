@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,749 / 6,719 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,752 / 6,722 / 46 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -143,11 +143,9 @@ Counts at the last commit: 6,749 / 6,719 / 45 / 4. A drop in a count is a failur
    and NumPy paths too).
 
 ## 8. For the maintainer, not the agent
-- **Question (session 10, naming):** `pc.diagonal(data)` builds a DiagonalMatrix, while NumPy's
-  `np.diagonal(a)` extracts the diagonal (a 1-D array) and `np.diag(v)` builds the matrix. Keep
-  the name, or follow NumPy (`pc.diag(v)` builds, `pc.diagonal(A)` extracts)? Code that moves
-  from NumPy gets a matrix where it expected a vector. Also: `CausalSet.links()` returns a NumPy
-  array while the engine computes a packed bool triangle; return the PyCauset matrix?
+- **Decided (maintainer, session 10):** follow NumPy for `diag` / `diagonal` (done: `pc.diag(v)`
+  builds, `pc.diagonal(A, offset)` extracts); `CausalSet.links()` returns the PyCauset matrix
+  (done).
 - **User-visible changes of session 10's later work** (each toward NumPy or the structure rule;
   say if one should go): a principal window of a structured matrix keeps the structure
   (`C[2:5, 2:5]` of a causal matrix is a causal matrix); lazy views over causal bits (`0.5 * C`,
@@ -158,10 +156,12 @@ Counts at the last commit: 6,749 / 6,719 / 45 / 4. A drop in a count is a failur
   `pc.sum(x, axis=)` and the ndarray methods `sum`, `mean`, `any`, `all`, `astype`, `copy`,
   `dot`, `tolist` (NumPy's functions now call them: `np.mean(A)`); bitwise `& | ^` and
   comparisons keep the structure their zero pattern implies (`(C @ C) > 0` is a bool triangle).
-- **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value
-  that might overflow switch to a bigger integer type (the value-bounds design), or keep
-  NumPy's type and wrap, using bounds only to pick smaller types when values provably fit?
-  Recommendation: the second. Needed before the dtype-choosing part of F1.
+- **Value bounds (PLAN F1), maintainer's direction (session 10):** no silent wrapping. Results are
+  exact: the dtype is the smallest integer type the value bounds prove holds the result (bounds
+  from the data at creation, carried through operations), so small dtypes stay small and widen
+  only when the result could leave them. An explicit `dtype=` keeps NumPy's wrapping. **Open
+  (asked):** past int64, raise OverflowError (recommended, as integer matmul) or go to float64?
+  RESTRUCTURE §3.2 C records it.
 - Windows run: `pytest tests/engine tests/blockmatrix`, `python benchmarks/parity.py`. Check
   that MSVC compiles (`__int128` is used in the integer kernels and will likely need
   replacing), FILE_SHARE_DELETE, the GIL release, the generational block saves, and the AVX2

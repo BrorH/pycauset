@@ -38,5 +38,11 @@ bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, std::complex<doubl
 bool read_diagonal(const MatrixBase& a, int64_t* out);
 bool read_diagonal(const MatrixBase& a, double* out);
 bool read_diagonal(const MatrixBase& a, std::complex<double>* out);
+// The diagonal at `offset` (NumPy's: (i, i + offset) above the main one, (i - offset, i) below),
+// diagonal_length entries; the same false cases.
+uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t offset);
+bool read_diagonal(const MatrixBase& a, int64_t offset, int64_t* out);
+bool read_diagonal(const MatrixBase& a, int64_t offset, double* out);
+bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<double>* out);
 
 }  // namespace pycauset

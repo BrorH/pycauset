@@ -79,10 +79,14 @@ had when saved.
 ### links
 
 ```py
-def links(self) -> np.ndarray
+def links(self) -> TriangularMatrix
 ```
 
-The link (Hasse) matrix, the transitive reduction `L = C & ~(C@C)`.
+The link (Hasse) matrix, the transitive reduction `L = C & ~(C@C)`: a bool
+[[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]] (packed bits, as the causal
+matrix itself), `L[i, j]` is `True` when `j` covers `i`. Use it like any PyCauset matrix
+(`L.sum()` counts the links, `L.sum(axis=1)` each element's links to its future);
+`pc.to_numpy(L)` gives a NumPy array.
 
 ### past / future
 

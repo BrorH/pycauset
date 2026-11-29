@@ -303,7 +303,7 @@ def test_eigvals_arnoldi_small_matrix_uses_a_dense_solver(sym, n, k):
 @pytest.mark.parametrize("make", [
     lambda: pc.symmetric(np.arange(16.0).reshape(4, 4) + np.arange(16.0).reshape(4, 4).T),
     lambda: pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1)),
-    lambda: pc.diagonal(np.arange(1, 5, dtype=np.int16)),
+    lambda: pc.diag(np.arange(1, 5, dtype=np.int16)),
     lambda: pc.antisymmetric(np.triu(np.arange(16.0).reshape(4, 4), 1) - np.triu(np.arange(16.0).reshape(4, 4), 1).T),
 ])
 def test_structured_rows_and_columns_are_vectors(make):

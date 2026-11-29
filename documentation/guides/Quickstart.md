@@ -52,7 +52,7 @@ R = C + C.T                    # the comparability matrix: a lazy view over C's 
 ```python
 S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 2.0]]))   # stores one triangle
 w, V = pc.eigh(S)                                     # LAPACK, like np.linalg.eigh
-D = pc.diagonal([1.0, 2.0, 3.0])                      # stores n values
+D = pc.diag([1.0, 2.0, 3.0])                      # stores n values
 pc.determinant(D)                                     # O(n) for a diagonal
 ```
 

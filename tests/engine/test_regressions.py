@@ -444,7 +444,7 @@ def test_det_structure_rules_match_numpy(structure):
         m = pc.symmetric(a)
     elif structure == "diagonal":
         a = np.diag(np.diag(a))
-        m = pc.diagonal(np.diag(a))
+        m = pc.diag(np.diag(a))
     elif structure == "identity":
         a, m = np.eye(5), pc.IdentityMatrix(5)
     else:
@@ -581,7 +581,7 @@ def test_F099_triangular_results_keep_or_drop_the_diagonal(dtype, da, db, op, wa
 
 def test_F099_upper_plus_diagonal_and_upper_times_dense():
     a, ra = _tri(5, "float64", False, 3)
-    d = pc.diagonal(np.arange(1.0, 6.0))
+    d = pc.diag(np.arange(1.0, 6.0))
     s = a + d
     assert type(s).__name__ == "TriangularMatrix" and s.has_diagonal
     np.testing.assert_array_equal(to_np(s), ra + np.diag(np.arange(1.0, 6.0)))
@@ -840,7 +840,7 @@ def test_F126_writes_into_hermitian_views_keep_the_view(view):
 
 @pytest.mark.parametrize("make", [
     lambda: pc.symmetric(np.array([[1, 2j], [2j, 3]])) * 2.0,
-    lambda: pc.diagonal(np.array([1 + 1j, 2])) * 2.0,
+    lambda: pc.diag(np.array([1 + 1j, 2])) * 2.0,
 ])
 def test_F126_writes_into_complex_structured_views(make):
     r = make()
@@ -937,9 +937,9 @@ def test_F133_unstored_dtypes_raise(token):
 
 
 @pytest.mark.parametrize("make_a, make_b", [
-    (lambda: pc.diagonal(np.array([1.0, 2.0, 3.0])), lambda: pc.diagonal(np.array([5.0]))),
-    (lambda: pc.diagonal(np.array([1.0, 2.0, 3.0])), lambda: pc.matrix(np.array([[5.0]]))),
-    (lambda: pc.symmetric(np.array([[1.0, 2.0], [2.0, 3.0]])), lambda: pc.diagonal(np.array([4.0]))),
+    (lambda: pc.diag(np.array([1.0, 2.0, 3.0])), lambda: pc.diag(np.array([5.0]))),
+    (lambda: pc.diag(np.array([1.0, 2.0, 3.0])), lambda: pc.matrix(np.array([[5.0]]))),
+    (lambda: pc.symmetric(np.array([[1.0, 2.0], [2.0, 3.0]])), lambda: pc.diag(np.array([4.0]))),
     (lambda: pc.hermitian(np.array([[1.0, 2j], [-2j, 3.0]])), lambda: pc.hermitian(np.array([[4.0]]))),
     (lambda: pc.identity(3), lambda: pc.identity(1)),
 ])
@@ -1048,8 +1048,8 @@ def test_F136_integer_matmul_overflow_raises(a, b, dtype):
     else:
         with pytest.raises(OverflowError):
             x @ y
-    d = pc.diagonal(np.array([a[0][0], 1], dtype=dtype))
-    e = pc.diagonal(np.array([b[0][0], 1], dtype=dtype))
+    d = pc.diag(np.array([a[0][0], 1], dtype=dtype))
+    e = pc.diag(np.array([b[0][0], 1], dtype=dtype))
     if -(2**63) <= exact < 2**63:
         assert int(to_np(d @ e)[0, 0]) == exact
     else:
@@ -1375,10 +1375,10 @@ def test_3_8_C4_structured_constructors_do_not_export_pycauset_input():
     c = np.triu(np.ones((4, 4), dtype=bool), 1)
     cases = [
         (pc.symmetric, s), (pc.antisymmetric, k), (pc.hermitian, h), (pc.hermitian, s),
-        (pc.diagonal, s), (pc.causal_matrix, c), (pc.causal_matrix, c.astype(np.int32)),
+        (pc.diag, s), (pc.diagonal, s), (pc.causal_matrix, c), (pc.causal_matrix, c.astype(np.int32)),
     ]
     inputs = [(f, pc.matrix(x), x) for f, x in cases] + [
-        (pc.diagonal, pc.vector(np.arange(1.0, 5.0)), np.arange(1.0, 5.0))
+        (pc.diag, pc.vector(np.arange(1.0, 5.0)), np.arange(1.0, 5.0))
     ]
     for f, x, ref in inputs:
         before = _exports()
@@ -1435,19 +1435,19 @@ def test_3_8_C4_pack_as_rows_match_the_elements():
 
 
 def test_3_8_C4_diagonal_of_a_vector_builds_no_square_array():
-    """Review 3.8 C-4: pc.diagonal(1-D) built an n x n NumPy array (122 MiB for n = 4000)."""
+    """Review 3.8 C-4: pc.diag(1-D) built an n x n NumPy array (122 MiB for n = 4000)."""
     import tracemalloc
 
     v = np.arange(1.0, 4001.0)
     tracemalloc.start()
-    d = pc.diagonal(v)
+    d = pc.diag(v)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert peak < 1 << 20
     assert isinstance(d, pc.DiagonalMatrix) and d.shape == (4000, 4000)
     assert d[3999, 3999] == 4000.0 and d[0, 1] == 0.0
-    assert pc.diagonal([1, 2, 3]).dtype == "int32"  # Python ints are int32 (F-103)
-    assert pc.diagonal(pc.vector([1 + 2j, 3j])).dtype == "complex_float64"
+    assert pc.diag([1, 2, 3]).dtype == "int32"  # Python ints are int32 (F-103)
+    assert pc.diag(pc.vector([1 + 2j, 3j])).dtype == "complex_float64"
 
 
 def test_3_8_C4_causal_matrix_of_data_is_packed_in_the_engine():
@@ -1779,7 +1779,7 @@ def test_L1_integer_scale_views_on_diagonals_and_vectors(tmp_path):
     V = pc._native._storage_version
     lazy = pc._native._get_lazy()  # PYCAUSET_LAZY=0 copies; the values are checked either way
     d = np.array([1, -2, 3, 120], dtype=np.int8)
-    D = pc.diagonal(d)
+    D = pc.diag(d)
     D100 = D * 100
     assert (V(D100) == V(D)) == lazy and D100.dtype == "int8"
     ref = np.diag(d) * np.int8(100)  # wraps
@@ -1843,7 +1843,7 @@ def test_diagonal_times_triangular_is_triangular():
     n = 7
     for dt in (np.int8, np.int32, np.float32, np.float64, np.complex128):
         d = (rng.integers(-3, 4, n)).astype(dt)
-        D = pc.diagonal(d)
+        D = pc.diag(d)
         for hd in (True, False):
             t = np.triu(rng.integers(-3, 4, (n, n)), 0 if hd else 1).astype(dt)
             T = pc._native._pack_as(pc.matrix(t), "triangular", hd)
@@ -1855,11 +1855,11 @@ def test_diagonal_times_triangular_is_triangular():
                 assert np.asarray(r).dtype == ref.dtype
                 np.testing.assert_array_equal(np.asarray(r), ref)
     c = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
-    dd = pc.diagonal(np.arange(1, n + 1, dtype=np.int32))
+    dd = pc.diag(np.arange(1, n + 1, dtype=np.int32))
     r = dd @ c
     assert type(r) is pc.TriangularMatrix and r.dtype == "int32"
     np.testing.assert_array_equal(np.asarray(r), np.diag(np.arange(1, n + 1)) @ np.asarray(c).astype(np.int32))
-    big = pc.diagonal(np.full(n, 100, np.int8))
+    big = pc.diag(np.full(n, 100, np.int8))
     tt = pc._native._pack_as(pc.matrix(np.triu(np.full((n, n), 100, np.int8))), "triangular", True)
     with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products, F-055)
         big @ tt
@@ -1876,7 +1876,7 @@ def test_N7_complex_structured_results():
     up = np.triu(z)
     T = pc._native._pack_as(pc.matrix(up), "triangular", True)
     S = pc._native._pack_as(pc.matrix(z + z.T), "symmetric")
-    D = pc.diagonal(pc.matrix(np.diag(np.diag(z))))
+    D = pc.diag(pc.diagonal(pc.matrix(np.diag(np.diag(z)))))
     cases = [
         (lambda: T + T, pc.TriangularMatrix, up + up),
         (lambda: T * T.conj(), pc.TriangularMatrix, up * up.conj()),
@@ -2227,7 +2227,7 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
         pc.TriangularMatrix(3, dtype="float64", has_diagonal=True),
         pc.symmetric(np.eye(3) + 1),
         pc.hermitian(np.array([[1, 1j], [-1j, 2]])),
-        pc.diagonal([1.0, 2.0]),
+        pc.diag([1.0, 2.0]),
         pc.IdentityMatrix(3) * 2.0,
         pc.IdentityMatrix(2, 3),
         pc.vector([1.0, 2.0]),
@@ -2628,8 +2628,8 @@ def test_3_8_C19_C20_constructors_and_len_as_numpy():
         pc.matrix([[1], 2])
     with pytest.raises(ValueError):
         np.array([[1], 2])
-    assert pc.symmetric([[1, 2], [2, 3]]).dtype == pc.diagonal([1, 2]).dtype == pc.matrix([[1]]).dtype == "int32"
-    assert pc.symmetric(np.zeros((0, 0))).shape == pc.diagonal([]).shape == (0, 0)
+    assert pc.symmetric([[1, 2], [2, 3]]).dtype == pc.diag([1, 2]).dtype == pc.matrix([[1]]).dtype == "int32"
+    assert pc.symmetric(np.zeros((0, 0))).shape == pc.diag([]).shape == (0, 0)
     assert pc.hermitian(np.eye(2, dtype=np.float32)).dtype == "complex_float32"
     assert pc.hermitian(np.eye(2)).dtype == "complex_float64"
 
@@ -2706,13 +2706,13 @@ def test_3_6_C17_triangular_solve_is_one_trsm():
     U = np.triu(rng.standard_normal((6, 6))) + 4 * np.eye(6)
     T = pc._native._pack_as(pc.matrix(U), "triangular", has_diagonal=True)
     b = rng.standard_normal((6, 3))
-    for M, ref in ((T, U), (T.T, U.T), (T * 2, U * 2), (pc.diagonal([1.0, 2.0, 4.0]), np.diag([1.0, 2.0, 4.0]))):
+    for M, ref in ((T, U), (T.T, U.T), (T * 2, U * 2), (pc.diag([1.0, 2.0, 4.0]), np.diag([1.0, 2.0, 4.0]))):
         rhs = b[: ref.shape[0]]
         pc._debug_clear_kernel_trace()
         x = pc.solve_triangular(M, rhs)
         assert pc._debug_last_kernel_trace() == "cpu.solve.trsm"
         np.testing.assert_allclose(np.asarray(x), np.linalg.solve(ref, rhs))
-    for S in (pc.TriangularMatrix(3), pc.diagonal([1.0, 0.0, 2.0])):  # strictly triangular / a zero pivot
+    for S in (pc.TriangularMatrix(3), pc.diag([1.0, 0.0, 2.0])):  # strictly triangular / a zero pivot
         with pytest.raises(np.linalg.LinAlgError, match="Singular"):
             pc.solve(S, np.ones((3, 1)))
 
@@ -2929,7 +2929,7 @@ def test_lower_triangular_results_stay_lower_triangular(dtype):
     u = np.triu(np.arange(1, 26).reshape(5, 5) % 4 + 1)
     t = pc._native._pack_as(pc.matrix(u, dtype=dtype), "triangular", True)
     low, lt = t.T, u.T
-    d = pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype=dtype))
+    d = pc.diag(pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype=dtype)))
     dense = pc.matrix(np.arange(25).reshape(5, 5) % 3 + 1, dtype=dtype)
     cases = {
         "L + D": (lambda: low + d, lt + np.diag([1, 2, 3, 4, 5])),
@@ -3032,7 +3032,7 @@ def test_principal_windows_keep_the_structure():
         "symmetric": (pc._native._pack_as(pc.matrix((b + b.T).astype(float)), "symmetric"), pc.SymmetricMatrix),
         "antisymmetric": (pc._native._pack_as(pc.matrix((b - b.T).astype(float)), "antisymmetric"),
                           pc.AntiSymmetricMatrix),
-        "diagonal": (pc.diagonal(pc.matrix(b, dtype="int32")), pc.DiagonalMatrix),
+        "diagonal": (pc.diag(pc.diagonal(pc.matrix(b, dtype="int32"))), pc.DiagonalMatrix),
         "identity": (2 * pc.IdentityMatrix(6), pc.IdentityMatrix),
         "causal": (c, pc.TriangularMatrix),
         "closure": (c - c.T, pc.AntiSymmetricMatrix),
@@ -3241,7 +3241,7 @@ def test_sum_along_an_axis_as_numpy():
     b = np.triu(np.arange(1, 26).reshape(5, 5) % 3 + 1)
     cases = [(c, a), (c.T, a.T), (c - c.T, a.astype(np.int32) - a.T.astype(np.int32)), (0.5 * c, 0.5 * a),
              (pc._native._pack_as(pc.matrix(b.astype(float)), "triangular", True) * 2, b * 2.0),
-             (pc.diagonal(pc.matrix(b, dtype="int16")), np.diag(np.diag(b)).astype(np.int16))]
+             (pc.diag(pc.diagonal(pc.matrix(b, dtype="int16"))), np.diag(np.diag(b)).astype(np.int16))]
     for dt in ("int8", "int32", "uint8", "float32", "float64", "complex128", "bool"):
         x = rng.integers(0, 5, (4, 6)).astype(dt)
         cases.append((pc.matrix(x), x))
@@ -3269,7 +3269,7 @@ def test_ndarray_methods_as_numpy():
     c = pc.causal_matrix(6, seed=1)
     objs = [pc.matrix(rng.integers(-3, 4, (3, 4)).astype(np.int32)), pc.matrix(rng.standard_normal((3, 4))),
             pc.matrix(rng.standard_normal((2, 3)) + 1j), c, c.T * 2, 0.5 * (c - c.T),
-            pc.diagonal(pc.matrix(np.diag([1, 2, 3]), dtype="int16")), pc.IdentityMatrix(3) * 2,
+            pc.diag(pc.diagonal(pc.matrix(np.diag([1, 2, 3]), dtype="int16"))), pc.IdentityMatrix(3) * 2,
             pc.vector(rng.standard_normal(5)), pc.vector(np.arange(5), dtype="int8") * 3,
             pc.vector(np.array([True, False, True])), pc.UnitVector(4, 1) * 2, pc.matrix(np.zeros((2, 2)))]
     for m in objs:
@@ -3322,7 +3322,7 @@ def test_bitwise_results_keep_the_implied_structure():
     t = np.triu(np.arange(25).reshape(5, 5) % 4)
     s = np.arange(25).reshape(5, 5) % 3 + np.arange(25).reshape(5, 5).T % 3
     pm = {"C": c, "T": pc._native._pack_as(pc.matrix(t, dtype="int32"), "triangular", True),
-          "D": pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype="int32")),
+          "D": pc.diag(pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype="int32"))),
           "S": pc._native._pack_as(pc.matrix(s, dtype="int32"), "symmetric"),
           "A": pc._native._pack_as(pc.matrix(t - t.T, dtype="int32"), "antisymmetric"),
           "M": pc.matrix(np.arange(25).reshape(5, 5) % 7, dtype="int32")}
@@ -3349,7 +3349,7 @@ def test_comparisons_keep_a_triangle_or_diagonal():
     ci = to_np(c).astype(np.int32)
     t = np.triu(np.arange(36).reshape(6, 6) % 4).astype(float)
     pm = {"C2": c @ c, "C": c, "T": pc._native._pack_as(pc.matrix(t), "triangular", True),
-          "D": pc.diagonal(pc.matrix(np.diag([1.0, 0, 3, 4, 0, 2]))), "I": pc.IdentityMatrix(6)}
+          "D": pc.diag(pc.diagonal(pc.matrix(np.diag([1.0, 0, 3, 4, 0, 2])))), "I": pc.IdentityMatrix(6)}
     an = {"C2": ci @ ci, "C": ci, "T": t, "D": np.diag([1.0, 0, 3, 4, 0, 2]), "I": np.eye(6)}
     expected = {"C2>0": "TriangularMatrix", "C2>C": "TriangularMatrix", "T!=0": "TriangularMatrix",
                 "T>1": "TriangularMatrix", "0<T": "TriangularMatrix", "T==0": "DenseMatrix", "T>=0": "DenseMatrix",
@@ -3504,3 +3504,70 @@ def test_integer_identity_scalar_ops_keep_the_structure(lazy):
         assert big[5, 5] == 2 and big[5, 6] == 0
     finally:
         pc._native._set_lazy(before)
+
+
+def test_diag_and_diagonal_follow_numpy():
+    # Maintainer decision (session 10): pc.diagonal(A, offset) extracts the diagonal as a vector,
+    # as np.diagonal; pc.diag(v) builds the DiagonalMatrix from a 1-D input and extracts from a
+    # 2-D one, as np.diag. pc.diagonal(v) used to build the matrix.
+    rng = np.random.default_rng(12)
+    pack = pc._native._pack_as
+    for dt in ("bool", "int8", "int32", "int64", "uint16", "uint64", "float16", "float32", "float64",
+               "complex_float32", "complex_float64"):
+        npdt = {"complex_float32": np.complex64, "complex_float64": np.complex128}.get(dt, dt)
+        x = rng.integers(-5, 6, (6, 6))
+        if dt == "bool":
+            x = x > 0
+        elif dt.startswith("u"):
+            x = np.abs(x)
+        x = x.astype(npdt)
+        if dt == "int64":
+            x[2, 2] = 2**62 + 1  # exact beyond 2^53
+        if dt.startswith("complex"):
+            x = x + 1j * rng.integers(-3, 4, (6, 6)).astype(npdt)
+        sym = (x | x.T) if dt == "bool" else x + x.T
+        cases = [(pc.matrix(x), x), (pc.matrix(x).T, x.T), (pc.matrix(x)[1:5, 0:6], x[1:5, 0:6]),
+                 (pack(pc.matrix(np.triu(x)), "triangular", True), np.triu(x)),
+                 (pack(pc.matrix(sym), "symmetric", False), sym)]
+        if dt not in ("bool",) and not dt.startswith("u"):
+            cases.append((pc.matrix(x) * 2, x * np.asarray(2).astype(npdt)))
+            anti = x - x.T
+            cases.append((pack(pc.matrix(anti), "antisymmetric", False), anti))
+        tri = pack(pc.matrix(np.triu(x)), "triangular", True)
+        cases.append((tri[1:5, 1:5], np.triu(x)[1:5, 1:5]))  # a structured window
+        for m, a in cases:
+            for off in (0, 1, -1, 2, -3, 5, -5, 6, -7):
+                r = pc.diagonal(m, off)
+                e = np.diagonal(a, off)
+                assert str(r.dtype) == dt, (dt, r.dtype)
+                np.testing.assert_array_equal(to_np(r), e, err_msg=f"{dt} {off}")
+            np.testing.assert_array_equal(to_np(m.diagonal()), np.diagonal(a))
+            np.testing.assert_array_equal(to_np(pc.diag(m)), np.diag(a))
+            np.testing.assert_array_equal(to_np(pc.diagonal(m, 0, 1, 0)), np.diagonal(a, 0, 1, 0))
+            np.testing.assert_array_equal(to_np(np.diagonal(m)), np.diagonal(a))  # NumPy calls the method
+    c = pc.causal_matrix(5, seed=1)
+    np.testing.assert_array_equal(to_np(pc.diagonal(c, 1)), np.diagonal(to_np(c), 1))
+    np.testing.assert_array_equal(to_np(pc.diagonal(c + c.T)), np.zeros(5))
+    np.testing.assert_array_equal(to_np(pc.diagonal(2 * pc.identity(4, dtype="int32"))), [2, 2, 2, 2])
+    d = pc.diag([1, 2, 3])
+    assert type(d).__name__ == "DiagonalMatrix" and d.dtype == "int32"
+    np.testing.assert_array_equal(to_np(pc.diag(pc.vector([1.0, 2.0]))), np.diag([1.0, 2.0]))
+    np.testing.assert_array_equal(to_np(pc.diag([[1, 2], [3, 4]], 1)), [2])
+    with pytest.raises(ValueError):
+        pc.diagonal(pc.vector([1.0, 2.0]))
+    with pytest.raises(TypeError):
+        pc.diag([1, 2], 1)
+    with pytest.raises(ValueError):
+        pc.diagonal(pc.matrix(np.eye(2)), 0, 1, 1)
+
+
+def test_links_is_the_engine_triangle():
+    # Maintainer decision (session 10): CausalSet.links() returns the packed bool triangle (it
+    # was a dense NumPy bool array).
+    c = pc.causet(n=60, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    L = c.links()
+    assert isinstance(L, pc.TriangularMatrix) and L.dtype == "bool"
+    C = to_np(c.C)
+    ci = C.astype(np.int64)
+    np.testing.assert_array_equal(to_np(L), C & ~((ci @ ci) > 0))
+    assert int(L.sum()) == int(np.count_nonzero(C & ~((ci @ ci) > 0)))

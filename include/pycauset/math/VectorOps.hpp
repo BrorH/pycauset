@@ -12,6 +12,8 @@
 
 #include "pycauset/math/ScalarOps.hpp"
 
+#include <cstdint>
+
 namespace pycauset {
 
 class MatrixBase;
@@ -30,5 +32,10 @@ std::unique_ptr<VectorBase> negate(const VectorBase& v);
 enum class VectorBinaryOp { Add, Sub, Mul, Div };
 // Element-wise a op b (sizes must match), NumPy result dtype.
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op);
+
+// NumPy's diagonal(a, offset): the elements (i, i + offset) (offset > 0 above the main
+// diagonal, < 0 below), view applied, as a new vector of a's dtype; NumPy's length (empty past
+// the corner). Every class, structure and view.
+std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset);
 
 }  // namespace pycauset

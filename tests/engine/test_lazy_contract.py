@@ -48,7 +48,7 @@ def _make(structure, dtype):
     if structure == "triangular":
         return native._pack_as(m, "triangular", True)
     if structure == "diagonal":
-        return pc.diagonal(m)
+        return pc.diag(pc.diagonal(m))
     return m
 
 

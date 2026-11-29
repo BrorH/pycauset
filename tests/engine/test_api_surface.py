@@ -118,7 +118,7 @@ def test_dot_vector_matrix_and_matrix_vector():
     (pc.symmetric, np.array([[1.0, 2.0], [3.0, 4.0]]), "not symmetric"),
     (pc.antisymmetric, np.array([[1.0, 2.0], [-2.0, 0.0]]), "antisymmetric"),
     (pc.hermitian, np.array([[1, 2j], [2j, 1]]), "not Hermitian"),
-    (pc.diagonal, np.ones((2, 3)), "1D vector or a 2D square"),
+    (pc.diag, np.ones((2, 2, 2)), "1- or 2-d"),
 ])
 def test_structured_constructors_reject_wrong_input(fn, arg, match):
     with pytest.raises(ValueError, match=match):

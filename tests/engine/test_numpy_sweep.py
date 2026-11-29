@@ -30,7 +30,7 @@ def _pc_sources():
     return {"A": pc.matrix(np.arange(25).reshape(5, 5) % 4 - 1, dtype="int32"),
             "T": native._pack_as(pc.matrix(B.astype(float)), "triangular", True),
             "S": native._pack_as(pc.matrix((B + B.T).astype(float)), "symmetric"),
-            "D": pc.diagonal(pc.matrix(B, dtype="int32")),
+            "D": pc.diag(pc.diagonal(pc.matrix(B, dtype="int32"))),
             "Z": pc.matrix(np.arange(25).reshape(5, 5) % 3 + 1j, dtype="complex_float64")}
 
 

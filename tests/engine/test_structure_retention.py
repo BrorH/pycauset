@@ -30,7 +30,7 @@ def _make(structure, dtype):
     if structure == "upper":
         return pc._native._pack_as(pc.matrix(B, dtype=dtype), "triangular", True)
     if structure == "diagonal":
-        return pc.diagonal(pc.matrix(B, dtype=dtype))
+        return pc.diag(pc.diagonal(pc.matrix(B, dtype=dtype)))
     if structure == "symmetric":
         return pc._native._pack_as(pc.matrix(B + B.T, dtype=dtype), "symmetric")
     if structure == "antisym":

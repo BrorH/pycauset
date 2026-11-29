@@ -1052,3 +1052,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (~) and 2.1-2.2x (& | ^). Left: `& | ^` of two int32 closures materialize both (8 ms at
   n = 1024; NumPy's int32 op ~0.5 ms); combining the bits would be the fix.
 - F-146 (found there): an integer identity times a scalar was dense; fixed.
+- Maintainer decisions (session 10 morning): `pc.diag` / `pc.diagonal` follow NumPy (`diagonal_of`
+  in VectorOps.cpp, the typed diagonal reader with an offset in ViewRead; `A.diagonal()`; atlas
+  op `diagonal`, 1,512 cells fast; 46 uses of the old constructor moved to `pc.diag`);
+  `CausalSet.links()` returns the engine's bool triangle; value bounds: no silent wrapping
+  (RESTRUCTURE §3.2 C). `pc.diagonal(A, 1)` at n = 4000: 51 us, NumPy's copy 17 us: the binding
+  and vector creation (TIMING.md's per-call costs); not timed in TIMING.md (a subset run needs
+  the full run's timing.json).

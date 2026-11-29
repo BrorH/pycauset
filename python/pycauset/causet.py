@@ -209,11 +209,13 @@ class CausalSet:
     # --- causal structure ---
 
     def links(self):
-        """Transitive reduction (Hasse / link matrix): ``L = C & ~(C@C)``."""
+        """Transitive reduction (Hasse / link matrix): ``L = C & ~(C@C)``, a bool
+        ``TriangularMatrix`` (packed bits, like the causal matrix)."""
         # Native bit kernel on the (validated, transitively closed) causal matrix. The former
         # NumPy uint8 product wrapped path counts of 256 to 0 and reported false links (F-053).
-        L = _native._transitive_reduction(self._matrix)
-        return _np.asarray(L, dtype=bool)
+        # The engine's packed triangle itself (it was exported to a dense NumPy array: 8x the
+        # memory of the bits, n^2 bytes; maintainer decision, session 10).
+        return _native._transitive_reduction(self._matrix)
 
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""

@@ -112,6 +112,19 @@ bool diagonal_as(const MatrixBase& a, W* dst) {
 }
 
 template <typename W>
+bool diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
+    if (!typed_readable(a)) return false;
+    const std::complex<double> s = a.get_scalar();
+    const bool conj = a.is_conjugated(), anti = a.get_structure() == Structure::ANTISYMMETRIC;
+    const uint64_t n = diagonal_length(a.rows(), a.cols(), k);
+    const uint64_t r0 = k < 0 ? static_cast<uint64_t>(-k) : 0, c0 = k > 0 ? static_cast<uint64_t>(k) : 0;
+    visit_matrix(a, [&](const auto& typed) {
+        for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
+    });
+    return true;
+}
+
+template <typename W>
 std::unique_ptr<MatrixBase> read_as(const MatrixBase& a) {
     if (!typed_readable(a)) return nullptr;
     std::unique_ptr<DenseMatrix<W>> out;
@@ -125,6 +138,12 @@ std::unique_ptr<MatrixBase> read_as(const MatrixBase& a) {
 
 }  // namespace
 
+uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
+    if (k >= 0) return static_cast<uint64_t>(k) >= cols ? 0 : std::min(rows, cols - static_cast<uint64_t>(k));
+    const uint64_t m = static_cast<uint64_t>(-(k + 1)) + 1;  // |k| without overflow at INT64_MIN
+    return m >= rows ? 0 : std::min(rows - m, cols);
+}
+
 std::unique_ptr<MatrixBase> read_wide(const MatrixBase& a, WideKind kind) {
     switch (kind) {
         case WideKind::Int64: return read_as<int64_t>(a);
@@ -136,7 +155,8 @@ std::unique_ptr<MatrixBase> read_wide(const MatrixBase& a, WideKind kind) {
 
 #define PYCAUSET_ROWS(W)                                                                       \
     bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, W* out) { return rows_as<W>(a, i0, i1, out); } \
-    bool read_diagonal(const MatrixBase& a, W* out) { return diagonal_as<W>(a, out); }
+    bool read_diagonal(const MatrixBase& a, W* out) { return diagonal_as<W>(a, out); }                 \
+    bool read_diagonal(const MatrixBase& a, int64_t k, W* out) { return diagonal_at<W>(a, k, out); }
 PYCAUSET_ROWS(int64_t)
 PYCAUSET_ROWS(double)
 PYCAUSET_ROWS(std::complex<double>)

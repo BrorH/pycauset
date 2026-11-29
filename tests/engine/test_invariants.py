@@ -38,7 +38,7 @@ def _catalog():
     items["causal*3"] = lambda: pc.causal_matrix(12, populate=True) * 3
     items["identity"] = lambda: pc.identity(5)
     items["identity*4"] = lambda: pc.identity(5) * 4
-    items["diagonal"] = lambda: pc.diagonal(np.array([1.0, -2.0, 3.0]))
+    items["diagonal"] = lambda: pc.diag(np.array([1.0, -2.0, 3.0]))
     sym = np.array([[1.0, 2, 3], [2, 5, 6], [3, 6, 9]])
     items["symmetric"] = lambda: pc.symmetric(sym)
     items["antisymmetric"] = lambda: pc.antisymmetric(sym - sym.T)
