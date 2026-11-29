@@ -3163,3 +3163,13 @@ def test_square_only_functions_raise_as_numpy(shape):
                 pc_f(m)
         else:
             pc_f(m)
+
+
+def test_negating_a_bool_matrix_is_a_type_error():
+    """Shape sweep (session 10): -B of a bool matrix, vector or causal matrix raised ValueError;
+    NumPy raises TypeError (as for +B, review 3.7 C-15)."""
+    for x in (pc.vector(np.ones(2, dtype=bool)), pc.matrix(np.ones((2, 2), dtype=bool)), pc.causal_matrix(3)):
+        with pytest.raises(TypeError, match="bitwise_not"):
+            -x
+    with pytest.raises(TypeError):
+        -np.ones(2, dtype=bool)

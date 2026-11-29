@@ -1,6 +1,7 @@
 // Matrix ⊕ scalar operations with NumPy result-dtype semantics. See ScalarOps.hpp.
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/RawRows.hpp"
 
@@ -884,7 +885,8 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
 
 std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
     if (a.get_data_type() == DataType::BIT) {
-        throw std::invalid_argument("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
+        // NumPy's TypeError (it was ValueError; `+B` is a TypeError too, review 3.7 C-15).
+        throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
     if (is_int_dtype(a.get_data_type())) {
         // -A is the view factor -1 (unsigned negation wraps like NumPy: same arithmetic).

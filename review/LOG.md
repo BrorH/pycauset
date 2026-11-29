@@ -1004,3 +1004,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   operands of the NumPy-named square-only functions raise LinAlgError with NumPy's message (they
   raised ValueError), cond of an empty matrix raises NumPy's LinAlgError, and eig of 0 x 0 is
   empty (geev rejected ldvr = 0 with a RuntimeError).
+- Element-wise ops on empty / 1 x 1 / row / column matrices: all as NumPy (bool's documented
+  counting rules aside) except `-B` of a bool matrix: ValueError, NumPy TypeError; fixed.

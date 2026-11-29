@@ -227,7 +227,7 @@ def test_causal_compositions_match_numpy_counting(seed):
                 m = f(pc.causal_matrix(_CB), "pc")
                 got = pc.to_numpy(m, allow_huge=True) if rname is None else REDUCERS[rname][1](m)
                 got = np.asarray(got)
-            except ValueError as e:
+            except TypeError as e:  # NumPy's class for -bool
                 if "negation of a bit/bool matrix" in str(e):
                     continue
                 raise
