@@ -433,3 +433,86 @@ def test_cast_view_matvec_uses_the_bits(expr, causal):
     yt = pc.vector(x) @ m
     assert native._debug_last_kernel_trace() == "cpu.matvec.bit_scaled"
     np.testing.assert_allclose(to_np(yt), x @ to_np(m), rtol=1e-13, atol=1e-13)
+
+
+# Diagonal shifts (review session 10, PLAN L2): C + cI, C - cI and cI +- C of a strict causal C
+# are cast views with a diagonal value. I - C is the matrix whose inverse counts chains.
+SHIFT_EXPRS = {
+    "C+I": lambda c: c + pc.IdentityMatrix(N),
+    "I-C": lambda c: pc.IdentityMatrix(N) - c,
+    "C-2I": lambda c: c - 2 * pc.IdentityMatrix(N),
+    "-2I-C": lambda c: -2 * pc.IdentityMatrix(N) - c,
+    "C+I_int": lambda c: c + pc.IdentityMatrix(N, dtype="int32"),
+    "I_int-C": lambda c: pc.IdentityMatrix(N, dtype="int32") - c,
+    "C.T+I": lambda c: c.T + pc.IdentityMatrix(N),
+    "0.5*(C+I)": lambda c: 0.5 * (c + pc.IdentityMatrix(N)),
+    "(I-C)/3": lambda c: (pc.IdentityMatrix(N) - c) / 3,
+    "-(I-C)": lambda c: -(pc.IdentityMatrix(N) - c),
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", list(SHIFT_EXPRS))
+def test_shifts_have_the_eager_class_and_values(expr, causal):
+    c, _ = causal
+    f = SHIFT_EXPRS[expr]
+    got = f(c)
+    with eager():
+        want = f(c)
+    if native._get_lazy():
+        assert native._debug_is_closure(got), type(got)
+    assert type(got) is type(want) and got.dtype == want.dtype, (type(got), type(want), got.dtype, want.dtype)
+    assert got.is_transposed() == want.is_transposed()
+    assert _same_bits(to_np(got), to_np(want)), expr
+    assert _same_bits([[got[i, j] for j in range(N)] for i in range(N)], to_np(want))
+    m, mw = pc.materialize(got), pc.materialize(want)
+    assert type(m) is type(mw) and _same_bits(to_np(m), to_np(mw))
+
+
+SHIFT_CONSUMERS = {
+    "inv": lambda m: to_np(pc.inv(m)),
+    "solve": lambda m: to_np(pc.solve(m, pc.matrix(np.ones((N, 2))))),
+    "matvec": lambda m: to_np(m @ pc.vector(np.linspace(-1, 1, N))),
+    "vecmat": lambda m: to_np(pc.vector(np.linspace(-1, 1, N)) @ m),
+    "matmul": lambda m: to_np(m @ m),
+    "det": lambda m: pc.det(m),
+    "trace": lambda m: pc.trace(m),
+    "sum": lambda m: complex(pc.sum(m)).real,
+    "plus_dense": lambda m: to_np(m + pc.matrix(np.ones((N, N)))),
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", ["C+I", "I-C", "C-2I", "I_int-C", "C.T+I", "(I-C)/3"])
+@pytest.mark.parametrize("consumer", list(SHIFT_CONSUMERS))
+def test_shift_consumers_match_eager(expr, consumer, causal):
+    c, _ = causal
+    got = SHIFT_CONSUMERS[consumer](SHIFT_EXPRS[expr](c))
+    with eager():
+        ref = SHIFT_CONSUMERS[consumer](SHIFT_EXPRS[expr](c))
+    np.testing.assert_allclose(np.asarray(got, dtype=float), np.asarray(ref, dtype=float), rtol=1e-10, atol=1e-10)
+
+
+@requires_lazy
+def test_shift_matvec_uses_the_bits_and_inverse_counts_chains(causal):
+    c, a = causal
+    m = pc.IdentityMatrix(N) - c
+    x = np.linspace(-1, 1, N)
+    native._debug_clear_kernel_trace()
+    y = m @ pc.vector(x)
+    assert native._debug_last_kernel_trace() == "cpu.matvec.bit_scaled"
+    np.testing.assert_allclose(to_np(y), (np.eye(N) - a) @ x, rtol=1e-13, atol=1e-13)
+    chains = np.linalg.inv(np.eye(N) - a)  # sum of C^k: the number of chains between elements
+    np.testing.assert_allclose(to_np(pc.inv(m)), chains, rtol=1e-9)
+    assert native._debug_is_closure(m)
+
+
+def test_shift_writes_materialize_in_place(causal):
+    c, a = causal
+    m = c + pc.IdentityMatrix(N)
+    m[3, 3] = 5.0
+    m[0, 1] = -1.5
+    ref = a + np.eye(N)
+    ref[3, 3], ref[0, 1] = 5.0, -1.5
+    np.testing.assert_array_equal(to_np(m), ref)
+    np.testing.assert_array_equal(to_np(c).astype(np.int32), a)

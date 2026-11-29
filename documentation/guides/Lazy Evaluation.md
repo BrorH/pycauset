@@ -12,6 +12,7 @@ laziness only changes speed and memory.
 | `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
 | `k * C`, `C / k` for a causal matrix `C` (int32 or float64 result: `2 * C`, `0.5 * C`), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
+| `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
 

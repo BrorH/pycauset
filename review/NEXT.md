@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,505 / 6,480 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,571 / 6,545 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -111,9 +111,11 @@ Counts at the last commit: 6,505 / 6,480 / 45 / 4. A drop in a count is a failur
 8. Then the remaining PLAN phases: ~~4.1e~~ and ~~F-142~~ (done, session 10); Phase L: L1's
    integer views now cover diagonals and vectors (session 10), L2's float-factor closures are
    views (session 10: `0.5 * (C - C.T)` keeps only C's bits), L1's cast views of causal
-   matrices too (`0.5 * C`, `BitScaledMatrix`; PLAN L1 lists what is left); next L2's
-   diagonal shift (PLAN Phase L says what is left); then (4.x cleanup, L lazy features, F1 value bounds, D derived
-   cache sections, 5.2 API docs) in PLAN order.
+   matrices too (`0.5 * C`, `BitScaledMatrix`; PLAN L1 lists what is left) and L2's diagonal
+   shift of causal matrices (`I - C`). What is left of L1 / L2 is listed in PLAN Phase L (cast
+   views of dense bool and integer matrices, complex closures, shifts of other matrices; a
+   top-k skew eigensolver on the bit matvec is a lead there). Then (4.x cleanup, L3+ lazy
+   features, F1 value bounds, D derived cache sections, 5.2 API docs) in PLAN order.
 
 ## 8. For the maintainer, not the agent
 - **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value

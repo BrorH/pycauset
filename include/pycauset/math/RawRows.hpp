@@ -117,6 +117,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
             auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
             const T one = m.one(), zero = m.zero();
+            const auto shift = m.diag();
             std::fill(dst, dst + nr * cols, T(0));
             if (!m.is_transposed()) {
                 for (uint64_t i = i0; i < i1; ++i) {  // row i stores columns [first_col(i), n)
@@ -132,6 +133,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * cols + j] = bit_at(w, i - f) ? one : zero;
                 }
             }
+            if (shift)  // the diagonal shift of a strict C (C + I)
+                for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = *shift;
             return true;
         } else if constexpr (is_bit_closure_v<Src>) {
             // The stored values `one` / `zero` from C's strict upper bits, as get() (no view):

@@ -306,23 +306,26 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         }
     }
     // A cast view k * C (either orientation): L * (C x) or L * (C^T x) over the bits, L the
-    // value of a set bit, when a clear bit reads 0 (LAZY.md L1; through the structured block
-    // reader it unpacked every bit and ran 14x slower than the eager packed product).
+    // value of a set bit, when a clear bit reads 0, plus D x for a diagonal shift D (C + I;
+    // LAZY.md L1 / L2; through the structured block reader it unpacked every bit and ran 14x
+    // slower than the eager packed product).
     if (auto* out = dynamic_cast<DenseVector<double>*>(&result)) {
-        auto unit_and_bits = [&]() -> std::optional<std::pair<double, const TriangularMatrix<bool>*>> {
-            auto from = [&](const auto* k) -> std::optional<std::pair<double, const TriangularMatrix<bool>*>> {
+        struct Unit { double L, D; const TriangularMatrix<bool>* bits; };
+        auto unit = [&]() -> std::optional<Unit> {
+            auto from = [&](const auto* k) -> std::optional<Unit> {
                 if (!k || k->is_materialized() || k->is_subview() || m.get_scalar().imag() != 0.0 || k->zero() != 0) return std::nullopt;
                 const double L = view_value(k->one(), m.get_scalar(), false).real();
-                if (!std::isfinite(L)) return std::nullopt;
-                return std::make_pair(L, &k->bits());
+                const double D = k->diag() ? view_value(*k->diag(), m.get_scalar(), false).real() : 0.0;
+                if (!std::isfinite(L) || !std::isfinite(D)) return std::nullopt;
+                return Unit{L, D, &k->bits()};
             };
             if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
             return from(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m));
         };
         const DataType vt = v.get_data_type();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
-        if (const auto u = real_v ? unit_and_bits() : std::nullopt) {
-            const auto b = bit_rows(*u->second);
+        if (const auto u = real_v ? unit() : std::nullopt) {
+            const auto b = bit_rows(*u->bits);
             const bool tr = m.is_transposed();
             const uint64_t nx = tr ? b->rows : b->cols, ny = tr ? b->cols : b->rows;
             std::vector<double> x(nx), acc(ny);
@@ -330,7 +333,8 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 debug_trace::set_last("cpu.matvec.bit_scaled");
                 bit_times<false>(*b, tr, x.data(), acc.data());
                 double* y = out->data();
-                for (uint64_t i = 0; i < ny; ++i) y[i] = u->first * acc[i];
+                if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
+                else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];
                 out->set_scalar(1.0);
                 return;
             }

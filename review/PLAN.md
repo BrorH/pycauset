@@ -396,8 +396,12 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       Lead: eigvals_skew / eig_skew are a dense zheevd (3.4 C-3, for orthonormal eigenvectors):
       at n = 12,000 on a closure, 167 s and 3.3 GB; a top-k Lanczos on the bit matvec would need no
       n x n buffer for the eigenvalues (the vectors need the 3.4 C-3 care). 0.5 * (C - C.T) at n = 20,000: 25 MB of bits instead of 1.6 GB.
-      `test_float_closures_*` (test_closures.py). Left: complex factors (1j * (C - C.T) is packed
-      complex antisymmetric), the diagonal shift `A + cI` (`C + I` is a copy).
+      `test_float_closures_*` (test_closures.py). Diagonal shift (session 10): `C + cI`,
+      `C - cI`, `cI - C` of a strict causal C are `BitScaledMatrix` views with a third value on
+      the diagonal (`bit_shift` in LinearAlgebra.cpp reads the three values off the eager
+      operation on a 3 x 3 probe, so they are the eager ones); matvec reads the bits (L C x + D x);
+      `test_shift*`. Left: complex factors (1j * (C - C.T) is packed complex antisymmetric), the
+      shift of other matrices (`A - lambda I` of a dense A is a copy) and of closures.
 - [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)

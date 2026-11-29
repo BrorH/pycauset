@@ -2941,7 +2941,7 @@ def test_lower_triangular_results_stay_lower_triangular(dtype):
     }
     for name, (f, ref) in cases.items():
         r = f()
-        assert type(r) is pc.TriangularMatrix and r.is_transposed, (name, type(r))
+        assert type(r) is pc.TriangularMatrix and r.is_transposed(), (name, type(r))
         np.testing.assert_array_equal(to_np(r), ref.astype(to_np(r).dtype), err_msg=name)
     assert type(low + dense) is pc.DenseMatrix  # lower + full is full
     other = pc._native._pack_as(pc.matrix(u + np.triu(np.ones((5, 5))), dtype=dtype), "triangular", True)

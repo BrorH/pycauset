@@ -203,6 +203,8 @@ private:
 // k * C or C / k for a bit triangular matrix C (a causal matrix), int32 or float64 (LAZY.md L1
 // cast views, review session 10): computed from C's bits, 1/32 or 1/64 of the memory of the
 // packed result. 0.5 * C is the 2D retarded propagator, a * L (L the link matrix) the 4D one.
+// A diagonal shift of a strict C (C + I, I - C, C - 2I; LAZY.md L2) has a third value, `diag`,
+// on the diagonal.
 // Like the float64 closures, the stored region (j > i, with the diagonal if C has one) holds
 // one of two values, `one` where C's bit is set and `zero` where it is clear, exactly the eager
 // packed result's; the rest is 0, as TriangularMatrix. Transposition is the view flag, as
@@ -212,17 +214,28 @@ class BitScaledMatrix final : public TriangularMatrixBase, public BitView {
     static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double>, "cast views are int32 or float64");
 
 public:
-    BitScaledMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal, T one, T zero)
+    // `bits_diagonal`: whether C stores its diagonal. `diag`: the shift's diagonal value (C strict).
+    BitScaledMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool bits_diagonal, T one, T zero,
+                    std::optional<T> diag = std::nullopt)
         : TriangularMatrixBase(n, mapper, Structure::TRIANGULAR, MatrixTraits<T>::data_type),
-          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, has_diagonal)), one_(one), zero_(zero) {
-        has_diagonal_ = has_diagonal;
+          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, bits_diagonal)), one_(one), zero_(zero),
+          diag_(bits_diagonal ? std::nullopt : diag) {
+        has_diagonal_ = bits_diagonal || diag_.has_value();
     }
 
     T one() const { return one_; }
     T zero() const { return zero_; }
+    std::optional<T> diag() const { return diag_; }
     const TriangularMatrix<bool>& bits() const { return *bits_; }
     bool is_materialized() const override { return materialized_ != nullptr; }
-    std::string cell_key() const override { return bit_cell_key(one_, zero_); }
+    std::string cell_key() const override {
+        return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
+    }
+    // The stored value at (i, j) of the stored region (j >= i), without the factor.
+    T cell(uint64_t i, uint64_t j) const {
+        if (i == j && diag_) return *diag_;
+        return bits_->get(i, j) ? one_ : zero_;
+    }
 
     // Stored value without the view factor, as TriangularMatrix<T>::get.
     T get(uint64_t i, uint64_t j) const {
@@ -234,7 +247,7 @@ public:
             return T(0);
         }
         if (materialized_) return materialized_->get(i, j);
-        return bits_->get(i, j) ? one_ : zero_;
+        return cell(i, j);
     }
 
     void set(uint64_t i, uint64_t j, T value) {
@@ -255,7 +268,7 @@ public:
         auto out = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
         for (uint64_t i = 0; i < n; ++i) {
             for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
-                const T raw = materialized_ ? materialized_->get(i, j) : (bits_->get(i, j) ? one_ : zero_);
+                const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
                 const std::complex<double> v = view_value(raw, scalar_, false);
                 if constexpr (std::is_same_v<T, int32_t>) out->set(i, j, static_cast<int32_t>(v.real()));
                 else out->set(i, j, v.real());
@@ -282,7 +295,7 @@ public:
     std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override { return transposed_clone(); }
 
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<BitScaledMatrix<T>>(rows(), mapper_, has_diagonal_, one_, zero_);
+        auto out = std::make_unique<BitScaledMatrix<T>>(rows(), mapper_, bits_->has_diagonal(), one_, zero_, diag_);
         if (materialized_) {
             auto m = materialized_->clone();  // shares the packed storage (CoW)
             out->materialized_.reset(static_cast<TriangularMatrix<T>*>(m.release()));
@@ -300,13 +313,14 @@ private:
         const uint64_t n = rows();
         auto m = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
         for (uint64_t i = 0; i < n; ++i)
-            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) m->set(i, j, bits_->get(i, j) ? one_ : zero_);
+            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) m->set(i, j, cell(i, j));
         materialized_ = std::move(m);
     }
 
     std::shared_ptr<TriangularMatrix<bool>> bits_;
     T one_;
     T zero_;
+    std::optional<T> diag_;
     std::unique_ptr<TriangularMatrix<T>> materialized_;
 };
 

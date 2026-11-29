@@ -174,6 +174,53 @@ static std::unique_ptr<MatrixBase> lower_pair(const MatrixBase& a, const MatrixB
     return op(*at, *bt)->transpose();
 }
 
+// C + cI, C - cI, cI +- C for a strict causal C (LAZY.md L2, the diagonal shift; I - C is the
+// matrix whose inverse counts chains): a BitScaledMatrix over C's bits with a diagonal value,
+// when the result is int32 / float64 triangular. Its three stored values (bit set, bit clear,
+// diagonal) are the eager result's, read off the same operation on a 3 x 3 probe through the
+// same code path (`op`), so they are the eager values by construction (signed zeros of -0.0 * I
+// included). It was a full packed copy (n = 6000: 0.19 s, 144 MB).
+template <typename Op>
+static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBase& b, promotion::BinaryOp bop,
+                                             const std::string& result_file, Op op) {
+    static thread_local bool probing = false;
+    if (probing || !lazy_enabled().load() || !result_file.empty()) return nullptr;
+    const bool c_first = a.get_data_type() == DataType::BIT;
+    const MatrixBase& c = c_first ? a : b;
+    const MatrixBase& id = c_first ? b : a;
+    const auto* bits = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+    if (!bits || c.is_subview() || c.is_transposed() || bits->has_diagonal() ||
+        c.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    if (id.get_structure() != Structure::IDENTITY || id.is_subview() || c.rows() != c.cols() || id.rows() != c.rows() ||
+        id.cols() != c.cols() || c.rows() < 1) return nullptr;
+    const DataType r = promotion::resolve(bop, a.get_data_type(), b.get_data_type()).result_dtype;
+    if (r != DataType::INT32 && r != DataType::FLOAT64) return nullptr;
+    auto pc3 = std::make_unique<TriangularMatrix<bool>>(3);
+    pc3->set(0, 1, true);
+    auto pid = ObjectFactory::create_matrix(3, 3, id.get_data_type(), Structure::IDENTITY, std::string());
+    pid->set_scalar(id.get_scalar());
+    pid->set_conjugated(id.is_conjugated());
+    std::unique_ptr<MatrixBase> p;
+    probing = true;
+    try {
+        p = c_first ? op(*pc3, *pid) : op(*pid, *pc3);
+    } catch (...) {
+        probing = false;
+        throw;
+    }
+    probing = false;
+    if (!p || p->get_structure() != Structure::TRIANGULAR || p->get_data_type() != r || p->is_transposed() ||
+        p->get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(p.get()); !t || !t->has_diagonal()) return nullptr;
+    auto at = [&](uint64_t i, uint64_t j) { return p->get_element_as_complex(i, j).real(); };
+    if (std::signbit(at(0, 0)) != std::signbit(at(2, 2)) || !(at(0, 0) == at(2, 2) || std::isnan(at(0, 0)))) return nullptr;
+    if (r == DataType::INT32) {
+        return std::make_unique<BitScaledMatrix<int32_t>>(c.rows(), c.shared_mapper(), false, static_cast<int32_t>(at(0, 1)),
+                                                          static_cast<int32_t>(at(0, 2)), static_cast<int32_t>(at(0, 0)));
+    }
+    return std::make_unique<BitScaledMatrix<double>>(c.rows(), c.shared_mapper(), false, at(0, 1), at(0, 2), at(0, 0));
+}
+
 namespace {
 enum class Ew { Add, Sub, Mul, Div };
 
@@ -200,6 +247,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     }
     if (op == Ew::Add || op == Ew::Sub) {
         if (auto closure = try_bit_closure(a, b, op == Ew::Add ? +1 : -1, result_file)) return closure;
+        if (auto shift = bit_shift(a, b, bop, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
+                return elementwise_entry(op, x, y, "");
+            })) return shift;
     }
     const auto [out_rows, out_cols] = broadcast_shape_2d(a, b, name);
 

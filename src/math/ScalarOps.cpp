@@ -751,9 +751,10 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
     if (!lazy_enabled().load() || (out != DataType::INT32 && out != DataType::FLOAT64)) return nullptr;
     if ((op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) || !preserves_zero(op, s) || a.is_subview()) return nullptr;
     const uint64_t n = a.rows();
-    auto make = [&](auto one, auto zero, const std::shared_ptr<MemoryMapper>& mapper, bool diag) -> std::unique_ptr<MatrixBase> {
+    auto make = [&](auto one, auto zero, const std::shared_ptr<MemoryMapper>& mapper, bool bits_diag,
+                    std::optional<decltype(one)> shift = std::nullopt) -> std::unique_ptr<MatrixBase> {
         using T = decltype(one);
-        auto v = std::make_unique<BitScaledMatrix<T>>(n, mapper, diag, one, zero);
+        auto v = std::make_unique<BitScaledMatrix<T>>(n, mapper, bits_diag, one, zero, shift);
         v->set_transposed(a.is_transposed());
         return v;
     };
@@ -774,8 +775,10 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
         // The eager stored values: the int32 view's logical ones (an exact integer factor).
         const int64_t f = int_view_factor(a);
         auto logical = [&](int32_t x) { return convert_in<double>(f == 1 ? x : scalar::wrap_scale(x, f)); };
+        std::optional<double> shift;
+        if (v->diag()) shift = apply<double>(op, logical(*v->diag()), k);
         return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
-                    a.shared_mapper(), v->has_diagonal());
+                    a.shared_mapper(), v->bits().has_diagonal(), shift);
     }
     if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&a)) {
         if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
@@ -783,8 +786,10 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
         if ((std::frexp(k, &e) == 0.5 || std::frexp(k, &e) == -0.5) && std::isfinite(1.0 / k)) return nullptr;
         const double f = a.get_scalar().real();
         auto logical = [&](double x) { return f == 1.0 ? x : x * f; };  // TypedReader's float read
+        std::optional<double> shift;
+        if (v->diag()) shift = apply<double>(op, logical(*v->diag()), k);
         return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
-                    a.shared_mapper(), v->has_diagonal());
+                    a.shared_mapper(), v->bits().has_diagonal(), shift);
     }
     return nullptr;
 }

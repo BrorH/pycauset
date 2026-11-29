@@ -920,3 +920,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Area 3.6 item 13: a lower triangular operand (and none upper) under + - * gave a dense result
   (the structure rules know the upper triangle); normaliser rule `lower_pair`: A op B =
   (A^T op B^T)^T, a lower triangular result.
+- PLAN L2, diagonal shift: `C + cI`, `C - cI`, `cI - C` of a strict causal C are
+  `BitScaledMatrix` views with a diagonal value (n = 6000: `I - C` O(1) instead of 0.27 s and
+  144 MB; its matvec 2.5 ms vs 3.8 ms eager). The three cell values come from the same
+  operation on a 3 x 3 probe (`bit_shift`), so they are the eager values by construction.
+  Found on the way: `test_lower_triangular_results_stay_lower_triangular` checked
+  `r.is_transposed` (a bound method, always true); it calls it now (and passes).
