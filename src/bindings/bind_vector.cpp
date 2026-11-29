@@ -164,9 +164,21 @@ inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& valu
 inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py::object key) {
     using namespace pycauset_bindings::indexing;
     if (py::isinstance<py::tuple>(key)) {
-        auto t = key.cast<py::tuple>();
-        if (t.size() != 1) throw py::index_error("too many indices for a vector: it is 1-dimensional");
-        key = t[0];
+        // `...` fills no dimension of a full key, as NumPy: v[..., 1] is v[1], v[...] is v[:].
+        py::list parts;
+        bool ellipsis = false;
+        for (const auto& item : key.cast<py::tuple>()) {
+            if (item.is(py::ellipsis())) {
+                if (ellipsis) throw py::index_error("an index can only have a single ellipsis ('...')");
+                ellipsis = true;
+                continue;
+            }
+            parts.append(item);
+        }
+        if (parts.size() > 1) throw py::index_error("too many indices for a vector: it is 1-dimensional");
+        key = parts.size() == 1 ? py::object(parts[0]) : py::object(py::slice(py::none(), py::none(), py::none()));
+    } else if (key.is(py::ellipsis())) {
+        key = py::slice(py::none(), py::none(), py::none());
     }
     if (py::isinstance<VectorBase>(key)) {
         if (key.cast<const VectorBase&>().get_data_type() != DataType::BIT)
@@ -178,6 +190,9 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py
 
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     using namespace pycauset_bindings::indexing;
+    // A transposed vector is a row: shape (1, n), indexed as NumPy indexes a (1, n) array
+    // (v.T[0, 2], v.T[0], v.T[:, 1:3]); it was indexed as 1-D against its own shape (session 10).
+    if (v.is_transposed()) return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), key);
     const SliceInfo s = vector_key(v, key);
     if (s.is_scalar) return vector_element_get(v, s.index);
     const std::vector<uint64_t> pos = slice_positions(s);
@@ -212,7 +227,15 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
 // v[key] = value: a scalar, or an array-like with one entry per selected element (or one).
 inline void vector_setitem(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
-    const SliceInfo s = vector_key(v, key);
+    SliceInfo s;
+    if (v.is_transposed()) {
+        // The (1, n) row's key (the row part checked against one row), written into the vector
+        // itself (a row-matrix copy would not reach it).
+        const py::object k = normalize_mask_key(key, 1, v.size());
+        s = parse_matrix_subscript(k, 1, v.size()).cols;
+    } else {
+        s = vector_key(v, key);
+    }
     if (s.is_scalar) {
         vector_element_set(v, s.index, value);
         return;
@@ -222,7 +245,9 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
         py::isinstance<MatrixBase>(value) || py::isinstance<VectorBase>(value)) {
         py::array arr = py::module_::import("numpy").attr("asarray")(value);
-        if (arr.ndim() > 1) throw py::value_error("could not broadcast a " + std::to_string(arr.ndim()) + "-D value into a vector selection");
+        const bool one_row = v.is_transposed() && arr.ndim() == 2 && arr.shape(0) == 1;  // v.T[:, 1:3] = [[a, b]]
+        if (arr.ndim() > 1 && !one_row)
+            throw py::value_error("could not broadcast a " + std::to_string(arr.ndim()) + "-D value into a vector selection");
         flat = arr.attr("ravel")().attr("tolist")();
     } else {
         flat.append(value);

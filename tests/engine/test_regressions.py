@@ -743,7 +743,7 @@ def test_F118_bool_vector_write_copies_on_write():
     v = pc.vector(np.array([True, True, False]))
     assert pc.sum(v) == 2
     w = v.T
-    w[0] = False
+    w[0, 0] = False  # w is the (1, 3) row: w[0] would be the whole row, as NumPy's
     np.testing.assert_array_equal(np.asarray(v), [True, True, False])
     assert pc.sum(v) == 2 and pc.sum(w) == 1
 
@@ -3203,3 +3203,29 @@ def test_pickling_keeps_complex_float16():
             r = f(x)
             assert type(r) is type(x) and r.dtype == "complex_float16"
             np.testing.assert_array_equal(to_np(r), to_np(x))
+
+
+def test_transposed_vectors_index_as_rows_and_ellipsis_fills_nothing():
+    """Session 10 indexing sweep: v.T has shape (1, n) but was indexed as 1-D (v.T[2] was an
+    element, v.T[0, 2] raised); it is indexed as NumPy's (1, n) array now, reads and writes.
+    And `...` in a vector key fills no dimension (v[..., 1] raised "too many indices")."""
+    v = pc.vector(np.arange(5.0)) * 2
+    t, a = v.T, (np.arange(5.0) * 2).reshape(1, 5)
+    for key in ((0, 2), 0, (slice(None), 1), (0, slice(1, 4)), (slice(None), slice(None, None, -2)), (Ellipsis, 1),
+                (-1, -1), (np.array([0, 0]), np.array([1, 3]))):
+        got = t[key]
+        got = to_np(got) if hasattr(got, "dtype") and not isinstance(got, float) else got
+        np.testing.assert_array_equal(np.asarray(got), a[key])
+    with pytest.raises(IndexError):
+        t[2]
+    w, ref = pc.vector(np.arange(5.0)).T, np.arange(5.0).reshape(1, 5)
+    w[0, 2] = 9
+    w[0, 3:5] = [7, 8]
+    w[:, 0:1] = [[5]]
+    ref[0, 2], ref[0, 3:5], ref[:, 0:1] = 9, [7, 8], [[5]]
+    np.testing.assert_array_equal(to_np(w), ref)
+    with pytest.raises(IndexError):
+        w[1, 0] = 3
+    u = pc.vector(np.arange(4.0))
+    assert u[..., 1] == u[1, ...] == 1.0
+    np.testing.assert_array_equal(to_np(u[...]), np.arange(4.0))

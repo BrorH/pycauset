@@ -1008,3 +1008,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   counting rules aside) except `-B` of a bool matrix: ValueError, NumPy TypeError; fixed.
 - Round trips of every new view kind (save / load: all 23 kinds clean; pickle / deepcopy / copy):
   F-145, a lower triangular matrix pickled as all zeros (older than the views), fixed.
+- Indexing sweep over the 27 round-trip kinds (scalars, negative, step and reversed slices, index
+  arrays, masks, `...`): matrices as NumPy; vectors: `v[..., 1]` raised (fixed: `...` fills no
+  dimension) and `v.T` (shape (1, n)) was indexed as 1-D (fixed: as NumPy's (1, n) array, reads
+  and writes; F-118's test now writes `w[0, 0]`). Documented on the VectorBase page.

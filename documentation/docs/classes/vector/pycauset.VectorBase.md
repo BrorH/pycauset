@@ -7,7 +7,8 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 ## Shape and transposes
 
 - A non-transposed vector behaves like a 1D array with shape `(n,)`.
-- `v.T` returns a transposed view (row-vector semantics).
+- `v.T` returns a transposed view, a row: shape `(1, n)`, indexed as NumPy indexes a `(1, n)`
+  array (`v.T[0, 2]` is an element, `v.T[0]` the whole row, `v.T[:, 1:3]` a `(1, 2)` row).
 - For complex vector types, `v.H` returns the conjugate-transpose view.
 
 ## Fill
