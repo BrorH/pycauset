@@ -451,8 +451,7 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       F1.4b bool counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures
       and bit kernel outputs); F1.2 recording at the writers (speed: a cold op scans its
       operands); an explicit `dtype=` asking for NumPy's wrapping (planned). The sampled int32
-      matmul overflow estimate is deleted (session 10);
-      F1.2 recording at the writers (results of + - * could record their measured range).
+      matmul overflow estimate is deleted (session 10).
 - [~] F1.5 Soundness invariant (session 10: `tests/engine/test_value_bounds.py`, random integer
       chains: exact values, the dtype holds them, never narrower than NumPy, value_bounds exact);
       memory benchmark on causal `C @ C` waits for F1.4b
