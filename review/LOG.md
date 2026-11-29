@@ -953,3 +953,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   conjugation flag was not "plain" and int_scale_view refused it; conjugation changes no integer
   value). Fixed; the sweep is clean. Its expressions with two views of one source are in
   `test_lazy_contract.py` now.
+- Random compositions against NumPy (`tests/engine/test_numpy_sweep.py`): chains of scalar ops,
+  transposes, conjugation, identity shifts, windows (stepped too) and + - * @ over five sources,
+  in RAM and file-backed. 15,000 + 12,000 + 2,400 expressions in the exploratory runs: no value,
+  dtype or raise difference (with the causal source, only the documented bool counting, F-013).
