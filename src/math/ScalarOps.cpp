@@ -5,6 +5,7 @@
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ValueBounds.hpp"
+#include "pycauset/math/Reductions.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -853,7 +854,38 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
 }  // namespace
 
 // ------------------------------------------------------------- entry points
+static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
+
+// Value bounds, recorded (PLAN F1.2): A + k, A - k, k - A and A * k map every element by the
+// same monotone function, so the result's extremes are that function of A's (exact; the values
+// never wrap). Recorded when A's are kept, so the next integer operation needs no scan.
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    auto out = scalar_op_compute(a, op, s);
+    if (out && is_int_dtype(out->get_data_type()) && s.kind == ScalarArg::Kind::Int && !s.beyond_64_bits &&
+        (op == ScalarOpKind::Add || op == ScalarOpKind::Sub || op == ScalarOpKind::RSub || op == ScalarOpKind::Mul) &&
+        out->rows() == a.rows() && out->cols() == a.cols()) {
+        const auto e = kept_extremes(a);
+        const auto k = int_range(s);
+        if (e && k && e->lo.kind == ReductionValue::Kind::Int && e->hi.kind == ReductionValue::Kind::Int) {
+            const IntRange x{e->lo.i, e->hi.i};
+            IntRange r;
+            switch (op) {
+                case ScalarOpKind::Add: r = range_add(x, *k); break;
+                case ScalarOpKind::Sub: r = range_sub(x, *k); break;
+                case ScalarOpKind::RSub: r = range_sub(*k, x); break;
+                default: r = range_mul(x, *k); break;
+            }
+            Extremes re;
+            re.lo.kind = re.hi.kind = ReductionValue::Kind::Int;
+            re.lo.i = r.lo;
+            re.hi.i = r.hi;
+            if (bounded_int_dtype(r, out->get_data_type()) == out->get_data_type()) record_extremes(*out, re);
+        }
+    }
+    return out;
+}
+
+static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(in == DataType::BIT ? DataType::INT64 : in)));
@@ -958,7 +990,25 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return run_exact(a, out, op, s);
 }
 
+static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a);
+
+// -A's extremes are [-max, -min] of A's (exact), recorded when A's are kept (PLAN F1.2).
 std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
+    auto out = negate_compute(a);
+    if (out && is_int_dtype(out->get_data_type())) {
+        if (const auto e = kept_extremes(a); e && e->lo.kind == ReductionValue::Kind::Int) {
+            const IntRange r = range_neg(IntRange{e->lo.i, e->hi.i});
+            Extremes re;
+            re.lo.kind = re.hi.kind = ReductionValue::Kind::Int;
+            re.lo.i = r.lo;
+            re.hi.i = r.hi;
+            if (bounded_int_dtype(r, out->get_data_type()) == out->get_data_type()) record_extremes(*out, re);
+        }
+    }
+    return out;
+}
+
+static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
     if (a.get_data_type() == DataType::BIT) {
         // NumPy's TypeError (it was ValueError; `+B` is a TypeError too, review 3.7 C-15).
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");

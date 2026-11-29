@@ -450,7 +450,9 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       and scalars per element from the operands; products when both operands fit). F1.4b
       (session 10, part): the causal path counts `C @ C` in int8 / int16 / int32 by n (bound
       n - 2; the bit kernel writes any of them). Left: `C + C.T` and other bool counting results
-      below int32 (the closures are int32; an int8 closure would keep lazy == eager); F1.2 recording at the writers (speed: a cold op scans its
+      below int32 (the closures are int32; an int8 closure would keep lazy == eager); F1.2
+      (session 10, part: scalar results record their exact extremes from the operand's, a
+      monotone map; still to do: + - * of two arrays and products measuring while writing) recording at the writers (speed: a cold op scans its
       operands); an explicit `dtype=` asking for NumPy's wrapping (planned). The sampled int32
       matmul overflow estimate is deleted (session 10).
 - [~] F1.5 Soundness invariant (session 10: `tests/engine/test_value_bounds.py`, random integer

@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,848 / 6,818 / 48 / 4 (no xfails left). A drop in a count is a failure to explain.
+Counts at the last commit: 6,849 / 6,819 / 48 / 4 (no xfails left). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -112,6 +112,23 @@ Counts at the last commit: 6,848 / 6,818 / 48 / 4 (no xfails left). A drop in a 
   & | ^ medians 2.1-2.2x NumPy. A subset timing run (`python -m tests.atlas.timing and`) needs
   `review/atlas/timing.json` from a full run, otherwise it rewrites TIMING.md with the subset
   only (the json is not committed): regenerate TIMING.md from a full run only.
+- **Value bounds (PLAN F1, session 10):** integer arithmetic no longer wraps (maintainer
+  decision). Built: `extremes` (pc.max / pc.min / value_bounds, a derived value), the bounds
+  dtype for + - * (arrays, scalars), -A, products, uint64 with signed (F-035b), C @ C in int8 /
+  int16; the Python oracle `tests/value_bounds.py`; the sweep `test_value_bounds.py`; the page
+  guides/Value Bounds.md. Left in PLAN F1. **Open speed item:** a full atlas timing run (cache
+  off, as the harness runs) showed integer + - * and scalar ops at a median of 0.64x NumPy, because
+  each cold call scans its operands. The extremes kernel then got its chunking fixed (16 chunks ran
+  on one thread; 1024^2 int8 max 985 us -> 76 us, NumPy 15 us); TIMING.md was NOT regenerated after
+  the fix: do that first (`python -m tests.atlas.timing`, ~50 min), then look at what is left:
+  int8 / uint16 / int32 min-max loops do not vectorize at the SSE2 baseline (a runtime-dispatched
+  AVX2 copy, or the xor-0x80 trick for bytes), and complex / integer `dot` of long vectors (0.04x,
+  older than value bounds for complex).
+- **Windows run (maintainer, in progress):** a separate agent on the maintainer's PC fixes the
+  Windows build on its own branch (from `ccr-feb64628-umkvcy` at the commit after 48d9bce).
+  MSVC has no `__int128`: it is used in the integer kernels and, since session 10, in
+  ValueBounds.cpp, Reductions.cpp, LinearAlgebra.cpp, ScalarOps.cpp and bind_core.cpp (save /
+  load of 128-bit values). Merge that branch before editing those files or the build system.
 - Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
   as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 

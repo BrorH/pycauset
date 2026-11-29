@@ -112,3 +112,17 @@ def test_causal_path_counts_take_the_smallest_type(n, dt):
     np.testing.assert_array_equal(to_np(r), ci @ ci)
     r3 = r @ c  # an int8 / int16 count times bits: the bound widens as needed, exactly
     np.testing.assert_array_equal(to_np(r3), (ci @ ci) @ ci)
+
+
+def test_scalar_results_carry_their_bounds():
+    # PLAN F1.2: A + k, A * k, k - A, -A map elements monotonically; the result's extremes are
+    # recorded from A's (no scan), and are the exact ones.
+    hits = lambda: pc._native._derived_cache_stats()[0]  # noqa: E731
+    m = pc.matrix(np.array([[1, -7], [3, 20]], dtype=np.int16))
+    assert m.value_bounds == (-7, 20)
+    for r, want in ((m + 3, (-4, 23)), (m * -2, (-40, 14)), (5 - m, (-15, 12)), (-m, (-20, 7)), (m * 0, (0, 0))):
+        before = hits()
+        assert r.value_bounds == want
+        assert hits() == before + 1  # kept, not scanned
+        a = to_np(r)
+        assert (int(a.min()), int(a.max())) == want

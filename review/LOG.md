@@ -1102,3 +1102,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN F1.4b (part): `C @ C` of a causal matrix is int8 / int16 / int32 by n (a path count is at
   most n - 2): the path-count kernel accumulates a row in int32 and writes the chosen type. n =
   8,000: a 64 MB int16 triangle (int32 was 128 MB), 1.4 s. `C + C.T` keeps its int32 closure.
+- PLAN F1.2 (part): A + k, A - k, k - A, A * k and -A record their exact extremes from A's kept
+  ones (a monotone map), so a chain of scalar ops scans once. Full atlas timing (cache off, as the
+  harness runs): integer + - * and scalar ops fell to a median 0.64x NumPy (each cold call scans
+  its operands); the extremes kernel's chunking was the main cost (16 chunks ran inline on one
+  thread: 1024^2 int8 max 985 us, now 76 us; NumPy 15 us). TIMING.md not committed from that run
+  (it predates the fix); regenerate it (NEXT.md §6).
