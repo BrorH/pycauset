@@ -4,6 +4,7 @@ resolves the types of a small use file."""
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -48,7 +49,7 @@ def test_3_8_C9_stubtest_agrees_with_the_runtime(tmp_path):
     stubs = _stubs_only(tmp_path)
     r = subprocess.run(
         [sys.executable, "-m", "mypy.stubtest", "pycauset",
-         "--mypy-config-file", "/dev/null", "--allowlist", str(TYPING / "stubtest_allowlist.txt")],
+         "--mypy-config-file", os.devnull, "--allowlist", str(TYPING / "stubtest_allowlist.txt")],
         cwd=stubs, env=_env(), capture_output=True, text=True,
     )
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
@@ -60,7 +61,7 @@ def test_3_8_C9_mypy_resolves_the_stub(tmp_path):
     use = TYPING / "use.py"
     env = _env()
     env["MYPYPATH"] = str(stubs)
-    r = subprocess.run([sys.executable, "-m", "mypy", "--config-file", "/dev/null", "--no-incremental",
+    r = subprocess.run([sys.executable, "-m", "mypy", "--config-file", os.devnull, "--no-incremental",
                         "--follow-imports", "silent", str(use)], cwd=tmp_path, env=env, capture_output=True, text=True)
     revealed = {
         int(m.group(1)): m.group(2) for m in re.finditer(r"use\.py:(\d+): note: Revealed type is \"(.*)\"", r.stdout)

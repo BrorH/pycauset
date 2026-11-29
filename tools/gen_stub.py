@@ -48,6 +48,35 @@ def _annotations_only(fn: ast.FunctionDef) -> None:
         fn.returns = fix.visit(fn.returns)
 
 
+def _dedent_313(doc: str) -> str:
+    """A docstring as Python 3.13+ compiles it: the common indentation of the lines after the
+    first one removed. In the stub every line carries stubgen's indentation too, so what is
+    removed is the indentation the continuation lines have beyond the first line's."""
+    lines = doc.splitlines()
+    content = [i for i, line in enumerate(lines) if line.strip()]
+    if len(content) < 2:
+        return doc
+    first = content[0]
+    base = len(lines[first]) - len(lines[first].lstrip(" "))
+    extra = min(len(lines[i]) - len(lines[i].lstrip(" ")) for i in content[1:]) - base
+    if extra <= 0:
+        return doc
+    out = [line[extra:] if i > first and line.strip() else line for i, line in enumerate(lines)]
+    return chr(10).join(out) + (chr(10) if doc.endswith(chr(10)) else "")
+
+
+def _clean_docstrings(tree: ast.AST) -> None:
+    """Python 3.13 dedents docstrings when it compiles them and 3.12 does not, so the Python
+    functions attached to the native classes reached the stub indented differently by version and
+    `--check` failed on the other one. The stub keeps 3.13's form on every version."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:  # not enums: C++ text
+            first = node.body[0]
+            if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)):
+                first.value.value = _dedent_313(first.value.value)
+
+
 def _public_native_classes() -> set[str]:
     import pycauset as pc
 
@@ -68,6 +97,7 @@ def generate() -> str:
     for cls in tree.body:  # stubgen's order: a base class comes before its subclasses
         if not isinstance(cls, ast.ClassDef) or cls.name not in names:
             continue
+        _clean_docstrings(cls)
         for node in ast.walk(cls):
             if isinstance(node, ast.FunctionDef):
                 _annotations_only(node)

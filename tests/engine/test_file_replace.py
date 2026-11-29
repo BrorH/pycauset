@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import os
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset._internal import fs
 from pycauset._internal.blockmatrix import BlockMatrix
+
+import numpy as np
+import pytest
 
 
 @pytest.mark.parametrize("n", [8, 1200])
