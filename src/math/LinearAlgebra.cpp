@@ -799,6 +799,74 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
     }
 
+    // R4b diagonal x triangular: D @ T scales row i of T by d_i, T @ D column j by d_j, so the
+    // result is a triangle of T's orientation and diagonal flag (it was a dense n x n product).
+    // Integer products are exact (128 bits) and raise when they leave the result dtype (F-055);
+    // as in R4, structural zeros are skipped (0 * inf would have been nan).
+    {
+        const bool d_tri = sa == Structure::DIAGONAL && sb == Structure::TRIANGULAR;
+        const bool tri_d = sa == Structure::TRIANGULAR && sb == Structure::DIAGONAL;
+        if ((d_tri || tri_d) && m == n && a.rows() == a.cols() && r != DataType::BIT && !a.is_subview() && !b.is_subview()) {
+            const MatrixBase& D = d_tri ? a : b;
+            const MatrixBase& T = d_tri ? b : a;
+            const auto* tb = dynamic_cast<const TriangularMatrixBase*>(&T);
+            const bool hd = tb && tb->has_diagonal();
+            const bool lower = T.is_transposed();
+            MatrixOptions opts;
+            opts.has_diagonal = hd;
+            auto res = make_matrix(Structure::TRIANGULAR, r, m, n, saveas, opts);
+            res->set_transposed(lower);
+            auto stored = [&](uint64_t i, uint64_t j) { return lower ? (hd ? j <= i : j < i) : (hd ? j >= i : j > i); };
+            auto run = [&](auto wtag) -> bool {
+                using W = typename decltype(wtag)::type;
+                std::vector<W> d(m);
+                if (!read_diagonal(D, d.data())) return false;
+                const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
+                std::vector<W> rows(std::min(block, m) * n);
+                const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
+                const bool u64 = r == DataType::UINT64;
+                const __int128 lo = static_cast<__int128>(lo_d);
+                const __int128 hi = r == DataType::INT64 ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
+                                  : u64 ? static_cast<__int128>(std::numeric_limits<uint64_t>::max())
+                                        : static_cast<__int128>(hi_d);
+                bool ok = true;
+                visit_matrix(*res, [&](auto& typed) {
+                    using E = std::decay_t<decltype(typed.get(0, 0))>;
+                    if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, E{}); }) {
+                        for (uint64_t i0 = 0; i0 < m && ok; i0 += block) {
+                            const uint64_t i1 = std::min(m, i0 + block);
+                            if (!(ok = read_rows(T, i0, i1, rows.data()))) break;
+                            for (uint64_t i = i0; i < i1; ++i)
+                                for (uint64_t j = 0; j < n; ++j) {
+                                    if (!stored(i, j)) continue;
+                                    const W t = rows[(i - i0) * n + j];
+                                    const W f = d_tri ? d[i] : d[j];
+                                    if constexpr (std::is_same_v<W, int64_t>) {
+                                        const __int128 v = u64 ? static_cast<__int128>(static_cast<uint64_t>(f)) * static_cast<uint64_t>(t)
+                                                               : static_cast<__int128>(f) * t;
+                                        if (v < lo || v > hi)
+                                            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+                                        typed.set(i, j, diag_elem_from_int<E>(v));
+                                    } else {
+                                        typed.set(i, j, diag_elem<E>(std::complex<double>(f * t)));
+                                    }
+                                }
+                        }
+                    } else {
+                        ok = false;
+                    }
+                });
+                return ok;
+            };
+            const bool done = mm_int(r) ? run(type_tag<int64_t>{})
+                            : is_complex_dtype(r) ? run(type_tag<std::complex<double>>{}) : run(type_tag<double>{});
+            if (done) {
+                debug_trace::set_last("cpu.matmul.diagonal_triangular");
+                return res;
+            }
+        }
+    }
+
     // R5 dense.
     const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
                      : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32

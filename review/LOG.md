@@ -891,3 +891,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN L2: scalar ops on closures have the eager class (they came out dense); complex multiples of real (anti)symmetric matrices keep the structure (1j * (C - C.T) packed complex antisymmetric). Gates 6,104 / 6,098 / 45 / 4.
 - Lazy contract test (class, dtype, values; lazy on / off; 47 structure x dtype cases x 16 ops). Found and fixed: eager diagonal scalar ops went dense while the lazy integer view is diagonal. Gates 6,151 / 6,145 / 45 / 4.
 - Bitwise & | ^ (and the bool product) of two causal matrices stay packed triangular (they went dense). Gates 6,152 / 6,146 / 45 / 4.
+- Diagonal @ triangular / triangular @ diagonal (causal too) are triangular (were dense). Structure-retention sweep: the other real-dtype pairs were right; complex element-wise structured results stay dense (N.7, open). Gates 6,153 / 6,147 / 45 / 4.

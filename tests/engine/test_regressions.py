@@ -1836,6 +1836,35 @@ def test_bitwise_ops_of_causal_matrices_stay_triangular():
     np.testing.assert_array_equal(np.asarray(mixed), np.asarray(c) & np.asarray(c).T)
 
 
+def test_diagonal_times_triangular_is_triangular():
+    """Session 10: D @ T and T @ D (D diagonal, T triangular or causal) were dense products;
+    they are the triangle of T's orientation and diagonal flag, with NumPy's values and dtype."""
+    rng = np.random.default_rng(9)
+    n = 7
+    for dt in (np.int8, np.int32, np.float32, np.float64, np.complex128):
+        d = (rng.integers(-3, 4, n)).astype(dt)
+        D = pc.diagonal(d)
+        for hd in (True, False):
+            t = np.triu(rng.integers(-3, 4, (n, n)), 0 if hd else 1).astype(dt)
+            T = pc._native._pack_as(pc.matrix(t), "triangular", hd)
+            nd = np.diag(d)
+            for x, y, xa, ya in ((D, T, nd, t), (T, D, t, nd), (D, T.T, nd, t.T), (T.T, D, t.T, nd)):
+                r = x @ y
+                ref = xa @ ya
+                assert type(r) is pc.TriangularMatrix, (dt, hd)
+                assert np.asarray(r).dtype == ref.dtype
+                np.testing.assert_array_equal(np.asarray(r), ref)
+    c = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
+    dd = pc.diagonal(np.arange(1, n + 1, dtype=np.int32))
+    r = dd @ c
+    assert type(r) is pc.TriangularMatrix and r.dtype == "int32"
+    np.testing.assert_array_equal(np.asarray(r), np.diag(np.arange(1, n + 1)) @ np.asarray(c).astype(np.int32))
+    big = pc.diagonal(np.full(n, 100, np.int8))
+    tt = pc._native._pack_as(pc.matrix(np.triu(np.full((n, n), 100, np.int8))), "triangular", True)
+    with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products, F-055)
+        big @ tt
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

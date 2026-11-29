@@ -32,6 +32,7 @@ promotion rules. The result keeps a structure when the product has it:
 | upper triangular `@` upper triangular (real dtypes except float16) | `TriangularMatrix`; it has a diagonal only if both operands do |
 | causal (strictly upper `bool`) `@` causal | `TriangularMatrix` (int32 path counts) |
 | diagonal `@` diagonal (dtypes with a `DiagonalMatrix`) | `DiagonalMatrix` |
+| diagonal `@` triangular, triangular `@` diagonal (including causal matrices) | `TriangularMatrix` of the triangular operand's orientation and diagonal flag |
 | anything else (including a lower triangular `T.T` operand) | dense |
 
 Structured products skip structural zeros, so they differ from NumPy only where a skipped
