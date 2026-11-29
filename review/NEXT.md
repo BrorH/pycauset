@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,853 / 6,823 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,862 / 6,832 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -116,15 +116,14 @@ Counts at the last commit: 6,853 / 6,823 / 48 / 5 (no xfails left; ctest has the
   decision). Built: `extremes` (pc.max / pc.min / value_bounds, a derived value), the bounds
   dtype for + - * (arrays, scalars), -A, products, uint64 with signed (F-035b), C @ C in int8 /
   int16; the Python oracle `tests/value_bounds.py`; the sweep `test_value_bounds.py`; the page
-  guides/Value Bounds.md. Left in PLAN F1. **Open speed item:** a full atlas timing run (cache
-  off, as the harness runs) showed integer + - * and scalar ops at a median of 0.64x NumPy, because
-  each cold call scans its operands. The extremes kernel then got its chunking fixed (16 chunks ran
-  on one thread; 1024^2 int8 max 985 us -> 76 us, NumPy 15 us); TIMING.md was NOT regenerated after
-  the fix: do that first (`python -m tests.atlas.timing`, ~50 min), then look at what is left:
-  int8 / uint16 / int32 min-max loops do not vectorize at the SSE2 baseline (a runtime-dispatched
-  AVX2 copy, or the xor-0x80 trick for bytes), and complex / integer `dot` of long vectors (0.04x,
-  older than value bounds for complex).
-- **Windows run (done, branch `windows-testing`; merge it before editing C++ or the build):**
+  guides/Value Bounds.md. Left in PLAN F1. **Speed (session 11):** TIMING.md regenerated (full run on the merged
+  branch, then the changed operations re-timed): 6,466 of 14,321 cells below 0.9x (6,616 before
+  the dot / min-max work). Open, in order: max / min of structured classes and views (median
+  0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x);
+  integer + - * cold (each call scans its operands' extremes: int8 0.45x, int32 0.6x with the cache
+  off, as the harness runs; results could record measured extremes, PLAN F1.2); float64 dot
+  (0.4x, older); complex64 dot (0.45x: no cdotu declared in Blas.hpp).
+- **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`
   / `mul_overflow` (core/Int128.hpp), never `__int128` or `__builtin_*_overflow`; no
