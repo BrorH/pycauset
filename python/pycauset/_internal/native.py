@@ -48,6 +48,20 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
     except OSError:  # an unreadable parent directory: no extra search path
         pass
 
+    # Where the extension will actually be loaded from, and its `libs/`: an editable install
+    # (pip install -e ., tools/build.ps1) runs the Python files from the source tree but puts the
+    # extension and pycauset_core.dll in site-packages, which the directories above miss ("DLL
+    # load failed while importing _pycauset").
+    try:
+        from importlib.util import find_spec
+
+        spec = find_spec("pycauset._pycauset")
+        if spec is not None and spec.origin:
+            ext_dir = Path(spec.origin).resolve().parent
+            dirs += [str(ext_dir / "libs"), str(ext_dir)]
+    except (ImportError, ValueError, OSError):
+        pass
+
     # The engine's BLAS (review PLAN 6.0): a development build links scipy-openblas64's DLL in
     # place, so its directory must be searched. A wheel vendors the DLL (delvewheel), found first
     # through the directories above; scipy_openblas64 is then usually absent, which is fine.

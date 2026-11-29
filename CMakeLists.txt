@@ -330,6 +330,13 @@ install(
     # artifact and must not be shipped in the wheel.
 )
 install(TARGETS _pycauset DESTINATION pycauset)
+# Windows: scipy-openblas64 is a build requirement only, so a source install (pip install .,
+# the CI test job) had no OpenBLAS DLL at run time ("DLL load failed while importing
+# _pycauset"). It ships beside the core, a directory the package adds to the DLL search path
+# (_internal/native.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
+if(WIN32)
+    install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
+endif()
 
 # --- Testing (Only if explicitly requested or not a pip build) ---
 option(BUILD_TESTS "Build tests" OFF)
