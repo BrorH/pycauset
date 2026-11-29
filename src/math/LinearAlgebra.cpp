@@ -124,7 +124,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     if (static_cast<const TriangularMatrixBase&>(a).has_diagonal()) return nullptr;
     if (promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
                            DataType::BIT, DataType::BIT).result_dtype != DataType::INT32) return nullptr;
-    auto out = std::make_unique<BitClosureMatrix>(a.rows(), a.shared_mapper(), sign_op);
+    auto out = std::make_unique<BitClosure<int32_t>>(a.rows(), a.shared_mapper(), sign_op);
     if (sign_op < 0 && a.is_transposed()) out->set_scalar(-1.0);  // C^T - C = -(C - C^T)
     return out;
 }
@@ -498,9 +498,9 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
-        const std::complex<double> k = m.get_scalar();
+        const std::optional<double> k = cl->bit_unit();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
-        if (real_v && k.imag() == 0.0 && std::abs(k.real()) < 1073741824.0 &&
+        if (real_v && k && std::abs(*k) < 1073741824.0 &&
             promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), vt).result_dtype == DataType::FLOAT64) {
             auto out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);

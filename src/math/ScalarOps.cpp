@@ -644,6 +644,18 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_SYM(int8_t) PYCAUSET_TRY_SYM(int16_t) PYCAUSET_TRY_SYM(int32_t) PYCAUSET_TRY_SYM(int64_t)
     PYCAUSET_TRY_SYM(uint8_t) PYCAUSET_TRY_SYM(uint16_t) PYCAUSET_TRY_SYM(uint32_t) PYCAUSET_TRY_SYM(uint64_t)
 #undef PYCAUSET_TRY_SYM
+    // Real float symmetric / antisymmetric storage, real result: the packed result too (a float64
+    // antisymmetric matrix / 3 was dense; review session 10, found by the float closures).
+    // Only where the result is packed: run's dense fallback reads the antisymmetric diagonal as
+    // stored 0 times the factor (-0.0 for a transposed one), the generic reader as +0.0 (F-078).
+    if constexpr (!(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>)) {
+        if (keep_structure && (a.get_structure() == Structure::SYMMETRIC || preserves_zero(op, s))) {
+            if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a); m && plain)
+                return run<R, double>(*m, a, op, s, false, false, keep_structure);
+            if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a); m && plain)
+                return run<R, float>(*m, a, op, s, false, false, keep_structure);
+        }
+    }
 #undef PYCAUSET_TRY_DENSE
 #undef PYCAUSET_TRY_TRI
     return run_generic<R>(a, op, s);
@@ -685,6 +697,45 @@ std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     return view;
 }
 
+// A real scalar times or divided by a lazy closure C +- C^T, float64 result: a float64 closure
+// over the same bits (LAZY.md L2, review session 10). The eager result is the packed closure
+// (stored values: one where C's bit is set, zero elsewhere) under the same operation, so the
+// new closure's two cell values are that operation applied to the two eager values, through
+// the one scalar-arithmetic function (`apply`): signed zeros, inf and nan are the eager ones.
+// A float64 closure under * keeps its cells and composes the view factor, as the float
+// classes do (scalar_op's float path, multiply_scalar), and under a / that is not a view the
+// cells are divided. nullptr: compute the eager way.
+static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& cl, ScalarOpKind op, const ScalarArg& s,
+                                                       DataType out) {
+    if (!lazy_enabled().load() || out != DataType::FLOAT64 || s.kind == ScalarArg::Kind::Complex) return nullptr;
+    if (op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) return nullptr;
+    // C - C^T times inf or / 0 has nan on the diagonal (0 * inf): not antisymmetric, the eager
+    // result is dense (run's structure rule).
+    if (cl.sign() < 0 && !preserves_zero(op, s)) return nullptr;
+    const double k = s.as_complex().real();
+    double one = 0.0, zero = 0.0;
+    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&cl)) {
+        if (c->get_scalar().imag() != 0.0) return nullptr;
+        // The eager cell values: the int32 closure's logical values, converted, then the op.
+        const auto w = static_cast<int32_t>(view_value(int32_t{1}, c->get_scalar(), false).real());
+        one = apply<double>(op, convert_in<double>(w), k);
+        zero = apply<double>(op, convert_in<double>(int32_t{0}), k);
+    } else if (const auto* d = dynamic_cast<const BitClosure<double>*>(&cl)) {
+        if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
+        // A / k as the factor 1/k only when exact (scalar_op's float path); otherwise per element.
+        int e = 0;
+        if ((std::frexp(k, &e) == 0.5 || std::frexp(k, &e) == -0.5) && std::isfinite(1.0 / k)) return nullptr;
+        const double f = d->get_scalar().real();
+        if (d->get_scalar().imag() != 0.0) return nullptr;
+        auto logical = [&](double v) { return f == 1.0 ? v : v * f; };  // TypedReader's float read
+        one = apply<double>(op, logical(d->one()), k);
+        zero = apply<double>(op, logical(d->zero()), k);
+    } else {
+        return nullptr;
+    }
+    return std::make_unique<BitClosure<double>>(cl.rows(), cl.shared_mapper(), cl.sign(), one, zero);
+}
+
 // ------------------------------------------------------------- entry points
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
@@ -717,7 +768,12 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     // the eager class (0.5 * (C - C.T) is an AntiSymmetricMatrix float64, (C + C.T) + 1 a
     // SymmetricMatrix; both came out dense: LAZY.md section 2, review session 10).
     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a); cl && !cl->is_materialized()) {
-        return scalar_op(*cl->materialized_copy(), op, s);
+        if (auto view = closure_scalar_view(*cl, op, s, out)) return view;
+        // A float64 closure under * or an exact / (1/k a power of two) goes on to the float
+        // path below: the O(1) factor view.
+        const bool float_view = dynamic_cast<const BitClosure<double>*>(cl) && out == in &&
+                                (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
+        if (!float_view) return scalar_op(*cl->materialized_copy(), op, s);
     }
 
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.

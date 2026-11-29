@@ -44,7 +44,14 @@ inline std::string view_key(const MatrixBase& m, const char* quantity, const std
     std::snprintf(buf, sizeof buf, "|%s|%d|%d|%a|%a|%d|%d", dtype_name(m.get_data_type()),
                   static_cast<int>(m.get_structure()), tri && tri->has_diagonal() ? 1 : 0, s.real(), s.imag(),
                   m.is_conjugated() ? 1 : 0, m.is_transposed() ? 1 : 0);
-    return std::string(quantity) + "|" + params + buf;
+    std::string key = std::string(quantity) + "|" + params + buf;
+    // A float64 closure's cell values are part of its value (0.5 * (C - C.T) and
+    // 0.25 * (C - C.T) share C's storage with factor 1).
+    if (const auto* cl = dynamic_cast<const BitClosure<double>*>(&m)) {
+        std::snprintf(buf, sizeof buf, "|%a|%a", cl->one(), cl->zero());
+        key += buf;
+    }
+    return key;
 }
 }  // namespace derived_cache
 

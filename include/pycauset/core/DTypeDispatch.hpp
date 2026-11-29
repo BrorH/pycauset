@@ -320,10 +320,15 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     static_assert(std::is_base_of_v<MatrixBase, std::remove_const_t<M>>);
     const Structure s = m.get_structure();
     const DataType dt = m.get_data_type();
-    // Closure views (LAZY.md L2b) are symmetric/antisymmetric int32 with bit storage.
+    // Closure views (LAZY.md L2b) are symmetric/antisymmetric int32 or float64 with bit storage.
     if (s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC) {
-        using CT = std::conditional_t<std::is_const_v<M>, const BitClosureMatrix, BitClosureMatrix>;
-        if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        if (dt == DataType::INT32) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int32_t>, BitClosure<int32_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::FLOAT64) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<double>, BitClosure<double>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        }
     }
     return visit_dtype(dt, [&](auto tag) -> decltype(auto) {
         using T = typename decltype(tag)::type;

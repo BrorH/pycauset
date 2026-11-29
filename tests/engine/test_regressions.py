@@ -2901,3 +2901,21 @@ def test_6_5_triangular_integer_overflow_still_raises():
     r = _upper(mixed) @ _upper(ones)
     assert pc._debug_last_kernel_trace() == "cpu.matmul.triangular"
     np.testing.assert_array_equal(np.asarray(r).astype(object), np.triu(mixed) @ ones)
+
+
+def test_float_symmetric_divided_by_a_scalar_stays_packed():
+    """Review session 10 (found by the float64 closures): a float64 / float32 symmetric or
+    antisymmetric matrix divided by a scalar that is not a power of two came out dense (the
+    packed path was tried for complex results only). Division by 0 and k / A of an
+    antisymmetric matrix are not antisymmetric (nan / inf diagonal): dense, as before."""
+    b = np.triu(np.arange(1.0, 26.0).reshape(5, 5), 1)
+    for dt in ("float64", "float32"):
+        s = pc._native._pack_as(pc.matrix(b + b.T + np.eye(5), dtype=dt), "symmetric")
+        a = pc._native._pack_as(pc.matrix(b - b.T, dtype=dt), "antisymmetric")
+        assert type(s / 3) is pc.SymmetricMatrix and type(a / 3) is pc.AntiSymmetricMatrix
+        assert type(a.T / 3) is pc.AntiSymmetricMatrix
+        np.testing.assert_array_equal(to_np(a / 3), (b - b.T).astype(dt) / np.asarray(3, dtype=dt))
+        np.testing.assert_array_equal(to_np(a.T / 3), (b.T - b).astype(dt) / np.asarray(3, dtype=dt))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            assert type(a / 0) is pc.DenseMatrix and type(2 / a) is pc.DenseMatrix
+        assert not np.signbit(to_np(a.T)[0, 0])  # the antisymmetric diagonal is +0.0 (F-078)

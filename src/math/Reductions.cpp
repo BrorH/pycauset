@@ -247,7 +247,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     }
 
     // C +- C^T closures: 1s at 2|C| places (sum) or +1 and -1 at |C| places each (difference).
-    if (const auto* c = dynamic_cast<const BitClosureMatrix*>(&m); c && !c->is_materialized() &&
+    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m); c && !c->is_materialized() &&
                                                                   scalar::is_exact_int_factor(f)) {
         const int64_t k = static_cast<int64_t>(f.real());
         const __int128 ones = count_ones(c->bits());

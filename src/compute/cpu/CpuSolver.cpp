@@ -285,8 +285,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         auto* out = dynamic_cast<DenseVector<double>*>(&result);
-        const double k = m.get_scalar().real();
-        if (out && m.get_scalar().imag() == 0.0 && std::abs(k) < 1073741824.0 &&
+        const std::optional<double> unit = cl->bit_unit();
+        const double k = unit.value_or(0.0);
+        if (out && unit && std::abs(k) < 1073741824.0 &&
             v.get_data_type() != DataType::COMPLEX_FLOAT16 && v.get_data_type() != DataType::COMPLEX_FLOAT32 &&
             v.get_data_type() != DataType::COMPLEX_FLOAT64) {
             debug_trace::set_last("cpu.matvec.bit_closure");

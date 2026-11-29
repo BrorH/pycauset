@@ -897,3 +897,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Structure retention is a test now (`tests/engine/test_structure_retention.py`, 147 cases):
   for every pair of 7 structures under + - * @ in int32 / float64 / complex128 the result is
   at least as structured as the mathematics implies (the session's sweep, made permanent).
+- PLAN L2, float factors on closures: `BitClosure<T>` (int32, float64) under the base
+  `BitClosureMatrix`. A real scalar times or divided by `C +- C.T` is a float64 closure whose two
+  cell values (bit set / clear) are the eager packed result's, computed with the one scalar
+  `apply`: bit-identical to eager, signed zeros, inf and nan included (`(C - C.T) * inf` has a nan
+  diagonal and stays dense, as eager). `0.5 * (C - C.T)` at n = 12,000: O(1) and no memory
+  (eager: 3 s, 3.3 GB peak). Matvec / vecmat / eigvals_arnoldi read the bits; the derived-cache key
+  holds the cell values. `eigvals_skew` / `eig_skew` are a dense zheevd and write a copy out (as
+  for int32 closures): lead in PLAN L2. Found on the way: a float64 / float32 symmetric or
+  antisymmetric matrix divided by a non-power-of-two scalar came out dense (the packed path was
+  tried for complex results only); fixed, limited to packed results so the antisymmetric
+  diagonal stays +0.0 in every reader (an unlimited first try broke
+  `test_antisymmetric_diagonal_reads_plus_zero_in_bulk_reads` and the atlas's rdiv rows).
+  Tests: `test_float_closures_*` (test_closures.py, 65), `test_float_symmetric_divided_by_a_scalar_stays_packed`.

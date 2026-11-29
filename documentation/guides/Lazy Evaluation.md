@@ -11,10 +11,14 @@ laziness only changes speed and memory.
 |---|---|---|
 | `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
-| `C + C.T`, `C - C.T` for a causal matrix `C`, and integer multiples of them | O(1) | nothing: computed from `C`'s bits |
+| `C + C.T`, `C - C.T` for a causal matrix `C`, and real multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
 
-Other scalar operations on `C + C.T` / `C - C.T` (`0.5 * (C - C.T)`, `1j * (C - C.T)`, `(C + C.T) + 1`)
+`0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
+`AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64
+result, and its matrix-vector products (so `eigvals_arnoldi`) read the bits. (`eigvals_skew` and
+`eig_skew` solve the full dense problem with LAPACK, which needs the n x n matrix in memory.)
+Other scalar operations on `C + C.T` / `C - C.T` (`1j * (C - C.T)`, `(C + C.T) + 1`)
 are computed into the packed symmetric / antisymmetric result, the same class as computing
 `C - C.T` first. A complex multiple of a real symmetric or antisymmetric matrix keeps its
 structure (it is complex symmetric / antisymmetric).

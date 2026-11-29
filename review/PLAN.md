@@ -379,8 +379,17 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       (0.5 * (C - C.T), (C + C.T) + 1): computed on the packed form now (the eager class);
       complex multiples of real (anti)symmetric storage keep the structure (1j * (C - C.T) is
       packed complex antisymmetric, half of dense). `test_closure_scalar_ops_have_the_eager_class`.
-      Left: closures with float / complex factors as views (the closure's write path holds int32:
-      typed storage behind it first), the diagonal shift `A + cI` (`C + I` is a copy).
+      Session 10: float factors are views too. `BitClosure<T>` (int32, float64) under a base
+      `BitClosureMatrix`; a real scalar times or divided by a closure is a float64 closure whose
+      two cell values (`one` where C's bit is set, `zero` elsewhere) are the eager packed
+      result's, computed by the one scalar `apply`, so values match bit for bit (signed zeros,
+      inf, nan); further `*` composes the view factor as the float classes do. Matvec, vecmat and
+      eigvals_arnoldi read the bits (`bit_unit()`); the derived-cache key holds the cell values.
+      Lead: eigvals_skew / eig_skew are a dense zheevd (3.4 C-3, for orthonormal eigenvectors):
+      at n = 12,000 on a closure, 167 s and 3.3 GB; a top-k Lanczos on the bit matvec would need no
+      n x n buffer for the eigenvalues (the vectors need the 3.4 C-3 care). 0.5 * (C - C.T) at n = 20,000: 25 MB of bits instead of 1.6 GB.
+      `test_float_closures_*` (test_closures.py). Left: complex factors (1j * (C - C.T) is packed
+      complex antisymmetric), the diagonal shift `A + cI` (`C + I` is a copy).
 - [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
