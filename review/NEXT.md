@@ -91,6 +91,19 @@ Counts at the last commit: 6,606 / 6,576 / 45 / 4. A drop in a count is a failur
   "pycauset before NumPy".
 - Tried and reverted (do not retry as is): 2,048-element dot blocks; a spinning thread pool
   (PLAN 6.2 records why); MADV_HUGEPAGE for heap blocks below 32 MiB (slower `A + B`, PLAN 6.6).
+- Lazy views over causal bits (session 10, PLAN L1 / L2; RESTRUCTURE §3.1 item 13): `k * C`,
+  `C / k`, `C ± cI` (`BitScaledMatrix`), `C ± C.T`, their real multiples and `K - K.T`
+  (`BitClosure<int32 | double>`), with the common `BitView` interface. Values are the eager
+  ones bit for bit (each view stores the eager result's cell values). Lazy-only views carry
+  `PersistentObject::view_origin`. Matvec / vecmat / `eigvals_arnoldi` and integer sums read the
+  bits; `eigvals_skew` / `eig_skew` are dense solves (documented; a top-k solver is a lead in
+  PLAN L2).
+- Randomized tests (session 10): `test_lazy_sweep.py` (lazy == eager on 4,000 random
+  expressions) and `test_numpy_sweep.py` (compositions and their linear algebra against NumPy,
+  in RAM and file-backed, the causal matrix against NumPy with C as int32). Both found real
+  bugs; extend them when adding an operation or a view.
+- Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
+  as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 
 ## 7. Work queue, in this order
 1. ~~3.8 C-4, the rest~~ (done, session 10).
