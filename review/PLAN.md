@@ -296,7 +296,7 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
       complex128 accessors (window gathers, a unit vector's row, `element_as_double`): fixed.
       Element-wise on two plain operands has a direct path: 1024^2 `m + n` 9.7 -> 6-8 ms,
       `m * n` 10.5 -> 7.6-9.4 ms; casts and `@` within noise. `test_4_1e_complex_float16_is_one_generic_class`.
-      Found on the way: F-141 (slow complex_float16 import from complex64).
+      Found on the way: F-142 (slow complex_float16 import from complex64).
 - [x] 4.1c bit/bool arithmetic = integer counting everywhere (RESTRUCTURE §3.2 B, F-013).
       Checked session 9: + - @ and scalar products count in int32, * is AND (the 0/1
       product), unary minus raises as in NumPy; documented in DType System section 6.
