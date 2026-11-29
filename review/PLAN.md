@@ -449,11 +449,15 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       (session 10): uint64 with a signed integer computes exactly in int64 / uint64 (element-wise
       and scalars per element from the operands; products when both operands fit). Left:
       F1.4b bool counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures
-      and bit kernel outputs); the sampled int32
-      matmul preflight warning (now nearly meaningless: delete with F1.4);
+      and bit kernel outputs); F1.2 recording at the writers (speed: a cold op scans its
+      operands); an explicit `dtype=` asking for NumPy's wrapping (planned). The sampled int32
+      matmul overflow estimate is deleted (session 10);
       F1.2 recording at the writers (results of + - * could record their measured range).
-- [ ] F1.5 Soundness invariant in the conformance grid; memory benchmark on causal `C @ C`
-- [ ] F1.6 Docs page + NumPy-divergence note
+- [~] F1.5 Soundness invariant (session 10: `tests/engine/test_value_bounds.py`, random integer
+      chains: exact values, the dtype holds them, never narrower than NumPy, value_bounds exact);
+      memory benchmark on causal `C @ C` waits for F1.4b
+- [x] F1.6 Docs page + NumPy-divergence note (session 10: guides/Value Bounds.md, DType System
+      §5.1 / §7, the function pages)
 
 ## Phase D: Feature: Derived-value cache (maintainer request, session 8; spec in `features/DERIVED_CACHE.md`)
 Computed results (det, trace, eigenvalues, norms, rank, ...) are kept with the matrix and saved

@@ -1093,3 +1093,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   wrap an operand), else the error. Found while writing it: widening uint64 to int64 wraps the
   operand, and `widen` recorded the source's extremes on it: it records them only when the target
   holds them now. The last 32 xfails (conformance) pass.
+- PLAN F1.5 / F1.6: the soundness sweep (`test_value_bounds.py`: 40 random integer chains from
+  boundary values, exact values, dtype holds them and is never narrower than NumPy's,
+  value_bounds exact after every step, in both lazy modes) and the user page
+  guides/Value Bounds.md. The sampled int32 matmul overflow estimate (an advisory warning from 64
+  sampled entries) is deleted: the bounds decide exactly. Corrected the records: an explicit
+  `dtype=` for NumPy's wrapping was described as part of the rule but is not built (planned).

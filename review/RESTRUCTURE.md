@@ -265,9 +265,10 @@ C. **[New feature requested by maintainer 2026-11-24]** value bounds and
    showing them (`A.value_bounds`) does not depend on the answer.
    **[Direction from the maintainer, session 10]** (2), no silent wrapping: PyCauset chooses
    small dtypes itself, so a wrapped result would be its own error. Refined with the tech lead:
-   the result dtype is the smallest integer type the bounds prove holds the exact result (bounds
-   from the data, so ordinary values stay in their small type); an explicit `dtype=` keeps
-   NumPy's wrapping. Cost accepted: result dtypes depend on the values, not only the input
+   the result dtype is NumPy's when the bounds prove it holds the result, otherwise the smallest
+   wider integer type that does (bounds from the data, so ordinary values stay in NumPy's type;
+   never narrower than NumPy's). Planned, not built: an explicit `dtype=` asking for NumPy's
+   wrapping. Built in session 10: PLAN F1.1-F1.4 (but F1.4b). Cost accepted: result dtypes depend on the values, not only the input
    types. Past int64: OverflowError (maintainer, session 10), as integer matmul.
 
 ## 4. Sequencing

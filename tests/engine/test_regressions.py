@@ -88,7 +88,7 @@ def test_F024_eig_writes_nothing_into_cwd(_isolated_cwd, rng):
 
 # ---------------------------------------------------------------- F-028
 # Policy: guesses may inform (warnings), never decide (results). The sampled int32
-# matmul preflight is advisory; whether or not it fires, overflow detection is exact.
+# matmul preflight was advisory (now removed: the value bounds decide exactly).
 @pytest.mark.parametrize("big_at", [(0, 0), (57, 113)])  # sampled corner vs. unsampled spot
 def test_F028_int32_matmul_past_int32_is_exact(big_at):
     # Value bounds (PLAN F1.4c): an entry past int32 makes the product int64 (it raised).

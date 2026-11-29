@@ -47,15 +47,16 @@ def test_bit_arithmetic_warns_int32():
     np.testing.assert_array_equal(np.asarray(out), np.full((2, 2), 2))
 
 
-def test_integer_matmul_overflow_risk_is_advisory():
-    n, v = 256, 46340  # v * v < 2^31 - 1, but n * v * v does not fit: the estimate warns
+def test_integer_matmul_has_no_overflow_estimate():
+    # The sampled int32 overflow estimate is gone (PLAN F1.4): the value bounds decide the dtype
+    # exactly (n * v * v does not fit int32, so the product is int64), nothing can wrap.
+    n, v = 256, 46340
     x = np.zeros((n, n), dtype=np.int32)
     x[0, 0] = v
     a = pc.matrix(x)
     c, w = _caught(lambda: a @ a)
-    hits = _of(w, pc.PyCausetOverflowRiskWarning, "may overflow the int32 output")
-    assert hits and "advisory estimate" in str(hits[0].message)
-    assert c[0, 0] == v * v  # the warning changed nothing
+    assert not _of(w, pc.PyCausetOverflowRiskWarning, "")
+    assert c.dtype == "int64" and c[0, 0] == v * v
 
 
 def test_integer_matmul_overflow_raises():

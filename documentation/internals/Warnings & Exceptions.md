@@ -144,7 +144,4 @@ Policy notes:
   `PyCausetDTypeWarning`, from the matrix operators and `matmul`. Integer division's float32
   (NumPy: float64) follows the documented rule and is not warned.
 - narrowing / float→int cast on assignment (`PyCausetOverflowRiskWarning`)
-- int32 @ int32 overflow estimate from sampled entries (`PyCausetOverflowRiskWarning`,
-  advisory). Overflow itself is detected exactly (int64 accumulator, `OverflowError`
-  when a result doesn't fit), whether or not the advisory fired.
 

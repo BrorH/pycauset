@@ -155,7 +155,8 @@ Overflow behavior depends on the operation class:
   does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). bool @
   bool counts in int32 (§2.5).
 
-For large int32 matmuls PyCauset may also emit an **advisory** `PyCausetOverflowRiskWarning`, estimated from a fixed sample of entries, before computing. It never affects the result.
+(The sampled int32 matmul overflow estimate, an advisory `PyCausetOverflowRiskWarning`, is gone:
+the value bounds decide exactly.)
 
 Reduction-aware accumulator widening is a dtype-policy event (see `PyCausetDTypeWarning`).
 

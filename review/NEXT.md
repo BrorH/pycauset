@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,801 / 6,771 / 48 / 4 (no xfails left). A drop in a count is a failure to explain.
+Counts at the last commit: 6,844 / 6,814 / 48 / 4 (no xfails left). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -159,7 +159,8 @@ Counts at the last commit: 6,801 / 6,771 / 48 / 4 (no xfails left). A drop in a 
 - **Value bounds (PLAN F1), maintainer's direction (session 10):** no silent wrapping. Results are
   exact: the dtype is the smallest integer type the value bounds prove holds the result (bounds
   from the data at creation, carried through operations), so small dtypes stay small and widen
-  only when the result could leave them. An explicit `dtype=` keeps NumPy's wrapping. Past int64:
+  only when the result could leave them. (Planned, not built: an explicit `dtype=` on pc.add /
+  subtract / multiply to ask for NumPy's wrapping.) Past int64:
   OverflowError (maintainer). RESTRUCTURE §3.2 C records it.
 - Windows run: `pytest tests/engine tests/blockmatrix`, `python benchmarks/parity.py`. Check
   that MSVC compiles (`__int128` is used in the integer kernels and will likely need

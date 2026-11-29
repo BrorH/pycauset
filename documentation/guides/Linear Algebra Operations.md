@@ -136,7 +136,7 @@ of a file-backed matrix through matrix-vector products only.
 ## Troubleshooting & warnings
 
 - Dtype cast warnings: `PyCausetDTypeWarning` when casting RHS arrays to a narrower/different dtype.
-- Overflow risk warnings: `PyCausetOverflowRiskWarning` for float→int or narrowing casts in assignment; matmul may warn on int32 accumulation risk.
+- Overflow risk warnings: `PyCausetOverflowRiskWarning` for float→int or narrowing casts in assignment. Integer products widen to hold their values instead (value bounds; DType System §5.1).
 - Kernel guardrails: views with storage offsets are rejected by some kernels (`matmul`, `qr`, `lu`, `inverse`); materialize with `copy()` first.
 
 ## See also
