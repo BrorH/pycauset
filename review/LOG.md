@@ -965,3 +965,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   consumers) against NumPy with C as int32 (bool arithmetic counts, F-013): 5,300 comparisons
   clean; the 3 "differences" were the test's eigenvalue order (sort_complex orders a purely
   imaginary spectrum by round-off real parts), fixed in the comparator.
+- PLAN 4.3 closed: the last Python operator patch (a debug-mode timer on every class's
+  `__matmul__`) is gone, `pc.matmul` writes the debug line (once, 3.8 C-21 kept); the stub lost
+  the per-class `__matmul__` overrides it produced. Properties and `__iadd__` were settled
+  earlier (N.3b; F-086, documented).

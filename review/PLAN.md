@@ -315,7 +315,11 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
     with bind_vector.cpp (numpy_import.hpp; bind_vector's copy had diverged). Open: the
     indexing section of bind_matrix.cpp; `__init__.py`, which is not a pure move (its
     functions read module globals such as `debug_mode`): do it with 4.3/4.4.
-- [~] 4.3 Single source of truth for operators and properties (RESTRUCTURE §3.1 items 1–2); delete the monkeypatch stack
+- [x] 4.3 Single source of truth for operators and properties (RESTRUCTURE §3.1 items 1–2); delete the monkeypatch stack
+  - session 10, closed: the last Python operator patch (a debug-mode timer wrapped around every
+    class's `__matmul__`, 0.1 us per product) is gone; `pc.matmul` writes the debug line.
+    Properties: the layer is removed (N.3b, structure is the class). `__iadd__`: `+=` rebinds by
+    decision (F-086), documented in the Matrix Guide.
   - session 7: matrix `+ - * /` (and reflected) are one binding path (`matrix_arith`); vectors
     reuse the matrix machinery (F-058). Open: properties, `__iadd__`, the Python patch stack.
   - session 9, design for the patch stack (`_internal/patching.py` + `track_matrix` /

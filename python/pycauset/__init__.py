@@ -537,30 +537,9 @@ _matrix_api.register_native_matrices(*_MATRIX_CLASSES)
 
 
 
-# Debug-mode timing for the `@` operator, which calls the native
-# `MatrixBase.__matmul__` directly (bypassing the `pc.matmul` wrapper above).
-def _wrap_matmul_for_debug(cls: Any) -> None:
-    original = getattr(cls, "__matmul__", None)
-    if original is None:
-        return
-
-    def _timed(self: Any, other: Any) -> Any:
-        if not debug_mode:
-            return original(self, other)
-        _debug(f"matmul {_matrix_desc(self)} @ {_matrix_desc(other)}")
-        with _debug_time("matmul @"):
-            return original(self, other)
-
-    cls.__matmul__ = _timed
-
-
-for _mcls in (
-    *_MATRIX_CLASSES,
-):
-    _wrap_matmul_for_debug(_mcls)
-
-
-
+# (The `@` operator is the native `__matmul__`: no Python wrapper, as no other operator has one
+# (RESTRUCTURE section 3.1 item 1; it cost 0.1 us per product for a debug line). `pc.matmul`
+# writes the debug line.)
 
 
 def _is_scalar_0d(value: Any) -> bool:
@@ -814,8 +793,12 @@ _OPS_DEPS = _ops.OpsDeps(
 
 def matmul(a: Any, b: Any) -> Any:
     """Matrix product ``a @ b`` (NumPy's ``matmul``); the engine picks the kernel by structure and dtype."""
-    # (No debug line here: the engine call goes through `a @ b`, whose wrapper logs it; both
-    # logged, review 3.8 C-21.)
+    # The one debug line for a product (the `@` operator has no Python layer; review 3.8 C-21:
+    # a wrapper on `@` and this function both logged it).
+    if debug_mode:
+        _debug(f"matmul {_matrix_desc(a)} @ {_matrix_desc(b)}")
+        with _debug_time("matmul"):
+            return _ops.matmul(a, b, deps=_OPS_DEPS)
     return _ops.matmul(a, b, deps=_OPS_DEPS)
 
 

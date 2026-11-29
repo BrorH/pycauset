@@ -574,9 +574,6 @@ class DenseMatrix(MatrixBase):
     def __init__(self, rows: int, cols: int | None=None, dtype: typing.Any='float64') -> None:
         ...
 
-    def __matmul__(self, other: typing.Any) -> typing.Any:
-        ...
-
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
@@ -605,9 +602,6 @@ class TriangularMatrix(MatrixBase):
     def __init__(self, n: int, dtype: typing.Any='float64', has_diagonal: builtins.bool=False) -> None:
         ...
 
-    def __matmul__(self, other: typing.Any) -> typing.Any:
-        ...
-
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
@@ -629,9 +623,6 @@ class DiagonalMatrix(MatrixBase):
     """
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
-        ...
-
-    def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __reduce__(self) -> typing.Any:
@@ -659,9 +650,6 @@ class IdentityMatrix(MatrixBase):
     def __init__(self, rows: int, cols: int | None=None, dtype: typing.Any='float64') -> None:
         ...
 
-    def __matmul__(self, other: typing.Any) -> typing.Any:
-        ...
-
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
@@ -685,9 +673,6 @@ class SymmetricMatrix(MatrixBase):
         """
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
-        ...
-
-    def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __reduce__(self) -> typing.Any:
@@ -715,9 +700,6 @@ class AntiSymmetricMatrix(MatrixBase):
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
 
-    def __matmul__(self, other: typing.Any) -> typing.Any:
-        ...
-
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
@@ -743,9 +725,6 @@ class HermitianMatrix(MatrixBase):
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
 
-    def __matmul__(self, other: typing.Any) -> typing.Any:
-        ...
-
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
@@ -769,9 +748,6 @@ class SkewHermitianMatrix(MatrixBase):
         """
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
-        ...
-
-    def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __reduce__(self) -> typing.Any:
