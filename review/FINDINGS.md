@@ -2048,3 +2048,10 @@ the entry (the history is useful). New findings go at the bottom with the next f
   and `qr` of a matrix with an element near 1e308 overflows in a different place.
 - Fix direction, if wanted: factor A itself (a column-major copy, as NumPy) in inv / solve, and
   combine complex pivots with NumPy's product formula.
+
+### F-145 Pickling a lower triangular matrix lost every value
+- **Status:** fixed (session 10), found while checking that the new lazy views pickle.
+- `pickle` / `copy.deepcopy` / `copy.copy` of a transposed `TriangularMatrix` (`T.T`, `C.T`,
+  `C.T * 2`) exported its logical (lower) values and rebuilt them with `_pack_as(.., "triangular")`,
+  which keeps the upper triangle: the copy was all zeros. `__reduce__` now pickles the upper
+  storage and transposes back, as it did for vectors. `test_pickling_a_lower_triangular_matrix_keeps_its_values`.

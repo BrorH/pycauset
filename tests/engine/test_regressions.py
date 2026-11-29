@@ -3173,3 +3173,19 @@ def test_negating_a_bool_matrix_is_a_type_error():
             -x
     with pytest.raises(TypeError):
         -np.ones(2, dtype=bool)
+
+
+def test_pickling_a_lower_triangular_matrix_keeps_its_values():
+    """Session 10 (pickling the new views): a transposed (lower) TriangularMatrix pickled its
+    logical values with the structure "triangular", which unpickling packed as upper: every value
+    was lost (T.T, C.T * 2). It is pickled as the upper storage and transposed back."""
+    import copy
+    import pickle
+
+    t = pc._native._pack_as(pc.matrix(np.triu(np.arange(1.0, 10.0).reshape(3, 3))), "triangular", True)
+    c = pc.causal_matrix(5, seed=2)
+    for m in (t.T, t.T * 2, c.T, c.T * 2, (0.5 * c).T):
+        for f in (lambda x: pickle.loads(pickle.dumps(x)), copy.deepcopy, copy.copy):
+            r = f(m)
+            assert type(r) is type(m) and r.dtype == m.dtype and r.is_transposed()
+            np.testing.assert_array_equal(to_np(r), to_np(m))

@@ -345,7 +345,10 @@ def _reduce(self: Any) -> Any:
     structure = _native._structure_of(self)
     hd = getattr(self, "has_diagonal", False)
     has_diagonal = bool(hd() if callable(hd) else hd)
-    transposed = isinstance(self, _native.VectorBase) and self.is_transposed()
+    # A lower (transposed) triangle is pickled as its upper storage and transposed back: its
+    # logical values packed as "triangular" kept the empty upper part and lost every value
+    # (session 10, pickling the new views).
+    transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
     arr = to_numpy(self.T if transposed else self, allow_huge=True)
     return (_unpickle, (arr, structure, has_diagonal, transposed))
 

@@ -1006,3 +1006,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   empty (geev rejected ldvr = 0 with a RuntimeError).
 - Element-wise ops on empty / 1 x 1 / row / column matrices: all as NumPy (bool's documented
   counting rules aside) except `-B` of a bool matrix: ValueError, NumPy TypeError; fixed.
+- Round trips of every new view kind (save / load: all 23 kinds clean; pickle / deepcopy / copy):
+  F-145, a lower triangular matrix pickled as all zeros (older than the views), fixed.
