@@ -3144,13 +3144,26 @@ def test_svd_family_takes_infinities_as_numpy():
     """Session 10 special-value sweep: a matrix with an infinite element raised LinAlgError in
     every SVD-based function (the NaN check refused inf too); NumPy passes it to LAPACK: nan
     singular values, rank 0, cond inf, pinv / norm 2 / nuclear norm nan. A NaN still raises, as in
-    NumPy, and lstsq with a non-finite b gives nan (it raised)."""
+    NumPy, and lstsq with a non-finite b gives nan (it raised).
+
+    NumPy 2.5 raises "SVD did not converge" for an infinity too (svd, matrix_rank, pinv, norm 2;
+    2.4 gave the values above): compared with NumPy where it does not raise. Whether to follow
+    2.5 is open (review/WINDOWS_RUN.md)."""
     a = np.array([[1.0, np.inf], [2.0, 3.0]])
     m = pc.matrix(a)
-    assert np.isnan(to_np(pc.svd(m)[1])).all() and np.isnan(np.linalg.svd(a, compute_uv=False)).all()
-    assert pc.matrix_rank(m) == np.linalg.matrix_rank(a) == 0
+
+    def numpy_or_none(f):
+        try:
+            return f()
+        except np.linalg.LinAlgError:
+            return None
+
+    want_s = numpy_or_none(lambda: np.linalg.svd(a, compute_uv=False))
+    assert np.isnan(to_np(pc.svd(m)[1])).all() and (want_s is None or np.isnan(want_s).all())
+    want_rank = numpy_or_none(lambda: np.linalg.matrix_rank(a))
+    assert pc.matrix_rank(m) == 0 and want_rank in (None, 0)
     for p in (None, -2, 1, "fro"):
-        assert pc.cond(m, p) == np.linalg.cond(a, p) == np.inf, p
+        assert pc.cond(m, p) == np.inf and numpy_or_none(lambda: np.linalg.cond(a, p)) in (None, np.inf), p
     assert np.isnan(to_np(pc.pinv(m))).all() and np.isnan(pc.norm(m, 2)) and np.isnan(pc.norm(m, "nuc"))
     with pytest.raises(np.linalg.LinAlgError, match="SVD did not converge"):
         pc.svd(pc.matrix(np.array([[1.0, np.nan], [2.0, 3.0]])))

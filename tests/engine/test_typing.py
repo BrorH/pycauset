@@ -19,10 +19,13 @@ TYPING = ROOT / "tests" / "typing"
 
 
 def _env() -> dict:
-    import os
+    """The subprocesses import the pycauset this test run imported: the source tree's `python/`
+    in development, the installed package in CI (`-o pythonpath=`; a checkout's `python/` has no
+    extension there, so putting it first made the import fail)."""
+    import pycauset
 
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(ROOT / "python") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(Path(pycauset.__file__).resolve().parent.parent) + os.pathsep + env.get("PYTHONPATH", "")
     return env
 
 
