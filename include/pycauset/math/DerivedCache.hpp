@@ -99,7 +99,8 @@ std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quant
 // copy-on-write clone held, a new clone per call. Kept only while small and in RAM: an entry
 // keeps its result alive as long as the source storage, and a NumPy user does not expect
 // inv(A) to hold memory afterwards. A result above kMatrixEntryBytes or in a file is returned
-// and not kept (a memory rule: the values are the same either way). Not saved with files.
+// and not kept (a memory rule: the values are the same either way). Saved with files as
+// payload sections (_derived_cache_export_objects, persistence.py).
 inline constexpr uint64_t kMatrixEntryBytes = uint64_t{64} << 20;
 
 namespace derived_cache {

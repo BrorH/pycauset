@@ -148,7 +148,10 @@ version that `PersistentObject::ensure_unique` bumps before any write (it is the
 copy-on-write), which drops every entry. Entries are keyed on the exact view (class, structure,
 factor, conjugation, transposition) and the parameters, so a cached answer is bit-for-bit the
 recomputed one; windows are not cached. `save` writes the scalar entries into the metadata
-(`derived`: key, kind, values; the 128-bit integer sums as text) and `load` restores them; a
+(`derived`: key, kind, values; the 128-bit integer sums as text) and the object-valued ones
+(eigenvalue vectors, the inverse, eigenvectors, factorizations) as payload sections after the
+payload (`derived_objects`: key, held form, and per part its offset, length, checksum, structure,
+dtype, shape and view), and `load` restores them, each section only if its checksum matches; a
 loaded snapshot is mapped copy-on-write, so its file never changes under them. The old cache went
 stale on mutation and answered from user assertions (F-081). The user-assertion `properties` store is removed
 (F-092): structure is the class.

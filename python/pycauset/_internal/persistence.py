@@ -382,6 +382,52 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def _describe_section(o: Any, *, deps: PersistenceDeps) -> dict[str, Any]:
+    """What `_open_section` needs to map a derived value's payload back (PLAN D.4): the same
+    fields as a container's own metadata."""
+    is_vector = isinstance(o, deps.native.VectorBase)
+    rows, cols = (o.size, 1) if is_vector else (o.rows(), o.cols())
+    scalar = getattr(o, "scalar", 1.0)
+    desc: dict[str, Any] = {
+        "structure": deps.native._structure_of(o),
+        "dtype": str(o.dtype),
+        "rows": int(rows),
+        "cols": int(cols),
+        "seed": int(getattr(o, "seed", 0)),
+        "is_transposed": bool(o.is_transposed()),
+        "is_conjugated": bool(o.is_conjugated()),
+        "scalar": {"real": float(complex(scalar).real), "imag": float(complex(scalar).imag)},
+    }
+    if desc["structure"] == "triangular":
+        desc["has_diagonal"] = bool(o.has_diagonal)
+    return desc
+
+
+def _open_section(desc: dict[str, Any], path: Path, *, deps: PersistenceDeps) -> Any:
+    """A derived value's payload section mapped from the container (copy-on-write, as the
+    container's own payload), or None when it does not match its description."""
+    structure, dtype = desc["structure"], desc["dtype"]
+    rows, cols = int(desc["rows"]), int(desc["cols"])
+    transposed = bool(desc["is_transposed"])
+    if structure in ("vector", "unit_vector"):
+        srows, scols = rows, 1
+    else:
+        srows, scols = (cols, rows) if transposed else (rows, cols)
+    sc = desc["scalar"]
+    scalar = complex(float(sc["real"]), float(sc["imag"]))
+    if scalar.imag == 0.0:
+        scalar = scalar.real
+    o = deps.native._open_storage(structure, dtype, srows, scols, str(path), int(desc["offset"]), int(desc["seed"]),
+                                  scalar, transposed, bool(desc.get("has_diagonal", False)))
+    if structure not in ("identity", "unit_vector") and deps.native._storage_bytes(o) != int(desc["length"]):
+        return None
+    if format(int(deps.native._payload_checksum(o)), "016x") != desc["checksum"]:
+        return None
+    if desc["is_conjugated"]:
+        o._restore_conjugated()
+    return o
+
+
 def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     """Save a matrix or vector to a file (new single-file format)."""
     path = Path(path).resolve()
@@ -451,10 +497,18 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # Derived values (determinant, sums, norms, ...; review DERIVED_CACHE.md D.3) of the
         # storage being saved, keyed by view: the payload is that storage's bytes as they are.
         # (Windows and closures were written out above into a new object, which has none.)
+        # Object-valued ones (eigenvalue vectors, the inverse, eigenvectors, factorizations; PLAN
+        # D.4) are written after the payload as sections of the same container.
+        derived_objects: list[tuple[str, str, list[Any]]] = []
         if isinstance(payload_obj, deps.native.MatrixBase):
             derived = [list(e) for e in deps.native._derived_cache_export(payload_obj)]
             if derived:
                 meta["derived"] = derived
+            for key, sig, objs in deps.native._derived_cache_export_objects(payload_obj):
+                objs = [deps.native._materialize_for_save(o) if isinstance(o, deps.native.MatrixBase) else o
+                        for o in objs]
+                derived_objects.append((key, sig, objs))
+            if derived or derived_objects:
                 meta["derived_engine"] = _engine_stamp(deps.native)
 
         if causet_obj is not None:
@@ -485,11 +539,32 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         with part.open("wb") as out_f:
             out_f.write(b"\x00" * _HEADER_BYTES)
         payload_length = int(deps.native._write_payload(payload_obj, str(part), payload_offset))
-        if "derived" in meta and deps.native._storage_version(payload_obj) != version_before:
-            del meta["derived"], meta["derived_engine"]  # written meanwhile: not this payload's
-        if "derived" in meta:
+        if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
+            # Written meanwhile: not this payload's.
+            meta.pop("derived", None)
+            del meta["derived_engine"]
+            derived_objects = []
+        if "derived_engine" in meta:
             # The payload's checksum: load trusts the derived values only for these bytes (3.9 C-3).
             meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
+        if derived_objects:
+            end = payload_offset + payload_length
+            entries = []
+            for key, sig, objs in derived_objects:
+                parts = []
+                for o in objs:
+                    offset = _align_up(end, 64)
+                    with part.open("r+b") as out_f:
+                        out_f.seek(0, os.SEEK_END)
+                        out_f.write(b"\x00" * (offset - out_f.tell()))
+                    length = int(deps.native._write_payload(o, str(part), offset))
+                    desc = _describe_section(o, deps=deps)
+                    desc.update(offset=offset, length=length,
+                                checksum=format(int(deps.native._payload_checksum(o)), "016x"))
+                    parts.append(desc)
+                    end = offset + length
+                entries.append({"key": key, "signature": sig, "parts": parts})
+            meta["derived_objects"] = entries
         with part.open("r+b") as out_f:
             out_f.seek(0, os.SEEK_END)
             # pad to 16-byte boundary for metadata
@@ -635,8 +710,9 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
         obj._restore_conjugated()
 
     derived = metadata.get("derived")
+    derived_objects = metadata.get("derived_objects")
     if (
-        derived
+        (derived or derived_objects)
         and isinstance(obj, deps.native.MatrixBase)
         and metadata.get("derived_engine") == _engine_stamp(deps.native)
     ):
@@ -645,7 +721,14 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
         # against the O(n^3) a saved determinant spares; files without a checksum are not trusted.
         saved = metadata.get("payload_checksum")
         if saved is not None and saved == format(int(deps.native._payload_checksum(obj)), "016x"):
-            deps.native._derived_cache_import(obj, derived)
+            if derived:
+                deps.native._derived_cache_import(obj, derived)
+            # Sections (PLAN D.4): each part mapped and checked against its own checksum; an
+            # entry with a part that does not match is dropped (recomputed when asked for).
+            for entry in derived_objects or []:
+                objs = [_open_section(desc, path, deps=deps) for desc in entry["parts"]]
+                if all(o is not None for o in objs):
+                    deps.native._derived_cache_import_objects(obj, entry["key"], entry["signature"], objs)
         else:
             import warnings
 

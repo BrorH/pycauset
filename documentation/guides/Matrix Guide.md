@@ -349,7 +349,10 @@ By default, `pycauset` manages backing files automatically. Files are stored in 
 
 # Caching and Persistence
 
-Some operations cache small derived values (for example `trace` / `determinant`) into the file’s typed metadata when saving matrices. Other caches are build-dependent and may not be available in all builds.
+Whole-matrix results (determinant, trace, norms, eigenvalues, and, while at most 64 MiB, the
+inverse, eigenvectors and factorizations) are cached on the matrix and saved with it: a loaded
+matrix answers them without recomputing. They are restored only by the same PyCauset build and
+only for the exact bytes they were computed from; any write to the matrix drops them.
 
 
 # Matrix Hierarchy

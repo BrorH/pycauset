@@ -180,8 +180,9 @@ work from the report.
       F-083 (fast ≠ NumPy speed). Open: wire the ≥ 0.9× NumPy target into the report as a
       gate per operation once the N.2 converter lands.
 - [x] C.4 CI: `tests/atlas/test_atlas.py` (fails on any ✗, harness error, or regression vs the
-      committed `review/atlas/atlas.json.gz`; KNOWN_GAPS empty). Still to do: delete
-      `support_matrix.py`, `tools/check_support_matrix.py`, superseded probes
+      committed `review/atlas/atlas.json.gz`; KNOWN_GAPS empty). `support_matrix.py` and
+      `tools/check_support_matrix.py` are deleted (checked session 10); the one probe left,
+      `review/probes/view_semantics_probe.py`, is LAZY.md's view probe.
 - [x] C.5 Work the report down (no ✗ cells; no engine NumPy fallbacks; `generic` only where
       documented). Session 10: 0 ✗, 0 NumPy, 0 generic (the last two generic cells, a float64
       closure's matvec reading its vector per element, fixed); the atlas test now also fails on a
@@ -439,13 +440,15 @@ are engine-owned metadata on the storage).
       `derived` metadata list written by save, restored by load; loaded files are private
       copy-on-write mappings, so a write copies and drops the entries and the file never
       changes; the crash case of the spec does not arise)
-- [~] D.4 Matrix-valued results (inverse, eigenvectors, factors) as container sections. Session
+- [x] D.4 Matrix-valued results (inverse, eigenvectors, factors) as container sections. Session
       10: in memory for `inv`, `eig`, `eigh` (`cached_matrix` / `cached_pair`, DerivedCache.hpp):
       copy-on-write clones, kept only for RAM results of at most 64 MiB (a kept result lives as
       long as its matrix). `test_D4_inverse_and_eigenvectors_are_cached_while_small`; the
       factorizations too (cholesky, lu, qr per mode, full svd per full_matrices: `cached_tuple`,
-      `test_D4_factorizations_are_cached`). Open: saving them as container sections (a format
-      change).
+      `test_D4_factorizations_are_cached`). Saved as container sections (session 10): every
+      object-valued entry (also the eigenvalue vectors) after the payload, `derived_objects` in
+      the metadata, each part checksummed; `test_D4_matrix_valued_results_are_saved_as_container_sections`,
+      `test_D4_saved_sections_are_never_served_stale`.
 - [ ] D.5 Closures and expression nodes (with phase L)
 
 ## Phase 5: Documentation truth pass

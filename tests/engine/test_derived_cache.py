@@ -265,3 +265,81 @@ def test_D4_factorizations_are_cached(m):
     np.testing.assert_allclose(np.asarray(q) @ np.asarray(r), a, atol=1e-10)
     p, l, u = pc.lu(mat)
     np.testing.assert_allclose(np.asarray(p) @ np.asarray(l) @ np.asarray(u), a, atol=1e-10)
+
+
+def _to_np(x):
+    if isinstance(x, tuple):
+        return [_to_np(y) for y in x]
+    return pc.to_numpy(x, allow_huge=True)
+
+
+D4_OPS = {
+    "inv": lambda m: pc.inv(m),
+    "eigvals": lambda m: pc.eigvals(m),
+    "eig": lambda m: pc.eig(m),
+    "svd": lambda m: pc.svd(m),
+    "lu": lambda m: pc.lu(m),
+    "qr": lambda m: pc.qr(m),
+}
+
+
+def test_D4_matrix_valued_results_are_saved_as_container_sections(tmp_path):
+    """PLAN D.4: eigenvalue vectors, the inverse, eigenvectors and factorizations travel with the
+    file as payload sections; a loaded matrix serves them from its cache, bit for bit."""
+    rng = np.random.default_rng(12)
+    a = rng.standard_normal((6, 6)) + 6 * np.eye(6)
+    mat = pc.matrix(a)
+    ref = {k: _to_np(f(mat)) for k, f in D4_OPS.items()}
+    sym = pc.matrix(a + a.T)
+    ref_eigh = _to_np(pc.eigh(sym))
+    pc.save(mat, tmp_path / "m.pycauset")
+    pc.save(sym, tmp_path / "s.pycauset")
+    loaded = pc.load(tmp_path / "m.pycauset")
+    for k, f in D4_OPS.items():
+        before = _hits()
+        got = _to_np(f(loaded))
+        assert _hits() == before + 1, k  # from the file, not recomputed
+        for x, y in zip(got if isinstance(got, list) else [got], ref[k] if isinstance(ref[k], list) else [ref[k]]):
+            np.testing.assert_array_equal(x, y, err_msg=k)
+    s2 = pc.load(tmp_path / "s.pycauset")
+    before = _hits()
+    got = _to_np(pc.eigh(s2))
+    assert _hits() == before + 1
+    for x, y in zip(got, ref_eigh):
+        np.testing.assert_array_equal(x, y)
+
+
+def test_D4_saved_sections_are_never_served_stale(tmp_path):
+    """A write to the loaded matrix drops them; a returned result is an independent copy; a
+    section whose bytes changed in the file is dropped (and recomputed) while the payload and the
+    other sections are still trusted."""
+    rng = np.random.default_rng(13)
+    a = rng.standard_normal((5, 5)) + 5 * np.eye(5)
+    mat = pc.matrix(a)
+    inv_a = np.linalg.inv(a)
+    pc.inv(mat)
+    pc.eigvals(mat)
+    p = tmp_path / "m.pycauset"
+    pc.save(mat, p)
+
+    loaded = pc.load(p)
+    first = pc.inv(loaded)
+    first[0, 0] = 99.0  # the caller's copy
+    np.testing.assert_allclose(_to_np(pc.inv(loaded)), inv_a, rtol=1e-12)
+    loaded[0, 0] = 1.0  # copy on write: the entries go
+    a2 = a.copy()
+    a2[0, 0] = 1.0
+    np.testing.assert_allclose(_to_np(pc.inv(loaded)), np.linalg.inv(a2), rtol=1e-12)
+
+    from pycauset._internal import persistence
+    meta = persistence._read_active_slot_and_typed_metadata(p)[2]
+    inv_part = next(e for e in meta["derived_objects"] if e["key"].startswith("inv|"))["parts"][0]
+    raw = bytearray(p.read_bytes())
+    raw[inv_part["offset"]] ^= 0x40  # the first byte of the saved inverse
+    p.write_bytes(bytes(raw))
+    tampered = pc.load(p)
+    before = _hits()
+    np.testing.assert_allclose(_to_np(pc.inv(tampered)), inv_a, rtol=1e-12)  # recomputed
+    assert _hits() == before
+    np.testing.assert_allclose(np.sort_complex(_to_np(pc.eigvals(tampered))), np.sort_complex(np.linalg.eigvals(a)))
+    assert _hits() == before + 1  # the eigenvalue section is still trusted

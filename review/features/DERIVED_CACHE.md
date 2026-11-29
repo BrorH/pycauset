@@ -51,8 +51,12 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
   version, which drops the imported entries. So no in-place metadata rewrite is needed and no
   crash window exists. (The first design rewrote the metadata in place with a
   `payload_version` before the first write; superseded by F-093.)
-- **Large results** (inverse, eigenvectors, SVD factors, Cholesky / QR / LU factors): stored as
-  extra payload sections of the same container (a format version bump), step D.4.
+- **Large results** (inverse, eigenvectors, SVD factors, Cholesky / QR / LU factors, and the
+  eigenvalue / singular value vectors): stored as extra payload sections of the same container,
+  step D.4 (as built, session 10). No format version bump: the metadata map gains
+  `derived_objects` (key, held form "M" / "V" / "VM" / "MM" / "MMM" / "MVM", and per part its
+  offset, length, checksum, structure, dtype, shape and view), which older readers ignore. Each
+  part is mapped copy-on-write like the payload and trusted only when its checksum matches.
 
 ## Known limits
 - A process that modifies the payload file without PyCauset (another program mapping it)

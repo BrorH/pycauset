@@ -931,3 +931,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   296, generic 0, NumPy 0, wrong 0). The two generic cells were the float64 closure's matvec
   reading its vector per element: the typed row reader now. PLAN C.5 and N.4 closed; the atlas
   test fails on generic / NumPy paths too.
+- PLAN D.4 done: object-valued derived entries (eigenvalue vectors, inverse, eigenvectors, lu /
+  qr / svd / cholesky factors) are saved as payload sections after the payload
+  (`_derived_cache_export_objects` / `_derived_cache_import_objects`; `derived_objects` in the
+  metadata, no format bump: older readers ignore the key). Each part is mapped copy-on-write and
+  trusted only when its own checksum matches (a tampered section is dropped, the rest kept).
+  C.4's leftover deletions were already done.
