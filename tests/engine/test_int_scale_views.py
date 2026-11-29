@@ -2,7 +2,9 @@
 
 `k * A` on an integer matrix may be an O(1) view (factor stored, storage shared). The failure
 this guards against is F-001: readers that ignore the factor. Each consumer below is compared
-with NumPy on the same computation, exactly (integer arithmetic wraps like NumPy's).
+with the exact computation. Integer arithmetic does not wrap (value bounds, PLAN F1.4a): `k * A`
+whose values leave A's dtype is the view over a widened copy, and every result's dtype is the
+bounds-chosen one (tests/value_bounds.py).
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import LAZY, requires_lazy, to_np
 
 N = 9
@@ -23,36 +26,39 @@ def _pair(dtype, rng):
     lo, hi = max(info.min, -100), min(info.max, 100)
     a = rng.integers(lo, hi, size=(N, N)).astype(dtype)
     if dtype == "int64":
-        a[0, 0] = 2**62 + 12345  # beyond 2**53: must stay exact
+        a[0, 0] = 2**53 + 12345  # beyond 2**53: must stay exact (and x 127 x 5 fits int64)
     return a
 
 
-def _np_scale(a, k):
-    """k * a with NumPy's wrapping integer semantics (computed mod 2**64, then narrowed)."""
-    with np.errstate(over="ignore"):
-        return (a.astype(np.uint64) * np.uint64(k % 2**64)).astype(a.dtype)
+def _scaled(a, k, dtype):
+    """(dtype, exact values) of k * a, by the oracle."""
+    dt, vals = value_bounds.expected_scalar("*", a, k, dtype)
+    return dt, vals
 
 
+def _x(a):
+    return np.asarray(a).astype(object)
+
+
+# Each consumer: (PyCauset, the exact result from the exact values of m and m's dtype).
 CONSUMERS = {
-    "getitem": (lambda m: np.array([[m[i, j] for j in range(N)] for i in range(N)]), lambda a: a),
-    "get": (lambda m: np.array([[m.get(i, j) for j in range(N)] for i in range(N)]), lambda a: a),
-    "to_numpy": (lambda m: to_np(m), lambda a: a),
-    "T": (lambda m: to_np(m.T), lambda a: a.T),
-    "slice": (lambda m: to_np(m[2:7, 1:8]), lambda a: a[2:7, 1:8]),
-    "neg": (lambda m: to_np(-m), lambda a: (np.zeros_like(a) - a)),
-    "times_again": (lambda m: to_np(m * 5), lambda a: _np_scale(a, 5)),
-    "plus_matrix": (lambda m: to_np(m + pc.matrix(np.ones((N, N), dtype=to_np(m).dtype))),
-                    lambda a: a + np.ones_like(a)),
-    "T_plus_matrix": (lambda m: to_np(m.T + pc.matrix(np.ones((N, N), dtype=to_np(m).dtype))),
-                      lambda a: a.T + np.ones_like(a)),
-    "plus_scalar": (lambda m: to_np(m + 1), lambda a: a + a.dtype.type(1)),
-    "matmul": (lambda m: to_np(m @ pc.matrix(np.eye(N, dtype=to_np(m).dtype))), lambda a: a),
-    "matvec": (lambda m: to_np(m @ pc.vector(np.ones(N, dtype=to_np(m).dtype))),
-               lambda a: a.sum(axis=1, dtype=a.dtype)),
-    "vecmat": (lambda m: to_np(pc.vector(np.ones(N, dtype=to_np(m).dtype)) @ m).ravel(),  # row vector
-               lambda a: a.sum(axis=0, dtype=a.dtype)),
-    "sum": (lambda m: np.asarray(pc.sum(m)), lambda a: np.asarray(a.astype(np.float64).sum())),
-    "invert": (lambda m: to_np(~m), lambda a: ~a),
+    "getitem": (lambda m: np.array([[m[i, j] for j in range(N)] for i in range(N)], dtype=object), lambda a, dt: _x(a)),
+    "get": (lambda m: np.array([[m.get(i, j) for j in range(N)] for i in range(N)], dtype=object), lambda a, dt: _x(a)),
+    "to_numpy": (lambda m: to_np(m), lambda a, dt: _x(a)),
+    "T": (lambda m: to_np(m.T), lambda a, dt: _x(a).T),
+    "slice": (lambda m: to_np(m[2:7, 1:8]), lambda a, dt: _x(a)[2:7, 1:8]),
+    "neg": (lambda m: to_np(-m), lambda a, dt: -_x(a)),
+    "times_again": (lambda m: to_np(m * 5), lambda a, dt: _x(a) * 5),
+    "plus_matrix": (lambda m: to_np(m + pc.matrix(np.ones((N, N), dtype=str(m.dtype)))), lambda a, dt: _x(a) + 1),
+    "T_plus_matrix": (lambda m: to_np(m.T + pc.matrix(np.ones((N, N), dtype=str(m.dtype)))),
+                      lambda a, dt: _x(a).T + 1),
+    "plus_scalar": (lambda m: to_np(m + 1), lambda a, dt: _x(a) + 1),
+    "matmul": (lambda m: to_np(m @ pc.matrix(np.eye(N, dtype=str(m.dtype)))), lambda a, dt: _x(a)),
+    "matvec": (lambda m: to_np(m @ pc.vector(np.ones(N, dtype=str(m.dtype)))), lambda a, dt: _x(a).sum(axis=1)),
+    "vecmat": (lambda m: to_np(pc.vector(np.ones(N, dtype=str(m.dtype))) @ m).ravel(),  # row vector
+               lambda a, dt: _x(a).sum(axis=0)),
+    "sum": (lambda m: np.asarray(pc.sum(m)), lambda a, dt: np.asarray(int(_x(a).sum()))),
+    "invert": (lambda m: to_np(~m), lambda a, dt: _x(~np.array(a.tolist(), dtype=dt))),
 }
 
 
@@ -66,47 +72,35 @@ def _save_load(m, tmp_path):
 @pytest.mark.parametrize("k", FACTORS)
 @pytest.mark.parametrize("consumer", list(CONSUMERS))
 def test_scaled_integer_matrix_consumers(dtype, k, consumer, rng):
-    if consumer == "neg" and dtype.startswith("uint"):
-        pytest.skip("unsigned negation follows NumPy's wrap; covered in test_scalar_ops")
     a = _pair(dtype, rng)
-    if k < 0 and dtype.startswith("uint"):
-        with pytest.raises(OverflowError):  # NumPy 2: negative Python int vs unsigned array
-            pc.matrix(a) * k
-        return
     m = pc.matrix(a) * k
-    ref = _np_scale(a, k)
-    assert m.dtype == dtype
+    dt, ref = _scaled(a, k, dtype)
+    assert ref is not None and m.dtype == dt
     pc_fn, np_fn = CONSUMERS[consumer]
-    with np.errstate(over="ignore"):
-        expected = np_fn(ref)
+    expected = np_fn(ref, dt)
     if consumer in ("matvec", "vecmat"):
-        # M @ v is matmul (F-095): an integer result that overflows its dtype raises (F-055)
-        # where NumPy wraps.
-        exact = ref.astype(np.int64).sum(axis=1 if consumer == "matvec" else 0)
-        info = np.iinfo(ref.dtype)
-        if exact.min() < info.min or exact.max() > info.max:
+        # M @ v is matmul (F-095): an integer result that overflows its dtype raises (F-055).
+        info = np.iinfo(dt)
+        if min(expected.flat) < info.min or max(expected.flat) > info.max:
             with pytest.raises(OverflowError):
                 pc_fn(m)
             return
     got = pc_fn(m)
-    if consumer == "sum":
-        np.testing.assert_allclose(complex(got).real, float(expected), rtol=1e-12)
-    else:
-        np.testing.assert_array_equal(np.asarray(got).astype(expected.dtype), expected)
+    np.testing.assert_array_equal(np.asarray(got).astype(object), expected)
 
 
 @pytest.mark.parametrize("dtype", ["int32", "int64", "uint8"])
 def test_scaled_integer_matrix_save_load(dtype, rng, tmp_path):
     a = _pair(dtype, rng)
     m = pc.matrix(a) * 3
-    np.testing.assert_array_equal(_save_load(m, tmp_path), _np_scale(a, 3))
+    np.testing.assert_array_equal(_save_load(m, tmp_path).astype(object), _x(a) * 3)
 
 
 @pytest.mark.parametrize("dtype", ["int32", "int64"])
 def test_chained_scaling_folds_exactly(dtype, rng):
     a = _pair(dtype, rng)
     m = 2 * (3 * (5 * pc.matrix(a)))
-    np.testing.assert_array_equal(to_np(m), _np_scale(_np_scale(_np_scale(a, 5), 3), 2))
+    np.testing.assert_array_equal(to_np(m).astype(object), _x(a) * 30)
 
 
 def test_source_unchanged_after_writing_into_scaled_view(rng):
@@ -160,7 +154,7 @@ def _sym_int(kind, dtype, rng):
         for j in range(i if kind == "symmetric" else i + 1, N):
             m[i, j] = int(rng.integers(-40, 40))
     if dtype == "int64":
-        m[0, 1] = 2**62 + 77
+        m[0, 1] = 2**53 + 77
     return m
 
 
@@ -171,18 +165,17 @@ def test_symmetric_integer_views(kind, dtype, k, rng, tmp_path):
     m = _sym_int(kind, dtype, rng)
     a = to_np(m)
     v = m * k
-    assert type(v) is type(m) and v.dtype == dtype
-    if LAZY:  # O(1) view carrying the factor
+    dt, ref = _scaled(a, k, dtype)
+    assert type(v) is type(m) and v.dtype == dt
+    if LAZY and dt == dtype:  # O(1) view carrying the factor
         assert v.scalar == k
-    ref = _np_scale(a, k)
-    np.testing.assert_array_equal(to_np(v), ref)
-    np.testing.assert_array_equal(np.array([[v[i, j] for j in range(N)] for i in range(N)]), ref)
-    np.testing.assert_array_equal(to_np(v.T), ref.T)
-    np.testing.assert_array_equal(to_np(-v), (np.zeros_like(ref) - ref))
-    np.testing.assert_array_equal(to_np(v * 5), _np_scale(ref, 5))
-    np.testing.assert_array_equal(to_np(v + 1), ref + ref.dtype.type(1))
-    with np.errstate(over="ignore"):
-        np.testing.assert_array_equal(to_np(v + pc.matrix(np.ones((N, N), dtype=dtype))), ref + np.ones_like(ref))
+    np.testing.assert_array_equal(to_np(v).astype(object), ref)
+    np.testing.assert_array_equal(np.array([[v[i, j] for j in range(N)] for i in range(N)], dtype=object), ref)
+    np.testing.assert_array_equal(to_np(v.T).astype(object), ref.T)
+    np.testing.assert_array_equal(to_np(-v).astype(object), -ref)
+    np.testing.assert_array_equal(to_np(v * 5).astype(object), ref * 5)
+    np.testing.assert_array_equal(to_np(v + 1).astype(object), ref + 1)
+    np.testing.assert_array_equal(to_np(v + pc.matrix(np.ones((N, N), dtype=str(v.dtype)))).astype(object), ref + 1)
     p = tmp_path / "s.pycauset"
     pc.save(v, p)
-    np.testing.assert_array_equal(to_np(pc.load(p)), ref)
+    np.testing.assert_array_equal(to_np(pc.load(p)).astype(object), ref)

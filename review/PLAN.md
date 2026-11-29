@@ -441,8 +441,10 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
 - [~] F1.4 Bounds-aware integer result dtype; delete the heuristic overflow preflight.
       F1.4a (session 10): `+ - *` between integer matrices / vectors (`bounded_elementwise` in
       LinearAlgebra.cpp, `math/ValueBounds.hpp`; the Python oracle `tests/value_bounds.py`, used
-      by the atlas and the tests; `test_value_bounds_choose_the_elementwise_dtype`). Left:
-      F1.4a-2 scalar ops, negation and integer scale views (`A + 1`, `A * 3`, `-A`); F1.4b bool
+      by the atlas and the tests; `test_value_bounds_choose_the_elementwise_dtype`). F1.4a-2
+      (session 10): scalar ops, negation and integer scale views (`bounded_scalar` in
+      ScalarOps.cpp; a scalar outside the dtype widens instead of raising; identities' extremes
+      in O(1)). Left: F1.4b bool
       counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures and bit
       kernel outputs); matmul / matvec / dot / outer; the uint64-with-signed pairs (F-035b);
       F1.2 recording at the writers (results of + - * could record their measured range).

@@ -281,26 +281,6 @@ enum class Ew { Add, Sub, Mul, Div };
 // actual overflow. bool + bool counting keeps its int32 (F1.4b).
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file);
 
-static std::unique_ptr<MatrixBase> widen_to(const MatrixBase& m, DataType dt) {
-    if (m.get_data_type() == dt) {
-        auto c = m.clone();
-        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
-    }
-    if (m.get_structure() == Structure::IDENTITY && !m.is_subview() && m.rows() > 0 && m.cols() > 0) {
-        // An identity stays one: the same factor on an identity of the wider dtype (exact up to
-        // 2^53, the factor is a double).
-        std::vector<int64_t> row(m.cols());
-        if (read_rows(m, 0, 1, row.data()) && row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
-            auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
-            id->set_scalar(static_cast<double>(row[0]));
-            return id;
-        }
-    }
-    auto w = convert(m, dt, Keep::Structure);
-    record_extremes(*w, extremes(m));  // the same values
-    return w;
-}
-
 static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed,
                                                              const std::pair<uint64_t, uint64_t>& shape) {
     const auto [rows, cols] = shape;
@@ -346,7 +326,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     const auto dt = bounded_int_dtype(r, floor);
     if (dt && *dt == floor) return nullptr;
     if (dt) {
-        const auto wa = widen_to(a, *dt), wb = widen_to(b, *dt);
+        const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
     }
     const bool to_signed = r.lo < 0 || !is_unsigned_int_dtype(floor);

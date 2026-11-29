@@ -35,18 +35,7 @@ def bounded_dtype(op_name: str, promised: str, a, b, xdt: str, ydt: str) -> str:
     else:
         c = [al * bl, al * bh, ah * bl, ah * bh]
         lo, hi = min(c), max(c)
-    fl = next(t for t in _INT_TYPES if t[0] == promised)
-    fsigned, fbits = fl[1] < 0, int("".join(ch for ch in promised if ch.isdigit()))
-    for name, tlo, thi in _INT_TYPES:
-        bits, signed = int("".join(ch for ch in name if ch.isdigit())), tlo < 0
-        if bits < fbits or (lo < 0 and not signed) or (lo >= 0 and signed != fsigned):
-            continue
-        if signed and not fsigned and not (tlo <= fl[1] and fl[2] <= thi):
-            continue
-        if tlo <= lo and hi <= thi:
-            return name
-    return "int64" if lo < 0 or fsigned else "uint64"
-
+    return _choose(lo, hi, promised)
 
 
 _OPS = {"add": lambda x, y: x + y, "sub": lambda x, y: x - y, "mul": lambda x, y: x * y,
@@ -69,3 +58,45 @@ def expected(op_name: str, promised: str, a, b, xdt: str, ydt: str):
     if lo is not None and vals.size and (min(vals.flat) < lo or max(vals.flat) > hi):
         return dt, None
     return dt, vals
+
+
+def _choose(lo: int, hi: int, promised: str) -> str:
+    """The dtype for an exact result in [lo, hi] no narrower than `promised` (int64 / uint64 past
+    64 bits: the engine then raises on an actual overflow)."""
+    fl = next(t for t in _INT_TYPES if t[0] == promised)
+    fsigned, fbits = fl[1] < 0, int("".join(ch for ch in promised if ch.isdigit()))
+    for name, tlo, thi in _INT_TYPES:
+        bits, signed = int("".join(ch for ch in name if ch.isdigit())), tlo < 0
+        if bits < fbits or (lo < 0 and not signed) or (lo >= 0 and signed != fsigned):
+            continue
+        if signed and not fsigned and not (tlo <= fl[1] and fl[2] <= thi):
+            continue
+        if tlo <= lo and hi <= thi:
+            return name
+    return "int64" if lo < 0 or fsigned else "uint64"
+
+
+def _fits(vals, dt: str) -> bool:
+    lo, hi = next((t[1], t[2]) for t in _INT_TYPES if t[0] == dt)
+    return not vals.size or (lo <= min(vals.flat) and max(vals.flat) <= hi)
+
+
+def expected_scalar(op: str, a, k: int, dtype: str):
+    """(dtype, values) of `a op k` (op in + - * r- for k - a, neg for -a) for an integer matrix of
+    `dtype` and a Python int k (NumPy's dtype is the matrix's): values None when they do not fit
+    64 bits (OverflowError)."""
+    x = np.asarray(a).astype(object)
+    al, ah = (int(x.min()), int(x.max())) if x.size else (0, 0)
+    if op == "+":
+        lo, hi, vals = al + k, ah + k, x + k
+    elif op == "-":
+        lo, hi, vals = al - k, ah - k, x - k
+    elif op == "r-":
+        lo, hi, vals = k - ah, k - al, k - x
+    elif op == "neg":
+        lo, hi, vals = -ah, -al, -x
+    else:
+        c = [al * k, ah * k]
+        lo, hi, vals = min(c), max(c), x * k
+    dt = _choose(lo, hi, dtype)
+    return dt, (vals if _fits(vals, dt) else None)

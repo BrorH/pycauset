@@ -8,6 +8,7 @@
 // int64 / uint64: none (the caller computes in the 64-bit type and raises OverflowError on an
 // actual overflow; a loose bound must not refuse a valid computation).
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 #include "pycauset/core/Types.hpp"
@@ -38,5 +39,9 @@ IntRange range_scale(IntRange a, uint64_t k);
 
 // The bounds-chosen dtype (see above), or none past 64 bits.
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
+
+// m's values in the wider integer dtype dt, structure kept (an identity stays one), its
+// extremes carried over (no second scan).
+std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt);
 
 }  // namespace pycauset

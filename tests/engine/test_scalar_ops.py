@@ -12,6 +12,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import to_np
 
 DTYPES = ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
@@ -94,6 +95,15 @@ def test_scalar_op_matches_numpy(dtype, opname, sname):
         with pytest.raises((TypeError, ValueError)):
             op(pc.matrix(a), s)
         return
+    ints = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
+    if want in ints and dtype in ints and isinstance(s, (int, np.integer)) and opname != "A/s":
+        # Integer results: exact, the dtype by the value bounds (PLAN F1.4a: no wrapping).
+        vop = {"A+s": "+", "s+A": "+", "A-s": "-", "s-A": "r-", "A*s": "*", "s*A": "*"}[opname]
+        dt, exact = value_bounds.expected_scalar(vop, a, int(s), want)
+        got = to_np(op(pc.matrix(a), s))
+        assert str(got.dtype) == dt, f"dtype {got.dtype}, value bounds {dt}"
+        np.testing.assert_array_equal(got.astype(object), exact)
+        return
     with np.errstate(all="ignore"):
         wide = a.astype(np.int64) if dtype == "bool" and want != "bool" else a  # bit counting
         expected = np.asarray(op(wide.astype(np.complex128) if want.startswith("complex") else wide, s))
@@ -109,6 +119,12 @@ def test_unary_minus_matches_numpy(dtype):
     with np.errstate(all="ignore"):
         expected = -a
     got = to_np(-pc.matrix(a))
+    if expected.dtype.kind in "iu":
+        # Exact (value bounds, PLAN F1.4a): -A of a non-zero unsigned matrix is signed.
+        dt, exact = value_bounds.expected_scalar("neg", a, 0, dtype)
+        assert str(got.dtype) == dt
+        np.testing.assert_array_equal(got.astype(object), exact)
+        return
     np.testing.assert_array_equal(got, expected)
     assert got.dtype == expected.dtype
 
@@ -118,9 +134,13 @@ def test_unary_minus_on_bit_raises_like_numpy():
         -pc.matrix(np.eye(3, dtype=bool))
 
 
-def test_python_int_out_of_dtype_range_raises_like_numpy():
+def test_python_int_out_of_dtype_range_widens():
+    # NumPy 2 raises for a Python int outside the array's dtype; with value bounds the result
+    # holds the exact values instead (PLAN F1.4a). Past 64 bits: still OverflowError.
+    r = pc.matrix(np.ones((2, 2), dtype=np.int8)) * 1000
+    assert r.dtype == "int16" and to_np(r).tolist() == [[1000, 1000], [1000, 1000]]
     with pytest.raises(OverflowError):
-        pc.matrix(np.ones((2, 2), dtype=np.int8)) * 1000
+        pc.matrix(np.ones((2, 2), dtype=np.int8)) * 2**70
 
 
 @pytest.mark.parametrize("opname", ["A*s", "s*A", "A/s"])

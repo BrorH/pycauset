@@ -38,7 +38,7 @@ Exceptions are for correctness and contract failures.
 
 - **Invalid arguments / shape mismatches**
 - **Unsupported dtype/structure combinations** (unless there is an explicit, documented fallback)
-- **Integer reduction overflow** (`matmul` final cast doesn't fit the output dtype → `OverflowError`). Elementwise integer arithmetic wraps silently (C/NumPy semantics) and does **not** raise.
+- **Integer reduction overflow** (`matmul` final cast doesn't fit the output dtype → `OverflowError`). Elementwise integer arithmetic does not wrap: the result widens to hold its values (value bounds, DType System §5.1), and raises `OverflowError` only past 64 bits.
 
 Exceptions must be **deterministic** and should include stable, specific messages.
 
@@ -128,7 +128,7 @@ dimension a `ValueError`, and an operation on a closed object a `ValueError`.
 
 Policy notes:
 
-- **Integer reduction overflow must raise** (e.g. `matmul` final cast). Prefer `std::overflow_error`. (Elementwise integer arithmetic wraps per the documented C/NumPy policy and does not raise.)
+- **Integer reduction overflow must raise** (e.g. `matmul` final cast). Prefer `std::overflow_error`. (Elementwise integer arithmetic widens instead of wrapping, and raises past 64 bits: DType System §5.1.)
 - Prefer `std::invalid_argument` for shape/contract violations so Python sees `ValueError`.
 
 ### Error messages

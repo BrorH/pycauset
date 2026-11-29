@@ -4,6 +4,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,27 +87,6 @@ DataType complex_of(DataType real_float) {
         case DataType::FLOAT32: return DataType::COMPLEX_FLOAT32;
         default: return DataType::COMPLEX_FLOAT64;
     }
-}
-int int_bits(DataType d) {
-    switch (d) {
-        case DataType::INT8: case DataType::UINT8: return 8;
-        case DataType::INT16: case DataType::UINT16: return 16;
-        case DataType::INT32: case DataType::UINT32: return 32;
-        case DataType::INT64: case DataType::UINT64: return 64;
-        default: return 0;
-    }
-}
-bool int_fits(const ScalarArg& s, DataType d) {
-    if (d == DataType::BIT) d = DataType::INT32;  // bit arithmetic counts in int32
-    const int bits = int_bits(d);
-    if (is_signed_int_dtype(d)) {
-        const int64_t lo = bits == 64 ? std::numeric_limits<int64_t>::min() : -(int64_t(1) << (bits - 1));
-        const int64_t hi = bits == 64 ? std::numeric_limits<int64_t>::max() : (int64_t(1) << (bits - 1)) - 1;
-        if (s.negative) return s.i >= lo;
-        return s.u <= static_cast<uint64_t>(hi);
-    }
-    if (s.negative) return false;
-    return bits == 64 || s.u <= ((uint64_t(1) << bits) - 1);
 }
 
 }  // namespace
@@ -813,6 +793,65 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
     return nullptr;
 }
 
+// ------------------------------------------------------------- value bounds (PLAN F1.4a-2)
+namespace {
+
+// a op k exactly per element in int64 / uint64 (the bound passed 64 bits): OverflowError on an
+// actual overflow. Rare, so the plain typed row reader.
+std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, __int128 k, bool to_signed) {
+    const uint64_t rows = a.rows(), cols = a.cols();
+    const bool ua = a.get_data_type() == DataType::UINT64;
+    std::vector<int64_t> x(rows * cols);
+    std::unique_ptr<MatrixBase> h;
+    if (!x.empty() && !read_rows(a, 0, rows, x.data())) { h = write_out(a); read_rows(*h, 0, rows, x.data()); }
+    auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
+    const __int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+    const __int128 hi = to_signed ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
+                                  : static_cast<__int128>(std::numeric_limits<uint64_t>::max());
+    debug_trace::set_last("scalar.checked_int64");
+    std::atomic<bool> overflow{false};
+    ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+        for (size_t q = k0; q < k1; ++q) {
+            const __int128 v = ua ? static_cast<__int128>(static_cast<uint64_t>(x[q])) : static_cast<__int128>(x[q]);
+            __int128 r = 0;
+            switch (op) {
+                case ScalarOpKind::Add: r = v + k; break;
+                case ScalarOpKind::Sub: r = v - k; break;
+                case ScalarOpKind::RSub: r = k - v; break;
+                default: r = v * k; break;  // |v|, |k| < 2^64: exact
+            }
+            if (r < lo || r > hi) { overflow = true; return; }
+            if (to_signed) static_cast<DenseMatrix<int64_t>&>(*out).data()[q] = static_cast<int64_t>(r);
+            else static_cast<DenseMatrix<uint64_t>&>(*out).data()[q] = static_cast<uint64_t>(r);
+        }
+    });
+    if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    return out;
+}
+
+// nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
+// computation, or the checked 64-bit one.
+std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
+    if (op != ScalarOpKind::Add && op != ScalarOpKind::Sub && op != ScalarOpKind::RSub && op != ScalarOpKind::Mul)
+        return nullptr;
+    const auto ra = int_range(a);
+    const auto rk = int_range(s);
+    if (!ra || !rk) return nullptr;
+    IntRange r;
+    switch (op) {
+        case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
+        case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
+        case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
+        default: r = range_mul(*ra, *rk); break;
+    }
+    const auto dt = bounded_int_dtype(r, out);
+    if (dt && *dt == out) return nullptr;
+    if (dt) return scalar_op(*widen(a, *dt), op, s);
+    return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out));
+}
+
+}  // namespace
+
 // ------------------------------------------------------------- entry points
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
@@ -821,9 +860,12 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     }
     const DataType out = scalar_result_dtype(in, op, s);
 
-    if (is_integer_or_bit(in) && s.kind == ScalarArg::Kind::Int && is_int_dtype(out) && !int_fits(s, out)) {
-        throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(out)) +
-                                  " (scalar does not fit the matrix dtype)");
+    // Value bounds (PLAN F1.4a-2): the exact range of A op k chooses the dtype (no wrapping). A
+    // scalar outside the matrix dtype is no longer an error: the result widens (int8 A + 300 is
+    // int16). Where the result fits, the wrapping kernels and views below are exact (two's
+    // complement arithmetic is exact modulo 2^bits, and the result is within the dtype).
+    if (is_integer_or_bit(in) && s.kind == ScalarArg::Kind::Int && is_int_dtype(out)) {
+        if (auto r = bounded_scalar(a, op, s, out)) return r;
     }
 
     // bool * bool scalar (the only bool result): a copy of the bits or all False.
@@ -903,7 +945,14 @@ std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
     if (is_int_dtype(a.get_data_type())) {
-        // -A is the view factor -1 (unsigned negation wraps like NumPy: same arithmetic).
+        // Value bounds (PLAN F1.4a-2): -A of int8 -128, or of a non-zero unsigned matrix, needs a
+        // wider (signed) dtype; NumPy wraps.
+        if (const auto ra = int_range(a)) {
+            const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
+            if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true);
+            if (*dt != a.get_data_type()) return negate(*widen(a, *dt));
+        }
+        // -A is the view factor -1 (unsigned negation of an all-zero matrix: the same zeros).
         if (auto view = int_scale_view(a, -1)) return view;
         // Unsigned negation wraps (NumPy): multiply by -1 in the unsigned type.
         ScalarArg minus_one = ScalarArg::from_int64(-1);

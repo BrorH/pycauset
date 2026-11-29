@@ -30,7 +30,8 @@ structure (it is complex symmetric / antisymmetric).
 a closure such as `C + C.T`. A dense slice with step 1 shares `A`'s storage (O(1)), but its
 elements are the stored ones, read in place, so `A[0:2, 0:2].is_lazy` is False.
 
-An integer `k` times an integer matrix keeps its dtype and wraps like NumPy. `k * A` that changes
+An integer `k` times an integer matrix is a factor view in its dtype when the values fit it
+(otherwise the result widens: PyCauset does not wrap, DType System §5.1). `k * A` that changes
 the dtype is computed (`2.5 * A` of an int32 matrix is float64, `2 * B` of a dense bool matrix
 is int32), except for a causal (bool triangular) matrix: `0.5 * C`, the retarded propagator of
 a 2D causal set, is a float64 `TriangularMatrix` that keeps only `C`'s bits (1/64 of the memory)
@@ -45,8 +46,8 @@ bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the ful
 
 ## Guarantees
 
-* **Same values and type as computing immediately.** Integer results are exact and wrap like
-  NumPy's (`int8`: `100 * 3 == 44`).
+* **Same values and type as computing immediately.** Integer results are exact and do not wrap
+  (`int8` 100 times 3 is `int16` 300; value bounds, DType System §5.1).
 * **Floating point:** a lazy factor is applied in double precision and chains fold into one
   factor, so results can differ from NumPy's step-by-step evaluation:
   * in the **last digit** (one ulp) for float16 / float32 / complex64 data: `A * 0.1` scales

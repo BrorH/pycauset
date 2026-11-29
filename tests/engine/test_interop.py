@@ -256,8 +256,8 @@ def test_vecmat_promotion_is_reported():
 
 
 def test_typed_element_accessors_honour_the_view():
-    m = pc.matrix(np.array([[1, 2], [3, 100]], dtype=np.int8)) * 3  # integer factor wraps like NumPy
-    assert m.get_element_as_double(1, 1) == float(np.int8(100) * np.int8(3))
+    m = pc.matrix(np.array([[1, 2], [3, 40]], dtype=np.int8)) * 3  # an integer factor view (fits int8)
+    assert m.get_element_as_double(1, 1) == 120.0
     v = pc.vector(np.array([1 + 1j, 2j]))
     assert v.get_element_as_complex(1) == 2j
     assert v.conj().get_element_as_complex(0) == 1 - 1j

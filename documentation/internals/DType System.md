@@ -137,7 +137,7 @@ Complex permutations of non-float dtypes are a non-goal by design.
 
 Overflow behavior depends on the operation class:
 
-- **Elementwise between two matrices or vectors** (`+`, `-`, `*`): **no wrapping** (value bounds,
+- **Elementwise** (`+`, `-`, `*` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
   a deliberate divergence from NumPy; maintainer decision). The result's possible range, from the
   operands' exact smallest and largest elements (`A.value_bounds`), chooses the dtype: NumPy's
   when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider
@@ -146,8 +146,9 @@ Overflow behavior depends on the operation class:
   result is computed exactly in int64 / uint64 and raises `OverflowError` if an element does not
   fit. So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
   values, not only the input dtypes. bool + bool keeps counting into int32 (§2.5).
-- **Scalar variants and negation** (`A + 1`, `A * 3`, `-A`): still wrap like NumPy for now
-  (value-bounds step F1.4a-2 extends the rule to them).
+  With a scalar the same rule reads the scalar's value: `int8 A * 3` stays int8 when A's values
+  allow (an O(1) factor view), `int8 A + 300` is int16 (NumPy raises for a Python int outside
+  the dtype), `-A` of an unsigned matrix with a non-zero element is signed (NumPy wraps).
 - **Reductions** (`matmul`): PyCauset uses a **wider internal accumulator** and **throws `OverflowError`** when the final result does not fit the output dtype. This keeps reductions free of silent wrap. `dot` is the 1-D case of matmul and follows the same rule (review 3.6 C-9).
 
 For large int32 matmuls PyCauset may also emit an **advisory** `PyCausetOverflowRiskWarning`, estimated from a fixed sample of entries, before computing. It never affects the result.
@@ -216,8 +217,8 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
   `complex` the complex of the matrix's precision (complex128 with an integer matrix).
 - Hence `int8 M / 1` is float32 (§2.5; NumPy: float64), and an integer matrix with a NumPy
   scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) raises (§7).
-- A Python int that does not fit the matrix's integer dtype raises `OverflowError`, as in
-  NumPy.
+- A Python int that does not fit the matrix's integer dtype widens the result (value bounds,
+  §5.1: `int8 M + 300` is int16); NumPy raises `OverflowError`.
 
 `tests/engine/test_scalar_ops.py` checks every dtype against these rules, and the values
 against NumPy.

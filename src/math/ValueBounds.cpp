@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
+#include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -101,6 +105,26 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
         if (r.lo >= t.lo && r.hi <= t.hi) return t.dt;
     }
     return std::nullopt;
+}
+
+std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
+    if (m.get_data_type() == dt) {
+        auto c = m.clone();
+        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
+    }
+    if (m.get_structure() == Structure::IDENTITY && !m.is_subview() && m.rows() > 0 && m.cols() > 0) {
+        // An identity stays one: the same factor on an identity of the wider dtype (exact up to
+        // 2^53, the factor is a double).
+        std::vector<int64_t> row(m.cols());
+        if (read_rows(m, 0, 1, row.data()) && row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
+            auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
+            id->set_scalar(static_cast<double>(row[0]));
+            return id;
+        }
+    }
+    auto w = convert(m, dt, Keep::Structure);
+    record_extremes(*w, extremes(m));  // the same values
+    return w;
 }
 
 }  // namespace pycauset

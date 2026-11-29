@@ -377,8 +377,10 @@ def test_F051_sum_has_numpy_result_kind_and_is_exact(dtype, rng):
 def test_F051_integer_sums_beyond_2_53_and_of_views():
     big = pc.matrix(np.full((3, 3), 2**62 + 1, dtype=np.int64))
     assert pc.sum(big) == 9 * (2**62 + 1)
-    v = pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)) * 100  # elements wrap in int8
-    assert pc.sum(v) == int((np.arange(4, dtype=np.int8) * np.int8(100)).astype(np.int64).sum())
+    v = pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)) * 100  # int16: no wrap (value bounds)
+    assert v.dtype == "int16" and pc.sum(v) == 600
+    w = pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)) * 40  # fits int8: the factor view
+    assert w.dtype == "int8" and pc.sum(w) == 240
 
 
 @pytest.mark.parametrize("n", [1, 64, 65, 300])
@@ -771,7 +773,7 @@ def test_F119_indexing_copies_keep_the_view(view):
     m, r = {
         "scaled": (pc.matrix(a) * 2.0, a * 2),
         "T": (pc.matrix(a).T, a.T),
-        "int_scaled": (pc.matrix((a * 10).astype(np.int8)) * 3, (a * 10).astype(np.int8) * np.int8(3)),
+        "int_scaled": (pc.matrix((a * 2).astype(np.int8)) * 3, (a * 2).astype(np.int8) * np.int8(3)),  # fits
         "conj": (pc.matrix(z).conj(), z.conj()),
         "H_scaled": (pc.matrix(z).conj().T * 2.0, z.conj().T * 2),
     }[view]
@@ -1788,42 +1790,43 @@ def test_F142_complex_float16_import_is_one_engine_conversion():
 
 def test_L1_integer_scale_views_on_diagonals_and_vectors(tmp_path):
     """PLAN L1: integer `k * A` was a view for dense / triangular / symmetric storage but a copy
-    for diagonal matrices and integer (and complex_float16) vectors. Now a view everywhere; the
-    factor wraps as NumPy's (int8 * 100) in every consumer."""
+    for diagonal matrices and integer (and complex_float16) vectors. Now a view everywhere (where
+    the values fit the dtype: value bounds, PLAN F1.4a; int8 * 100 of these values widens)."""
     V = pc._native._storage_version
     lazy = pc._native._get_lazy()  # PYCAUSET_LAZY=0 copies; the values are checked either way
-    d = np.array([1, -2, 3, 120], dtype=np.int8)
+    d = np.array([1, -2, 3, 40], dtype=np.int8)
     D = pc.diag(d)
-    D100 = D * 100
-    assert (V(D100) == V(D)) == lazy and D100.dtype == "int8"
-    ref = np.diag(d) * np.int8(100)  # wraps
-    np.testing.assert_array_equal(np.asarray(D100), ref)
-    assert D100[3, 3] == ref[3, 3]
-    np.testing.assert_array_equal(np.asarray(D100 + D), ref + np.diag(d))
+    D3 = D * 3
+    assert (V(D3) == V(D)) == lazy and D3.dtype == "int8"
+    ref = np.diag(d).astype(np.int64) * 3
+    np.testing.assert_array_equal(np.asarray(D3), ref)
+    assert D3[3, 3] == ref[3, 3]
+    np.testing.assert_array_equal(np.asarray(D3 + D), ref + np.diag(d))  # int16: 160 leaves int8
     ones = np.ones((4, 4), np.int8)
-    np.testing.assert_array_equal(np.asarray(D100 @ pc.matrix(ones)), ref @ ones)
-    assert pc.sum(D100) == ref.astype(np.int64).sum()
+    np.testing.assert_array_equal(np.asarray(D3 @ pc.matrix(ones)), ref @ ones)
+    assert pc.sum(D3) == ref.sum()
+    assert (D * 100).dtype == "int16" and pc.sum(D * 100) == int(np.diag(d).astype(np.int64).sum() * 100)
     v = pc.vector(d)
-    v100 = v * 100
-    assert (V(v100) == V(v)) == lazy and v100.dtype == "int8"
-    np.testing.assert_array_equal(np.asarray(v100), d * np.int8(100))
-    assert v100[3] == (d * np.int8(100))[3]
-    np.testing.assert_array_equal(np.asarray(v100[[0, 3]]), (d * np.int8(100))[[0, 3]])  # a gather
-    np.testing.assert_array_equal(np.asarray(v100[1:3]), (d * np.int8(100))[1:3])
+    v3 = v * 3
+    assert (V(v3) == V(v)) == lazy and v3.dtype == "int8"
+    np.testing.assert_array_equal(np.asarray(v3), d.astype(np.int64) * 3)
+    assert v3[3] == 120
+    np.testing.assert_array_equal(np.asarray(v3[[0, 3]]), [3, 120])  # a gather
+    np.testing.assert_array_equal(np.asarray(v3[1:3]), [-6, 9])
     u = pc.vector(np.array([1, -2, 3], np.int8)) * 3  # an integer view in a product that fits int8
     assert int(np.asarray(pc.dot(u, pc.vector(np.ones(3, np.int8))))) == 6
     with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products)
-        pc.dot(v100, v)
-    assert pc.norm(v100) == pytest.approx(np.linalg.norm((d * np.int8(100)).astype(float)))
+        pc.dot(v3, v)
+    assert pc.norm(v3) == pytest.approx(np.linalg.norm(d.astype(float) * 3))
     np.testing.assert_array_equal(np.asarray(-v), -d)
     w = v * 3
     w[0] = 7  # a write folds the factor into fresh storage; v is unchanged
-    np.testing.assert_array_equal(np.asarray(w), np.array([7, -6, 9, 120 * 3], dtype=np.int64).astype(np.int8))
+    np.testing.assert_array_equal(np.asarray(w), [7, -6, 9, 120])
     np.testing.assert_array_equal(np.asarray(v), d)
     c = pc.vector(np.array([1 + 1j, 2], np.complex64), dtype="complex_float16")
     assert V(c * 2) == V(c)  # float / complex factors are views in both modes
     np.testing.assert_array_equal(np.asarray(c * 2), np.array([2 + 2j, 4], np.complex64))
-    pc.save(D100, tmp_path / "d.pycauset")
+    pc.save(D3, tmp_path / "d.pycauset")
     np.testing.assert_array_equal(np.asarray(pc.load(tmp_path / "d.pycauset")), ref)
 
 
@@ -3430,7 +3433,7 @@ def test_bitwise_over_packed_storage_as_numpy():
     pack = pc._native._pack_as
 
     def sym(dt):
-        x = rng.integers(0, 50, (n, n)).astype(dt)
+        x = rng.integers(0, 30, (n, n)).astype(dt)  # x + x.T and its double fit int8
         x = x + x.T
         return pack(pc.matrix(x), "symmetric", False), x
 
@@ -3477,7 +3480,7 @@ def test_bitwise_over_packed_storage_as_numpy():
                     np.testing.assert_array_equal(to_np(op(k, m)), op(np.asarray(k).astype(a.dtype), a))
         assert type(k1 | 0).__name__ == "AntiSymmetricMatrix"
         np.testing.assert_array_equal(to_np(k1.T ^ 0), f1.T)
-        for m, a in ((s1, a1), (s1 * 3, a1 * 3), (s1.T, a1.T)):
+        for m, a in ((s1, a1), (s1 * 2, a1 * 2), (s1.T, a1.T)):  # (x 2 fits int8: a factor view)
             r = ~m
             assert type(r).__name__ == "SymmetricMatrix"
             np.testing.assert_array_equal(to_np(r), ~a)
@@ -3536,7 +3539,7 @@ def test_diag_and_diagonal_follow_numpy():
             x = np.abs(x)
         x = x.astype(npdt)
         if dt == "int64":
-            x[2, 2] = 2**62 + 1  # exact beyond 2^53
+            x[2, 2] = 2**61 + 1  # exact beyond 2^53 (and x 2 fits int64)
         if dt.startswith("complex"):
             x = x + 1j * rng.integers(-3, 4, (6, 6)).astype(npdt)
         sym = (x | x.T) if dt == "bool" else x + x.T
@@ -3603,7 +3606,7 @@ def test_max_min_and_value_bounds_as_numpy():
             x = np.abs(x) + 1
         x = x.astype(npdt)
         if dt == "int64":
-            x[1, 2], x[3, 4] = 2**62 + 1, -(2**62) - 3
+            x[1, 2], x[3, 4] = 2**61 + 1, -(2**61) - 3  # beyond 2^53; x 2 fits int64
         if dt == "uint64":
             x[1, 2] = 2**64 - 5
         if dt.startswith("complex"):
@@ -3616,7 +3619,7 @@ def test_max_min_and_value_bounds_as_numpy():
                  (pc.diag(np.diagonal(x).copy()), np.diag(np.diagonal(x))),
                  (pc.vector(x[0]), x[0])]
         if dt not in ("bool", "uint8", "uint64"):
-            cases.append((pc.matrix(x) * 3, x * np.asarray(3).astype(npdt)))
+            cases.append((pc.matrix(x) * 2, x * np.asarray(2).astype(npdt)))  # fits int8: a factor view
             cases.append((-pc.matrix(x), -x))
             anti = x - x.T
             cases.append((pack(pc.matrix(anti), "antisymmetric", False), anti))

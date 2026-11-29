@@ -1074,3 +1074,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   replaced the NumPy-wrap expectations in 54 tests (conformance, boundary sweep, F-006, F-099,
   views, vectors) and the atlas's resolver check. Cost: a cold int32 `A + B` at n = 4000 scans
   both operands: 14.7 ms, NumPy 15.8 ms (warm, extremes kept: 7.1 ms).
+- PLAN F1.4a-2: the value-bounds dtype for scalar ops (`A + k`, `A * k`, `k - A`) and `-A` of
+  integer matrices: `bounded_scalar` in ScalarOps.cpp before the factor views (a view only where
+  the values fit; otherwise the widened copy's view), a scalar outside the dtype widens (NumPy
+  raises), `-A` of a non-zero unsigned matrix is signed, past 64 bits an exact checked
+  computation. Found on the way: extremes of an identity scanned its diagonal (2^40 entries for
+  `identity(2**40) * 2`, bad_alloc): O(1) now. 209 tests moved from NumPy's wrap to the oracle
+  (most in test_int_scale_views.py, rewritten around exact values).

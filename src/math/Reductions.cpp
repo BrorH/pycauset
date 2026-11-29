@@ -587,6 +587,42 @@ Extremes extremes_compute(const MatrixBase& m) {
     const DataType dt = m.get_data_type();
     const std::complex<double> f = m.get_scalar();
     debug_trace::set_last("extremes");
+    if (m.get_structure() == Structure::IDENTITY && !m.is_subview()) {
+        // O(1): the values are v (the diagonal) and 0 (off it). Read v as the typed readers do
+        // (the scan read every diagonal entry: 2^40 of them for identity(2^40) * 2).
+        std::complex<double> v{};
+        ReductionValue x;
+        visit_matrix(m, [&](const auto& t) {
+            using T = std::decay_t<decltype(t.get(0, 0))>;
+            const T raw = t.get(0, 0);
+            if constexpr (std::is_same_v<T, bool>) {
+                x.kind = ReductionValue::Kind::Int;
+                x.i = raw ? 1 : 0;
+                return;
+            } else if constexpr (std::is_integral_v<T>) {
+                if (scalar::is_exact_int_factor(f)) {
+                    x.kind = ReductionValue::Kind::Int;
+                    x.i = static_cast<__int128>(scalar::wrap_scale(raw, static_cast<int64_t>(f.real())));
+                    return;
+                }
+            }
+            v = view_value(raw, f, m.is_conjugated());
+        });
+        if (x.kind != ReductionValue::Kind::Int) {
+            if (is_complex_dtype(dt) || f.imag() != 0.0) { x.kind = ReductionValue::Kind::Complex; x.c = v; }
+            else { x.kind = ReductionValue::Kind::Real; x.r = v.real(); }
+        }
+        if (m.rows() == 1 && m.cols() == 1) return {x, x};
+        ReductionValue zero;
+        zero.kind = x.kind;
+        const bool neg = x.kind == ReductionValue::Kind::Int ? x.i < 0
+                       : x.kind == ReductionValue::Kind::Real ? x.r < 0
+                       : (x.c.real() < 0 || (x.c.real() == 0 && x.c.imag() < 0));
+        const bool nan = x.kind == ReductionValue::Kind::Real ? x.r != x.r
+                       : x.kind == ReductionValue::Kind::Complex && (x.c.real() != x.c.real() || x.c.imag() != x.c.imag());
+        if (nan) return {x, x};
+        return neg ? Extremes{x, zero} : Extremes{zero, x};
+    }
     if (dt == DataType::BIT) {
         const ReductionValue ones = sum(m);
         const __int128 cells = static_cast<__int128>(m.rows()) * m.cols();
