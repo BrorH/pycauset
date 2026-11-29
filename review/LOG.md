@@ -961,3 +961,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   eigvals, singular values, rank, pinv, matvec, each twice for the cache): 11,000 comparisons
   clean once ill-conditioned inputs are left out (the first run's 23 "differences" were all
   singular matrices, where both libraries return round-off).
+  And the causal matrix's compositions (k * C, C +- C.T, I - C, K - K.T, products, the same
+  consumers) against NumPy with C as int32 (bool arithmetic counts, F-013): 5,300 comparisons
+  clean; the 3 "differences" were the test's eigenvalue order (sort_complex orders a purely
+  imaginary spectrum by round-off real parts), fixed in the comparator.

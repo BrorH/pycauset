@@ -109,7 +109,12 @@ def test_random_compositions_match_numpy_file_backed():
 
 
 def _spectrum(x):
-    return np.sort_complex(np.asarray(x, dtype=complex).ravel())
+    """Eigenvalues in a canonical order: sorted by real, then imaginary part, both rounded to
+    1e-9 of the largest (sort_complex on the raw values orders a purely imaginary spectrum by its
+    round-off real parts, ~1e-17, which differ between two correct solvers)."""
+    z = np.asarray(x, dtype=complex).ravel()
+    scale = max(1.0, float(np.abs(z).max())) if z.size else 1.0
+    return z[np.lexsort((np.round(z.imag / scale, 9), np.round(z.real / scale, 9)))]
 
 
 REDUCERS = {
@@ -173,3 +178,60 @@ def test_linear_algebra_of_random_compositions_matches_numpy(seed):
             elif not _close(got, want) or not _close(again, want):
                 bad.append((rname, name))
     assert not bad, bad[:10]
+
+
+# The causal matrix, against NumPy with C as int32: bool arithmetic counts in PyCauset (F-013), so
+# its views and closures (k * C, C +- C.T, I - C, K - K.T, ...) have int32 C's values. Negation of
+# C raises (as NumPy's of a bool array); those expressions are left out.
+_CB = np.triu((np.arange(36).reshape(6, 6) * 7 % 5) < 2, 1)
+
+
+def _causal_expression(rng, depth):
+    if depth == 0:
+        return (lambda s, L: s), "C"
+    if rng.random() < 0.5:
+        f, name = _causal_expression(rng, depth - 1)
+        uname, u = rng.choice(UNARY[:10])
+        return (lambda s, L: u(f(s, L), L)), f"{uname}({name})"
+    f, name = _causal_expression(rng, depth - 1)
+    bname, b = rng.choice(BINARY)
+    uname, u = rng.choice(UNARY[:10])
+    if rng.random() < 0.7:  # two views of one result: K - K.T, x + x.T, ...
+
+        def shared(s, L):
+            x = f(s, L)
+            return b(x, u(x, L))
+        return shared, f"x={name}: x {bname} {uname}(x)"
+    g, name2 = _causal_expression(rng, depth - 1)
+    return (lambda s, L: b(f(s, L), g(s, L))), f"({name}) {bname} ({name2})"
+
+
+@pytest.mark.parametrize("seed", [31, 37])
+def test_causal_compositions_match_numpy_counting(seed):
+    rng = random.Random(seed)
+    bad = []
+    compared = 0
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        for _ in range(1500):
+            f, name = _causal_expression(rng, rng.choice([1, 2, 3]))
+            rname = rng.choice([None] * 6 + list(REDUCERS))
+            try:
+                a = np.asarray(f(_CB.astype(np.int32), "np"))
+                if rname in NEEDS_REGULAR and (a.shape[0] != a.shape[1] or np.linalg.cond(a) > 1e8):
+                    continue
+                want = a if rname is None else np.asarray(REDUCERS[rname][0](a))
+            except Exception:
+                continue
+            try:
+                m = f(pc.causal_matrix(_CB), "pc")
+                got = pc.to_numpy(m, allow_huge=True) if rname is None else REDUCERS[rname][1](m)
+                got = np.asarray(got)
+            except ValueError as e:
+                if "negation of a bit/bool matrix" in str(e):
+                    continue
+                raise
+            compared += 1
+            if not _close(got, want):
+                bad.append((rname, name))
+    assert compared > 700 and not bad, (compared, bad[:10])
