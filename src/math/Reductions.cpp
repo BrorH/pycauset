@@ -258,6 +258,23 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         return out;
     }
 
+    // Integer cast views k * C and shifts C + cI over causal bits (LAZY.md L1 / L2): the set bits
+    // hold `one`, the clear stored cells `zero`, the shift's diagonal `diag` (each through the
+    // integer factor), so the exact sum is a popcount (the block reader unpacked every bit: 5x
+    // the eager time at n = 4000; session 10).
+    if (const auto* v = dynamic_cast<const BitScaledMatrix<int32_t>*>(&m); v && !v->is_materialized() &&
+                                                                       !m.is_subview() && scalar::is_exact_int_factor(f)) {
+        const int64_t k = static_cast<int64_t>(f.real());
+        const __int128 n = static_cast<__int128>(m.rows());
+        const auto& bits = v->bits();
+        const __int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+        const __int128 ones = count_ones(bits);
+        out.kind = ReductionValue::Kind::Int;
+        out.i = ones * wrap32(k, v->one()) + (cells - ones) * wrap32(k, v->zero());
+        if (v->diag()) out.i += n * wrap32(k, *v->diag());
+        return out;
+    }
+
     // Bit storage: popcount when the storage is the plain full matrix.
     if (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0) && !m.is_subview() &&
         m.rows() * m.cols() == m.base_rows() * m.base_cols()) {

@@ -579,3 +579,20 @@ def test_view_differences_are_closures_with_the_eager_values(expr, causal):
         np.testing.assert_allclose(np.asarray(x, dtype=float), np.asarray(y, dtype=float), rtol=1e-12, atol=1e-12)
     w = np.sort(np.abs(to_np(pc.eigvals_arnoldi(got, 4, 16, 1e-10))))
     np.testing.assert_allclose(w, np.sort(np.abs(np.linalg.eigvals(to_np(want).astype(float))))[-4:], rtol=1e-8)
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("n", [1, 2, 7, 64, 65, 130])
+def test_integer_cast_view_sums_are_exact_popcounts(n):
+    """sum(k * C), sum(C + I) of integer cast views is a popcount of C's bits (it unpacked every
+    bit: 5x the eager time). The same exact Python int as the eager result, wrapping included
+    ((2 * C) * 2**30: each element wraps in int32 as NumPy's)."""
+    c = pc.causal_matrix(n, seed=5)
+    exprs = [lambda c: 2 * c, lambda c: -3 * (2 * c), lambda c: c + pc.IdentityMatrix(n, dtype="int32"),
+             lambda c: (pc.IdentityMatrix(n, dtype="int32") - c) * 5, lambda c: (2 * c).T,
+             lambda c: (2 * c) * 2**30]
+    for f in exprs:
+        got = pc.sum(f(c))
+        with eager():
+            want = pc.sum(f(c))
+        assert isinstance(got, int) and got == want, (got, want)

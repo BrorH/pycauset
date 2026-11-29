@@ -982,3 +982,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Principal windows of structured matrices keep the structure (engine slicing; a causal
   matrix's is the sub-causet; block-matrix tiles of structured leaves too). Recorded with the
   session's other technical decisions in RESTRUCTURE §3.1 item 13.
+- sum of an integer cast view (k * C, C + cI) is an exact popcount (n = 4000: 0.3 ms; the block
+  reader took ~19 ms). Parity benchmark re-run after the session's changes: 9/12 as before.
