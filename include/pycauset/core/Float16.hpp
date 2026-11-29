@@ -166,9 +166,9 @@ inline float16_t operator/(float16_t a, float16_t b) { return float16_t(static_c
 inline bool operator==(float16_t a, float16_t b) { return static_cast<float>(a) == static_cast<float>(b); }
 inline bool operator!=(float16_t a, float16_t b) { return !(a == b); }
 
-// Interleaved complex float16 element: the storage of the structured complex_float16 classes
-// (TriangularMatrix<complex_half>, SymmetricMatrix<complex_half>, ...; review N.5.5). Dense
-// complex_float16 keeps its split planes (ComplexFloat16Matrix). Values convert through
+// Interleaved complex float16 element: the storage of every complex_float16 class
+// (DenseMatrix<complex_half>, TriangularMatrix<complex_half>, ...; review N.5.5, PLAN 4.1e: the
+// dense class had split real / imaginary planes of its own). Values convert through
 // std::complex; arithmetic happens in the readers and kernels, not here.
 struct complex_half {
     float16_t re{}, im{};

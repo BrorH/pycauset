@@ -7,7 +7,7 @@
 //     pycauset::visit_matrix(m, [&](auto& typed) { ... typed.get(i, j) ... });
 //
 // `typed` is the concrete object (DenseMatrix<int8_t>&, TriangularMatrix<bool>&,
-// ComplexFloat16Matrix&, ...). Which (structure, dtype) pairs exist is decided once, by the
+// DenseMatrix<complex_half>&, ...). Which (structure, dtype) pairs exist is decided once, by the
 // catalogue below (`offered`, `ClassOf`); pairs it does not offer are never instantiated.
 
 #include <complex>
@@ -20,7 +20,6 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -28,15 +27,10 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset {
-
-// Element-type marker for complex_float16, whose storage (split real/imag float16 planes)
-// has its own classes rather than a DenseMatrix<T> instantiation.
-struct complex_float16_marker {};
 
 template <typename T>
 struct type_tag {
@@ -121,7 +115,7 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
         case DataType::FLOAT16: return f(type_tag<float16_t>{});
         case DataType::FLOAT32: return f(type_tag<float>{});
         case DataType::FLOAT64: return f(type_tag<double>{});
-        case DataType::COMPLEX_FLOAT16: return f(type_tag<complex_float16_marker>{});
+        case DataType::COMPLEX_FLOAT16: return f(type_tag<complex_half>{});
         case DataType::COMPLEX_FLOAT32: return f(type_tag<std::complex<float>>{});
         case DataType::COMPLEX_FLOAT64: return f(type_tag<std::complex<double>>{});
         default: throw std::invalid_argument("unsupported dtype");
@@ -130,14 +124,12 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
 
 template <typename T>
 inline constexpr bool is_complex_element_v =
-    std::is_same_v<T, complex_float16_marker> || std::is_same_v<T, std::complex<float>> ||
+    std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
     std::is_same_v<T, std::complex<double>>;
 
 // Concrete classes per structure and element type.
 template <typename T> struct DenseMatrixOf { using type = DenseMatrix<T>; };
-template <> struct DenseMatrixOf<complex_float16_marker> { using type = ComplexFloat16Matrix; };
 template <typename T> struct DenseVectorOf { using type = DenseVector<T>; };
-template <> struct DenseVectorOf<complex_float16_marker> { using type = ComplexFloat16Vector; };
 
 [[noreturn]] inline void throw_unsupported(Structure s, DataType dt) {
     // Say why: the catalogue's reasons (see `offered` below).
@@ -188,20 +180,16 @@ constexpr bool offered() {
     }
 }
 
-// Element type of structured storage: complex_float16 is the interleaved complex_half there
-// (dense complex_float16 keeps its split planes, ComplexFloat16Matrix).
-template <typename T>
-using structured_element_t = std::conditional_t<std::is_same_v<T, complex_float16_marker>, complex_half, T>;
 
 template <Structure S, typename T> struct ClassOf { using type = void; };
 template <typename T> struct ClassOf<Structure::DENSE, T> { using type = typename DenseMatrixOf<T>::type; };
-template <typename T> struct ClassOf<Structure::TRIANGULAR, T> { using type = TriangularMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::DIAGONAL, T> { using type = DiagonalMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::IDENTITY, T> { using type = IdentityMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::SYMMETRIC, T> { using type = SymmetricMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::ANTISYMMETRIC, T> { using type = SymmetricMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::HERMITIAN, T> { using type = SymmetricMatrix<structured_element_t<T>>; };
-template <typename T> struct ClassOf<Structure::SKEW_HERMITIAN, T> { using type = SymmetricMatrix<structured_element_t<T>>; };
+template <typename T> struct ClassOf<Structure::TRIANGULAR, T> { using type = TriangularMatrix<T>; };
+template <typename T> struct ClassOf<Structure::DIAGONAL, T> { using type = DiagonalMatrix<T>; };
+template <typename T> struct ClassOf<Structure::IDENTITY, T> { using type = IdentityMatrix<T>; };
+template <typename T> struct ClassOf<Structure::SYMMETRIC, T> { using type = SymmetricMatrix<T>; };
+template <typename T> struct ClassOf<Structure::ANTISYMMETRIC, T> { using type = SymmetricMatrix<T>; };
+template <typename T> struct ClassOf<Structure::HERMITIAN, T> { using type = SymmetricMatrix<T>; };
+template <typename T> struct ClassOf<Structure::SKEW_HERMITIAN, T> { using type = SymmetricMatrix<T>; };
 
 template <Structure S>
 using structure_tag = std::integral_constant<Structure, S>;

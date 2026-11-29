@@ -182,7 +182,6 @@ classDiagram
     MatrixBase <|-- DiagonalMatrixBase
     MatrixBase <|-- IdentityMatrixBase
     DenseMatrixBase <|-- DenseMatrix~T~
-    DenseMatrixBase <|-- ComplexFloat16Matrix
     TriangularMatrixBase <|-- TriangularMatrix~T~
     TriangularMatrixBase <|-- SymmetricMatrixBase
     SymmetricMatrixBase <|-- AntiSymmetricMatrixBase
@@ -194,7 +193,6 @@ classDiagram
     IdentityMatrixBase <|-- IdentityMatrix~T~
     VectorBase <|-- DenseVectorBase
     DenseVectorBase <|-- DenseVector~T~
-    DenseVectorBase <|-- ComplexFloat16Vector
     VectorBase <|-- UnitVector
 ```
 

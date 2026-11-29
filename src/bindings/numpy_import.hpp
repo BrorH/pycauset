@@ -14,11 +14,9 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -198,7 +196,7 @@ void fill_from_numpy(const py::buffer_info& buf, ptrdiff_t s0, ptrdiff_t s1, uin
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
                                           typename pycauset::DenseVectorOf<T>::type>;
-        if constexpr (std::is_same_v<T, pycauset::complex_float16_marker>) {
+        if constexpr (std::is_same_v<T, pycauset::complex_half>) {
             throw std::logic_error("NumPy has no complex_float16");
         } else {
             auto& o = dynamic_cast<Target&>(out);

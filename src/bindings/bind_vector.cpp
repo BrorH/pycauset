@@ -17,7 +17,6 @@
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
 
@@ -118,10 +117,9 @@ inline void vector_fold_value_view(VectorBase& v) {
         } else {
             for (uint64_t i = 0; i < typed.size(); ++i) {
                 const std::complex<double> x = pycauset::view_value(typed.get(i), s, conj);  // the one view rule
-                if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>>) {
+                if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
+                              std::is_same_v<E, complex_half>) {
                     typed.set(i, static_cast<E>(x));
-                } else if constexpr (std::is_same_v<V, ComplexFloat16Vector>) {
-                    typed.set(i, x);
                 } else {
                     typed.set(i, static_cast<E>(x.real()));
                 }
@@ -184,8 +182,8 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
                     o.set(k, typed.get(pos[k]));  // integer and bit vectors carry no factor
                 } else {
                     const std::complex<double> x = pycauset::view_value(typed.get(pos[k]), f, conj);  // the one view rule
-                    if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>>) o.set(k, static_cast<E>(x));
-                    else if constexpr (std::is_same_v<V, ComplexFloat16Vector>) o.set(k, x);
+                    if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
+                                  std::is_same_v<E, complex_half>) o.set(k, static_cast<E>(x));
                     else o.set(k, static_cast<E>(x.real()));
                 }
             }

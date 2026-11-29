@@ -2006,3 +2006,12 @@ the entry (the history is useful). New findings go at the bottom with the next f
     directory; `release.ps1` claims a release it does not trigger.
   - C-18 to C-20: stale benchmark docs (the README was gitignored); dead code; five
     redundant harnesses.
+
+### F-141 Importing a complex64 ndarray as complex_float16 takes 0.8 s per 10^6 elements
+- **Status:** open (found session 10, PLAN 4.1e timing; the same before and after 4.1e).
+- `pc.matrix(a, dtype="complex_float16")` with `a` a 1024 x 1024 complex64 array: 750-850 ms;
+  `pc._native._cast(pc.matrix(a), "complex_float16")` (import as complex64, then the engine's
+  conversion) is ~5 ms. The dtype-converting import path is per element somewhere (probably the
+  Python-side NumPy conversion for a dtype NumPy lacks). Fix: import in the source dtype, then
+  `convert` in the engine.
+

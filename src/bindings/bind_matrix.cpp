@@ -22,7 +22,6 @@
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
@@ -244,10 +243,9 @@ py::object export_numpy(const MatrixBase& mat) {
     if (dt == DataType::COMPLEX_FLOAT16) {
         py::array_t<std::complex<float>> out(shape);
         std::complex<float>* dst = out.mutable_data();
-        const auto& c = static_cast<const pycauset::ComplexFloat16Matrix&>(src);
-        const pycauset::float16_t* re = c.real_data();
-        const pycauset::float16_t* im = c.imag_data();
-        for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = {static_cast<float>(re[k]), static_cast<float>(im[k])};
+        // NumPy has no complex32: complex64, exactly (review RESTRUCTURE 3.1 item 10).
+        const pycauset::complex_half* p = static_cast<const pycauset::DenseMatrix<pycauset::complex_half>&>(src).data();
+        for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = static_cast<std::complex<float>>(p[k]);
         return out;
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);

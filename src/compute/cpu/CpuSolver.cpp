@@ -12,9 +12,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -654,7 +652,7 @@ namespace {
 template <typename T>
 double sum_squares(const T* __restrict p, uint64_t len, double k) {
     auto sq = [k](const T& v) {
-        if constexpr (is_std_complex_v<T>) {
+        if constexpr (is_std_complex_v<T> || std::is_same_v<T, complex_half>) {
             const double re = k * static_cast<double>(v.real()), im = k * static_cast<double>(v.imag());
             return re * re + im * im;
         } else {

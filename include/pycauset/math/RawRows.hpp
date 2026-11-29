@@ -19,7 +19,6 @@
 
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -33,8 +32,6 @@ template <typename T, typename Src>
 inline constexpr bool has_raw_rows_v =
     std::is_same_v<Src, BitClosureMatrix>
         ? std::is_same_v<T, int32_t>  // C + C^T / C - C^T over causal bits, read as int32
-        : std::is_same_v<Src, ComplexFloat16Matrix>
-        ? std::is_same_v<T, std::complex<double>>  // its get() widens the two float16 planes
         : std::is_same_v<T, bool>
         ? (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>)
         : (std::is_same_v<Src, DenseMatrix<T>> || std::is_same_v<Src, TriangularMatrix<T>> ||
@@ -132,23 +129,6 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 const uint64_t* w = srow(j);
                 for (uint64_t i = std::max(i0, j + 1); i < i1; ++i)
                     if (bit_at(w, i - (j + 1))) dst[(i - i0) * cols + j] = sg;
-            }
-            return true;
-        } else if constexpr (std::is_same_v<Src, ComplexFloat16Matrix>) {
-            // Split real / imaginary float16 planes (no windows: the class has none).
-            const pycauset::float16_t* re = m.real_data();
-            const pycauset::float16_t* im = m.imag_data();
-            const uint64_t bc = m.base_cols();
-            for (uint64_t i = i0; i < i1; ++i) {
-                T* out = dst + (i - i0) * cols;
-                if (!m.is_transposed()) {
-                    const uint64_t b = i * bc;
-                    for (uint64_t j = 0; j < cols; ++j)
-                        out[j] = T(static_cast<double>(re[b + j]), static_cast<double>(im[b + j]));
-                } else {
-                    for (uint64_t j = 0; j < cols; ++j)
-                        out[j] = T(static_cast<double>(re[j * bc + i]), static_cast<double>(im[j * bc + i]));
-                }
             }
             return true;
         } else if constexpr (std::is_same_v<T, bool>) {

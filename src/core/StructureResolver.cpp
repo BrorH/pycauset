@@ -79,7 +79,7 @@ ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; 
 // complex structured result is written (the per-element structured paths are real-only), so
 // the Hermitian rules below require it.
 bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
-    return dt != DataType::COMPLEX_FLOAT16 &&  // its own storage class and kernel
+    return dt != DataType::COMPLEX_FLOAT16 &&  // its element-wise kernel writes dense results only
            a.get_structure() == t && b.get_structure() == t && a.get_data_type() == dt &&
            b.get_data_type() == dt && is_plain(a) && is_plain(b) && is_offered(t, dt);
 }

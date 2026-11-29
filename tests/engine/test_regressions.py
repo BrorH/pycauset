@@ -1716,6 +1716,42 @@ def test_6_2_no_openmp_runtime():
     assert out.stdout.split() == ["False"], out.stdout + out.stderr
 
 
+def test_4_1e_complex_float16_is_one_generic_class(tmp_path):
+    """PLAN 4.1e: dense complex_float16 had hand-written classes with split real / imaginary
+    float16 planes; it is DenseMatrix<complex_half> / DenseVector<complex_half> now, interleaved
+    like every structured complex_float16 class. Same values everywhere."""
+    rng = np.random.default_rng(5)
+    a = (rng.standard_normal((7, 5)) + 1j * rng.standard_normal((7, 5))).astype(np.complex64)
+    q = a.real.astype(np.float16).astype(np.float32) + 1j * a.imag.astype(np.float16).astype(np.float32)
+    m = pc.matrix(a, dtype="complex_float16")
+    assert type(m) is pc.DenseMatrix and m.dtype == "complex_float16"
+    assert pc._native._storage_bytes(m) == 7 * 5 * 4  # interleaved float16 pairs
+    np.testing.assert_array_equal(np.asarray(m), q)  # exported as complex64, exactly
+    np.testing.assert_array_equal(np.asarray(m.T), q.T)
+    np.testing.assert_array_equal(np.asarray(m * 2), (q * 2).astype(np.complex64))
+    s = m + m  # element-wise, rounded once to complex32
+    np.testing.assert_array_equal(np.asarray(s), (q + q).astype(np.complex64))
+    v = pc.vector(a[0], dtype="complex_float16")
+    np.testing.assert_array_equal(np.asarray(v), q[0])
+    v[1] = 3 - 2j
+    assert complex(v[1]) == 3 - 2j
+    w = m * 1j  # a view; a write folds it and keeps the imaginary parts
+    w[0, 0] = 1 + 1j
+    assert complex(w[0, 0]) == 1 + 1j and complex(w[1, 1]) == complex(q[1, 1] * 1j)
+    h = np.array([[1, 2 + 1j], [2 - 1j, 3]], dtype=np.complex64)
+    herm = pc.hermitian(pc.matrix(h, dtype="complex_float16"))  # pack_as row copy
+    assert herm.dtype == "complex_float16"
+    np.testing.assert_array_equal(np.asarray(herm), h)
+    # windows of structured complex_float16 matrices (a gather copy) keep their imaginary parts
+    t = pc._native._pack_as(pc.matrix(a[:5, :5], dtype="complex_float16"), "triangular", True)
+    np.testing.assert_array_equal(np.asarray(t[1:3, 0:4]), np.triu(q[:5, :5])[1:3, 0:4])
+    u = pc.UnitVector(3, 1, dtype="complex_float16") * (2 + 1j)
+    np.testing.assert_array_equal(np.asarray(u + u), np.array([0, 4 + 2j, 0], dtype=np.complex64))
+    path = tmp_path / "c16.pycauset"
+    pc.save(m, path)
+    np.testing.assert_array_equal(np.asarray(pc.load(path)), q)
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

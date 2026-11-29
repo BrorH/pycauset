@@ -110,7 +110,7 @@ For float32/float64, complex dtypes are first-class numeric types:
 
 Where applicable, BLAS-backed complex kernels are used.
 
-`complex_float16` is supported as a first-class dtype and is represented internally as a two-plane float16 storage model (real + imaginary).
+`complex_float16` is supported as a first-class dtype, stored as interleaved float16 pairs (real, imaginary: 4 bytes per element) in every structure.
 
 ### 4.3 Promotion with complex operands
 
@@ -168,7 +168,7 @@ A key fact:
 - `bit` is **1 bit / element**
 - `int32` is **32 bits / element** (32× larger)
 - `float64` is **64 bits / element** (64× larger)
-- complex variants are typically **2×** the storage of their base dtype (two planes)
+- complex variants are **2×** the storage of their base dtype (a real and an imaginary part)
 
 So widening a 100GB bit dataset can easily become multi-terabyte storage.
 

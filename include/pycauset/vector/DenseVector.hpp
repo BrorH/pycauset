@@ -69,7 +69,8 @@ public:
     }
 
     double element_as_double(uint64_t i) const override {
-        if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+        if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
+                      std::is_same_v<T, complex_half>) {
             throw std::runtime_error("Complex vector does not support get_element_as_double; use get_element_as_complex");
         }
         return view_value(get(i), scalar_, is_conjugated()).real();  // the one view rule (ViewValue.hpp)

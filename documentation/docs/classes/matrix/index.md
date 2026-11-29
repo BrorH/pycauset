@@ -15,8 +15,8 @@ PyCauset has one class per **storage structure**. The element type is an attribu
 | [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | nothing (read-only) | all 15 |
 
 A complex `SymmetricMatrix` (`A == A.T`) and a `HermitianMatrix` (`A == A.conj().T`) are
-different structures. Structured `complex_float16` stores interleaved float16 pairs
-(4 bytes per element); dense `complex_float16` stores split real/imaginary planes.
+different structures. `complex_float16` stores interleaved float16 pairs (4 bytes per element)
+in every structure.
 A combination that does not exist raises `ValueError` saying why.
 
 All of them share the methods of [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]].

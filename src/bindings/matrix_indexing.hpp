@@ -28,7 +28,6 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
@@ -678,14 +677,12 @@ inline py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
 template <typename M>
 auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double> s, bool conj) {
     using E = element_of_t<M>;
-    if constexpr (std::is_same_v<M, pycauset::ComplexFloat16Matrix>) {
-        return pycauset::view_value(typed.get(i, j), s, conj);  // its get / set speak complex128
-    } else if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) {
+    if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) {
         return pycauset::scalar::wrap_scale(typed.get(i, j), static_cast<int64_t>(s.real()));
     } else if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
                          std::is_same_v<E, pycauset::complex_half>) {
-        // (complex_half, the structured complex_float16 element, fell to the real branch below:
-        // a write into a view of one dropped every imaginary part.)
+        // (complex_half, the complex_float16 element, fell to the real branch below: a write
+        // into a view of one dropped every imaginary part.)
         return static_cast<E>(pycauset::view_value(typed.get(i, j), s, conj));
     } else {
         return static_cast<E>(pycauset::view_value(typed.get(i, j), s, false).real());
@@ -878,7 +875,9 @@ template <typename E>
 E chunk_value(const ValueChunk& c, size_t t) {
     if constexpr (std::is_same_v<E, bool>) return c.ints[t] != 0;
     else if constexpr (std::is_integral_v<E>) return static_cast<E>(c.ints[t]);
-    else if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>>) return static_cast<E>(c.values[t]);
+    else if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
+                       std::is_same_v<E, pycauset::complex_half>)
+        return static_cast<E>(c.values[t]);
     else return static_cast<E>(c.values[t].real());
 }
 

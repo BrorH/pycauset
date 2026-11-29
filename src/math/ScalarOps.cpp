@@ -20,7 +20,6 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -246,6 +245,8 @@ R convert_in(In v) {
         return static_cast<R>(v);
     } else if constexpr (std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) {
         return static_cast<R>(v);  // complex to complex
+    } else if constexpr (std::is_same_v<In, complex_half>) {
+        return static_cast<R>(static_cast<std::complex<double>>(v));  // exact widening, then R
     } else {
         using V = typename R::value_type;
         return R(static_cast<V>(v), V(0));
@@ -472,7 +473,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // (Bit sources for every result type: unpacking is the whole cost, and bit arithmetic
     // counts in int32, so R is never bool's own type.)
     if constexpr (has_raw_rows_v<In, Src> &&
-                  (fast_pair || std::is_same_v<In, bool> || std::is_same_v<Src, ComplexFloat16Matrix>)) {
+                  (fast_pair || std::is_same_v<In, bool> || std::is_same_v<In, complex_half>)) {
         // At least 32 tiles when there are rows for it: ParallelFor runs fewer items inline.
         const uint64_t TILE = std::clamp<uint64_t>(rows / 32, 1, 32);
         const uint64_t tiles = (rows + TILE - 1) / TILE;
@@ -588,10 +589,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         // Complex inputs (complex results only): typed and contiguous instead of a full copy
         // through the wide reader (c + 1j was 5 ms for 1024 x 1024).
         PYCAUSET_TRY_DENSE(std::complex<float>) PYCAUSET_TRY_DENSE(std::complex<double>)
-        // complex_float16 storage (two float16 planes), read as complex128 in bulk.
-        if (auto* m = dynamic_cast<const ComplexFloat16Matrix*>(&a); m && sc == std::complex<double>(1.0, 0.0) &&
-                                                                      !a.is_conjugated())
-            return run<R, std::complex<double>>(*m, a, op, s, false, false, keep_structure);
+        // complex_float16 storage (interleaved complex_half), read in bulk.
+        if (auto* m = dynamic_cast<const DenseMatrix<complex_half>*>(&a); m && sc == std::complex<double>(1.0, 0.0) &&
+                                                                           !a.is_conjugated())
+            return run<R, complex_half>(*m, a, op, s, false, false, keep_structure);
         // Structured complex inputs: the typed bulk-tile path (they went through a full
         // complex128 copy and a per-element operator switch: 0.25x NumPy).
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
@@ -786,25 +787,21 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     }
     if (dt == DataType::COMPLEX_FLOAT16) {
         // A plain dense complex64 / complex128 source (the usual one: a complex32 operation
-        // computes in complex64) converts straight into the two planes, without the
-        // complex128 copy.
+        // computes in complex64) converts straight into complex_half, without the complex128
+        // copy; anything else through the exact complex128 conversion, then one rounding.
         auto direct = [&](auto tag) -> std::unique_ptr<MatrixBase> {
             using C = typename decltype(tag)::type;
             const auto* d = dynamic_cast<const DenseMatrix<C>*>(&a);
             if (!d || !is_plain(a) || a.is_subview() || a.cols() != a.base_cols()) return nullptr;
             const C* src = d->data();
-            std::unique_ptr<ComplexFloat16Matrix> out;
+            std::unique_ptr<DenseMatrix<complex_half>> out;
             {
-                UninitializedStorage u;  // both planes are written below
-                out = std::make_unique<ComplexFloat16Matrix>(rows, cols, std::string());
+                UninitializedStorage u;  // every element is written below
+                out = std::make_unique<DenseMatrix<complex_half>>(rows, cols, std::string());
             }
-            pycauset::float16_t* re = out->real_data();
-            pycauset::float16_t* im = out->imag_data();
+            complex_half* dst = out->data();
             ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                for (size_t k = k0; k < k1; ++k) {
-                    re[k] = pycauset::float16_t(static_cast<double>(src[k].real()));
-                    im[k] = pycauset::float16_t(static_cast<double>(src[k].imag()));
-                }
+                for (size_t k = k0; k < k1; ++k) dst[k] = complex_half(src[k]);
             });
             return out;
         };
@@ -812,14 +809,14 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         if (auto r = direct(type_tag<std::complex<double>>{})) return r;
         auto wide = run_exact(a, DataType::COMPLEX_FLOAT64, ScalarOpKind::Mul, ScalarArg::from_int64(1), false);
         const std::complex<double>* src = static_cast<const DenseMatrix<std::complex<double>>&>(*wide).data();
-        auto out = std::make_unique<ComplexFloat16Matrix>(rows, cols, std::string());
-        pycauset::float16_t* re = out->real_data();
-        pycauset::float16_t* im = out->imag_data();
-        ParallelFor(0, rows, [&](size_t i) {
-            for (uint64_t j = 0; j < cols; ++j) {
-                re[i * cols + j] = pycauset::float16_t(src[i * cols + j].real());
-                im[i * cols + j] = pycauset::float16_t(src[i * cols + j].imag());
-            }
+        std::unique_ptr<DenseMatrix<complex_half>> out;
+        {
+            UninitializedStorage u;
+            out = std::make_unique<DenseMatrix<complex_half>>(rows, cols, std::string());
+        }
+        complex_half* dst = out->data();
+        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) dst[k] = complex_half(src[k]);
         });
         return out;
     }
@@ -1022,7 +1019,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
             constexpr Structure S = decltype(st)::value;
             if constexpr (offered<S, T>()) {
                 auto& dst = static_cast<typename ClassOf<S, T>::type&>(*out);
-                using E = structured_element_t<T>;
+                using E = T;
                 constexpr bool packed_rows = S == Structure::TRIANGULAR || S == Structure::SYMMETRIC ||
                                              S == Structure::ANTISYMMETRIC || S == Structure::HERMITIAN ||
                                              S == Structure::SKEW_HERMITIAN;
@@ -1047,8 +1044,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                             out_row[w] = v;
                         }
                     });
-                } else if constexpr (packed_rows && !std::is_same_v<T, bool> &&
-                                     !std::is_same_v<T, complex_float16_marker>) {
+                } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
                     const T* sp = src.data();
                     char* base = reinterpret_cast<char*>(dst.data());
                     ParallelFor(0, n, [&](size_t i) {
@@ -1080,7 +1076,7 @@ std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {
         using T = typename decltype(tag)::type;
         const auto& src = static_cast<const typename DenseMatrixOf<T>::type&>(*row);
         auto& dst = static_cast<typename ClassOf<Structure::DIAGONAL, T>::type&>(*out);
-        using E = structured_element_t<T>;
+        using E = T;
         for (uint64_t i = 0; i < n; ++i) dst.set_diagonal(i, E(src.get(0, i)));
     });
     return out;

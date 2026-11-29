@@ -11,9 +11,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -211,7 +209,7 @@ namespace {
     }
 
     template <typename Op>
-    void binary_op_complex16_impl(const MatrixBase& a, const MatrixBase& b, ComplexFloat16Matrix& out, Op op) {
+    void binary_op_complex16_impl(const MatrixBase& a, const MatrixBase& b, DenseMatrix<complex_half>& out, Op op) {
         const uint64_t rows = out.rows();
         const uint64_t cols = out.cols();
         if (!is_broadcast_compatible_dim(a.rows(), rows) ||
@@ -223,8 +221,27 @@ namespace {
 
         const bool t_c = out.is_transposed();
         const uint64_t storage_cols = out.base_cols();
-        pycauset::float16_t* rdst = out.real_data();
-        pycauset::float16_t* idst = out.imag_data();
+        complex_half* dst = out.data();
+
+        // Two plain complex_float16 operands of the result's shape (the common case): straight
+        // from the interleaved buffers, widened to complex128, rounded once (no row buffers).
+        {
+            const auto* da = dynamic_cast<const DenseMatrix<complex_half>*>(&a);
+            const auto* db = dynamic_cast<const DenseMatrix<complex_half>*>(&b);
+            if (da && db && !t_c && is_plain(a) && is_plain(b) && a.rows() == rows && a.cols() == cols &&
+                b.rows() == rows && b.cols() == cols && storage_cols == cols && a.base_cols() == cols &&
+                b.base_cols() == cols) {
+                const complex_half* pa = da->data();
+                const complex_half* pb = db->data();
+                ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+                    for (size_t k = k0; k < k1; ++k)
+                        dst[k] = complex_half(op(static_cast<std::complex<double>>(pa[k]),
+                                                 static_cast<std::complex<double>>(pb[k])));
+                });
+                out.set_scalar(1.0);
+                return;
+            }
+        }
 
         // Operands through the typed row reader (complex128 rows, a block at a time), rounded
         // once to complex32; the per-element accessor only for operands it cannot read.
@@ -241,8 +258,7 @@ namespace {
                     for (uint64_t j = 0; j < cols; ++j) {
                         const std::complex<double> vc = op(ba[(i - i0) * cols + j], bb[(i - i0) * cols + j]);
                         const uint64_t idx = t_c ? (j * storage_cols + i) : (i * storage_cols + j);
-                        rdst[idx] = pycauset::float16_t(vc.real());
-                        idst[idx] = pycauset::float16_t(vc.imag());
+                        dst[idx] = complex_half(vc);
                     }
                 });
             }
@@ -263,8 +279,7 @@ namespace {
                 const std::complex<double> vc = op(va, vb);
                 const uint64_t idx = t_c ? (static_cast<uint64_t>(j) * storage_cols + static_cast<uint64_t>(i))
                                         : (static_cast<uint64_t>(i) * storage_cols + static_cast<uint64_t>(j));
-                rdst[idx] = pycauset::float16_t(vc.real());
-                idst[idx] = pycauset::float16_t(vc.imag());
+                dst[idx] = complex_half(vc);
             }
         });
 
@@ -664,7 +679,7 @@ void elementwise(const char* name, EwOp op, const MatrixBase& a, const MatrixBas
     const std::string trace = std::string("cpu.") + name + "." + dtype_tag(dtype);
     debug_trace::set_last(trace.c_str());
     if (dtype == DataType::COMPLEX_FLOAT16) {
-        auto* out = dynamic_cast<ComplexFloat16Matrix*>(&result);
+        auto* out = dynamic_cast<DenseMatrix<complex_half>*>(&result);
         if (!out) throw std::logic_error(std::string("CpuSolver::") + name + ": complex_float16 result type mismatch");
         binary_op_complex16_impl(a, b, *out, f);
         return;
@@ -675,7 +690,7 @@ void elementwise(const char* name, EwOp op, const MatrixBase& a, const MatrixBas
     }
     visit_dtype(dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, pycauset::complex_float16_marker>) {
+        if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, complex_half>) {
             throw std::logic_error("unreachable");  // handled above
         } else {
             if constexpr (std::is_integral_v<T>) {

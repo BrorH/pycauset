@@ -5,10 +5,8 @@
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
-#include "pycauset/matrix/ComplexFloat16Matrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
-#include "pycauset/vector/ComplexFloat16Vector.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -26,8 +24,8 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
             using E = std::decay_t<decltype(typed.get(0, 0))>;
             const uint64_t k = u.get_active_index();
             if constexpr (std::is_same_v<E, bool>) typed.set(0, k, z.real() != 0.0);
-            else if constexpr (std::is_same_v<E, std::complex<double>>) typed.set(0, k, z);  // incl. complex_float16
-            else if constexpr (std::is_same_v<E, std::complex<float>>) typed.set(0, k, E(z));
+            else if constexpr (std::is_same_v<E, std::complex<double>>) typed.set(0, k, z);
+            else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, complex_half>) typed.set(0, k, E(z));
             else if constexpr (std::is_integral_v<E>) typed.set(0, k, static_cast<E>(static_cast<int64_t>(z.real())));
             else typed.set(0, k, static_cast<E>(z.real()));
         });
