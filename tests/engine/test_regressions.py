@@ -3189,3 +3189,17 @@ def test_pickling_a_lower_triangular_matrix_keeps_its_values():
             r = f(m)
             assert type(r) is type(m) and r.dtype == m.dtype and r.is_transposed()
             np.testing.assert_array_equal(to_np(r), to_np(m))
+
+
+def test_pickling_keeps_complex_float16():
+    """complex_float16 exports as complex64 (NumPy has no complex32): a pickled complex_float16
+    matrix or vector came back complex_float32. The pickle carries the dtype name."""
+    import copy
+    import pickle
+
+    for x in (pc.matrix(np.arange(4.0).reshape(2, 2) + 1j, dtype="complex_float16"),
+              pc.vector(np.arange(3.0) - 1j, dtype="complex_float16")):
+        for f in (lambda y: pickle.loads(pickle.dumps(y)), copy.deepcopy):
+            r = f(x)
+            assert type(r) is type(x) and r.dtype == "complex_float16"
+            np.testing.assert_array_equal(to_np(r), to_np(x))

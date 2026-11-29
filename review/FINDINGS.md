@@ -2055,3 +2055,5 @@ the entry (the history is useful). New findings go at the bottom with the next f
   `C.T * 2`) exported its logical (lower) values and rebuilt them with `_pack_as(.., "triangular")`,
   which keeps the upper triangle: the copy was all zeros. `__reduce__` now pickles the upper
   storage and transposes back, as it did for vectors. `test_pickling_a_lower_triangular_matrix_keeps_its_values`.
+- Same check: a pickled complex_float16 matrix or vector came back complex_float32 (the export is
+  complex64); the pickle carries the dtype name. `test_pickling_keeps_complex_float16`.

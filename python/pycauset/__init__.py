@@ -321,8 +321,9 @@ def _install_array_export_hook(native_type: Any) -> None:
     setattr(native_type, "__pycauset_array_wrapped__", True)
 
 
-def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool) -> Any:
-    """Rebuild a pickled matrix or vector: its values, then its structure class."""
+def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dtype: str | None = None) -> Any:
+    """Rebuild a pickled matrix or vector: its values (in `dtype`: complex_float16 exports as
+    complex64, NumPy has no complex32), then its structure class."""
     if structure == "unit_vector":
         k = int(_np.flatnonzero(arr)[0]) if _np.any(arr) else 0
         out = UnitVector(arr.shape[0], k, dtype=_matrix_api.dtype_or_raise(arr.dtype))
@@ -333,7 +334,7 @@ def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool) ->
         if arr.size and arr[0, 0] != 1:
             out = out * arr[0, 0].item()
     else:
-        out = asarray(arr)
+        out = asarray(arr, dtype=dtype)
         if structure not in ("dense", "vector"):
             out = _native._pack_as(out, structure, has_diagonal)
     return out.T if transposed else out
@@ -350,7 +351,7 @@ def _reduce(self: Any) -> Any:
     # (session 10, pickling the new views).
     transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
     arr = to_numpy(self.T if transposed else self, allow_huge=True)
-    return (_unpickle, (arr, structure, has_diagonal, transposed))
+    return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
 
 
 # The native __setitem__ takes every key and value itself (NumPy scalars included; cast errors
