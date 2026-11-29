@@ -98,10 +98,14 @@ Counts at the last commit: 6,740 / 6,710 / 45 / 4. A drop in a count is a failur
   `PersistentObject::view_origin`. Matvec / vecmat / `eigvals_arnoldi` and integer sums read the
   bits; `eigvals_skew` / `eig_skew` are dense solves (documented; a top-k solver is a lead in
   PLAN L2).
-- Randomized tests (session 10): `test_lazy_sweep.py` (lazy == eager on 4,000 random
-  expressions) and `test_numpy_sweep.py` (compositions and their linear algebra against NumPy,
-  in RAM and file-backed, the causal matrix against NumPy with C as int32). Both found real
-  bugs; extend them when adding an operation or a view.
+- Randomized and table tests (session 10): `test_lazy_sweep.py` (lazy == eager on 4,000 random
+  expressions), `test_numpy_sweep.py` (matrix and vector compositions and their linear algebra
+  against NumPy, in RAM and file-backed; the causal matrix against NumPy with C as int32; integer
+  boundaries) and `test_round_trips.py` (save / load, pickle, copy of 27 kinds). They found real
+  bugs (F-143, F-145, the lazy-contract class breaks, norms skipping nan, ...); extend them when
+  adding an operation, a view or a structure. Exploratory sweeps run but not kept as tests
+  (block matrices, special values, shapes, assignment, error classes) are clean apart from the
+  documented rules and F-144 (open, low: inf inputs to inv / solve / complex det).
 - Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
   as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 
