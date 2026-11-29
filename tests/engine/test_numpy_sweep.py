@@ -106,3 +106,70 @@ def test_random_compositions_match_numpy_file_backed():
     finally:
         pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
     assert not bad, bad[:10]
+
+
+def _spectrum(x):
+    return np.sort_complex(np.asarray(x, dtype=complex).ravel())
+
+
+REDUCERS = {
+    "det": (lambda a: np.linalg.det(a), lambda m: pc.det(m)),
+    "slogdet": (lambda a: np.linalg.slogdet(a)[1], lambda m: pc.slogdet(m)[1]),
+    "trace": (lambda a: np.trace(a), lambda m: pc.trace(m)),
+    "sum": (lambda a: np.sum(a), lambda m: pc.sum(m)),
+    "fro": (lambda a: np.linalg.norm(a), lambda m: pc.norm(m)),
+    "norm1": (lambda a: np.linalg.norm(a, 1), lambda m: pc.norm(m, 1)),
+    "norm2": (lambda a: np.linalg.norm(a, 2), lambda m: pc.norm(m, 2)),
+    "inv": (lambda a: np.linalg.inv(a), lambda m: pc.to_numpy(pc.inv(m))),
+    "solve": (lambda a: np.linalg.solve(a, np.arange(a.shape[0]) + 1.0),
+              lambda m: pc.to_numpy(pc.solve(m, pc.vector(np.arange(m.shape[0]) + 1.0)))),
+    "eigvals": (lambda a: _spectrum(np.linalg.eigvals(a)), lambda m: _spectrum(pc.to_numpy(pc.eigvals(m)))),
+    "svdvals": (lambda a: np.linalg.svd(a, compute_uv=False), lambda m: pc.to_numpy(pc.svd(m)[1])),
+    "rank": (lambda a: np.linalg.matrix_rank(a), lambda m: pc.matrix_rank(m)),
+    "pinv": (lambda a: np.linalg.pinv(a), lambda m: pc.to_numpy(pc.pinv(m))),
+    "matvec": (lambda a: a @ (np.arange(a.shape[1]) - 1.5),
+               lambda m: pc.to_numpy(m @ pc.vector(np.arange(m.shape[1]) - 1.5))),
+}
+NEEDS_REGULAR = {"det", "slogdet", "inv", "solve", "eigvals", "rank", "pinv"}
+
+
+def _close(x, y):
+    x, y = np.asarray(x, dtype=complex), np.asarray(y, dtype=complex)
+    if x.shape != y.shape:
+        return False
+    scale = max(1.0, float(np.nanmax(np.abs(y))) if y.size else 1.0)
+    return np.allclose(x, y, rtol=1e-6, atol=1e-8 * scale, equal_nan=True)
+
+
+@pytest.mark.parametrize("seed", [21, 23])
+def test_linear_algebra_of_random_compositions_matches_numpy(seed):
+    """det, slogdet, trace, sum, norms, inv, solve, eigvals, singular values, rank, pinv and
+    matvec of the composed views, twice each (the second call may come from the derived-value
+    cache). Ill-conditioned inputs (cond > 1e8) are skipped for the functions that need a
+    regular matrix: both libraries return round-off there."""
+    rng = random.Random(seed)
+    bad = []
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        for _ in range(1200):
+            f, name = _expression(rng, rng.choice([1, 2, 3]))
+            rname = rng.choice(list(REDUCERS))
+            np_fn, pc_fn = REDUCERS[rname]
+            try:
+                a = np.asarray(f(_np_sources(), "np"))
+                if rname in NEEDS_REGULAR and (a.shape[0] != a.shape[1] or np.linalg.cond(a) > 1e8):
+                    continue
+                want = np.asarray(np_fn(a))
+            except Exception as e:
+                want = e
+            try:
+                m = f(_pc_sources(), "pc")
+                got, again = np.asarray(pc_fn(m)), np.asarray(pc_fn(m))
+            except Exception as e:
+                got = again = e
+            if isinstance(want, Exception) or isinstance(got, Exception):
+                if isinstance(want, Exception) != isinstance(got, Exception):
+                    bad.append((rname, name, repr(want)[:50], repr(got)[:50]))
+            elif not _close(got, want) or not _close(again, want):
+                bad.append((rname, name))
+    assert not bad, bad[:10]

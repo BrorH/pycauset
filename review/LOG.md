@@ -957,3 +957,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   transposes, conjugation, identity shifts, windows (stepped too) and + - * @ over five sources,
   in RAM and file-backed. 15,000 + 12,000 + 2,400 expressions in the exploratory runs: no value,
   dtype or raise difference (with the causal source, only the documented bool counting, F-013).
+  Also the linear algebra of the composed views (det, slogdet, trace, sum, norms, inv, solve,
+  eigvals, singular values, rank, pinv, matvec, each twice for the cache): 11,000 comparisons
+  clean once ill-conditioned inputs are left out (the first run's 23 "differences" were all
+  singular matrices, where both libraries return round-off).
