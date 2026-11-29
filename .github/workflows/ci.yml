@@ -16,7 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install ruff
+      # Pinned: ruff's rules change between releases (0.8 flags F811 / UP038 where 0.16 does not);
+      # move the pin and fix the findings together.
+      - run: python -m pip install ruff==0.16.9
       - run: ruff check python tests benchmarks tools
 
   docs:

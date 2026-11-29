@@ -216,8 +216,6 @@ def set_backing_dir(path: str | Path) -> Path:
     """
     import warnings
 
-    from ._internal.warnings import PyCausetStorageWarning
-
     new_root = Path(path).expanduser().resolve()
 
     try:
@@ -928,7 +926,7 @@ def causet(
     *,
     n: int | None = None,
     density: float | None = None,
-    spacetime=None,
+    spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
     seed: int | str | None = None,
     matrix=None,
 ) -> CausalSet:
