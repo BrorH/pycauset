@@ -55,9 +55,22 @@ inline bool u64_to_py_ssize(uint64_t v, Py_ssize_t* out) {
 // Inner product of two vectors (orientation ignored, no conjugation, like np.dot).
 // The engine's one dot (math/LinearAlgebra.cpp `dot`: matmul's rule), its 1 x 1 result read as
 // a Python scalar.
+// The products' dtype warnings, as the matrix bindings' (review 3.3 C-6: v @ M, dot and the
+// NumPy-operand products did not warn about a float32 result of float32 and float64 operands).
+inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
+    maybe_warn_float_underpromotion(name, op, da, db);
+    maybe_warn_bit_promotes_to_int32(name, op, da, db);
+}
+
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
+    warn_product("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
     const auto r = pycauset::dot(a, b);
     return pycauset_bindings::indexing::element_get(*r, 0, 0);
+}
+
+inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
+    warn_product("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
+    return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
 }
 
 // ---------------------------------------------------------------------------------------
@@ -435,15 +448,7 @@ void bind_vector_classes(py::module_& m) {
             py::arg("other"), py::is_operator())
         .def(
             "__matmul__",
-            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) {
-                maybe_warn_bit_promotes_to_int32(
-                    "matmul",
-                    promotion::BinaryOp::VectorMatrixMultiply,
-                    a.get_data_type(),
-                    mtx->get_data_type());
-                auto out = pycauset::vector_matrix_multiply(a, *mtx);
-                return std::shared_ptr<VectorBase>(out.release());
-            },
+            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
             py::arg("other"), py::is_operator())
         // NumPy operands, as matrices take them (review 3.6 C-7): v @ arr and arr @ v (NumPy
         // defers to us, __array_ufunc__ = None). 1-D: the dot; 2-D: the vector-matrix product.
@@ -451,11 +456,7 @@ void bind_vector_classes(py::module_& m) {
             "__matmul__",
             [](const VectorBase& a, const py::array& b) -> py::object {
                 if (b.ndim() == 1) return vector_dot(a, *vector_from_numpy(b));
-                if (b.ndim() == 2) {
-                    auto m = matrix_from_numpy(b);
-                    return py::cast(std::shared_ptr<VectorBase>(
-                        pycauset::vector_matrix_multiply(a, *m).release()));
-                }
+                if (b.ndim() == 2) return py::cast(vecmat(a, *matrix_from_numpy(b)));
                 throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
             },
             py::arg("other"), py::is_operator())
@@ -465,8 +466,8 @@ void bind_vector_classes(py::module_& m) {
                 if (b.ndim() == 1) return vector_dot(*vector_from_numpy(b), a);
                 if (b.ndim() == 2) {
                     auto m = matrix_from_numpy(b);
-                    return py::cast(std::shared_ptr<VectorBase>(
-                        pycauset::matrix_vector_multiply(*m, a).release()));
+                    warn_product("matmul", promotion::BinaryOp::MatrixVectorMultiply, m->get_data_type(), a.get_data_type());
+                    return py::cast(std::shared_ptr<VectorBase>(pycauset::matrix_vector_multiply(*m, a).release()));
                 }
                 throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
             },

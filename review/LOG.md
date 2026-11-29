@@ -975,3 +975,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (test added).
 - Review 3.10 C-8 leftover: block-matrix comparisons are element-wise (a bool BlockMatrix through
   the one element-wise orchestrator; grids and scalars); `bm == bm` was Python identity.
+- Review 3.3 C-6 (vectors): v @ M, pc.dot and the NumPy-operand products warn about a float32
+  result of float32 and float64 operands, as the matrix products do (one `warn_product` helper).

@@ -2981,3 +2981,19 @@ def test_3_7_C6_export_guard_is_memory_error_and_complex_none_is_nan_nan():
     a[0, 0] = None
     assert np.isnan(complex(z[0, 0]).real) and np.isnan(complex(z[0, 0]).imag)
     assert np.isnan(a[0, 0].real) and np.isnan(a[0, 0].imag)
+
+
+def test_3_3_C6_vector_products_warn_about_float32_results():
+    """Review 3.3 C-6 (vectors): v @ M, pc.dot and the NumPy-operand products did not warn that
+    float32 and float64 operands give float32 (matrix products and vector + vector did)."""
+    v32, v64 = pc.vector(np.ones(2), dtype="float32"), pc.vector(np.ones(2))
+    m64 = pc.matrix(np.ones((2, 2)))
+    products = {"v @ M": lambda: v32 @ m64, "dot": lambda: pc.dot(v32, v64), "v @ v": lambda: v32 @ v64,
+                "v @ ndarray": lambda: v32 @ np.ones((2, 2)), "ndarray @ v": lambda: np.ones((2, 2)) @ v32,
+                "M @ v": lambda: m64 @ v32}
+    for name, f in products.items():
+        with pytest.warns(pc.PyCausetDTypeWarning):
+            f()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pc.dot(v64, v64), v64 @ m64  # same dtypes: no warning
