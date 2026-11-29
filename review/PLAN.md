@@ -409,9 +409,10 @@ are engine-owned metadata on the storage).
 - [~] D.4 Matrix-valued results (inverse, eigenvectors, factors) as container sections. Session
       10: in memory for `inv`, `eig`, `eigh` (`cached_matrix` / `cached_pair`, DerivedCache.hpp):
       copy-on-write clones, kept only for RAM results of at most 64 MiB (a kept result lives as
-      long as its matrix). `test_D4_inverse_and_eigenvectors_are_cached_while_small`. Open: the
-      factorizations (cholesky, qr, lu, full svd) and saving them as container sections (a
-      format change).
+      long as its matrix). `test_D4_inverse_and_eigenvectors_are_cached_while_small`; the
+      factorizations too (cholesky, lu, qr per mode, full svd per full_matrices: `cached_tuple`,
+      `test_D4_factorizations_are_cached`). Open: saving them as container sections (a format
+      change).
 - [ ] D.5 Closures and expression nodes (with phase L)
 
 ## Phase 5: Documentation truth pass

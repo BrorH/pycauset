@@ -15,6 +15,8 @@
 #include <atomic>
 #include <cstdio>
 #include <string>
+#include <tuple>
+#include <utility>
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
@@ -107,13 +109,13 @@ std::unique_ptr<O> clone_as(const O& o) { return std::unique_ptr<O>(static_cast<
 
 // compute() through m's cache when keep(result) allows; Held is the stored (shared) form.
 template <typename Held, typename F, typename ToHeld, typename FromHeld, typename Keep>
-auto cached_if(const MatrixBase& m, const char* quantity, F&& compute, ToHeld&& to_held, FromHeld&& from_held, Keep&& keep)
-    -> decltype(compute()) {
+auto cached_if(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
+               FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
     if (!enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
-    const std::string key = view_key(m, quantity, "");
+    const std::string key = view_key(m, quantity, params);
     std::any hit;
     if (mapper->cache_get(key, hit)) {
         if (const Held* h = std::any_cast<Held>(&hit)) {
@@ -136,7 +138,7 @@ std::unique_ptr<MatrixBase> cached_matrix(const MatrixBase& m, const char* quant
     using derived_cache::clone_as;
     using Held = std::shared_ptr<const MatrixBase>;
     return derived_cache::cached_if<Held>(
-        m, quantity, std::forward<F>(compute),
+        m, quantity, "", std::forward<F>(compute),
         [](const std::unique_ptr<MatrixBase>& r) { return Held(clone_as(*r)); },
         [](const Held& h) { return clone_as(*h); },
         [](const std::unique_ptr<MatrixBase>& r) { return derived_cache::keepable(*r); });
@@ -150,10 +152,24 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(
     using Held = std::pair<std::shared_ptr<const VectorBase>, std::shared_ptr<const MatrixBase>>;
     using Result = std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>>;
     return derived_cache::cached_if<Held>(
-        m, quantity, std::forward<F>(compute),
+        m, quantity, "", std::forward<F>(compute),
         [](const Result& r) { return Held(clone_as(*r.first), clone_as(*r.second)); },
         [](const Held& h) { return Result(clone_as(*h.first), clone_as(*h.second)); },
         [](const Result& r) { return derived_cache::keepable(*r.first) && derived_cache::keepable(*r.second); });
+}
+
+// Tuples of factors (lu, qr, the full svd): every part kept or none.
+template <typename... Ts, typename F>
+std::tuple<std::unique_ptr<Ts>...> cached_tuple(const MatrixBase& m, const char* quantity, const std::string& params,
+                                                F&& compute) {
+    using derived_cache::clone_as;
+    using Held = std::tuple<std::shared_ptr<const Ts>...>;
+    using Result = std::tuple<std::unique_ptr<Ts>...>;
+    return derived_cache::cached_if<Held>(
+        m, quantity, params, std::forward<F>(compute),
+        [](const Result& r) { return std::apply([](const auto&... p) { return Held(clone_as(*p)...); }, r); },
+        [](const Held& h) { return std::apply([](const auto&... p) { return Result(clone_as(*p)...); }, h); },
+        [](const Result& r) { return std::apply([](const auto&... p) { return (derived_cache::keepable(*p) && ...); }, r); });
 }
 
 }  // namespace pycauset

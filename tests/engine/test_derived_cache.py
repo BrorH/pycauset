@@ -235,3 +235,33 @@ def test_D4_inverse_and_eigenvectors_are_cached_while_small(m):
     before = _hits()
     pc.inv(big)
     assert _hits() == before
+
+
+def test_D4_factorizations_are_cached(m):
+    """PLAN D.4: cholesky, lu, qr and the full svd are kept like the inverse (independent
+    copies; separate entries per qr mode / svd full_matrices)."""
+    mat, a = m
+    spd = pc.matrix(a @ a.T + 6 * np.eye(a.shape[0]))
+    cases = {
+        "cholesky": lambda: (pc.cholesky(spd),),
+        "lu": lambda: tuple(pc.lu(mat)),
+        "qr": lambda: tuple(pc.qr(mat)),
+        "qr complete": lambda: tuple(pc.qr(mat, mode="complete")),
+        "svd": lambda: tuple(pc.svd(mat)),
+        "svd reduced": lambda: tuple(pc.svd(mat, full_matrices=False)),
+    }
+    for name, f in cases.items():
+        first = [np.asarray(x).copy() for x in f()]
+        before = _hits()
+        again = f()
+        assert _hits() == before + 1, name
+        for x, y in zip(again, first):
+            np.testing.assert_array_equal(np.asarray(x), y)
+        if isinstance(again[0], pc.MatrixBase):
+            again[0][0, 0] = 99.0  # independent of the cache
+        for x, y in zip(f(), first):
+            np.testing.assert_array_equal(np.asarray(x), y)
+    q, r = pc.qr(mat)
+    np.testing.assert_allclose(np.asarray(q) @ np.asarray(r), a, atol=1e-10)
+    p, l, u = pc.lu(mat)
+    np.testing.assert_allclose(np.asarray(p) @ np.asarray(l) @ np.asarray(u), a, atol=1e-10)

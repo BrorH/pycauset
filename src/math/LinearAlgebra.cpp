@@ -847,17 +847,22 @@ static void require_square(const MatrixBase& a, const char* op) {
 // structure and view in the LAPACK dtype. Not positive definite: std::domain_error.
 std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& result_file) {
     require_square(a, "cholesky");
+    auto compute = [&]() -> std::unique_ptr<MatrixBase> {
     DataType dt;
     auto h = lapack_input(a, dt);
     auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE, result_file);
     ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
     return out;
+    };
+    // A named result file is the caller's: computed into it, not kept (PLAN D.4).
+    return result_file.empty() ? cached_matrix(a, "cholesky", compute) : compute();
 }
 
 // LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
 // L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
+    return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {  // PLAN D.4
     DataType dt;
     auto h = lapack_input(a, dt);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
@@ -866,11 +871,13 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
     ComputeContext::instance().get_device()->lu(h ? *h : a, *p, *l, *u);
     return std::make_tuple(std::move(p), std::move(l), std::move(u));
+    });
 }
 
 // QR, NumPy's qr: reduced Q (m, k) and R (k, n), or complete Q (m, m) and R (m, n); any dtype,
 // structure and view in the LAPACK dtype.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete) {
+    return cached_tuple<MatrixBase, MatrixBase>(a, "qr", complete ? "complete" : "reduced", [&] {  // PLAN D.4
     DataType dt;
     auto h = lapack_input(a, dt);
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
@@ -878,6 +885,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
     ComputeContext::instance().get_device()->qr(h ? *h : a, *q, *r);
     return std::make_tuple(std::move(q), std::move(r));
+    });
 }
 
 static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
@@ -896,7 +904,8 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
         auto vt = ObjectFactory::create_matrix(0, a.cols(), dt, Structure::DENSE, "");
         return std::make_tuple(std::move(u), std::move(s), std::move(vt));
     }
-    return svd_compute(a, full_matrices, true);
+    return cached_tuple<MatrixBase, VectorBase, MatrixBase>(a, "svd", full_matrices ? "full" : "reduced",
+                                                            [&] { return svd_compute(a, full_matrices, true); });  // PLAN D.4
 }
 
 static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
