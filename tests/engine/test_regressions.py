@@ -3118,3 +3118,21 @@ def test_svd_family_takes_infinities_as_numpy():
         pc.svd(pc.matrix(np.array([[1.0, np.nan], [2.0, 3.0]])))
     for b in ([np.inf, 1.0], [np.nan, 1.0]):
         assert np.isnan(to_np(pc.lstsq(pc.matrix(np.eye(2)), pc.vector(b)))).all()
+
+
+def test_eigh_non_convergence_is_linalg_error():
+    """Special-value sweep (session 10): ?heevd not converging on a NaN or an infinity raised
+    RuntimeError; NumPy raises LinAlgError("Eigenvalues did not converge")."""
+    base = np.array([[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]])
+    for i, j, v in ((2, 0, np.nan), (1, 1, -np.inf)):
+        a = base.copy()
+        a[i, j] = v
+        for np_f, pc_f in ((np.linalg.eigvalsh, lambda m: to_np(pc.eigvalsh(m))),
+                           (lambda x: np.linalg.eigh(x)[0], lambda m: to_np(pc.eigh(m)[0]))):
+            try:
+                want = np_f(a)
+            except np.linalg.LinAlgError:  # NumPy's outcome decides: LAPACK's for both
+                with pytest.raises(np.linalg.LinAlgError, match="Eigenvalues did not converge"):
+                    pc_f(pc.matrix(a))
+            else:
+                np.testing.assert_array_equal(pc_f(pc.matrix(a)), want)

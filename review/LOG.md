@@ -997,3 +997,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   NumPy passes it to LAPACK (nan singular values, rank 0, cond inf, pinv / norm 2 / nuc nan), and
   lstsq raised for a non-finite b. The SVD refuses NaN only now; cond applies NumPy's nan -> inf
   rule; lstsq checks A only.
+- Wider special-value sweep (float32 / float64 / complex128, inf / -inf / nan / 1e308 in several
+  places, 17 functions): `eigh` non-convergence is LinAlgError now; the rest are inf-only
+  differences recorded as F-144 (open, low).

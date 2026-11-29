@@ -112,7 +112,9 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     auto& wv = out_vector<real_of_t<T>>(w, "eigh");
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
     const lapack_int info = heevd<T>(v ? 'V' : 'N', n, a.data(), wv.data());
-    if (info > 0) throw std::runtime_error("eigh: eigenvalues did not converge");
+    // NumPy's LinAlgError and message (it was RuntimeError; a NaN or infinity can stop ?heevd
+    // converging; session 10 special-value sweep).
+    if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {
         auto& vm = out_matrix<T>(*v, "eigh");

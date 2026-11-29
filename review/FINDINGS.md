@@ -2034,3 +2034,17 @@ the entry (the history is useful). New findings go at the bottom with the next f
   vectors and scalars.
 - Tests: `test_complex_infinities_through_views_and_norms`, `test_integer_division_to_float32_warns`,
   `test_vector_compositions_match_numpy`.
+
+### F-144 Linear algebra of matrices with infinite elements differs from NumPy in places
+- **Status:** open, low priority (found by the session 10 special-value sweep; finite inputs
+  agree). Fixed in the same sweep: the SVD family took inf as NumPy (`test_svd_family_takes_infinities_as_numpy`),
+  `cond`'s nan -> inf rule, `lstsq` with a non-finite b, and `eigh` non-convergence as
+  LinAlgError (`test_eigh_non_convergence_is_linalg_error`).
+- Left: `inv` / `solve` of a real matrix with an infinite off-diagonal element give finite values
+  (the limit) where NumPy's getrf / getrs give nan: a different pivot order (the row-major
+  LAPACKE path factors A^T; 3.4 C-16 keeps it). Complex `det` / `slogdet` of a matrix with an
+  infinite element combine the pivots' product differently (-inf + 0j where NumPy has -inf + nan j;
+  inf where NumPy has nan), complex `cholesky` puts nan in the imaginary part where NumPy has 0j,
+  and `qr` of a matrix with an element near 1e308 overflows in a different place.
+- Fix direction, if wanted: factor A itself (a column-major copy, as NumPy) in inv / solve, and
+  combine complex pivots with NumPy's product formula.
