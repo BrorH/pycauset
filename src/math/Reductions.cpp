@@ -526,7 +526,9 @@ std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>
     }
     const T* x = d.data();
     const uint64_t len = m.rows() * m.cols();
-    const uint64_t chunk = uint64_t{1} << 16, chunks = (len + chunk - 1) / chunk;
+    // At least 64 chunks once there is work for them (ParallelFor runs fewer than 32 inline: at
+    // 1024 x 1024 the 16 chunks of 2^16 ran on one thread, 0.06x NumPy).
+    const uint64_t chunk = std::max<uint64_t>(uint64_t{1} << 12, (len + 63) / 64), chunks = (len + chunk - 1) / chunk;
     struct Part { T lo, hi; bool nan; };
     std::vector<Part> part(chunks);
     ParallelFor(0, chunks, [&](size_t c) {
@@ -678,6 +680,17 @@ void record_extremes(const MatrixBase& m, const Extremes& e) {
     const auto mapper = m.shared_mapper();
     if (!mapper) return;
     mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
+}
+
+std::optional<Extremes> kept_extremes(const MatrixBase& m) {
+    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return std::nullopt;
+    if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return std::nullopt;
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return std::nullopt;
+    std::any hit;
+    if (!mapper->cache_get(derived_cache::view_key(m, "extremes", ""), hit)) return std::nullopt;
+    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
+    return std::nullopt;
 }
 
 Extremes extremes(const VectorBase& v) {

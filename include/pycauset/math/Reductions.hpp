@@ -1,4 +1,6 @@
 #pragma once
+
+#include <optional>
 // Reductions with NumPy's result kinds (FINDINGS F-051, F-059).
 //
 //   integer / bit input -> exact integer (128-bit accumulation; view factors applied with
@@ -40,5 +42,7 @@ Extremes extremes(const MatrixBase& m);
 Extremes extremes(const VectorBase& v);
 // Keep known extremes with m (a writer that knows them: a conversion keeps its source's values).
 void record_extremes(const MatrixBase& m, const Extremes& e);
+// m's extremes if they are kept (no scan).
+std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
 }  // namespace pycauset
