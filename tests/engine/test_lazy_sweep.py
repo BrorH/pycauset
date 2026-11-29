@@ -37,7 +37,8 @@ def _sources():
 UNARY = [("2*", lambda x: 2 * x), ("0.5*", lambda x: 0.5 * x), ("/3", lambda x: x / 3), (".T", lambda x: x.T),
          ("-", lambda x: -x), ("+I", lambda x: x + pc.IdentityMatrix(N)), ("I-", lambda x: pc.IdentityMatrix(N) - x),
          ("conj", lambda x: x.conj()), ("*-1.5", lambda x: x * -1.5), ("+1", lambda x: x + 1)]
-BINARY = [("+", lambda x, y: x + y), ("-", lambda x, y: x - y), ("*", lambda x, y: x * y), ("@", lambda x, y: x @ y)]
+BINARY = [("+", lambda x, y: x + y), ("-", lambda x, y: x - y), ("*", lambda x, y: x * y), ("@", lambda x, y: x @ y),
+          ("&", lambda x, y: x & y), ("|", lambda x, y: x | y), ("^", lambda x, y: x ^ y)]
 
 
 def _expression(rng, depth):

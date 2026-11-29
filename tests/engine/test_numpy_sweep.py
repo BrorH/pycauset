@@ -43,7 +43,8 @@ UNARY = [("2*", lambda x, L: 2 * x), ("0.5*", lambda x, L: 0.5 * x), ("/3", lamb
          ("I-", lambda x, L: _eye(L, x) - x), ("conj", lambda x, L: x.conj()), ("*-1.5", lambda x, L: x * -1.5),
          ("+1", lambda x, L: x + 1), ("[1:4,1:4]", lambda x, L: x[1:4, 1:4]), ("[::2,::2]", lambda x, L: x[::2, ::2]),
          ("[1:,:-1]", lambda x, L: x[1:, :-1])]
-BINARY = [("+", lambda x, y: x + y), ("-", lambda x, y: x - y), ("*", lambda x, y: x * y), ("@", lambda x, y: x @ y)]
+BINARY = [("+", lambda x, y: x + y), ("-", lambda x, y: x - y), ("*", lambda x, y: x * y), ("@", lambda x, y: x @ y),
+          ("&", lambda x, y: x & y), ("|", lambda x, y: x | y), ("^", lambda x, y: x ^ y)]
 
 
 def _expression(rng, depth):
