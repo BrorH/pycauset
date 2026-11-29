@@ -973,3 +973,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   array it cannot allocate; engine and Python guards), `= None` on a complex element is
   nan + nan j. Area 3.6's float-symmetric `materialize` note was fixed by the packed path
   (test added).
+- Review 3.10 C-8 leftover: block-matrix comparisons are element-wise (a bool BlockMatrix through
+  the one element-wise orchestrator; grids and scalars); `bm == bm` was Python identity.

@@ -64,6 +64,9 @@ def _is_scalar(x: Any) -> bool:
 
 
 _SCALAR_OPS = {"add": operator.add, "sub": operator.sub, "mul": operator.mul, "div": operator.truediv}
+# Comparisons: element-wise, a bool result, as NumPy (review 3.10 C-8: `bm == bm` was identity).
+_COMPARE_OPS = {"eq": operator.eq, "ne": operator.ne, "lt": operator.lt, "le": operator.le, "gt": operator.gt,
+                "ge": operator.ge}
 
 
 def _promote(op: str, a: str | None, b: str | None) -> str | None:
@@ -108,6 +111,8 @@ def _leaf_elementwise(a: Any, b: Any, op: str, dtype: str | None = None) -> Any:
         return a * b
     if op == "div":
         return a / b
+    if op in _COMPARE_OPS:
+        return _COMPARE_OPS[op](a, b)  # the engine compares mixed dtypes exactly: no cast
     raise ValueError(f"unknown elementwise op: {op}")
 
 
@@ -318,6 +323,41 @@ class BlockMatrix:
     def __neg__(self) -> BlockMatrix:
         fn = lambda x: -x  # noqa: E731
         return _block_map(self, fn, _scalar_dtype(self.dtype, fn))
+
+    # --- comparisons: element-wise, a bool BlockMatrix (NumPy; review 3.10 C-8) ---
+
+    def _compare(self, other: Any, op: str) -> BlockMatrix:
+        f = _COMPARE_OPS[op]
+        if _is_scalar(other):
+            return _block_map(self, lambda x: f(x, other), "bool")
+        return _block_elementwise(op, self, self._operand(other))
+
+    def __eq__(self, other: Any) -> BlockMatrix:  # type: ignore[override]
+        return self._compare(other, "eq")
+
+    def __ne__(self, other: Any) -> BlockMatrix:  # type: ignore[override]
+        return self._compare(other, "ne")
+
+    def __lt__(self, other: Any) -> BlockMatrix:
+        return self._compare(other, "lt")
+
+    def __le__(self, other: Any) -> BlockMatrix:
+        return self._compare(other, "le")
+
+    def __gt__(self, other: Any) -> BlockMatrix:
+        return self._compare(other, "gt")
+
+    def __ge__(self, other: Any) -> BlockMatrix:
+        return self._compare(other, "ge")
+
+    __hash__ = None  # type: ignore[assignment]  # element-wise ==, as NumPy's arrays
+
+    def __bool__(self) -> bool:
+        # NumPy's truth value: one element is its value, more (or none) is ambiguous.
+        if self.rows() * self.cols() != 1:
+            raise ValueError("The truth value of an array with more than one element is ambiguous. "
+                             "Use a.any() or a.all()")
+        return bool(self.get(0, 0))
 
     # --- transposes: the grid transposed, each leaf an engine view (review 3.10 C-8) ---
 
@@ -657,7 +697,7 @@ def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockM
     orchestrator for the four operations (they were four copies, review 3.10 C-12)."""
     if left.shape != right.shape:
         raise ValueError(f"{op} dimension mismatch: {left.rows()}x{left.cols()} and {right.rows()}x{right.cols()}")
-    rdtype = _promote(op, left.dtype, right.dtype)
+    rdtype = "bool" if op in _COMPARE_OPS else _promote(op, left.dtype, right.dtype)
     rows_u = sorted(set(left.row_partitions) | set(right.row_partitions))
     cols_u = sorted(set(left.col_partitions) | set(right.col_partitions))
     lg = left.refine_partitions(row_partitions=rows_u, col_partitions=cols_u)
@@ -675,7 +715,8 @@ def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockM
             def _compute(a0: Any = a0, b0: Any = b0) -> Any:
                 _try_io_prefetch(a0)
                 _try_io_prefetch(b0)
-                return _leaf_elementwise(a0, b0, op, rdtype)  # inputs and the result stay resident (C-11)
+                # Inputs and the result stay resident (C-11); comparisons take the leaves as they are.
+                return _leaf_elementwise(a0, b0, op, None if op in _COMPARE_OPS else rdtype)
 
             out_row.append(ThunkBlock(rows=rows_u[i + 1] - rows_u[i], cols=cols_u[j + 1] - cols_u[j], compute=_compute,
                                       sources_for_staleness=sources, label="thunk", dtype=rdtype))

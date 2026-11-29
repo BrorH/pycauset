@@ -212,3 +212,24 @@ def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
         h = pc.load(p)
         assert isinstance(h, BlockMatrix) and h.dtype == g.dtype
         np.testing.assert_allclose(np.asarray(h), np.asarray(g))
+
+
+def test_3_10_C8_comparisons_are_element_wise():
+    """Review 3.10 C-8: `bm == bm` was Python identity (True) and `<` raised; NumPy compares
+    element by element. Grids with different partitions and dtypes, and scalars."""
+    a = pc.matrix(np.array([[1.0, 2.0], [3.0, 4.0]]))
+    b = pc.matrix(np.array([[4, 3], [2, 1]], dtype=np.int32))
+    left = BlockMatrix([[a, b], [b, a]])
+    right = BlockMatrix([[pc.matrix(np.full((4, 1), 2.5)), pc.matrix(np.arange(12).reshape(4, 3) % 4, dtype="int32")]])
+    L, R = pc.to_numpy(left, allow_huge=True), pc.to_numpy(right, allow_huge=True)
+    for name, op in (("==", lambda x, y: x == y), ("!=", lambda x, y: x != y), ("<", lambda x, y: x < y),
+                     ("<=", lambda x, y: x <= y), (">", lambda x, y: x > y), (">=", lambda x, y: x >= y)):
+        r = op(left, right)
+        assert isinstance(r, BlockMatrix) and r.dtype == "bool", name
+        np.testing.assert_array_equal(pc.to_numpy(r, allow_huge=True), op(L, R), err_msg=name)
+        np.testing.assert_array_equal(pc.to_numpy(op(left, 2), allow_huge=True), op(L, 2), err_msg=name)
+    np.testing.assert_array_equal(pc.to_numpy(left == left.T, allow_huge=True), L == L.T)
+    with pytest.raises(TypeError):
+        hash(left)
+    with pytest.raises(ValueError, match="ambiguous"):
+        bool(left)

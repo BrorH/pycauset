@@ -88,6 +88,9 @@ If either operand is a `BlockMatrix`, operations preserve block-ness by returnin
 - Elementwise: `+`, `-`, `*`, `/`, with another matrix or a scalar (a scalar maps over the
   leaves, in the grid's dtype), and `-A`
 - Transposes: `A.T`, `A.conj()`, `A.H` (the grid transposed, each leaf an engine view)
+- Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`, with another matrix or a scalar: a bool
+  `BlockMatrix`, element by element as NumPy's (the engine compares mixed dtypes exactly). As
+  with NumPy arrays, a block matrix is unhashable and `bool(A)` raises for more than one element.
 
 A matrix operand that is not a block matrix is wrapped as a `1×1` `BlockMatrix`, then the
 partitions are refined to align. Vectors are not block operands (`TypeError`; use an n × 1
