@@ -21,7 +21,7 @@ def bounded_dtype(op_name: str, promised: str, a, b, xdt: str, ydt: str) -> str:
     smallest integer dtype no narrower than NumPy's (`promised`); a result that needs a sign gets a
     signed type that holds the promised type's range; past 64 bits int64 / uint64."""
     ints = {t for t, _, _ in _INT_TYPES}
-    if op_name not in ("add", "sub", "mul") or promised not in ints or b is None:
+    if op_name not in ("add", "sub", "mul", "matmul") or promised not in ints or b is None:
         return promised
     if not ((xdt in ints or xdt == "bool") and (ydt in ints or ydt == "bool")) or not (xdt in ints or ydt in ints):
         return promised
@@ -35,6 +35,9 @@ def bounded_dtype(op_name: str, promised: str, a, b, xdt: str, ydt: str) -> str:
     else:
         c = [al * bl, al * bh, ah * bl, ah * bh]
         lo, hi = min(c), max(c)
+        if op_name == "matmul":  # k terms, each a product of two elements
+            k = a.shape[-1]
+            lo, hi = k * lo, k * hi
     return _choose(lo, hi, promised)
 
 

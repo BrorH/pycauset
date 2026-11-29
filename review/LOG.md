@@ -1081,3 +1081,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   computation. Found on the way: extremes of an identity scanned its diagonal (2^40 entries for
   `identity(2**40) * 2`, bad_alloc): O(1) now. 209 tests moved from NumPy's wrap to the oracle
   (most in test_int_scale_views.py, rewritten around exact values).
+- PLAN F1.4c: integer products take the value-bounds dtype (k x the operands' corner products):
+  `int8 @ int8` with large entries computes in int16 / int32 instead of raising OverflowError
+  (F-055's rule, which was itself the no-wrap rule before value bounds); past 64 bits the kernels'
+  exact accumulation still raises. matvec / vecmat / dot reach it through dispatch_matmul. 15
+  tests moved from "raises" to the widened exact result.

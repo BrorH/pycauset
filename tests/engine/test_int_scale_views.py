@@ -78,14 +78,7 @@ def test_scaled_integer_matrix_consumers(dtype, k, consumer, rng):
     assert ref is not None and m.dtype == dt
     pc_fn, np_fn = CONSUMERS[consumer]
     expected = np_fn(ref, dt)
-    if consumer in ("matvec", "vecmat"):
-        # M @ v is matmul (F-095): an integer result that overflows its dtype raises (F-055).
-        info = np.iinfo(dt)
-        if min(expected.flat) < info.min or max(expected.flat) > info.max:
-            with pytest.raises(OverflowError):
-                pc_fn(m)
-            return
-    got = pc_fn(m)
+    got = pc_fn(m)  # (M @ v is matmul: a result past m's dtype widens, PLAN F1.4c)
     np.testing.assert_array_equal(np.asarray(got).astype(object), expected)
 
 

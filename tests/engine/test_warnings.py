@@ -65,8 +65,10 @@ def test_integer_matmul_overflow_raises():
     y[0, 0] = 2
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(OverflowError):
-            pc.matrix(x) @ pc.matrix(y)  # F-055
+        r = pc.matrix(x) @ pc.matrix(y)  # past int32: int64 (value bounds; it raised, F-055)
+    assert r.dtype == "int64" and r[0, 0] == 2 * (2**31 - 1)
+    with pytest.raises(OverflowError):  # past 64 bits
+        pc.matrix(np.full((2, 2), 2**40, np.int64)) @ pc.matrix(np.full((2, 2), 2**40, np.int64))
 
 
 def test_numpy_imported_first_imports_under_warnings_as_errors():

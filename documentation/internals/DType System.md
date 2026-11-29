@@ -149,7 +149,12 @@ Overflow behavior depends on the operation class:
   With a scalar the same rule reads the scalar's value: `int8 A * 3` stays int8 when A's values
   allow (an O(1) factor view), `int8 A + 300` is int16 (NumPy raises for a Python int outside
   the dtype), `-A` of an unsigned matrix with a non-zero element is signed (NumPy wraps).
-- **Reductions** (`matmul`): PyCauset uses a **wider internal accumulator** and **throws `OverflowError`** when the final result does not fit the output dtype. This keeps reductions free of silent wrap. `dot` is the 1-D case of matmul and follows the same rule (review 3.6 C-9).
+- **Products** (`matmul`, `@`, `dot`, matrix-vector): the same rule with the product's bound,
+  k times the operands' corner products (k the inner dimension): `int8 @ int8` whose entries
+  could pass 127 is computed in the bounds-chosen wider dtype (a loose bound may widen more than
+  the values need; it never wraps). The kernels accumulate exactly; past 64 bits an element that
+  does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). bool @
+  bool counts in int32 (§2.5).
 
 For large int32 matmuls PyCauset may also emit an **advisory** `PyCausetOverflowRiskWarning`, estimated from a fixed sample of entries, before computing. It never affects the result.
 

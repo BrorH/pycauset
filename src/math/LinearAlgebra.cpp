@@ -841,12 +841,43 @@ static E diag_elem_from_int(__int128 v) {
     else return diag_elem<E>(std::complex<double>(static_cast<double>(v), 0.0));
 }
 
+// Value bounds (PLAN F1.4c): an integer product's entries lie in k x the operands' corner
+// products (k the inner dimension). When NumPy's dtype cannot hold that range, the integer
+// operands are widened to the bounds-chosen dtype (bool operands stay packed bits: their
+// kernels take any integer result), and past 64 bits to int64 / uint64, where the kernels'
+// exact accumulation raises OverflowError on an actual overflow (it raised for any result
+// outside NumPy's dtype, F-055: int8 @ int8 with entries past 127). bool @ bool keeps its int32
+// count (F1.4b).
+std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas);
+
+static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const MatrixBase& b, DataType r, const std::string& saveas) {
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    if (!is_int_dtype(r) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
+    if (!(is_int_dtype(da) || da == DataType::BIT) || !(is_int_dtype(db) || db == DataType::BIT)) return nullptr;
+    if (a.cols() == 0) return nullptr;
+    const auto ra = int_range(a), rb = int_range(b);
+    if (!ra || !rb) return nullptr;
+    const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
+    const auto dt = bounded_int_dtype(sum, r);
+    if (dt && *dt == r) return nullptr;
+    const DataType target = dt ? *dt : ((sum.lo < 0 || !is_unsigned_int_dtype(r)) ? DataType::INT64 : DataType::UINT64);
+    if (target == r) return nullptr;  // already 64-bit: the kernels' check decides
+    auto keep = [](const MatrixBase& m) {
+        auto c = m.clone();
+        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
+    };
+    const auto wa = da == DataType::BIT ? keep(a) : widen(a, target);
+    const auto wb = db == DataType::BIT ? keep(b) : widen(b, target);
+    return dispatch_matmul(*wa, *wb, saveas);
+}
+
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
+    if (auto w = bounded_matmul(a, b, r, saveas)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();
     CpuSolver* device = ComputeContext::instance().get_device();
     const uint64_t m = a.rows(), n = b.cols();

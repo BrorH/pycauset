@@ -38,7 +38,7 @@ Exceptions are for correctness and contract failures.
 
 - **Invalid arguments / shape mismatches**
 - **Unsupported dtype/structure combinations** (unless there is an explicit, documented fallback)
-- **Integer reduction overflow** (`matmul` final cast doesn't fit the output dtype → `OverflowError`). Elementwise integer arithmetic does not wrap: the result widens to hold its values (value bounds, DType System §5.1), and raises `OverflowError` only past 64 bits.
+- **Integer overflow past 64 bits** (`OverflowError`): integer arithmetic does not wrap; element-wise results and products (`matmul`, `dot`) widen to hold their values (value bounds, DType System §5.1) and raise only when an element does not fit int64 / uint64.
 
 Exceptions must be **deterministic** and should include stable, specific messages.
 

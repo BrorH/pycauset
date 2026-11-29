@@ -22,8 +22,8 @@ Matrix cases route through `pycauset.matmul`.
 ## Returns
 
 *   For two vectors, a scalar of matmul's result dtype: `dot` is the 1-D case of `matmul`
-    (`(1, n) @ (n, 1)`). Integers are computed exactly and returned as a Python `int`; a value
-    the result dtype cannot hold raises `OverflowError` (NumPy wraps). Bool · bool counts in
+    (`(1, n) @ (n, 1)`). Integers are computed exactly and returned as a Python `int` (NumPy
+    wraps; past 64 bits `OverflowError`). Bool · bool counts in
     int32. Otherwise `float | complex`.
 *   `MatrixBase | VectorBase` for matrix cases.
 

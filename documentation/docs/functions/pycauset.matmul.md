@@ -36,8 +36,10 @@ promotion rules. The result keeps a structure when the product has it:
 | anything else (including a lower triangular `T.T` operand) | dense |
 
 Structured products skip structural zeros, so they differ from NumPy only where a skipped
-`0 * inf` or `0 * nan` would have produced `nan`. Integer products raise `OverflowError` when
-a result does not fit the result dtype.
+`0 * inf` or `0 * nan` would have produced `nan`. Integer products do not wrap: when an entry could leave
+NumPy's result dtype (judged from the operands' value ranges), the product is computed in a
+wider integer dtype; past 64 bits an entry that does not fit raises `OverflowError`
+([[internals/DType System|DType System]] §5.1).
 
 ## Parameters
 

@@ -52,12 +52,18 @@ def test_R3_lower_operand_goes_dense():
     np.testing.assert_allclose(to_np(c), ra.T @ rb)
 
 
-def test_R3_integer_overflow_raises():
+def test_R3_integer_products_widen():
+    # Value bounds (PLAN F1.4c): entries past int8 give an int16 triangle (it raised, F-055).
     a = pc.TriangularMatrix(3, dtype="int8", has_diagonal=True)
     a[0, 1] = 100
     a[1, 1] = 100
-    with pytest.raises(OverflowError):
-        a @ a
+    r = a @ a
+    assert type(r) is pc.TriangularMatrix and r.dtype == "int16"
+    np.testing.assert_array_equal(to_np(r), to_np(a).astype(np.int64) @ to_np(a).astype(np.int64))
+    big = pc.TriangularMatrix(2, dtype="int64", has_diagonal=True)
+    big[0, 0] = 2**40
+    with pytest.raises(OverflowError):  # past 64 bits
+        big @ big
 
 
 def test_R2_strict_bit_times_strict_bit_counts_paths():
@@ -91,11 +97,11 @@ def test_R4_diag_times_diag_stays_diagonal(dtype):
     np.testing.assert_array_equal(to_np(c), np.diag([2 * (i + 1) for i in range(5)]).astype(dtype))
 
 
-def test_R4_integer_overflow_raises():
+def test_R4_integer_products_widen():
     a = pc.DiagonalMatrix(2, dtype="int8")
     a[0, 0] = 100
-    with pytest.raises(OverflowError):
-        a @ a
+    r = a @ a
+    assert type(r) is pc.DiagonalMatrix and r.dtype == "int16" and r[0, 0] == 10000
 
 
 @pytest.mark.parametrize("dtype", ["float16", "complex_float16"])

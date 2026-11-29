@@ -90,14 +90,16 @@ def test_F024_eig_writes_nothing_into_cwd(_isolated_cwd, rng):
 # Policy: guesses may inform (warnings), never decide (results). The sampled int32
 # matmul preflight is advisory; whether or not it fires, overflow detection is exact.
 @pytest.mark.parametrize("big_at", [(0, 0), (57, 113)])  # sampled corner vs. unsampled spot
-def test_F028_int32_matmul_overflow_detection_is_exact(big_at):
+def test_F028_int32_matmul_past_int32_is_exact(big_at):
+    # Value bounds (PLAN F1.4c): an entry past int32 makes the product int64 (it raised).
     a = np.zeros((200, 200), dtype=np.int32)
     a[big_at] = 50_000
     b = pc.matrix(np.full((200, 200), 50_000, dtype=np.int32))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(OverflowError):
-            pc.matrix(a) @ b
+        r = pc.matrix(a) @ b
+    assert r.dtype == "int64"
+    np.testing.assert_array_equal(to_np(r), a.astype(np.int64) @ np.full((200, 200), 50_000, np.int64))
 
 
 def test_F028_advisory_warning_never_changes_the_result():
@@ -327,10 +329,15 @@ def test_F055_beyond_the_exact_bound_uses_integer_kernel():
     np.testing.assert_array_equal(to_np(c), a @ b)
 
 
-def test_F055_overflow_still_raises():
+def test_F055_integer_products_never_wrap():
+    # F-055 raised where NumPy wraps; with value bounds (PLAN F1.4c) the product widens, and only
+    # a value past 64 bits raises.
     x = pc.matrix(np.full((2, 2), 200, np.int16))
+    r = x @ x
+    assert r.dtype == "int32" and to_np(r).tolist() == [[80000, 80000], [80000, 80000]]
+    y = pc.matrix(np.full((2, 2), 2**40, np.int64))
     with pytest.raises(OverflowError):
-        x @ x
+        y @ y
 
 
 @pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64", "uint8", "uint64", "bool"])
@@ -338,16 +345,11 @@ def test_F051_integer_dot_is_an_exact_int(dtype, rng):
     a = rng.integers(0, 2 if dtype == "bool" else 100, 50).astype(dtype)
     b = rng.integers(0, 2 if dtype == "bool" else 100, 50).astype(dtype)
     exact = int(np.dot(a.astype(object), b.astype(object)))
-    # dot is the 1-D case of matmul (review 3.6 C-9): matmul's result dtype (bool counts in
-    # int32), computed exactly; a value the dtype cannot hold raises, it never wraps.
-    info = np.iinfo(np.int32 if dtype == "bool" else dtype)
+    # dot is the 1-D case of matmul (review 3.6 C-9), computed exactly in the value-bounds dtype
+    # (PLAN F1.4c: it raised when NumPy's dtype could not hold the value; it never wraps).
     for f in (lambda: pc.dot(pc.vector(a), pc.vector(b)), lambda: pc.vector(a) @ pc.vector(b)):
-        if info.min <= exact <= info.max:
-            got = f()
-            assert type(got) is int and got == exact
-        else:
-            with pytest.raises(OverflowError):
-                f()
+        got = f()
+        assert type(got) is int and got == exact
 
 
 def test_F051_integer_dot_applies_the_view_factor_and_is_exact_beyond_2_53():
@@ -1815,8 +1817,7 @@ def test_L1_integer_scale_views_on_diagonals_and_vectors(tmp_path):
     np.testing.assert_array_equal(np.asarray(v3[1:3]), [-6, 9])
     u = pc.vector(np.array([1, -2, 3], np.int8)) * 3  # an integer view in a product that fits int8
     assert int(np.asarray(pc.dot(u, pc.vector(np.ones(3, np.int8))))) == 6
-    with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products)
-        pc.dot(v3, v)
+    assert pc.dot(v3, v) == 3 + 12 + 27 + 4800  # exact in a wider dtype (NumPy wraps; PLAN F1.4c)
     assert pc.norm(v3) == pytest.approx(np.linalg.norm(d.astype(float) * 3))
     np.testing.assert_array_equal(np.asarray(-v), -d)
     w = v * 3
@@ -1878,8 +1879,9 @@ def test_diagonal_times_triangular_is_triangular():
     np.testing.assert_array_equal(np.asarray(r), np.diag(np.arange(1, n + 1)) @ np.asarray(c).astype(np.int32))
     big = pc.diag(np.full(n, 100, np.int8))
     tt = pc._native._pack_as(pc.matrix(np.triu(np.full((n, n), 100, np.int8))), "triangular", True)
-    with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products, F-055)
-        big @ tt
+    r = big @ tt  # entries leave int8 (value bounds; NumPy wraps): the bound 7 x 100 x 100 is int32
+    assert type(r) is pc.TriangularMatrix and r.dtype == "int32"
+    np.testing.assert_array_equal(np.asarray(r), np.diag(np.full(n, 100)) @ np.triu(np.full((n, n), 100)))
 
 
 def test_N7_complex_structured_results():

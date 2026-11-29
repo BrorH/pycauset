@@ -22,7 +22,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`
   that can go negative is `int16`; `int8 A + 300` is `int16` where NumPy raises); past 64 bits
-  `OverflowError`. Otherwise the dtype is NumPy's.
+  `OverflowError`. Otherwise the dtype is NumPy's. Integer products (`@`, `matmul`, `dot`) widen
+  the same way instead of raising `OverflowError` when an entry leaves NumPy's dtype.
 - `pc.diagonal` and `pc.diag` follow NumPy: `pc.diagonal(A, offset=0)` (and `A.diagonal()`)
   returns the diagonal as a vector of A's dtype; `pc.diag(v)` builds a `DiagonalMatrix` from a
   1-D input and returns the diagonal of a 2-D one. `pc.diagonal(v)` used to build the
