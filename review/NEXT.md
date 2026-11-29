@@ -137,6 +137,11 @@ Counts at the last commit: 6,745 / 6,715 / 45 / 4. A drop in a count is a failur
    and NumPy paths too).
 
 ## 8. For the maintainer, not the agent
+- **Question (session 10, naming):** `pc.diagonal(data)` builds a DiagonalMatrix, while NumPy's
+  `np.diagonal(a)` extracts the diagonal (a 1-D array) and `np.diag(v)` builds the matrix. Keep
+  the name, or follow NumPy (`pc.diag(v)` builds, `pc.diagonal(A)` extracts)? Code that moves
+  from NumPy gets a matrix where it expected a vector. Also: `CausalSet.links()` returns a NumPy
+  array while the engine computes a packed bool triangle; return the PyCauset matrix?
 - **User-visible changes of session 10's later work** (each toward NumPy or the structure rule;
   say if one should go): a principal window of a structured matrix keeps the structure
   (`C[2:5, 2:5]` of a causal matrix is a causal matrix); lazy views over causal bits (`0.5 * C`,
