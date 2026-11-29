@@ -3019,3 +3019,35 @@ def test_3_7_C5_matrix_right_hand_sides_are_not_exported():
         m[0:2, 0:2] = pc.matrix(np.full((2, 2), 2.7))
     ref[0:2, 0:2] = np.full((2, 2), 2.7)
     np.testing.assert_array_equal(to_np(m), ref)
+
+
+def test_principal_windows_keep_the_structure():
+    """Review session 10 (area 3.10 C-3): a principal window of a structured matrix (the same
+    rows and columns, a positive step) was a dense copy; it has the source's structure (a causal
+    matrix's is the sub-causet). Other windows stay dense; values are NumPy's either way."""
+    b = np.triu(np.arange(1, 37).reshape(6, 6) % 5 + 1)
+    c = pc.causal_matrix(6, seed=3)
+    sources = {
+        "triangular": (pc._native._pack_as(pc.matrix(b.astype(float)), "triangular", True), pc.TriangularMatrix),
+        "symmetric": (pc._native._pack_as(pc.matrix((b + b.T).astype(float)), "symmetric"), pc.SymmetricMatrix),
+        "antisymmetric": (pc._native._pack_as(pc.matrix((b - b.T).astype(float)), "antisymmetric"),
+                          pc.AntiSymmetricMatrix),
+        "diagonal": (pc.diagonal(pc.matrix(b, dtype="int32")), pc.DiagonalMatrix),
+        "identity": (2 * pc.IdentityMatrix(6), pc.IdentityMatrix),
+        "causal": (c, pc.TriangularMatrix),
+        "closure": (c - c.T, pc.AntiSymmetricMatrix),
+    }
+    for name, (m, cls) in sources.items():
+        a = to_np(m)
+        for key in ((slice(1, 4), slice(1, 4)), (slice(None), slice(None)), (slice(0, 6, 2), slice(0, 6, 2))):
+            r = m[key]
+            assert type(r) is cls and r.dtype == m.dtype, (name, key, type(r))
+            np.testing.assert_array_equal(to_np(r), a[key], err_msg=name)
+        for key in ((slice(0, 3), slice(3, 6)), (slice(0, 4, 2), slice(0, 4, 1)), (slice(4, 1, -1), slice(4, 1, -1))):
+            r = m[key]
+            assert type(r) is pc.DenseMatrix, (name, key)
+            np.testing.assert_array_equal(to_np(r), a[key], err_msg=name)
+    sub = c[2:5, 2:5]
+    assert sub.dtype == "bool" and not sub.has_diagonal  # the sub-causet is a causal matrix
+    low = sources["triangular"][0].T
+    assert type(low[1:4, 1:4]) is pc.DenseMatrix  # a lower triangle's window

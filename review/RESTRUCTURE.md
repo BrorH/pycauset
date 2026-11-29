@@ -226,6 +226,18 @@ engine and everything behind it is C++.* Python is a thin packaging layer.
       and geev of A^T orders eigenvalues differently from NumPy.
     - `causal_matrix(data, **kwargs)` raises TypeError for keyword arguments (they applied only
       to a size).
+    - Lazy views over a causal matrix's bits (PLAN L1 / L2): `k * C`, `C / k`, `C ± cI` are
+      `BitScaledMatrix` (int32 / float64, triangular); `C ± C.T`, real multiples of them and
+      `K - K.T` of a cast view are `BitClosure` (int32 / float64). Each stores the eager result's
+      cell values, computed by the eager arithmetic, so every value is the eager one bit for bit.
+      Lazy-only views carry an evaluation identity (`view_origin`), so two separately evaluated
+      views of one source are two matrices, as two eager results are.
+    - A principal window of a structured matrix (the same rows and columns, a positive step)
+      keeps the structure (the sub-causet of a causal matrix is a causal matrix); other windows
+      are dense copies. Values are NumPy's; only the class (and the memory) differs from a dense
+      copy.
+    - `+=` rebinds (F-086); the export size guard raises `MemoryError`; `pc.matmul`, not the `@`
+      operator, writes the debug-mode line (operators have no Python layer).
 
 ### 3.2 Product questions for the creative director (open)
 A. **[Decided by maintainer 2026-11-24] Scope for R1:** all 16 dtypes (§3.1 item 10).

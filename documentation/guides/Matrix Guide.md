@@ -154,8 +154,12 @@ M64 = pc.empty((5000, 5000), dtype="float64")
 PyCauset implements NumPy's indexing for matrices and vectors. A key indexes the rows when it is
 not a tuple (`M[0]` is row 0, `M[1:]`, `M[[0, 2]]`), and iterating a matrix gives its rows.
 Dense slices with step 1 are views (below). Every other selection is a copy:
-- slices of structured matrices (triangular, diagonal, symmetric, causal, ...) are dense copies
-  in the source dtype, and read only the selected elements;
+- a principal window of a structured matrix (the same rows and columns, `T[2:5, 2:5]`,
+  `S[::2, ::2]`) keeps its structure: a diagonal block of a triangular, symmetric,
+  antisymmetric, Hermitian, diagonal or identity matrix is one, and of a causal matrix a causal
+  matrix (the sub-causet). A lower (transposed) triangle's window is dense;
+- other slices of structured matrices are dense copies in the source dtype, and read only the
+  selected elements;
 - `complex_float16` slices;
 - vector slices.
 

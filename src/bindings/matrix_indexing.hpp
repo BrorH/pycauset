@@ -958,6 +958,42 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
     return out_v ? py::cast(out_v) : py::cast(out_m);
 }
 
+// A principal window (the same rows and columns, a positive step) of a structured matrix has the source's
+// structure: a diagonal block of a triangular, symmetric, antisymmetric, Hermitian, diagonal or
+// identity matrix is one, and a principal window of a causal matrix is a causal matrix (the
+// sub-causet). It was a dense copy: twice the memory of the packed result (64x for bits), and a
+// block matrix cut its structured leaves into dense tiles (review 3.10 C-3). Values are the same.
+// (A lower, transposed, triangle stays dense: its packed form would be a transposed view.)
+inline std::optional<py::object> principal_window(const MatrixBase& mat, const ParsedIndex& p) {
+    const SliceInfo& r = p.rows;
+    const SliceInfo& c = p.cols;
+    if (r.is_scalar || c.is_scalar || r.is_array || c.is_array) return std::nullopt;
+    // The same index set, increasing (a positive step), for rows and columns: A[1:4, 1:4], A[::2, ::2].
+    if (r.step < 1 || r.step != c.step || r.start != c.start || r.length != c.length || r.length == 0) return std::nullopt;
+    using S = pycauset::Structure;
+    const S st = mat.get_structure();
+    bool has_diagonal = false;
+    switch (st) {
+        case S::TRIANGULAR:
+            if (mat.is_transposed()) return std::nullopt;
+            has_diagonal = dynamic_cast<const pycauset::TriangularMatrixBase&>(mat).has_diagonal();
+            break;
+        case S::SYMMETRIC: case S::ANTISYMMETRIC: case S::HERMITIAN: case S::SKEW_HERMITIAN: case S::DIAGONAL:
+            break;
+        case S::IDENTITY: {
+            auto id = pycauset::ObjectFactory::create_matrix(r.length, r.length, mat.get_data_type(), S::IDENTITY);
+            id->set_scalar(mat.get_scalar());
+            id->set_conjugated(mat.is_conjugated());
+            return py::cast(std::shared_ptr<MatrixBase>(id.release()));
+        }
+        default:
+            return std::nullopt;
+    }
+    const py::object dense = gather(mat, select(p));
+    auto packed = pycauset::pack_as(dense.cast<const MatrixBase&>(), st, has_diagonal);
+    return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
+}
+
 inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key_in) {
     const py::object key = normalize_mask_key(key_in, mat.rows(), mat.cols());
     auto parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
@@ -968,6 +1004,7 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
         if constexpr (requires { dense_getitem(typed, key); }) {
             return dense_getitem(typed, key);  // windows of dense matrices are views
         } else {
+            if (auto w = principal_window(mat, parsed)) return *w;
             return gather(mat, select(parsed));  // a copy (structured storage has no window view)
         }
     });

@@ -979,3 +979,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   result of float32 and float64 operands, as the matrix products do (one `warn_product` helper).
 - Review 3.7 C-5 leftover: `A[...] = B` with B a PyCauset matrix of A's dtype uses the engine's
   typed copy (B's view applied), not an export to NumPy (which the export guard could refuse).
+- Principal windows of structured matrices keep the structure (engine slicing; a causal
+  matrix's is the sub-causet; block-matrix tiles of structured leaves too). Recorded with the
+  session's other technical decisions in RESTRUCTURE §3.1 item 13.
