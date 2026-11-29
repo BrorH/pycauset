@@ -263,6 +263,12 @@ C. **[New feature requested by maintainer 2026-11-24]** value bounds and
    about overflow; (2) the design as written (wider types when overflow is possible, a
    documented divergence from NumPy). Tech-lead recommendation: (1). Tracking bounds and
    showing them (`A.value_bounds`) does not depend on the answer.
+   **[Direction from the maintainer, session 10]** (2), no silent wrapping: PyCauset chooses
+   small dtypes itself, so a wrapped result would be its own error. Refined with the tech lead:
+   the result dtype is the smallest integer type the bounds prove holds the exact result (bounds
+   from the data, so ordinary values stay in their small type); an explicit `dtype=` keeps
+   NumPy's wrapping. Cost accepted: result dtypes depend on the values, not only the input
+   types. Open: past int64, OverflowError (recommended) or float64.
 
 ## 4. Sequencing
 Don't restructure before the safety net exists (PLAN phase 1). Moves that change no
