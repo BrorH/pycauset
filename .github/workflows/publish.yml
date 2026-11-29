@@ -52,6 +52,10 @@ jobs:
           # Windows: Build only 64-bit wheels (avoids OpenBLAS 32/64 bit mismatch and speeds up CI)
           CIBW_ARCHS_WINDOWS: "auto64"
           CIBW_ENVIRONMENT_WINDOWS: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'"
+          # Windows repair (ONE_OPENBLAS.md): delvewheel copies scipy-openblas64's DLL into the
+          # wheel; the repair helper finds it through the package (keep the pin = pyproject.toml).
+          CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel scipy-openblas64==0.3.34.481.3"
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "python {project}/tools/repair_windows_wheel.py {wheel} {dest_dir}"
 
           # Linux: Use manylinux_2_28 (AlmaLinux 8) and install GCC 12 via gcc-toolset.
           # This ensures full C++20 support (including <bit>, char8_t, <filesystem>).
