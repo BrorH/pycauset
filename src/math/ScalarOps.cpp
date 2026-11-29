@@ -643,7 +643,7 @@ std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     if (!lazy_enabled().load()) return nullptr;
     const Structure st = a.get_structure();
     if ((st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
-         st != Structure::ANTISYMMETRIC) || a.is_conjugated()) return nullptr;
+         st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL) || a.is_conjugated()) return nullptr;
     int64_t f = 0;
     if (!scalar::fold_int_factors(a.get_scalar(), k, f)) return nullptr;
     auto c = a.clone();

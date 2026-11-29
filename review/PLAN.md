@@ -357,11 +357,22 @@ unobservable except through speed and memory. Order: L0 is Phase 4.3 + 4.6 + F-0
 then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
 - [ ] L0 Prerequisites: structure classes (4.6a ✅), single operator path
       (4.3), views read at kernel speed (F-043)
-- [ ] L1 `ViewSpec`: typed exact factors, scale/negate/conj/transpose/cast views for all
+- [~] L1 `ViewSpec`: typed exact factors, scale/negate/conj/transpose/cast views for all
       16 dtypes × all structures × matrices and vectors; free transposes (F-044); streaming
       reads views (F-040 follow-up); lazy≡eager oracle switch `_set_lazy(False)`
-- [ ] L2 Closures `A ± Aᵀ` over triangular storage, diagonal shift `A + cI`; eigensolvers
+      Session 10 probe (`_storage_version` per op, every dtype x structure): float / complex
+      scale, negate, conj and transpose are views everywhere; integer scales were views for
+      dense / triangular / symmetric and copies for diagonal matrices and integer and
+      complex_float16 vectors: now views too (the vector element read, gather and write paths
+      learned the integer factor). `test_L1_integer_scale_views_on_diagonals_and_vectors`. The
+      oracle switch exists (`_set_lazy`, PYCAUSET_LAZY=0). Left: **cast views** (a scale that
+      changes the dtype: `2 * C` bool -> int32, `2.5 * A` int -> float64, `A / k` int -> float),
+      the value-recipe part of the spec.
+- [~] L2 Closures `A ± Aᵀ` over triangular storage, diagonal shift `A + cI`; eigensolvers
       consume them without materializing (Pauli–Jordan)
+      Session 10: `C ± C.T` over causal bits are closures (BitClosureMatrix, sessions 5 / 9) and
+      the eigensolvers and matvec read them without materializing. Left: the diagonal shift
+      `A + cI` (`C + I` is a copy today).
 - [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)

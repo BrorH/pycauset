@@ -80,9 +80,7 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     if (is_real_float_dtype(dt)) {
         return py::float_(v.get_element_as_double(i));
     }
-    if (v.get_scalar() != std::complex<double>(1.0, 0.0)) {
-        throw std::logic_error("integer vector carries a scale factor");
-    }
+    const int64_t k = static_cast<int64_t>(v.get_scalar().real());  // integer views: exact factors
     return pycauset::visit_vector(v, [&](const auto& typed) -> py::object {
         using V = std::decay_t<decltype(typed)>;
         if constexpr (std::is_same_v<V, UnitVector>) {
@@ -92,8 +90,8 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
         } else {
         using E = vec_element_t<V>;
         const E x = typed.get(i);
-        if constexpr (std::is_same_v<E, bool>) return py::bool_(x);
-        else if constexpr (std::is_integral_v<E>) return py::int_(x);
+        if constexpr (std::is_same_v<E, bool>) return py::bool_(x);  // bool vectors carry no factor
+        else if constexpr (std::is_integral_v<E>) return py::int_(pycauset::scalar::wrap_scale(x, k));  // NumPy's wrap
         else throw std::logic_error("unreachable: non-integer dtype in the exact read path");
         }
     });
@@ -112,8 +110,12 @@ inline void vector_fold_value_view(VectorBase& v) {
         using E = vec_element_t<V>;
         if constexpr (std::is_same_v<V, UnitVector>) {
             throw py::type_error("UnitVector is read-only");
+        } else if constexpr (std::is_same_v<E, bool>) {
+            throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
         } else if constexpr (std::is_integral_v<E>) {
-            throw std::logic_error("integer vector carries a scale factor");
+            // The integer factor folded in with NumPy's wrapping (the one view rule's integer case).
+            const int64_t k = static_cast<int64_t>(s.real());
+            for (uint64_t i = 0; i < typed.size(); ++i) typed.set(i, pycauset::scalar::wrap_scale(typed.get(i), k));
         } else {
             for (uint64_t i = 0; i < typed.size(); ++i) {
                 const std::complex<double> x = pycauset::view_value(typed.get(i), s, conj);  // the one view rule
@@ -178,8 +180,10 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
             using E = vec_element_t<V>;
             auto& o = dynamic_cast<V&>(*out);
             for (size_t k = 0; k < pos.size(); ++k) {
-                if constexpr (std::is_integral_v<E>) {
-                    o.set(k, typed.get(pos[k]));  // integer and bit vectors carry no factor
+                if constexpr (std::is_same_v<E, bool>) {
+                    o.set(k, typed.get(pos[k]));  // bool vectors carry no factor
+                } else if constexpr (std::is_integral_v<E>) {
+                    o.set(k, pycauset::scalar::wrap_scale(typed.get(pos[k]), static_cast<int64_t>(f.real())));
                 } else {
                     const std::complex<double> x = pycauset::view_value(typed.get(pos[k]), f, conj);  // the one view rule
                     if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||

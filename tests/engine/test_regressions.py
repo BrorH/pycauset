@@ -1772,6 +1772,47 @@ def test_F142_complex_float16_import_is_one_engine_conversion():
     np.testing.assert_array_equal(np.asarray(w), ref[3])
 
 
+def test_L1_integer_scale_views_on_diagonals_and_vectors(tmp_path):
+    """PLAN L1: integer `k * A` was a view for dense / triangular / symmetric storage but a copy
+    for diagonal matrices and integer (and complex_float16) vectors. Now a view everywhere; the
+    factor wraps as NumPy's (int8 * 100) in every consumer."""
+    V = pc._native._storage_version
+    lazy = pc._native._get_lazy()  # PYCAUSET_LAZY=0 copies; the values are checked either way
+    d = np.array([1, -2, 3, 120], dtype=np.int8)
+    D = pc.diagonal(d)
+    D100 = D * 100
+    assert (V(D100) == V(D)) == lazy and D100.dtype == "int8"
+    ref = np.diag(d) * np.int8(100)  # wraps
+    np.testing.assert_array_equal(np.asarray(D100), ref)
+    assert D100[3, 3] == ref[3, 3]
+    np.testing.assert_array_equal(np.asarray(D100 + D), ref + np.diag(d))
+    ones = np.ones((4, 4), np.int8)
+    np.testing.assert_array_equal(np.asarray(D100 @ pc.matrix(ones)), ref @ ones)
+    assert pc.sum(D100) == ref.astype(np.int64).sum()
+    v = pc.vector(d)
+    v100 = v * 100
+    assert (V(v100) == V(v)) == lazy and v100.dtype == "int8"
+    np.testing.assert_array_equal(np.asarray(v100), d * np.int8(100))
+    assert v100[3] == (d * np.int8(100))[3]
+    np.testing.assert_array_equal(np.asarray(v100[[0, 3]]), (d * np.int8(100))[[0, 3]])  # a gather
+    np.testing.assert_array_equal(np.asarray(v100[1:3]), (d * np.int8(100))[1:3])
+    u = pc.vector(np.array([1, -2, 3], np.int8)) * 3  # an integer view in a product that fits int8
+    assert int(np.asarray(pc.dot(u, pc.vector(np.ones(3, np.int8))))) == 6
+    with pytest.raises(OverflowError):  # PyCauset raises where NumPy wraps (integer products)
+        pc.dot(v100, v)
+    assert pc.norm(v100) == pytest.approx(np.linalg.norm((d * np.int8(100)).astype(float)))
+    np.testing.assert_array_equal(np.asarray(-v), -d)
+    w = v * 3
+    w[0] = 7  # a write folds the factor into fresh storage; v is unchanged
+    np.testing.assert_array_equal(np.asarray(w), np.array([7, -6, 9, 120 * 3], dtype=np.int64).astype(np.int8))
+    np.testing.assert_array_equal(np.asarray(v), d)
+    c = pc.vector(np.array([1 + 1j, 2], np.complex64), dtype="complex_float16")
+    assert V(c * 2) == V(c)  # float / complex factors are views in both modes
+    np.testing.assert_array_equal(np.asarray(c * 2), np.array([2 + 2j, 4], np.complex64))
+    pc.save(D100, tmp_path / "d.pycauset")
+    np.testing.assert_array_equal(np.asarray(pc.load(tmp_path / "d.pycauset")), ref)
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

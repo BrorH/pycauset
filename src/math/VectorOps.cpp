@@ -56,12 +56,13 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
 std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transposed) {
     const uint64_t n = m->rows() * m->cols();
     if (m->rows() != 1 && m->cols() != 1) throw std::logic_error("as_vector: result is not 1 x n");
-    // Row storage maps onto a vector. A float / complex view (factor, conjugation: -v, 2.5 * v,
-    // v.conj()) stays a view, as for matrices; an integer view is written out (vectors read
-    // integer views per element in double, without NumPy's wrap).
+    // Row storage maps onto a vector. A view (factor, conjugation: -v, 2 * v, 2.5 * v, v.conj())
+    // stays a view, as for matrices, for every dtype but bool (a bool row has no factor): vector
+    // reads go through the one view rule (integer factors wrap as NumPy's) and vector kernels
+    // through the 1 x n matrix path (review PLAN L1; integer and complex_float16 views were
+    // written out).
     const DataType dt = m->get_data_type();
-    const bool float_like = is_real_float_dtype(dt) ||
-                            dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64;
+    const bool float_like = dt != DataType::BIT;
     const bool row = m->get_structure() == Structure::DENSE && m->rows() == 1 && !m->is_transposed() && !m->is_subview();
     const bool unit_view = m->get_scalar() == std::complex<double>(1.0, 0.0) && !m->is_conjugated();
     const bool plain = row && (unit_view || float_like);
