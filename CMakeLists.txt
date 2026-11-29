@@ -342,6 +342,15 @@ if(BUILD_TESTS)
     )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
+    # googletest 1.14 builds with -Werror and trips Clang 21+'s -Wcharacter-conversion
+    # (gtest-printers.h); older Clang does not know the warning.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        foreach(_gt gtest gtest_main)
+            if(TARGET ${_gt})
+                target_compile_options(${_gt} PRIVATE -Wno-unknown-warning-option -Wno-character-conversion)
+            endif()
+        endforeach()
+    endif()
 
     # Memory Governor Tests
     add_executable(test_memory_governor tests/test_memory_governor.cpp)
@@ -371,6 +380,14 @@ if(BUILD_TESTS)
     target_link_libraries(test_parallel_utils PRIVATE GTest::gtest_main pycauset_core)
     add_test(NAME ParallelUtilsTests COMMAND test_parallel_utils)
     set_tests_properties(ParallelUtilsTests PROPERTIES TIMEOUT 60)
+
+    # The portable 128-bit integers (core/Int128.hpp), header-only: against __int128 where the
+    # compiler has it. Not linked with the core (it selects the portable type in this file only).
+    add_executable(test_int128 tests/test_int128.cpp)
+    target_include_directories(test_int128 PRIVATE include)
+    target_link_libraries(test_int128 PRIVATE GTest::gtest_main)
+    add_test(NAME Int128Tests COMMAND test_int128)
+    set_tests_properties(Int128Tests PROPERTIES TIMEOUT 120)
 
 endif()
 
