@@ -988,3 +988,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   NumPy inf), the complex view product (Annex G recovery instead of NumPy's formula; -1 now a
   componentwise negation), and the missing notice for 8 / 16-bit integer division to float32.
   The vector sweep is a test (`test_vector_compositions_match_numpy`, RAM and file-backed).
+- Division sweep over matrices (exploratory): the 1 / -1 / inf / -inf norms skipped nan
+  (std::max_element), fixed. Otherwise only documented rules: structural zeros skip 0 * nan and
+  are +0.0 in a computed structured result (now documented beside the 0 * nan rule), and chained
+  factors fold (`2 * (0.5 * x)` keeps an inf + inf j that NumPy's middle step makes nan).

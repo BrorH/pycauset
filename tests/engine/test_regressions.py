@@ -3088,3 +3088,15 @@ def test_integer_division_to_float32_warns():
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             make("int32") / 3, make("float32") / 3  # float64 / float32: as NumPy, no notice
+
+
+def test_max_and_min_norms_propagate_nan():
+    """The matrix 1 / -1 norms and the vector inf / -inf norms took std::max_element of the sums,
+    which skips a nan unless it comes first: finite where NumPy's max gives nan."""
+    a = np.array([[1.0, np.nan], [2.0, 3.0]])
+    m = pc.matrix(a)
+    for order, np_order in ((1, 1), (-1, -1), ("inf", np.inf), ("-inf", -np.inf)):
+        assert np.isnan(pc.norm(m, order)) and np.isnan(np.linalg.norm(a, np_order)), order
+    for p in (np.inf, -np.inf):
+        assert np.isnan(pc.norm(pc.vector([1.0, np.nan, 2.0]), p))
+    assert pc.norm(pc.matrix(np.array([[1.0, -4.0], [2.0, 3.0]])), 1) == 7.0

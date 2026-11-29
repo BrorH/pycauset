@@ -1418,6 +1418,9 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     for (uint64_t i = 0; i < m; ++i)
         for (uint64_t j = 0; j < n; ++j) sums[cols ? j : i] += v[i * n + j];
     const bool largest = ord == "1" || ord == "inf";
+    // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
+    // 1-norm of a matrix with a nan column was finite; found by the composition sweep, session 10).
+    if (std::any_of(sums.begin(), sums.end(), [](double x) { return std::isnan(x); })) return std::nan("");
     return largest ? *std::max_element(sums.begin(), sums.end()) : *std::min_element(sums.begin(), sums.end());
 }
 
@@ -1431,6 +1434,7 @@ double vector_norm(const VectorBase& v, double p) {
     const auto x = abs_values(*as_row_matrix(v));
     if (std::isinf(p)) {
         if (x.empty()) throw std::invalid_argument("norm: empty vector");
+        if (std::any_of(x.begin(), x.end(), [](double t) { return std::isnan(t); })) return std::nan("");  // as NumPy's max
         return p > 0 ? *std::max_element(x.begin(), x.end()) : *std::min_element(x.begin(), x.end());
     }
     if (p == 0) return static_cast<double>(std::count_if(x.begin(), x.end(), [](double t) { return t != 0.0; }));

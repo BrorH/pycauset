@@ -39,7 +39,9 @@ dense result: 0/0 is NaN):
 | `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix) |
 
 Values and dtypes are NumPy's; only the storage is smaller. One exception, as for structured matmul: a product with a structural zero is 0 even where the
-other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`).
+other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), and a structural zero of a
+computed structured result is `+0.0` (NumPy's `0 * -1.5` is `-0.0`, which only a later division
+by it, or `copysign`, can tell apart).
 
 ## Example
 
