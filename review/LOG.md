@@ -1019,3 +1019,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `tolist` on matrices and vectors (each the module function or one engine call; `_cast` for
   vectors added). They take NumPy's signatures, as NumPy's functions dispatch to them (the first
   version broke `np.mean(v)`, caught by the doc-snippet test).
+- Bitwise & | ^ keep the implied structure (they were dense except bit triangle & bit triangle):
+  & with the product's zero pattern, | ^ with the sum's (A | A.T symmetric), scalars by whether
+  they keep zero; antisymmetric operands give no symmetry. Computed dense and packed
+  (`bitwise_structure`, Bitwise.cpp).

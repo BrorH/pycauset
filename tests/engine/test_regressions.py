@@ -3311,3 +3311,30 @@ def test_numpy_functions_use_the_methods():
             np.testing.assert_array_equal(to_np(f(m, axis=axis)), f(a, axis=axis))
     with pytest.raises(TypeError, match="keepdims"):
         np.sum(m, keepdims=True)
+
+
+def test_bitwise_results_keep_the_implied_structure():
+    """Session 10 structure sweep: every & | ^ result but bit triangle with bit triangle was
+    dense. & follows the product's zero pattern, | and ^ the sum's (A | A.T is symmetric); with a
+    scalar, & k / | 0 / ^ 0 keep zeros and any k keeps symmetry; an antisymmetric operand gives no
+    symmetry (bitwise operations are not odd). Values are NumPy's."""
+    c = pc.causal_matrix(5, seed=1)
+    t = np.triu(np.arange(25).reshape(5, 5) % 4)
+    s = np.arange(25).reshape(5, 5) % 3 + np.arange(25).reshape(5, 5).T % 3
+    pm = {"C": c, "T": pc._native._pack_as(pc.matrix(t, dtype="int32"), "triangular", True),
+          "D": pc.diagonal(pc.matrix(np.diag([1, 2, 3, 4, 5]), dtype="int32")),
+          "S": pc._native._pack_as(pc.matrix(s, dtype="int32"), "symmetric"),
+          "A": pc._native._pack_as(pc.matrix(t - t.T, dtype="int32"), "antisymmetric"),
+          "M": pc.matrix(np.arange(25).reshape(5, 5) % 7, dtype="int32")}
+    an = {k: to_np(v) for k, v in pm.items()}
+    expected = {"C&True": "TriangularMatrix", "C|False": "TriangularMatrix", "C|True": "DenseMatrix",
+                "T&3": "TriangularMatrix", "T|0": "TriangularMatrix", "T|1": "DenseMatrix",
+                "D&3": "DiagonalMatrix", "S&3": "SymmetricMatrix", "S|1": "SymmetricMatrix",
+                "S^S": "SymmetricMatrix", "T&D": "DiagonalMatrix", "T|D": "TriangularMatrix",
+                "T^T": "TriangularMatrix", "A|0": "AntiSymmetricMatrix", "A&3": "DenseMatrix",
+                "A^A": "DenseMatrix", "S&A": "DenseMatrix", "M|M.T": "SymmetricMatrix", "T&M": "TriangularMatrix",
+                "C&C": "TriangularMatrix"}
+    for expr, cls in expected.items():
+        got = eval(expr, {}, pm)
+        assert type(got).__name__ == cls, (expr, type(got).__name__)
+        np.testing.assert_array_equal(to_np(got), eval(expr, {}, an), err_msg=expr)

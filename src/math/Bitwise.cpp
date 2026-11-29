@@ -20,6 +20,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/core/StructureResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -148,7 +149,52 @@ std::unique_ptr<MatrixBase> broadcast_copy(const MatrixBase& m, uint64_t rows, u
 
 }  // namespace
 
+// The structure of a & | ^ result (review session 10: every result but bit triangle with bit
+// triangle was dense). & is zero where either operand is (the product's rules), | and ^ where
+// both are (the sum's rules, A | A^T symmetric included). Bitwise operations are not odd
+// functions, so an antisymmetric operand gives no symmetry (a & b at (j, i) is (-a) & (-b)).
+// With a scalar k (a 1 x 1 operand): any element-wise function keeps a symmetric matrix
+// symmetric; & k, | 0 and ^ 0 keep zeros zero (a triangle, a diagonal); | 0 and ^ 0 are the
+// identity (an antisymmetric matrix too). The result is computed dense and packed.
+static structure::ResultStructure bitwise_structure(const MatrixBase& a, const MatrixBase& b, BitwiseOp op, DataType r) {
+    using S = Structure;
+    const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
+    if (sa != sb) {
+        const MatrixBase& m = sa ? b : a;
+        const int64_t k = static_cast<int64_t>((sa ? a : b).get_element_as_complex(0, 0).real());
+        const bool identity = op != BitwiseOp::And && k == 0;
+        const bool keeps_zero = op == BitwiseOp::And || identity;
+        const S st = m.get_structure();
+        S out = S::DENSE;
+        bool diag = false;
+        if (st == S::SYMMETRIC) out = S::SYMMETRIC;
+        else if (st == S::ANTISYMMETRIC && identity) out = S::ANTISYMMETRIC;
+        else if (st == S::TRIANGULAR && !m.is_transposed() && keeps_zero) {
+            out = S::TRIANGULAR;
+            diag = dynamic_cast<const TriangularMatrixBase&>(m).has_diagonal();
+        } else if ((st == S::DIAGONAL || st == S::IDENTITY) && keeps_zero) out = S::DIAGONAL;
+        // (bool results too: a causal matrix & True is the causal matrix, packed bits.)
+        if (out == S::DENSE || !is_offered(out, r) || m.rows() != m.cols()) return {};
+        return {out, diag};
+    }
+    auto res = structure::resolve_result_structure(
+        op == BitwiseOp::And ? promotion::BinaryOp::ElementwiseMultiply : promotion::BinaryOp::Add, a, b, r);
+    const bool anti = a.get_structure() == S::ANTISYMMETRIC || b.get_structure() == S::ANTISYMMETRIC;
+    if (res.structure == S::ANTISYMMETRIC || (res.structure == S::SYMMETRIC && anti)) return {};
+    return res;
+}
+
+static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const MatrixBase& b, BitwiseOp op);
+
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    auto out = bitwise_dense(a, b, op);
+    if (out->get_structure() != Structure::DENSE) return out;  // the bit-triangle kernel
+    const auto rs = bitwise_structure(a, b, op, out->get_data_type());
+    if (rs.structure == Structure::DENSE) return out;
+    return pack_as(*out, rs.structure, rs.has_diagonal);
+}
+
+static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
@@ -164,7 +210,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
         const uint64_t rows = dim(a.rows(), b.rows()), cols = dim(a.cols(), b.cols());
         const auto ea = (a.rows() == rows && a.cols() == cols) ? nullptr : broadcast_copy(a, rows, cols);
         const auto eb = (b.rows() == rows && b.cols() == cols) ? nullptr : broadcast_copy(b, rows, cols);
-        return bitwise(ea ? *ea : a, eb ? *eb : b, op);
+        return bitwise_dense(ea ? *ea : a, eb ? *eb : b, op);
     }
 
     // Two causal (upper triangular bit) matrices: & | ^ map zero to zero, so the result is the

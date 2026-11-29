@@ -6,8 +6,12 @@ pycauset.bitwise_and(a, b)    # a & b
 
 Element-wise bitwise AND (`a & b`). For matrices and vectors of dtype `bool` or an integer dtype.
 
-Works for every structure and view. Results are dense, except for two causal (upper triangular
-bool) matrices of the same orientation, whose result is the same packed triangle. Shapes broadcast as in NumPy (a
+Works for every structure and view. The result keeps the structure the operation implies (it
+was dense; session 10): `&` is zero where either operand is: a triangle or a diagonal operand makes the result
+triangular or diagonal (two causal matrices: the packed bits), and two symmetric operands a
+symmetric result. With a scalar `k`, `& k` (and `| 0`, `^ 0`) keeps a
+triangle or a diagonal, and any `k` keeps a symmetric matrix symmetric. An antisymmetric operand
+gives no symmetry (bitwise operations are not odd), so its results are dense. Values are NumPy's. Shapes broadcast as in NumPy (a
 vector is a row). A scalar operand follows NumPy 2: a Python `bool` or `int` takes the integer
 operand's dtype and must fit it (`OverflowError` otherwise; with a `bool` operand a Python int
 gives `int64`); a NumPy scalar or 0-d array brings its own dtype.
@@ -23,7 +27,7 @@ raise `TypeError`, as in NumPy.
 
 ## Returns
 
-A matrix (or vector) of the result dtype: dense, or triangular for two causal matrices.
+A matrix (or vector) of the result dtype, structured as above.
 
 ## Example
 
