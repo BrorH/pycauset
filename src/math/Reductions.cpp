@@ -247,12 +247,14 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     }
 
     // C +- C^T closures: 1s at 2|C| places (sum) or +1 and -1 at |C| places each (difference).
+    // (A set bit stores `one`: 1 for C +- C^T, k for K - K^T of K = k * C.)
     if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m); c && !c->is_materialized() &&
-                                                                  scalar::is_exact_int_factor(f)) {
+                                                                  c->zero() == 0 && scalar::is_exact_int_factor(f)) {
         const int64_t k = static_cast<int64_t>(f.real());
         const __int128 ones = count_ones(c->bits());
+        const int32_t one = c->one();
         out.kind = ReductionValue::Kind::Int;
-        out.i = c->sign() > 0 ? 2 * ones * wrap32(k, 1) : ones * (wrap32(k, 1) + wrap32(k, -1));
+        out.i = c->sign() > 0 ? 2 * ones * wrap32(k, one) : ones * (wrap32(k, one) + wrap32(k, static_cast<int32_t>(-one)));
         return out;
     }
 

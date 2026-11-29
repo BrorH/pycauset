@@ -723,9 +723,9 @@ static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& c
     if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&cl)) {
         if (c->get_scalar().imag() != 0.0) return nullptr;
         // The eager cell values: the int32 closure's logical values, converted, then the op.
-        const auto w = static_cast<int32_t>(view_value(int32_t{1}, c->get_scalar(), false).real());
-        one = apply<double>(op, convert_in<double>(w), k);
-        zero = apply<double>(op, convert_in<double>(int32_t{0}), k);
+        auto w = [&](int32_t x) { return static_cast<int32_t>(view_value(x, c->get_scalar(), false).real()); };
+        one = apply<double>(op, convert_in<double>(w(c->one())), k);
+        zero = apply<double>(op, convert_in<double>(w(c->zero())), k);
     } else if (const auto* d = dynamic_cast<const BitClosure<double>*>(&cl)) {
         if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
         // A / k as the factor 1/k only when exact (scalar_op's float path); otherwise per element.

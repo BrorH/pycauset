@@ -516,3 +516,66 @@ def test_shift_writes_materialize_in_place(causal):
     ref[3, 3], ref[0, 1] = 5.0, -1.5
     np.testing.assert_array_equal(to_np(m), ref)
     np.testing.assert_array_equal(to_np(c).astype(np.int32), a)
+
+
+# K - K.T of a cast view K = k * C (review session 10, PLAN L2): the retarded minus the advanced
+# propagator is a closure over C's bits, with the eager antisymmetric result's values.
+def _k_minus_kt(k):
+    return k - k.T
+
+
+def _kt_minus_k(k):
+    return k.T - k
+
+
+VIEW_CLOSURES = {
+    "K-K.T, K=0.5C": lambda c: _k_minus_kt(0.5 * c),
+    "K.T-K, K=0.5C": lambda c: _kt_minus_k(0.5 * c),
+    "K-K.T, K=2C": lambda c: _k_minus_kt(2 * c),
+    "K-K.T, K=-0.5C": lambda c: _k_minus_kt(-0.5 * c),
+    "K-K.T, K=C/3": lambda c: _k_minus_kt(c / 3),
+    "K-K.T, K=3*(2C)": lambda c: _k_minus_kt(3 * (2 * c)),
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("make", [lambda c: 0.5 * c, lambda c: 2 * c, lambda c: c + pc.IdentityMatrix(N)],
+                         ids=["0.5C", "2C", "C+I"])
+def test_two_evaluations_of_a_cast_view_are_two_matrices(make, causal):
+    """(0.5 * C) - (0.5 * C).T: two separate results (two storages when eager), not K - K.T. The
+    cast views share C's storage; their evaluation identity keeps the class the eager one."""
+    c, _ = causal
+    for op in (lambda x, y: x - y.T, lambda x, y: x + y.T):
+        got = op(make(c), make(c))
+        with eager():
+            want = op(make(c), make(c))
+        assert type(got) is type(want), (type(got), type(want))
+        np.testing.assert_array_equal(to_np(got), to_np(want))
+        k = make(c)
+        got = op(k, k)
+        with eager():
+            k2 = make(c)
+            want = op(k2, k2)
+        assert type(got) is type(want), (type(got), type(want))
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", list(VIEW_CLOSURES))
+def test_view_differences_are_closures_with_the_eager_values(expr, causal):
+    c, _ = causal
+    f = VIEW_CLOSURES[expr]
+    got = f(c)
+    with eager():
+        want = f(c)
+    if native._get_lazy():
+        assert native._debug_is_closure(got), type(got)
+    assert type(got) is type(want) is pc.AntiSymmetricMatrix and got.dtype == want.dtype
+    assert _same_bits(to_np(got), to_np(want)), expr
+    for consumer in ("matvec", "vecmat", "sum", "times3", "T", "matmul", "norm"):
+        g = (FLOAT_CONSUMERS | CONSUMERS)[consumer]
+        x = g(got)
+        with eager():
+            y = g(f(c))
+        np.testing.assert_allclose(np.asarray(x, dtype=float), np.asarray(y, dtype=float), rtol=1e-12, atol=1e-12)
+    w = np.sort(np.abs(to_np(pc.eigvals_arnoldi(got, 4, 16, 1e-10))))
+    np.testing.assert_allclose(w, np.sort(np.abs(np.linalg.eigvals(to_np(want).astype(float))))[-4:], rtol=1e-8)

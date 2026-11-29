@@ -937,3 +937,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   metadata, no format bump: older readers ignore the key). Each part is mapped copy-on-write and
   trusted only when its own checksum matches (a tampered section is dropped, the rest kept).
   C.4's leftover deletions were already done.
+- `K - K.T` for a cast view `K = k * C` (the retarded minus the advanced propagator) is a closure
+  over C's bits (`try_view_closure`; int32 closures may now store a set bit as k, so `bit_unit`,
+  the sum shortcut and the closure scalar ops use the stored values). Found on the way, a lazy
+  contract break from the cast views: `(2 * C) - (2 * C).T` (two evaluations) was antisymmetric
+  lazily and dense eagerly, as the two views share C's storage. Cast views carry an evaluation
+  identity (`bit_view_origin`, kept by clones and transposes); the transpose-pair rule requires
+  one. `test_two_evaluations_of_a_cast_view_are_two_matrices`.

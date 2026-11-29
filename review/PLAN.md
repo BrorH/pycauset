@@ -379,8 +379,8 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       eager 0.9 ms at n = 4000; through the block reader it was 20 ms). Element-wise ops and
       reductions unpack the bits: 1.7x / 5x the eager time at n = 4000, after eager's 19 ms build.
       `test_cast_view*` (test_closures.py). Left: cast views of dense bool and of integer
-      matrices (`2.5 * A` int32 -> float64), `K - K.T` of a cast view as a closure (it is the
-      packed antisymmetric result), the value-recipe part of the spec. The lazy contract is now a test for the class too
+      matrices (`2.5 * A` int32 -> float64), `K + K.T` of a cast view as a closure (`K - K.T` is
+      one since session 10: `try_view_closure`), the value-recipe part of the spec. The lazy contract is now a test for the class too
       (`tests/engine/test_lazy_contract.py`: class, dtype and values with lazy on and off for 7
       structures x 8 dtypes x 16 ops); it found the eager integer diagonal scale going dense
       while the lazy one is a diagonal view: the eager kernel keeps the diagonal now.

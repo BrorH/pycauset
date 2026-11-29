@@ -129,6 +129,48 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     return out;
 }
 
+// K - K^T (or K^T - K) for a cast view K = k * C (LAZY.md L2; K_R - K_A, the Pauli-Jordan
+// function of a causal set from its retarded propagator 0.5 * C): a closure over C's bits. Its
+// cells are the eager antisymmetric result's, A(i, j) - B(i, j) above the diagonal, where an
+// operand reads its cell value through its factor when it is the untransposed one and its
+// empty triangle (0 through the factor) when transposed. The symmetric K + K^T is left to the
+// eager path (its diagonal, 0 + 0 through the factor, can be a signed zero no closure holds).
+template <typename T>
+static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const MatrixBase& b) {
+    const auto* ka = dynamic_cast<const BitScaledMatrix<T>*>(&a);
+    const auto* kb = dynamic_cast<const BitScaledMatrix<T>*>(&b);
+    if (!ka || !kb || ka->is_materialized() || kb->is_materialized() || ka->has_diagonal() || kb->has_diagonal()) return nullptr;
+    if (a.shared_mapper() != b.shared_mapper() || a.is_transposed() == b.is_transposed()) return nullptr;
+    if (ka->origin() != kb->origin()) return nullptr;  // one evaluation: K and K.T (see bit_view_origin)
+    if (a.get_scalar() != b.get_scalar() || a.get_scalar().imag() != 0.0 || a.is_subview() || b.is_subview()) return nullptr;
+    auto same = [](T x, T y) {
+        if constexpr (std::is_same_v<T, double>) return std::memcmp(&x, &y, sizeof x) == 0;
+        else return x == y;
+    };
+    if (!same(ka->one(), kb->one()) || !same(ka->zero(), kb->zero())) return nullptr;
+    const std::complex<double> f = a.get_scalar();
+    auto read = [&](T c) -> T {  // the element-wise kernel's logical read
+        if constexpr (std::is_same_v<T, double>) return view_value(c, f, false).real();
+        else return static_cast<int32_t>(view_value(c, f, false).real());
+    };
+    const T empty = read(T(0));
+    auto at = [&](const MatrixBase& x, T c) { return x.is_transposed() ? empty : read(c); };
+    auto minus = [](T x, T y) -> T {
+        if constexpr (std::is_same_v<T, double>) return x - y;
+        else return static_cast<int32_t>(scalar::WrapMinus{}(x, y));
+    };
+    const T one = minus(at(a, ka->one()), at(b, ka->one()));
+    const T zero = minus(at(a, ka->zero()), at(b, ka->zero()));
+    return std::make_unique<BitClosure<T>>(a.rows(), a.shared_mapper(), -1, one, zero);
+}
+
+static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
+    if (!lazy_enabled().load() || !result_file.empty() || a.get_data_type() != b.get_data_type()) return nullptr;
+    if (a.get_data_type() == DataType::INT32) return try_view_closure_t<int32_t>(a, b);
+    if (a.get_data_type() == DataType::FLOAT64) return try_view_closure_t<double>(a, b);
+    return nullptr;
+}
+
 // Normaliser rule: A^T op B^T for dense A, B of one shape is (A op B)^T. The kernel then reads
 // both operands contiguously and the result is returned viewed transposed, as NumPy keeps
 // column order (strided reads made dense.T + dense.T 0.27x NumPy). Bit and complex32 storage
@@ -247,6 +289,8 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     }
     if (op == Ew::Add || op == Ew::Sub) {
         if (auto closure = try_bit_closure(a, b, op == Ew::Add ? +1 : -1, result_file)) return closure;
+        if (op == Ew::Sub)
+            if (auto closure = try_view_closure(a, b, result_file)) return closure;
         if (auto shift = bit_shift(a, b, bop, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
                 return elementwise_entry(op, x, y, "");
             })) return shift;
