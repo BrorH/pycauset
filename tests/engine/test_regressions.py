@@ -1752,6 +1752,26 @@ def test_4_1e_complex_float16_is_one_generic_class(tmp_path):
     np.testing.assert_array_equal(np.asarray(pc.load(path)), q)
 
 
+def test_F142_complex_float16_import_is_one_engine_conversion():
+    """F-142: pc.matrix(complex64 ndarray, dtype="complex_float16") set each element from Python
+    (0.8 s for 1024^2); it imports as complex64 and converts once in the engine now, same values."""
+    import time
+
+    rng = np.random.default_rng(6)
+    a = (rng.standard_normal((1024, 1024)) + 1j * rng.standard_normal((1024, 1024))).astype(np.complex64)
+    t = time.perf_counter()
+    m = pc.matrix(a, dtype="complex_float16")
+    assert time.perf_counter() - t < 0.2
+    ref = np.asarray(pc._native._cast(pc.matrix(a), "complex_float16"))
+    np.testing.assert_array_equal(np.asarray(m), ref)
+    v = pc.vector(a[3], dtype="complex_float16")
+    np.testing.assert_array_equal(np.asarray(v), ref[3])
+    v[0] = 1 + 2j
+    assert complex(v[0]) == 1 + 2j and v.size == 1024
+    w = pc.vector(a[3].astype(np.complex128), dtype="complex_float16")  # complex128 input too
+    np.testing.assert_array_equal(np.asarray(w), ref[3])
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

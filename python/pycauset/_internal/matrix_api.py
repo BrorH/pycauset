@@ -82,15 +82,15 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
     The one import path of `matrix` and `vector`."""
     import numpy as np
 
-    if target == "complex_float16":  # no NumPy dtype: filled element-wise from complex64
-        out = allocate(data.shape, "complex_float16", storage=storage, max_in_ram_bytes=max_in_ram_bytes)
-        for idx, z in np.ndenumerate(data.astype(np.complex64)):
-            if z != 0:
-                if data.ndim == 1:
-                    out[idx[0]] = complex(z)
-                else:
-                    out.set(idx[0], idx[1], complex(z))
-        return out
+    if target == "complex_float16":
+        # No NumPy dtype: import as complex64, then the engine's one conversion (it was set
+        # element by element from Python: 0.8 s for 10^6 elements, F-142). Same values: the
+        # element-wise path went through complex64 too.
+        c64 = np.ascontiguousarray(data.astype(np.complex64, copy=False))
+        row = c64.reshape(1, -1) if c64.ndim == 1 else c64
+        with _placement(storage, max_in_ram_bytes, int(c64.nbytes // 2)):
+            out = _native._cast(_native._asarray(row), "complex_float16")
+            return out[0] if c64.ndim == 1 else out
     if target is not None and data.dtype != np.dtype(_NUMPY_DTYPE[target]):
         data = data.astype(_NUMPY_DTYPE[target])
     data = np.ascontiguousarray(data)
