@@ -52,7 +52,9 @@ an element is nan.
 * `-A` of an unsigned matrix with a non-zero element is signed; NumPy wraps.
 * `uint64` combined with a signed integer is computed exactly in `int64` or `uint64`; NumPy gives
   `float64`, which rounds above 2^53.
-* `bool + bool` and `bool @ bool` count into `int32`, as before (a counting result's own type).
+* `C @ C` of a causal matrix counts paths, at most n - 2, so it is `int8` for n <= 129, `int16` up
+  to 32,769 and `int32` beyond (half the memory of int32 for typical sizes). `bool + bool` and
+  other `bool @ bool` products count into `int32`, as before.
 * If you need NumPy's wrapping, compute in NumPy, or reduce the values first.
 
 The precise rules are in [[internals/DType System|DType System]] §5.1.

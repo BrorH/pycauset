@@ -53,7 +53,8 @@ Rules:
 5) Integer ÷ integer gives at least float32, and float64 when an operand is a 32/64-bit
    integer (`int16 / uint16` is float32, which holds both exactly; `int8 / uint64` is float64,
    as in NumPy: a quotient is a float anyway).
-6) `bool + bool`, `bool - bool` and `bool @ bool` count in int32 (bit counting); `bool * bool`
+6) `bool + bool`, `bool - bool` and `bool @ bool` count in int32 (bit counting; a causal
+   `C @ C` in the smallest type its count bound n - 2 allows, §5.1); `bool * bool`
    stays bool (a product of 0/1 values), as in NumPy.
 
 Examples:
@@ -152,8 +153,9 @@ Overflow behavior depends on the operation class:
   k times the operands' corner products (k the inner dimension): `int8 @ int8` whose entries
   could pass 127 is computed in the bounds-chosen wider dtype (a loose bound may widen more than
   the values need; it never wraps). The kernels accumulate exactly; past 64 bits an element that
-  does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). bool @
-  bool counts in int32 (§2.5).
+  does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). A causal
+  matrix product `C @ C` (strict triangles) counts paths, at most n - 2: int8 for n <= 129, int16
+  up to 32,769, int32 beyond; other bool @ bool products count in int32 (§2.5).
 
 (The sampled int32 matmul overflow estimate, an advisory `PyCausetOverflowRiskWarning`, is gone:
 the value bounds decide exactly.)

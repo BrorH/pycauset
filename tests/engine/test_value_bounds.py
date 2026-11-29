@@ -100,3 +100,15 @@ def test_small_values_keep_numpys_dtype_and_views():
     if lazy:
         assert pc._native._storage_version(v) == pc._native._storage_version(m)
     assert (m * 10).dtype == "int16"  # 150 does not fit
+
+
+@pytest.mark.parametrize("n, dt", [(2, "int8"), (129, "int8"), (130, "int16"), (400, "int16")])
+def test_causal_path_counts_take_the_smallest_type(n, dt):
+    # PLAN F1.4b: C @ C counts the elements strictly between i and j, at most n - 2.
+    c = pc.causal_matrix(n, seed=n)
+    r = c @ c
+    assert type(r) is pc.TriangularMatrix and r.dtype == dt
+    ci = to_np(c).astype(np.int64)
+    np.testing.assert_array_equal(to_np(r), ci @ ci)
+    r3 = r @ c  # an int8 / int16 count times bits: the bound widens as needed, exactly
+    np.testing.assert_array_equal(to_np(r3), (ci @ ci) @ ci)

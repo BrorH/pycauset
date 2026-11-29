@@ -26,6 +26,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the same way instead of raising `OverflowError` when an entry leaves NumPy's dtype. uint64 with a
   signed integer (which raised; NumPy gives an inexact float64) is computed exactly in int64 or
   uint64.
+- `C @ C` of a causal matrix (path counts, at most n - 2) is `int8` for n <= 129 and `int16` up to
+  n = 32,769 (it was `int32`): half the memory for typical causal sets.
 - `pc.diagonal` and `pc.diag` follow NumPy: `pc.diagonal(A, offset=0)` (and `A.diagonal()`)
   returns the diagonal as a vector of A's dtype; `pc.diag(v)` builds a `DiagonalMatrix` from a
   1-D input and returns the diagonal of a 2-D one. `pc.diagonal(v)` used to build the

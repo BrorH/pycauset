@@ -714,6 +714,8 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         try:
             promised = pc._debug_resolve_promotion(op.resolver, xdt, ydt)["result_dtype"]
             promised = value_bounds.bounded_dtype(op.name, promised, a, b, xdt, ydt)
+            if op.name == "matmul" and _path_counts(x, y):  # C @ C: counts <= n - 2 (PLAN F1.4b)
+                promised = value_bounds.smallest_signed(max(a.shape[0] - 2, 0))
             if promised != got_dtype:
                 ok, cell.error = False, f"dtype {got_dtype}, resolver promised {promised}"
         except Exception:
@@ -727,6 +729,14 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     cell.outcome = "ok" if ok else "wrong"
     cell.path = classify(cell, op)
     return cell
+
+
+def _path_counts(x, y) -> bool:
+    """Both operands strict upper bool triangles (the path-count kernel's contract)."""
+    def strict(m):
+        return (isinstance(m, pc.TriangularMatrix) and str(m.dtype) == "bool" and not m.is_transposed()
+                and not m.has_diagonal)
+    return strict(x) and strict(y)
 
 
 def _numpy_rejects(op: Op, cell: Cell) -> bool:

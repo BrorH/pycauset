@@ -41,7 +41,7 @@ triangular and stored one bit per element.
 C = pc.causal_matrix(np.triu(np.ones((5, 5), dtype=bool), 1))  # a 5-element chain
 type(C).__name__, C.dtype      # ('TriangularMatrix', 'bool')
 
-paths = C @ C                  # number of 2-step paths between each pair (int32)
+paths = C @ C                  # number of 2-step paths between each pair (int16 for n <= 32,769)
 R = C + C.T                    # the comparability matrix: a lazy view over C's bits
 ```
 

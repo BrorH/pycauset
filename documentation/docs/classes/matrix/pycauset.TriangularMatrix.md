@@ -51,5 +51,5 @@ import pycauset as pc
 C = pc.causal_matrix(5, seed=1)
 assert type(C) is pc.TriangularMatrix and C.dtype == "bool"
 paths = C @ C                     # counts of length-2 chains
-assert paths.dtype == "int32"
+assert paths.dtype == "int8"      # at most n - 2: the smallest integer type (value bounds)
 ```

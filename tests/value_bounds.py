@@ -133,3 +133,8 @@ def expected_mixed64(op_name: str, a, b):
             vals = x * y
     dt = "int64" if (-2**63 <= lo and hi <= 2**63 - 1) or lo < 0 else "uint64"
     return dt, (vals if _fits(vals, dt) else None)
+
+
+def smallest_signed(hi: int) -> str:
+    """The smallest signed integer dtype holding [0, hi] (a count's dtype)."""
+    return _choose(0, hi, "int8")

@@ -447,14 +447,15 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       in O(1)). F1.4c (session 10): integer products (`bounded_matmul`: k x the corner products;
       matvec / vecmat / dot go through it), widening instead of F-055's OverflowError. F-035b
       (session 10): uint64 with a signed integer computes exactly in int64 / uint64 (element-wise
-      and scalars per element from the operands; products when both operands fit). Left:
-      F1.4b bool counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures
-      and bit kernel outputs); F1.2 recording at the writers (speed: a cold op scans its
+      and scalars per element from the operands; products when both operands fit). F1.4b
+      (session 10, part): the causal path counts `C @ C` in int8 / int16 / int32 by n (bound
+      n - 2; the bit kernel writes any of them). Left: `C + C.T` and other bool counting results
+      below int32 (the closures are int32; an int8 closure would keep lazy == eager); F1.2 recording at the writers (speed: a cold op scans its
       operands); an explicit `dtype=` asking for NumPy's wrapping (planned). The sampled int32
       matmul overflow estimate is deleted (session 10).
 - [~] F1.5 Soundness invariant (session 10: `tests/engine/test_value_bounds.py`, random integer
       chains: exact values, the dtype holds them, never narrower than NumPy, value_bounds exact);
-      memory benchmark on causal `C @ C` waits for F1.4b
+      memory on causal `C @ C`: n = 8,000 is a 64 MB int16 triangle (int32: 128 MB), 1.4 s
 - [x] F1.6 Docs page + NumPy-divergence note (session 10: guides/Value Bounds.md, DType System
       §5.1 / §7, the function pages)
 

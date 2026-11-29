@@ -29,6 +29,7 @@
 #include <cmath>
 #include <bit>
 #include <filesystem>
+#include <type_traits>
 #include <vector>
 #include <cstring>
 #include <atomic>
@@ -730,15 +731,17 @@ __attribute__((target("avx2"))) void add_bits_avx2(int32_t* __restrict dst, cons
 #endif
 
 // Path counts: strictly upper TriangularMatrix<bool> x strictly upper TriangularMatrix<bool> ->
-// strictly upper TriangularMatrix<int32_t> (no overflow: a count is below n < 2^31). Row i of
-// the product, stored as columns i+1.., is the sum of the bit rows k of B for the set bits k
-// of A's row i, accumulated in place in C's row. It was a method of the bit class that walked
-// every set bit of every added row and stored each count through set() (2.8x NumPy's float32
-// route at n = 256, PLAN 6.5).
-bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+// strictly upper TriangularMatrix<O>, O the value-bounds dtype dispatch_matmul chose (a count is
+// at most n - 2: int8 / int16 / int32; PLAN F1.4b). Row i of the product, stored as columns
+// i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
+// (in place in C's row for int32, in a row buffer narrowed on the way out otherwise). It was a
+// method of the bit class that walked every set bit of every added row and stored each count
+// through set() (2.8x NumPy's float32 route at n = 256, PLAN 6.5).
+template <typename O>
+bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = dynamic_cast<const TriangularMatrix<bool>*>(&a);
     auto* B = dynamic_cast<const TriangularMatrix<bool>*>(&b);
-    auto* C = dynamic_cast<TriangularMatrix<int32_t>*>(&result);
+    auto* C = dynamic_cast<TriangularMatrix<O>*>(&result);
     if (!A || !B || !C) return false;
     if (A->is_transposed() || B->is_transposed() || C->is_transposed() || A->has_diagonal() ||
         B->has_diagonal() || C->has_diagonal()) {
@@ -757,8 +760,13 @@ bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
     // Rows shrink with i: chunk c takes rows c, c + chunks, ... so the chunks carry equal work.
     const uint64_t chunks = std::min<uint64_t>(n, 256);
     ParallelFor(0, chunks, [&](size_t c) {
+        std::vector<int32_t> buf;
+        if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
         for (uint64_t i = c; i + 1 < n; i += chunks) {
-            int32_t* acc = reinterpret_cast<int32_t*>(c_base + C->get_row_offset(i));  // columns i+1 .. n-1
+            O* out = reinterpret_cast<O*>(c_base + C->get_row_offset(i));  // columns i+1 .. n-1
+            int32_t* acc;
+            if constexpr (std::is_same_v<O, int32_t>) acc = out;
+            else acc = buf.data();
             std::fill(acc, acc + (n - 1 - i), 0);
             const uint64_t* aw = reinterpret_cast<const uint64_t*>(a_base + A->get_row_offset(i));
             const uint64_t na = n - 1 - i;
@@ -773,10 +781,18 @@ bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
                     add_bits(acc + (k - i), reinterpret_cast<const uint64_t*>(b_base + B->get_row_offset(k)), n - 1 - k);
                 }
             }
+            if constexpr (!std::is_same_v<O, int32_t>) {
+                for (uint64_t j = 0; j < na; ++j) out[j] = static_cast<O>(acc[j]);  // <= n - 2: fits (bounds)
+            }
         }
     });
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
     return true;
+}
+
+bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    return bit_triangular_kernel_as<int32_t>(a, b, result) || bit_triangular_kernel_as<int16_t>(a, b, result) ||
+           bit_triangular_kernel_as<int8_t>(a, b, result);
 }
 
 bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {

@@ -940,7 +940,15 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && !a.is_transposed() && !b.is_transposed() &&
             !mm_has_diagonal(a) && !mm_has_diagonal(b)) {  // the path-count kernel: strict operands
-            auto res = std::make_unique<TriangularMatrix<int32_t>>(m, saveas);
+            // Value bounds (PLAN F1.4b): a path count of strict n x n triangles is at most n - 2
+            // (the elements strictly between i and j), so C @ C is int8 / int16 / int32 by n: half
+            // the memory of int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
+            const __int128 hi = m >= 2 ? static_cast<__int128>(m) - 2 : 0;
+            const DataType dt = bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
+            std::unique_ptr<MatrixBase> res;
+            if (dt == DataType::INT8) res = std::make_unique<TriangularMatrix<int8_t>>(m, saveas);
+            else if (dt == DataType::INT16) res = std::make_unique<TriangularMatrix<int16_t>>(m, saveas);
+            else res = std::make_unique<TriangularMatrix<int32_t>>(m, saveas);
             device->matmul(a, b, *res);
             return res;
         }

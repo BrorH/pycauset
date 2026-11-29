@@ -24,7 +24,7 @@ I = pc.identity(4)                               # O(1) storage
 order = np.triu(np.random.default_rng(1).random((200, 200)) < 0.05, 1)
 C = pc.causal_matrix(order)            # TriangularMatrix, dtype bool, 1 bit per entry
 R = pc.causal_matrix(200, populate=True, seed=3)   # random, p = 0.5
-two_step = C @ C                       # path counts (int32), on the packed bits
+two_step = C @ C                       # path counts (int8 / int16 / int32 by n), on the packed bits
 relations = C + C.T                    # comparability matrix, a lazy view
 dense = np.asarray(C)                  # bool array, C[i, j] is True when i precedes j
 ```

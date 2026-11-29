@@ -1099,3 +1099,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   guides/Value Bounds.md. The sampled int32 matmul overflow estimate (an advisory warning from 64
   sampled entries) is deleted: the bounds decide exactly. Corrected the records: an explicit
   `dtype=` for NumPy's wrapping was described as part of the rule but is not built (planned).
+- PLAN F1.4b (part): `C @ C` of a causal matrix is int8 / int16 / int32 by n (a path count is at
+  most n - 2): the path-count kernel accumulates a row in int32 and writes the chosen type. n =
+  8,000: a 64 MB int16 triangle (int32 was 128 MB), 1.4 s. `C + C.T` keeps its int32 closure.

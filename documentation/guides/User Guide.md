@@ -44,7 +44,7 @@ order = np.triu(np.ones((6, 6), dtype=bool), 1)     # a 6-element chain
 C = pc.causal_matrix(order)
 C.dtype, type(C).__name__                            # ('bool', 'TriangularMatrix')
 
-paths = C @ C          # paths[i, j]: number of 2-step chains from i to j (int32)
+paths = C @ C          # paths[i, j]: number of 2-step chains from i to j (int8 / int16 / int32 by n)
 R = C + C.T            # comparability matrix, lazy
 K = pc.compute_k(C, 2.0)   # C (2 I + C)^-1, a TriangularMatrix
 ```
