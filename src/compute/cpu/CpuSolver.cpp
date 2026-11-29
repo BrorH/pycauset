@@ -723,14 +723,17 @@ double block_sum_squares(const T* p, uint64_t len, double k) {
     if (k == 1.0) {
         if constexpr (std::is_same_v<T, double>) return cblas_ddot(n, p, 1, p, 1);
         else if constexpr (std::is_same_v<T, float>) return cblas_dsdot(n, p, 1, p, 1);
-        else if constexpr (std::is_same_v<T, std::complex<double>>) {
-            T r;
-            cblas_zdotc_sub(n, p, 1, p, 1, &r);
-            return r.real();
-        } else if constexpr (std::is_same_v<T, std::complex<float>>) {
-            T r;
-            cblas_cdotc_sub(n, p, 1, p, 1, &r);
-            return static_cast<double>(r.real());
+        else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+            // sum |z|^2 = re . re + im . im: the dot of the interleaved parts, as NumPy's norm. (zdotc
+            // gave nan for an infinite element: conj(z) z mixes inf - inf into the sum, review
+            // session 10.) Two halves: each BLAS dot stays at most 8,192 long (one thread).
+            using R = typename T::value_type;
+            const R* q = reinterpret_cast<const R*>(p);
+            auto half = [&](const R* x, int m) {
+                if constexpr (std::is_same_v<R, double>) return cblas_ddot(m, x, 1, x, 1);
+                else return cblas_dsdot(m, x, 1, x, 1);
+            };
+            return half(q, n) + half(q + n, n);
         }
     }
     return sum_squares<T>(p, len, k);
@@ -742,7 +745,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
     if (rows == 0 || cols == 0) return 0.0;
     const std::complex<double> f = m.get_scalar();
     // (Lazy closures go through visit_matrix too: the bulk path reads their bits.)
-    return visit_matrix(m, [&](const auto& typed) -> double {
+    const double fast = visit_matrix(m, [&](const auto& typed) -> double {
         using M = std::decay_t<decltype(typed)>;
         using T = std::decay_t<decltype(typed.get(0, 0))>;
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
@@ -801,6 +804,16 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             return std::norm(af * scalar::to_complex_double(typed.get(i, j)));
         }));
     });
+    // |f| ||A|| is NumPy's norm of the view's elements except where NumPy's complex product
+    // makes an infinite component nan (2 * (inf + inf j) is nan + nan j): only when the result
+    // is not finite, from a complex view whose factor is not a negation. Then the elements
+    // themselves (found by the vector sweep, session 10).
+    if (!std::isfinite(fast) && is_complex_dtype(m.get_data_type()) && f != std::complex<double>(1.0, 0.0) &&
+        f != std::complex<double>(-1.0, 0.0)) {
+        debug_trace::set_last("cpu.norm.elements");
+        return std::sqrt(block_sum(rows, cols, [&](uint64_t i, uint64_t j) { return std::norm(m.get_element_as_complex(i, j)); }));
+    }
+    return fast;
 }
 
 

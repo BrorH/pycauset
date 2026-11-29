@@ -82,6 +82,18 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
     bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }
 
+// Integer (or bool) divided by integer gives the smallest float that holds both (DType System
+// 2.5): float32 for 8 / 16-bit operands, where NumPy gives float64. A result narrower than
+// NumPy's is announced once (DType System 9: "whenever a result is narrower than NumPy's");
+// division did not (review 3.3 C-6, found by the vector sweep, session 10).
+inline void maybe_warn_narrow_division(DataType da, bool b_is_integer, DataType result) {
+    if (!pycauset::is_integer_or_bit(da) || !b_is_integer || result != DataType::FLOAT32) return;
+    const std::string message = std::string("pycauset divide: ") + pycauset::dtype_name(da) +
+                                " division gives float32, which holds both operands exactly (NumPy gives float64). "
+                                "Cast an operand to float64 first for NumPy's precision.";
+    bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+}
+
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b) {
     maybe_warn_float_underpromotion(op_name, op, a.get_data_type(), b.get_data_type());
 }

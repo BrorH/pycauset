@@ -235,3 +235,87 @@ def test_causal_compositions_match_numpy_counting(seed):
             if not _close(got, want):
                 bad.append((rname, name))
     assert compared > 700 and not bad, (compared, bad[:10])
+
+
+# Vectors (their own element, view and product paths): an int32, a float64 (with a zero, so
+# divisions make infinities) and a complex vector, a matrix for the products.
+def _vector_sources(lib):
+    a = (np.arange(6) % 4 - 1).astype(np.int32)
+    f = np.linspace(-2, 3, 6)
+    z = (np.arange(6) % 3 + 1j * np.arange(6)).astype(np.complex128)
+    m = (np.arange(36).reshape(6, 6) % 5 - 2).astype(float)
+    if lib == "np":
+        return {"a": a, "f": f, "z": z, "M": m}
+    return {"a": pc.vector(a), "f": pc.vector(f), "z": pc.vector(z), "M": pc.matrix(m)}
+
+
+VECTOR_UNARY = [("2*", lambda x: 2 * x), ("0.5*", lambda x: 0.5 * x), ("/3", lambda x: x / 3), ("-", lambda x: -x),
+                ("conj", lambda x: x.conj()), ("+1", lambda x: x + 1), ("*-3", lambda x: x * -3),
+                ("[1:5]", lambda x: x[1:5]), ("[::2]", lambda x: x[::2]), ("[::-1]", lambda x: x[::-1])]
+VECTOR_BINARY = [("+", lambda x, y: x + y), ("-", lambda x, y: x - y), ("*", lambda x, y: x * y),
+                 ("/", lambda x, y: x / y)]
+VECTOR_REDUCERS = {
+    "values": (lambda x, s: x, lambda x, s: pc.to_numpy(x)),
+    "sum": (lambda x, s: np.sum(x), lambda x, s: pc.sum(x)),
+    "dot": (lambda x, s: np.dot(x, x), lambda x, s: pc.dot(x, x)),
+    "norm": (lambda x, s: np.linalg.norm(x), lambda x, s: pc.norm(x)),
+    "M@v": (lambda x, s: s["M"][: len(x), : len(x)] @ x, lambda x, s: pc.to_numpy(s["M"][: len(x), : len(x)] @ x)),
+    "v@M": (lambda x, s: x @ s["M"][: len(x), : len(x)], lambda x, s: pc.to_numpy(x @ s["M"][: len(x), : len(x)])),
+    "element": (lambda x, s: x[len(x) // 2], lambda x, s: x[len(x) // 2]),
+}
+
+
+def _vector_expression(rng, depth):
+    if depth == 0:
+        k = rng.choice("afz")
+        return (lambda s: s[k]), k
+    if rng.random() < 0.5:
+        f, name = _vector_expression(rng, depth - 1)
+        uname, u = rng.choice(VECTOR_UNARY)
+        return (lambda s: u(f(s))), f"{uname}({name})"
+    f, name = _vector_expression(rng, depth - 1)
+    g, name2 = _vector_expression(rng, depth - 1)
+    bname, b = rng.choice(VECTOR_BINARY)
+    return (lambda s: b(f(s), g(s))), f"({name}) {bname} ({name2})"
+
+
+@pytest.mark.parametrize("seed,threshold", [(2, None), (5, 64)])
+def test_vector_compositions_match_numpy(seed, threshold):
+    """Values, dtypes and reductions of random vector expressions against NumPy, including
+    infinities and nans from division by zero (found: the norm of a complex vector with an
+    infinite element was nan; complex views multiplied infinities as std::complex does)."""
+    previous = pc.get_memory_threshold()
+    if threshold is not None:
+        pc.set_memory_threshold(threshold)
+    rng = random.Random(seed)
+    bad = []
+    try:
+        with warnings.catch_warnings(), np.errstate(all="ignore"):
+            warnings.simplefilter("ignore")
+            for _ in range(2000):
+                f, name = _vector_expression(rng, rng.choice([1, 2, 3]))
+                rname = rng.choice(list(VECTOR_REDUCERS))
+                np_fn, pc_fn = VECTOR_REDUCERS[rname]
+                try:
+                    s = _vector_sources("np")
+                    want = np.asarray(np_fn(f(s), s))
+                except Exception as e:
+                    want = e
+                try:
+                    s = _vector_sources("pc")
+                    got = np.asarray(pc_fn(f(s), s))
+                except Exception as e:
+                    got = e
+                if isinstance(want, Exception) or isinstance(got, Exception):
+                    if isinstance(want, Exception) != isinstance(got, Exception):
+                        bad.append((rname, name, repr(want)[:50], repr(got)[:50]))
+                    continue
+                if rname == "values" and got.dtype != want.dtype:
+                    bad.append((rname, name, str(want.dtype), str(got.dtype)))
+                elif got.shape != want.shape or not np.allclose(
+                        np.asarray(got, dtype=complex), np.asarray(want, dtype=complex), rtol=1e-9, atol=1e-9,
+                        equal_nan=True):
+                    bad.append((rname, name))
+    finally:
+        pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
+    assert not bad, bad[:10]

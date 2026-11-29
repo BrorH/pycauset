@@ -291,6 +291,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         // matrix (review 3.7 C-10).
         if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
         auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
+        if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == pycauset::ScalarArg::Kind::Int, out->get_data_type());
         return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     } else if (py::isinstance<py::array>(other)) {
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
@@ -317,6 +318,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         }
         throw std::logic_error("unknown element-wise operation");
     });
+    if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
 }
 

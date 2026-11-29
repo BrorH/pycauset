@@ -290,12 +290,14 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
                                  : op == Arith::Mul ? VectorBinaryOp::Mul : VectorBinaryOp::Div;
         auto out = maybe_without_gil(std::max(x.size(), y.size()), {&x, &y}, [&] { return pycauset::binary_op(x, y, vop); });
+        if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
         return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
     ScalarArg s;
     if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
     auto out = maybe_without_gil(a.size(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
+    if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == ScalarArg::Kind::Int, out->get_data_type());
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 

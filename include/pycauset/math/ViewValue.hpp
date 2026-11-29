@@ -37,8 +37,15 @@ inline std::complex<double> view_value(const T& raw, std::complex<double> s, boo
         const double r = scalar::to_complex_double(raw).real();
         z = s.imag() == 0.0 ? std::complex<double>(r * s.real(), 0.0) : r * s;
     } else {
+        // Complex storage. The factor -1 is a negation (of the matrix, or an antisymmetric
+        // transpose): componentwise, as NumPy negates (-(inf + 0j) is -inf - 0j). Any other factor
+        // comes from a multiplication: NumPy's complex product, the plain formula
+        // ((inf + 0j) * 2 is inf + nan j, F-113; 2 * (inf + inf j) is nan + nan j, where
+        // std::complex's *= recovers infinities, C99 Annex G; review session 10). An explicit
+        // `A * -1` of an infinite element is therefore a negation here (documented).
         z = scalar::to_complex_double(raw);
-        if (s != std::complex<double>(1.0, 0.0)) z *= s;
+        if (s == std::complex<double>(-1.0, 0.0)) z = {-z.real(), -z.imag()};
+        else if (s != std::complex<double>(1.0, 0.0)) z = scalar::multiply(z, s);
     }
     return conj ? std::conj(z) : z;
 }

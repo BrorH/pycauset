@@ -2016,3 +2016,21 @@ the entry (the history is useful). New findings go at the bottom with the next f
   conversion) is ~5 ms. The dtype-converting import path is per element somewhere (probably the
   Python-side NumPy conversion for a dtype NumPy lacks). Fix: import in the source dtype, then
   `convert` in the engine.
+
+### F-143 Complex infinities: the norm, the view product, and no warning for float32 quotients
+- **Status:** fixed (session 10). Found by a random sweep of vector expressions against NumPy.
+- The Frobenius / vector norm of a complex matrix with an infinite element was nan (BLAS
+  `zdotc` computes conj(z) z and mixes inf - inf into the sum); NumPy gives inf. It is the dot of
+  the interleaved real and imaginary parts now (NumPy's re . re + im . im), in two BLAS calls per
+  block (one thread each).
+- A complex view's factor was applied with std::complex's `*=` (C99 Annex G infinity recovery):
+  `2 * (inf + inf j)` gave inf + inf j, NumPy nan + nan j, and `-(inf + 0j)` gave -inf + nan j,
+  NumPy -inf - 0j. `view_value` (the one definition) now negates componentwise for the factor -1
+  (negation and antisymmetric transposes) and uses NumPy's plain product for every other factor;
+  an explicit `A * -1` of an infinite element is a negation (documented, Lazy Evaluation). The
+  norm of a view recomputes from its elements when |f| ||A|| is not finite.
+- 8 / 16-bit integer division gives float32 (DType System 2.5, NumPy float64) without the warning
+  DType System 9 promises for every result narrower than NumPy's: one notice now, for matrices,
+  vectors and scalars.
+- Tests: `test_complex_infinities_through_views_and_norms`, `test_integer_division_to_float32_warns`,
+  `test_vector_compositions_match_numpy`.

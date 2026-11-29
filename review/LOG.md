@@ -984,3 +984,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   session's other technical decisions in RESTRUCTURE §3.1 item 13.
 - sum of an integer cast view (k * C, C + cI) is an exact popcount (n = 4000: 0.3 ms; the block
   reader took ~19 ms). Parity benchmark re-run after the session's changes: 9/12 as before.
+- F-143 (found by a vector sweep against NumPy): complex norm with an infinite element (nan,
+  NumPy inf), the complex view product (Annex G recovery instead of NumPy's formula; -1 now a
+  componentwise negation), and the missing notice for 8 / 16-bit integer division to float32.
+  The vector sweep is a test (`test_vector_compositions_match_numpy`, RAM and file-backed).

@@ -3051,3 +3051,40 @@ def test_principal_windows_keep_the_structure():
     assert sub.dtype == "bool" and not sub.has_diagonal  # the sub-causet is a causal matrix
     low = sources["triangular"][0].T
     assert type(low[1:4, 1:4]) is pc.DenseMatrix  # a lower triangle's window
+
+
+def test_complex_infinities_through_views_and_norms():
+    """Found by the vector sweep (session 10). The norm of a complex vector with an infinite
+    element was nan (BLAS zdotc mixed inf - inf into the sum; NumPy: inf). Through a view, the
+    factor -1 is NumPy's negation (componentwise: -(inf + 0j) = -inf - 0j, it gave -inf + nan j)
+    and every other factor NumPy's product (2 * (inf + inf j) = nan + nan j, it gave inf + inf j;
+    (inf + 0j) * 2 = inf + nan j, F-113)."""
+    z = np.array([complex(np.inf, 1), 1.0 + 0j, complex(np.inf, np.inf), complex(np.inf, 0)])
+    v = pc.vector(z)
+    assert pc.norm(v) == np.linalg.norm(z) == np.inf
+    assert pc.norm(pc.vector(np.array([3 + 4j, 1j]))) == pytest.approx(np.linalg.norm([3 + 4j, 1j]), rel=1e-15)
+    with np.errstate(invalid="ignore"):
+        for got, want in ((-v, -z), (v * 1j, z * 1j), (v * (2 - 1j), z * (2 - 1j)), (2 * v, 2 * z), (v * 0.5, z * 0.5)):
+            np.testing.assert_array_equal(to_np(got), want)
+        m = pc.matrix(z.reshape(2, 2))
+        np.testing.assert_array_equal(to_np(-m), -z.reshape(2, 2))
+    assert complex(pc.sum(-v)) == complex(np.sum(-z))
+    with np.errstate(invalid="ignore"):  # NumPy: 2 * (inf + inf j) is nan + nan j, so the norm is nan
+        assert np.isnan(pc.norm(2 * v)) and np.isnan(np.linalg.norm(2 * z))
+        assert pc.norm(-v) == np.linalg.norm(-z) == np.inf
+
+
+def test_integer_division_to_float32_warns():
+    """DType System section 9 promises a warning whenever a result is narrower than NumPy's;
+    8 / 16-bit integer division (float32, NumPy float64) did not warn, for any operand kind."""
+    for make in (lambda dt: pc.matrix(np.ones((2, 2)), dtype=dt), lambda dt: pc.vector(np.ones(2), dtype=dt)):
+        for dt in ("int8", "uint8", "int16", "bool"):
+            x = make(dt)
+            # (bool / 3 is float64: a Python int with a bool matrix is int32, DType System 9.)
+            for f in (lambda: x / x,) if dt == "bool" else (lambda: x / 3, lambda: x / x, lambda: 3 / x):
+                with pytest.warns(pc.PyCausetDTypeWarning, match="division gives float32"):
+                    r = f()
+                assert r.dtype == "float32"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            make("int32") / 3, make("float32") / 3  # float64 / float32: as NumPy, no notice

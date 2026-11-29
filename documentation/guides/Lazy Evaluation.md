@@ -53,7 +53,10 @@ bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the ful
     by the double 0.1 and rounds once, NumPy rounds 0.1 to float32 first (about a fifth of
     the elements differ by one ulp);
   * where an intermediate step would overflow or underflow: `(A * 1e10) * 1e-20` is
-    `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf.
+    `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf;
+  * for a complex element with an infinite (or nan) component, `A * -1` is a negation
+    (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`). Every
+    other factor is NumPy's complex product.
 
   Results are deterministic: the same program gives the same bits on every run and machine.
   For NumPy's exact steps, `pc.materialize` the intermediate result.
