@@ -700,6 +700,7 @@ std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     auto c = a.clone();
     std::unique_ptr<MatrixBase> view(static_cast<MatrixBase*>(c.release()));
     view->set_scalar(static_cast<double>(f));
+    view->set_view_origin(PersistentObject::next_view_origin());  // a new result when eager
     return view;
 }
 

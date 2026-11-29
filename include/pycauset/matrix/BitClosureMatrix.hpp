@@ -22,7 +22,6 @@
 // triangle and the antisymmetric diagonal follow the SymmetricMatrix rules. int32 closures
 // have one = 1, zero = 0.
 
-#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -38,15 +37,6 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
-
-// A fresh identity for each cast view evaluated (k * C, C + I): clones and transposes keep it.
-// Two views of one C share C's storage but are the same matrix only when they come from one
-// evaluation, as two eager results are separate storages (the transpose-pair rule, K - K^T, must
-// not see (0.5 * C) - (0.5 * C).T as one; the lazy contract, LAZY.md section 2).
-inline uint64_t next_bit_view_origin() {
-    static std::atomic<uint64_t> counter{0};
-    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
-}
 
 // "|one|zero" exactly (hex floats), for BitView::cell_key.
 template <typename T>
@@ -192,6 +182,7 @@ public:
         }
         out->set_scalar(get_scalar());
         out->set_seed(get_seed());
+        out->set_view_origin(view_origin());
         return out;
     }
 
@@ -233,12 +224,12 @@ public:
           bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, bits_diagonal)), one_(one), zero_(zero),
           diag_(bits_diagonal ? std::nullopt : diag) {
         has_diagonal_ = bits_diagonal || diag_.has_value();
+        set_view_origin(next_view_origin());  // a new evaluation (clone() keeps the source's)
     }
 
     T one() const { return one_; }
     T zero() const { return zero_; }
     std::optional<T> diag() const { return diag_; }
-    uint64_t origin() const { return origin_; }
     const TriangularMatrix<bool>& bits() const { return *bits_; }
     bool is_materialized() const override { return materialized_ != nullptr; }
     std::string cell_key() const override {
@@ -316,7 +307,7 @@ public:
         out->set_scalar(get_scalar());
         out->set_transposed(is_transposed());
         out->set_seed(get_seed());
-        out->origin_ = origin_;
+        out->set_view_origin(view_origin());
         return out;
     }
 
@@ -335,16 +326,9 @@ private:
     T one_;
     T zero_;
     std::optional<T> diag_;
-    uint64_t origin_ = next_bit_view_origin();
     std::unique_ptr<TriangularMatrix<T>> materialized_;
 };
 
-// The evaluation a cast view comes from (0 for any other matrix).
-inline uint64_t bit_view_origin(const MatrixBase& m) {
-    if (const auto* a = dynamic_cast<const BitScaledMatrix<int32_t>*>(&m)) return a->origin();
-    if (const auto* b = dynamic_cast<const BitScaledMatrix<double>*>(&m)) return b->origin();
-    return 0;
-}
 
 template <typename M>
 inline constexpr bool is_bit_scaled_v = false;

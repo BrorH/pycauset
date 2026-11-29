@@ -83,6 +83,7 @@ public:
         out->set_scalar(get_scalar());
         out->set_transposed(is_transposed());
         out->set_conjugated(is_conjugated());
+        out->set_view_origin(view_origin());
         return out;
     }
 

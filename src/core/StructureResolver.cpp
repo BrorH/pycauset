@@ -30,9 +30,9 @@ bool is_transpose_pair(const MatrixBase& a, const MatrixBase& b) {
     if (a.is_transposed() == b.is_transposed()) return false;
     if (a.get_scalar() != b.get_scalar() || a.is_conjugated() != b.is_conjugated()) return false;
     if (a.is_subview() || b.is_subview()) return false;
-    // Two cast views of one causal matrix share its storage; they are one matrix only when they
-    // come from one evaluation (as eager results are separate storages otherwise).
-    if (bit_view_origin(a) != bit_view_origin(b)) return false;
+    // Two lazy views of one source share its storage; they are one matrix only when they come
+    // from one evaluation (two eager results are separate storages; PersistentObject::view_origin).
+    if (a.view_origin() != b.view_origin()) return false;
     return a.rows() == a.cols() && a.rows() == a.base_rows() && a.cols() == a.base_cols();
 }
 

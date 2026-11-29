@@ -195,6 +195,7 @@ public:
         out->set_conjugated(this->is_conjugated());
         out->set_transposed(this->is_transposed());
         out->set_seed(this->get_seed());
+        out->set_view_origin(this->view_origin());
         return out;
     }
 

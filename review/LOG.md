@@ -941,6 +941,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   over C's bits (`try_view_closure`; int32 closures may now store a set bit as k, so `bit_unit`,
   the sum shortcut and the closure scalar ops use the stored values). Found on the way, a lazy
   contract break from the cast views: `(2 * C) - (2 * C).T` (two evaluations) was antisymmetric
-  lazily and dense eagerly, as the two views share C's storage. Cast views carry an evaluation
-  identity (`bit_view_origin`, kept by clones and transposes); the transpose-pair rule requires
-  one. `test_two_evaluations_of_a_cast_view_are_two_matrices`.
+  lazily and dense eagerly, as the two views share C's storage. The lazy contract test now has
+  two-view expressions (made once, made twice): it found the same for every integer scale view
+  (`(2 * A) + (2 * A).T`, all structures). Fix: `PersistentObject::view_origin`, a fresh id for
+  each lazy-only view made (integer scale views, cast views), kept by every clone; the
+  transpose-pair rule requires one. `test_two_evaluations_of_a_cast_view_are_two_matrices`,
+  the extended `test_lazy_contract.py`.

@@ -56,6 +56,15 @@ public:
     uint64_t get_seed() const { return seed_; }
     void set_seed(uint64_t seed);
 
+    // Which evaluation a lazy-only view comes from (0: none). Two lazy views of one source share
+    // its storage where the two eager results are separate storages: `(2 * A) + (2 * A).T` is
+    // two matrices, `K + K.T` one, and the transpose-pair rule must tell them apart (the lazy
+    // contract, LAZY.md section 2; review session 10). A view gets a fresh one when it is made
+    // (integer scale views, cast views k * C); every clone (transposes, factor views) keeps it.
+    uint64_t view_origin() const { return view_origin_; }
+    void set_view_origin(uint64_t origin) { view_origin_ = origin; }
+    static uint64_t next_view_origin();
+
     // Whether the storage is deleted with its last owner (auto-named files, copies, RAM). It
     // belongs to the storage, so every view of it agrees (MemoryMapper::is_temporary).
     bool is_temporary() const;
@@ -115,6 +124,7 @@ protected:
     uint64_t rows_ = 0;
     uint64_t cols_ = 0;
     uint64_t seed_ = 0;
+    uint64_t view_origin_ = 0;
     std::complex<double> scalar_ = 1.0;
     bool is_transposed_ = false;
     bool is_conjugated_ = false;

@@ -46,6 +46,7 @@ VectorBase::VectorBase(uint64_t n,
 std::unique_ptr<PersistentObject> VectorBase::clone() const {
     auto out = ObjectFactory::clone_vector(mapper_, rows_, cols_, data_type_, structure_, seed_, scalar_, is_transposed_);
     out->set_conjugated(is_conjugated());
+    out->set_view_origin(view_origin());
     return out;
 }
 

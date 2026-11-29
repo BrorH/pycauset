@@ -141,7 +141,7 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
     const auto* kb = dynamic_cast<const BitScaledMatrix<T>*>(&b);
     if (!ka || !kb || ka->is_materialized() || kb->is_materialized() || ka->has_diagonal() || kb->has_diagonal()) return nullptr;
     if (a.shared_mapper() != b.shared_mapper() || a.is_transposed() == b.is_transposed()) return nullptr;
-    if (ka->origin() != kb->origin()) return nullptr;  // one evaluation: K and K.T (see bit_view_origin)
+    if (a.view_origin() != b.view_origin()) return nullptr;  // one evaluation: K and K.T (PersistentObject)
     if (a.get_scalar() != b.get_scalar() || a.get_scalar().imag() != 0.0 || a.is_subview() || b.is_subview()) return nullptr;
     auto same = [](T x, T y) {
         if constexpr (std::is_same_v<T, double>) return std::memcmp(&x, &y, sizeof x) == 0;

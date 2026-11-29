@@ -1,3 +1,4 @@
+#include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -140,6 +141,11 @@ std::string PersistentObject::copy_storage(const std::string& result_file_hint) 
 
 void PersistentObject::set_scalar(std::complex<double> s) {
     scalar_ = s;
+}
+
+uint64_t PersistentObject::next_view_origin() {
+    static std::atomic<uint64_t> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
 void PersistentObject::set_seed(uint64_t seed) {

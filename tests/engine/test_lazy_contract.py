@@ -22,6 +22,14 @@ OPS = {
     "A+1": lambda a: a + 1, "A/2": lambda a: a / 2, "A.T": lambda a: a.T, "A.conj()": lambda a: a.conj(),
     "A+A": lambda a: a + a, "A-A.T": lambda a: a - a.T, "A+A.T": lambda a: a + a.T, "A*A": lambda a: a * a,
     "A@A": lambda a: a @ a, "2*A+A": lambda a: 2 * a + a, "(2*A).T": lambda a: (2 * a).T, "A.T*3": lambda a: a.T * 3,
+    # Two views of one source, made once (K, K.T) and made twice (two separate results; review
+    # session 10: views of a causal matrix share its storage, two eager results do not).
+    "K-K.T, K=0.5A": lambda a: (lambda k: k - k.T)(0.5 * a), "K+K.T, K=2A": lambda a: (lambda k: k + k.T)(2 * a),
+    "(0.5A)-(0.5A).T": lambda a: (0.5 * a) - (0.5 * a).T, "(2A)+(2A).T": lambda a: (2 * a) + (2 * a).T,
+    "(2A)*(2A).T": lambda a: (2 * a) * (2 * a).T, "(0.5A)@(0.5A)": lambda a: (0.5 * a) @ (0.5 * a),
+    "A+I": lambda a: a + pc.IdentityMatrix(5), "I-A": lambda a: pc.IdentityMatrix(5) - a,
+    "A.T+I": lambda a: a.T + pc.IdentityMatrix(5), "(A-A.T)*0.5": lambda a: (a - a.T) * 0.5,
+    "0.5*(A-A.T)+A": lambda a: 0.5 * (a - a.T) + a, "A.T*A": lambda a: a.T * a,
 }
 
 
