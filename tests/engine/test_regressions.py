@@ -1890,6 +1890,12 @@ def test_N7_complex_structured_results():
         r = f()
         assert type(r) is cls and r.dtype == "complex_float64", (type(r), cls)
         np.testing.assert_allclose(np.asarray(r), ref, rtol=1e-14, atol=1e-14)
+    tt = T @ T  # complex upper @ upper: the dense GEMM packed into the triangle (NumPy's values)
+    assert type(tt) is pc.TriangularMatrix and tt.dtype == "complex_float64"
+    np.testing.assert_allclose(np.asarray(tt), up @ up, rtol=1e-13, atol=1e-13)
+    st = pc._native._pack_as(pc.matrix(np.triu(z, 1)), "triangular", False)
+    assert np.asarray(st @ T).tolist() == np.asarray(pc.matrix(np.triu(z, 1)) @ pc.matrix(up)).tolist()
+    assert type(st @ T) is pc.TriangularMatrix
     c = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
     r = (0.5 - 2j) * c
     assert type(r) is pc.TriangularMatrix and r.dtype == "complex_float64"

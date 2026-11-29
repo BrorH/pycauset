@@ -743,6 +743,20 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
     }
 
+    // R3c complex upper x upper: the product is upper triangular, computed by the dense complex
+    // GEMM (a packed complex kernel without SIMD ran at 0.6x NumPy) and packed into the triangle
+    // (NumPy's values; it was returned dense, twice the memory of the result).
+    if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && is_complex_dtype(r) && r != DataType::COMPLEX_FLOAT16 &&
+        !a.is_transposed() && !b.is_transposed() && !a.is_subview() && !b.is_subview() && m == n) {
+        auto ha = convert(a, r);
+        auto hb = convert(b, r);
+        auto dense = ObjectFactory::create_matrix(m, n, r, Structure::DENSE, std::string());
+        device->matmul(*ha, *hb, *dense);
+        auto res = pack_as(*dense, Structure::TRIANGULAR, mm_has_diagonal(a) && mm_has_diagonal(b));
+        debug_trace::set_last("cpu.matmul.complex_triangular");
+        return res;
+    }
+
     // R4 diagonal: the typed diagonal reader (any dtype); integer products are exact (128 bits)
     // and raise when they leave the result dtype (F-055).
     if (sa == Structure::DIAGONAL && sb == Structure::DIAGONAL && m == n && r != DataType::BIT &&

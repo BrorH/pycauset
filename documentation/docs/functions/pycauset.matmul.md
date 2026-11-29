@@ -29,7 +29,7 @@ promotion rules. The result keeps a structure when the product has it:
 | Operands | Result |
 |---|---|
 | identity `@` X, X `@` identity | X scaled (X's structure) |
-| upper triangular `@` upper triangular (real dtypes except float16) | `TriangularMatrix`; it has a diagonal only if both operands do |
+| upper triangular `@` upper triangular (every dtype except float16 / complex_float16; complex through the dense GEMM, then packed) | `TriangularMatrix`; it has a diagonal only if both operands do |
 | causal (strictly upper `bool`) `@` causal | `TriangularMatrix` (int32 path counts) |
 | diagonal `@` diagonal (dtypes with a `DiagonalMatrix`) | `DiagonalMatrix` |
 | diagonal `@` triangular, triangular `@` diagonal (including causal matrices) | `TriangularMatrix` of the triangular operand's orientation and diagonal flag |
