@@ -2997,3 +2997,25 @@ def test_3_3_C6_vector_products_warn_about_float32_results():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         pc.dot(v64, v64), v64 @ m64  # same dtypes: no warning
+
+
+def test_3_7_C5_matrix_right_hand_sides_are_not_exported():
+    """Review 3.7 C-5 leftover: `A[...] = B` with a PyCauset B of A's dtype went through an export
+    to NumPy (an extra copy, refused by the export guard for a large B). It is the engine's typed
+    copy now; other dtypes keep NumPy's casting (and its warning)."""
+    rng = np.random.default_rng(1)
+    a, b = rng.random((5, 5)), rng.random((3, 2))
+    pc.set_export_max_bytes(16)  # any export would raise
+    try:
+        for key in ((slice(1, 4), slice(0, 2)), (slice(0, 6, 2), slice(3, 5))):
+            m, ref = pc.matrix(a), a.copy()
+            m[key] = pc.matrix(b) * 2.0  # a scale view
+            ref[key] = b * 2.0
+            np.testing.assert_array_equal(to_np(m), ref)
+    finally:
+        pc.set_export_max_bytes(None)
+    m, ref = pc.matrix(np.zeros((3, 3)), dtype="int32"), np.zeros((3, 3), dtype=np.int32)
+    with pytest.warns(pc.PyCausetDTypeWarning):  # float64 into int32: NumPy's unsafe cast, warned
+        m[0:2, 0:2] = pc.matrix(np.full((2, 2), 2.7))
+    ref[0:2, 0:2] = np.full((2, 2), 2.7)
+    np.testing.assert_array_equal(to_np(m), ref)

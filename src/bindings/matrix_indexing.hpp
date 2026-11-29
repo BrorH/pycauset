@@ -402,6 +402,25 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
     // C-5). Python values (lists, tuples) convert element by element with the element setter's
     // rules; arrays cast as NumPy's unsafe astype.
     const bool python_seq = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value);
+    // A matrix of the target's dtype: the engine's typed copy (its view applied), not an export to
+    // NumPy (an extra n^2 copy, refused by the export guard for a large right-hand side; review
+    // 3.7 C-5). Other dtypes go through NumPy below: its casting rules and warning are NumPy's.
+    if (py::isinstance<pycauset::MatrixBase>(value)) {
+        const auto& src = value.cast<const pycauset::MatrixBase&>();
+        if (src.get_data_type() == MatrixTraits<T>::data_type) {
+            auto dense = std::shared_ptr<MatrixBase>(pycauset::convert(src, src.get_data_type()).release());
+            auto typed = std::dynamic_pointer_cast<DenseMatrix<T>>(dense);
+            if (typed && pycauset::is_plain(*typed) && typed->rows() == typed->base_rows() &&
+                typed->cols() == typed->base_cols()) {
+                out.is_scalar = false;
+                out.rows = typed->rows();
+                out.cols = typed->cols();
+                out.ndim = 2;
+                out.mat = std::move(typed);
+                return out;
+            }
+        }
+    }
     if (python_seq || py::isinstance<pycauset::MatrixBase>(value) || py::isinstance<pycauset::VectorBase>(value)) {
         py::module_ np = py::module_::import("numpy");
         py::array arr = np.attr("asarray")(value);

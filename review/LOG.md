@@ -977,3 +977,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the one element-wise orchestrator; grids and scalars); `bm == bm` was Python identity.
 - Review 3.3 C-6 (vectors): v @ M, pc.dot and the NumPy-operand products warn about a float32
   result of float32 and float64 operands, as the matrix products do (one `warn_product` helper).
+- Review 3.7 C-5 leftover: `A[...] = B` with B a PyCauset matrix of A's dtype uses the engine's
+  typed copy (B's view applied), not an export to NumPy (which the export guard could refuse).
