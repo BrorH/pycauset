@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,084 / 6,078 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,085 / 6,079 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run

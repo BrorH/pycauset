@@ -401,7 +401,7 @@ are engine-owned metadata on the storage).
       storage and `cached()` (math/DerivedCache.hpp) for det, slogdet, trace, sum, matrix
       norms, rank. Keyed on the exact view instead of the spec's view rules (bit-identical to
       recomputation; the rules round differently). eigvals / eigvalsh too (a copy-on-write clone
-      per call); svdvals open.
+      per call); svdvals and every compute_uv=False SVD (session 10, test_D2_singular_values_are_cached).
 - [x] D.3 Persistence with invalidate-before-mutate on memory-mapped files (session 9: a
       `derived` metadata list written by save, restored by load; loaded files are private
       copy-on-write mappings, so a write copies and drops the entries and the file never
