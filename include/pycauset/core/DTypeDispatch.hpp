@@ -321,6 +321,16 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     const Structure s = m.get_structure();
     const DataType dt = m.get_data_type();
     // Closure views (LAZY.md L2b) are symmetric/antisymmetric int32 or float64 with bit storage.
+    // Cast views k * C (LAZY.md L1) are triangular int32 or float64 with bit storage.
+    if (s == Structure::TRIANGULAR) {
+        if (dt == DataType::INT32) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int32_t>, BitScaledMatrix<int32_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::FLOAT64) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<double>, BitScaledMatrix<double>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        }
+    }
     if (s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC) {
         if (dt == DataType::INT32) {
             using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int32_t>, BitClosure<int32_t>>;

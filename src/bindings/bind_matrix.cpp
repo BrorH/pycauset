@@ -548,7 +548,7 @@ void bind_matrix_classes(py::module_& m) {
         .def("__xor__", [](const MatrixBase& a, const py::object& o) { return matrix_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def("__rxor__", [](const MatrixBase& a, const py::object& o) { return matrix_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def_property_readonly("is_lazy", [](const MatrixBase& mat) {
-            if (auto* c = dynamic_cast<const pycauset::BitClosureMatrix*>(&mat)) {
+            if (auto* c = dynamic_cast<const pycauset::BitView*>(&mat)) {
                 if (!c->is_materialized()) return true;
             }
             return mat.get_scalar() != std::complex<double>(1.0, 0.0) || mat.is_transposed() || mat.is_conjugated();
@@ -675,8 +675,8 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("has_diagonal") = false,
         "Internal: map an existing data file as a matrix or vector (storage shape; the view flags are applied).");
     m.def("_materialize_for_save", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
-        // Closure views read another object's storage layout; files store the packed result.
-        if (auto* c = dynamic_cast<const pycauset::BitClosureMatrix*>(mat.get())) {
+        // Bit views read another object's storage layout; files store the packed result.
+        if (auto* c = dynamic_cast<const pycauset::BitView*>(mat.get())) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
         }
         // A window's file must hold the window, not the whole storage it looks into (the view
@@ -687,6 +687,13 @@ void bind_matrix_classes(py::module_& m) {
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
         if (auto* c = dynamic_cast<const pycauset::BitClosureMatrix*>(mat.get())) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
+        }
+        if (auto* c = dynamic_cast<const pycauset::BitView*>(mat.get())) {
+            // A cast view k * C: its packed result, then as a materialized triangular matrix.
+            std::shared_ptr<MatrixBase> out(c->materialized_copy().release());
+            if (out->is_transposed())
+                out.reset(pycauset::convert(*out, out->get_data_type(), pycauset::Keep::Structure).release());
+            return out;
         }
         if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
             return std::shared_ptr<MatrixBase>(pycauset::convert(*mat, mat->get_data_type(), pycauset::Keep::Structure).release());
@@ -729,8 +736,8 @@ void bind_matrix_classes(py::module_& m) {
         });
     }, py::arg("matrix"), py::arg("values"));
     m.def("_debug_is_closure", [](const MatrixBase& mat) {
-        return dynamic_cast<const pycauset::BitClosureMatrix*>(&mat) != nullptr;
-    }, py::arg("matrix"), "True for a lazy closure result (its work happens when it is evaluated).");
+        return dynamic_cast<const pycauset::BitView*>(&mat) != nullptr;
+    }, py::arg("matrix"), "True for a lazy view over a causal matrix's bits (C +- C.T, k * C).");
     m.def("_pack_as", [](const MatrixBase& mat, const std::string& structure, bool has_diagonal) {
         return std::shared_ptr<MatrixBase>(
             pycauset::pack_as(mat, pycauset::parse_structure(structure), has_diagonal).release());

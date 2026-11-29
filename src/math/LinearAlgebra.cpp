@@ -586,8 +586,9 @@ bool mm_dense_ready(const MatrixBase& m, DataType c) {
 
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above.
 bool mm_triangular_ready(const MatrixBase& m, DataType r) {
+    // A cast view k * C is triangular but not the kernels' TriangularMatrix<r>: converted first.
     return m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == r && !m.is_subview() &&
-           !m.is_transposed() && mm_factor_ok(m);
+           !m.is_transposed() && mm_factor_ok(m) && dynamic_cast<const BitView*>(&m) == nullptr;
 }
 
 bool mm_has_triangular_kernel(DataType r) {

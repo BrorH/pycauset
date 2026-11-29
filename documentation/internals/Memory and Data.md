@@ -189,6 +189,7 @@ classDiagram
     AntiSymmetricMatrixBase <|-- HermitianMatrixBase
     AntiSymmetricMatrixBase <|-- BitClosureMatrix
     BitClosureMatrix <|-- BitClosure~T~
+    TriangularMatrixBase <|-- BitScaledMatrix~T~
     HermitianMatrixBase <|-- SkewHermitianMatrixBase
     SkewHermitianMatrixBase <|-- SymmetricMatrix~T~
     DiagonalMatrixBase <|-- DiagonalMatrix~T~

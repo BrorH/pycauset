@@ -630,6 +630,12 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_TRI(int8_t) PYCAUSET_TRY_TRI(int16_t) PYCAUSET_TRY_TRI(int32_t) PYCAUSET_TRY_TRI(int64_t)
     PYCAUSET_TRY_TRI(uint8_t) PYCAUSET_TRY_TRI(uint16_t) PYCAUSET_TRY_TRI(uint32_t) PYCAUSET_TRY_TRI(uint64_t)
     PYCAUSET_TRY_TRI(float) PYCAUSET_TRY_TRI(double)
+    // Cast views k * C read as the triangular class they are (the same rules for the empty
+    // triangle: 0 times the factor).
+    if (auto* m = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a); m && plain)
+        return run<R, int32_t>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
+    if (auto* m = dynamic_cast<const BitScaledMatrix<double>*>(&a); m && plain)
+        return run<R, double>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
 #define PYCAUSET_TRY_DIAG(T)                                                               \
     if (auto* m = dynamic_cast<const DiagonalMatrix<T>*>(&a); m && plain)                 \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
@@ -736,6 +742,53 @@ static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& c
     return std::make_unique<BitClosure<double>>(cl.rows(), cl.shared_mapper(), cl.sign(), one, zero);
 }
 
+// k * C and C / k for a bit triangular C (a causal matrix), int32 or float64 result: a cast view
+// over C's bits (LAZY.md L1, review session 10), and a real scalar times or divided by such a
+// view. As closure_scalar_view: the two cell values are the eager packed result's, the
+// operation applied with `apply` to the eager stored values. Only operations that keep 0 at 0
+// (the eager result is triangular only then). nullptr: compute the eager way.
+static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
+    if (!lazy_enabled().load() || (out != DataType::INT32 && out != DataType::FLOAT64)) return nullptr;
+    if ((op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) || !preserves_zero(op, s) || a.is_subview()) return nullptr;
+    const uint64_t n = a.rows();
+    auto make = [&](auto one, auto zero, const std::shared_ptr<MemoryMapper>& mapper, bool diag) -> std::unique_ptr<MatrixBase> {
+        using T = decltype(one);
+        auto v = std::make_unique<BitScaledMatrix<T>>(n, mapper, diag, one, zero);
+        v->set_transposed(a.is_transposed());
+        return v;
+    };
+    if (const auto* c = dynamic_cast<const TriangularMatrix<bool>*>(&a)) {
+        if (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.rows() != a.cols()) return nullptr;
+        if (out == DataType::INT32) {
+            const int32_t sv = scalar_as<int32_t>(s);
+            return make(apply<int32_t>(op, convert_in<int32_t>(true), sv), apply<int32_t>(op, convert_in<int32_t>(false), sv),
+                        c->shared_mapper(), c->has_diagonal());
+        }
+        const double sv = scalar_as<double>(s);
+        return make(apply<double>(op, convert_in<double>(true), sv), apply<double>(op, convert_in<double>(false), sv),
+                    c->shared_mapper(), c->has_diagonal());
+    }
+    if (out != DataType::FLOAT64 || s.kind == ScalarArg::Kind::Complex || a.get_scalar().imag() != 0.0) return nullptr;
+    const double k = scalar_as<double>(s);
+    if (const auto* v = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a)) {
+        // The eager stored values: the int32 view's logical ones (an exact integer factor).
+        const int64_t f = int_view_factor(a);
+        auto logical = [&](int32_t x) { return convert_in<double>(f == 1 ? x : scalar::wrap_scale(x, f)); };
+        return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
+                    a.shared_mapper(), v->has_diagonal());
+    }
+    if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&a)) {
+        if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
+        int e = 0;
+        if ((std::frexp(k, &e) == 0.5 || std::frexp(k, &e) == -0.5) && std::isfinite(1.0 / k)) return nullptr;
+        const double f = a.get_scalar().real();
+        auto logical = [&](double x) { return f == 1.0 ? x : x * f; };  // TypedReader's float read
+        return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
+                    a.shared_mapper(), v->has_diagonal());
+    }
+    return nullptr;
+}
+
 // ------------------------------------------------------------- entry points
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
@@ -767,13 +820,18 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     // computed on its packed int32 form, which is what the eager C +- C^T is, so the result has
     // the eager class (0.5 * (C - C.T) is an AntiSymmetricMatrix float64, (C + C.T) + 1 a
     // SymmetricMatrix; both came out dense: LAZY.md section 2, review session 10).
-    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a); cl && !cl->is_materialized()) {
-        if (auto view = closure_scalar_view(*cl, op, s, out)) return view;
-        // A float64 closure under * or an exact / (1/k a power of two) goes on to the float
-        // path below: the O(1) factor view.
-        const bool float_view = dynamic_cast<const BitClosure<double>*>(cl) && out == in &&
-                                (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
-        if (!float_view) return scalar_op(*cl->materialized_copy(), op, s);
+    // k * C, C / k of a causal matrix: a cast view over its bits.
+    if (in == DataType::BIT) {
+        if (auto view = bit_scale_view(a, op, s, out)) return view;
+    }
+    if (const auto* bv = dynamic_cast<const BitView*>(&a); bv && !bv->is_materialized()) {
+        const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
+        if (auto view = cl ? closure_scalar_view(*cl, op, s, out) : bit_scale_view(a, op, s, out)) return view;
+        // A float64 view under * or an exact / (1/k a power of two) goes on to the float path
+        // below: the O(1) factor view.
+        const bool float_view = (dynamic_cast<const BitClosure<double>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a)) &&
+                                out == in && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
+        if (!float_view) return scalar_op(*bv->materialized_copy(), op, s);
     }
 
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.

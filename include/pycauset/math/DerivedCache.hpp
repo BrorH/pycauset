@@ -45,12 +45,9 @@ inline std::string view_key(const MatrixBase& m, const char* quantity, const std
                   static_cast<int>(m.get_structure()), tri && tri->has_diagonal() ? 1 : 0, s.real(), s.imag(),
                   m.is_conjugated() ? 1 : 0, m.is_transposed() ? 1 : 0);
     std::string key = std::string(quantity) + "|" + params + buf;
-    // A float64 closure's cell values are part of its value (0.5 * (C - C.T) and
-    // 0.25 * (C - C.T) share C's storage with factor 1).
-    if (const auto* cl = dynamic_cast<const BitClosure<double>*>(&m)) {
-        std::snprintf(buf, sizeof buf, "|%a|%a", cl->one(), cl->zero());
-        key += buf;
-    }
+    // A bit view's cell values are part of its value (0.5 * (C - C.T) and 0.25 * (C - C.T),
+    // 2 * C and 3 * C, share C's storage with the factor 1).
+    if (const auto* v = dynamic_cast<const BitView*>(&m)) key += v->cell_key();
     return key;
 }
 }  // namespace derived_cache
@@ -62,7 +59,7 @@ V cached(const MatrixBase& m, const char* quantity, const std::string& params, F
     // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
     // its mapper, shared with C's other closures: no entry, or a write to one closure would
     // answer for every other (review 3.2 C-1).
-    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && cl->is_materialized()) return compute();
+    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
     const std::string key = derived_cache::view_key(m, quantity, params);
@@ -119,7 +116,7 @@ template <typename Held, typename F, typename ToHeld, typename FromHeld, typenam
 auto cached_if(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
                FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
     if (!enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
-    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && cl->is_materialized()) return compute();
+    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
     const std::string key = view_key(m, quantity, params);

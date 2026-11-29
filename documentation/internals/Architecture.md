@@ -60,7 +60,8 @@ Results are computed when the operation runs, except where a lazy form is smalle
 never wrong: `C + C.T` and `C - C.T` of a causal matrix are a `BitClosureMatrix` reading
 `C`'s bits (`BitClosure<int32_t>`, and `BitClosure<double>` for a real scalar times or
 divided by one, whose two cell values are the eager result's; symmetric / antisymmetric
-structure); matrix-vector
+structure), and `k * C` is a `BitScaledMatrix<T>` (int32 / float64, triangular; LAZY.md L1
+cast views); both are `BitView`s (materialization, the derived-cache key); matrix-vector
 products and eigensolvers use the bits directly, anything else writes the result out first.
 `PYCAUSET_LAZY=0` turns this off (the suites run both ways). Design:
 `review/features/LAZY.md`.

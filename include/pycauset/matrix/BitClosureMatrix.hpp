@@ -23,6 +23,7 @@
 // have one = 1, zero = 0.
 
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -33,11 +34,33 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
 
+// "|one|zero" exactly (hex floats), for BitView::cell_key.
+template <typename T>
+inline std::string bit_cell_key(T one, T zero) {
+    char buf[80];
+    std::snprintf(buf, sizeof buf, "|%a|%a", static_cast<double>(one), static_cast<double>(zero));
+    return buf;
+}
+
+// What every view over a causal matrix's bits has (the closures C +- C^T and the cast views
+// k * C): elements computed from the bits until the first write materializes them.
+class BitView {
+public:
+    virtual ~BitView() = default;
+    virtual bool is_materialized() const = 0;
+    // The eager result (packed, the factor folded in): save, export, unsupported operations.
+    virtual std::unique_ptr<MatrixBase> materialized_copy() const = 0;
+    // The values that are part of the view's value besides the storage and the view state (the
+    // derived-value cache key: 2 * C and 3 * C share C's storage with the factor 1).
+    virtual std::string cell_key() const = 0;
+};
+
 // What every closure has, whatever its element type (the bits, the sign, materialization).
-class BitClosureMatrix : public AntiSymmetricMatrixBase {
+class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
     // sign = +1: C + C^T; sign = -1: C - C^T. `mapper` is C's storage (shared, CoW).
     BitClosureMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, DataType dt)
@@ -47,10 +70,6 @@ public:
 
     int sign() const { return sign_; }
     const TriangularMatrix<bool>& bits() const { return *bits_; }
-    virtual bool is_materialized() const = 0;
-
-    // Packed result with the factor folded in (used by save, export, unsupported ops).
-    virtual std::unique_ptr<MatrixBase> materialized_copy() const = 0;
 
     // L when every logical element is exactly L * (C(i,j) + sign * C(j,i)) with zeros where
     // both bits are clear, for the bit kernels (matrix-vector products); empty otherwise.
@@ -119,6 +138,8 @@ public:
         return out;
     }
 
+    std::string cell_key() const override { return bit_cell_key(one_, zero_); }
+
     std::optional<double> bit_unit() const override {
         if (materialized_ || scalar_.imag() != 0.0) return std::nullopt;
         if constexpr (std::is_same_v<T, int32_t>) {
@@ -179,6 +200,121 @@ private:
     std::unique_ptr<SymmetricMatrix<T>> materialized_;
 };
 
+// k * C or C / k for a bit triangular matrix C (a causal matrix), int32 or float64 (LAZY.md L1
+// cast views, review session 10): computed from C's bits, 1/32 or 1/64 of the memory of the
+// packed result. 0.5 * C is the 2D retarded propagator, a * L (L the link matrix) the 4D one.
+// Like the float64 closures, the stored region (j > i, with the diagonal if C has one) holds
+// one of two values, `one` where C's bit is set and `zero` where it is clear, exactly the eager
+// packed result's; the rest is 0, as TriangularMatrix. Transposition is the view flag, as
+// TriangularMatrix's (C.T * 2 is lower triangular).
+template <typename T>
+class BitScaledMatrix final : public TriangularMatrixBase, public BitView {
+    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double>, "cast views are int32 or float64");
+
+public:
+    BitScaledMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal, T one, T zero)
+        : TriangularMatrixBase(n, mapper, Structure::TRIANGULAR, MatrixTraits<T>::data_type),
+          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, has_diagonal)), one_(one), zero_(zero) {
+        has_diagonal_ = has_diagonal;
+    }
+
+    T one() const { return one_; }
+    T zero() const { return zero_; }
+    const TriangularMatrix<bool>& bits() const { return *bits_; }
+    bool is_materialized() const override { return materialized_ != nullptr; }
+    std::string cell_key() const override { return bit_cell_key(one_, zero_); }
+
+    // Stored value without the view factor, as TriangularMatrix<T>::get.
+    T get(uint64_t i, uint64_t j) const {
+        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+        if (is_transposed()) {
+            if (has_diagonal_ ? i < j : i <= j) return T(0);
+            std::swap(i, j);
+        } else if (has_diagonal_ ? i > j : i >= j) {
+            return T(0);
+        }
+        if (materialized_) return materialized_->get(i, j);
+        return bits_->get(i, j) ? one_ : zero_;
+    }
+
+    void set(uint64_t i, uint64_t j, T value) {
+        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+        materialize_in_place();
+        if (is_transposed()) std::swap(i, j);  // the stored upper triangle (it checks the region)
+        materialized_->set(i, j, value);
+    }
+
+    double element_as_double(uint64_t i, uint64_t j) const override { return element_as_complex(i, j).real(); }
+    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+        return view_value(get(i, j), scalar_, false);
+    }
+    void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
+
+    std::unique_ptr<MatrixBase> materialized_copy() const override {
+        const uint64_t n = rows();
+        auto out = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
+        for (uint64_t i = 0; i < n; ++i) {
+            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
+                const T raw = materialized_ ? materialized_->get(i, j) : (bits_->get(i, j) ? one_ : zero_);
+                const std::complex<double> v = view_value(raw, scalar_, false);
+                if constexpr (std::is_same_v<T, int32_t>) out->set(i, j, static_cast<int32_t>(v.real()));
+                else out->set(i, j, v.real());
+            }
+        }
+        out->set_transposed(is_transposed());
+        return out;
+    }
+
+    // int32: an integer factor is an O(1) view (int_scale_view); others change the dtype.
+    // float64: O(1), the factor composes as TriangularMatrix's.
+    std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
+        if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
+        else return materialized_copy()->multiply_scalar(s, f);
+    }
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
+        if constexpr (std::is_same_v<T, double>) return scaled_clone(static_cast<double>(s));
+        else return materialized_copy()->multiply_scalar(s, f);
+    }
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {
+        return materialized_copy()->multiply_scalar(s, f);
+    }
+
+    std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override { return transposed_clone(); }
+
+    std::unique_ptr<PersistentObject> clone() const override {
+        auto out = std::make_unique<BitScaledMatrix<T>>(rows(), mapper_, has_diagonal_, one_, zero_);
+        if (materialized_) {
+            auto m = materialized_->clone();  // shares the packed storage (CoW)
+            out->materialized_.reset(static_cast<TriangularMatrix<T>*>(m.release()));
+        }
+        out->set_scalar(get_scalar());
+        out->set_transposed(is_transposed());
+        out->set_seed(get_seed());
+        return out;
+    }
+
+private:
+    void materialize_in_place() {
+        if (materialized_) return;
+        // Stored values without the factor (it stays in scalar_), untransposed storage.
+        const uint64_t n = rows();
+        auto m = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) m->set(i, j, bits_->get(i, j) ? one_ : zero_);
+        materialized_ = std::move(m);
+    }
+
+    std::shared_ptr<TriangularMatrix<bool>> bits_;
+    T one_;
+    T zero_;
+    std::unique_ptr<TriangularMatrix<T>> materialized_;
+};
+
+template <typename M>
+inline constexpr bool is_bit_scaled_v = false;
+template <typename T>
+inline constexpr bool is_bit_scaled_v<BitScaledMatrix<T>> = true;
+
 template <typename M>
 inline constexpr bool is_bit_closure_v = false;
 template <typename T>
@@ -188,5 +324,7 @@ template <typename M>
 struct bit_closure_element { using type = void; };
 template <typename T>
 struct bit_closure_element<BitClosure<T>> { using type = T; };
+template <typename T>
+struct bit_closure_element<BitScaledMatrix<T>> { using type = T; };
 
 }  // namespace pycauset

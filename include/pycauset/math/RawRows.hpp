@@ -30,8 +30,8 @@ namespace pycauset {
 
 template <typename T, typename Src>
 inline constexpr bool has_raw_rows_v =
-    is_bit_closure_v<Src>
-        ? std::is_same_v<T, typename bit_closure_element<Src>::type>  // C +- C^T over causal bits
+    (is_bit_closure_v<Src> || is_bit_scaled_v<Src>)
+        ? std::is_same_v<T, typename bit_closure_element<Src>::type>  // views over causal bits
         : std::is_same_v<T, bool>
         ? (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>)
         : (std::is_same_v<Src, DenseMatrix<T>> || std::is_same_v<Src, TriangularMatrix<T>> ||
@@ -110,7 +110,30 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
     } else {
         const uint64_t cols = m.cols();
         const uint64_t nr = i1 - i0;
-        if constexpr (is_bit_closure_v<Src>) {
+        if constexpr (is_bit_scaled_v<Src>) {
+            // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
+            const auto& c = m.bits();
+            if (m.is_materialized() || m.is_subview()) return false;
+            const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
+            auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
+            const T one = m.one(), zero = m.zero();
+            std::fill(dst, dst + nr * cols, T(0));
+            if (!m.is_transposed()) {
+                for (uint64_t i = i0; i < i1; ++i) {  // row i stores columns [first_col(i), n)
+                    const uint64_t len = c.row_bits(i);
+                    const uint64_t* w = srow(i);
+                    T* out = dst + (i - i0) * cols + c.first_col(i);
+                    for (uint64_t b = 0; b < len; ++b) out[b] = bit_at(w, b) ? one : zero;
+                }
+            } else {  // (i, j) is stored (j, i) for i >= first_col(j)
+                for (uint64_t j = 0; j < std::min(i1, cols); ++j) {
+                    const uint64_t f = c.first_col(j);
+                    const uint64_t* w = srow(j);
+                    for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * cols + j] = bit_at(w, i - f) ? one : zero;
+                }
+            }
+            return true;
+        } else if constexpr (is_bit_closure_v<Src>) {
             // The stored values `one` / `zero` from C's strict upper bits, as get() (no view):
             // upper (i, j) is one where C(i, j) is set; lower (i, j) mirrors (j, i), negated for
             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).

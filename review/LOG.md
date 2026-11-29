@@ -910,3 +910,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   diagonal stays +0.0 in every reader (an unlimited first try broke
   `test_antisymmetric_diagonal_reads_plus_zero_in_bulk_reads` and the atlas's rdiv rows).
   Tests: `test_float_closures_*` (test_closures.py, 65), `test_float_symmetric_divided_by_a_scalar_stays_packed`.
+- PLAN L1, cast views: `k * C` / `C / k` of a causal matrix (int32 / float64) is a
+  `BitScaledMatrix<T>` over C's bits (two cell values, as the float64 closures; the common
+  `BitView` interface carries materialization and the cache key's cell values: `2 * C` and
+  `3 * C` share C's storage with the factor 1). Matmul converts them (`mm_triangular_ready`
+  passed the view to a kernel that needs `TriangularMatrix<r>`), `run_for_result` reads them as
+  the triangular class (one rule for the empty triangle's signed zero), matvec / vecmat read the
+  bits (`cpu.matvec.bit_scaled`; the block reader was 14x slower than eager). Seen, open: a lower
+  triangular plus a diagonal is dense (eager too; area 3.6 item 13).

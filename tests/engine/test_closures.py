@@ -296,3 +296,140 @@ def test_float_closure_save_load(causal, tmp_path):
     loaded = pc.load(p)
     assert type(loaded) is pc.AntiSymmetricMatrix and loaded.dtype == "float64"
     np.testing.assert_array_equal(to_np(loaded), 0.5 * (a - a.T))
+
+
+# Cast views (review session 10, PLAN L1): k * C and C / k of a causal matrix are int32 / float64
+# triangular views over C's bits (1/32 or 1/64 of the packed result's memory). 0.5 * C is the
+# 2D retarded propagator.
+CAST_EXPRS = {
+    "2*C": (lambda c: 2 * c, True),
+    "C*3": (lambda c: c * 3, True),
+    "0.5*C": (lambda c: 0.5 * c, True),
+    "C/3": (lambda c: c / 3, True),
+    "C/2": (lambda c: c / 2, True),
+    "-0.5*C": (lambda c: -0.5 * c, True),
+    "C.T*2": (lambda c: c.T * 2, True),
+    "(2*C).T": (lambda c: (2 * c).T, True),
+    "2.5*C.T": (lambda c: 2.5 * c.T, True),
+    "-(2*C)": (lambda c: -(2 * c), True),
+    "-(0.5*C)": (lambda c: -(0.5 * c), True),
+    "(2*C)*0.5": (lambda c: (2 * c) * 0.5, True),
+    "(2*C)*3": (lambda c: (2 * c) * 3, True),
+    "(-2*C)/3": (lambda c: (-2 * c) / 3, True),
+    "(0.5*C)/3": (lambda c: (0.5 * c) / 3, True),
+    "(0.5*C)*4": (lambda c: (0.5 * c) * 4, True),
+    "(C*0.1)*3": (lambda c: (c * 0.1) * 3, True),
+    "C*-0.0": (lambda c: c * -0.0, True),
+    "C*inf": (lambda c: c * INF, False),  # 0 * inf is nan below the diagonal: dense, as eager
+    "C/0": (lambda c: c / 0, False),
+    "(2*C)+1": (lambda c: (2 * c) + 1, False),
+    "(0.5*C)-1": (lambda c: (0.5 * c) - 1, False),
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", list(CAST_EXPRS))
+def test_cast_views_have_the_eager_class_and_values(expr, causal):
+    c, _ = causal
+    f, lazy = CAST_EXPRS[expr]
+    got = f(c)
+    with eager():
+        want = f(c)
+    if native._get_lazy():
+        assert native._debug_is_closure(got) == lazy, type(got)
+    assert type(got) is type(want) and got.dtype == want.dtype, (type(got), type(want), got.dtype, want.dtype)
+    assert _same_bits(to_np(got), to_np(want)), expr
+    assert _same_bits([[got[i, j] for j in range(N)] for i in range(N)], to_np(want))
+    m, mw = pc.materialize(got), pc.materialize(want)
+    assert type(m) is type(mw) and _same_bits(to_np(m), to_np(mw))
+
+
+CAST_CONSUMERS = dict(FLOAT_CONSUMERS)
+CAST_CONSUMERS.update({
+    "minus_T": lambda m: to_np(m - m.T),
+    "plus_causal": lambda m: to_np(m + pc.causal_matrix(N, seed=3)),
+    "matmul_self": lambda m: to_np(m @ m),
+    "solve": lambda m: to_np(pc.solve(m + pc.IdentityMatrix(N), pc.matrix(np.ones((N, 2))))),
+    "bitwise_and": lambda m: to_np(m & 1) if m.dtype == "int32" else 0,
+})
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", ["2*C", "0.5*C", "C/3", "C.T*2", "(2*C)*0.5", "(C*0.1)*3"])
+@pytest.mark.parametrize("consumer", list(CAST_CONSUMERS))
+def test_cast_view_consumers_match_eager(expr, consumer, causal):
+    c, _ = causal
+    f = CAST_EXPRS[expr][0]
+    got = CAST_CONSUMERS[consumer](f(c))
+    with eager():
+        ref = CAST_CONSUMERS[consumer](f(c))
+    np.testing.assert_allclose(np.asarray(got, dtype=float), np.asarray(ref, dtype=float), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("expr", ["2*C", "0.5*C", "C.T*2"])
+def test_cast_view_results_keep_the_eager_class(expr, causal):
+    c, _ = causal
+    f = CAST_EXPRS[expr][0]
+    ops = {"+T": lambda m: m + m, "@": lambda m: m @ m, "-T": lambda m: m - m.T, "*": lambda m: m * m}
+    for name, op in ops.items():
+        got = op(f(c))
+        with eager():
+            want = op(f(c))
+        assert type(got) is type(want) and got.dtype == want.dtype, (expr, name, type(got), type(want))
+
+
+def test_cast_view_writes_materialize_in_place_and_never_leak(causal):
+    c, a = causal
+    k = 0.5 * c
+    k2 = 0.5 * c
+    k[0, 2] = 7.25
+    assert k[0, 2] == 7.25 and not k.is_lazy
+    with pytest.raises(ValueError):
+        k[3, 1] = 1.0  # below the diagonal of an upper triangular matrix
+    np.testing.assert_array_equal(to_np(k2), 0.5 * a)
+    np.testing.assert_array_equal(to_np(c).astype(np.int32), a)
+    t = (2 * c).T
+    t[2, 0] = 9
+    ref = (2 * a).T
+    ref[2, 0] = 9
+    np.testing.assert_array_equal(to_np(t), ref)
+
+
+def test_cast_views_cache_by_value():
+    """2 * T and 3 * T share T's storage with the factor 1: the derived-value cache key holds
+    the cell values."""
+    b = np.triu(np.arange(36).reshape(6, 6) % 3 != 1)
+    np.fill_diagonal(b, True)
+    t = pc._native._pack_as(pc.matrix(b), "triangular", True)
+    assert t.dtype == "bool" and type(t) is pc.TriangularMatrix
+    i2, i3 = to_np(pc.inv(2 * t)), to_np(pc.inv(3 * t))
+    np.testing.assert_allclose(i2, np.linalg.inv(2.0 * b), atol=1e-12)
+    np.testing.assert_allclose(i3, np.linalg.inv(3.0 * b), atol=1e-12)
+
+
+def test_cast_view_save_load(causal, tmp_path):
+    c, a = causal
+    for m, ref in ((0.5 * c, 0.5 * a), ((2 * c).T, 2 * a.T)):
+        p = tmp_path / "k.pycauset"
+        pc.save(m, p)
+        loaded = pc.load(p)
+        assert type(loaded) is pc.TriangularMatrix and loaded.dtype == m.dtype
+        np.testing.assert_array_equal(to_np(loaded), ref)
+
+
+@requires_lazy
+@pytest.mark.parametrize("expr", ["0.5*C", "2*C", "C.T*2", "(0.5*C)*4", "C/3"])
+def test_cast_view_matvec_uses_the_bits(expr, causal):
+    """k * C @ x is L * (C @ x) over the bits (through the structured block reader it unpacked
+    every bit: 14x slower than the eager packed product at n = 4000)."""
+    c, a = causal
+    m = CAST_EXPRS[expr][0](c)
+    x = np.linspace(-1, 1, N)
+    native._debug_clear_kernel_trace()
+    y = m @ pc.vector(x)
+    assert native._debug_last_kernel_trace() == "cpu.matvec.bit_scaled"
+    np.testing.assert_allclose(to_np(y), to_np(m) @ x, rtol=1e-13, atol=1e-13)
+    native._debug_clear_kernel_trace()
+    yt = pc.vector(x) @ m
+    assert native._debug_last_kernel_trace() == "cpu.matvec.bit_scaled"
+    np.testing.assert_allclose(to_np(yt), x @ to_np(m), rtol=1e-13, atol=1e-13)

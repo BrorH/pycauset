@@ -365,9 +365,17 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       dense / triangular / symmetric and copies for diagonal matrices and integer and
       complex_float16 vectors: now views too (the vector element read, gather and write paths
       learned the integer factor). `test_L1_integer_scale_views_on_diagonals_and_vectors`. The
-      oracle switch exists (`_set_lazy`, PYCAUSET_LAZY=0). Left: **cast views** (a scale that
-      changes the dtype: `2 * C` bool -> int32, `2.5 * A` int -> float64, `A / k` int -> float),
-      the value-recipe part of the spec. The lazy contract is now a test for the class too
+      oracle switch exists (`_set_lazy`, PYCAUSET_LAZY=0). Cast views (session 10): `k * C`,
+      `C / k` of a causal (bool triangular) matrix, int32 / float64 result, are
+      `BitScaledMatrix<T>` over C's bits with the eager packed result's two cell values (as the
+      float64 closures; `BitView` is their common interface: materialization, the cache key's
+      cell values); real scalar ops on them stay views; matmul converts them (the triangular
+      kernels' contract), matvec / vecmat read the bits (`cpu.matvec.bit_scaled`, 1.2 ms vs
+      eager 0.9 ms at n = 4000; through the block reader it was 20 ms). Element-wise ops and
+      reductions unpack the bits: 1.7x / 5x the eager time at n = 4000, after eager's 19 ms build.
+      `test_cast_view*` (test_closures.py). Left: cast views of dense bool and of integer
+      matrices (`2.5 * A` int32 -> float64), `K - K.T` of a cast view as a closure (it is the
+      packed antisymmetric result), the value-recipe part of the spec. The lazy contract is now a test for the class too
       (`tests/engine/test_lazy_contract.py`: class, dtype and values with lazy on and off for 7
       structures x 8 dtypes x 16 ops); it found the eager integer diagonal scale going dense
       while the lazy one is a diagonal view: the eager kernel keeps the diagonal now.

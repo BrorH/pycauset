@@ -305,6 +305,37 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             return;
         }
     }
+    // A cast view k * C (either orientation): L * (C x) or L * (C^T x) over the bits, L the
+    // value of a set bit, when a clear bit reads 0 (LAZY.md L1; through the structured block
+    // reader it unpacked every bit and ran 14x slower than the eager packed product).
+    if (auto* out = dynamic_cast<DenseVector<double>*>(&result)) {
+        auto unit_and_bits = [&]() -> std::optional<std::pair<double, const TriangularMatrix<bool>*>> {
+            auto from = [&](const auto* k) -> std::optional<std::pair<double, const TriangularMatrix<bool>*>> {
+                if (!k || k->is_materialized() || k->is_subview() || m.get_scalar().imag() != 0.0 || k->zero() != 0) return std::nullopt;
+                const double L = view_value(k->one(), m.get_scalar(), false).real();
+                if (!std::isfinite(L)) return std::nullopt;
+                return std::make_pair(L, &k->bits());
+            };
+            if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
+            return from(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m));
+        };
+        const DataType vt = v.get_data_type();
+        const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
+        if (const auto u = real_v ? unit_and_bits() : std::nullopt) {
+            const auto b = bit_rows(*u->second);
+            const bool tr = m.is_transposed();
+            const uint64_t nx = tr ? b->rows : b->cols, ny = tr ? b->cols : b->rows;
+            std::vector<double> x(nx), acc(ny);
+            if (read_rows(*as_row_matrix(v), 0, 1, x.data())) {
+                debug_trace::set_last("cpu.matvec.bit_scaled");
+                bit_times<false>(*b, tr, x.data(), acc.data());
+                double* y = out->data();
+                for (uint64_t i = 0; i < ny; ++i) y[i] = u->first * acc[i];
+                out->set_scalar(1.0);
+                return;
+            }
+        }
+    }
     if (bit_matvec<double>(m, v, result) || bit_matvec<float>(m, v, result) || bit_matvec<int64_t>(m, v, result) ||
         bit_matvec<int32_t>(m, v, result) || bit_matvec<int16_t>(m, v, result) || bit_matvec<int8_t>(m, v, result) ||
         bit_matvec<uint32_t>(m, v, result) || bit_matvec<uint16_t>(m, v, result) || bit_matvec<uint8_t>(m, v, result)) {

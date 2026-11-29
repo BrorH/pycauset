@@ -11,6 +11,7 @@ laziness only changes speed and memory.
 |---|---|---|
 | `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
+| `k * C`, `C / k` for a causal matrix `C` (int32 or float64 result: `2 * C`, `0.5 * C`), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
 
@@ -27,8 +28,12 @@ structure (it is complex symmetric / antisymmetric).
 a closure such as `C + C.T`. A dense slice with step 1 shares `A`'s storage (O(1)), but its
 elements are the stored ones, read in place, so `A[0:2, 0:2].is_lazy` is False.
 
-An integer `k` times an integer matrix keeps its dtype and wraps like NumPy; `k * A` that changes
-the dtype (`2 * C` of a bool matrix is int32, `2.5 * A` of an int32 matrix is float64) is computed.
+An integer `k` times an integer matrix keeps its dtype and wraps like NumPy. `k * A` that changes
+the dtype is computed (`2.5 * A` of an int32 matrix is float64, `2 * B` of a dense bool matrix
+is int32), except for a causal (bool triangular) matrix: `0.5 * C`, the retarded propagator of
+a 2D causal set, is a float64 `TriangularMatrix` that keeps only `C`'s bits (1/64 of the memory)
+and multiplies vectors through them. A factor that does not keep 0 at 0 (`C * inf`, `C / 0`)
+is computed, as the result is not triangular.
 
 `A / k` for other `k` is computed element by element: `A * (1/k)` is not the rounded quotient
 (`49 / 49` would be `0.9999999999999999`), and division must give NumPy's values.
