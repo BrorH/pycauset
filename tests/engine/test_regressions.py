@@ -1813,6 +1813,29 @@ def test_L1_integer_scale_views_on_diagonals_and_vectors(tmp_path):
     np.testing.assert_array_equal(np.asarray(pc.load(tmp_path / "d.pycauset")), ref)
 
 
+def test_bitwise_ops_of_causal_matrices_stay_triangular():
+    """Session 10: C & D, C | D, C ^ D (and C * D, the bool product) of two causal matrices were
+    written out dense (twice the memory); they are the same packed triangle now."""
+    rng = np.random.default_rng(8)
+    ops = {"&": (lambda x, y: x & y, np.bitwise_and), "|": (lambda x, y: x | y, np.bitwise_or),
+           "^": (lambda x, y: x ^ y, np.bitwise_xor), "*": (lambda x, y: x * y, np.logical_and)}
+    for n in (1, 2, 63, 64, 65, 130):
+        for diag in (False, True):
+            k = 0 if diag else 1
+            a = np.triu(rng.random((n, n)) < 0.5, k)
+            b = np.triu(rng.random((n, n)) < 0.5, k)
+            A = pc._native._pack_as(pc.matrix(a), "triangular", diag)
+            B = pc._native._pack_as(pc.matrix(b), "triangular", diag)
+            for name, (f, g) in ops.items():
+                for x, y, xa, ya in ((A, B, a, b), (A.T, B.T, a.T, b.T)):
+                    r = f(x, y)
+                    assert type(r) is pc.TriangularMatrix and r.dtype == "bool", (n, diag, name)
+                    np.testing.assert_array_equal(np.asarray(r), g(xa, ya), err_msg=f"{n} {diag} {name}")
+    c = pc.causal_matrix(np.triu(rng.random((9, 9)) < 0.5, 1))
+    mixed = c & c.T  # an upper and a lower triangle: no shared layout, computed dense
+    np.testing.assert_array_equal(np.asarray(mixed), np.asarray(c) & np.asarray(c).T)
+
+
 def test_3_4_C7_norm_and_dot_scale_each_value():
     """Review 3.4 C-7: the norm applied the view factor after summing squares (inf for
     norm(A * 1e-100), A = 1e200; NumPy 1e100); the dot did the same."""

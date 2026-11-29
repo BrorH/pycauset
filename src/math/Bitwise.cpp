@@ -24,6 +24,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 
 namespace pycauset {
@@ -164,6 +165,33 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
         const auto ea = (a.rows() == rows && a.cols() == cols) ? nullptr : broadcast_copy(a, rows, cols);
         const auto eb = (b.rows() == rows && b.cols() == cols) ? nullptr : broadcast_copy(b, rows, cols);
         return bitwise(ea ? *ea : a, eb ? *eb : b, op);
+    }
+
+    // Two causal (upper triangular bit) matrices: & | ^ map zero to zero, so the result is the
+    // same triangle, computed word by word over the packed rows (identical layouts: same n, same
+    // diagonal flag; zero padding stays zero). It was written out dense (twice the memory).
+    if (da == DataType::BIT && db == DataType::BIT) {
+        const auto* ta = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+        const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&b);
+        auto plain_tri = [](const MatrixBase& m) {
+            return !m.is_subview() && m.get_scalar() == std::complex<double>(1.0, 0.0);
+        };
+        if (ta && tb && plain_tri(a) && plain_tri(b) && ta->has_diagonal() == tb->has_diagonal() &&
+            a.is_transposed() == b.is_transposed() && a.rows() == a.cols()) {
+            auto out = std::make_unique<TriangularMatrix<bool>>(a.rows(), std::string(), ta->has_diagonal());
+            const size_t bytes = out->require_mapper()->get_data_size();
+            if (ta->require_mapper()->get_data_size() >= bytes && tb->require_mapper()->get_data_size() >= bytes) {
+                out->set_transposed(a.is_transposed());
+                const uint64_t* px = ta->data();
+                const uint64_t* py = tb->data();
+                uint64_t* pz = out->data();
+                debug_trace::set_last("cpu.bitwise.triangular_bits");
+                ParallelForRange(0, bytes / 8, [&](size_t w0, size_t w1) {
+                    for (size_t w = w0; w < w1; ++w) pz[w] = apply_op<uint64_t>(op, px[w], py[w]);
+                });
+                return out;
+            }
+        }
     }
 
     if (da == DataType::BIT && db == DataType::BIT) {
