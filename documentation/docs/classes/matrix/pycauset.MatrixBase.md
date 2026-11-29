@@ -25,6 +25,11 @@ Base class of every matrix. Not constructed directly; its methods are available 
   principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure
   ([[guides/Matrix Guide|Matrix Guide]]).
 * `A.fill(v)`: set every stored element (dense matrices).
+* NumPy's `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
+  `A.astype(dtype)` (the class kept; to bool is `A != 0`), `A.copy()` (an independent copy, the
+  class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
+  `initial` and `where` keywords are not supported (TypeError when given).
 
 ## Linear algebra
 

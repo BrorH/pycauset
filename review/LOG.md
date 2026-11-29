@@ -1015,3 +1015,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - `pc.sum(x, axis=0 / 1)`, NumPy's column / row sums with NumPy's dtypes, through the engine's
   products with a ones vector (a causal matrix's row sums, each element's future, use the bit
   kernel: n = 4000 in 1.6 ms, NumPy on the bool array 6.8 ms).
+- ndarray methods `sum(axis)`, `mean(axis)`, `any(axis)`, `all(axis)`, `astype`, `copy`, `dot`,
+  `tolist` on matrices and vectors (each the module function or one engine call; `_cast` for
+  vectors added). They take NumPy's signatures, as NumPy's functions dispatch to them (the first
+  version broke `np.mean(v)`, caught by the doc-snippet test).

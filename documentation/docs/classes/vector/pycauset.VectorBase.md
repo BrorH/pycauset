@@ -11,6 +11,11 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
   array (`v.T[0, 2]` is an element, `v.T[0]` the whole row, `v.T[:, 1:3]` a `(1, 2)` row).
 - For complex vector types, `v.H` returns the conjugate-transpose view.
 
+## NumPy methods
+
+`v.sum()`, `v.mean()`, `v.any()`, `v.all()`, `v.astype(dtype)`, `v.copy()` and `v.tolist()`, as
+the matrices' (see MatrixBase); NumPy's `np.sum(v)` / `np.mean(v)` use them.
+
 ## Fill
 
 ### `fill(value)`

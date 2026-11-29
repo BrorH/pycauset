@@ -181,6 +181,22 @@ class MatrixBase:
     def _to_numpy_fast(self, allow_huge: builtins.bool=False) -> typing.Any:
         ...
 
+    def all(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        Whether every element is non-zero, or each column / row's (NumPy's ndarray.all).
+        """
+
+    def any(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        Whether any element is non-zero, or each column / row's (NumPy's ndarray.any).
+        """
+
+    def astype(self, dtype: typing.Any) -> typing.Any:
+        """
+        A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
+        truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`).
+        """
+
     def close(self) -> None:
         ...
 
@@ -189,6 +205,16 @@ class MatrixBase:
 
     def conj(self) -> MatrixBase:
         ...
+
+    def copy(self) -> typing.Any:
+        """
+        An independent copy with the elements stored, the class kept (NumPy's ndarray.copy).
+        """
+
+    def dot(self, other: typing.Any) -> typing.Any:
+        """
+        `pycauset.dot(self, other)` (NumPy's ndarray.dot).
+        """
 
     def fill(self, value: typing.Any) -> None:
         ...
@@ -214,11 +240,26 @@ class MatrixBase:
     def is_transposed(self) -> builtins.bool:
         ...
 
+    def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
+        """
+
     def rows(self) -> int:
         ...
 
     def set(self, i: int, j: int, value: typing.Any) -> None:
         ...
+
+    def sum(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum).
+        """
+
+    def tolist(self) -> typing.Any:
+        """
+        The elements as nested Python lists (NumPy's ndarray.tolist), through the export.
+        """
 
     def trace(self) -> typing.Any:
         ...
@@ -401,6 +442,22 @@ class VectorBase:
     def _to_numpy_fast(self, allow_huge: builtins.bool=False) -> typing.Any:
         ...
 
+    def all(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        Whether every element is non-zero, or each column / row's (NumPy's ndarray.all).
+        """
+
+    def any(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        Whether any element is non-zero, or each column / row's (NumPy's ndarray.any).
+        """
+
+    def astype(self, dtype: typing.Any) -> typing.Any:
+        """
+        A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
+        truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`).
+        """
+
     def close(self) -> None:
         ...
 
@@ -409,6 +466,11 @@ class VectorBase:
 
     def conjugate(self) -> VectorBase:
         ...
+
+    def copy(self) -> typing.Any:
+        """
+        An independent copy with the elements stored, the class kept (NumPy's ndarray.copy).
+        """
 
     def dot(self, other: VectorBase) -> typing.Any:
         ...
@@ -434,8 +496,23 @@ class VectorBase:
     def is_transposed(self) -> builtins.bool:
         ...
 
+    def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
+        """
+
     def set(self, i: int, value: typing.Any) -> None:
         ...
+
+    def sum(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
+        """
+        The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum).
+        """
+
+    def tolist(self) -> typing.Any:
+        """
+        The elements as nested Python lists (NumPy's ndarray.tolist), through the export.
+        """
 
     def transpose(self) -> VectorBase:
         ...

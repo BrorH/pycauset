@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,741 / 6,711 / 45 / 4. A drop in a count is a failure to explain.
+Counts at the last commit: 6,743 / 6,713 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -143,7 +143,9 @@ Counts at the last commit: 6,741 / 6,711 / 45 / 4. A drop in a count is a failur
   `I - C`, `0.5 * (C - C.T)` keep only C's bits); `v.T` (shape (1, n)) is indexed as a (1, n)
   array (`v.T[0]` is the whole row); exceptions as NumPy's (the export guard's MemoryError, `-B`
   of a bool matrix TypeError, non-square input to square-only functions LinAlgError); 8 / 16-bit
-  integer division (float32) warns as documented; `debug_mode` logs `pc.matmul`, not `@`.
+  integer division (float32) warns as documented; `debug_mode` logs `pc.matmul`, not `@`;
+  `pc.sum(x, axis=)` and the ndarray methods `sum`, `mean`, `any`, `all`, `astype`, `copy`,
+  `dot`, `tolist` (NumPy's functions now call them: `np.mean(A)`).
 - **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value
   that might overflow switch to a bigger integer type (the value-bounds design), or keep
   NumPy's type and wrap, using bounds only to pick smaller types when values provably fit?

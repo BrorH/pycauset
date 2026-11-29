@@ -362,6 +362,105 @@ for _cls in (_MatrixBaseType, _VectorBaseType, *_MATRIX_CLASSES, *_VECTOR_CLASSE
     _cls.__reduce__ = _reduce
 
 
+# A few ndarray methods, each the module function or one engine call (no NumPy computation):
+# x.sum(axis), x.mean(axis), x.any(axis), x.all(axis), x.astype(dtype), x.copy(), x.dot(y),
+# x.tolist(). NumPy's functions call them (np.sum(x), np.mean(x), np.any(x) dispatch to the
+# object's method with NumPy's keywords), so they take NumPy's signature; a keyword with a
+# non-default value they do not support raises TypeError.
+_NO_VALUE = object()
+
+
+def _unsupported(name: str, **given: Any) -> None:
+    for key, value in given.items():
+        if value is not None and value is not _NO_VALUE and not (key == "keepdims" and value is False) and \
+                not (key == "where" and value is True):
+            raise TypeError(f"{name}: {key}={value!r} is not supported")
+
+
+def _method_sum(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
+                initial: Any = _NO_VALUE, where: Any = _NO_VALUE) -> Any:
+    """The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum)."""
+    _unsupported("sum", dtype=dtype, out=out, keepdims=keepdims, initial=initial, where=where)
+    return sum(self, axis=axis)
+
+
+def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
+                 where: Any = _NO_VALUE) -> Any:
+    """The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count."""
+    _unsupported("mean", dtype=dtype, out=out, keepdims=keepdims, where=where)
+    if axis is None:
+        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
+        return sum(self) / n
+    s = sum(self, axis=axis)
+    n = (self.size if isinstance(self, _native.VectorBase) else self.shape[int(axis) % 2])
+    return s / n
+
+
+def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
+                where: Any = _NO_VALUE) -> Any:
+    """Whether any element is non-zero, or each column / row's (NumPy's ndarray.any)."""
+    _unsupported("any", out=out, keepdims=keepdims, where=where)
+    if axis is None:
+        return sum(self != 0) > 0
+    return sum(self != 0, axis=axis) > 0
+
+
+def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
+                where: Any = _NO_VALUE) -> Any:
+    """Whether every element is non-zero, or each column / row's (NumPy's ndarray.all)."""
+    _unsupported("all", out=out, keepdims=keepdims, where=where)
+    if axis is None:
+        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
+        return sum(self != 0) == n
+    nz = sum(self != 0, axis=axis)
+    return nz == (self.size if isinstance(self, _native.VectorBase) else self.shape[int(axis) % 2])
+
+
+def _method_astype(self: Any, dtype: Any) -> Any:
+    """A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
+    truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`)."""
+    name = _matrix_api.dtype_or_raise(dtype)
+    if name == "bool":
+        return self != 0
+    return _native._cast(self, name)
+
+
+def _method_copy(self: Any) -> Any:
+    """An independent copy with the elements stored, the class kept (NumPy's ndarray.copy)."""
+    structure = _native._structure_of(self)
+    if structure in ("identity", "unit_vector"):  # stores nothing: a new view (its factor is its value)
+        return self * 1
+    if isinstance(self, _native.VectorBase):
+        return _native._cast(self, str(self.dtype)) if str(self.dtype) != "bool" else self & True
+    if self.is_lazy:  # a view or closure: its stored result (materialize keeps the class)
+        out = materialize(self)
+        if out is not self:
+            return out
+    hd = getattr(self, "has_diagonal", False)
+    return _native._pack_as(self, structure, bool(hd() if callable(hd) else hd))
+
+
+def _method_dot(self: Any, other: Any) -> Any:
+    """`pycauset.dot(self, other)` (NumPy's ndarray.dot)."""
+    return dot(self, other)
+
+
+def _method_tolist(self: Any) -> Any:
+    """The elements as nested Python lists (NumPy's ndarray.tolist), through the export."""
+    return to_numpy(self).tolist()
+
+
+for _cls in (_MatrixBaseType, _VectorBaseType):
+    _cls.sum = _method_sum
+    _cls.mean = _method_mean
+    _cls.any = _method_any
+    _cls.all = _method_all
+    _cls.astype = _method_astype
+    _cls.copy = _method_copy
+    _cls.dot = _method_dot if _cls is _MatrixBaseType else _cls.dot
+    _cls.tolist = _method_tolist
+
+
 # `.dtype` is a DType: the PyCauset name, equal to NumPy's dtype too (dtypes.DType). The bases
 # define the native property; the structure classes inherit the wrapped one.
 def _wrap_dtype(cls: Any) -> None:

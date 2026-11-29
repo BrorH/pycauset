@@ -3259,3 +3259,55 @@ def test_sum_along_an_axis_as_numpy():
         pc.sum(c, axis=2)
     with pytest.raises(TypeError):
         pc.sum(c, axis=1.0)
+
+
+def test_ndarray_methods_as_numpy():
+    """Session 10: x.sum(axis), x.mean(axis), x.any(), x.all(), x.astype(dtype), x.copy(),
+    x.dot(y), x.tolist() on matrices and vectors, each the module function or one engine call.
+    Values and dtypes as NumPy's; copy keeps the class and is a new object."""
+    rng = np.random.default_rng(0)
+    c = pc.causal_matrix(6, seed=1)
+    objs = [pc.matrix(rng.integers(-3, 4, (3, 4)).astype(np.int32)), pc.matrix(rng.standard_normal((3, 4))),
+            pc.matrix(rng.standard_normal((2, 3)) + 1j), c, c.T * 2, 0.5 * (c - c.T),
+            pc.diagonal(pc.matrix(np.diag([1, 2, 3]), dtype="int16")), pc.IdentityMatrix(3) * 2,
+            pc.vector(rng.standard_normal(5)), pc.vector(np.arange(5), dtype="int8") * 3,
+            pc.vector(np.array([True, False, True])), pc.UnitVector(4, 1) * 2, pc.matrix(np.zeros((2, 2)))]
+    for m in objs:
+        a = to_np(m)
+        assert m.sum() == pytest.approx(a.sum()) and m.mean() == pytest.approx(a.mean())
+        assert m.any() == bool(a.any()) and m.all() == bool(a.all())
+        assert m.tolist() == a.tolist()
+        if a.ndim == 2:
+            np.testing.assert_allclose(to_np(m.sum(axis=0)), a.sum(axis=0))
+            np.testing.assert_allclose(to_np(m.mean(axis=1)), a.mean(axis=1))
+        for dt, np_dt in (("float32", np.float32), ("bool", bool), ("complex_float64", np.complex128)):
+            if np.iscomplexobj(a) and dt != "complex_float64":
+                continue
+            r = m.astype(dt)
+            assert to_np(r).dtype == np_dt
+            np.testing.assert_array_equal(to_np(r), a.astype(np_dt))
+        k = m.copy()
+        assert k is not m and type(k) is type(m) and k.dtype == m.dtype
+        np.testing.assert_array_equal(to_np(k), a)
+    x = pc.matrix(np.array([[1.7, -2.5]]))
+    np.testing.assert_array_equal(to_np(x.astype("int32")), np.array([[1.7, -2.5]]).astype(np.int32))
+    m = pc.matrix(np.arange(4.0).reshape(2, 2))
+    np.testing.assert_array_equal(to_np(m.dot(m)), np.arange(4.0).reshape(2, 2) @ np.arange(4.0).reshape(2, 2))
+    k = m.copy()
+    k[0, 0] = 99.0
+    assert m[0, 0] == 0.0  # independent
+
+
+def test_numpy_functions_use_the_methods():
+    """np.sum / np.mean / np.any / np.all call the object's method with NumPy's keywords (the
+    methods made np.mean(v) raise TypeError on `dtype=None` before they took NumPy's signature)."""
+    v = pc.vector([1.0, 2.0, 3.0])
+    m = pc.matrix(np.array([[0.0, 1.0], [2.0, 3.0]]))
+    a = np.array([[0.0, 1.0], [2.0, 3.0]])
+    assert np.mean(v) == 2.0 and np.sum(v) == 6.0 and np.any(v) and not np.all(m)
+    assert np.std(v) == pytest.approx(np.std([1.0, 2.0, 3.0]))  # no method: NumPy converts
+    for f in (np.sum, np.mean, np.any, np.all):
+        for axis in (0, 1):
+            np.testing.assert_array_equal(to_np(f(m, axis=axis)), f(a, axis=axis))
+    with pytest.raises(TypeError, match="keepdims"):
+        np.sum(m, keepdims=True)

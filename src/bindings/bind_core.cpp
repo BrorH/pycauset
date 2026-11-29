@@ -21,6 +21,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/VectorOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -109,6 +110,14 @@ void bind_core_classes(py::module_& m) {
         const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser (review 3.7 C-12)
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::convert(a, dt, pycauset::Keep::Structure).release());
+    }, py::arg("a"), py::arg("dtype"));
+    m.def("_cast", [](const pycauset::VectorBase& v, const std::string& dtype) {
+        const auto dt = dtype_arg(py::str(dtype));
+        if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
+        // Through the vector's row (the one conversion), back to a vector of the same orientation.
+        auto row = pycauset::as_row_matrix(v);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
     m.def(
