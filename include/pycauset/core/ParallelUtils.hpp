@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 
 namespace pycauset {
 
@@ -66,8 +67,17 @@ private:
 // One thread budget (review 3.4 C-6): pycauset.set_num_threads caps the pool and OpenBLAS
 // (products, every LAPACK kernel). Defined with the BLAS kernels (CpuMatmul.cpp).
 void set_num_threads(size_t n);
-// Called once when the extension loads: OpenBLAS gets the budget (one count for every call).
+// Called once when the extension loads: OpenBLAS gets blas_threads() (one count for every call).
 void init_thread_budget();
+// Physical cores among the CPUs this process may run on (hyperthread siblings counted once);
+// the logical count where the topology cannot be read.
+size_t physical_cores();
+// OpenBLAS's thread count: the budget when the user set one (set_num_threads, the environment
+// variables), else the budget capped at the physical cores. The engine's own kernels use every
+// logical CPU (path counts, reductions gain from them); OpenBLAS's GEMM and LAPACK do not, and
+// LAPACK slows down past them (the Windows run: solve / det at n = 1024 3x slower on 20 threads
+// of a 10-core CPU than on 6, GEMM 8-23%), as Intel MKL defaults to physical cores too.
+size_t blas_threads();
 
 // Template implementation must be in header
 template<class F, class... Args>
@@ -179,6 +189,32 @@ void ParallelFor(size_t start, size_t end, Func func) {
     if (first_error) {
         std::rethrow_exception(first_error);
     }
+}
+
+// memcpy of `bytes` on about one worker per 2 MiB (at most the budget), each copying one
+// contiguous slice. A copy is memory-bound: past a few workers it gains nothing, and on fresh
+// memory more workers only contend on first-touch page faults (the Windows run: an 8 MiB import
+// took 0.88 ms on 4 threads and 1.59 ms on 20, NumPy's copy 1.27 ms; 32 MiB and more gain to
+// ~8 workers). Below 4 MiB, one memcpy.
+inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
+    constexpr size_t kPerWorker = size_t{2} << 20;
+    size_t workers = std::min(bytes / kPerWorker, ThreadPool::get_num_threads());
+    if (workers < 2 || ThreadPool::on_worker_thread()) {
+        std::memcpy(dst, src, bytes);
+        return;
+    }
+    const size_t slice = ((bytes / workers) + 63) & ~size_t{63};
+    std::vector<std::future<void>> futures;
+    futures.reserve(workers - 1);
+    for (size_t w = 1; w < workers; ++w) {
+        const size_t off = w * slice;
+        if (off >= bytes) break;
+        futures.emplace_back(ThreadPool::instance().enqueue([=] {
+            std::memcpy(static_cast<char*>(dst) + off, static_cast<const char*>(src) + off, std::min(slice, bytes - off));
+        }));
+    }
+    std::memcpy(dst, src, std::min(slice, bytes));  // the caller copies the first slice
+    for (auto& f : futures) f.get();
 }
 
 // ParallelBlockMap Helper

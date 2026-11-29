@@ -130,6 +130,18 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
 // complex_float16: complex64 (NumPy has no complex32). Replaces three exporters (dense-only
 // typed, generic per-element, and __array__ with a float64 default for unknown classes).
 // ---------------------------------------------------------------------------
+// The export's copy into the new array: without the GIL from kGilFreeElements elements on (other
+// Python threads run meanwhile), on several threads from 4 MiB (ParallelCopy: NumPy's own copy is
+// one thread; 128 MiB took 16.7 ms against NumPy's 26 ms on the Windows run).
+void export_copy(void* dst, const void* src, size_t bytes, uint64_t elements) {
+    if (elements < kGilFreeElements) {
+        std::memcpy(dst, src, bytes);
+        return;
+    }
+    py::gil_scoped_release release;
+    pycauset::ParallelCopy(dst, src, bytes);
+}
+
 py::object export_numpy(const MatrixBase& mat) {
     const uint64_t rows = mat.rows(), cols = mat.cols();
     const DataType dt = mat.get_data_type();
@@ -165,14 +177,18 @@ py::object export_numpy(const MatrixBase& mat) {
         std::complex<float>* dst = out.mutable_data();
         // NumPy has no complex32: complex64, exactly (review RESTRUCTURE 3.1 item 10).
         const pycauset::complex_half* p = static_cast<const pycauset::DenseMatrix<pycauset::complex_half>&>(src).data();
-        for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = static_cast<std::complex<float>>(p[k]);
+        maybe_without_gil(rows * cols, {}, [&] {
+            pycauset::ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+                for (size_t k = k0; k < k1; ++k) dst[k] = static_cast<std::complex<float>>(p[k]);
+            });
+        });
         return out;
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
     if (!np_dt) throw py::type_error(std::string("no NumPy dtype for ") + pycauset::dtype_name(dt));
     py::array out(py::dtype(np_dt->name), shape);
     const void* data = src.require_mapper()->get_data();
-    std::memcpy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()));
+    export_copy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()), rows * cols);
     return out;
 }
 

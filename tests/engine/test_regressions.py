@@ -1694,7 +1694,8 @@ def test_6_2_blas_thread_count_is_set_once():
     """PLAN 6.2 / F-014: a float64 GEMM raised OpenBLAS's process-wide thread count around each
     call and LAPACK defaulted to 8 threads; with the GIL released, another Python thread could be
     inside OpenBLAS while the count changed, which OpenBLAS does not support. The count is the
-    budget now, for every call, and only set_num_threads changes it."""
+    budget now, for every call (capped at the physical cores unless the user set a count), and
+    only set_num_threads changes it."""
     import os
     import subprocess
     import sys
@@ -1713,7 +1714,8 @@ def test_6_2_blas_thread_count_is_set_once():
         "ts = [threading.Thread(target=work) for _ in range(4)]\n"
         "[t.start() for t in ts]\n"
         "while any(t.is_alive() for t in ts): seen.add(get())\n"
-        "print(sorted(seen) == [pc.get_num_threads()], get() == pc.get_num_threads())\n"
+        "want = pc._native._blas_threads()\n"
+        "print(sorted(seen) == [want], get() == want)\n"
     )
     env = {k: v for k, v in os.environ.items() if k not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")}
     env["PYTHONPATH"] = str(Path(pc.__file__).parent.parent)

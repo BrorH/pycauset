@@ -2,11 +2,24 @@
 
 #include <cstdlib>
 
+#include <fstream>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
 #ifdef _WIN32
 #include <process.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 #include <sched.h>
 #include <unistd.h>
+#endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
 #endif
 
 namespace pycauset {
@@ -42,6 +55,57 @@ std::atomic<bool> g_threads_limited{env_threads() != 0};
 }  // namespace
 
 std::atomic<size_t> ThreadPool::global_num_threads{default_threads()};
+
+size_t physical_cores() {
+    static const size_t cores = [] {
+        const size_t logical = affinity_cpus();
+        size_t n = 0;
+#if defined(_WIN32)
+        DWORD len = 0;
+        GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+        std::vector<char> buf(len);
+        auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data());
+        if (len && GetLogicalProcessorInformationEx(RelationProcessorCore, info, &len)) {
+            for (DWORD off = 0; off < len;) {
+                auto* e = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
+                if (e->Relationship == RelationProcessorCore) ++n;
+                off += e->Size;
+            }
+        }
+#elif defined(__linux__)
+        // (package, core) of every CPU in the affinity mask, from sysfs.
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        if (sched_getaffinity(0, sizeof(set), &set) == 0) {
+            std::set<std::pair<long, long>> seen;
+            bool ok = true;
+            for (int c = 0; c < CPU_SETSIZE && ok; ++c) {
+                if (!CPU_ISSET(c, &set)) continue;
+                const std::string base = "/sys/devices/system/cpu/cpu" + std::to_string(c) + "/topology/";
+                long core = -1, pkg = -1;
+                std::ifstream(base + "core_id") >> core;
+                std::ifstream(base + "physical_package_id") >> pkg;
+                if (core < 0 || pkg < 0) ok = false;
+                else seen.insert({pkg, core});
+            }
+            if (ok) n = seen.size();
+        }
+#elif defined(__APPLE__)
+        int v = 0;
+        size_t sz = sizeof(v);
+        if (sysctlbyname("hw.physicalcpu", &v, &sz, nullptr, 0) == 0 && v > 0) n = static_cast<size_t>(v);
+#endif
+        if (n == 0 || n > logical) n = logical;
+        return n;
+    }();
+    return cores;
+}
+
+size_t blas_threads() {
+    const size_t budget = ThreadPool::get_num_threads();
+    if (ThreadPool::threads_limited()) return budget;
+    return std::max<size_t>(1, std::min(budget, physical_cores()));
+}
 
 namespace {
 thread_local bool t_is_pool_worker = false;

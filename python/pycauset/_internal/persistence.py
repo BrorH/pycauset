@@ -366,6 +366,16 @@ def _engine_stamp(native: Any) -> str:
     return f"{version}|{st.st_size}|{st.st_mtime_ns}"
 
 
+def _os_handle(f: Any) -> int:
+    """An open file's OS handle for the engine's positioned writes: the descriptor on POSIX, the
+    Windows handle there (the engine and Python need not share a C runtime's descriptor table)."""
+    if os.name == "nt":
+        import msvcrt
+
+        return int(msvcrt.get_osfhandle(f.fileno()))
+    return int(f.fileno())
+
+
 def _staging_file(directory: Path, prefix: str, suffix: str) -> Path:
     """A new, uniquely named file in `directory` (two saves never share one, review 3.9 C-1)."""
     fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
@@ -460,6 +470,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     # The staging file is unique to this call and the only file it ever deletes (fixed names
     # let two saves swap payloads, and saving to "x.raw_tmp" deleted the result, review 3.9 C-1).
     part: Path | None = None
+    out_f: Any = None
     try:
         # The storage version before anything is read: if it moves while the payload is copied
         # (another thread writes), the derived values are dropped (review 3.9 C-8).
@@ -537,10 +548,16 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # half-written container (F-093). The engine writes the payload straight into it
         # (one copy; it went through a staging file first, review 3.9 C-2).
         payload_offset = _HEADER_BYTES
-        part = _staging_file(path.parent, f".{path.name}.", ".part")
-        with part.open("wb") as out_f:
-            out_f.write(b"\x00" * _HEADER_BYTES)
-        payload_length = int(deps.native._write_payload(payload_obj, str(part), payload_offset))
+        # The staging file is opened once for the whole write, and the engine writes the payload
+        # through the same handle: each open of it cost ~2.5 ms on Windows, and there were four
+        # (half of pc.save's time at 1024^2).
+        fd, part_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+        part = Path(part_name)
+        out_f = os.fdopen(fd, "w+b")
+        handle = _os_handle(out_f)
+        out_f.write(b"\x00" * _HEADER_BYTES)
+        out_f.flush()
+        payload_length = int(deps.native._write_payload(payload_obj, handle, payload_offset))
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -556,10 +573,10 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                 parts = []
                 for o in objs:
                     offset = _align_up(end, 64)
-                    with part.open("r+b") as out_f:
-                        out_f.seek(0, os.SEEK_END)
-                        out_f.write(b"\x00" * (offset - out_f.tell()))
-                    length = int(deps.native._write_payload(o, str(part), offset))
+                    out_f.seek(0, os.SEEK_END)
+                    out_f.write(b"\x00" * (offset - out_f.tell()))
+                    out_f.flush()
+                    length = int(deps.native._write_payload(o, handle, offset))
                     desc = _describe_section(o, deps=deps)
                     desc.update(offset=offset, length=length,
                                 checksum=format(int(deps.native._payload_checksum(o)), "016x"))
@@ -567,7 +584,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                     end = offset + length
                 entries.append({"key": key, "signature": sig, "parts": parts})
             meta["derived_objects"] = entries
-        with part.open("r+b") as out_f:
+        with out_f:  # closed (after the fsync) at the end of the block
             out_f.seek(0, os.SEEK_END)
             # pad to 16-byte boundary for metadata
             cur = out_f.tell()
@@ -629,6 +646,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         _fsync_dir(path.parent)
 
     finally:
+        if out_f is not None and not out_f.closed:
+            out_f.close()  # Windows: an open file cannot be deleted
         if part is not None:
             try:
                 part.unlink()

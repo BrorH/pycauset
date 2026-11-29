@@ -51,7 +51,7 @@ namespace pycauset {
 
 void set_num_threads(size_t n) {
     ThreadPool::set_num_threads(n);
-    openblas_set_num_threads(static_cast<int>(ThreadPool::get_num_threads()));
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
 }
 
 void init_thread_budget() {
@@ -60,7 +60,8 @@ void init_thread_budget() {
     // use), as NumPy's OpenBLAS uses. GEMMs used to raise the count around each call and LAPACK
     // to default to 8: a process-wide setting changed while other Python threads (the GIL is
     // released) were inside OpenBLAS, which OpenBLAS does not support.
-    openblas_set_num_threads(static_cast<int>(ThreadPool::get_num_threads()));
+    // Physical cores unless the user set a count (blas_threads, ParallelUtils.hpp).
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
 }
 using namespace cpu_detail;
 
@@ -726,6 +727,32 @@ __attribute__((target("avx2"))) void add_bits_avx2(int32_t* __restrict dst, cons
         int32_t* __restrict d = dst + q * 64;
         for (int b = 0; b < 32; ++b) d[b] += static_cast<int32_t>((lo >> b) & 1u);
         for (int b = 0; b < 32; ++b) d[32 + b] += static_cast<int32_t>((hi >> b) & 1u);
+    }
+    if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
+}
+#elif defined(_MSC_VER) && defined(_M_X64)
+// MSVC has no per-function target, but compiles AVX2 intrinsics in any function (only this one
+// uses AVX2 instructions; it runs only when cpu_has_avx2()). The same loop by hand: each 32-bit
+// half of a word broadcast, shifted by lane (vpsrlvd) and masked to 0 / 1, added to 8 counts at a
+// time. Without it the path-count product ran 6x slower than the clang-cl / GCC build (n = 3000).
+#define PYCAUSET_HAS_AVX2_BIT_ADD 1
+void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
+    const uint64_t full = nbits / 64;
+    const __m256i one = _mm256_set1_epi32(1);
+    const __m256i s0 = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
+    const __m256i s1 = _mm256_add_epi32(s0, _mm256_set1_epi32(8));
+    const __m256i s2 = _mm256_add_epi32(s0, _mm256_set1_epi32(16));
+    const __m256i s3 = _mm256_add_epi32(s0, _mm256_set1_epi32(24));
+    for (uint64_t q = 0; q < full; ++q) {
+        int32_t* d = dst + q * 64;
+        for (int half = 0; half < 2; ++half) {
+            const __m256i v = _mm256_set1_epi32(static_cast<int>(static_cast<uint32_t>(w[q] >> (32 * half))));
+            __m256i* p = reinterpret_cast<__m256i*>(d + 32 * half);
+            _mm256_storeu_si256(p + 0, _mm256_add_epi32(_mm256_loadu_si256(p + 0), _mm256_and_si256(_mm256_srlv_epi32(v, s0), one)));
+            _mm256_storeu_si256(p + 1, _mm256_add_epi32(_mm256_loadu_si256(p + 1), _mm256_and_si256(_mm256_srlv_epi32(v, s1), one)));
+            _mm256_storeu_si256(p + 2, _mm256_add_epi32(_mm256_loadu_si256(p + 2), _mm256_and_si256(_mm256_srlv_epi32(v, s2), one)));
+            _mm256_storeu_si256(p + 3, _mm256_add_epi32(_mm256_loadu_si256(p + 3), _mm256_and_si256(_mm256_srlv_epi32(v, s3), one)));
+        }
     }
     if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
 }

@@ -2,7 +2,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <cerrno>
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
@@ -77,6 +79,9 @@ pycauset::int128 int128_parse(const std::string& digits) {
 void bind_core_classes(py::module_& m) {
     m.def("set_num_threads", [](size_t n) { pycauset::set_num_threads(n); }, py::arg("n"));
     m.def("get_num_threads", []() { return pycauset::ThreadPool::get_num_threads(); });
+    // OpenBLAS's count (the budget, capped at the physical cores unless the user set it).
+    m.def("_blas_threads", []() { return pycauset::blas_threads(); });
+    m.def("_physical_cores", []() { return pycauset::physical_cores(); });
 
     m.def("set_memory_threshold", &pycauset::set_memory_threshold, py::arg("bytes"));
     m.def("get_memory_threshold", &pycauset::get_memory_threshold);
@@ -316,25 +321,44 @@ void bind_core_classes(py::module_& m) {
 
     // pc.save's payload: the storage's bytes written straight into the container at `offset`
     // (review 3.9 C-2: it was copied into a populated staging file first, then copied again in
-    // Python: twice the disk, the payload added to RSS, ~8x np.save's time). Returns the
-    // number of bytes written. The GIL is released during the write.
-    auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, const std::string& path, uint64_t offset) {
+    // Python: twice the disk, the payload added to RSS, ~8x np.save's time). `handle` is the
+    // staging file Python has open (a file descriptor on POSIX, the OS handle on Windows): a
+    // positioned write into it, so the file is opened once per save (each open of it cost ~2.5 ms
+    // on Windows, four of them half of pc.save's time). Returns the number of bytes written. The
+    // GIL is released during the write.
+    auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const char* data = static_cast<const char*>(mapper->get_data());
         const uint64_t size = mapper->get_data_size();
+        bool ok = true;
         {
             py::gil_scoped_release release;
-            std::fstream out(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())),
-                             std::ios::in | std::ios::out | std::ios::binary);
-            if (!out) throw std::runtime_error("save: cannot open " + path);
-            out.seekp(static_cast<std::streamoff>(offset));
             constexpr uint64_t chunk = 64ull << 20;
-            for (uint64_t done = 0; done < size && out; done += chunk) {
-                out.write(data + done, static_cast<std::streamsize>(std::min(chunk, size - done)));
+            for (uint64_t done = 0; done < size;) {
+                const uint64_t want = std::min(chunk, size - done);
+                const uint64_t pos = offset + done;
+#ifdef _WIN32
+                OVERLAPPED ov{};
+                ov.Offset = static_cast<DWORD>(pos);
+                ov.OffsetHigh = static_cast<DWORD>(pos >> 32);
+                DWORD wrote = 0;
+                if (!WriteFile(reinterpret_cast<HANDLE>(static_cast<intptr_t>(handle)), data + done,
+                               static_cast<DWORD>(want), &wrote, &ov) || wrote == 0) {
+                    ok = false;
+                    break;
+                }
+#else
+                const ssize_t wrote = ::pwrite(static_cast<int>(handle), data + done, want, static_cast<off_t>(pos));
+                if (wrote < 0 && errno == EINTR) continue;
+                if (wrote <= 0) {
+                    ok = false;
+                    break;
+                }
+#endif
+                done += static_cast<uint64_t>(wrote);
             }
-            out.flush();
-            if (!out) throw std::runtime_error("save: writing the payload to " + path + " failed");
         }
+        if (!ok) throw std::runtime_error("save: writing the payload failed");
         return size;
     };
     // A 64-bit checksum of an object's storage bytes (four multiply-rotate lanes, ~GB/s): saved
@@ -382,12 +406,12 @@ void bind_core_classes(py::module_& m) {
     m.def("_storage_bytes", [](const pycauset::VectorBase& vec) -> uint64_t {
         return vec.shared_mapper() ? vec.require_mapper()->get_data_size() : 0;
     }, py::arg("obj"));
-    m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
-        return write_payload(mat.shared_mapper(), path, offset);
-    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
-    m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, const std::string& path, uint64_t offset) {
-        return write_payload(vec.shared_mapper(), path, offset);
-    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
+    m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, int64_t handle, uint64_t offset) {
+        return write_payload(mat.shared_mapper(), handle, offset);
+    }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
+    m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, int64_t handle, uint64_t offset) {
+        return write_payload(vec.shared_mapper(), handle, offset);
+    }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
 
     m.def(
         "_set_ram_safety_margin",
