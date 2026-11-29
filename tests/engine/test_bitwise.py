@@ -78,11 +78,16 @@ def test_shape_mismatch_raises_value_error():
 
 
 def test_signed_with_uint64():
-    """No integer holds both ranges. Bitwise: TypeError (as NumPy). Arithmetic: raises by
-    decision F-035b (NumPy's float64 would round silently above 2^53)."""
+    """No integer holds both ranges. Bitwise: TypeError (as NumPy). Arithmetic: exact in int64 /
+    uint64 by the values (value bounds, F-035b; NumPy's float64 would round above 2^53)."""
     a = np.array([[1, -2]], dtype=np.int8)
     b = np.array([[3, 4]], dtype=np.uint64)
     with pytest.raises(TypeError):
         pc.matrix(a) & pc.matrix(b)
-    with pytest.raises(ValueError):
-        pc.matrix(a) + pc.matrix(b)
+    r = pc.matrix(a) + pc.matrix(b)
+    assert r.dtype == "int64" and np.asarray(r).tolist() == [[4, 2]]
+    big = pc.matrix(np.array([[2**63 + 5, 3]], dtype=np.uint64))
+    r = big + pc.matrix(a)
+    assert r.dtype == "uint64" and np.asarray(r).tolist() == [[2**63 + 6, 1]]
+    with pytest.raises(OverflowError):
+        pc.matrix(a) - big  # -2 - (2^63 + 5) is below int64

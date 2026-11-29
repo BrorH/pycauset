@@ -318,6 +318,18 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const bool ia = is_int_dtype(da), ib = is_int_dtype(db);
     if (!(ia || ib) || !(ia || da == DataType::BIT) || !(ib || db == DataType::BIT)) return nullptr;
+    // uint64 with a signed integer (F-035b): no integer dtype holds both ranges, so NumPy computes
+    // in float64 (inexact) and PyCauset raised. The exact result's range picks int64 or uint64.
+    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
+        const auto ra = int_range(a), rb = int_range(b);
+        if (!ra || !rb) return nullptr;
+        const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
+        // Exact per element from the operands themselves (converting one operand to the other's
+        // type could wrap it): int64 when the result's range fits it, otherwise uint64 when it is
+        // non-negative; an element past the chosen type raises OverflowError.
+        const bool to_signed = bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0;
+        return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name));
+    }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
     const auto ra = int_range(a), rb = int_range(b);
@@ -876,6 +888,20 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         throw std::invalid_argument("Dimension mismatch");
     }
     const DataType da = a.get_data_type(), db = b.get_data_type();
+    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
+        // F-035b (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
+        // bound is non-negative, else int64, where the exact accumulation raises past 64 bits.
+        // Only when both operands' values fit the chosen type (a conversion must not wrap them);
+        // otherwise the TypeError below (NumPy computes in float64).
+        const auto ra = int_range(a), rb = int_range(b);
+        if (ra && rb && a.cols() > 0) {
+            const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
+            const DataType t = bounded_int_dtype(sum, DataType::INT64) ? DataType::INT64
+                             : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
+            auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
+            if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t), saveas);
+        }
+    }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
     if (auto w = bounded_matmul(a, b, r, saveas)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();

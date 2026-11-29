@@ -858,6 +858,25 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(in == DataType::BIT ? DataType::INT64 : in)));
     }
+    // uint64 with a signed NumPy integer scalar (or a signed matrix with np.uint64): exact in int64
+    // / uint64 by the values (F-035b, value bounds), where promotion has no integer dtype.
+    if (s.kind == ScalarArg::Kind::Int && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
+        op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv &&
+        ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
+         (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)))) {
+        const auto ra = int_range(a);
+        const auto rk = int_range(s);
+        if (ra && rk) {
+            IntRange r;
+            switch (op) {
+                case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
+                case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
+                case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
+                default: r = range_mul(*ra, *rk); break;
+            }
+            return checked_int64_scalar(a, op, rk->lo, bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0);
+        }
+    }
     const DataType out = scalar_result_dtype(in, op, s);
 
     // Value bounds (PLAN F1.4a-2): the exact range of A op k chooses the dtype (no wrapping). A

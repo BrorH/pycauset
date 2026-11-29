@@ -473,7 +473,10 @@ the entry (the history is useful). New findings go at the bottom with the next f
 ### F-035 Mixed-dtype gaps found by the dtype-pair survey
 - **Status:** (a) fixed (`fix(F-035a)`): `dispatch_matmul` promotes mixed float16/complex
   operands to the resolved dtype via `pycauset::cast_to` (72 grid cases now pass; an old
-  self-skipping block-matrix test now runs). (b) open.
+  self-skipping block-matrix test now runs). (b) fixed with value bounds (session 10, PLAN
+  F1.4): + - * and scalar ops compute exactly per element in int64 / uint64 by the values;
+  products when both operands fit the chosen type (otherwise still the error). The 32
+  conformance xfails pass.
 - (a) `A @ B` where one operand is float16 or complex and the dtypes differ raises
   "CpuSolver::matmul currently only supports DenseMatrix<double> result for generic inputs"
   (64 combinations, e.g. int32 @ complex64, float32 @ complex128, int8 @ float16).

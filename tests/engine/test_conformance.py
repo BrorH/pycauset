@@ -42,10 +42,6 @@ def _operand(dtype: str, seed: int) -> np.ndarray:
 
 
 def _known_gap(op: str, da: str, db: str) -> str | None:
-    pair = {da, db}
-    signed = {"int8", "int16", "int32", "int64"}
-    if op != "/" and "uint64" in pair and pair & signed:
-        return "F-035b signed int with uint64 raises by design until value bounds (F1)"
     if op == "-" and da == db == "bool":
         return None  # PyCauset counts; NumPy raises for bool subtraction. Checked below.
     return None
@@ -63,9 +59,17 @@ def test_binary_matrix_op(op, da, db, request):
     fn, resolver_op = OPS[op]
     a, b = _operand(da, 1), _operand(db, 2)
 
+    a, b = _operand(da, 1), _operand(db, 2)
+    exact = None
+    if value_bounds.is_mixed64(da, db) and op != "/":
+        # F-035b: uint64 with a signed integer, exact in int64 / uint64 (value bounds).
+        want, exact = value_bounds.expected_mixed64(op, a, b)
+        result = fn(pc.matrix(a), pc.matrix(b))
+        assert str(result.dtype) == want
+        np.testing.assert_array_equal(to_np(result).astype(object), exact)
+        return
     expected_dtype = pc._debug_resolve_promotion(resolver_op, da, db)["result_dtype"]
     # Integer results: the value-bounds rule (no wrapping; tests/value_bounds.py).
-    exact = None
     if op in "+-*":
         expected_dtype, exact = value_bounds.expected(op, expected_dtype, a, b, da, db)
     native = expected_dtype  # PyCauset's dtype name

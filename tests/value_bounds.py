@@ -103,3 +103,33 @@ def expected_scalar(op: str, a, k: int, dtype: str):
         lo, hi, vals = min(c), max(c), x * k
     dt = _choose(lo, hi, dtype)
     return dt, (vals if _fits(vals, dt) else None)
+
+
+_SIGNED = ("int8", "int16", "int32", "int64")
+
+
+def is_mixed64(xdt: str, ydt: str) -> bool:
+    """uint64 with a signed integer: no integer dtype holds both (F-035b)."""
+    return (xdt == "uint64" and ydt in _SIGNED) or (ydt == "uint64" and xdt in _SIGNED)
+
+
+def expected_mixed64(op_name: str, a, b):
+    """(dtype, values) for uint64 with a signed integer: int64 when the result's interval fits it,
+    otherwise uint64 when it is non-negative, otherwise int64; values None when an element does not
+    fit (OverflowError). op_name: + - * or @."""
+    x, y = np.asarray(a).astype(object), np.asarray(b).astype(object)
+    al, ah, bl, bh = int(x.min()), int(x.max()), int(y.min()), int(y.max())
+    if op_name == "+":
+        lo, hi, vals = al + bl, ah + bh, x + y
+    elif op_name == "-":
+        lo, hi, vals = al - bh, ah - bl, x - y
+    else:
+        c = [al * bl, al * bh, ah * bl, ah * bh]
+        lo, hi = min(c), max(c)
+        if op_name == "@":
+            k = x.shape[-1]
+            lo, hi, vals = k * lo, k * hi, x.dot(y)
+        else:
+            vals = x * y
+    dt = "int64" if (-2**63 <= lo and hi <= 2**63 - 1) or lo < 0 else "uint64"
+    return dt, (vals if _fits(vals, dt) else None)

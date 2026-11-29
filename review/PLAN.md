@@ -445,9 +445,11 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       (session 10): scalar ops, negation and integer scale views (`bounded_scalar` in
       ScalarOps.cpp; a scalar outside the dtype widens instead of raising; identities' extremes
       in O(1)). F1.4c (session 10): integer products (`bounded_matmul`: k x the corner products;
-      matvec / vecmat / dot go through it), widening instead of F-055's OverflowError. Left:
+      matvec / vecmat / dot go through it), widening instead of F-055's OverflowError. F-035b
+      (session 10): uint64 with a signed integer computes exactly in int64 / uint64 (element-wise
+      and scalars per element from the operands; products when both operands fit). Left:
       F1.4b bool counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures
-      and bit kernel outputs); the uint64-with-signed pairs (F-035b); the sampled int32
+      and bit kernel outputs); the sampled int32
       matmul preflight warning (now nearly meaningless: delete with F1.4);
       F1.2 recording at the writers (results of + - * could record their measured range).
 - [ ] F1.5 Soundness invariant in the conformance grid; memory benchmark on causal `C @ C`

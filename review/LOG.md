@@ -1086,3 +1086,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (F-055's rule, which was itself the no-wrap rule before value bounds); past 64 bits the kernels'
   exact accumulation still raises. matvec / vecmat / dot reach it through dispatch_matmul. 15
   tests moved from "raises" to the widened exact result.
+- F-035b (signed int with uint64, which raised) fixed with value bounds: + - * (matrices,
+  vectors, NumPy scalars) compute exactly per element from the operands in int64 when the
+  result's interval fits it, else uint64 when non-negative, OverflowError on an element past the
+  chosen type; a product only when both operands' values fit the type (a conversion must not
+  wrap an operand), else the error. Found while writing it: widening uint64 to int64 wraps the
+  operand, and `widen` recorded the source's extremes on it: it records them only when the target
+  holds them now. The last 32 xfails (conformance) pass.

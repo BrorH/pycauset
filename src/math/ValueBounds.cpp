@@ -123,7 +123,11 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
         }
     }
     auto w = convert(m, dt, Keep::Structure);
-    record_extremes(*w, extremes(m));  // the same values
+    // The same values, when dt holds them (a conversion that wraps an element, uint64 to int64,
+    // must not carry the source's extremes over).
+    const Extremes e = extremes(m);
+    if (e.lo.kind == ReductionValue::Kind::Int && bounded_int_dtype(IntRange{e.lo.i, e.hi.i}, dt) == dt)
+        record_extremes(*w, e);
     return w;
 }
 

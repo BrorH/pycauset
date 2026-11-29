@@ -994,8 +994,12 @@ def test_F130_numpy_float64_scalars_are_numpy_scalars():
 
 
 def test_F130_signed_uint64_error_names_the_dtypes():
+    # Element-wise these compute exactly now (F-035b, value bounds); a product whose operands do
+    # not both fit int64 / uint64 still raises, naming the dtypes.
+    neg = pc.matrix(np.full((2, 2), -1, np.int8))
+    big = pc.matrix(np.full((2, 2), 2**63 + 5, np.uint64))
     with pytest.raises(ValueError, match="int8 and uint64"):
-        pc.matrix(np.ones((2, 2), np.int8)) + pc.matrix(np.ones((2, 2), np.uint64))
+        neg @ big
 
 
 def test_size_is_an_attribute_as_in_numpy():

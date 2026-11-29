@@ -50,7 +50,7 @@ def _expected(op: str, a: str, b: str) -> str | None:
         return need
     signed = {"int8", "int16", "int32", "int64"}
     if ("uint64" in (a, b)) and (a in signed or b in signed):
-        return None  # §7, F-035b: NumPy's float64 would round an integer result
+        return "int64"  # §7, F-035b: exact, by the values (ones here); NumPy's float64 would round
     if a == b == "bool":
         return "bool" if op == "*" else "int32"  # sums count (F-013); a product stays 0/1
     return np.result_type(a, b).name  # NumPy's integer rules

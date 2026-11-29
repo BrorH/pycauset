@@ -52,8 +52,7 @@ Rules:
    lose precision (e.g. int32 100000 + float16 would be inf).
 5) Integer ÷ integer gives at least float32, and float64 when an operand is a 32/64-bit
    integer (`int16 / uint16` is float32, which holds both exactly; `int8 / uint64` is float64,
-   as in NumPy: a quotient is a float anyway, so the signed / uint64 error of §7 does not
-   apply).
+   as in NumPy: a quotient is a float anyway).
 6) `bool + bool`, `bool - bool` and `bool @ bool` count in int32 (bit counting); `bool * bool`
    stays bool (a product of 0/1 values), as in NumPy.
 
@@ -198,10 +197,13 @@ This declaration is part of the operation’s contract (and is tested).
 
 Unsigned integers are supported (`uint8/16/32/64`). Mixing signed and unsigned operands follows
 NumPy: the result is the narrowest signed integer that holds both ranges (`uint32 + int32 ->
-int64`, `int8 & uint8 -> int16`). No integer holds a signed range and uint64's: NumPy then
-gives `float64`, which silently rounds above 2^53, so PyCauset raises instead (decision F-035b;
-to be resolved exactly with value bounds, review Phase F1). Bitwise operations raise
-`TypeError` there, as NumPy does.
+int64`, `int8 & uint8 -> int16`). No integer dtype holds a signed range and uint64's: NumPy
+then gives `float64`, which silently rounds above 2^53. PyCauset computes `+ - *` and products
+exactly instead (value bounds, §5.1): the result is int64 when its possible values fit int64,
+otherwise uint64 when they are non-negative, and an element that does not fit the chosen type
+raises `OverflowError` (`int8 [-2] - uint64 [2**63 + 5]`). A product (`@`) needs both operands'
+values in that type, otherwise it raises `ValueError` (convert one first). Bitwise operations
+raise `TypeError` there, as NumPy does.
 
 ## 9) Matrix with scalar
 

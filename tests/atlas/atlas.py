@@ -722,7 +722,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         nk = np.dtype(cell.numpy_dtype).kind
         if KIND_ORDER.get(kind(got_dtype), 0) < KIND_ORDER.get(nk, 0) and not (
             nk == "f" and op.group == "reduction" and op.name == "norm"
-        ):
+        ) and not (value_bounds.is_mixed64(xdt, ydt) and kind(got_dtype) in "iu"):  # exact, F-035b
             ok, cell.error = False, f"result kind {got_dtype} below NumPy's {cell.numpy_dtype}"
     cell.outcome = "ok" if ok else "wrong"
     cell.path = classify(cell, op)
