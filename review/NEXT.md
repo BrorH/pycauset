@@ -124,11 +124,15 @@ Counts at the last commit: 6,849 / 6,819 / 48 / 4 (no xfails left). A drop in a 
   int8 / uint16 / int32 min-max loops do not vectorize at the SSE2 baseline (a runtime-dispatched
   AVX2 copy, or the xor-0x80 trick for bytes), and complex / integer `dot` of long vectors (0.04x,
   older than value bounds for complex).
-- **Windows run (maintainer, in progress):** a separate agent on the maintainer's PC fixes the
-  Windows build on its own branch (from `ccr-feb64628-umkvcy` at the commit after 48d9bce).
-  MSVC has no `__int128`: it is used in the integer kernels and, since session 10, in
-  ValueBounds.cpp, Reductions.cpp, LinearAlgebra.cpp, ScalarOps.cpp and bind_core.cpp (save /
-  load of 128-bit values). Merge that branch before editing those files or the build system.
+- **Windows run (done, branch `windows-testing`; merge it before editing C++ or the build):**
+  MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
+  everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`
+  / `mul_overflow` (core/Int128.hpp), never `__int128` or `__builtin_*_overflow`; no
+  function-local statics in inline header functions for process-wide state (one copy per DLL on
+  Windows: define them in a .cpp, as core/ProcessState.cpp); data shared across the DLL boundary
+  needs `PYCAUSET_CORE_DATA`; a `target("avx2")` loop is compiled out under MSVC (measure, and
+  write intrinsics if it matters, as add_bits_avx2); OpenBLAS runs on the physical cores
+  (`blas_threads()`), the engine's pool on every logical CPU.
 - Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
   as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 
