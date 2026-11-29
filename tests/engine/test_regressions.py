@@ -3338,3 +3338,27 @@ def test_bitwise_results_keep_the_implied_structure():
         got = eval(expr, {}, pm)
         assert type(got).__name__ == cls, (expr, type(got).__name__)
         np.testing.assert_array_equal(to_np(got), eval(expr, {}, an), err_msg=expr)
+
+
+def test_comparisons_keep_a_triangle_or_diagonal():
+    """Session 10: comparison results were dense bool. Where f(0, 0) is False the zeros stay
+    False: (C @ C) > 0 (the pairs joined by a 2-chain) is a bool triangle, D != 0 a bool diagonal,
+    T != D a triangle; T == 0, T >= 0 and a lower triangle stay dense. Values are NumPy's, and the
+    links C & ~((C @ C) > 0) stay triangular."""
+    c = pc.causal_matrix(8, seed=1)
+    ci = to_np(c).astype(np.int32)
+    t = np.triu(np.arange(36).reshape(6, 6) % 4).astype(float)
+    pm = {"C2": c @ c, "C": c, "T": pc._native._pack_as(pc.matrix(t), "triangular", True),
+          "D": pc.diagonal(pc.matrix(np.diag([1.0, 0, 3, 4, 0, 2]))), "I": pc.IdentityMatrix(6)}
+    an = {"C2": ci @ ci, "C": ci, "T": t, "D": np.diag([1.0, 0, 3, 4, 0, 2]), "I": np.eye(6)}
+    expected = {"C2>0": "TriangularMatrix", "C2>C": "TriangularMatrix", "T!=0": "TriangularMatrix",
+                "T>1": "TriangularMatrix", "0<T": "TriangularMatrix", "T==0": "DenseMatrix", "T>=0": "DenseMatrix",
+                "D!=0": "DiagonalMatrix", "D>0.5": "DiagonalMatrix", "I!=0": "DiagonalMatrix",
+                "T!=D": "TriangularMatrix", "T>T": "TriangularMatrix", "T==T": "DenseMatrix", "T.T>0": "DenseMatrix"}
+    for expr, cls in expected.items():
+        got = eval(expr, {}, pm)
+        assert type(got).__name__ == cls and got.dtype == "bool", (expr, type(got).__name__)
+        np.testing.assert_array_equal(to_np(got), eval(expr, {}, an), err_msg=expr)
+    links = c & ~((c @ c) > 0)
+    assert type(links) is pc.TriangularMatrix and links.dtype == "bool"
+    np.testing.assert_array_equal(to_np(links), (ci > 0) & ~((ci @ ci) > 0))

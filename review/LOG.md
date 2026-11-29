@@ -1023,3 +1023,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   & with the product's zero pattern, | ^ with the sum's (A | A.T symmetric), scalars by whether
   they keep zero; antisymmetric operands give no symmetry. Computed dense and packed
   (`bitwise_structure`, Bitwise.cpp).
+- Comparisons keep a triangle or diagonal where a comparison of two zeros is False ((C @ C) > 0 is
+  a bool triangle; for a scalar, f(0, k) is computed by the same comparison on a 1 x 1 zero), and
+  bool results of & | ^ between two matrices keep the structure too (the resolver's rules asked
+  for a writable stand-in dtype): the links C & ~((C @ C) > 0) are a bool triangle.

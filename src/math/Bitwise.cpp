@@ -177,10 +177,15 @@ static structure::ResultStructure bitwise_structure(const MatrixBase& a, const M
         if (out == S::DENSE || !is_offered(out, r) || m.rows() != m.cols()) return {};
         return {out, diag};
     }
+    // The resolver's rules, asked for a writable dtype: its "bit is not writable" is about the
+    // element-wise kernels, and this result is computed dense and packed (C & ~(C2 > 0), the links,
+    // is a bool triangle). Then the structure must exist for the result dtype.
     auto res = structure::resolve_result_structure(
-        op == BitwiseOp::And ? promotion::BinaryOp::ElementwiseMultiply : promotion::BinaryOp::Add, a, b, r);
+        op == BitwiseOp::And ? promotion::BinaryOp::ElementwiseMultiply : promotion::BinaryOp::Add, a, b,
+        r == DataType::BIT ? DataType::INT8 : r);
     const bool anti = a.get_structure() == S::ANTISYMMETRIC || b.get_structure() == S::ANTISYMMETRIC;
     if (res.structure == S::ANTISYMMETRIC || (res.structure == S::SYMMETRIC && anti)) return {};
+    if (res.structure != S::DENSE && !is_offered(res.structure, r)) return {};
     return res;
 }
 

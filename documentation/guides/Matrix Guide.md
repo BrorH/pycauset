@@ -225,9 +225,11 @@ never shows through to another object.
 
 ### Comparisons
 
-`== != < <= > >=` are element-wise, as in NumPy: the result is a dense bool matrix (or vector)
-of the broadcast shape, for any dtypes, structures and views, against another matrix, a NumPy
-array, or a scalar. Integers compare exactly (signed with unsigned too), an integer with a float
+`== != < <= > >=` are element-wise, as in NumPy: the result is a bool matrix (or vector) of the
+broadcast shape, for any dtypes, structures and views, against another matrix, a NumPy array, or
+a scalar. Where a comparison of two zeros is False, a triangular or diagonal operand keeps its
+structure: `(C @ C) > 0` (the pairs of a causal set joined by a 2-chain) is a bool triangle like
+`C`, `D != 0` a bool diagonal; otherwise (`T == 0`, `T >= 0`) the result is dense. Integers compare exactly (signed with unsigned too), an integer with a float
 in float64, complex numbers lexicographically, NaN unequal to everything. As with NumPy arrays,
 matrices are unhashable, and `bool(M)` is the value of a one-element matrix and a `ValueError`
 otherwise, so `if A == B:` cannot pass silently. To test equality of whole matrices use

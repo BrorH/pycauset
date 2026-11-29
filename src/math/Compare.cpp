@@ -16,6 +16,8 @@
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -99,7 +101,45 @@ uint64_t broadcast(uint64_t x, uint64_t y, const char* axis) {
 
 }  // namespace
 
+static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+
+// The structure of a comparison (a bool triangle or diagonal), when f(0, 0) is False, i.e. the
+// result is False wherever the operands' structures are zero (review session 10: the results
+// were dense; (C @ C) > 0, which pairs are joined by a 2-chain, is a triangle). With a scalar
+// k: f(0, k) is computed by the same comparison on a 1 x 1 zero, and the matrix operand's
+// triangle or diagonal is kept. With two matrices: !=, < and > are False where both are zero (the
+// sum's zero pattern: triangle with triangle or diagonal, diagonal with diagonal).
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    auto out = compare_dense(a, b, op);
+    using S = Structure;
+    auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };
+    auto diag_like = [](const MatrixBase& m) { return m.get_structure() == S::DIAGONAL || m.get_structure() == S::IDENTITY; };
+    auto stores_diag = [&](const MatrixBase& m) {
+        return diag_like(m) || (upper(m) && dynamic_cast<const TriangularMatrixBase&>(m).has_diagonal());
+    };
+    const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
+    S st = S::DENSE;
+    bool diag = false;
+    if (sa != sb) {
+        const MatrixBase& m = sa ? b : a;
+        if (m.rows() != m.cols() || !(upper(m) || diag_like(m))) return out;
+        auto zero = ObjectFactory::create_matrix(1, 1, m.get_data_type(), S::DENSE, std::string());
+        const auto f0 = sa ? compare_dense(a, *zero, op) : compare_dense(*zero, b, op);
+        if (f0->get_element_as_double(0, 0) != 0.0) return out;  // f(0, k) is True: zeros become True
+        st = diag_like(m) ? S::DIAGONAL : S::TRIANGULAR;
+        diag = stores_diag(m);
+    } else {
+        if (a.rows() != a.cols() || a.rows() != b.rows() || a.cols() != b.cols()) return out;
+        if (op != CompareOp::Ne && op != CompareOp::Lt && op != CompareOp::Gt) return out;
+        if (diag_like(a) && diag_like(b)) st = S::DIAGONAL;
+        else if ((upper(a) || diag_like(a)) && (upper(b) || diag_like(b))) st = S::TRIANGULAR;
+        else return out;
+        diag = stores_diag(a) || stores_diag(b);
+    }
+    return pack_as(*out, st, diag);
+}
+
+static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
     const MatrixBase* pa = nullptr;
