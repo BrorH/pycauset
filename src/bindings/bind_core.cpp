@@ -54,6 +54,25 @@ inline pycauset::promotion::BinaryOp parse_op(const std::string& s_raw) {
 
 }
 
+
+namespace {
+// A 128-bit integer as decimal text and back (the container's integers are 64-bit).
+std::string int128_digits(__int128 v) {
+    const bool neg = v < 0;
+    unsigned __int128 u = neg ? static_cast<unsigned __int128>(-(v + 1)) + 1 : static_cast<unsigned __int128>(v);
+    std::string digits;
+    do { digits.insert(digits.begin(), static_cast<char>('0' + static_cast<int>(u % 10))); u /= 10; } while (u);
+    if (neg) digits.insert(digits.begin(), '-');
+    return digits;
+}
+__int128 int128_parse(const std::string& digits) {
+    unsigned __int128 v = 0;
+    const bool neg = !digits.empty() && digits[0] == '-';
+    for (size_t k = neg ? 1 : 0; k < digits.size(); ++k) v = v * 10 + static_cast<unsigned>(digits[k] - '0');
+    return neg ? -static_cast<__int128>(v - 1) - 1 : static_cast<__int128>(v);
+}
+}  // namespace
+
 void bind_core_classes(py::module_& m) {
     m.def("set_num_threads", [](size_t n) { pycauset::set_num_threads(n); }, py::arg("n"));
     m.def("get_num_threads", []() { return pycauset::ThreadPool::get_num_threads(); });
@@ -81,6 +100,15 @@ void bind_core_classes(py::module_& m) {
             ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum(mat); }));
     },
           py::arg("x"));
+
+    m.def("_extremes", [](const pycauset::MatrixBase& mat) {
+        const auto e = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::extremes(mat); });
+        return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
+    }, py::arg("x"), "Internal: (min, max) of the logical values, exact (pc.min / pc.max, value_bounds).");
+    m.def("_extremes", [](const pycauset::VectorBase& v) {
+        const auto e = ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::extremes(v); });
+        return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
+    }, py::arg("x"));
 
     // --- Internal / test-only helpers ---
     // Exposes the promotion resolver without running kernels.
@@ -166,14 +194,12 @@ void bind_core_classes(py::module_& m) {
             } else if (const auto* i = std::any_cast<int64_t>(&value)) {
                 out.append(py::make_tuple(key, "int", *i));
             } else if (const auto* r = std::any_cast<ReductionValue>(&value)) {
-                // The 128-bit integer as text: the container's integers are 64-bit.
-                __int128 v = r->i;
-                const bool neg = v < 0;
-                unsigned __int128 u = neg ? static_cast<unsigned __int128>(-(v + 1)) + 1 : static_cast<unsigned __int128>(v);
-                std::string digits;
-                do { digits.insert(digits.begin(), static_cast<char>('0' + static_cast<int>(u % 10))); u /= 10; } while (u);
-                if (neg) digits.insert(digits.begin(), '-');
-                out.append(py::make_tuple(key, "reduction", static_cast<int>(r->kind), digits, r->r, r->c.real(), r->c.imag()));
+                out.append(py::make_tuple(key, "reduction", static_cast<int>(r->kind), int128_digits(r->i), r->r, r->c.real(), r->c.imag()));
+            } else if (const auto* x = std::any_cast<pycauset::Extremes>(&value)) {
+                const ReductionValue& a = x->lo;
+                const ReductionValue& b = x->hi;
+                out.append(py::make_tuple(key, "extremes", static_cast<int>(a.kind), int128_digits(a.i), a.r, a.c.real(),
+                                          a.c.imag(), int128_digits(b.i), b.r, b.c.real(), b.c.imag()));
             }
         }
         return out;
@@ -195,14 +221,20 @@ void bind_core_classes(py::module_& m) {
             else if (kind == "reduction") {
                 pycauset::ReductionValue r;
                 r.kind = static_cast<pycauset::ReductionValue::Kind>(e[2].cast<int>());
-                const std::string digits = e[3].cast<std::string>();
-                __int128 v = 0;
-                const bool neg = !digits.empty() && digits[0] == '-';
-                for (size_t k = neg ? 1 : 0; k < digits.size(); ++k) v = v * 10 + (digits[k] - '0');
-                r.i = neg ? -v : v;
+                r.i = int128_parse(e[3].cast<std::string>());
                 r.r = e[4].cast<double>();
                 r.c = {e[5].cast<double>(), e[6].cast<double>()};
                 value = r;
+            } else if (kind == "extremes") {
+                pycauset::Extremes x;
+                x.lo.kind = x.hi.kind = static_cast<pycauset::ReductionValue::Kind>(e[2].cast<int>());
+                x.lo.i = int128_parse(e[3].cast<std::string>());
+                x.lo.r = e[4].cast<double>();
+                x.lo.c = {e[5].cast<double>(), e[6].cast<double>()};
+                x.hi.i = int128_parse(e[7].cast<std::string>());
+                x.hi.r = e[8].cast<double>();
+                x.hi.c = {e[9].cast<double>(), e[10].cast<double>()};
+                value = x;
             } else {
                 throw py::value_error("derived-value entry of unknown kind: " + kind);
             }

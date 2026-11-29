@@ -450,7 +450,57 @@ def _method_tolist(self: Any) -> Any:
     return to_numpy(self).tolist()
 
 
+def _extreme(x: Any, which: int, name: str, axis: Any, out: Any, keepdims: Any, initial: Any, where: Any) -> Any:
+    _unsupported(name, axis=axis, out=out, keepdims=keepdims, initial=initial, where=where)
+    a = _ops._import_operand(x, deps=_OPS_DEPS)
+    v = _native._extremes(a)[which]
+    return bool(v) if str(a.dtype) == "bool" else v
+
+
+def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,  # noqa: A001
+        where: Any = True) -> Any:
+    """NumPy's ``max``: the largest element of a matrix or vector, exact (an ``int`` for integer
+    dtypes, uint64 included; ``bool`` for bool; nan if any element is nan; complex numbers in
+    NumPy's lexicographic order). Every structure and view (a structured class's implicit zeros
+    count, as in NumPy). Empty input raises ValueError. Only ``axis=None``."""
+    return _extreme(a, 1, "max", axis, out, keepdims, initial, where)
+
+
+def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,  # noqa: A001
+        where: Any = True) -> Any:
+    """NumPy's ``min``: the smallest element (as ``max``)."""
+    return _extreme(a, 0, "min", axis, out, keepdims, initial, where)
+
+
+def _method_max(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,
+                where: Any = True) -> Any:
+    return _extreme(self, 1, "max", axis, out, keepdims, initial, where)
+
+
+def _method_min(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,
+                where: Any = True) -> Any:
+    return _extreme(self, 0, "min", axis, out, keepdims, initial, where)
+
+
+def _value_bounds(self: Any) -> Any:
+    """``(lo, hi)``: the exact smallest and largest element (PLAN F1, value bounds). Kept with the
+    object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
+    complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
+    an empty object."""
+    if str(self.dtype).startswith("complex") or 0 in self.shape:
+        return None
+    lo, hi = _native._extremes(self)
+    if str(self.dtype) == "bool":
+        return (bool(lo), bool(hi))
+    if lo != lo or hi != hi:
+        return None
+    return (lo, hi)
+
+
 for _cls in (_MatrixBaseType, _VectorBaseType):
+    _cls.max = _method_max
+    _cls.min = _method_min
+    _cls.value_bounds = property(_value_bounds)
     _cls.sum = _method_sum
     _cls.mean = _method_mean
     _cls.any = _method_any

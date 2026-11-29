@@ -31,6 +31,8 @@
 * **[[docs/functions/pycauset.subtract.md|subtract]]**
 * **[[docs/functions/pycauset.norm.md|norm]]**
 * **[[docs/functions/pycauset.sum.md|sum]]**
+* **[[docs/functions/pycauset.max.md|max]]**
+* **[[docs/functions/pycauset.min.md|min]]**
 * **[[docs/functions/pycauset.trace.md|trace]]**
 * **[[docs/functions/pycauset.determinant.md|determinant]]**
 * **[[docs/functions/pycauset.det.md|det]]**

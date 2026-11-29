@@ -9,6 +9,9 @@ milestone corresponds to **v0.6.1**.
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.max`, `pc.min` and the methods `A.max()`, `A.min()` (NumPy's, exact for every dtype), and
+  `A.value_bounds`: the exact `(lo, hi)` of an object's elements, kept until it changes and
+  saved with it (the first part of value-bounds dtype selection).
 - Computed values are remembered with the matrix until it changes: `determinant`, `slogdet`,
   `trace`, `sum`, `norm` (matrix norms), `matrix_rank`, `eigvals`, `eigvalsh`. A second call
   on the same matrix (and view) returns at once; any write discards them first. `pc.save`

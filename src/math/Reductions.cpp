@@ -2,6 +2,8 @@
 #include "pycauset/math/Reductions.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <cmath>
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -11,6 +13,8 @@
 #include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -420,6 +424,221 @@ ReductionValue trace(const MatrixBase& m) {
 ReductionValue sum(const VectorBase& v) {
     auto row = as_row_matrix(v);
     return sum(*row);
+}
+
+// Entry: extremes (protocol: Adding Operations).
+//   result:     the smallest and largest logical value, in the operand's kind (Int: exact,
+//               uint64 included; Real; Complex)
+//   rules:      bool: from the popcount (`sum`: min is True only when every element is, max when
+//               any is); diagonal / identity: the diagonal, plus the implicit 0 off it
+//   normaliser: the typed row reader (ViewRead.hpp: every view, the antisymmetric +0 diagonal,
+//               a structured class's implicit zeros) a block of rows at a time; a class it
+//               cannot read (windows of structured matrices) is written out once first
+//   kernel:     per-row extremes in parallel, combined in row order (deterministic). Real:
+//               nan if any element is nan; Complex: lexicographic, nan if any part is nan.
+namespace {
+
+template <typename W>
+struct Ext {
+    W lo{}, hi{};
+    bool any = false, nan = false;
+};
+
+template <typename W>
+inline bool is_nan_value(const W& x) {
+    if constexpr (std::is_same_v<W, double>) return x != x;
+    else if constexpr (std::is_same_v<W, std::complex<double>>) return x.real() != x.real() || x.imag() != x.imag();
+    else return false;
+}
+
+template <typename W>
+inline bool less_than(const W& a, const W& b) {
+    if constexpr (std::is_same_v<W, std::complex<double>>) return a.real() < b.real() || (a.real() == b.real() && a.imag() < b.imag());
+    else return a < b;
+}
+
+template <typename W>
+inline void take(Ext<W>& e, const W& x) {
+    if (is_nan_value(x)) {
+        if (!e.nan) { e.nan = true; e.lo = e.hi = x; }
+        return;
+    }
+    if (e.nan) return;
+    if (!e.any) { e.lo = e.hi = x; e.any = true; return; }
+    if (less_than(x, e.lo)) e.lo = x;
+    if (less_than(e.hi, x)) e.hi = x;
+}
+
+template <typename W>
+inline void merge(Ext<W>& e, const Ext<W>& f) {
+    if (f.nan) { if (!e.nan) { e.nan = true; e.lo = f.lo; e.hi = f.hi; } return; }
+    if (f.any) { take(e, f.lo); take(e, f.hi); }
+}
+
+// R: the reader's buffer type (int64, double, complex128); W: the value compared (uint64 for
+// uint64 storage, whose values the int64 reader holds mod 2^64).
+template <typename R, typename W = R>
+Ext<W> scan_extremes(const MatrixBase& m) {
+    const uint64_t rows = m.rows(), cols = m.cols();
+    Ext<W> out;
+    const Structure st = m.get_structure();
+    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) {
+        std::vector<R> d(std::min(rows, cols));
+        if (read_diagonal(m, d.data())) {
+            for (const R& x : d) take(out, static_cast<W>(x));
+            if (rows * cols > d.size()) take(out, W{});  // the implicit zeros
+            return out;
+        }
+    }
+    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
+    std::vector<R> buf(std::min(block, std::max<uint64_t>(rows, 1)) * cols);
+    std::vector<Ext<W>> part;
+    for (uint64_t i0 = 0; i0 < rows; i0 += block) {
+        const uint64_t i1 = std::min(rows, i0 + block);
+        if (!read_rows(m, i0, i1, buf.data())) {
+            if (i0 != 0) throw std::logic_error("extremes: the row reader failed mid-matrix");
+            const auto h = write_out(m);
+            return scan_extremes<R, W>(*h);
+        }
+        part.assign(i1 - i0, Ext<W>{});
+        ParallelFor(i0, i1, [&](size_t i) {
+            Ext<W> e;
+            const R* r = buf.data() + (i - i0) * cols;
+            for (uint64_t j = 0; j < cols; ++j) take(e, static_cast<W>(r[j]));
+            part[i - i0] = e;
+        });
+        for (const auto& e : part) merge(out, e);
+    }
+    return out;
+}
+
+// A dense matrix (no window: transposition does not change the extremes) read as stored, the
+// typed loop vectorizes (the widening row reader ran at 0.2x - 0.4x NumPy). The logical extremes
+// follow from the stored ones where the view is a monotone map: factor 1, a finite real factor
+// of real storage (x * f rounds monotonically; f < 0 swaps), an integer factor of integer
+// storage that cannot wrap (k * lo and k * hi fit the dtype). Empty: not applicable.
+template <typename T>
+std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>& d) {
+    const std::complex<double> f = m.get_scalar();
+    if (m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real())) return std::nullopt;
+    if constexpr (std::is_integral_v<T>) {
+        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+    }
+    const T* x = d.data();
+    const uint64_t len = m.rows() * m.cols();
+    const uint64_t chunk = uint64_t{1} << 16, chunks = (len + chunk - 1) / chunk;
+    struct Part { T lo, hi; bool nan; };
+    std::vector<Part> part(chunks);
+    ParallelFor(0, chunks, [&](size_t c) {
+        const uint64_t k0 = c * chunk, k1 = std::min(len, k0 + chunk);
+        const T* __restrict p = x;
+        T lo = p[k0], hi = p[k0];
+        bool nan = false;
+        for (uint64_t k = k0; k < k1; ++k) {
+            const T v = p[k];
+            lo = v < lo ? v : lo;
+            hi = hi < v ? v : hi;
+            if constexpr (std::is_floating_point_v<T>) nan |= v != v;
+        }
+        part[c] = {lo, hi, nan};
+    });
+    T lo = part[0].lo, hi = part[0].hi;
+    bool nan = false;
+    for (const auto& q : part) {
+        lo = q.lo < lo ? q.lo : lo;
+        hi = hi < q.hi ? q.hi : hi;
+        nan |= q.nan;
+    }
+    ReductionValue a, b;
+    if constexpr (std::is_integral_v<T>) {
+        const int64_t k = static_cast<int64_t>(f.real());
+        __int128 l = static_cast<__int128>(lo) * k, h = static_cast<__int128>(hi) * k;
+        if (k < 0) std::swap(l, h);
+        if (l < static_cast<__int128>(std::numeric_limits<T>::min()) || h > static_cast<__int128>(std::numeric_limits<T>::max()))
+            return std::nullopt;  // could wrap: the element-wise reader
+        a.kind = b.kind = ReductionValue::Kind::Int;
+        a.i = l;
+        b.i = h;
+    } else {
+        a.kind = b.kind = ReductionValue::Kind::Real;
+        if (nan) {
+            a.r = b.r = std::numeric_limits<double>::quiet_NaN();
+        } else {
+            // The view rule on the two stored extremes (ViewValue.hpp): the logical extremes.
+            double l = view_value(lo, f, false).real(), h = view_value(hi, f, false).real();
+            if (f.real() < 0) std::swap(l, h);
+            a.r = l;
+            b.r = h;
+        }
+    }
+    return Extremes{a, b};
+}
+
+ReductionValue int_value(__int128 v) {
+    ReductionValue r;
+    r.kind = ReductionValue::Kind::Int;
+    r.i = v;
+    return r;
+}
+
+Extremes extremes_compute(const MatrixBase& m) {
+    if (m.rows() == 0 || m.cols() == 0)
+        throw std::invalid_argument("zero-size array to reduction operation maximum which has no identity");
+    const DataType dt = m.get_data_type();
+    const std::complex<double> f = m.get_scalar();
+    debug_trace::set_last("extremes");
+    if (dt == DataType::BIT) {
+        const ReductionValue ones = sum(m);
+        const __int128 cells = static_cast<__int128>(m.rows()) * m.cols();
+        return {int_value(ones.i == cells ? 1 : 0), int_value(ones.i > 0 ? 1 : 0)};
+    }
+    if (dt != DataType::FLOAT16 && !is_complex_dtype(dt)) {
+        std::optional<Extremes> fast;
+        visit_dtype(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                if (const auto* d = dynamic_cast<const DenseMatrix<T>*>(&m)) fast = dense_extremes<T>(m, *d);
+            }
+        });
+        if (fast) {
+            debug_trace::set_last("extremes.dense");
+            return *fast;
+        }
+    }
+    if (dt == DataType::UINT64 && scalar::is_exact_int_factor(f)) {
+        // The int64 reader holds uint64 values mod 2^64: their order as unsigned numbers.
+        const Ext<uint64_t> e = scan_extremes<int64_t, uint64_t>(m);
+        return {int_value(e.lo), int_value(e.hi)};
+    }
+    if (is_int_dtype(dt) && scalar::is_exact_int_factor(f)) {
+        const Ext<int64_t> e = scan_extremes<int64_t>(m);
+        return {int_value(e.lo), int_value(e.hi)};
+    }
+    if (is_complex_dtype(dt) || f.imag() != 0.0) {
+        const Ext<std::complex<double>> e = scan_extremes<std::complex<double>>(m);
+        ReductionValue lo, hi;
+        lo.kind = hi.kind = ReductionValue::Kind::Complex;
+        lo.c = e.lo;
+        hi.c = e.hi;
+        return {lo, hi};
+    }
+    const Ext<double> e = scan_extremes<double>(m);
+    ReductionValue lo, hi;
+    lo.kind = hi.kind = ReductionValue::Kind::Real;
+    lo.r = e.lo;
+    hi.r = e.hi;
+    return {lo, hi};
+}
+
+}  // namespace
+
+Extremes extremes(const MatrixBase& m) {
+    return cached<Extremes>(m, "extremes", "", [&] { return extremes_compute(m); });
+}
+
+Extremes extremes(const VectorBase& v) {
+    auto row = as_row_matrix(v);
+    return extremes(*row);
 }
 
 }  // namespace pycauset

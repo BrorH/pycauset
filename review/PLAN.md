@@ -420,7 +420,22 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
 ## Phase F1: Feature: Value bounds (maintainer request; spec in `features/VALUE_BOUNDS.md`)
 Runs after Phase 4.3 (single C++ operator/result-type path) and after lazy L1/L2 (it
 shares the `ViewSpec`), before Phase 6.
-- [ ] F1.1 `ValueBounds` on PersistentObject + persistence + `A.value_bounds`
+Design decided in session 10 (maintainer: no silent wrapping, OverflowError past int64; tech
+lead: how). Bounds are the **exact** extremes of an object's logical values: one engine
+reduction (`extremes`, also NumPy's `max` / `min`), held in the derived-value cache (so any
+write drops them, and they are saved with the file), computed by a scan when absent and
+recorded by writers that already know them (sources, kernels that measure). A result dtype
+then depends on the input values only, never on what happens to be cached (deterministic).
+Lower limit of a bounds-chosen dtype: NumPy's result dtype for integer operands (no shrinking
+of the user's types), the smallest integer type for counting results of bool operands
+(bit + bit, C @ C). Past int64: compute in int64 with overflow detection, raise OverflowError
+only on an actual overflow (a loose bound must not refuse a valid computation).
+- [x] F1.1 `extremes` reduction (pc.max / pc.min / methods) on every class and view, cached and
+      persisted; `A.value_bounds` (session 10: `extremes` in Reductions.cpp; dense matrices by a
+      typed loop, parity with NumPy at n = 4000; atlas ops max / min, 1,812 cells each fast;
+      `test_max_min_and_value_bounds_as_numpy`, `test_value_bounds_are_saved_with_the_file`).
+      Next: F1.2 writers that know their range record it (imports, factories, sprinkling,
+      kernels that measure) so scans are rare; then F1.3 / F1.4, the dtype rule.
 - [ ] F1.2 Sources (bit=[0,1], factories, NumPy import min/max, setitem widening, unknown on opaque writes)
 - [ ] F1.3 Propagation rules for every op in the spec table
 - [ ] F1.4 Bounds-aware integer result dtype in PromotionResolver; delete the heuristic overflow preflight

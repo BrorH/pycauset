@@ -3571,3 +3571,78 @@ def test_links_is_the_engine_triangle():
     ci = C.astype(np.int64)
     np.testing.assert_array_equal(to_np(L), C & ~((ci @ ci) > 0))
     assert int(L.sum()) == int(np.count_nonzero(C & ~((ci @ ci) > 0)))
+
+
+def test_max_min_and_value_bounds_as_numpy():
+    # PLAN F1.1 (session 10): one engine reduction for NumPy's max / min, which is also the value
+    # bounds. Exact for every dtype (uint64 and int64 beyond 2^53), every structure (implicit
+    # zeros count) and view; nan as NumPy; bool as any / all; cached until a write.
+    rng = np.random.default_rng(13)
+    pack = pc._native._pack_as
+    for dt in ("bool", "int8", "int16", "int32", "int64", "uint8", "uint64", "float16", "float32", "float64",
+               "complex_float32", "complex_float64"):
+        npdt = {"complex_float32": np.complex64, "complex_float64": np.complex128}.get(dt, dt)
+        x = rng.integers(-50, 50, (7, 7))
+        if dt == "bool":
+            x = x > 0
+        elif dt.startswith("u"):
+            x = np.abs(x) + 1
+        x = x.astype(npdt)
+        if dt == "int64":
+            x[1, 2], x[3, 4] = 2**62 + 1, -(2**62) - 3
+        if dt == "uint64":
+            x[1, 2] = 2**64 - 5
+        if dt.startswith("complex"):
+            x = x + 1j * rng.integers(-5, 5, (7, 7)).astype(npdt)
+        sym = (x | x.T) if dt == "bool" else x + x.T
+        cases = [(pc.matrix(x), x), (pc.matrix(x).T, x.T), (pc.matrix(x)[1:4, 2:7], x[1:4, 2:7]),
+                 (pack(pc.matrix(np.triu(x)), "triangular", True), np.triu(x)),
+                 (pack(pc.matrix(np.triu(x)), "triangular", True)[1:5, 1:5], np.triu(x)[1:5, 1:5]),
+                 (pack(pc.matrix(sym), "symmetric", False), sym),
+                 (pc.diag(np.diagonal(x).copy()), np.diag(np.diagonal(x))),
+                 (pc.vector(x[0]), x[0])]
+        if dt not in ("bool", "uint8", "uint64"):
+            cases.append((pc.matrix(x) * 3, x * np.asarray(3).astype(npdt)))
+            cases.append((-pc.matrix(x), -x))
+            anti = x - x.T
+            cases.append((pack(pc.matrix(anti), "antisymmetric", False), anti))
+        for m, a in cases:
+            for f, g in ((pc.max, np.max), (pc.min, np.min)):
+                got, want = f(m), g(a)
+                assert got == want, (dt, f.__name__, got, want)
+                assert type(got) is type(want.item()), (dt, type(got), type(want.item()))
+            assert m.max() == np.max(a) and m.min() == np.min(a)
+            assert np.max(m) == np.max(a)  # NumPy calls the method
+            vb = m.value_bounds
+            if dt.startswith("complex"):
+                assert vb is None
+            else:
+                assert vb == (np.min(a).item(), np.max(a).item())
+    c = pc.causal_matrix(6, seed=2)
+    assert (pc.min(c), pc.max(c)) == (False, True) and c.value_bounds == (False, True)
+    assert (pc.min(c + c.T), pc.max(c + c.T)) == (0, 1)
+    assert (pc.min(0.5 * (c - c.T)), pc.max(0.5 * (c - c.T))) == (-0.5, 0.5)
+    assert (pc.min(pc.identity(3) * -2), pc.max(pc.identity(3) * -2)) == (-2.0, 0.0)
+    f = pc.matrix(np.array([[1.0, np.nan], [3.0, -1.0]]))
+    assert np.isnan(pc.max(f)) and np.isnan(pc.min(f)) and f.value_bounds is None
+    with pytest.raises(ValueError):
+        pc.max(pc.matrix(np.zeros((0, 3))))
+    with pytest.raises(TypeError):
+        pc.max(pc.matrix(np.eye(2)), axis=0)
+    # A write drops the cached bounds: the next answer is the new data's.
+    m = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int32))
+    assert m.value_bounds == (1, 4)
+    m[0, 0] = -9
+    assert m.value_bounds == (-9, 4)
+    m[1, 1] = 100
+    assert pc.max(m) == 100
+
+
+def test_value_bounds_are_saved_with_the_file(tmp_path):
+    m = pc.matrix(np.array([[1, 2], [3, 2**40]], dtype=np.int64))
+    assert m.value_bounds == (1, 2**40)
+    pc.save(m, tmp_path / "m.pycauset")
+    hits = pc._native._derived_cache_stats()[0]
+    r = pc.load(tmp_path / "m.pycauset")
+    assert r.value_bounds == (1, 2**40)
+    assert pc._native._derived_cache_stats()[0] == hits + 1  # from the file, no scan

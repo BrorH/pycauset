@@ -1059,3 +1059,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (RESTRUCTURE §3.2 C). `pc.diagonal(A, 1)` at n = 4000: 51 us, NumPy's copy 17 us: the binding
   and vector creation (TIMING.md's per-call costs); not timed in TIMING.md (a subset run needs
   the full run's timing.json).
+- PLAN F1.1 (value bounds, first part): the maintainer's direction decided (no silent wrapping;
+  OverflowError past int64), the design written into PLAN F1 (exact extremes as a derived value,
+  so a bounds-chosen dtype depends on the values only). New engine reduction `extremes`: NumPy's
+  `max` / `min` (exact for every dtype, nan and complex order as NumPy, implicit zeros counted,
+  bool from the popcount) and `A.value_bounds`, cached until a write and saved with the file
+  (cache entry kind "extremes"). Dense matrices by a typed loop: n = 4000 float64 9.9 ms (NumPy
+  8.9), int32 3.3 ms (3.4); `max(A * -2)` 9.6 ms (NumPy 42, it builds the product).

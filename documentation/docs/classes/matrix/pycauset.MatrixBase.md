@@ -11,6 +11,10 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * **shape** (*tuple*): `(rows, cols)`; **size** (*int*): `rows * cols` (attributes, as in NumPy). Also `rows()`, `cols()`.
 * **T**, **H**: transpose and conjugate transpose. O(1): they share storage.
 * **backing_file** (*str*): `":memory:"` or the path of the file holding the data.
+* **value_bounds** (*tuple or None*): `(lo, hi)`, the exact smallest and largest element (the
+  implicit zeros of a structured class included; `(False, True)` for a causal matrix with a
+  relation). Kept with the matrix until it changes and saved with it; computed once by a scan
+  otherwise. `None` for complex dtypes, when an element is nan, and for an empty matrix.
 
 ## Element access
 
@@ -25,7 +29,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
   principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure
   ([[guides/Matrix Guide|Matrix Guide]]).
 * `A.fill(v)`: set every stored element (dense matrices).
-* NumPy's `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
+* NumPy's `A.max()` and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.diagonal(offset=0)`,
+  `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
   `A.astype(dtype)` (the class kept; to bool is `A != 0`), `A.copy()` (an independent copy, the
   class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,

@@ -29,4 +29,14 @@ ReductionValue sum(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds
 ReductionValue sum(const VectorBase& v);
 
+// The smallest and largest logical value (NumPy's min / max; review PLAN F1: the value bounds).
+// Int: exact (uint64 included); Real: nan if any element is nan, as NumPy; Complex: NumPy's
+// lexicographic order (real part, then imaginary part), nan if any part is nan; bool: Int 0 / 1.
+// Raises std::invalid_argument for an empty operand (NumPy's ValueError). Cached.
+struct Extremes {
+    ReductionValue lo, hi;
+};
+Extremes extremes(const MatrixBase& m);
+Extremes extremes(const VectorBase& v);
+
 }  // namespace pycauset

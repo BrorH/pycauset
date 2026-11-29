@@ -224,6 +224,8 @@ nav:
       - docs/functions/pycauset.solve.md
       - docs/functions/pycauset.solve_triangular.md
       - docs/functions/pycauset.sum.md
+      - docs/functions/pycauset.max.md
+      - docs/functions/pycauset.min.md
       - docs/functions/pycauset.svd.md
       - docs/functions/pycauset.svdvals.md
       - docs/functions/pycauset.symmetric.md

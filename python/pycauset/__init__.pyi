@@ -243,10 +243,16 @@ class MatrixBase:
     def is_transposed(self) -> builtins.bool:
         ...
 
+    def max(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
+        ...
+
     def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
         """
+
+    def min(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
+        ...
 
     def rows(self) -> int:
         ...
@@ -320,6 +326,15 @@ class MatrixBase:
     def size(self) -> int:
         """
         Number of elements (rows * cols), as NumPy's ndarray.size.
+        """
+
+    @property
+    def value_bounds(self) -> typing.Any:
+        """
+        ``(lo, hi)``: the exact smallest and largest element (PLAN F1, value bounds). Kept with the
+        object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
+        complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
+        an empty object.
         """
 class VectorBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0
@@ -499,10 +514,16 @@ class VectorBase:
     def is_transposed(self) -> builtins.bool:
         ...
 
+    def max(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
+        ...
+
     def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
         """
+
+    def min(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
+        ...
 
     def set(self, i: int, value: typing.Any) -> None:
         ...
@@ -564,6 +585,15 @@ class VectorBase:
     def size(self) -> int:
         """
         Number of elements, as NumPy's ndarray.size.
+        """
+
+    @property
+    def value_bounds(self) -> typing.Any:
+        """
+        ``(lo, hi)``: the exact smallest and largest element (PLAN F1, value bounds). Kept with the
+        object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
+        complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
+        an empty object.
         """
 class AccessPattern:
     """
@@ -1024,6 +1054,8 @@ def cross(a: Any, b: Any) -> Any: ...
 def det(a: Any) -> Any: ...
 def determinant(a: Any) -> Any: ...
 def diag(v: Any, k: int = 0) -> Any: ...
+def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = ..., initial: Any = ..., where: Any = True) -> Any: ...
+def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = ..., initial: Any = ..., where: Any = True) -> Any: ...
 def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any: ...
 def get_memory_threshold() -> int: ...
 def get_num_threads() -> int: ...

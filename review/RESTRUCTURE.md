@@ -268,7 +268,7 @@ C. **[New feature requested by maintainer 2026-11-24]** value bounds and
    the result dtype is the smallest integer type the bounds prove holds the exact result (bounds
    from the data, so ordinary values stay in their small type); an explicit `dtype=` keeps
    NumPy's wrapping. Cost accepted: result dtypes depend on the values, not only the input
-   types. Open: past int64, OverflowError (recommended) or float64.
+   types. Past int64: OverflowError (maintainer, session 10), as integer matmul.
 
 ## 4. Sequencing
 Don't restructure before the safety net exists (PLAN phase 1). Moves that change no

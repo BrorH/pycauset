@@ -343,6 +343,8 @@ OPS: list[Op] = [
     # reductions
     Op("sum", "reduction", lambda x, y: pc.sum(x), lambda a, b: np.sum(a), vector=True),
     Op("trace", "reduction", lambda x, y: pc.trace(x), lambda a, b: np.trace(a)),
+    Op("max", "reduction", lambda x, y: pc.max(x), lambda a, b: np.max(a), vector=True),
+    Op("min", "reduction", lambda x, y: pc.min(x), lambda a, b: np.min(a), vector=True),
     Op("diagonal", "reduction", lambda x, y: pc.diagonal(x, 1), lambda a, b: np.diagonal(a, 1).copy()),
     Op("norm", "reduction", lambda x, y: pc.norm(x), lambda a, b: np.linalg.norm(a), vector=True),
     Op("dot", "reduction", lambda x, y: pc.dot(x, y), lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
