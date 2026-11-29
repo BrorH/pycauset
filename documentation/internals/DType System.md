@@ -93,11 +93,9 @@ literals (`pycauset.vector([1, 2])`, `pycauset.matrix([[1, 2]])`) and the type t
 `"int"` (`"uint"` is uint32). Half the memory of int64, values up to 2^31 - 1.
 
 Data that already has a dtype keeps it: a NumPy int64 array imports as int64. PyCauset never
-narrows typed input, and it never picks a dtype from the values (1..500 fitting in int16 says
-nothing about `x * x`, and element-wise integer results wrap like NumPy's). For smaller
-storage pass `dtype="int16"` (or `int8`) explicitly. Overflow is guarded where it is most
-likely: integer matmul raises `OverflowError` (§5.1). Choosing widths automatically from
-known value ranges is the value-bounds feature (review/features/VALUE_BOUNDS.md).
+narrows typed input. For smaller storage pass `dtype="int16"` (or `int8`) explicitly. A
+*result* is widened when its values could leave NumPy's result dtype: integer arithmetic does
+not wrap (§5.1, value bounds).
 
 ## 4) Complex numbers
 
@@ -139,7 +137,17 @@ Complex permutations of non-float dtypes are a non-goal by design.
 
 Overflow behavior depends on the operation class:
 
-- **Elementwise** (`add`, `sub`, `mul`, `div`, and their scalar variants): integer overflow **wraps silently** (C/NumPy two's-complement semantics). This is the documented, supported behavior: it is not an error and does not auto-promote.
+- **Elementwise between two matrices or vectors** (`+`, `-`, `*`): **no wrapping** (value bounds,
+  a deliberate divergence from NumPy; maintainer decision). The result's possible range, from the
+  operands' exact smallest and largest elements (`A.value_bounds`), chooses the dtype: NumPy's
+  when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider
+  integer dtype that holds it. A result that needs a sign gets a signed dtype that also holds
+  NumPy's type's range (`uint8 - uint8` with a negative possible is `int16`). Past 64 bits the
+  result is computed exactly in int64 / uint64 and raises `OverflowError` if an element does not
+  fit. So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
+  values, not only the input dtypes. bool + bool keeps counting into int32 (§2.5).
+- **Scalar variants and negation** (`A + 1`, `A * 3`, `-A`): still wrap like NumPy for now
+  (value-bounds step F1.4a-2 extends the rule to them).
 - **Reductions** (`matmul`): PyCauset uses a **wider internal accumulator** and **throws `OverflowError`** when the final result does not fit the output dtype. This keeps reductions free of silent wrap. `dot` is the 1-D case of matmul and follows the same rule (review 3.6 C-9).
 
 For large int32 matmuls PyCauset may also emit an **advisory** `PyCausetOverflowRiskWarning`, estimated from a fixed sample of entries, before computing. It never affects the result.

@@ -1,0 +1,42 @@
+#pragma once
+// Value bounds (review PLAN F1, features/VALUE_BOUNDS.md): the exact range of an integer
+// result chooses its dtype, so integer arithmetic never wraps silently (maintainer decision,
+// session 10). An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
+// until a write); a result's range follows by interval arithmetic. The dtype is the smallest
+// integer type holding the range that is no narrower than NumPy's result dtype (`floor`); a
+// result that needs a sign gets a signed type that also holds the floor's whole range. Past
+// int64 / uint64: none (the caller computes in the 64-bit type and raises OverflowError on an
+// actual overflow; a loose bound must not refuse a valid computation).
+#include <cstdint>
+#include <optional>
+
+#include "pycauset/core/Types.hpp"
+
+namespace pycauset {
+
+class MatrixBase;
+class VectorBase;
+struct ScalarArg;
+
+struct IntRange {
+    __int128 lo = 0, hi = 0;
+};
+
+// The exact range of an integer or bool operand's logical values (a scan when not kept); none
+// for other kinds (float, complex, or an integer view with a non-integer factor).
+std::optional<IntRange> int_range(const MatrixBase& m);
+std::optional<IntRange> int_range(const VectorBase& v);
+// A Python / NumPy integer scalar.
+std::optional<IntRange> int_range(const ScalarArg& s);
+
+IntRange range_add(IntRange a, IntRange b);
+IntRange range_sub(IntRange a, IntRange b);
+IntRange range_mul(IntRange a, IntRange b);
+IntRange range_neg(IntRange a);
+// k copies of a summed (the inner dimension of a product; k >= 0); saturates at +-2^126.
+IntRange range_scale(IntRange a, uint64_t k);
+
+// The bounds-chosen dtype (see above), or none past 64 bits.
+std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
+
+}  // namespace pycauset

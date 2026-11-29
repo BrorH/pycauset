@@ -38,5 +38,7 @@ struct Extremes {
 };
 Extremes extremes(const MatrixBase& m);
 Extremes extremes(const VectorBase& v);
+// Keep known extremes with m (a writer that knows them: a conversion keeps its source's values).
+void record_extremes(const MatrixBase& m, const Extremes& e);
 
 }  // namespace pycauset

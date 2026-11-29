@@ -14,6 +14,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import to_np
 
 _BIN = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}
@@ -124,14 +125,24 @@ def test_F028_advisory_warning_never_changes_the_result():
         ("uint8", 255, 1, "add"),
     ],
 )
-def test_F006_integer_elementwise_wraps_like_numpy(dtype, a, b, op):
+def test_F006_integer_elementwise_does_not_wrap(dtype, a, b, op):
+    # The boundary cases NumPy wraps (and the old kernels hit signed-overflow UB with): since the
+    # value bounds (PLAN F1.4a, maintainer decision) the result is exact in a wider dtype, or
+    # OverflowError past 64 bits.
     x = np.full((3, 3), a, dtype=dtype)
     y = np.full((3, 3), b, dtype=dtype)
-    with np.errstate(over="ignore"):
-        expected = {"add": x + y, "sub": x - y, "mul": x * y}[op]
     px, py_ = pc.matrix(x), pc.matrix(y)
-    got = {"add": lambda: px + py_, "sub": lambda: px - py_, "mul": lambda: px * py_}[op]()
-    np.testing.assert_array_equal(to_np(got), expected)
+    resolver = {"add": "add", "sub": "subtract", "mul": "elementwise_multiply"}[op]
+    promised = pc._debug_resolve_promotion(resolver, dtype, dtype)["result_dtype"]
+    want_dt, exact = value_bounds.expected(op, promised, x, y, dtype, dtype)
+    run = {"add": lambda: px + py_, "sub": lambda: px - py_, "mul": lambda: px * py_}[op]
+    if exact is None:
+        with pytest.raises(OverflowError):
+            run()
+        return
+    got = run()
+    assert got.dtype == want_dt and want_dt != dtype
+    np.testing.assert_array_equal(to_np(got).astype(object), exact)
 
 
 # ---------------------------------------------------------------- F-025
@@ -214,9 +225,11 @@ def test_structured_results_keep_structure_for_every_dtype(kind, dtype):
     a, b = cls(5, dtype=dtype), cls(5, dtype=dtype)
     a[0, 0 if kind == "DiagonalMatrix" else 3] = 2
     b[1, 1 if kind == "DiagonalMatrix" else 4] = 3
-    for res, ref in [(a + b, to_np(a) + to_np(b)), (a - b, to_np(a) - to_np(b))]:
-        assert type(res) is cls and res.dtype == dtype
-        np.testing.assert_array_equal(to_np(res), ref)
+    for res, op in [(a + b, "+"), (a - b, "-")]:
+        # The dtype by the value bounds (uint8 a - b needs a sign: int16; PLAN F1.4a).
+        want_dt, exact = value_bounds.expected(op, dtype, to_np(a), to_np(b), dtype, dtype)
+        assert type(res) is cls and res.dtype == want_dt
+        np.testing.assert_array_equal(to_np(res).astype(object), exact)
     if kind == "TriangularMatrix":
         assert type(a * 3) is cls  # scaling keeps the structure
         if not dtype.startswith("float"):
@@ -517,13 +530,14 @@ def test_F099_identity_pair_honours_conjugation():
         np.testing.assert_array_equal(to_np(_BIN[op](a, b)), _BIN[op](na, nb))
 
 
-def test_F099_identity_pair_integer_wraps_like_numpy():
+def test_F099_identity_pair_integer_does_not_wrap():
+    # NumPy's uint8 2^9 = 512 wraps to 0; PyCauset widens (PLAN F1.4a).
     eye = pc.IdentityMatrix(2, dtype="uint8")
     x = eye
-    nx = np.eye(2, dtype=np.uint8)
-    for _ in range(9):  # 2^9 = 512 wraps to 0 in uint8
-        x, nx = x + x, nx + nx
-    np.testing.assert_array_equal(to_np(x), nx)
+    for _ in range(9):
+        x = x + x
+    assert x.dtype == "uint16"
+    np.testing.assert_array_equal(to_np(x), np.eye(2) * 512)
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32", "float64", "int16", "int64", "complex64"])
@@ -3646,3 +3660,28 @@ def test_value_bounds_are_saved_with_the_file(tmp_path):
     r = pc.load(tmp_path / "m.pycauset")
     assert r.value_bounds == (1, 2**40)
     assert pc._native._derived_cache_stats()[0] == hits + 1  # from the file, no scan
+
+
+def test_value_bounds_choose_the_elementwise_dtype():
+    # PLAN F1.4a (maintainer decision: no silent wrapping): + - * of integer operands.
+    i8 = lambda x: pc.matrix(np.array(x, dtype=np.int8))  # noqa: E731
+    assert (i8([[1, 2]]) + i8([[3, 4]])).dtype == "int8"  # fits NumPy's dtype: NumPy's
+    r = i8([[100, 2]]) + i8([[100, 4]])
+    assert r.dtype == "int16" and to_np(r).tolist() == [[200, 6]]
+    r = i8([[100, -100]]) * i8([[100, 100]])
+    assert r.dtype == "int16" and to_np(r).tolist() == [[10000, -10000]]
+    u = pc.matrix(np.array([[1, 5]], dtype=np.uint8)) - pc.matrix(np.array([[3, 1]], dtype=np.uint8))
+    assert u.dtype == "int16" and to_np(u).tolist() == [[-2, 4]]
+    # The bound passes 64 bits but no element does: computed exactly, not refused.
+    a = pc.matrix(np.array([[2**62, 0]], dtype=np.int64))
+    b = pc.matrix(np.array([[0, 2**62]], dtype=np.int64))
+    assert to_np(a + b).tolist() == [[2**62, 2**62]]  # bound [0, 2^63]; every element fits
+    with pytest.raises(OverflowError):
+        r = a + a + a  # 3 * 2^62 does not fit int64
+    big = pc.matrix(np.array([[2**63 + 5]], dtype=np.uint64))
+    assert to_np(big + pc.matrix(np.array([[1]], dtype=np.uint64))).tolist() == [[2**63 + 6]]
+    with pytest.raises(OverflowError):
+        big + big
+    # Broadcasting: a vector row against a matrix.
+    r = i8([[100, 1], [2, 3]]) + pc.vector(np.array([100, 1], dtype=np.int8))
+    assert r.dtype == "int16" and to_np(r).tolist() == [[200, 2], [102, 4]]

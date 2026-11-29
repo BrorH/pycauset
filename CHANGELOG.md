@@ -18,6 +18,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- Integer `+ - *` between two matrices or vectors no longer wraps: when the result could leave
+  NumPy's dtype (judged from the operands' exact value ranges), it gets the smallest wider integer
+  dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8` that can go negative is
+  `int16`); past 64 bits `OverflowError`. Otherwise the dtype is NumPy's.
 - `pc.diagonal` and `pc.diag` follow NumPy: `pc.diagonal(A, offset=0)` (and `A.diagonal()`)
   returns the diagonal as a vector of A's dtype; `pc.diag(v)` builds a `DiagonalMatrix` from a
   1-D input and returns the diagonal of a 2-D one. `pc.diagonal(v)` used to build the

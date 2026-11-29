@@ -19,6 +19,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import to_np
 
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
@@ -63,6 +64,10 @@ def test_binary_matrix_op(op, da, db, request):
     a, b = _operand(da, 1), _operand(db, 2)
 
     expected_dtype = pc._debug_resolve_promotion(resolver_op, da, db)["result_dtype"]
+    # Integer results: the value-bounds rule (no wrapping; tests/value_bounds.py).
+    exact = None
+    if op in "+-*":
+        expected_dtype, exact = value_bounds.expected(op, expected_dtype, a, b, da, db)
     native = expected_dtype  # PyCauset's dtype name
     # Export dtype: NumPy has no complex32, so complex_float16 exports as complex64.
     expected_dtype = {"complex_float16": "complex64", "complex_float32": "complex64",
@@ -73,11 +78,13 @@ def test_binary_matrix_op(op, da, db, request):
     got = to_np(result)
     assert str(got.dtype) == expected_dtype, f"result dtype {got.dtype}, resolver promised {expected_dtype}"
 
-    # Reference. Integer results: NumPy arithmetic in that integer dtype (wraparound,
-    # e.g. uint8 1 - 3 = 254, exactly as PyCauset). Float/complex: arithmetic in a wide
-    # dtype, compared at the result's precision.
+    # Reference. Integer results: exact (no wraparound: uint8 1 - 3 is -2, int16). Float /
+    # complex: arithmetic in a wide dtype, compared at the result's precision.
     kind = np.dtype(expected_dtype).kind
     with np.errstate(all="ignore"):
+        if kind in "iu" and exact is not None:
+            np.testing.assert_array_equal(got.astype(object), exact)
+            return
         if kind in "iu":
             ref = fn(a.astype(expected_dtype), b.astype(expected_dtype))
         elif kind == "b":

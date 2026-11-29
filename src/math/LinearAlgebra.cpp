@@ -27,6 +27,8 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/ValueBounds.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/ComputeContext.hpp"
 #include <stdexcept>
 #include <bit>
@@ -271,12 +273,94 @@ enum class Ew { Add, Sub, Mul, Div };
 // C +- C^T, bool counts / AND on the packed words); then the result's dtype and structure from
 // the resolvers, and the kernel. Division is not structure-preserving (0 / 0 off a triangle):
 // its result is dense.
+// Value bounds (PLAN F1.4a, maintainer decision: integer arithmetic never wraps silently). For
+// integer operands the result's exact range (the operands' extremes, interval arithmetic)
+// chooses the dtype: NumPy's when it holds the range (the usual path, nullptr here), otherwise
+// the smallest wider one (ValueBounds.hpp), the operands converted to it first (their extremes
+// carry over). Past 64 bits: computed exactly per element in int64 / uint64, OverflowError on an
+// actual overflow. bool + bool counting keeps its int32 (F1.4b).
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file);
+
+static std::unique_ptr<MatrixBase> widen_to(const MatrixBase& m, DataType dt) {
+    if (m.get_data_type() == dt) {
+        auto c = m.clone();
+        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
+    }
+    if (m.get_structure() == Structure::IDENTITY && !m.is_subview() && m.rows() > 0 && m.cols() > 0) {
+        // An identity stays one: the same factor on an identity of the wider dtype (exact up to
+        // 2^53, the factor is a double).
+        std::vector<int64_t> row(m.cols());
+        if (read_rows(m, 0, 1, row.data()) && row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
+            auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
+            id->set_scalar(static_cast<double>(row[0]));
+            return id;
+        }
+    }
+    auto w = convert(m, dt, Keep::Structure);
+    record_extremes(*w, extremes(m));  // the same values
+    return w;
+}
+
+static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed,
+                                                             const std::pair<uint64_t, uint64_t>& shape) {
+    const auto [rows, cols] = shape;
+    const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
+    std::unique_ptr<MatrixBase> ha, hb;
+    std::vector<int64_t> x(a.rows() * a.cols()), y(b.rows() * b.cols());
+    if (!x.empty() && !read_rows(a, 0, a.rows(), x.data())) { ha = write_out(a); read_rows(*ha, 0, a.rows(), x.data()); }
+    if (!y.empty() && !read_rows(b, 0, b.rows(), y.data())) { hb = write_out(b); read_rows(*hb, 0, b.rows(), y.data()); }
+    auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
+    const __int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+    const __int128 hi = to_signed ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
+                                  : static_cast<__int128>(std::numeric_limits<uint64_t>::max());
+    debug_trace::set_last("elementwise.checked_int64");
+    std::atomic<bool> overflow{false};
+    auto val = [](const std::vector<int64_t>& v, bool u, uint64_t k) -> __int128 {
+        return u ? static_cast<__int128>(static_cast<uint64_t>(v[k])) : static_cast<__int128>(v[k]);
+    };
+    ParallelFor(0, rows, [&](size_t i) {
+        for (uint64_t j = 0; j < cols; ++j) {
+            const uint64_t ka = (a.rows() == 1 ? 0 : i) * a.cols() + (a.cols() == 1 ? 0 : j);
+            const uint64_t kb = (b.rows() == 1 ? 0 : i) * b.cols() + (b.cols() == 1 ? 0 : j);
+            const __int128 p = val(x, ua, ka), q = val(y, ub, kb);
+            const __int128 r = op == Ew::Add ? p + q : op == Ew::Sub ? p - q : p * q;  // |p|, |q| < 2^64: exact
+            if (r < lo || r > hi) { overflow = true; return; }
+            if (to_signed) static_cast<DenseMatrix<int64_t>&>(*out).data()[i * cols + j] = static_cast<int64_t>(r);
+            else static_cast<DenseMatrix<uint64_t>&>(*out).data()[i * cols + j] = static_cast<uint64_t>(r);
+        }
+    });
+    if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    return out;
+}
+
+static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
+                                                       const char* name, const std::string& result_file) {
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    const bool ia = is_int_dtype(da), ib = is_int_dtype(db);
+    if (!(ia || ib) || !(ia || da == DataType::BIT) || !(ib || db == DataType::BIT)) return nullptr;
+    const DataType floor = promotion::resolve(bop, da, db).result_dtype;
+    if (!is_int_dtype(floor)) return nullptr;
+    const auto ra = int_range(a), rb = int_range(b);
+    if (!ra || !rb) return nullptr;
+    const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
+    const auto dt = bounded_int_dtype(r, floor);
+    if (dt && *dt == floor) return nullptr;
+    if (dt) {
+        const auto wa = widen_to(a, *dt), wb = widen_to(b, *dt);
+        return elementwise_entry(op, *wa, *wb, result_file);
+    }
+    const bool to_signed = r.lo < 0 || !is_unsigned_int_dtype(floor);
+    return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name));
+}
+
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
     static constexpr const char* names[] = {"add", "subtract", "elementwise_multiply", "elementwise_divide"};
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};
     const char* name = names[static_cast<int>(op)];
     const promotion::BinaryOp bop = bops[static_cast<int>(op)];
+    if (op != Ew::Div)
+        if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
 
     if (auto r = transposed_pair(a, b, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
             return elementwise_entry(op, x, y, "");

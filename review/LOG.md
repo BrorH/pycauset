@@ -1066,3 +1066,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   bool from the popcount) and `A.value_bounds`, cached until a write and saved with the file
   (cache entry kind "extremes"). Dense matrices by a typed loop: n = 4000 float64 9.9 ms (NumPy
   8.9), int32 3.3 ms (3.4); `max(A * -2)` 9.6 ms (NumPy 42, it builds the product).
+- PLAN F1.4a: integer `+ - *` between matrices / vectors no longer wrap. The operands' exact
+  extremes give the result's interval; the dtype is NumPy's when it holds it, otherwise the
+  smallest wider integer dtype (signed with the unsigned floor's range when a sign is needed);
+  past 64 bits an exact per-element int64 / uint64 computation raising OverflowError on an
+  actual overflow (a loose bound does not refuse). The Python oracle (`tests/value_bounds.py`)
+  replaced the NumPy-wrap expectations in 54 tests (conformance, boundary sweep, F-006, F-099,
+  views, vectors) and the atlas's resolver check. Cost: a cold int32 `A + B` at n = 4000 scans
+  both operands: 14.7 ms, NumPy 15.8 ms (warm, extremes kept: 7.1 ms).

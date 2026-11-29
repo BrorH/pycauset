@@ -226,6 +226,7 @@ set(PYCAUSET_SOURCES
     src/math/Compare.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
+    src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
     src/causet/Sprinkler.cpp
 )

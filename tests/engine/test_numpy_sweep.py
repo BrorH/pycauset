@@ -16,6 +16,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
+
 native = pc._native
 B = np.triu(np.arange(1, 26).reshape(5, 5) % 3 + 1)
 
@@ -332,16 +334,28 @@ BOUNDARY_OPS = {
 
 
 @pytest.mark.parametrize("dtype", INT_DTYPES)
-def test_integer_boundaries_wrap_as_numpy(dtype):
+def test_integer_boundaries(dtype):
     """Area 3.6 item 12 (boundary cells): every pair of min, min + 1, -1 / 0, 0, 1, max - 1, max of
-    each integer dtype under the element-wise operations: NumPy's wrapped values and dtypes. Sums
-    are exact Python ints (F-051), where NumPy wraps (uint64)."""
+    each integer dtype under the element-wise operations. Between two matrices + - * are exact
+    with the bounds-chosen dtype (PLAN F1.4a: no wrapping; past 64 bits OverflowError); the rest
+    as NumPy. Sums are exact Python ints (F-051), where NumPy wraps (uint64)."""
     info = np.iinfo(dtype)
     vals = np.array([info.min, info.min + 1, -1 if info.min < 0 else 0, 0, 1, info.max - 1, info.max], dtype=dtype)
     a = np.tile(vals, (7, 1))
     b = a.T.copy()
     m, n = pc.matrix(a), pc.matrix(b)
     for name, f in BOUNDARY_OPS.items():
+        if name in ("a+b", "a-b", "a*b"):
+            resolver = {"a+b": "add", "a-b": "subtract", "a*b": "elementwise_multiply"}[name]
+            promised = pc._debug_resolve_promotion(resolver, dtype, dtype)["result_dtype"]
+            want_dt, exact = value_bounds.expected(name[1], promised, a, b, dtype, dtype)
+            if exact is None:
+                with pytest.raises(OverflowError):
+                    f(m, n)
+                continue
+            got = to_np_any(f(m, n))
+            assert str(got.dtype) == want_dt and np.array_equal(got.astype(object), exact), (dtype, name)
+            continue
         with np.errstate(all="ignore"):
             want = np.asarray(f(a, b))
         got = to_np_any(f(m, n))

@@ -40,6 +40,8 @@ from pycauset._internal import export_guard  # noqa: E402 (after pycauset and it
 
 import numpy as np  # noqa: E402 (after pycauset and its set-up)
 
+from tests import value_bounds  # noqa: E402
+
 N = 16  # matrix side; even (antisymmetric inverses), > the accessor threshold's square root
 W = N - 2  # window side
 
@@ -711,6 +713,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     if ok and op.exact_dtype and not cell.structure2:
         try:
             promised = pc._debug_resolve_promotion(op.resolver, xdt, ydt)["result_dtype"]
+            promised = value_bounds.bounded_dtype(op.name, promised, a, b, xdt, ydt)
             if promised != got_dtype:
                 ok, cell.error = False, f"dtype {got_dtype}, resolver promised {promised}"
         except Exception:

@@ -83,7 +83,8 @@ The entry function does not cache, does not call NumPy, and has no
   complex<float>, complex<double> whose contract is "plain dense in the LAPACK dtype"
   (`compute/cpu/CpuLinalg.cpp` is the pattern: `?syevd`/`?heevd`, `?geev`, `?potrf`,
   `?geqrf`, `?getrf`). Single precision stays single precision, as in NumPy.
-- Integer arithmetic: element-wise wraps like NumPy; reductions that change magnitude (matmul)
+- Integer arithmetic: element-wise `+ - *` between arrays does not wrap (the value-bounds dtype,
+  `math/ValueBounds.hpp`; DType System §5.1); reductions that change magnitude (matmul)
   raise `OverflowError` on overflow of the result dtype (DType System).
 - Determinism: parallel reductions sum fixed blocks in a fixed order (see `block_sum` in
   CpuSolver.cpp), so results do not depend on the thread count.

@@ -636,6 +636,14 @@ Extremes extremes(const MatrixBase& m) {
     return cached<Extremes>(m, "extremes", "", [&] { return extremes_compute(m); });
 }
 
+void record_extremes(const MatrixBase& m, const Extremes& e) {
+    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return;
+    if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return;
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return;
+    mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
+}
+
 Extremes extremes(const VectorBase& v) {
     auto row = as_row_matrix(v);
     return extremes(*row);

@@ -438,7 +438,14 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       kernels that measure) so scans are rare; then F1.3 / F1.4, the dtype rule.
 - [ ] F1.2 Sources (bit=[0,1], factories, NumPy import min/max, setitem widening, unknown on opaque writes)
 - [ ] F1.3 Propagation rules for every op in the spec table
-- [ ] F1.4 Bounds-aware integer result dtype in PromotionResolver; delete the heuristic overflow preflight
+- [~] F1.4 Bounds-aware integer result dtype; delete the heuristic overflow preflight.
+      F1.4a (session 10): `+ - *` between integer matrices / vectors (`bounded_elementwise` in
+      LinearAlgebra.cpp, `math/ValueBounds.hpp`; the Python oracle `tests/value_bounds.py`, used
+      by the atlas and the tests; `test_value_bounds_choose_the_elementwise_dtype`). Left:
+      F1.4a-2 scalar ops, negation and integer scale views (`A + 1`, `A * 3`, `-A`); F1.4b bool
+      counting results (`C + C.T`, `C @ C` below int32: needs int8 / int16 closures and bit
+      kernel outputs); matmul / matvec / dot / outer; the uint64-with-signed pairs (F-035b);
+      F1.2 recording at the writers (results of + - * could record their measured range).
 - [ ] F1.5 Soundness invariant in the conformance grid; memory benchmark on causal `C @ C`
 - [ ] F1.6 Docs page + NumPy-divergence note
 

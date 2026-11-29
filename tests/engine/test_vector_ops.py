@@ -63,7 +63,11 @@ def test_vector_op_equals_row_matrix_op(dtype, op):
 def test_integers_are_exact_and_wrap_like_numpy():
     big = np.array([2**62 + 1, -(2**61) - 3], dtype=np.int64)
     np.testing.assert_array_equal(to_np(pc.vector(big) * 3), big * 3)
-    np.testing.assert_array_equal(to_np(pc.vector(big) + pc.vector(big)), big + big)
+    # Between two vectors: exact, no wrapping (value bounds, PLAN F1.4a): past int64 raises.
+    with pytest.raises(OverflowError):
+        pc.vector(big) + pc.vector(big)
+    small = np.array([2**61, -(2**61) - 3], dtype=np.int64)
+    np.testing.assert_array_equal(to_np(pc.vector(small) + pc.vector(small)), small + small)
     u = np.array([250, 3], dtype=np.uint8)
     with np.errstate(over="ignore"):
         np.testing.assert_array_equal(to_np(pc.vector(u) + 10), u + np.uint8(10))

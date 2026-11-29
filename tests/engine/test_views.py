@@ -12,6 +12,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import to_np
 
 N = 37  # odd, and not a multiple of the 64-element tile
@@ -69,6 +70,18 @@ def test_view_operand_matches_numpy_exactly(dtype, view, op, fns, rng):
     y = pc.matrix(y_np)
     with np.errstate(over="ignore"):
         expected = OPS[op](ref_a, y_np)
+    if expected.dtype.kind in "iu":
+        # Integers: exact, the dtype by the value bounds (PLAN F1.4a: no wrapping; past 64 bits
+        # OverflowError).
+        want_dt, exact = value_bounds.expected(op, str(expected.dtype), ref_a, y_np, dtype, dtype)
+        if exact is None:
+            with pytest.raises(OverflowError):
+                eval(f"x {op} y", {}, {"x": x, "y": y})
+            return
+        got = to_np(eval(f"x {op} y", {}, {"x": x, "y": y}))
+        assert str(got.dtype) == want_dt
+        np.testing.assert_array_equal(got.astype(object), exact)
+        return
     got = to_np(eval(f"x {op} y", {}, {"x": x, "y": y}))
     assert got.dtype == expected.dtype
     if dtype.startswith("complex") and op == "*":
