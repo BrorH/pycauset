@@ -33,6 +33,12 @@ dimension is odd.
 * `iA` is Hermitian, so the eigenvalues come from LAPACK's Hermitian solver (`zheevd`) on
   `iA`: exact `+-` pairs, in real-arithmetic accuracy. Within a pair, `+i` comes first.
 * Requesting `k > n` returns at most `n` eigenvalues; a 0 x 0 matrix gives an empty vector.
+* The solve is dense whatever `k` is: O(n^3) time and the n x n complex matrix `iA` in memory
+  (n = 12,000: about 3 minutes and 3.3 GB), also for a lazy `0.5 * (C - C.T)`, which otherwise
+  keeps only `C`'s bits. For a few of the largest eigenvalues of a large matrix,
+  [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]] iterates with
+  matrix-vector products instead (on `C - C.T` and its multiples they read the bits); its
+  results are accurate to the requested tolerance, not exact `+-` pairs.
 
 ## Example
 

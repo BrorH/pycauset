@@ -38,6 +38,8 @@ A tuple `(w, v)`:
   for a real skew-symmetric `A`: the eigenvalues are exactly imaginary and come in `±` pairs,
   and the eigenvectors are orthonormal.
 * Requesting `k > n` returns at most `n` eigenpairs; a 0 x 0 matrix gives empty results.
+* The solve is dense whatever `k` is: O(n^3) time and the n x n complex matrix `iA` in memory,
+  also for a lazy `0.5 * (C - C.T)` (which otherwise keeps only `C`'s bits).
 
 ## Example
 
