@@ -145,7 +145,8 @@ Counts at the last commit: 6,745 / 6,715 / 45 / 4. A drop in a count is a failur
   of a bool matrix TypeError, non-square input to square-only functions LinAlgError); 8 / 16-bit
   integer division (float32) warns as documented; `debug_mode` logs `pc.matmul`, not `@`;
   `pc.sum(x, axis=)` and the ndarray methods `sum`, `mean`, `any`, `all`, `astype`, `copy`,
-  `dot`, `tolist` (NumPy's functions now call them: `np.mean(A)`).
+  `dot`, `tolist` (NumPy's functions now call them: `np.mean(A)`); bitwise `& | ^` and
+  comparisons keep the structure their zero pattern implies (`(C @ C) > 0` is a bool triangle).
 - **Question (session 10, value bounds, PLAN F1):** RESTRUCTURE §3.2 C. In short: should a value
   that might overflow switch to a bigger integer type (the value-bounds design), or keep
   NumPy's type and wrap, using bounds only to pick smaller types when values provably fit?
