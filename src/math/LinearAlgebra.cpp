@@ -732,25 +732,10 @@ std::pair<double, double> mm_int_range(DataType r) {
     }
 }
 
-template <typename T>
-std::unique_ptr<MatrixBase> mm_make_triangular_t(uint64_t n, const std::string& saveas, bool diag) {
-    return std::make_unique<TriangularMatrix<T>>(n, saveas, diag);
-}
-
+// The triangular kernels' result: TriangularMatrix<r> from the catalogue (review 3.3 C-12: a
+// per-dtype switch repeated it).
 std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std::string& saveas, bool diag) {
-    switch (r) {
-        case DataType::FLOAT64: return mm_make_triangular_t<double>(n, saveas, diag);
-        case DataType::FLOAT32: return mm_make_triangular_t<float>(n, saveas, diag);
-        case DataType::INT8: return mm_make_triangular_t<int8_t>(n, saveas, diag);
-        case DataType::INT16: return mm_make_triangular_t<int16_t>(n, saveas, diag);
-        case DataType::INT32: return mm_make_triangular_t<int32_t>(n, saveas, diag);
-        case DataType::INT64: return mm_make_triangular_t<int64_t>(n, saveas, diag);
-        case DataType::UINT8: return mm_make_triangular_t<uint8_t>(n, saveas, diag);
-        case DataType::UINT16: return mm_make_triangular_t<uint16_t>(n, saveas, diag);
-        case DataType::UINT32: return mm_make_triangular_t<uint32_t>(n, saveas, diag);
-        case DataType::UINT64: return mm_make_triangular_t<uint64_t>(n, saveas, diag);
-        default: throw std::logic_error("mm_make_triangular: no triangular kernel dtype");
-    }
+    return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, saveas, MatrixOptions{diag});
 }
 
 bool mm_has_diagonal(const MatrixBase& m) {
