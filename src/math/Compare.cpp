@@ -5,9 +5,12 @@
 //   normaliser: each operand read in its kind's wide dtype (convert, the shared typed reader;
 //               no copy for a plain dense operand already in it): bool / signed / unsigned up to
 //               32 bits -> int64, uint64 -> uint64, real floats -> float64, complex -> complex128
-//   kernel:     one templated loop over the (row-broadcast) result, comparing exactly
+//   kernel:     one templated loop over the (row-broadcast) result, comparing exactly; against a
+//               1 x 1 operand the matrix is read in its own dtype (compare_scalar)
 #include "pycauset/math/Compare.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <complex>
 #include <stdexcept>
 #include <string>
@@ -19,6 +22,8 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/TileRead.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 
@@ -44,41 +49,70 @@ std::unique_ptr<MatrixBase> read_as(const MatrixBase& m, DataType dt, const Matr
     return h;
 }
 
-template <typename X, typename Y>
-bool cmp(CompareOp op, X x, Y y) {
+// x op y, exactly. The operator is a template argument: chosen once outside a kernel's loop (a
+// switch per element kept the loops scalar; review session 10).
+template <CompareOp O, typename X, typename Y>
+inline bool cmp(X x, Y y) {
     if constexpr (std::is_integral_v<X> && std::is_integral_v<Y>) {
-        switch (op) {  // exact for signed with unsigned (std::cmp_*)
-            case CompareOp::Eq: return std::cmp_equal(x, y);
-            case CompareOp::Ne: return std::cmp_not_equal(x, y);
-            case CompareOp::Lt: return std::cmp_less(x, y);
-            case CompareOp::Le: return std::cmp_less_equal(x, y);
-            case CompareOp::Gt: return std::cmp_greater(x, y);
-            case CompareOp::Ge: return std::cmp_greater_equal(x, y);
-        }
-        return false;
+        // exact for signed with unsigned (std::cmp_*)
+        if constexpr (O == CompareOp::Eq) return std::cmp_equal(x, y);
+        else if constexpr (O == CompareOp::Ne) return std::cmp_not_equal(x, y);
+        else if constexpr (O == CompareOp::Lt) return std::cmp_less(x, y);
+        else if constexpr (O == CompareOp::Le) return std::cmp_less_equal(x, y);
+        else if constexpr (O == CompareOp::Gt) return std::cmp_greater(x, y);
+        else return std::cmp_greater_equal(x, y);
     } else if constexpr (std::is_same_v<X, std::complex<double>> || std::is_same_v<Y, std::complex<double>>) {
         const std::complex<double> u(x), v(y);
         // NumPy 2 orders complex numbers lexicographically (real part, then imaginary part).
-        switch (op) {
-            case CompareOp::Eq: return u == v;
-            case CompareOp::Ne: return u != v;
-            case CompareOp::Lt: return u.real() < v.real() || (u.real() == v.real() && u.imag() < v.imag());
-            case CompareOp::Le: return u.real() < v.real() || (u.real() == v.real() && u.imag() <= v.imag());
-            case CompareOp::Gt: return u.real() > v.real() || (u.real() == v.real() && u.imag() > v.imag());
-            case CompareOp::Ge: return u.real() > v.real() || (u.real() == v.real() && u.imag() >= v.imag());
-        }
-        return false;
+        if constexpr (O == CompareOp::Eq) return u == v;
+        else if constexpr (O == CompareOp::Ne) return u != v;
+        else if constexpr (O == CompareOp::Lt) return u.real() < v.real() || (u.real() == v.real() && u.imag() < v.imag());
+        else if constexpr (O == CompareOp::Le) return u.real() < v.real() || (u.real() == v.real() && u.imag() <= v.imag());
+        else if constexpr (O == CompareOp::Gt) return u.real() > v.real() || (u.real() == v.real() && u.imag() > v.imag());
+        else return u.real() > v.real() || (u.real() == v.real() && u.imag() >= v.imag());
     } else {
         const double u = static_cast<double>(x), v = static_cast<double>(y);  // an integer with a float: float64, as NumPy
-        switch (op) {
-            case CompareOp::Eq: return u == v;
-            case CompareOp::Ne: return u != v;
-            case CompareOp::Lt: return u < v;
-            case CompareOp::Le: return u <= v;
-            case CompareOp::Gt: return u > v;
-            case CompareOp::Ge: return u >= v;
-        }
-        return false;
+        if constexpr (O == CompareOp::Eq) return u == v;
+        else if constexpr (O == CompareOp::Ne) return u != v;
+        else if constexpr (O == CompareOp::Lt) return u < v;
+        else if constexpr (O == CompareOp::Le) return u <= v;
+        else if constexpr (O == CompareOp::Gt) return u > v;
+        else return u >= v;
+    }
+}
+
+template <typename F>
+auto with_op(CompareOp op, F&& f) {
+    using C = CompareOp;
+    switch (op) {
+        case C::Eq: return f(std::integral_constant<C, C::Eq>{});
+        case C::Ne: return f(std::integral_constant<C, C::Ne>{});
+        case C::Lt: return f(std::integral_constant<C, C::Lt>{});
+        case C::Le: return f(std::integral_constant<C, C::Le>{});
+        case C::Gt: return f(std::integral_constant<C, C::Gt>{});
+        default: return f(std::integral_constant<C, C::Ge>{});
+    }
+}
+
+// k op x == x mirror(op) k (exact for every kind, NaN and the complex order included).
+CompareOp mirror(CompareOp op) {
+    switch (op) {
+        case CompareOp::Lt: return CompareOp::Gt;
+        case CompareOp::Le: return CompareOp::Ge;
+        case CompareOp::Gt: return CompareOp::Lt;
+        case CompareOp::Ge: return CompareOp::Le;
+        default: return op;
+    }
+}
+
+// Bits of one row: w[j / 64] gets bit j % 64 when f(j). Whole words, written once.
+template <typename F>
+inline void row_bits(uint64_t* w, uint64_t cols, F&& f) {
+    for (uint64_t j0 = 0; j0 < cols; j0 += 64) {
+        const uint64_t n = std::min<uint64_t>(64, cols - j0);
+        uint64_t word = 0;
+        for (uint64_t b = 0; b < n; ++b) word |= static_cast<uint64_t>(f(j0 + b)) << b;
+        w[j0 / 64] = word;
     }
 }
 
@@ -139,9 +173,97 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     return pack_as(*out, st, diag);
 }
 
+// A matrix against a 1 x 1 operand k, read in the matrix's own dtype (no widened copy): a bool
+// matrix by its words (f(0, k) and f(1, k) decide each bit), a real one in place or a tile of rows
+// at a time (n = 4000 int32 triangle > 4: 0.049 s with the widened copy, NumPy 0.008 s; review
+// session 10). Null for the other cases (the general kernel).
+static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
+    if (sa == sb) return nullptr;
+    const MatrixBase& m = sa ? b : a;
+    const MatrixBase& s = sa ? a : b;
+    const CompareOp o = sa ? mirror(op) : op;  // m o k
+    const DataType dt = m.get_data_type();
+    if (is_complex_dtype(dt) || dt == DataType::FLOAT16) return nullptr;
+    const MatrixBase* ps = nullptr;
+    const auto hs = read_as(s, wide_dtype(s.get_data_type()), ps);
+    const uint64_t rows = m.rows(), cols = m.cols();
+    auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
+    uint64_t* words = out->data();
+    const uint64_t stride = out->stride_bytes() / 8;
+    debug_trace::set_last("cpu.compare.scalar");
+    with_wide(ps->get_data_type(), [&](auto kt) {
+        using K = decltype(kt);
+        const K k = static_cast<const DenseMatrix<K>&>(*ps).data()[0];
+        with_op(o, [&](auto oc) {
+            constexpr CompareOp O = decltype(oc)::value;
+            if (dt == DataType::BIT) {
+                const bool f0 = cmp<O>(int64_t{0}, k), f1 = cmp<O>(int64_t{1}, k);
+                if (!f0 && !f1) return 0;  // the new storage is zero
+                std::unique_ptr<MatrixBase> h;
+                const MatrixBase* pm = &m;
+                if (!(dynamic_cast<const DenseMatrix<bool>*>(&m) && is_plain(m) && m.rows() == m.base_rows() &&
+                      m.cols() == m.base_cols())) {
+                    h = write_out(m);
+                    pm = h.get();
+                }
+                const uint64_t* src = static_cast<const DenseMatrix<bool>&>(*pm).data();
+                const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
+                const uint64_t nw = (cols + 63) / 64;
+                ParallelFor(0, rows, [&](size_t i) {
+                    const uint64_t* x = src + i * stride;
+                    uint64_t* w = words + i * stride;
+                    for (uint64_t q = 0; q < nw; ++q) {
+                        uint64_t v = (f1 ? x[q] : 0) | (f0 ? ~x[q] : 0);
+                        if (q + 1 == nw) v &= tail;  // padding stays zero
+                        w[q] = v;
+                    }
+                });
+                return 0;
+            }
+            visit_dtype(dt, [&](auto tag) {
+                using T = typename decltype(tag)::type;
+                if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                    std::unique_ptr<MatrixBase> h;
+                    const T* x = nullptr;
+                    const bool tiled = !tile::plain_dense<T>(m) && tile::bulk_readable<T>(m);
+                    if (!tiled) {
+                        if (!tile::plain_dense<T>(m)) h = convert(m, dt);
+                        x = static_cast<const DenseMatrix<T>&>(h ? *h : m).data();
+                    }
+                    const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
+                    std::atomic<bool> ok{true};
+                    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+                        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
+                        std::unique_ptr<T[]> buf;
+                        const T* xs = x ? x + r0 * cols : nullptr;
+                        if (!xs) {
+                            buf.reset(new T[(r1 - r0) * cols]);
+                            if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
+                            xs = buf.get();
+                        }
+                        for (uint64_t i = r0; i < r1; ++i) {
+                            const T* xr = xs + (i - r0) * cols;
+                            row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], k); });
+                        }
+                    });
+                    if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
+                } else {
+                    throw std::logic_error("compare: unexpected element type");
+                }
+                return 0;
+            });
+            return 0;
+        });
+        return 0;
+    });
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
+    if (auto fast = compare_scalar(a, b, op)) return fast;
     const MatrixBase* pa = nullptr;
     const MatrixBase* pb = nullptr;
     const auto ha = read_as(a, wide_dtype(a.get_data_type()), pa);
@@ -160,13 +282,15 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const Matr
             // new storage is zero). `set` would bump the storage version per element.
             uint64_t* words = out->data();
             const uint64_t stride = out->stride_bytes() / 8;
-            ParallelFor(0, rows, [&](size_t i) {
-                const X* xr = x + (ar ? 0 : i) * ac;
-                const Y* yr = y + (br ? 0 : i) * bc;
-                uint64_t* w = words + i * stride;
-                for (uint64_t j = 0; j < cols; ++j) {
-                    if (cmp(op, xr[acb ? 0 : j], yr[bcb ? 0 : j])) w[j / 64] |= uint64_t{1} << (j % 64);
-                }
+            with_op(op, [&](auto oc) {
+                constexpr CompareOp O = decltype(oc)::value;
+                ParallelFor(0, rows, [&](size_t i) {
+                    const X* xr = x + (ar ? 0 : i) * ac;
+                    const Y* yr = y + (br ? 0 : i) * bc;
+                    row_bits(words + i * stride, cols,
+                             [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j], yr[bcb ? 0 : j]); });
+                });
+                return 0;
             });
             return 0;
         });

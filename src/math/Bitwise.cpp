@@ -10,6 +10,7 @@
 #include "pycauset/math/Bitwise.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <atomic>
 #include <memory>
 #include <stdexcept>
@@ -24,6 +25,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/TileRead.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -45,12 +47,6 @@ bool plain_bits(const MatrixBase& m) {
 }
 
 template <typename T>
-bool plain_dense(const MatrixBase& m) {
-    return dynamic_cast<const DenseMatrix<T>*>(&m) != nullptr && is_plain(m) && m.rows() == m.base_rows() &&
-           m.cols() == m.base_cols();
-}
-
-template <typename T>
 T apply_op(BitwiseOp op, T x, T y) {
     switch (op) {
         case BitwiseOp::And: return static_cast<T>(x & y);
@@ -59,30 +55,9 @@ T apply_op(BitwiseOp op, T x, T y) {
     }
 }
 
-// An operand stored in T with no view, readable in bulk (math/RawRows.hpp): rows are read
-// tile by tile, nothing is written out first. Returns false otherwise.
-template <typename T>
-bool bulk_readable(const MatrixBase& m) {
-    if (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated()) return false;
-    bool ok = false;
-    visit_matrix(m, [&](const auto& typed) {
-        using M = std::decay_t<decltype(typed)>;
-        using In = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>) ok = !m.is_subview() || std::is_same_v<M, DenseMatrix<T>>;
-    });
-    return ok;
-}
-
-template <typename T>
-bool read_tile(const MatrixBase& m, uint64_t r0, uint64_t r1, T* dst) {
-    bool ok = false;
-    visit_matrix(m, [&](const auto& typed) {
-        using M = std::decay_t<decltype(typed)>;
-        using In = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>) ok = raw_rows<T>(typed, r0, r1, dst);
-    });
-    return ok;
-}
+using tile::bulk_readable;
+using tile::plain_dense;
+using tile::read_tile;
 
 template <typename T>
 std::unique_ptr<MatrixBase> int_bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op, DataType r) {
@@ -128,18 +103,51 @@ std::unique_ptr<MatrixBase> int_bitwise(const MatrixBase& a, const MatrixBase& b
     return out;
 }
 
-// m repeated to rows x cols along its length-1 axes (NumPy broadcasting), dense, m's dtype.
+// m repeated to rows x cols along its length-1 axes (NumPy broadcasting), dense, m's dtype. Row by
+// row in bulk: a fill for a repeated element, a copy for a repeated row (a scalar operand of
+// A & 3 went through set() per element: 0.26 s at n = 4000, NumPy 0.015 s; session 10).
 std::unique_ptr<MatrixBase> broadcast_copy(const MatrixBase& m, uint64_t rows, uint64_t cols) {
     const DataType dt = m.get_data_type();
-    const auto h = dt == DataType::BIT ? write_out(m) : convert(m, dt);
+    const bool r1 = m.rows() == 1, c1 = m.cols() == 1;
+    if (dt == DataType::BIT) {
+        const auto h = write_out(m);
+        const auto& s = static_cast<const DenseMatrix<bool>&>(*h);
+        auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
+        const uint64_t ws = s.stride_bytes() / 8, wo = out->stride_bytes() / 8, words = (cols + 63) / 64;
+        const uint64_t* sp = s.data();
+        uint64_t* op = out->data();
+        ParallelFor(0, rows, [&](size_t i) {
+            const uint64_t* srow = sp + (r1 ? 0 : i) * ws;
+            uint64_t* orow = op + i * wo;
+            if (c1) {
+                const uint64_t fill = (srow[0] & 1u) ? ~uint64_t{0} : 0;
+                for (uint64_t w = 0; w < words; ++w) orow[w] = fill;
+                if (cols % 64) orow[words - 1] &= (uint64_t{1} << (cols % 64)) - 1;  // padding stays zero
+            } else {
+                std::memcpy(orow, srow, words * 8);
+            }
+        });
+        return out;
+    }
+    const auto h = convert(m, dt);
     return visit_dtype(dt, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T>) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             const auto& s = static_cast<const DenseMatrix<T>&>(*h);
-            auto out = std::make_unique<DenseMatrix<T>>(rows, cols, std::string());
-            const bool r1 = m.rows() == 1, c1 = m.cols() == 1;
-            for (uint64_t i = 0; i < rows; ++i)
-                for (uint64_t j = 0; j < cols; ++j) out->set(i, j, s.get(r1 ? 0 : i, c1 ? 0 : j));
+            std::unique_ptr<DenseMatrix<T>> out;
+            {
+                UninitializedStorage u;  // every element is written below
+                out = std::make_unique<DenseMatrix<T>>(rows, cols, std::string());
+            }
+            const T* sp = s.data();
+            T* op = out->data();
+            const uint64_t sc = s.cols();
+            ParallelFor(0, rows, [&](size_t i) {
+                const T* srow = sp + (r1 ? 0 : i) * sc;
+                T* orow = op + i * cols;
+                if (c1) std::fill(orow, orow + cols, srow[0]);
+                else std::memcpy(orow, srow, cols * sizeof(T));
+            });
             return out;
         } else {
             throw std::logic_error("bitwise broadcast: not an integer dtype");

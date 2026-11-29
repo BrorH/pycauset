@@ -1027,3 +1027,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   a bool triangle; for a scalar, f(0, k) is computed by the same comparison on a 1 x 1 zero), and
   bool results of & | ^ between two matrices keep the structure too (the resolver's rules asked
   for a writable stand-in dtype): the links C & ~((C @ C) > 0) are a bool triangle.
+- Speed of the scalar forms (n = 4000, after the structure change above showed them slow): a
+  scalar operand of & | ^ was broadcast into an n x n copy element by element (`A & 3` 0.24 s,
+  NumPy 0.015 s); comparisons widened the matrix to int64 first and switched on the operator per
+  element (`T > 4` 0.049 s, NumPy 0.008 s); a bit triangle went out to dense bits through int64
+  rows (`~C`, `C == 0` 0.05 s). Now the broadcast fills or copies rows, a comparison against a
+  1 x 1 operand reads the matrix in its own dtype (in place or a tile of rows; a bool matrix by
+  its words from f(0, k) and f(1, k)), the operator is a template argument, and a plain bit
+  triangle is written out by word shifts. After: `A & 3` 0.012 s, `T > 4` 0.007 s, `C & True`
+  0.0013 s, `C == 0` 0.0006 s (NumPy 0.008-0.015 s). The tile helpers moved to
+  `math/TileRead.hpp` (Bitwise.cpp and Compare.cpp share them).
+- `pytest tests` (atlas and the rest in one run) failed three derived-cache tests: importing
+  tests/atlas/atlas.py turns the cache off for the process. The root conftest now sets it per
+  test (off in tests/atlas, on elsewhere).

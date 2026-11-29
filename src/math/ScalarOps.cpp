@@ -920,6 +920,26 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
         uint64_t* words = out->data();
         const uint64_t stride = out->stride_bytes() / 8;
+        // A plain bit triangle (a causal matrix): each packed row shifted into place, word by
+        // word (through int64 rows, ~C at n = 4000 took 0.05 s, NumPy 0.01 s; review session 10).
+        if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&a); t && is_plain(a)) {
+            const auto* src = reinterpret_cast<const uint8_t*>(t->data());
+            debug_trace::set_last("convert.bit_triangle");
+            ParallelFor(0, rows, [&](size_t i) {
+                const uint64_t nb = t->row_bits(i);
+                if (nb == 0) return;
+                const uint64_t* r = reinterpret_cast<const uint64_t*>(src + t->get_row_offset(i));
+                const uint64_t fc = t->first_col(i), w0 = fc / 64, sh = fc % 64, nw = (nb + 63) / 64;
+                const uint64_t dw = (cols + 63) / 64;
+                uint64_t* w = words + i * stride;
+                for (uint64_t k = 0; k < nw; ++k) {
+                    w[w0 + k] |= r[k] << sh;
+                    if (sh && w0 + k + 1 < dw) w[w0 + k + 1] |= r[k] >> (64 - sh);
+                }
+                if (cols % 64) w[dw - 1] &= (uint64_t{1} << (cols % 64)) - 1;  // padding stays zero
+            });
+            return out;
+        }
         const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
         std::vector<int64_t> buf(std::min(block, rows) * cols);
         bool typed = true;

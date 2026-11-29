@@ -3362,3 +3362,46 @@ def test_comparisons_keep_a_triangle_or_diagonal():
     links = c & ~((c @ c) > 0)
     assert type(links) is pc.TriangularMatrix and links.dtype == "bool"
     np.testing.assert_array_equal(to_np(links), (ci > 0) & ~((ci @ ci) > 0))
+
+
+def test_scalar_bitwise_and_comparison_fast_paths_as_numpy():
+    # Session 10: a scalar operand was broadcast into an n x n copy element by element, the
+    # comparison widened its matrix to int64 first, and a bit triangle went out through int64
+    # rows. The bulk paths (fill / row copy, the matrix in its own dtype, word shifts) must give
+    # NumPy's values for every orientation, dtype, storage and view.
+    rng = np.random.default_rng(10)
+    for n in (1, 2, 63, 64, 65, 130):
+        c = pc.causal_matrix(n, seed=n)
+        cn = to_np(c)
+        refl = pc._native._pack_as(pc.matrix(np.triu(np.ones((n, n), dtype=bool))), "triangular", True)
+        for m, a in ((c, cn), (refl, np.triu(np.ones((n, n), dtype=bool))), (c.T, cn.T)):
+            for k in (True, False, 0, 1, 2, -1):
+                for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
+                    np.testing.assert_array_equal(to_np(op(m, k)), op(a, k), err_msg=f"{n} {op} {k}")
+                    np.testing.assert_array_equal(to_np(op(k, m)), op(k, a), err_msg=f"{n} {k} {op}")
+            for k in (True, False):
+                for op in (operator.and_, operator.or_, operator.xor):
+                    np.testing.assert_array_equal(to_np(op(m, k)), op(a, k))
+                    np.testing.assert_array_equal(to_np(op(k, m)), op(k, a))
+            np.testing.assert_array_equal(to_np(~m), ~a)
+        for dt in (np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint64, np.float32, np.float64):
+            x = rng.integers(0, 9, (n, n)).astype(dt)
+            if np.issubdtype(dt, np.floating) and n > 1:
+                x[0, 1] = np.nan
+            tri = np.triu(x)
+            d = pc.matrix(x)
+            t = pc._native._pack_as(pc.matrix(tri), "triangular", True)
+            for m, a in ((d, x), (t, tri), (d.T, x.T), (t.T, tri.T), (d * 2, x * 2)):
+                for k in (4, 4.5, -1, np.nan):
+                    if np.issubdtype(dt, np.unsignedinteger) and k == -1 and dt == np.uint64:
+                        continue
+                    for op in (operator.lt, operator.ge, operator.eq, operator.ne):
+                        np.testing.assert_array_equal(to_np(op(m, k)), op(a, k), err_msg=f"{dt} {n} {op} {k}")
+                        np.testing.assert_array_equal(to_np(op(k, m)), op(k, a), err_msg=f"{dt} {n} {k} {op}")
+                if np.issubdtype(dt, np.integer):
+                    for op in (operator.and_, operator.or_, operator.xor):
+                        np.testing.assert_array_equal(to_np(op(m, 3)), op(a, dt(3)))
+                        np.testing.assert_array_equal(to_np(op(3, m)), op(dt(3), a))
+            if np.issubdtype(dt, np.integer):
+                v = rng.integers(0, 9, n).astype(dt)
+                np.testing.assert_array_equal(to_np(d | pc.vector(v)), x | v)

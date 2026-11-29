@@ -20,6 +20,15 @@ pc._native._set_lazy(LAZY)
 requires_lazy = pytest.mark.skipif(not LAZY, reason="asserts a lazy result; PYCAUSET_LAZY=0")
 
 
+@pytest.fixture(autouse=True)
+def _derived_cache_per_suite(request):
+    """The derived cache is on, as for users, except in tests/atlas, whose calls must reach the
+    kernels (tests/atlas/atlas.py turns it off on import; in one `pytest tests` run that left
+    it off for every later cache test)."""
+    pc._native._set_derived_cache("atlas" not in request.node.path.parts)
+    yield
+
+
 def to_np(x):
     """Export any pycauset object (or scalar) to NumPy, bypassing the size guard."""
     if isinstance(x, (bool, int, float, complex, np.generic, np.ndarray)):
