@@ -880,7 +880,26 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
     return std::make_tuple(std::move(q), std::move(r));
 }
 
+static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
+    const MatrixBase& a, bool full_matrices, bool compute_uv);
+
+// Singular values alone (compute_uv=False: svdvals, cond, ...) come from the derived-value cache
+// (review PLAN D.2, as eigvals): repeated calls on unchanged storage reuse them. Keyed on the
+// caller's matrix, before the write-out below (a fresh copy each call).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd(
+    const MatrixBase& a, bool full_matrices, bool compute_uv)
+{
+    if (!compute_uv) {
+        auto s = cached_vector(a, "svdvals", [&] { return std::get<1>(svd_compute(a, full_matrices, false)); });
+        const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+        auto u = ObjectFactory::create_matrix(a.rows(), 0, dt, Structure::DENSE, "");
+        auto vt = ObjectFactory::create_matrix(0, a.cols(), dt, Structure::DENSE, "");
+        return std::make_tuple(std::move(u), std::move(s), std::move(vt));
+    }
+    return svd_compute(a, full_matrices, true);
+}
+
+static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
     const MatrixBase& a, bool full_matrices, bool compute_uv)
 {
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
@@ -890,7 +909,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
         const DataType in = a.get_data_type();
         const DataType want = lapack_dtype(in, in);
         if (a.get_structure() != Structure::DENSE || in != want || !is_plain(a)) {
-            return svd(*convert(a, want), full_matrices, compute_uv);
+            return svd_compute(*convert(a, want), full_matrices, compute_uv);
         }
     }
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);

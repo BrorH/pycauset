@@ -178,3 +178,23 @@ def test_saving_a_window_or_a_scaled_view_keeps_values_right(tmp_path):
     s = mat * 3.0
     pc.save(s, tmp_path / "s.pycauset")
     assert complex(pc.determinant(pc.load(tmp_path / "s.pycauset"))) == pytest.approx(np.linalg.det(3 * a))
+
+
+def test_D2_singular_values_are_cached(m):
+    """PLAN D.2: svdvals (and every compute_uv=False SVD) came from LAPACK on each call."""
+    mat, a = m
+    s1 = pc.svdvals(mat)
+    before = _hits()
+    s2 = pc.svdvals(mat)
+    assert _hits() == before + 1
+    np.testing.assert_allclose(np.asarray(s2), np.linalg.svd(a, compute_uv=False))
+    s2[0] = -1.0  # an independent copy
+    np.testing.assert_allclose(np.asarray(pc.svd(mat, compute_uv=False)), np.linalg.svd(a, compute_uv=False))
+    np.testing.assert_allclose(np.asarray(s1), np.linalg.svd(a, compute_uv=False))
+    np.testing.assert_allclose(np.asarray(pc.svdvals(mat.T * 2)), np.linalg.svd(a.T * 2, compute_uv=False))
+    mat[0, 0] = 9.0  # a write invalidates
+    a2 = a.copy(); a2[0, 0] = 9.0
+    np.testing.assert_allclose(np.asarray(pc.svdvals(mat)), np.linalg.svd(a2, compute_uv=False))
+    i = pc.matrix(np.array([[3, 0], [0, 4]], np.int8))
+    np.testing.assert_allclose(np.asarray(pc.svdvals(i)), [4.0, 3.0])
+    assert pc.svdvals(i).dtype == "float64"
