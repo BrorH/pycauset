@@ -35,6 +35,7 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include <cstring>
 #include <utility>
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
@@ -799,22 +800,22 @@ namespace {
 
 // a op k exactly per element in int64 / uint64 (the bound passed 64 bits): OverflowError on an
 // actual overflow. Rare, so the plain typed row reader.
-std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, __int128 k, bool to_signed) {
+std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed) {
     const uint64_t rows = a.rows(), cols = a.cols();
     const bool ua = a.get_data_type() == DataType::UINT64;
     std::vector<int64_t> x(rows * cols);
     std::unique_ptr<MatrixBase> h;
     if (!x.empty() && !read_rows(a, 0, rows, x.data())) { h = write_out(a); read_rows(*h, 0, rows, x.data()); }
     auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
-    const __int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
-    const __int128 hi = to_signed ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
-                                  : static_cast<__int128>(std::numeric_limits<uint64_t>::max());
+    const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+    const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                  : static_cast<int128>(std::numeric_limits<uint64_t>::max());
     debug_trace::set_last("scalar.checked_int64");
     std::atomic<bool> overflow{false};
     ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
         for (size_t q = k0; q < k1; ++q) {
-            const __int128 v = ua ? static_cast<__int128>(static_cast<uint64_t>(x[q])) : static_cast<__int128>(x[q]);
-            __int128 r = 0;
+            const int128 v = ua ? static_cast<int128>(static_cast<uint64_t>(x[q])) : static_cast<int128>(x[q]);
+            int128 r = 0;
             switch (op) {
                 case ScalarOpKind::Add: r = v + k; break;
                 case ScalarOpKind::Sub: r = v - k; break;
@@ -1296,6 +1297,13 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     return {nonbinary.load(), lower.load()};
 }
 
+// `x`, as an expression that depends on `tag`: inside a generic lambda nested in another, a branch
+// that names only the outer lambda's types is checked by Clang for every outer instantiation,
+// though `if constexpr` on the inner parameter discards it (GCC defers it). Naming `x` through the
+// inner parameter defers it on both.
+template <typename Tag, typename X>
+const X& dependent_on(Tag, const X& x) { return x; }
+
 // The stored region of a (view applied) copied into a new matrix of structure s in a's dtype.
 // Exact for every dtype: one typed read into a plain dense copy (none when a is plain dense
 // already), then whole stored rows copied (memcpy; bit rows shifted into place). Entries outside
@@ -1338,6 +1346,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
             if constexpr (offered<S, T>()) {
                 auto& dst = static_cast<typename ClassOf<S, T>::type&>(*out);
                 using E = T;
+                const auto& srcd = dependent_on(st, src);  // the bool / packed branches below
                 constexpr bool packed_rows = S == Structure::TRIANGULAR || S == Structure::SYMMETRIC ||
                                              S == Structure::ANTISYMMETRIC || S == Structure::HERMITIAN ||
                                              S == Structure::SKEW_HERMITIAN;
@@ -1345,8 +1354,8 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                     for (uint64_t i = 0; i < n; ++i) dst.set_diagonal(i, E(src.get(i, i)));
                 } else if constexpr (S == Structure::TRIANGULAR && std::is_same_v<T, bool>) {
                     // Bit rows: row i of the triangle holds columns first_col(i).. from bit 0.
-                    const uint64_t* sw = src.data();
-                    const uint64_t sstride = src.stride_bytes() / 8;
+                    const uint64_t* sw = srcd.data();
+                    const uint64_t sstride = srcd.stride_bytes() / 8;
                     const uint64_t src_words = (cols + 63) / 64;
                     uint64_t* dw = dst.data();
                     ParallelFor(0, n, [&](size_t i) {
@@ -1364,8 +1373,8 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                     });
                 } else if constexpr (packed_rows && std::is_same_v<T, bool>) {
                     // Bool symmetric storage is one byte per element: the dense bit rows unpacked.
-                    const uint64_t* sw = src.data();
-                    const uint64_t sstride = src.stride_bytes() / 8;
+                    const uint64_t* sw = srcd.data();
+                    const uint64_t sstride = srcd.stride_bytes() / 8;
                     char* base = reinterpret_cast<char*>(dst.data());
                     ParallelFor(0, n, [&](size_t i) {
                         const uint64_t first = (S == Structure::TRIANGULAR && !diag) ? i + 1 : i;
@@ -1376,7 +1385,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                         for (uint64_t i = 0; i < n; ++i) dst.set(i, i, src.get(i, i));  // the diagonal checks
                     }
                 } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
-                    const T* sp = src.data();
+                    const T* sp = srcd.data();
                     char* base = reinterpret_cast<char*>(dst.data());
                     ParallelFor(0, n, [&](size_t i) {
                         const uint64_t first = (S == Structure::TRIANGULAR && !diag) ? i + 1 : i;

@@ -32,6 +32,7 @@
 #include <cctype>
 #include <optional>
 #include <string>
+#include "pycauset/core/Int128.hpp"
 
 namespace {
 
@@ -57,19 +58,19 @@ inline pycauset::promotion::BinaryOp parse_op(const std::string& s_raw) {
 
 namespace {
 // A 128-bit integer as decimal text and back (the container's integers are 64-bit).
-std::string int128_digits(__int128 v) {
+std::string int128_digits(pycauset::int128 v) {
     const bool neg = v < 0;
-    unsigned __int128 u = neg ? static_cast<unsigned __int128>(-(v + 1)) + 1 : static_cast<unsigned __int128>(v);
+    pycauset::uint128 u = neg ? static_cast<pycauset::uint128>(-(v + 1)) + 1 : static_cast<pycauset::uint128>(v);
     std::string digits;
     do { digits.insert(digits.begin(), static_cast<char>('0' + static_cast<int>(u % 10))); u /= 10; } while (u);
     if (neg) digits.insert(digits.begin(), '-');
     return digits;
 }
-__int128 int128_parse(const std::string& digits) {
-    unsigned __int128 v = 0;
+pycauset::int128 int128_parse(const std::string& digits) {
+    pycauset::uint128 v = 0;
     const bool neg = !digits.empty() && digits[0] == '-';
     for (size_t k = neg ? 1 : 0; k < digits.size(); ++k) v = v * 10 + static_cast<unsigned>(digits[k] - '0');
-    return neg ? -static_cast<__int128>(v - 1) - 1 : static_cast<__int128>(v);
+    return neg ? -static_cast<pycauset::int128>(v - 1) - 1 : static_cast<pycauset::int128>(v);
 }
 }  // namespace
 

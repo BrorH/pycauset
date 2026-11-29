@@ -13,6 +13,7 @@
 
 #include <complex>
 #include <cstdint>
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
@@ -22,7 +23,7 @@ class VectorBase;
 struct ReductionValue {
     enum class Kind { Int, Real, Complex };
     Kind kind = Kind::Real;
-    __int128 i = 0;
+    int128 i = 0;
     double r = 0.0;
     std::complex<double> c{0.0, 0.0};
 };

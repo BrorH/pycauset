@@ -12,6 +12,7 @@
 #include <optional>
 
 #include "pycauset/core/Types.hpp"
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
@@ -20,7 +21,7 @@ class VectorBase;
 struct ScalarArg;
 
 struct IntRange {
-    __int128 lo = 0, hi = 0;
+    int128 lo = 0, hi = 0;
 };
 
 // The exact range of an integer or bool operand's logical values (a scan when not kept); none

@@ -45,6 +45,7 @@
 #endif
 
 #include "CpuKernelsCommon.hpp"
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
@@ -87,14 +88,14 @@ namespace {
 
 namespace {
     // Exact integer accumulation for the matmul kernels: 128 bits hold any 64 x 64-bit product.
-    inline __int128 checked_add_i128(__int128 a, __int128 b) {
-        __int128 out;
-        if (__builtin_add_overflow(a, b, &out)) throw std::overflow_error("Integer matmul overflow: accumulator overflow");
+    inline int128 checked_add_i128(int128 a, int128 b) {
+        int128 out;
+        if (add_overflow(a, b, &out)) throw std::overflow_error("Integer matmul overflow: accumulator overflow");
         return out;
     }
     template <typename T>
-    inline void check_fits(__int128 v) {
-        if (v < static_cast<__int128>((std::numeric_limits<T>::min)()) || v > static_cast<__int128>((std::numeric_limits<T>::max)())) {
+    inline void check_fits(int128 v) {
+        if (v < static_cast<int128>((std::numeric_limits<T>::min)()) || v > static_cast<int128>((std::numeric_limits<T>::max)())) {
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
         }
     }
@@ -312,11 +313,11 @@ namespace {
         // and uint64 values >= 2**63 were read as negative; review 3.6 C-1.)
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             size_t block_size = 64;
-            const __int128 lo = static_cast<__int128>((std::numeric_limits<T>::min)());
-            const __int128 hi = static_cast<__int128>((std::numeric_limits<T>::max)());
+            const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
+            const int128 hi = static_cast<int128>((std::numeric_limits<T>::max)());
 
             ParallelBlockMap(m, n, block_size, [&](size_t i_start, size_t i_end, size_t j_start, size_t j_end) {
-                std::vector<__int128> sums(j_end - j_start);
+                std::vector<int128> sums(j_end - j_start);
 
                 for (size_t i = i_start; i < i_end; ++i) {
                     for (size_t jj = 0; jj < sums.size(); ++jj) {
@@ -325,12 +326,12 @@ namespace {
                     for (size_t k_start = 0; k_start < k; k_start += block_size) {
                         const size_t k_end = std::min(k_start + block_size, static_cast<size_t>(k));
                         for (size_t kk = k_start; kk < k_end; ++kk) {
-                            const __int128 val_a = static_cast<__int128>(a_data[idx_a(static_cast<uint64_t>(i), static_cast<uint64_t>(kk))]);
+                            const int128 val_a = static_cast<int128>(a_data[idx_a(static_cast<uint64_t>(i), static_cast<uint64_t>(kk))]);
                             if (val_a == 0) continue;
                             for (size_t jj = 0; jj < sums.size(); ++jj) {
                                 const uint64_t j = static_cast<uint64_t>(j_start + jj);
-                                const __int128 val_b = static_cast<__int128>(b_data[idx_b(static_cast<uint64_t>(kk), j)]);
-                                if (__builtin_add_overflow(sums[jj], val_a * val_b, &sums[jj])) {
+                                const int128 val_b = static_cast<int128>(b_data[idx_b(static_cast<uint64_t>(kk), j)]);
+                                if (add_overflow(sums[jj], val_a * val_b, &sums[jj])) {
                                     throw std::overflow_error("Integer matmul overflow: accumulator overflow");
                                 }
                             }
@@ -338,7 +339,7 @@ namespace {
                     }
 
                     for (size_t jj = 0; jj < sums.size(); ++jj) {
-                        const __int128 s = sums[jj];
+                        const int128 s = sums[jj];
                         if (s < lo || s > hi) {
                             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                         }
@@ -613,7 +614,7 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
             const uint64_t c0 = c_diag ? i : i + 1;
             T* c_row = reinterpret_cast<T*>(c_base + C->get_row_offset(i));
             for (uint64_t j = c0; j < n; ++j) {
-                if constexpr (std::is_integral_v<T>) check_fits<T>(static_cast<__int128>(acc[j - k0]));
+                if constexpr (std::is_integral_v<T>) check_fits<T>(static_cast<int128>(acc[j - k0]));
                 c_row[j - c0] = static_cast<T>(acc[j - k0]);
             }
         });
@@ -644,7 +645,7 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         // up to n ~ 1290 for C^3), int64 when they fit 64 bits, else 128 bits checked.
         if (fits(static_cast<uint64_t>((std::numeric_limits<int32_t>::max)()))) run.template operator()<int32_t, false>();
         else if (fits(kMax)) run.template operator()<int64_t, false>();
-        else run.template operator()<__int128, true>();
+        else run.template operator()<int128, true>();
     } else {
         run.template operator()<double, false>();
     }
@@ -662,7 +663,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     if (!A || !B || !C) return false;
     if (C->is_transposed()) throw std::invalid_argument("CpuSolver::matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
-    using Acc = std::conditional_t<std::is_integral_v<T>, __int128, T>;  // exact (review 3.6 C-1)
+    using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact (review 3.6 C-1)
     const uint64_t m = A->rows(), k = A->cols(), n = B->cols();
     const bool a_packed = !A->is_transposed();
     const bool b_rows = !B->is_transposed();

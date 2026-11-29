@@ -24,14 +24,15 @@
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 namespace {
 
 
-__int128 checked_add(__int128 a, __int128 b) {
-    __int128 out;
-    if (__builtin_add_overflow(a, b, &out)) throw std::overflow_error("sum: integer result does not fit 128 bits");
+int128 checked_add(int128 a, int128 b) {
+    int128 out;
+    if (add_overflow(a, b, &out)) throw std::overflow_error("sum: integer result does not fit 128 bits");
     return out;
 }
 
@@ -42,17 +43,17 @@ Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero) {
     ParallelFor(0, rows, [&](size_t i) { partial[i] = row_sum(static_cast<uint64_t>(i)); });
     Acc total = zero;
     for (const Acc& p : partial) {
-        if constexpr (std::is_same_v<Acc, __int128>) total = checked_add(total, p);
+        if constexpr (std::is_same_v<Acc, int128>) total = checked_add(total, p);
         else total += p;
     }
     return total;
 }
 
 // Number of set bits of a bit triangle (strict or with diagonal): row popcounts.
-__int128 count_ones(const TriangularMatrix<bool>& c) {
+int128 count_ones(const TriangularMatrix<bool>& c) {
     const uint64_t n = c.base_rows();
     const auto* base = reinterpret_cast<const char*>(c.data());
-    return sum_rows<__int128>(n, [&](uint64_t i) -> __int128 {
+    return sum_rows<int128>(n, [&](uint64_t i) -> int128 {
         const uint64_t len = c.row_bits(i);  // bits in row i
         if (len == 0) return 0;
         const uint64_t* w = reinterpret_cast<const uint64_t*>(base + c.get_row_offset(i));
@@ -62,13 +63,13 @@ __int128 count_ones(const TriangularMatrix<bool>& c) {
         const uint64_t tail = len % 64;
         cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
         return cnt;
-    }, __int128(0));
+    }, int128(0));
 }
 
-__int128 count_ones(const DenseMatrix<bool>& m) {
+int128 count_ones(const DenseMatrix<bool>& m) {
     const uint64_t rows = m.base_rows(), cols = m.base_cols();
     const auto* base = reinterpret_cast<const char*>(m.data());
-    return sum_rows<__int128>(rows, [&](uint64_t i) -> __int128 {
+    return sum_rows<int128>(rows, [&](uint64_t i) -> int128 {
         const uint64_t* w = reinterpret_cast<const uint64_t*>(base + i * m.stride_bytes());
         const uint64_t words = (cols + 63) / 64;
         uint64_t cnt = 0;
@@ -77,22 +78,22 @@ __int128 count_ones(const DenseMatrix<bool>& m) {
             cnt += std::popcount(tail ? (w[k] & ((1ULL << tail) - 1)) : w[k]);
         }
         return cnt;
-    }, __int128(0));
+    }, int128(0));
 }
 
 // Sum of len stored integers, each scaled by k with NumPy's wrap. Small types with k == 1
 // accumulate in int64 (|x| < 2^32 and len < 2^31: exact; it vectorizes), others in 128 bits.
 template <typename T>
-__int128 chunk_sum_int(const T* __restrict p, uint64_t len, int64_t k) {
+int128 chunk_sum_int(const T* __restrict p, uint64_t len, int64_t k) {
     if (k == 1 && sizeof(T) <= 4 && len < (uint64_t{1} << 31)) {
         int64_t a0 = 0, a1 = 0;
         uint64_t i = 0;
         for (; i + 2 <= len; i += 2) { a0 += static_cast<int64_t>(p[i]); a1 += static_cast<int64_t>(p[i + 1]); }
         if (i < len) a0 += static_cast<int64_t>(p[i]);
-        return static_cast<__int128>(a0) + a1;
+        return static_cast<int128>(a0) + a1;
     }
-    __int128 acc = 0;
-    for (uint64_t i = 0; i < len; ++i) acc += k == 1 ? static_cast<__int128>(p[i]) : scalar::wrap_scale<T>(p[i], k);
+    int128 acc = 0;
+    for (uint64_t i = 0; i < len; ++i) acc += k == 1 ? static_cast<int128>(p[i]) : scalar::wrap_scale<T>(p[i], k);
     return acc;  // len < 2^40 values below 2^64: no overflow
 }
 
@@ -169,7 +170,7 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
 }
 
 // int32 value k*x with NumPy's wrap (the closure's logical dtype).
-__int128 wrap32(int64_t k, int32_t x) { return scalar::wrap_scale<int32_t>(x, k); }
+int128 wrap32(int64_t k, int32_t x) { return scalar::wrap_scale<int32_t>(x, k); }
 
 // Elements to visit in row i: all columns, or just the diagonal for diagonal/identity.
 template <typename F>
@@ -255,7 +256,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m); c && !c->is_materialized() &&
                                                                   c->zero() == 0 && scalar::is_exact_int_factor(f)) {
         const int64_t k = static_cast<int64_t>(f.real());
-        const __int128 ones = count_ones(c->bits());
+        const int128 ones = count_ones(c->bits());
         const int32_t one = c->one();
         out.kind = ReductionValue::Kind::Int;
         out.i = c->sign() > 0 ? 2 * ones * wrap32(k, one) : ones * (wrap32(k, one) + wrap32(k, static_cast<int32_t>(-one)));
@@ -269,10 +270,10 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     if (const auto* v = dynamic_cast<const BitScaledMatrix<int32_t>*>(&m); v && !v->is_materialized() &&
                                                                        !m.is_subview() && scalar::is_exact_int_factor(f)) {
         const int64_t k = static_cast<int64_t>(f.real());
-        const __int128 n = static_cast<__int128>(m.rows());
+        const int128 n = static_cast<int128>(m.rows());
         const auto& bits = v->bits();
-        const __int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-        const __int128 ones = count_ones(bits);
+        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+        const int128 ones = count_ones(bits);
         out.kind = ReductionValue::Kind::Int;
         out.i = ones * wrap32(k, v->one()) + (cells - ones) * wrap32(k, v->zero());
         if (v->diag()) out.i += n * wrap32(k, *v->diag());
@@ -299,26 +300,26 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
         const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;
-        out.i = visit_matrix(m, [&](const auto& typed) -> __int128 {
+        out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (!std::is_integral_v<T>) {
                 throw std::logic_error("sum: integer path on a non-integer matrix");
             } else {
                 if constexpr (!std::is_same_v<T, bool>) {
                     using M = std::decay_t<decltype(typed)>;
-                    if (auto r = bulk_sum<__int128, T, M>(
+                    if (auto r = bulk_sum<int128, T, M>(
                             typed, m, [k](const T* p, uint64_t len) { return chunk_sum_int<T>(p, len, k); },
-                            [](__int128 a, __int128 b) { return checked_add(a, b); }))
+                            [](int128 a, int128 b) { return checked_add(a, b); }))
                         return *r;
                 }
-                return sum_rows<__int128>(m.rows(), [&](uint64_t i) -> __int128 {
-                    __int128 acc = 0;
+                return sum_rows<int128>(m.rows(), [&](uint64_t i) -> int128 {
+                    int128 acc = 0;
                     for_row(m, i, [&](uint64_t j) {
                         if constexpr (std::is_same_v<T, bool>) acc += typed.get(i, j) ? 1 : 0;
                         else acc += scalar::wrap_scale<T>(typed.get(i, j), k);
                     });
                     return acc;
-                }, __int128(0));
+                }, int128(0));
             }
         });
         return out;
@@ -380,12 +381,12 @@ static ReductionValue trace_compute(const MatrixBase& m) {
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
         const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;
-        out.i = visit_matrix(m, [&](const auto& typed) -> __int128 {
+        out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (!std::is_integral_v<T>) {
                 throw std::logic_error("trace: integer path on a non-integer matrix");
             } else {
-                __int128 acc = 0;
+                int128 acc = 0;
                 for (uint64_t i = 0; i < n; ++i) {
                     if constexpr (std::is_same_v<T, bool>) acc += typed.get(i, i) ? 1 : 0;
                     else acc = checked_add(acc, scalar::wrap_scale<T>(typed.get(i, i), k));
@@ -554,9 +555,9 @@ std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>
     ReductionValue a, b;
     if constexpr (std::is_integral_v<T>) {
         const int64_t k = static_cast<int64_t>(f.real());
-        __int128 l = static_cast<__int128>(lo) * k, h = static_cast<__int128>(hi) * k;
+        int128 l = static_cast<int128>(lo) * k, h = static_cast<int128>(hi) * k;
         if (k < 0) std::swap(l, h);
-        if (l < static_cast<__int128>(std::numeric_limits<T>::min()) || h > static_cast<__int128>(std::numeric_limits<T>::max()))
+        if (l < static_cast<int128>(std::numeric_limits<T>::min()) || h > static_cast<int128>(std::numeric_limits<T>::max()))
             return std::nullopt;  // could wrap: the element-wise reader
         a.kind = b.kind = ReductionValue::Kind::Int;
         a.i = l;
@@ -576,7 +577,7 @@ std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>
     return Extremes{a, b};
 }
 
-ReductionValue int_value(__int128 v) {
+ReductionValue int_value(int128 v) {
     ReductionValue r;
     r.kind = ReductionValue::Kind::Int;
     r.i = v;
@@ -604,7 +605,7 @@ Extremes extremes_compute(const MatrixBase& m) {
             } else if constexpr (std::is_integral_v<T>) {
                 if (scalar::is_exact_int_factor(f)) {
                     x.kind = ReductionValue::Kind::Int;
-                    x.i = static_cast<__int128>(scalar::wrap_scale(raw, static_cast<int64_t>(f.real())));
+                    x.i = static_cast<int128>(scalar::wrap_scale(raw, static_cast<int64_t>(f.real())));
                     return;
                 }
             }
@@ -627,7 +628,7 @@ Extremes extremes_compute(const MatrixBase& m) {
     }
     if (dt == DataType::BIT) {
         const ReductionValue ones = sum(m);
-        const __int128 cells = static_cast<__int128>(m.rows()) * m.cols();
+        const int128 cells = static_cast<int128>(m.rows()) * m.cols();
         return {int_value(ones.i == cells ? 1 : 0), int_value(ones.i > 0 ? 1 : 0)};
     }
     if (dt != DataType::FLOAT16 && !is_complex_dtype(dt)) {

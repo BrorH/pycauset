@@ -13,13 +13,14 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 namespace {
 
-constexpr __int128 kCap = static_cast<__int128>(1) << 126;  // saturation (far past 64 bits)
+constexpr int128 kCap = static_cast<int128>(1) << 126;  // saturation (far past 64 bits)
 
-__int128 sat(__int128 v) { return std::clamp(v, -kCap, kCap); }
+int128 sat(int128 v) { return std::clamp(v, -kCap, kCap); }
 
 std::optional<IntRange> from_extremes(const Extremes& e) {
     if (e.lo.kind != ReductionValue::Kind::Int || e.hi.kind != ReductionValue::Kind::Int) return std::nullopt;
@@ -30,12 +31,12 @@ struct IntType {
     DataType dt;
     bool is_signed;
     int bits;
-    __int128 lo, hi;
+    int128 lo, hi;
 };
 
-constexpr __int128 smin(int bits) { return -(static_cast<__int128>(1) << (bits - 1)); }
-constexpr __int128 smax(int bits) { return (static_cast<__int128>(1) << (bits - 1)) - 1; }
-constexpr __int128 umax(int bits) { return (static_cast<__int128>(1) << bits) - 1; }
+constexpr int128 smin(int bits) { return -(static_cast<int128>(1) << (bits - 1)); }
+constexpr int128 smax(int bits) { return (static_cast<int128>(1) << (bits - 1)) - 1; }
+constexpr int128 umax(int bits) { return (static_cast<int128>(1) << bits) - 1; }
 
 const IntType kTypes[] = {
     {DataType::INT8, true, 8, smin(8), smax(8)},       {DataType::UINT8, false, 8, 0, umax(8)},
@@ -68,7 +69,7 @@ std::optional<IntRange> int_range(const VectorBase& v) {
 
 std::optional<IntRange> int_range(const ScalarArg& s) {
     if (s.kind != ScalarArg::Kind::Int || s.beyond_64_bits) return std::nullopt;
-    const __int128 v = s.negative ? static_cast<__int128>(s.i) : static_cast<__int128>(s.u);
+    const int128 v = s.negative ? static_cast<int128>(s.i) : static_cast<int128>(s.u);
     return IntRange{v, v};
 }
 
@@ -79,17 +80,17 @@ IntRange range_neg(IntRange a) { return {-a.hi, -a.lo}; }
 IntRange range_mul(IntRange a, IntRange b) {
     // Operands are within 64 bits (or saturated): a product of two saturated values is clamped
     // by sign instead of computed.
-    auto mul = [](__int128 x, __int128 y) -> __int128 {
-        __int128 out;
-        if (__builtin_mul_overflow(x, y, &out)) return ((x < 0) != (y < 0)) ? -kCap : kCap;
+    auto mul = [](int128 x, int128 y) -> int128 {
+        int128 out;
+        if (mul_overflow(x, y, &out)) return ((x < 0) != (y < 0)) ? -kCap : kCap;
         return sat(out);
     };
-    const __int128 c[] = {mul(a.lo, b.lo), mul(a.lo, b.hi), mul(a.hi, b.lo), mul(a.hi, b.hi)};
+    const int128 c[] = {mul(a.lo, b.lo), mul(a.lo, b.hi), mul(a.hi, b.lo), mul(a.hi, b.hi)};
     return {*std::min_element(c, c + 4), *std::max_element(c, c + 4)};
 }
 
 IntRange range_scale(IntRange a, uint64_t k) {
-    const __int128 kk = static_cast<__int128>(k);
+    const int128 kk = static_cast<int128>(k);
     return range_mul(a, IntRange{kk, kk});  // k terms each in [lo, hi]: [k lo, k hi]
 }
 

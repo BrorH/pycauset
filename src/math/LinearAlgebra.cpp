@@ -43,6 +43,7 @@
 #include <cmath>
 #include <algorithm>
 #include <numeric>
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
@@ -290,20 +291,20 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     if (!x.empty() && !read_rows(a, 0, a.rows(), x.data())) { ha = write_out(a); read_rows(*ha, 0, a.rows(), x.data()); }
     if (!y.empty() && !read_rows(b, 0, b.rows(), y.data())) { hb = write_out(b); read_rows(*hb, 0, b.rows(), y.data()); }
     auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
-    const __int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
-    const __int128 hi = to_signed ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
-                                  : static_cast<__int128>(std::numeric_limits<uint64_t>::max());
+    const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+    const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                  : static_cast<int128>(std::numeric_limits<uint64_t>::max());
     debug_trace::set_last("elementwise.checked_int64");
     std::atomic<bool> overflow{false};
-    auto val = [](const std::vector<int64_t>& v, bool u, uint64_t k) -> __int128 {
-        return u ? static_cast<__int128>(static_cast<uint64_t>(v[k])) : static_cast<__int128>(v[k]);
+    auto val = [](const std::vector<int64_t>& v, bool u, uint64_t k) -> int128 {
+        return u ? static_cast<int128>(static_cast<uint64_t>(v[k])) : static_cast<int128>(v[k]);
     };
     ParallelFor(0, rows, [&](size_t i) {
         for (uint64_t j = 0; j < cols; ++j) {
             const uint64_t ka = (a.rows() == 1 ? 0 : i) * a.cols() + (a.cols() == 1 ? 0 : j);
             const uint64_t kb = (b.rows() == 1 ? 0 : i) * b.cols() + (b.cols() == 1 ? 0 : j);
-            const __int128 p = val(x, ua, ka), q = val(y, ub, kb);
-            const __int128 r = op == Ew::Add ? p + q : op == Ew::Sub ? p - q : p * q;  // |p|, |q| < 2^64: exact
+            const int128 p = val(x, ua, ka), q = val(y, ub, kb);
+            const int128 r = op == Ew::Add ? p + q : op == Ew::Sub ? p - q : p * q;  // |p|, |q| < 2^64: exact
             if (r < lo || r > hi) { overflow = true; return; }
             if (to_signed) static_cast<DenseMatrix<int64_t>&>(*out).data()[i * cols + j] = static_cast<int64_t>(r);
             else static_cast<DenseMatrix<uint64_t>&>(*out).data()[i * cols + j] = static_cast<uint64_t>(r);
@@ -848,7 +849,7 @@ static E diag_elem(std::complex<double> z) {
 }
 
 template <typename E>
-static E diag_elem_from_int(__int128 v) {
+static E diag_elem_from_int(int128 v) {
     if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) return static_cast<E>(v);
     else return diag_elem<E>(std::complex<double>(static_cast<double>(v), 0.0));
 }
@@ -943,7 +944,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             // Value bounds (PLAN F1.4b): a path count of strict n x n triangles is at most n - 2
             // (the elements strictly between i and j), so C @ C is int8 / int16 / int32 by n: half
             // the memory of int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
-            const __int128 hi = m >= 2 ? static_cast<__int128>(m) - 2 : 0;
+            const int128 hi = m >= 2 ? static_cast<int128>(m) - 2 : 0;
             const DataType dt = bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
             std::unique_ptr<MatrixBase> res;
             if (dt == DataType::INT8) res = std::make_unique<TriangularMatrix<int8_t>>(m, saveas);
@@ -1018,14 +1019,14 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                 // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
                 // wrapped (review 3.6 C-1). The range ends are exact integers in double, except
                 // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
-                const __int128 lo = static_cast<__int128>(lo_d);
-                const __int128 hi = r == DataType::INT64 ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
-                                  : u64 ? static_cast<__int128>(std::numeric_limits<uint64_t>::max())
-                                        : static_cast<__int128>(hi_d);
-                std::vector<__int128> p(m);
+                const int128 lo = static_cast<int128>(lo_d);
+                const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                  : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
+                                        : static_cast<int128>(hi_d);
+                std::vector<int128> p(m);
                 for (uint64_t i = 0; i < m; ++i) {
-                    p[i] = u64 ? static_cast<__int128>(static_cast<uint64_t>(x[i])) * static_cast<uint64_t>(y[i])
-                               : static_cast<__int128>(x[i]) * y[i];
+                    p[i] = u64 ? static_cast<int128>(static_cast<uint64_t>(x[i])) * static_cast<uint64_t>(y[i])
+                               : static_cast<int128>(x[i]) * y[i];
                     if (p[i] < lo || p[i] > hi) {
                         throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                     }
@@ -1077,10 +1078,10 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                 std::vector<W> rows(std::min(block, m) * n);
                 const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
                 const bool u64 = r == DataType::UINT64;
-                const __int128 lo = static_cast<__int128>(lo_d);
-                const __int128 hi = r == DataType::INT64 ? static_cast<__int128>(std::numeric_limits<int64_t>::max())
-                                  : u64 ? static_cast<__int128>(std::numeric_limits<uint64_t>::max())
-                                        : static_cast<__int128>(hi_d);
+                const int128 lo = static_cast<int128>(lo_d);
+                const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                  : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
+                                        : static_cast<int128>(hi_d);
                 bool ok = true;
                 visit_matrix(*res, [&](auto& typed) {
                     using E = std::decay_t<decltype(typed.get(0, 0))>;
@@ -1094,8 +1095,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                                     const W t = rows[(i - i0) * n + j];
                                     const W f = d_tri ? d[i] : d[j];
                                     if constexpr (std::is_same_v<W, int64_t>) {
-                                        const __int128 v = u64 ? static_cast<__int128>(static_cast<uint64_t>(f)) * static_cast<uint64_t>(t)
-                                                               : static_cast<__int128>(f) * t;
+                                        const int128 v = u64 ? static_cast<int128>(static_cast<uint64_t>(f)) * static_cast<uint64_t>(t)
+                                                               : static_cast<int128>(f) * t;
                                         if (v < lo || v > hi)
                                             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                                         typed.set(i, j, diag_elem_from_int<E>(v));
