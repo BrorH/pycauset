@@ -1123,3 +1123,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   0.73 ms, NumPy 0.33); the extremes loop is a typed span with an AVX2 copy and 256 KiB chunks
   (int8 1024^2 max 985 -> 22 us, NumPy 17), floats through an omp simd reduction with the nan test
   as a sum of v - v (float32 1024^2 1475 -> 209 us, NumPy 160; float64 at 3000^2 2x NumPy).
+- TIMING.md regenerated: a full run on the merged branch (6,616 of 14,321 below 0.9x), then the
+  twelve changed operations re-timed: 6,466 below. dot's median 0.04x -> 0.49x, max / min 0.6x
+  -> 0.7x (structured classes and views read through the row reader), add / sub / mul 0.74-0.81x
+  -> 0.82-0.87x. The open speed items are in NEXT.md §6.
