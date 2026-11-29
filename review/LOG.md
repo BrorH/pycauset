@@ -1040,3 +1040,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - `pytest tests` (atlas and the rest in one run) failed three derived-cache tests: importing
   tests/atlas/atlas.py turns the cache off for the process. The root conftest now sets it per
   test (off in tests/atlas, on elsewhere).
+- Atlas timing of & | ^ ~ after the structure change: medians 0.69-0.90x NumPy (they were
+  ~1.0x): structured results were computed dense and packed (an identity or symmetric operand
+  written out n x n, then packed). Now the structure rule's kernel runs over the stored elements
+  when the operands share the result's packed layout (`bitwise_packed`, as + - * in
+  CpuElementwise; an identity is read as its diagonal, other dtypes converted keeping the
+  structure), `~` of a symmetric matrix is symmetric (it was dense; as `S | k`), the bool
+  symmetric storage (bytes: `C | C.T`) is packed by unpacking rows and combined byte-wise, and
+  closures and cast views (`C + C.T`, `2 * C`) materialize a stored row at a time from the bits
+  (set() per element: 8 ms at n = 1024; now 3.6 ms, still a serial bit loop). After: medians 1.0
+  (~) and 2.1-2.2x (& | ^). Left: `& | ^` of two int32 closures materialize both (8 ms at
+  n = 1024; NumPy's int32 op ~0.5 ms); combining the bits would be the fix.
+- F-146 (found there): an integer identity times a scalar was dense; fixed.

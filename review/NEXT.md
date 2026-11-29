@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,746 / 6,716 / 45 / 4 (`pytest tests`, atlas included: 6,791). A drop in a count is a failure to explain.
+Counts at the last commit: 6,749 / 6,719 / 45 / 4. A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -106,6 +106,12 @@ Counts at the last commit: 6,746 / 6,716 / 45 / 4 (`pytest tests`, atlas include
   adding an operation, a view or a structure. Exploratory sweeps run but not kept as tests
   (block matrices, special values, shapes, assignment, error classes) are clean apart from the
   documented rules and F-144 (open, low: inf inputs to inv / solve / complex det).
+- Bitwise and comparison speed (session 10, after their structure rules): scalar forms read the
+  matrix in its own dtype (`math/TileRead.hpp`), structured results are computed over the packed
+  storage (`bitwise_packed`), and closures / cast views materialize row by row. Atlas timing of
+  & | ^ medians 2.1-2.2x NumPy. A subset timing run (`python -m tests.atlas.timing and`) needs
+  `review/atlas/timing.json` from a full run, otherwise it rewrites TIMING.md with the subset
+  only (the json is not committed): regenerate TIMING.md from a full run only.
 - Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
   as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 

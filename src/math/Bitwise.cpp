@@ -13,11 +13,14 @@
 #include <cstring>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -26,9 +29,13 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/TileRead.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
+#include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
 namespace {
@@ -199,7 +206,130 @@ static structure::ResultStructure bitwise_structure(const MatrixBase& a, const M
 
 static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const MatrixBase& b, BitwiseOp op);
 
+// The structure rule's kernel (as the packed path of + - * in CpuElementwise): when the result
+// keeps a packed structure (triangle, symmetric, diagonal) and every matrix operand is stored in
+// that class with the result's element type and layout, read as stored (no factor, window or
+// conjugation; a triangle not transposed), the op runs over the stored elements; a 1 x 1
+// operand is a constant. An operand of the structure in another dtype (or an identity for a
+// diagonal result) is converted once, keeping its structure. Computed dense and packed, a
+// symmetric | symmetric took 3x NumPy's dense time (atlas timing, session 10). Null otherwise.
+template <typename C>
+static const C* stored_as(const MatrixBase& m, const MatrixBase& like) {
+    const auto* c = dynamic_cast<const C*>(&m);
+    // (Integer and bool values: a conjugation flag changes nothing.)
+    if (!c || m.get_structure() != like.get_structure() || m.is_subview() ||
+        m.get_scalar() != std::complex<double>(1.0, 0.0))
+        return nullptr;
+    if (m.get_structure() != Structure::SYMMETRIC && m.is_transposed()) return nullptr;  // a lower triangle; -A
+    if constexpr (requires { c->has_diagonal(); }) {
+        if (c->has_diagonal() != static_cast<const C&>(like).has_diagonal()) return nullptr;
+    }
+    if (c->require_mapper()->get_data_size() != like.require_mapper()->get_data_size()) return nullptr;
+    return c;
+}
+
+template <typename T, typename C>
+static std::unique_ptr<MatrixBase> packed_run(const MatrixBase& a, const MatrixBase& b, BitwiseOp op, DataType r,
+                                              const structure::ResultStructure& rs) {
+    auto res = ObjectFactory::create_matrix(a.rows() == 1 && a.cols() == 1 ? b.rows() : a.rows(),
+                                            a.rows() == 1 && a.cols() == 1 ? b.cols() : a.cols(), r, rs.structure,
+                                            std::string(), MatrixOptions{rs.has_diagonal});
+    auto* out = dynamic_cast<C*>(res.get());
+    if (!out) return nullptr;
+    // An operand: a constant (1 x 1), the stored elements, or null (not this layout).
+    struct Src { const T* p = nullptr; T k{}; bool scalar = false; std::unique_ptr<MatrixBase> hold; };
+    auto source = [&](const MatrixBase& m) -> std::optional<Src> {
+        Src s;
+        if (m.rows() == 1 && m.cols() == 1) {
+            s.hold = convert(m, r);
+            if constexpr (std::is_same_v<T, bool>) s.k = static_cast<const DenseMatrix<bool>&>(*s.hold).get(0, 0);
+            else s.k = static_cast<const DenseMatrix<T>&>(*s.hold).data()[0];
+            s.scalar = true;
+            return s;
+        }
+        if (const C* c = stored_as<C>(m, *out)) { s.p = c->data(); return s; }
+        const Structure st = m.get_structure();
+        const bool same = st == rs.structure || (rs.structure == Structure::DIAGONAL && st == Structure::IDENTITY);
+        if (!same || (st == Structure::TRIANGULAR && m.is_transposed())) return std::nullopt;  // (antisymmetric T: convert applies the sign)
+        if constexpr (!std::is_same_v<T, bool>) {
+            if (st == Structure::IDENTITY) {  // no storage: its diagonal, read exactly (view applied)
+                std::vector<int64_t> row(m.cols());
+                if (!read_rows(m, 0, 1, row.data())) return std::nullopt;
+                auto d = std::make_unique<DiagonalMatrix<T>>(m.rows(), std::string());
+                T* p = d->data();
+                for (uint64_t i = 0; i < m.rows(); ++i) p[i] = static_cast<T>(row[0]);
+                s.hold = std::move(d);
+                s.p = static_cast<const DiagonalMatrix<T>&>(*s.hold).data();
+                return s;
+            }
+        }
+        const auto* bv = dynamic_cast<const BitView*>(&m);
+        if (bv && !bv->is_materialized() && m.get_data_type() == r) s.hold = bv->materialized_copy();  // row by row from the bits
+        else if constexpr (std::is_same_v<T, bool>) s.hold = pack_as(m, rs.structure, rs.has_diagonal);  // no bool convert
+        else s.hold = convert(m, r, Keep::Structure);
+        const C* c = stored_as<C>(*s.hold, *out);
+        if (!c) return std::nullopt;
+        s.p = c->data();
+        return s;
+    };
+    auto x = source(a);
+    if (!x) return nullptr;
+    auto y = source(b);
+    if (!y) return nullptr;
+    const size_t len = out->require_mapper()->get_data_size() / sizeof(T);
+    T* z = out->data();
+    debug_trace::set_last("cpu.bitwise.packed");
+    auto run = [&](auto f) {
+        ParallelForRange(0, len, [&](size_t k0, size_t k1) {
+            T* __restrict zr = z;
+            if (x->scalar) { const T* __restrict yr = y->p; const T k = x->k; for (size_t i = k0; i < k1; ++i) zr[i] = static_cast<T>(f(k, yr[i])); }
+            else if (y->scalar) { const T* __restrict xr = x->p; const T k = y->k; for (size_t i = k0; i < k1; ++i) zr[i] = static_cast<T>(f(xr[i], k)); }
+            else { const T* __restrict xr = x->p; const T* __restrict yr = y->p; for (size_t i = k0; i < k1; ++i) zr[i] = static_cast<T>(f(xr[i], yr[i])); }
+        });
+    };
+    switch (op) {
+        case BitwiseOp::And: run([](T p, T q) { return p & q; }); break;
+        case BitwiseOp::Or: run([](T p, T q) { return p | q; }); break;
+        default: run([](T p, T q) { return p ^ q; }); break;
+    }
+    return res;
+}
+
+static std::unique_ptr<MatrixBase> bitwise_packed(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    const bool bits = da == DataType::BIT && db == DataType::BIT;  // bool symmetric storage is bytes
+    if (!bits && (!is_int_dtype(da) || !is_int_dtype(db))) return nullptr;
+    const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
+    if (sa && sb) return nullptr;
+    if (!sa && !sb && (a.rows() != b.rows() || a.cols() != b.cols())) return nullptr;
+    auto is_signed = [](DataType d) {
+        return d == DataType::INT8 || d == DataType::INT16 || d == DataType::INT32 || d == DataType::INT64;
+    };
+    if ((da == DataType::UINT64 && is_signed(db)) || (db == DataType::UINT64 && is_signed(da))) return nullptr;
+    const DataType r = bits ? DataType::BIT : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
+    const auto rs = bitwise_structure(a, b, op, r);
+    if (bits && rs.structure != Structure::SYMMETRIC) return nullptr;  // bit triangles: the word kernels
+    if (rs.structure != Structure::TRIANGULAR && rs.structure != Structure::SYMMETRIC &&
+        rs.structure != Structure::ANTISYMMETRIC && rs.structure != Structure::DIAGONAL)
+        return nullptr;
+    return visit_dtype(r, [&](auto tag) -> std::unique_ptr<MatrixBase> {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_same_v<T, bool>) {
+            return packed_run<bool, SymmetricMatrix<bool>>(a, b, op, r, rs);
+        } else if constexpr (std::is_integral_v<T>) {
+            switch (rs.structure) {
+                case Structure::TRIANGULAR: return packed_run<T, TriangularMatrix<T>>(a, b, op, r, rs);
+                case Structure::DIAGONAL: return packed_run<T, DiagonalMatrix<T>>(a, b, op, r, rs);
+                default: return packed_run<T, SymmetricMatrix<T>>(a, b, op, r, rs);
+            }
+        } else {
+            return nullptr;
+        }
+    });
+}
+
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    if (auto p = bitwise_packed(a, b, op)) return p;
     auto out = bitwise_dense(a, b, op);
     if (out->get_structure() != Structure::DENSE) return out;  // the bit-triangle kernel
     const auto rs = bitwise_structure(a, b, op, out->get_data_type());
@@ -296,6 +426,25 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
 std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     const DataType d = a.get_data_type();
     require_bitwise_dtype(d, "~ (bitwise not)");
+    if (d == DataType::BIT && a.get_structure() == Structure::SYMMETRIC) {
+        // ~ of a bool symmetric matrix is symmetric, over its stored bytes.
+        auto res = std::make_unique<SymmetricMatrix<bool>>(a.rows(), std::string());
+        std::unique_ptr<MatrixBase> h;
+        const auto* c = stored_as<SymmetricMatrix<bool>>(a, *res);
+        if (!c) {
+            h = pack_as(a, Structure::SYMMETRIC, true);
+            c = stored_as<SymmetricMatrix<bool>>(*h, *res);
+        }
+        if (c) {
+            const bool* x = c->data();
+            bool* z = res->data();
+            debug_trace::set_last("cpu.bitwise.not_packed");
+            ParallelForRange(0, res->require_mapper()->get_data_size(), [&](size_t k0, size_t k1) {
+                for (size_t k = k0; k < k1; ++k) z[k] = !x[k];
+            });
+            return res;
+        }
+    }
     if (d == DataType::BIT) {
         std::unique_ptr<MatrixBase> h = plain_bits(a) ? nullptr : write_out(a);
         debug_trace::set_last("cpu.bitwise.not_bits");
@@ -304,6 +453,25 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            // ~ of a symmetric matrix is symmetric (as S | k): over the stored elements.
+            if (a.get_structure() == Structure::SYMMETRIC) {
+                auto res = std::make_unique<SymmetricMatrix<T>>(a.rows(), std::string());
+                std::unique_ptr<MatrixBase> h;
+                const auto* c = stored_as<SymmetricMatrix<T>>(a, *res);
+                if (!c) {
+                    h = convert(a, d, Keep::Structure);
+                    c = stored_as<SymmetricMatrix<T>>(*h, *res);
+                }
+                if (c) {
+                    const T* x = c->data();
+                    T* z = res->data();
+                    debug_trace::set_last("cpu.bitwise.not_packed");
+                    ParallelForRange(0, res->require_mapper()->get_data_size() / sizeof(T), [&](size_t k0, size_t k1) {
+                        for (size_t k = k0; k < k1; ++k) z[k] = static_cast<T>(~x[k]);
+                    });
+                    return res;
+                }
+            }
             const bool p = plain_dense<T>(a), tiled = !p && bulk_readable<T>(a);
             std::unique_ptr<MatrixBase> h = (p || tiled) ? nullptr : convert(a, d);
             const T* x = tiled ? nullptr : static_cast<const DenseMatrix<T>&>(h ? *h : a).data();

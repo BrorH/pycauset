@@ -2057,3 +2057,12 @@ the entry (the history is useful). New findings go at the bottom with the next f
   storage and transposes back, as it did for vectors. `test_pickling_a_lower_triangular_matrix_keeps_its_values`.
 - Same check: a pickled complex_float16 matrix or vector came back complex_float32 (the export is
   complex64); the pickle carries the dtype name. `test_pickling_keeps_complex_float16`.
+
+### F-146 An integer identity times a scalar was a dense n x n matrix
+- **Status:** fixed (session 10), found while timing the bitwise operations on identities.
+- `pc.identity(n, dtype="int32") * 2` (and `* -3`, `-I`, `* 0.5`, `/ 2`) built a dense n x n
+  result; a float or complex identity is a factor view (no storage). At n = 100,000 that is 40 GB
+  for an int32 `2 * I`. Now an integer factor is the identity's factor view with lazy evaluation
+  on or off (as the float classes' `multiply_scalar`), and other zero-preserving scalar ops give
+  the diagonal of n values (`run_for_result` reads an identity as the diagonal it is).
+  `test_integer_identity_scalar_ops_keep_the_structure`.

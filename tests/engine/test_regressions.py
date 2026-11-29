@@ -3405,3 +3405,102 @@ def test_scalar_bitwise_and_comparison_fast_paths_as_numpy():
             if np.issubdtype(dt, np.integer):
                 v = rng.integers(0, 9, n).astype(dt)
                 np.testing.assert_array_equal(to_np(d | pc.vector(v)), x | v)
+
+
+def test_bitwise_over_packed_storage_as_numpy():
+    # Session 10 (atlas timing): structured results of & | ^ were computed dense and packed (3x
+    # NumPy's time for symmetric operands); now the op runs over the stored elements when the
+    # operands share the result's layout. ~ of a symmetric matrix is symmetric (as S | k).
+    rng = np.random.default_rng(11)
+    n = 9
+    pack = pc._native._pack_as
+
+    def sym(dt):
+        x = rng.integers(0, 50, (n, n)).astype(dt)
+        x = x + x.T
+        return pack(pc.matrix(x), "symmetric", False), x
+
+    def tri(dt, diag):
+        x = np.triu(rng.integers(1, 50, (n, n)), 0 if diag else 1).astype(dt)
+        return pack(pc.matrix(x), "triangular", diag), x
+
+    def anti(dt):
+        x = rng.integers(0, 50, (n, n)).astype(dt)
+        x = x - x.T
+        return pack(pc.matrix(x), "antisymmetric", False), x
+
+    def diag(dt):
+        x = np.diag(rng.integers(0, 50, n)).astype(dt)
+        return pack(pc.matrix(x), "diagonal", False), x
+
+    ops = (operator.and_, operator.or_, operator.xor)
+    for dt in (np.int8, np.int32, np.uint16, np.int64):
+        s1, a1 = sym(dt)
+        s2, a2 = sym(np.int16)
+        t1, b1 = tri(dt, True)
+        t2, b2 = tri(dt, True)
+        u1, c1 = tri(dt, False)
+        d1, e1 = diag(dt)
+        k1, f1 = anti(np.int32)
+        eye = pc.identity(n, dtype=np.dtype(dt).name)
+        cases = [
+            (s1, a1, s1, a1, "SymmetricMatrix"), (s1, a1, s2, a2, "SymmetricMatrix"),
+            (s1, a1, s1.T, a1.T, "SymmetricMatrix"), (s1 * 2, a1 * 2, s1, a1, "SymmetricMatrix"),
+            (t1, b1, t2, b2, "TriangularMatrix"), (t1, b1, u1, c1, None),
+            (d1, e1, eye, np.eye(n, dtype=dt), "DiagonalMatrix"),
+            (t1, b1, t2.T, b2.T, None), (k1, f1, k1, f1, None),
+        ]
+        for x, a, y, b, cls in cases:
+            for op in ops:
+                r = op(x, y)
+                np.testing.assert_array_equal(to_np(r), op(a, b), err_msg=f"{dt} {op} {type(x).__name__}")
+                if cls:
+                    assert type(r).__name__ == cls, (dt, op, type(r).__name__, cls)
+        for m, a in ((s1, a1), (t1, b1), (d1, e1), (k1, f1), (k1.T, f1.T)):
+            for op in ops:
+                for k in (0, 5):
+                    np.testing.assert_array_equal(to_np(op(m, k)), op(a, np.asarray(k).astype(a.dtype)))
+                    np.testing.assert_array_equal(to_np(op(k, m)), op(np.asarray(k).astype(a.dtype), a))
+        assert type(k1 | 0).__name__ == "AntiSymmetricMatrix"
+        np.testing.assert_array_equal(to_np(k1.T ^ 0), f1.T)
+        for m, a in ((s1, a1), (s1 * 3, a1 * 3), (s1.T, a1.T)):
+            r = ~m
+            assert type(r).__name__ == "SymmetricMatrix"
+            np.testing.assert_array_equal(to_np(r), ~a)
+    c = pc.causal_matrix(n, seed=2)
+    cl = c + c.T  # an int32 closure
+    cn = to_np(cl)
+    np.testing.assert_array_equal(to_np(~cl), ~cn)
+    np.testing.assert_array_equal(to_np(cl | cl), cn | cn)
+    b = c | c.T  # bool symmetric storage (bytes), plain and under a conjugation flag (a no-op)
+    bn = to_np(b)
+    for x in (b, b.conj(), b.H):
+        for op in ops:
+            np.testing.assert_array_equal(to_np(op(x, b)), op(bn, bn))
+            np.testing.assert_array_equal(to_np(op(x, True)), op(bn, True))
+        np.testing.assert_array_equal(to_np(~x), ~bn)
+
+
+@pytest.mark.parametrize("lazy", [True, False])
+def test_integer_identity_scalar_ops_keep_the_structure(lazy):
+    # Session 10: `pc.identity(n, dtype="int32") * 2` was a dense n x n matrix (float identities
+    # were factor views). Now k * I is the identity's factor view with lazy evaluation on or off,
+    # and other zero-preserving ops (* 0.5, / 2) give the diagonal of n values.
+    before = pc._native._get_lazy()
+    pc._native._set_lazy(lazy)
+    try:
+        for dt in ("int8", "int32", "int64", "uint16"):
+            eye, ref = pc.identity(6, dtype=dt), np.eye(6, dtype=dt)
+            k = 3 if dt.startswith("u") else -3
+            for r, e, cls in ((eye * 2, ref * 2, "IdentityMatrix"), (eye * k, ref * k, "IdentityMatrix"),
+                              ((eye * 2) * 5, ref * 10, "IdentityMatrix"), (eye * 0.5, ref * 0.5, "DiagonalMatrix"),
+                              (eye / 4, ref / 4, "DiagonalMatrix"), (eye + 1, ref + 1, "DenseMatrix")):
+                assert type(r).__name__ == cls, (dt, cls, type(r).__name__)
+                np.testing.assert_allclose(to_np(r), e)
+            if not dt.startswith("u"):
+                assert type(-eye).__name__ == "IdentityMatrix"
+                np.testing.assert_array_equal(to_np(-eye), -ref)
+        big = pc.identity(1 << 40, dtype="int32") * 2  # O(1): no n x n storage
+        assert big[5, 5] == 2 and big[5, 6] == 0
+    finally:
+        pc._native._set_lazy(before)

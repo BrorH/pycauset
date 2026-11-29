@@ -301,6 +301,8 @@ template <typename Src>
 inline constexpr bool is_diagonal_src_v = false;
 template <typename T>
 inline constexpr bool is_diagonal_src_v<DiagonalMatrix<T>> = true;
+template <typename T>
+inline constexpr bool is_diagonal_src_v<IdentityMatrix<T>> = true;  // read as the diagonal it is
 
 // Typed source: reads element (i, j) of a concrete input class exactly.
 template <typename In, typename Src>
@@ -647,6 +649,16 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_DIAG(uint8_t) PYCAUSET_TRY_DIAG(uint16_t) PYCAUSET_TRY_DIAG(uint32_t) PYCAUSET_TRY_DIAG(uint64_t)
     PYCAUSET_TRY_DIAG(float) PYCAUSET_TRY_DIAG(double)
 #undef PYCAUSET_TRY_DIAG
+    // An identity under a zero-preserving op that is not a factor view (an integer identity
+    // * 0.5 or / 2, float64; I + 0): the diagonal of n values. It was a dense n x n result
+    // (review session 10: `pc.identity(n, dtype="int32") * 2` was 4 n^2 bytes).
+#define PYCAUSET_TRY_IDENT(T)                                                              \
+    if (auto* m = dynamic_cast<const IdentityMatrix<T>*>(&a); m && plain && !a.is_subview())  \
+        return run<R, T>(*m, a, op, s, false, false, keep_structure);
+    PYCAUSET_TRY_IDENT(int8_t) PYCAUSET_TRY_IDENT(int16_t) PYCAUSET_TRY_IDENT(int32_t) PYCAUSET_TRY_IDENT(int64_t)
+    PYCAUSET_TRY_IDENT(uint8_t) PYCAUSET_TRY_IDENT(uint16_t) PYCAUSET_TRY_IDENT(uint32_t) PYCAUSET_TRY_IDENT(uint64_t)
+    PYCAUSET_TRY_IDENT(float) PYCAUSET_TRY_IDENT(double)
+#undef PYCAUSET_TRY_IDENT
 #define PYCAUSET_TRY_SYM(T)                                                                \
     if (auto* m = dynamic_cast<const SymmetricMatrix<T>*>(&a); m && plain && is_int_dtype(a.get_data_type())) \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
@@ -694,11 +706,13 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
 
 // Shared-storage view of an integer matrix scaled by k (nullptr when not representable).
 std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
-    if (!lazy_enabled().load()) return nullptr;
     const Structure st = a.get_structure();
+    // An identity has no storage: k * I is its factor view with lazy evaluation on or off, as for
+    // the float identities (multiply_scalar); an integer identity came out dense (session 10).
+    if (!lazy_enabled().load() && st != Structure::IDENTITY) return nullptr;
     // (Integer storage only: a conjugation flag on it changes no value.)
     if (st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
-        st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL) return nullptr;
+        st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL && st != Structure::IDENTITY) return nullptr;
     int64_t f = 0;
     if (!scalar::fold_int_factors(a.get_scalar(), k, f)) return nullptr;
     auto c = a.clone();
@@ -1230,6 +1244,19 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                             out_row[w] = v;
                         }
                     });
+                } else if constexpr (packed_rows && std::is_same_v<T, bool>) {
+                    // Bool symmetric storage is one byte per element: the dense bit rows unpacked.
+                    const uint64_t* sw = src.data();
+                    const uint64_t sstride = src.stride_bytes() / 8;
+                    char* base = reinterpret_cast<char*>(dst.data());
+                    ParallelFor(0, n, [&](size_t i) {
+                        const uint64_t first = (S == Structure::TRIANGULAR && !diag) ? i + 1 : i;
+                        if (first >= cols) return;
+                        unpack_bits(sw + i * sstride, first, cols - first, reinterpret_cast<bool*>(base + dst.get_row_offset(i)));
+                    });
+                    if constexpr (S != Structure::TRIANGULAR) {
+                        for (uint64_t i = 0; i < n; ++i) dst.set(i, i, src.get(i, i));  // the diagonal checks
+                    }
                 } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
                     const T* sp = src.data();
                     char* base = reinterpret_cast<char*>(dst.data());

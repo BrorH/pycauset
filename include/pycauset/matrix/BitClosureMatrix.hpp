@@ -130,12 +130,15 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
-        const uint64_t n = rows();
-        auto out = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
-        for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = sign_ < 0 ? i + 1 : i; j < n; ++j) out->set(i, j, value(i, j));
+        if (materialized_) {
+            const uint64_t n = rows();
+            auto out = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
+            for (uint64_t i = 0; i < n; ++i) {
+                for (uint64_t j = sign_ < 0 ? i + 1 : i; j < n; ++j) out->set(i, j, value(i, j));
+            }
+            return out;
         }
-        return out;
+        return packed(true);
     }
 
     std::string cell_key() const override { return bit_cell_key(one_, zero_); }
@@ -190,12 +193,35 @@ private:
     void materialize_in_place() {
         if (materialized_) return;
         // Values without the factor: the factor stays in scalar_ and applies on read.
+        materialized_ = packed(false);
+    }
+
+    // The packed form from the bits, a stored row at a time: two cell values and the diagonal
+    // written straight into each row (set() per element, with its bounds, diagonal and
+    // copy-on-write checks, took 8 ms at n = 1024; review session 10). `logical`: the view
+    // factor applied (the eager result), otherwise the stored values.
+    std::unique_ptr<SymmetricMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
         auto m = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
+        auto val = [&](T raw) -> T {
+            if (!logical) return raw;
+            const double v = view_value(raw, scalar_, false).real();
+            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(v);
+            else return v;
+        };
+        const T v1 = val(one_), v0 = val(zero_);
+        const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0 (F-078)
+        char* base = reinterpret_cast<char*>(m->data());
+        const auto* words = reinterpret_cast<const char*>(bits_->data());
         for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = sign_ < 0 ? i + 1 : i; j < n; ++j) m->set(i, j, base_get(i, j));
+            T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // row[j - i] is (i, j)
+            row[0] = diag;
+            const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
+            const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
+            T* dst = row + (first - i);
+            for (uint64_t b = 0; b < nb; ++b) dst[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
         }
-        materialized_ = std::move(m);
+        return m;
     }
 
     T one_;
@@ -268,6 +294,11 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
+        if (!materialized_) {
+            auto out = packed(true);
+            out->set_transposed(is_transposed());
+            return out;
+        }
         const uint64_t n = rows();
         auto out = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
         for (uint64_t i = 0; i < n; ++i) {
@@ -315,11 +346,32 @@ private:
     void materialize_in_place() {
         if (materialized_) return;
         // Stored values without the factor (it stays in scalar_), untransposed storage.
+        materialized_ = packed(false);
+    }
+
+    // The packed triangle from the bits, a stored row at a time (as BitClosure::packed: set()
+    // per element was the cost). `logical`: the view factor applied.
+    std::unique_ptr<TriangularMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
         auto m = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
-        for (uint64_t i = 0; i < n; ++i)
-            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) m->set(i, j, cell(i, j));
-        materialized_ = std::move(m);
+        auto val = [&](T raw) -> T {
+            if (!logical) return raw;
+            const double v = view_value(raw, scalar_, false).real();
+            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(v);
+            else return v;
+        };
+        const T v1 = val(one_), v0 = val(zero_);
+        const T vd = diag_ ? val(*diag_) : T(0);
+        char* base = reinterpret_cast<char*>(m->data());
+        const auto* words = reinterpret_cast<const char*>(bits_->data());
+        for (uint64_t i = 0; i < n; ++i) {
+            T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // from column has_diagonal_ ? i : i + 1
+            if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
+            const uint64_t nb = bits_->row_bits(i);
+            const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
+            for (uint64_t b = 0; b < nb; ++b) row[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
+        }
+        return m;
     }
 
     std::shared_ptr<TriangularMatrix<bool>> bits_;
