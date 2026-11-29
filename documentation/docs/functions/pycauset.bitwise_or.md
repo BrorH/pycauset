@@ -6,7 +6,8 @@ pycauset.bitwise_or(a, b)    # a | b
 
 Element-wise bitwise OR (`a | b`). For matrices and vectors of dtype `bool` or an integer dtype.
 
-Works for every structure and view (results are dense). Shapes broadcast as in NumPy (a
+Works for every structure and view. Results are dense, except for two causal (upper triangular
+bool) matrices of the same orientation, whose result is the same packed triangle. Shapes broadcast as in NumPy (a
 vector is a row). A scalar operand follows NumPy 2: a Python `bool` or `int` takes the integer
 operand's dtype and must fit it (`OverflowError` otherwise; with a `bool` operand a Python int
 gives `int64`); a NumPy scalar or 0-d array brings its own dtype.
@@ -22,7 +23,7 @@ raise `TypeError`, as in NumPy.
 
 ## Returns
 
-A dense matrix (or vector) of the result dtype.
+A matrix (or vector) of the result dtype: dense, or triangular for two causal matrices.
 
 ## Example
 
