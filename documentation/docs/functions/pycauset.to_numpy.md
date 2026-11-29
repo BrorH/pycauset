@@ -27,7 +27,7 @@ This is the **explicit** NumPy export entrypoint. It exists because converting o
 ## Exceptions
 
 - `RuntimeError` if NumPy is unavailable.
-- `RuntimeError` if the size guard blocks the export (too large, without `allow_huge=True`).
+- `MemoryError` (NumPy's class for an array it cannot allocate) if the size guard blocks the export (too large, without `allow_huge=True`).
 - `ValueError` for `copy=False`.
 
 ## Examples

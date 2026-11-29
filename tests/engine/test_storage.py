@@ -54,7 +54,7 @@ def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_facto
 def test_export_ceiling():
     pc.set_export_max_bytes(16)
     try:
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             np.asarray(pc.matrix(np.eye(4)))
         np.testing.assert_array_equal(pc.to_numpy(pc.matrix(np.eye(4)), allow_huge=True), np.eye(4))
     finally:
@@ -385,7 +385,7 @@ def test_F131_export_guard_counts_dtype_and_copy_false_raises():
     pc.set_export_max_bytes(2000)
     try:
         assert pc.to_numpy(m).nbytes == 900
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             pc.to_numpy(m, dtype="complex128")
     finally:
         pc.set_export_max_bytes(old)
@@ -411,7 +411,7 @@ def test_F131_block_matrix_export_is_checked_once_as_a_whole():
     bm = BlockMatrix([[leaf, leaf], [leaf, leaf]])
     pc.set_export_max_bytes(100)
     try:
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             pc.to_numpy(bm)
         np.testing.assert_array_equal(pc.to_numpy(bm, allow_huge=True), np.ones((4, 4)))
     finally:

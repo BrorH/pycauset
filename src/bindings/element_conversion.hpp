@@ -88,7 +88,8 @@ E py_to_element(const py::object& value) {
         return value.is_none() ? std::numeric_limits<E>::quiet_NaN() : static_cast<E>(py_float(value));
     } else {
         // complex(value), with Python's errors and its string parsing ('1+2j'), as NumPy.
-        if (value.is_none()) return E(std::numeric_limits<double>::quiet_NaN(), 0.0);
+        // None is nan + nan j, as NumPy (complex(nan) would be nan + 0j).
+        if (value.is_none()) return E(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
         const py::handle complex_type = PYCAUSET_PY_ONCE(py::module_::import("builtins").attr("complex"));
         const py::object z = complex_type(value);
         return static_cast<E>(z.template cast<std::complex<double>>());

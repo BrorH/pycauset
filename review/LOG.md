@@ -969,3 +969,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `__matmul__`) is gone, `pc.matmul` writes the debug line (once, 3.8 C-21 kept); the stub lost
   the per-class `__matmul__` overrides it produced. Properties and `__iadd__` were settled
   earlier (N.3b; F-086, documented).
+- Review 3.7 C-6 leftovers: the export size guard raises MemoryError (NumPy's class for an
+  array it cannot allocate; engine and Python guards), `= None` on a complex element is
+  nan + nan j. Area 3.6's float-symmetric `materialize` note was fixed by the packed path
+  (test added).

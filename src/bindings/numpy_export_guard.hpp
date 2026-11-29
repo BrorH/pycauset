@@ -45,23 +45,28 @@ inline bool mul_overflow_u64(uint64_t a, uint64_t b, uint64_t* out) {
 // in a file does not matter (spilling is automatic, so the user cannot predict it). With a
 // ceiling set (set_export_max_bytes), an export above it raises; without one, an export that
 // would not fit in free RAM raises. allow_huge=True skips the check.
+// An export the guard refuses is NumPy's MemoryError (what NumPy raises for an array it cannot
+// allocate; review 3.7 C-6: it was RuntimeError). Called with the GIL held.
+[[noreturn]] inline void refuse_export(const std::string& message) {
+    PyErr_SetString(PyExc_MemoryError, message.c_str());
+    throw py::error_already_set();
+}
+
 inline void ensure_numpy_export_allowed_impl(uint64_t elem_count, DataType dt, bool elem_overflow) {
     const char* hint = "; pass allow_huge=True via pycauset.to_numpy(...) to override.";
     uint64_t bytes = 0;
     if (elem_overflow || mul_overflow_u64(elem_count, numpy_output_itemsize_bytes(dt), &bytes)) {
-        throw std::runtime_error(std::string("Export to NumPy is too large") + hint);
+        refuse_export(std::string("Export to NumPy is too large") + hint);
     }
     const int64_t limit = g_numpy_export_max_bytes.load();
     if (limit >= 0) {
         if (bytes > static_cast<uint64_t>(limit)) {
-            throw std::runtime_error("Export to NumPy (" + std::to_string(bytes) +
-                                     " bytes) exceeds the set_export_max_bytes ceiling" + hint);
+            refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) exceeds the set_export_max_bytes ceiling" + hint);
         }
         return;
     }
     if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) {
-        throw std::runtime_error("Export to NumPy (" + std::to_string(bytes) +
-                                 " bytes) would not fit in free RAM" + hint);
+        refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) would not fit in free RAM" + hint);
     }
 }
 

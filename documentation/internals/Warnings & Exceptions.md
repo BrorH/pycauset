@@ -117,6 +117,10 @@ for the engine's own types (`include/pycauset/core/Errors.hpp`):
 - `std::overflow_error` → `OverflowError` (pybind11)
 - Other `std::runtime_error` → `RuntimeError`
 
+An export to NumPy that the size guard refuses (too large for free RAM, or above
+`set_export_max_bytes`) is a `MemoryError`, NumPy's class for an array it cannot allocate; it is
+raised directly (`refuse_export`, `src/bindings/numpy_export_guard.hpp`, and the Python guard).
+
 Element assignment and indexing follow NumPy's classes: a value that does not convert is a
 `TypeError` / `ValueError` (Python's own, from `float()` / `int()` / `complex()`), one that does
 not fit an integer dtype is an `OverflowError`, a bad index is an `IndexError`, a negative

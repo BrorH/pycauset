@@ -129,12 +129,12 @@ def test_3_10_C6_block_exports_go_through_the_one_guard():
     try:
         export_guard.set_max_bytes(100)
         for obj in (product, grid, product.get_block(0, 0)):
-            with pytest.raises(RuntimeError, match="ceiling"):
+            with pytest.raises(MemoryError, match="ceiling"):
                 np.asarray(obj)
             assert pc.to_numpy(obj, allow_huge=True).shape == obj.shape
         np.testing.assert_array_equal(pc.to_numpy(product, allow_huge=True), np.full((4, 4), 16.0))
         export_guard.set_max_bytes(200)
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             np.asarray(BlockMatrix([[product, product]]))  # two 128-byte thunk tiles
     finally:
         export_guard.set_max_bytes(old)

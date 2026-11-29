@@ -68,15 +68,16 @@ def ensure_export_allowed(obj: Any, *, allow_huge: bool, ceiling_bytes: int | No
 
 
 def _check_size(est: int, ceiling_bytes: int | None) -> None:
+    # MemoryError, NumPy's class for an array it cannot allocate (review 3.7 C-6), as the engine's guard.
     hint = "; pass allow_huge=True via pycauset.to_numpy(...) to override."
     if ceiling_bytes is not None:
         if est > ceiling_bytes:
-            raise RuntimeError(f"Export to NumPy ({est} bytes) exceeds the set_export_max_bytes ceiling{hint}")
+            raise MemoryError(f"Export to NumPy ({est} bytes) exceeds the set_export_max_bytes ceiling{hint}")
         return
     from .. import _pycauset  # loaded with the package
 
     if not _pycauset.MemoryGovernor.instance().can_fit_in_ram(est):
-        raise RuntimeError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
+        raise MemoryError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
 
 
 # Number of exports since import. The operation atlas (tests/atlas) reads it around an

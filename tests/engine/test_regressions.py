@@ -2946,3 +2946,38 @@ def test_lower_triangular_results_stay_lower_triangular(dtype):
     assert type(low + dense) is pc.DenseMatrix  # lower + full is full
     other = pc._native._pack_as(pc.matrix(u + np.triu(np.ones((5, 5))), dtype=dtype), "triangular", True)
     assert type(low + other) is pc.DenseMatrix  # lower + upper is full (T.T + T is symmetric)
+
+
+def test_3_6_materialize_keeps_a_float_symmetric_view_packed():
+    """Area 3.6 (noticed in session 9): `pc.materialize` of a float symmetric / antisymmetric
+    scale or transpose view was a DenseMatrix (run_for_result kept the class for integer
+    symmetric input only). Fixed by the float symmetric packed path (session 10)."""
+    b = np.triu(np.arange(1, 10).reshape(3, 3)).astype(float)
+    for dt in ("float64", "float32"):
+        s = pc._native._pack_as(pc.matrix(b + b.T, dtype=dt), "symmetric")
+        a = pc._native._pack_as(pc.matrix(b - b.T, dtype=dt), "antisymmetric")
+        for view, cls in ((s * 2.5, pc.SymmetricMatrix), (a * 2.5, pc.AntiSymmetricMatrix),
+                          (a.T, pc.AntiSymmetricMatrix), ((s * 2.5).T, pc.SymmetricMatrix)):
+            m = pc.materialize(view)
+            assert type(m) is cls and not m.is_lazy and m.dtype == dt
+            np.testing.assert_array_equal(to_np(m), to_np(view))
+
+
+def test_3_7_C6_export_guard_is_memory_error_and_complex_none_is_nan_nan():
+    """Review 3.7 C-6 leftovers: the export size guard raised RuntimeError (NumPy's class for an
+    array it cannot allocate is MemoryError), and None into a complex element gave nan + 0j
+    (NumPy: nan + nan j)."""
+    m = pc.matrix(np.ones((10, 10)))
+    pc.set_export_max_bytes(100)
+    try:
+        for export in (lambda: pc.to_numpy(m), lambda: np.asarray(m), lambda: m._to_numpy_fast()):
+            with pytest.raises(MemoryError, match="ceiling"):
+                export()
+    finally:
+        pc.set_export_max_bytes(None)  # the default
+    z = pc.matrix(np.ones((2, 2)), dtype="complex_float64")
+    z[0, 0] = None
+    a = np.ones((2, 2), dtype=np.complex128)
+    a[0, 0] = None
+    assert np.isnan(complex(z[0, 0]).real) and np.isnan(complex(z[0, 0]).imag)
+    assert np.isnan(a[0, 0].real) and np.isnan(a[0, 0].imag)

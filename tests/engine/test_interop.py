@@ -86,9 +86,9 @@ def test_F016_export_guard_is_by_size_only(tmp_path):
         assert m.get_backing_file().endswith(".pycauset-tmp")
         np.testing.assert_array_equal(np.asarray(m), np.ones((8, 8)))
         pc.set_export_max_bytes(100)  # 8 x 8 float64 = 512 bytes
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             np.asarray(m)
-        with pytest.raises(RuntimeError, match="ceiling"):
+        with pytest.raises(MemoryError, match="ceiling"):
             np.asarray(pc.matrix(np.ones((8, 8))))
         np.testing.assert_array_equal(pc.to_numpy(m, allow_huge=True), np.ones((8, 8)))
     finally:
