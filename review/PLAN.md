@@ -367,7 +367,10 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       learned the integer factor). `test_L1_integer_scale_views_on_diagonals_and_vectors`. The
       oracle switch exists (`_set_lazy`, PYCAUSET_LAZY=0). Left: **cast views** (a scale that
       changes the dtype: `2 * C` bool -> int32, `2.5 * A` int -> float64, `A / k` int -> float),
-      the value-recipe part of the spec.
+      the value-recipe part of the spec. The lazy contract is now a test for the class too
+      (`tests/engine/test_lazy_contract.py`: class, dtype and values with lazy on and off for 7
+      structures x 8 dtypes x 16 ops); it found the eager integer diagonal scale going dense
+      while the lazy one is a diagonal view: the eager kernel keeps the diagonal now.
 - [~] L2 Closures `A ± Aᵀ` over triangular storage, diagonal shift `A + cI`; eigensolvers
       consume them without materializing (Pauli–Jordan)
       Session 10: `C ± C.T` over causal bits are closures (BitClosureMatrix, sessions 5 / 9) and

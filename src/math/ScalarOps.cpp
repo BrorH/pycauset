@@ -22,6 +22,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
@@ -295,6 +296,10 @@ template <typename Src>
 inline constexpr bool is_symmetric_src_v = false;
 template <typename T>
 inline constexpr bool is_symmetric_src_v<SymmetricMatrix<T>> = true;
+template <typename Src>
+inline constexpr bool is_diagonal_src_v = false;
+template <typename T>
+inline constexpr bool is_diagonal_src_v<DiagonalMatrix<T>> = true;
 
 // Typed source: reads element (i, j) of a concrete input class exactly.
 template <typename In, typename Src>
@@ -404,6 +409,16 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                 out->set(i, j, apply<R>(op, convert_in<R>(read(i, j)), sv));
             }
         });
+        return out;
+    }
+
+    // Diagonal input: a zero-preserving op (k * D, -D, D / k) keeps the diagonal, as the lazy
+    // integer view does; it went dense (the eager class must be the lazy one, LAZY.md section 2;
+    // found by the lazy / eager class sweep, session 10).
+    if constexpr (is_diagonal_src_v<Src>) if (keep_structure && preserves_zero(op, s)) {
+        auto out = std::make_unique<DiagonalMatrix<R>>(rows, std::string());
+        const uint64_t n = std::min(rows, cols);
+        for (uint64_t i = 0; i < n; ++i) out->set_diagonal(i, apply<R>(op, convert_in<R>(read(i, i)), sv));
         return out;
     }
 
@@ -615,6 +630,14 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_TRI(int8_t) PYCAUSET_TRY_TRI(int16_t) PYCAUSET_TRY_TRI(int32_t) PYCAUSET_TRY_TRI(int64_t)
     PYCAUSET_TRY_TRI(uint8_t) PYCAUSET_TRY_TRI(uint16_t) PYCAUSET_TRY_TRI(uint32_t) PYCAUSET_TRY_TRI(uint64_t)
     PYCAUSET_TRY_TRI(float) PYCAUSET_TRY_TRI(double)
+#define PYCAUSET_TRY_DIAG(T)                                                               \
+    if (auto* m = dynamic_cast<const DiagonalMatrix<T>*>(&a); m && plain)                 \
+        return run<R, T>(*m, a, op, s, false, false, keep_structure);
+    PYCAUSET_TRY_DIAG(bool)
+    PYCAUSET_TRY_DIAG(int8_t) PYCAUSET_TRY_DIAG(int16_t) PYCAUSET_TRY_DIAG(int32_t) PYCAUSET_TRY_DIAG(int64_t)
+    PYCAUSET_TRY_DIAG(uint8_t) PYCAUSET_TRY_DIAG(uint16_t) PYCAUSET_TRY_DIAG(uint32_t) PYCAUSET_TRY_DIAG(uint64_t)
+    PYCAUSET_TRY_DIAG(float) PYCAUSET_TRY_DIAG(double)
+#undef PYCAUSET_TRY_DIAG
 #define PYCAUSET_TRY_SYM(T)                                                                \
     if (auto* m = dynamic_cast<const SymmetricMatrix<T>*>(&a); m && plain && is_int_dtype(a.get_data_type())) \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
