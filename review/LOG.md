@@ -926,3 +926,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   operation on a 3 x 3 probe (`bit_shift`), so they are the eager values by construction.
   Found on the way: `test_lower_triangular_results_stay_lower_triangular` checked
   `r.is_transposed` (a bound method, always true); it calls it now (and passes).
+- Atlas: report regenerated (96,191 cells: ok 60,770, raises 4,746, unsupported 121 (int8 / uint8
+  matmul overflow on newly available windows, the deliberate rule), fast 60,474, written-out
+  296, generic 0, NumPy 0, wrong 0). The two generic cells were the float64 closure's matvec
+  reading its vector per element: the typed row reader now. PLAN C.5 and N.4 closed; the atlas
+  test fails on generic / NumPy paths too.

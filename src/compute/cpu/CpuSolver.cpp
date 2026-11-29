@@ -295,7 +295,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const double sg = static_cast<double>(cl->sign());
             const uint64_t n = rows;
             std::vector<double> x(n);
-            for (uint64_t j = 0; j < n; ++j) x[j] = v.get_element_as_double(j);
+            // The typed reader (the atlas flagged the per-element accessor as a generic path).
+            if (!read_rows(*as_row_matrix(v), 0, 1, x.data()))
+                for (uint64_t j = 0; j < n; ++j) x[j] = v.get_element_as_double(j);
             std::vector<double> up(n), down(n);
             bit_gather<false>(*b, x.data(), up.data());     // C x
             bit_scatter<false>(*b, x.data(), down.data());  // C^T x

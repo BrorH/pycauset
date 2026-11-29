@@ -182,8 +182,11 @@ work from the report.
 - [x] C.4 CI: `tests/atlas/test_atlas.py` (fails on any ✗, harness error, or regression vs the
       committed `review/atlas/atlas.json.gz`; KNOWN_GAPS empty). Still to do: delete
       `support_matrix.py`, `tools/check_support_matrix.py`, superseded probes
-- [ ] C.5 Work the report down (no ✗ cells; no engine NumPy fallbacks; `generic` only where
-      documented)
+- [x] C.5 Work the report down (no ✗ cells; no engine NumPy fallbacks; `generic` only where
+      documented). Session 10: 0 ✗, 0 NumPy, 0 generic (the last two generic cells, a float64
+      closure's matvec reading its vector per element, fixed); the atlas test now also fails on a
+      generic or NumPy path (`KNOWN_SLOW`, empty). Baseline regenerated: 14,771 cells that were
+      "unavailable" (windows of structured classes, complex_float16 views) are available.
 
 ## Phase N: Normalise at the boundary (session 8; maintainer-approved; a core goal of the review)
 Maintainer, session 8: much of the code was AI-generated over about a year, feature on top of
@@ -266,7 +269,8 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       LAPACK kernel for float32/float64/complex64/complex128 (`compute/cpu/CpuLinalg.cpp`).
   - [x] N.3b The "properties" layer removed entirely (maintainer decision, session 8: no
         flags, no user notes; F-092). Structure is the class; computed metadata is phase D.
-- [ ] N.4 The atlas CI gate proves it: the ✗ count must reach 0 and stay there.
+- [x] N.4 The atlas CI gate proves it: the ✗ count must reach 0 and stay there. (It is 0;
+      `tests/atlas/test_atlas.py` fails on any ✗, and since session 10 on generic / NumPy paths.)
 
 ## Phase 4: Structural cleanup (after the RESTRUCTURE decisions)
 Behaviour-preserving moves in their own commits, then logic consolidation.

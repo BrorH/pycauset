@@ -6,10 +6,13 @@ plus the dtype-pair and structure-pair cells) and fails on
   * a wrong result (✗) that is not in KNOWN_GAPS (each entry names its finding);
   * an atlas harness error (a bug in the oracle must be fixed, not ignored);
   * a regression: a cell that was correct in the committed snapshot (review/atlas/atlas.json.gz)
-    and now raises or is wrong.
+    and now raises or is wrong;
+  * a correct cell computed on a generic per-element path or through NumPy (PLAN C.5: both
+    counts reached 0 in session 10 and must stay there), unless listed in KNOWN_SLOW with its
+    reason.
 
-Paths (fast / generic / numpy) are reported by `python -m tests.atlas.report`, not asserted
-here: they are performance facts, worked down in Phase N / C.5.
+The written-out path (an O(n^2) copy before the operation) is reported by
+`python -m tests.atlas.report`, not asserted.
 """
 from __future__ import annotations
 
@@ -24,6 +27,8 @@ from tests.atlas.atlas import OPS, enumerate_cells, run_cell
 # cell key -> finding id. A fixed gap shows up as a failure here ("listed but correct"):
 # remove the entry.
 KNOWN_GAPS: dict[str, str] = {}
+# cell key -> why a generic / NumPy path is acceptable there.
+KNOWN_SLOW: dict[str, str] = {}
 
 _REPORT = os.path.join(os.path.dirname(__file__), "..", "..", "review", "atlas", "atlas.json.gz")
 
@@ -56,4 +61,6 @@ def test_operation_atlas(op):
             problems.append(f"{key}: listed as gap {gap} but correct now; remove it from KNOWN_GAPS")
         elif key in _OK_BEFORE and cell.outcome in ("unsupported", "raises", "wrong"):
             problems.append(f"{key}: regression ({cell.outcome}: {cell.error})")
+        elif cell.outcome == "ok" and cell.path in ("generic", "numpy") and key not in KNOWN_SLOW:
+            problems.append(f"{key}: correct but on the {cell.path} path (PLAN C.5)")
     assert not problems, f"{len(problems)} atlas problems:\n" + "\n".join(problems[:40])
