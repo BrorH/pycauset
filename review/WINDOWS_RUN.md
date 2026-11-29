@@ -118,13 +118,29 @@ Branch: `windows-testing` (from `ccr-feb64628-umkvcy`; `9215f539` merged in).
 | save | 0.85x 0.97x 0.82x | 0.48-0.67x |
 | load+sum | 1.13x 1.13x 1.14x | 1.05-1.10x |
 
-## 6. Windows wheel
+## 6. The three Windows installs (each in a fresh venv, MSVC, the full suite against it)
 
-`publish.yml` runs `tools/repair_windows_wheel.py` (delvewheel) as the Windows repair command.
-Tested on a local wheel (clang-cl at the time): the repaired wheel carries
-`pycauset.libs/libscipy_openblas64_-<hash>.dll` and `msvcp140-<hash>.dll`; in a fresh venv
-without scipy-openblas64 the CI smoke test passes and `_blas_info()['path']` is the vendored DLL.
-CI's MSVC wheel build has not run yet (it needs a push of the release workflow).
+| Install | Was | Now |
+|---|---|---|
+| `pip install ".[test]"` (the CI test job's step), tests with `-o pythonpath=` | **import failed**: `DLL load failed while importing _pycauset` (scipy-openblas64 is a build requirement only; nothing shipped its DLL) | CMake installs the DLL into `pycauset/libs`: 6,845 passed after the two test fixes below |
+| wheel (`pip wheel .` + `tools/repair_windows_wheel.py`, publish.yml's path) | worked, but would carry OpenBLAS twice (21 MB) once the install above ships it | the repair drops the unmangled copy; delvewheel vendors `pycauset.libs/libscipy_openblas64_-<hash>.dll` + `msvcp140-<hash>.dll`; the CI smoke test and 6,842 tests pass |
+| editable (`pip install -e .`, `tools/build.ps1`'s default) | **import failed** (the Python files run from the source tree, the DLLs sit in site-packages: off the DLL search path) | `native.py` also adds the directory the extension is loaded from: 6,842 passed |
+
+Found by running CI's steps (not Windows-only):
+- `tests/engine/test_typing.py` put the checkout's `python/` first on the subprocesses' path; in
+  CI (installed package, no extension in `python/`) their import failed on every OS. They use
+  the pycauset the test run imported now.
+- **NumPy 2.5 changed SVD on infinities**: `np.linalg.svd / matrix_rank / pinv / norm(2)` of a
+  matrix with an inf raise `LinAlgError("SVD did not converge")` (2.4: nan values, rank 0). CI
+  installs the newest NumPy, so `test_svd_family_takes_infinities_as_numpy` failed there; it now
+  compares with NumPy only where NumPy does not raise. **Open (maintainer):** follow 2.5 and
+  raise, or keep the nan results.
+
+**For Linux / macOS (not checked here, likely the same):** the Linux RUNPATH holds `$ORIGIN` and
+scipy-openblas64's directory *in the build environment*; pip's isolated build environment is
+deleted after the build, so a `pip install .` (the CI test job, an sdist install) probably cannot
+find `libscipy_openblas64_.so` at run time either. The same fix: install the library beside the
+core (`$ORIGIN`), and on macOS check the install name.
 
 ## 7. Checked, nothing to change
 

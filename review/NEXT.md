@@ -132,7 +132,9 @@ Counts at the last commit: 6,849 / 6,819 / 48 / 4 (no xfails left). A drop in a 
   Windows: define them in a .cpp, as core/ProcessState.cpp); data shared across the DLL boundary
   needs `PYCAUSET_CORE_DATA`; a `target("avx2")` loop is compiled out under MSVC (measure, and
   write intrinsics if it matters, as add_bits_avx2); OpenBLAS runs on the physical cores
-  (`blas_threads()`), the engine's pool on every logical CPU.
+  (`blas_threads()`), the engine's pool on every logical CPU. Open from it: NumPy 2.5 raises for
+  SVD of an infinity (follow it or not), and a Linux / macOS `pip install .` probably cannot
+  find scipy-openblas64's library at run time (WINDOWS_RUN.md section 6: fixed for Windows).
 - Persistence: object-valued derived results (inverse, eigenvectors, factorizations) are saved
   as container sections (PLAN D.4). The atlas test also fails on generic / NumPy paths (C.5).
 
