@@ -877,14 +877,43 @@ def norm(x: Any, ord: Any = None) -> float:
     return float(_native.norm(_ops._import_operand(x, deps=_OPS_DEPS)))
 
 
-def sum(x: Any) -> int | float | complex:
+# NumPy's dtype of a sum along an axis: integers and bool accumulate in the 64-bit integer of
+# their signedness, floats and complex in their own type.
+_SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int64", "int64": "int64",
+              "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
+
+
+def sum(x: Any, axis: int | None = None) -> Any:
     """Return the sum of all elements in a vector or matrix, like ``numpy.sum``.
 
     Integer and bool inputs give an exact Python ``int`` (no wrap; ``OverflowError`` beyond
     128 bits), real floats a ``float``, complex inputs a ``complex``. Float sums are
     deterministic (fixed summation order, independent of the thread count).
+
+    ``axis=0`` sums each column, ``axis=1`` (or -1) each row, into a vector of NumPy's dtype
+    (int64 / uint64 for integers and bool, the input's float or complex type otherwise): the
+    matrix times a vector of ones, through the engine's products (a causal matrix's row sums,
+    the number of elements in each element's future, are a popcount of its bits). An integer
+    sum that leaves int64 raises OverflowError (NumPy wraps).
     """
-    return _native.sum(_ops._import_operand(x, deps=_OPS_DEPS))
+    a = _ops._import_operand(x, deps=_OPS_DEPS)
+    if axis is None:
+        return _native.sum(a)
+    if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
+        raise TypeError(f"sum: axis must be an integer or None, not {type(axis).__name__}")
+    ndim = 1 if isinstance(a, _native.VectorBase) else 2
+    axis = int(axis)
+    if not -ndim <= axis < ndim:
+        raise _np.exceptions.AxisError(axis, ndim)
+    if ndim == 1:
+        return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
+    # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
+    # int64, uint8 with uint64 uint64, float32 with float32 float32).
+    dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
+    rows, cols = a.shape
+    if axis % 2 == 1:
+        return a @ vector(_np.ones(cols), dtype=dt)
+    return vector(_np.ones(rows), dtype=dt) @ a
 
 
 def materialize(a: Any) -> Any:

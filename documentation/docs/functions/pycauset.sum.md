@@ -1,20 +1,26 @@
 ﻿# pycauset.sum
 
 ```python
-pycauset.sum(x) -> int | float | complex
+pycauset.sum(x, axis=None) -> int | float | complex | vector
 ```
 
-Return the sum of all elements in a vector or matrix, like `numpy.sum`.
+Return the sum of all elements in a vector or matrix, or of each row or column, like `numpy.sum`.
 
 ## Parameters
 
 - `x`: A vector or matrix.
+- `axis` (*int or None*): `None` sums everything; `0` sums each column, `1` (or `-1`) each row,
+  as NumPy. For a vector, `0` is the whole sum.
 
 ## Returns
 
-- `int` for integer and bool inputs: exact (no wrap-around; `OverflowError` only beyond
-  128 bits). For a causal matrix `C` this is the number of relations, counted on the bits.
-- `float` for real float inputs, `complex` for complex inputs.
+- With `axis=None`: an `int` for integer and bool inputs, exact (no wrap-around; `OverflowError`
+  only beyond 128 bits; for a causal matrix `C` the number of relations, counted on the bits); a
+  `float` for real float inputs, a `complex` for complex inputs.
+- With an axis: a vector of NumPy's dtype: `int64` for signed integers and bool, `uint64` for
+  unsigned, the input's own float or complex type otherwise. For a causal matrix,
+  `pc.sum(C, axis=1)` counts each element's future and `axis=0` its past, from the bits. An
+  integer sum beyond int64 raises `OverflowError` (NumPy wraps).
 
 Notes:
 

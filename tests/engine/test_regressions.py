@@ -3229,3 +3229,33 @@ def test_transposed_vectors_index_as_rows_and_ellipsis_fills_nothing():
     u = pc.vector(np.arange(4.0))
     assert u[..., 1] == u[1, ...] == 1.0
     np.testing.assert_array_equal(to_np(u[...]), np.arange(4.0))
+
+
+def test_sum_along_an_axis_as_numpy():
+    """NumPy's sum(axis=0 / 1 / -1 / -2) for every structure, view and dtype family: the values
+    and NumPy's dtype (int64 / uint64 for integers and bool). A causal matrix's row sums (each
+    element's future) come from its bits (session 10)."""
+    rng = np.random.default_rng(0)
+    c = pc.causal_matrix(40, seed=1)
+    a = to_np(c)
+    b = np.triu(np.arange(1, 26).reshape(5, 5) % 3 + 1)
+    cases = [(c, a), (c.T, a.T), (c - c.T, a.astype(np.int32) - a.T.astype(np.int32)), (0.5 * c, 0.5 * a),
+             (pc._native._pack_as(pc.matrix(b.astype(float)), "triangular", True) * 2, b * 2.0),
+             (pc.diagonal(pc.matrix(b, dtype="int16")), np.diag(np.diag(b)).astype(np.int16))]
+    for dt in ("int8", "int32", "uint8", "float32", "float64", "complex128", "bool"):
+        x = rng.integers(0, 5, (4, 6)).astype(dt)
+        cases.append((pc.matrix(x), x))
+    for m, x in cases:
+        for axis in (0, 1, -1, -2):
+            got, want = to_np(pc.sum(m, axis=axis)), np.sum(x, axis=axis)
+            assert got.dtype == want.dtype, (m, axis, got.dtype, want.dtype)
+            np.testing.assert_allclose(got, want, rtol=1e-6)
+    native._debug_clear_kernel_trace()
+    pc.sum(c, axis=1)
+    assert native._debug_last_kernel_trace() == "cpu.matvec.bit"
+    v = pc.vector([1.0, 2.0])
+    assert pc.sum(v, axis=0) == 3.0
+    with pytest.raises(np.exceptions.AxisError):
+        pc.sum(c, axis=2)
+    with pytest.raises(TypeError):
+        pc.sum(c, axis=1.0)
