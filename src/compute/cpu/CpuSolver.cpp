@@ -280,6 +280,54 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // bits, nothing materialized. (2) A bit matrix with a real vector (bit_matvec). (3) A
 // structured float64 / complex128 product (below). Every other matrix-vector product is matmul
 // (the matvec entry, math/LinearAlgebra.cpp).
+namespace {
+// One ?gemv for a dense float / complex matrix view (CpuSolver::dense_gemv). The storage S is
+// row-major base_rows x base_cols; the logical matrix is factor * op(S) with op one of S, S^T,
+// conj(S) (the column-major reading of S is S^T, whose conjugate transpose is conj(S)), S^H.
+template <typename T>
+bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
+    auto* M = dynamic_cast<const DenseMatrix<T>*>(&m);
+    auto* X = dynamic_cast<const DenseVector<T>*>(&v);
+    auto* Y = dynamic_cast<DenseVector<T>*>(&out);
+    if (!M || !X || !Y) return false;
+    constexpr bool kComplex = is_std_complex_v<T>;
+    const bool conj = kComplex && m.is_conjugated();
+    if (m.is_subview() || (kComplex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
+        throw std::logic_error("dense_gemv: contract violated (window, conjugated vector or sizes)");
+    // The one view rule (ViewValue.hpp): value = conj?(raw * s), so conj(raw) * conj(s).
+    std::complex<double> alpha = m.get_scalar();
+    if (conj) alpha = std::conj(alpha);
+    alpha *= v.get_scalar();
+    if (!kComplex && alpha.imag() != 0.0) throw std::logic_error("dense_gemv: complex factor on real storage");
+    const blas_int r = static_cast<blas_int>(m.base_rows()), c = static_cast<blas_int>(m.base_cols());
+    const T* a = M->data();
+    const T* x = X->data();
+    T* y = Y->data();
+    const bool tr = m.is_transposed();
+    const CBLAS_ORDER order = (conj && !tr) ? CblasColMajor : CblasRowMajor;
+    const CBLAS_TRANSPOSE op = conj ? CblasConjTrans : (tr ? CblasTrans : CblasNoTrans);
+    const blas_int rows = (conj && !tr) ? c : r, cols = (conj && !tr) ? r : c;  // of the stored matrix in `order`
+    if constexpr (std::is_same_v<T, double>) {
+        cblas_dgemv(order, op, rows, cols, alpha.real(), a, c, x, 1, 0.0, y, 1);
+    } else if constexpr (std::is_same_v<T, float>) {
+        cblas_sgemv(order, op, rows, cols, static_cast<float>(alpha.real()), a, c, x, 1, 0.0f, y, 1);
+    } else {
+        const T al(alpha), zero(0);
+        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemv(order, op, rows, cols, &al, a, c, x, 1, &zero, y, 1);
+        else cblas_cgemv(order, op, rows, cols, &al, a, c, x, 1, &zero, y, 1);
+    }
+    Y->set_scalar(1.0);
+    debug_trace::set_last("cpu.matvec.gemv");
+    return true;
+}
+}  // namespace
+
+bool CpuSolver::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
+    require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
+    return gemv_t<double>(m, v, out) || gemv_t<float>(m, v, out) || gemv_t<std::complex<double>>(m, v, out) ||
+           gemv_t<std::complex<float>>(m, v, out);
+}
+
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");

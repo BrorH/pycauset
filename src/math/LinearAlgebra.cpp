@@ -946,6 +946,28 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     return out;
 }
 
+// Structure rule: a dense float / complex matrix (any transpose, conjugation, factor; no window)
+// times a vector of its dtype is one ?gemv with the view in its arguments. It went through the
+// general product with an n x 1 right-hand side (cgemm: 0.29 ms vs NumPy's 0.04 at n = 1024) and
+// wrote a conjugated view out first (5 ms; session 11).
+static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const VectorBase& v) {
+    const DataType dt = m.get_data_type();
+    if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE || m.is_subview() ||
+        (is_complex_dtype(dt) && v.is_conjugated()) || m.rows() == 0 || m.cols() == 0) {
+        return nullptr;
+    }
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, std::complex<float>> ||
+                      std::is_same_v<T, std::complex<double>>) {
+            out = std::make_unique<DenseVector<T>>(m.rows(), std::string());
+        }
+    });
+    if (!out || !ComputeContext::instance().get_device()->dense_gemv(m, v, *out)) return nullptr;
+    return out;
+}
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
     // A pending product (LAZY.md L3): (A @ B) x = A (B x), two matrix-vector products and no
@@ -968,6 +990,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             }
         }
     }
+    if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
@@ -1022,6 +1045,14 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
                 debug_trace::set_last("lazy.vecmat");
                 return out;
             }
+        }
+    }
+    // Dense float / complex: v @ M = M^T v, one ?gemv on the transposed view (O(1)).
+    if (m.get_structure() == Structure::DENSE && !m.is_subview() && lazy_float(m.get_data_type()) &&
+        v.get_data_type() == m.get_data_type()) {
+        if (auto out = dense_gemv_rule(*m.transpose(), v)) {
+            out->set_transposed(v.is_transposed());
+            return out;
         }
     }
     // A closure C +- C^T is its own transpose up to sign (M^T = M, or -M for C - C^T, whatever

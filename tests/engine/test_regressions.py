@@ -3795,3 +3795,30 @@ def test_phase_4_2_init_is_a_facade():
     assert len(src.splitlines()) < 400
     for name in ("matrix", "matmul", "save", "set_backing_dir", "diag", "plot_hasse"):
         assert inspect.getmodule(getattr(pc, name)).__name__.startswith("pycauset._internal.api.")
+
+
+@pytest.mark.parametrize("dt", [np.float32, np.float64, np.complex64, np.complex128])
+def test_dense_matvec_is_one_gemv_with_the_view_folded_in(dt):
+    # Session 11: dense float / complex matvec went through the general product with an n x 1
+    # right-hand side (complex64 0.29 ms vs NumPy 0.04 at n = 1024) and wrote a conjugated view
+    # out first (5 ms). Now one ?gemv whatever the view; values as NumPy's (float tolerance).
+    rng = np.random.default_rng(4)
+    n, m = 37, 23
+    a = rng.standard_normal((n, m)).astype(dt)
+    if np.iscomplexobj(a):
+        a = (a + 1j * rng.standard_normal((n, m))).astype(dt)
+    A = pc.matrix(a)
+    tol = dict(rtol=2e-5, atol=2e-5) if dt in (np.float32, np.complex64) else dict(rtol=1e-12, atol=1e-12)
+    views = {"plain": (A, a), "T": (A.T, a.T), "conj": (A.conj(), a.conj()), "H": (A.conj().T, a.conj().T),
+             "scaled": (A * 3, a * 3), "scaled_conj": ((A * 2).conj().T, (a * 2).conj().T)}
+    for name, (M, ref) in views.items():
+        x = rng.standard_normal(ref.shape[1]).astype(dt)
+        y = M @ pc.vector(x)
+        assert pc._debug_last_kernel_trace() == "cpu.matvec.gemv", name
+        np.testing.assert_allclose(to_np(y), ref @ x, err_msg=name, **tol)
+        w = rng.standard_normal(ref.shape[0]).astype(dt)
+        z = pc.vector(w) @ M
+        assert pc._debug_last_kernel_trace() == "cpu.matvec.gemv", name
+        np.testing.assert_allclose(to_np(z), w @ ref, err_msg=name, **tol)
+        s = pc.vector(x) * 2  # a scaled vector: its factor folds into alpha too
+        np.testing.assert_allclose(to_np(M @ s), ref @ (2 * x), err_msg=name, **tol)

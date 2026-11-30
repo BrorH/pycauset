@@ -1254,3 +1254,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   and vectors are removed (maintainer: duplicates of `A[i, j]`; the engine keeps its virtual
   accessors). Tests read `A[i, j]`. Speed: `dot`'s mid-size gap retried with a lower pool
   threshold: slower (a hand-off ~35 us), reverted; it is PLAN 6.2's pool latency.
+- Speed (session 11, NEXT §6 matvec): dense float / complex matvec and vecmat with any view
+  (transpose, conjugation, factor; a scaled vector too) are one ?gemv with the view folded into
+  its arguments (`CpuSolver::dense_gemv`; the conjugate of row-major storage is ConjTrans on its
+  column-major reading). n = 1024: complex64 0.29 -> 0.05 ms (NumPy 0.05), complex128 0.29 ->
+  0.19 (0.20), a conjugated view 5.0 -> 0.20 ms (NumPy, which copies, 1.4). cgemv declared.
+  `test_dense_matvec_is_one_gemv_with_the_view_folded_in`.

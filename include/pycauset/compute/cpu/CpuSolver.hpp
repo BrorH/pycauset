@@ -30,6 +30,11 @@ public:
     void cholesky(const MatrixBase& in, MatrixBase& out);
 
     void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    // y = M x with one ?gemv. Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 /
+    // complex128) with any transpose, conjugation and factor but no window; x a DenseVector<T>
+    // (a factor allowed, not a conjugated complex one); y a DenseVector<T> of M's rows. The view
+    // is folded into gemv's arguments (no copy). False when the classes are not these.
+    bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
 
     void add(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
     void subtract(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);

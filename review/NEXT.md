@@ -75,7 +75,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,980 / 6,926 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,984 / 6,930 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -142,7 +142,10 @@ Counts at the last commit: 6,980 / 6,926 / 48 / 5 (no xfails left; ctest has the
   guides/Value Bounds.md. Left in PLAN F1. **Speed (session 11):** TIMING.md regenerated (full run on the merged
   branch, then the changed operations re-timed): 6,466 of 14,321 cells below 0.9x (6,616 before
   the dot / min-max work). Open, in order: max / min of structured classes and views (median
-  0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x);
+  0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x;
+  session 11: dense float / complex with any view is one ?gemv, complex at parity, conjugated
+  views 7-15x faster than NumPy's copy; left: Hermitian / skew-Hermitian 0.03x, bool dense 0.02x,
+  integer dense ~0.4x, symmetric / triangular 0.3-0.46x);
   integer + - * cold (each call scans its operands' extremes: int8 0.45x, int32 0.6x with the cache
   off, as the harness runs; results could record measured extremes, PLAN F1.2). Not separate items:
   the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9
