@@ -400,6 +400,39 @@ namespace {
 
         const bool a_full = (a.rows() == rows) && (a.cols() == cols);
         const bool b_full = (b.rows() == rows) && (b.cols() == cols);
+
+        // Two causal matrices (bit triangles of one layout) into a triangle of T (C + D, C - D,
+        // C * D counted in an integer or float dtype): each stored row's two bits pick one of
+        // the four values op(0 | 1, 0 | 1). Through int64 rows and a per-element write: C + D at
+        // n = 4000 took 100 ms, NumPy's int32 sum 20 (session 11).
+        if constexpr (std::is_arithmetic_v<T> || is_std_complex_v<T>) {
+            const auto* ta = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+            const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&b);
+            auto* tr = dynamic_cast<TriangularMatrix<T>*>(&result);
+            if (ta && tb && tr && a_full && b_full && is_plain(a) && is_plain(b) && is_plain(result) &&
+                ta->has_diagonal() == tb->has_diagonal() && tr->has_diagonal() == ta->has_diagonal()) {
+                const T zero(0), one(1);
+                const T tab[4] = {static_cast<T>(op(zero, zero)), static_cast<T>(op(zero, one)),
+                                  static_cast<T>(op(one, zero)), static_cast<T>(op(one, one))};
+                if (tab[0] == zero) {  // zeros stay zero: the triangle holds the result
+                    tr->ensure_unique();  // first: it may move the storage
+                    auto* rb = static_cast<uint8_t*>(tr->require_mapper()->get_data());
+                    const auto* abytes = reinterpret_cast<const uint8_t*>(ta->data());
+                    const auto* bbytes = reinterpret_cast<const uint8_t*>(tb->data());
+                    ParallelFor(0, rows, [&](size_t i) {
+                        const uint64_t len = ta->row_bits(i);
+                        const auto* wa = reinterpret_cast<const uint64_t*>(abytes + ta->get_row_offset(i));
+                        const auto* wb = reinterpret_cast<const uint64_t*>(bbytes + tb->get_row_offset(i));
+                        T* __restrict out = reinterpret_cast<T*>(rb + tr->get_row_offset(i));
+                        for (uint64_t k = 0; k < len; ++k) {
+                            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
+                            out[k] = tab[2 * x + y];
+                        }
+                    });
+                    return;
+                }
+            }
+        }
         
         // Structure rule: both operands and the result share one packed layout (same class and
         // element type, same triangle / symmetry kind, no view): the op runs over the stored

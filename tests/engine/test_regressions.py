@@ -4017,3 +4017,15 @@ def test_compute_k_by_one_triangular_inverse():
         K = pc.compute_k(C, a)
         assert type(K).__name__ == "TriangularMatrix" and K.dtype == "float64"
         np.testing.assert_allclose(to_np(K), np.triu(want, 1), rtol=1e-9, atol=1e-9 * np.abs(want).max())
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_causal_matrix_sums_combine_the_bits_row_by_row():
+    # Session 11: C + D and C - D of two causal matrices read int64 rows and wrote element by
+    # element (100 ms at n = 4000, NumPy 20); each stored row's bits now pick op(0 | 1, 0 | 1).
+    C = pc.causet(n=200, seed=1).C
+    D = pc.causet(n=200, seed=2).C
+    c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
+    for R, want in ((C + D, c + d), (C - D, c - d), (D - C, d - c), (C + C, 2 * c), (2.5 * C + D, 2.5 * c + d)):
+        np.testing.assert_array_equal(to_np(R), want)
+    assert type(C + D).__name__ == "TriangularMatrix"

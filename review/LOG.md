@@ -1371,4 +1371,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   K's strict upper part is -a times the inverse's, one ?trtri on the dense aI + C (the column back
   substitution stays past 2 GiB of scratch and below n = 64). n = 2000: 143 -> 55 ms.
   `test_compute_k_by_one_triangular_inverse`.
+- Session 11 (panel 3, bool / integer causal-set operations at n = 4000): `C + D` / `C - D` of two
+  causal matrices read int64 rows and wrote element by element (98 / 94 ms; NumPy's int32 20 /
+  34): each stored row's bits now pick one of op(0 | 1, 0 | 1) (`binary_op_impl`): 6.2 / 5.5 ms.
+  The rest of the panel is ahead of NumPy's float32 / int32 routes (C.T @ C 2.5x, (C @ C) > 0 4.4x,
+  C @ C @ C 2.5x, C | D 8.7x). `test_causal_matrix_sums_combine_the_bits_row_by_row`.
 
