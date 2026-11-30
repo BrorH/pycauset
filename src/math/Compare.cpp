@@ -23,6 +23,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/TileRead.hpp"
@@ -153,6 +154,7 @@ uint64_t broadcast(uint64_t x, uint64_t y, const char* axis) {
 }  // namespace
 
 static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, const MatrixBase& b, CompareOp op);
 
 // The structure of a comparison (a bool triangle or diagonal), when f(0, 0) is False, i.e. the
 // result is False wherever the operands' structures are zero (review session 10: the results
@@ -161,6 +163,7 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const Matr
 // triangle or diagonal is kept. With two matrices: !=, < and > are False where both are zero (the
 // sum's zero pattern: triangle with triangle or diagonal, diagonal with diagonal).
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if (auto t = compare_bit_triangles(a, b, op)) return t;
     auto out = compare_dense(a, b, op);
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };
@@ -300,6 +303,16 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
 // Two whole, plain bool matrices of one shape, word by word (64 elements at a time): x op y for
 // bits is Eq ~(x ^ y), Ne x ^ y, Lt ~x & y, Le ~x | y, Gt x & ~y, Ge x | ~y; the padding bits of a
 // row's last word stay zero.
+template <CompareOp O>
+inline uint64_t bit_cmp(uint64_t u, uint64_t v) {
+    if constexpr (O == CompareOp::Eq) return ~(u ^ v);
+    else if constexpr (O == CompareOp::Ne) return u ^ v;
+    else if constexpr (O == CompareOp::Lt) return ~u & v;
+    else if constexpr (O == CompareOp::Le) return ~u | v;
+    else if constexpr (O == CompareOp::Gt) return u & ~v;
+    else return u | ~v;
+}
+
 static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const auto& A = static_cast<const DenseMatrix<bool>&>(a);
     const auto& B = static_cast<const DenseMatrix<bool>&>(b);
@@ -319,18 +332,45 @@ static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const Matri
                 const uint64_t* yr = y + i * sb;
                 uint64_t* zr = z + i * so;
                 for (uint64_t k = 0; k < nw; ++k) {
-                    const uint64_t u = xr[k], v = yr[k];
-                    uint64_t w;
-                    if constexpr (O == CompareOp::Eq) w = ~(u ^ v);
-                    else if constexpr (O == CompareOp::Ne) w = u ^ v;
-                    else if constexpr (O == CompareOp::Lt) w = ~u & v;
-                    else if constexpr (O == CompareOp::Le) w = ~u | v;
-                    else if constexpr (O == CompareOp::Gt) w = u & ~v;
-                    else w = u | ~v;
+                    const uint64_t w = bit_cmp<O>(xr[k], yr[k]);
                     zr[k] = k + 1 == nw ? (w & tail) : w;
                 }
             }
         }, 64);
+        return 0;
+    });
+    return out;
+}
+
+// Two causal (upper bit triangular) matrices of one layout under != < >: False where both are
+// zero, so the result is the same triangle, word by word over the packed rows (padding: ~u & v and
+// u & ~v keep the zero padding). Null otherwise.
+static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if (op != CompareOp::Ne && op != CompareOp::Lt && op != CompareOp::Gt) return nullptr;
+    const auto* ta = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+    const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&b);
+    auto plain_upper = [](const MatrixBase& m) {
+        return !m.is_transposed() && !m.is_subview() && m.get_scalar() == std::complex<double>(1.0, 0.0);
+    };
+    if (!ta || !tb || !plain_upper(a) || !plain_upper(b) || a.rows() != b.rows() ||
+        ta->has_diagonal() != tb->has_diagonal())
+        return nullptr;
+    auto out = std::make_unique<TriangularMatrix<bool>>(a.rows(), std::string(), ta->has_diagonal());
+    const size_t words = out->require_mapper()->get_data_size() / 8;
+    if (ta->require_mapper()->get_data_size() < words * 8 || tb->require_mapper()->get_data_size() < words * 8)
+        return nullptr;
+    const uint64_t* x = ta->data();
+    const uint64_t* y = tb->data();
+    uint64_t* z = out->data();
+    debug_trace::set_last("cpu.compare.triangular_bits");
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        ParallelForRange(0, words, [&](size_t w0, size_t w1) {
+            const uint64_t* __restrict xr = x;
+            const uint64_t* __restrict yr = y;
+            uint64_t* __restrict zr = z;
+            for (size_t w = w0; w < w1; ++w) zr[w] = bit_cmp<O>(xr[w], yr[w]);
+        });
         return 0;
     });
     return out;
@@ -346,7 +386,15 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const Matr
     };
     const DataType da = a.get_data_type();
     const bool same = da == b.get_data_type() && whole_plain(a) && whole_plain(b);
-    if (same && da == DataType::BIT && a.rows() == b.rows() && a.cols() == b.cols()) return compare_bits(a, b, op);
+    // Two bool operands of one shape (views and triangles too: C.T, causal matrices) as packed
+    // bits, word by word; the others were widened to int64 (C == C at n = 4000: 22 ms, session 11).
+    auto unscaled = [](const MatrixBase& m) { return m.get_scalar() == std::complex<double>(1.0, 0.0); };
+    if (da == DataType::BIT && b.get_data_type() == DataType::BIT && a.rows() == b.rows() && a.cols() == b.cols() &&
+        unscaled(a) && unscaled(b)) {
+        const auto ha = whole_plain(a) ? nullptr : write_out(a);
+        const auto hb = whole_plain(b) ? nullptr : write_out(b);
+        return compare_bits(ha ? *ha : a, hb ? *hb : b, op);
+    }
     auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
     // Rows in parallel, written as packed words (a row of a bit matrix is whole words; the new
     // storage is zero). `set` would bump the storage version per element.

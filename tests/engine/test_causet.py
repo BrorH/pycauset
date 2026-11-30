@@ -148,6 +148,89 @@ def test_links_and_layers_of_a_sprinkle_match_the_definitions():
     assert c.is_chain(c.longest_chain())
 
 
+def _ranks_reference(C: np.ndarray) -> np.ndarray:
+    """Longest chain ending at each element, any labelling (a topological order first)."""
+    n = len(C)
+    indeg = C.sum(0).astype(int)
+    order, ready = [], [int(i) for i in np.flatnonzero(indeg == 0)]
+    while ready:
+        i = ready.pop()
+        order.append(i)
+        for j in np.flatnonzero(C[i]):
+            indeg[j] -= 1
+            if indeg[j] == 0:
+                ready.append(int(j))
+    rank = np.ones(n, dtype=int)
+    for i in order:
+        succ = np.flatnonzero(C[i])
+        rank[succ] = np.maximum(rank[succ], rank[i] + 1)
+    return rank
+
+
+def _old_longest_chain(C: np.ndarray) -> list[int]:
+    """The Python loop longest_chain was (time-labelled matrices): its tie choices."""
+    n = len(C)
+    dp = np.ones(n, dtype=int)
+    prev = np.full(n, -1)
+    for i in range(n):
+        preds = np.flatnonzero(C[:i, i])
+        if preds.size:
+            j = int(preds[dp[preds].argmax()])
+            dp[i], prev[i] = 1 + dp[j], j
+    i = int(dp.argmax())
+    chain = [i]
+    while prev[i] != -1:
+        i = int(prev[i])
+        chain.append(i)
+    return chain[::-1]
+
+
+@pytest.mark.parametrize(("d", "n"), [(2, 700), (4, 1500)])
+def test_chain_ranks_and_layers_of_a_sprinkle_are_the_definitions(d, n):
+    """PLAN 6.7: longest_chain / layers run natively on the bits (they exported a dense NumPy
+    copy and looped in Python), rows pushed on the pool; the old loop's chain is kept."""
+    c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=4)
+    C = np.asarray(c.C).astype(bool)
+    rank = _ranks_reference(C)
+    layers = c.layers()
+    assert len(layers) == rank.max()
+    for k, layer in enumerate(layers):
+        np.testing.assert_array_equal(layer, np.flatnonzero(rank == k + 1))
+    assert list(c.longest_chain()) == _old_longest_chain(C)
+
+
+def test_order_methods_do_not_assume_time_labels():
+    """A valid order given by the user in another labelling: longest_chain and layers assumed
+    every predecessor has a smaller index (the chain 2 < 1 < 0 gave [0] and one layer), and
+    is_chain / is_antichain read only C[i, j] with i < j (session 11)."""
+    M = np.zeros((3, 3), bool)
+    M[2, 1] = M[2, 0] = M[1, 0] = True
+    c = pc.causet(matrix=pc.matrix(M))
+    assert list(c.longest_chain()) == [2, 1, 0]
+    assert [list(x) for x in c.layers()] == [[2], [1], [0]]
+    assert c.is_chain([0, 1, 2]) and not c.is_antichain([0, 2])
+
+    s = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=9)
+    C = np.asarray(s.C).astype(bool)
+    p = np.random.default_rng(0).permutation(400)
+    P = C[np.ix_(p, p)]  # element p[a] is relabelled a
+    q = pc.causet(matrix=pc.matrix(P))
+    rank = _ranks_reference(P)
+    for k, layer in enumerate(q.layers()):
+        np.testing.assert_array_equal(layer, np.flatnonzero(rank == k + 1))
+    chain = q.longest_chain()
+    assert len(chain) == rank.max() and all(P[a, b] for a, b in zip(chain, chain[1:]))
+    assert q.is_chain(chain)
+
+
+def test_chain_ranks_reject_a_cycle():
+    M = np.zeros((3, 3), bool)
+    M[0, 1] = M[1, 2] = M[2, 0] = True
+    c = pc.CausalSet(matrix=pc.matrix(M), validate=False)
+    with pytest.raises(ValueError, match="cycle"):
+        c.layers()
+
+
 def test_synthetic_orders_are_valid():
     for c in (pc.synthetic.transitive_percolation(0.1, 60, seed=1), pc.synthetic.product_order([3, 4])):
         c.validate()

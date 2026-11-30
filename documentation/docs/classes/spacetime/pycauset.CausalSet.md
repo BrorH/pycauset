@@ -120,7 +120,10 @@ Whether the given elements are pairwise comparable / pairwise incomparable.
 def longest_chain(self) -> np.ndarray
 ```
 
-A longest causal chain (indices); its length is the poset's height.
+A longest causal chain (indices, in order); its length is the poset's height. Of several, the
+one ending at the first element (by index) of the largest rank, each step back taking the first
+predecessor one rank below. Any labelling of the order (a matrix you pass need not be
+time-labelled); computed on the bits, on every core for a causal matrix.
 
 ### layers
 
@@ -128,7 +131,9 @@ A longest causal chain (indices); its length is the poset's height.
 def layers(self) -> list[np.ndarray]
 ```
 
-Ranked layering: `layers[k]` holds the elements whose longest past-chain has length `k+1`.
+Ranked layering: `layers[k]` holds the elements whose longest past-chain has length `k+1`
+(sorted). Any labelling of the order; raises `ValueError` if the matrix has a cycle (a matrix
+passed with `validate=False`).
 
 ### relation_fraction
 

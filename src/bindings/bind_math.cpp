@@ -17,6 +17,28 @@ void bind_math_ops(py::module_& m) {
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
     }, py::arg("C"), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
+    m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
+        std::vector<uint32_t> r;
+        {
+            py::gil_scoped_release nogil;
+            r = pycauset::chain_ranks(*c);
+        }
+        py::array_t<int64_t> out(static_cast<py::ssize_t>(r.size()));
+        auto* p = out.mutable_data();
+        for (size_t k = 0; k < r.size(); ++k) p[k] = r[k];
+        return out;
+    }, py::arg("C"), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
+    m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
+        std::vector<uint64_t> chain;
+        {
+            py::gil_scoped_release nogil;
+            chain = pycauset::longest_chain(*c);
+        }
+        py::array_t<int64_t> out(static_cast<py::ssize_t>(chain.size()));
+        auto* p = out.mutable_data();
+        for (size_t k = 0; k < chain.size(); ++k) p[k] = static_cast<int64_t>(chain[k]);
+        return out;
+    }, py::arg("C"), "Internal: a longest chain of a bool causal matrix, in order.");
 
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))

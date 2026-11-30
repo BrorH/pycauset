@@ -18,16 +18,14 @@ from .dtypes import normalize_dtype as _normalize_dtype
 from .formatting import MatrixMixin
 from .native_threshold import temporary_native_memory_threshold
 
-_np: Any | None = None
 _native: Any | None = None
 
 # PyCauset dtype name -> NumPy dtype name (the one map, dtypes.py).
 _NUMPY_DTYPE = _dtypes.NUMPY_EXPORT
 
 
-def configure(*, np_module: Any | None, native: Any) -> None:
-    global _np, _native
-    _np = np_module
+def configure(*, native: Any) -> None:
+    global _native
     _native = native
 
 

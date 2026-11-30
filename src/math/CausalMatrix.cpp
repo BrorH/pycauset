@@ -1,9 +1,15 @@
 #include "pycauset/math/CausalMatrix.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <bit>
+#include <complex>
+#include <stdexcept>
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/matrix/DenseBitMatrix.hpp"
 
 namespace pycauset {
 
@@ -51,6 +57,133 @@ std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c
         }
     });
     return out;
+}
+
+namespace {
+
+// A plain causal matrix (strictly upper bit triangle, no view), or null.
+const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
+    const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+    if (!t || t->has_diagonal() || c.is_transposed() || c.is_subview() || c.get_scalar() != std::complex<double>(1.0, 0.0))
+        return nullptr;
+    return t;
+}
+
+// 64 bits of a packed row from bit `o` on (zero past the row's nw words; a row's padding is zero).
+inline uint64_t bits_at(const uint64_t* w, uint64_t nw, uint64_t o) {
+    const uint64_t q = o / 64, s = o % 64;
+    uint64_t v = q < nw ? w[q] >> s : 0;
+    if (s && q + 1 < nw) v |= w[q + 1] << (64 - s);
+    return v;
+}
+
+// A plain causal matrix (time-labelled: every relation i < j): pushed in index order, so a rank
+// is final before its element pushes. Blocks of 256 rows: within the block in order, then the
+// block's rows push to the columns after it, column ranges in parallel (each range's ranks
+// written by one task).
+std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
+    const uint64_t n = t.rows();
+    std::vector<uint32_t> r(n, 1);
+    const auto* base = reinterpret_cast<const char*>(t.data());
+    auto row = [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(i)); };
+    // Push row i's relations in columns [c0, c1) (c0 > i).
+    auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {
+        const uint64_t* w = row(i);
+        const uint64_t nw = (t.row_bits(i) + 63) / 64;
+        const uint32_t ri = r[i] + 1;
+        for (uint64_t c = c0; c < c1; c += 64) {
+            uint64_t v = bits_at(w, nw, c - i - 1);
+            if (c1 - c < 64) v &= (uint64_t{1} << (c1 - c)) - 1;
+            while (v) {
+                const uint64_t j = c + static_cast<uint64_t>(std::countr_zero(v));
+                if (r[j] < ri) r[j] = ri;
+                v &= v - 1;
+            }
+        }
+    };
+    constexpr uint64_t kBlock = 256;
+    for (uint64_t i0 = 0; i0 < n; i0 += kBlock) {
+        const uint64_t i1 = std::min(n, i0 + kBlock);
+        for (uint64_t i = i0; i + 1 < i1; ++i) push(i, i + 1, i1);
+        if (i1 == n) break;
+        // ~64 column ranges of whole words (ParallelFor runs fewer than 32 items serially).
+        const uint64_t width = std::max<uint64_t>(64, ((n - i1) / 64 + 63) / 64 * 64);
+        ParallelFor(0, (n - i1 + width - 1) / width, [&](size_t k) {
+            const uint64_t c0 = i1 + k * width, c1 = std::min(n, c0 + width);
+            for (uint64_t i = i0; i < i1; ++i) push(i, c0, c1);
+        });
+    }
+    return r;
+}
+
+// Any labelling, on dense bits: R_1 = every element, R_{k+1} = the future of R_k (the OR of its
+// rows); j is in R_k iff a chain of length k ends at j. Parallel over the output's words.
+std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
+    const uint64_t n = d.rows(), nw = (n + 63) / 64, stride = d.stride_bytes() / 8;
+    const uint64_t* x = d.data();
+    std::vector<uint32_t> r(n, 1);
+    std::vector<uint64_t> cur(nw, ~uint64_t{0}), next(nw);
+    if (n % 64) cur[nw - 1] = (uint64_t{1} << (n % 64)) - 1;
+    std::vector<uint64_t> members;
+    for (uint32_t k = 1;; ++k) {
+        members.clear();
+        for (uint64_t q = 0; q < nw; ++q)
+            for (uint64_t v = cur[q]; v; v &= v - 1) members.push_back(64 * q + static_cast<uint64_t>(std::countr_zero(v)));
+        const uint64_t width = std::max<uint64_t>(1, (nw + 63) / 64);
+        std::atomic<bool> any{false};
+        ParallelFor(0, (nw + width - 1) / width, [&](size_t b) {
+            const uint64_t q0 = b * width, q1 = std::min(nw, q0 + width);
+            bool hit = false;
+            uint64_t* __restrict z = next.data();
+            for (uint64_t q = q0; q < q1; ++q) z[q] = 0;
+            for (const uint64_t i : members) {
+                const uint64_t* __restrict xr = x + i * stride;
+                for (uint64_t q = q0; q < q1; ++q) z[q] |= xr[q];
+            }
+            for (uint64_t q = q0; q < q1; ++q) {
+                for (uint64_t u = z[q]; u; u &= u - 1) r[64 * q + static_cast<uint64_t>(std::countr_zero(u))] = k + 1;
+                hit |= z[q] != 0;
+            }
+            if (hit) any = true;
+        });
+        if (!any) return r;
+        if (k >= n) throw std::invalid_argument("causal matrix: the order has a cycle (not a strict partial order)");
+        cur.swap(next);
+    }
+}
+
+}  // namespace
+
+// The causal matrix as something the kernels read: a plain causal triangle as it is, any other
+// bool matrix as dense bits (written out).
+std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
+    if (c.rows() != c.cols()) throw std::invalid_argument("chain ranks: the causal matrix must be square");
+    if (c.get_data_type() != DataType::BIT) throw std::invalid_argument("chain ranks: the causal matrix must be bool");
+    if (const auto* t = plain_causal(c)) return ranks_triangle(*t);
+    const auto d = write_out(c);
+    return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
+}
+
+std::vector<uint64_t> longest_chain(const MatrixBase& c) {
+    const std::vector<uint32_t> r = chain_ranks(c);
+    if (r.empty()) return {};
+    std::unique_ptr<MatrixBase> hold;
+    const auto* t = plain_causal(c);
+    if (!t && !(hold = write_out(c))) throw std::logic_error("longest_chain: write_out failed");
+    const auto* d = static_cast<const DenseMatrix<bool>*>(hold.get());
+    auto related = [&](uint64_t i, uint64_t j) { return t ? (i < j && t->get(i, j)) : d->get(i, j); };
+    // The first element of the largest rank, then at each step the first (by index) of its
+    // predecessors one rank below (the Python loop's choices, kept).
+    uint64_t j = static_cast<uint64_t>(std::max_element(r.begin(), r.end()) - r.begin());
+    std::vector<uint64_t> chain{j};
+    while (r[j] > 1) {
+        uint64_t i = 0;
+        while (i < r.size() && !(r[i] + 1 == r[j] && related(i, j))) ++i;
+        if (i == r.size()) throw std::logic_error("longest_chain: no predecessor one rank below");
+        chain.push_back(j = i);
+    }
+    std::reverse(chain.begin(), chain.end());
+    return chain;
 }
 
 }  // namespace pycauset

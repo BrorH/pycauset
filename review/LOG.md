@@ -1311,3 +1311,35 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   to the old output on 64 (d, n, seed) cases. `CpuKernelsCommon.hpp` now includes what it uses.
   `test_sprinkle_kernel_matches_the_interval_bit_for_bit`,
   `test_sprinkle_releases_the_gil_and_stops_on_ctrl_c`.
+- PLAN 6.7, causal-matrix fast paths (session 11). Comparisons of bool operands that are not
+  plain dense (causal matrices, transposes, views) ran on int64 rows: now written out as packed
+  bits and compared word by word, and `!=` `<` `>` of two causal matrices stay the triangle,
+  word by word over the packed rows. A transposed bool matrix (`C.T`, `D.T`) is written out by
+  64 x 64 bit-block transposes (it went through int64 rows); `C & C.T`, `C | C.T` and every
+  other consumer of `write_out` gain. The `C +- C.T` closure writes its packed result on the
+  pool (rows visited 0, n-1, 1, ...). n = 4000 (NumPy in brackets): `C != D` 22 -> 0.15 ms
+  (2.4), `C == D` 20 -> 1.1 (2.5), `C == C.T` 21 -> 2.6 (9.1), `C & C.T` 19 -> 2.3 (9.0),
+  `C | C.T` 24 -> 4.3 (8.4), materialized `C + C.T` 107 -> 12.
+  `test_causal_matrix_comparisons_and_bit_ops_on_the_bits`, `test_bit_closure_written_out_in_parallel`.
+- Found (session 11): `C.T.copy()`, `D.T.copy()` and `materialize(D.T)` of bool matrices raised
+  ValueError ("scalar operation: unsupported result dtype bool": `convert(Keep::Structure)`
+  sent bits to the scalar kernel). Bits without a factor are their own values: a causal matrix
+  keeps its class (a transpose stays a flag, as other triangles), a dense view is written out.
+  `test_bool_transposes_copy_and_write_out_by_bit_blocks`.
+- PLAN 6.7, order methods (session 11): `longest_chain` / `layers` exported the matrix to a dense
+  NumPy array (n^2 bytes) and looped in Python. Native now (`chain_ranks`, `longest_chain` in
+  math/CausalMatrix.cpp, no GIL): a causal matrix by an in-order push over its bits (blocks of
+  256 rows, then the block's rows push to later columns, column ranges on the pool); any other
+  bool matrix by level sets on dense bits (R_{k+1} = future of R_k; a cycle raises). The chain's
+  tie choices are the old loop's. n = 4000 4D: 50 -> 1.5 ms; n = 20,000: 19 ms (4D), 40 (2D).
+  Found: both assumed time labels (predecessors at smaller indices), as did `is_chain` /
+  `is_antichain` (they read only C[i, j], i < j): for a valid order given in another labelling
+  (2 < 1 < 0) the chain was [0] and one layer. Fixed for any labelling.
+  `test_chain_ranks_and_layers_of_a_sprinkle_are_the_definitions`,
+  `test_order_methods_do_not_assume_time_labels`, `test_chain_ranks_reject_a_cycle`.
+- CI round 4 (session 11): Skylos (CI's Python 3.12) flagged `matrix_api._np` (assigned, never
+  read; removed); macOS's stubtest: the OpenBLAS `.dylib` is no module, so its allowlist entry
+  was unused (added only for an extension-module suffix now); the C++ job's runner died at
+  `-j 2` (memory): `-j 1`, 120 minutes. A newer push now cancels a run in progress
+  (`concurrency`): every push had started its own four-hour sanitizer run.
+

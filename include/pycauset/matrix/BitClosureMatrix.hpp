@@ -30,6 +30,7 @@
 #include <string>
 #include <type_traits>
 
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
@@ -229,14 +230,17 @@ private:
         const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0 (F-078)
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
-        for (uint64_t i = 0; i < n; ++i) {
+        // Rows on the pool, visited 0, n-1, 1, n-2, ... (row i holds n - i values: equal work per
+        // chunk). Serial, C + C.T written out took 107 ms at n = 4000 (session 11).
+        ParallelFor(0, n, [&](size_t r) {
+            const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
             T* dst = row + (first - i);
             for (uint64_t b = 0; b < nb; ++b) dst[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
-        }
+        });
         return m;
     }
 

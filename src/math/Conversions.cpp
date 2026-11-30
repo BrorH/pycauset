@@ -43,6 +43,19 @@
 namespace pycauset {
 using detail::run_exact;
 
+// A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
+// masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
+static void transpose_bits64(uint64_t* a) {
+    uint64_t m = 0x00000000FFFFFFFFULL;
+    for (int j = 32; j != 0; j >>= 1, m ^= m << j) {
+        for (int k = 0; k < 64; k = ((k | j) + 1) & ~j) {
+            const uint64_t t = ((a[k] >> j) ^ a[k | j]) & m;
+            a[k | j] ^= t;
+            a[k] ^= t << j;
+        }
+    }
+}
+
 bool is_plain(const MatrixBase& a) {
     return !a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
            !(a.is_conjugated() && is_complex_dtype(a.get_data_type()));
@@ -56,7 +69,17 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (dt == DataType::BIT) {
         if (a.get_data_type() != DataType::BIT)
             throw std::invalid_argument("convert: no conversion to bool (compare with != 0 instead)");
-        if (keep == Keep::Structure) return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1));
+        // Keep::Structure: bits without a factor are their own stored values. A causal matrix keeps
+        // its class (a transpose stays a flag, as the other dtypes' triangles: C.T.copy()); a dense
+        // view is written out below. (Both went to the scalar kernel, which has no bool result:
+        // C.T.copy() raised ValueError, session 11.)
+        const bool unit = a.get_scalar() == std::complex<double>(1.0, 0.0);
+        if (keep == Keep::Structure && unit && !a.is_subview() && dynamic_cast<const TriangularMatrix<bool>*>(&a)) {
+            auto c = a.clone();  // the storage shared copy-on-write: a write to either copies it
+            return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
+        }
+        if (keep == Keep::Structure && !(unit && a.get_structure() == Structure::DENSE))
+            return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1));
         // Packed bits from the typed row reader (a block of rows at a time); the virtual
         // accessor only where the reader cannot read (structured windows, closures).
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
@@ -79,6 +102,34 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
                     if (sh && w0 + k + 1 < dw) w[w0 + k + 1] |= r[k] >> (64 - sh);
                 }
                 if (cols % 64) w[dw - 1] &= (uint64_t{1} << (cols % 64)) - 1;  // padding stays zero
+            });
+            return out;
+        }
+        // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
+        // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms, session 11.)
+        if (a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
+            (dynamic_cast<const DenseMatrix<bool>*>(&a) || dynamic_cast<const TriangularMatrix<bool>*>(&a))) {
+            const auto u = a.transposed_clone();  // the stored orientation, plain
+            std::unique_ptr<MatrixBase> h;
+            const auto* d = dynamic_cast<const DenseMatrix<bool>*>(u.get());
+            if (!(d && u->rows() == u->base_rows() && u->cols() == u->base_cols())) {
+                h = convert(*u, DataType::BIT, Keep::Dense);
+                d = static_cast<const DenseMatrix<bool>*>(h.get());
+            }
+            const uint64_t* src = d->data();
+            const uint64_t ss = d->stride_bytes() / 8;
+            const uint64_t srows = d->rows();  // = cols
+            debug_trace::set_last("convert.bit_transpose");
+            ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
+                uint64_t blk[64];
+                for (uint64_t bj = 0; bj < (cols + 63) / 64; ++bj) {
+                    for (uint64_t r = 0; r < 64; ++r) {
+                        const uint64_t sr = 64 * bj + r;
+                        blk[r] = sr < srows ? src[sr * ss + bi] : 0;
+                    }
+                    transpose_bits64(blk);
+                    for (uint64_t r = 0; r < 64 && 64 * bi + r < rows; ++r) words[(64 * bi + r) * stride + bj] = blk[r];
+                }
             });
             return out;
         }

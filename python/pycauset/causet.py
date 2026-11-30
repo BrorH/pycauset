@@ -221,59 +221,55 @@ class CausalSet:
 
     def is_chain(self, elements) -> bool:
         """True if every pair in `elements` is comparable."""
-        elements = sorted(int(e) for e in elements)
-        C = self._matrix  # time-labelled: i < j for every relation, so C[i, j] decides
+        elements = [int(e) for e in elements]
+        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
                 i, j = elements[a], elements[b]
-                if not C[i, j]:
+                if not (C[i, j] or C[j, i]):
                     return False
         return True
 
     def is_antichain(self, elements) -> bool:
         """True if no pair in `elements` is comparable."""
-        elements = sorted(int(e) for e in elements)
-        C = self._matrix  # time-labelled: i < j for every relation, so C[i, j] decides
+        elements = [int(e) for e in elements]
+        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
                 i, j = elements[a], elements[b]
-                if C[i, j]:
+                if C[i, j] or C[j, i]:
                     return False
         return True
 
+    def _bool_matrix(self):
+        """The causal matrix as bool (a matrix given with another dtype: its nonzeros)."""
+        C = self._matrix
+        if not isinstance(C, _native.MatrixBase):
+            import pycauset as _pc
+
+            C = _pc.matrix(_np.asarray(C, dtype=bool))
+        return C if C.dtype == "bool" else C != 0
+
     def longest_chain(self):
-        """A longest causal chain (indices); its length is the poset's height."""
+        """A longest causal chain (indices, in order); its length is the poset's height.
+
+        Ties: the first element (by index) of the largest rank ends it, and each step back takes
+        the first predecessor one rank below.
+        """
         if self._n == 0:
             return _np.array([], dtype=int)
-        C = _np.asarray(self._matrix, dtype=bool)
-        n = self._n
-        dp = _np.ones(n, dtype=int)
-        prev = _np.full(n, -1, dtype=int)
-        for i in range(n):
-            preds = _np.flatnonzero(C[:i, i])
-            if preds.size:
-                j = int(preds[dp[preds].argmax()])
-                dp[i] = 1 + dp[j]
-                prev[i] = j
-        i = int(dp.argmax())
-        chain = [i]
-        while prev[i] != -1:
-            i = int(prev[i])
-            chain.append(i)
-        return _np.array(chain[::-1], dtype=int)
+        # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
+        # time-labelled; session 11).
+        return _native._longest_chain(self._bool_matrix()).astype(int, copy=False)
 
     def layers(self):
         """Ranked layering: ``layers[k]`` = elements whose longest past-chain has length ``k+1``."""
         if self._n == 0:
             return []
-        C = _np.asarray(self._matrix, dtype=bool)
-        n = self._n
-        rank = _np.ones(n, dtype=int)
-        for i in range(n):
-            preds = _np.flatnonzero(C[:i, i])
-            if preds.size:
-                rank[i] = 1 + int(rank[preds].max())
-        return [_np.flatnonzero(rank == k + 1) for k in range(int(rank.max()))]
+        rank = _native._chain_ranks(self._bool_matrix())
+        order = _np.argsort(rank, kind="stable")
+        counts = _np.bincount(rank)[1:]
+        return [layer.astype(int, copy=False) for layer in _np.split(order, _np.cumsum(counts)[:-1])]
 
     # --- dimension estimators ---
 

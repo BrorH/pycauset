@@ -71,6 +71,18 @@ The `CausalSet` keeps only the seed: `coordinates()` regenerates the points (all
 them, then picks the requested indices). Sprinkling holds all `n·d` coordinates in RAM while
 it runs.
 
+## Chain ranks, layers and a longest chain
+
+`CausalSet.layers()` and `longest_chain()` (`src/math/CausalMatrix.cpp`) need, for each element
+j, the length of the longest chain ending at j. On a causal matrix (time-labelled, packed
+triangle) the elements push in index order: blocks of 256 rows push within the block, then to
+every later column, the columns split into ranges on the pool (each range's ranks written by
+one task). Any other bool matrix (a user's order in another labelling) uses level sets on
+dense bits: R_1 is every element and R_{k+1} the future of R_k (the OR of its rows), so j is in
+R_k iff a chain of length k ends at j; a cycle never empties the set and raises. The chain is
+read back from the ranks: the first element of the largest rank, then the first predecessor
+one rank below.
+
 ## Derivation: Retarded Propagator ($K_R$)
 
 We need to calculate the Retarded Propagator matrix $K_R$ for massive causal sets ($N \approx 10^6$). The generalized definition for a scalar field on a causal set is:

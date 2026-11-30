@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to the same branch cancels the run in progress (each push started its own; five
+# four-hour sanitizer runs were queued at once, session 11).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   asan:
     name: ASan + UBSan · Linux

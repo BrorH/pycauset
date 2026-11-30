@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to the same branch cancels the run in progress (each push started its own; five
+# four-hour sanitizer runs were queued at once, session 11).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset before
@@ -100,7 +106,7 @@ jobs:
     # CPU worker contract. Built with warnings on.
     name: C++ unit tests · Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 90  # a full build at -j 2 took over 30 minutes
+    timeout-minutes: 120  # a full build: over 30 minutes at -j 2, one compile at a time now
     steps:
       - uses: actions/checkout@v4
 
@@ -122,7 +128,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wno-unused-parameter"
 
       - name: Build
-        run: cmake --build build/cpp -j 2  # the largest units need ~8 GB each
+        run: cmake --build build/cpp -j 1  # the largest units need ~8 GB each: -j 2 ran the runner out of memory (session 11)
 
       - name: Run
         run: ctest --test-dir build/cpp --output-on-failure --timeout 120

@@ -3877,3 +3877,54 @@ def test_causet_from_a_matrix_alone_takes_its_size():
     assert len(c) == 30 and c.causal_matrix is C
     with pytest.raises(ValueError):
         pc.causet(n=31, matrix=C)
+
+
+def test_bool_transposes_copy_and_write_out_by_bit_blocks():
+    # Session 11: C.T.copy() and materialize(D.T) of bool matrices raised ValueError ("scalar
+    # operation: unsupported result dtype bool"); a transposed bool matrix is now written out by
+    # 64 x 64 bit-block transposes (it went through int64 rows).
+    rng = np.random.default_rng(3)
+    C = pc.causet(n=200, seed=5).C
+    c = to_np(C).astype(bool)
+    for n, m in ((1, 1), (63, 65), (64, 64), (130, 70)):
+        d = rng.random((n, m)) < 0.4
+        D = pc.matrix(d)
+        np.testing.assert_array_equal(to_np(D.T.copy()), d.T)
+        np.testing.assert_array_equal(to_np(pc.materialize(D.T)), d.T)
+        np.testing.assert_array_equal(to_np(D.T == D.T), np.ones((m, n), bool))
+    for X, want in ((C.T, c.T), (pc.materialize(C.T), c.T)):
+        got = X.copy()
+        assert got.dtype == "bool"
+        np.testing.assert_array_equal(to_np(got), want)
+    y = C.T.copy()
+    y[5, 0] = not bool(y[5, 0])  # a copy: the original keeps its bits
+    np.testing.assert_array_equal(to_np(C), c)
+
+
+@pytest.mark.parametrize("op", [operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge,
+                                operator.and_, operator.or_, operator.xor])
+def test_causal_matrix_comparisons_and_bit_ops_on_the_bits(op):
+    # PLAN 6.7 (session 11): comparisons of causal matrices and their transposes ran on int64
+    # rows (C == D at n = 4000: 20 ms vs NumPy 1.8): now packed words; != < > of two causal
+    # matrices keep the triangle, word by word over the packed rows.
+    n = 150
+    C = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=1).C
+    D = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=2).C
+    c, d = to_np(C).astype(bool), to_np(D).astype(bool)
+    G = pc.matrix(np.random.default_rng(1).random((n, n)) < 0.5)
+    g = to_np(G).astype(bool)
+    for X, x in ((C, c), (C.T, c.T), (G, g), (G.T, g.T)):
+        for Y, y in ((D, d), (D.T, d.T), (G, g), (C, c)):
+            np.testing.assert_array_equal(to_np(op(X, Y)).astype(bool), op(x, y))
+    if op in (operator.ne, operator.lt, operator.gt):
+        R = op(C, D)
+        assert type(R).__name__ == "TriangularMatrix" and R.dtype == "bool"
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_bit_closure_written_out_in_parallel():
+    # Session 11: C + C.T (a closure over C's bits) was written out one row at a time.
+    C = pc.causet(n=300, seed=6).C
+    c = to_np(C).astype(np.int64)
+    for X, want in ((C + C.T, c + c.T), (C - C.T, c - c.T), (2 * (C + C.T), 2 * (c + c.T))):
+        np.testing.assert_array_equal(to_np(pc.materialize(X)), want)

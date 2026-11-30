@@ -34,7 +34,7 @@ VECTOR_CLASSES = (native.DenseVector, native.UnitVector)
 IO_OBS = _io_observability.IOObservability(native)
 
 _formatting.configure(np_module=np, edge_items=4)
-_matrix_api.configure(np_module=np, native=native)
+_matrix_api.configure(native=native)
 _matrix_api.register_native_matrices(*MATRIX_CLASSES)
 
 OPS_DEPS = _ops.OpsDeps(

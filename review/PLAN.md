@@ -651,6 +651,11 @@ are engine-owned metadata on the storage).
       a word, AVX2 at run time, `CausalSpacetime::causal_row`), rows on the pool in balanced
       rounds, Ctrl-C between rounds, no GIL held; bits identical to the serial loop. n = 20,000
       in 4D: 1.39 -> 0.052 s; ~1.5 (4D) / 2.5 (2D) billion pairs a second per core.
+      Done: **comparisons and bit ops of causal matrices** (packed words; `!=` `<` `>` stay the
+      triangle; transposes written out by 64 x 64 bit blocks: `C != D` 22 -> 0.15 ms, `C & C.T`
+      19 -> 2.3, NumPy 2.4 / 9.0), **`C + C.T` written out** on the pool (107 -> 12 ms),
+      **`longest_chain` / `layers`** native (50 -> 1.5 ms; any labelling). Left from the audit:
+      nothing serial; next, the rest of the list above against NumPy.
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs
