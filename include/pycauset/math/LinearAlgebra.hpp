@@ -2,6 +2,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "pycauset/core/LazyRecipe.hpp"
@@ -24,6 +25,21 @@ struct ProductRecipe : LazyRecipe {
 // windowed or conjugated); null otherwise (then m's elements are read as any matrix's: the
 // first read computes them).
 std::shared_ptr<const ProductRecipe> pending_product(const MatrixBase& m);
+
+// m = factor * (left @ right) for a pending product m read through a factor and / or a
+// transpose ((A @ B)^T = B^T @ A^T; the operands' transposes are O(1) views). Windows and
+// conjugated complex views decline (their elements are computed). Consumers recurse through
+// left and right, so nested products and views of them are handled at any depth.
+struct ProductView {
+    std::shared_ptr<const MatrixBase> left, right;
+    std::complex<double> factor{1.0, 0.0};
+};
+std::optional<ProductView> pending_product_view(const MatrixBase& m);
+
+// v * s as an O(1) view of v (no copy), for a lazy consumer applying a product's factor to its
+// vector operand; null when that view would not have v's dtype (a complex factor on a real
+// vector, a conjugated complex vector, an integer vector with a non-integer factor).
+std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s);
 
 // NumPy's LAPACK dtype for operands of dtypes a and b: integers and bit in float64, float16 /
 // float32 in float32, complex stays complex (complex64 when nothing needs double precision).

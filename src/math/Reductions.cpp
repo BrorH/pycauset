@@ -249,23 +249,44 @@ static bool product_float(DataType d) {
            d == DataType::COMPLEX_FLOAT64;
 }
 
-static bool product_counts(const ProductRecipe& p, DataType dt) {  // C @ C': exact integer counts
-    return is_int_dtype(dt) && p.a->get_data_type() == DataType::BIT && p.b->get_data_type() == DataType::BIT;
+static bool product_counts(const ProductView& p, DataType dt) {  // C @ C': exact integer counts
+    return is_int_dtype(dt) && p.left->get_data_type() == DataType::BIT && p.right->get_data_type() == DataType::BIT;
 }
 
-// sum(A @ B) = (1^T A)(B 1): A's column sums against B's row sums, two matrix-vector products.
+// A product's factor applied to a reduction of L @ R (the factor of a view of the product: s P,
+// s P^T). Integer counts take an exact integer factor only (else nullopt: computed as usual).
+static std::optional<ReductionValue> with_factor(ReductionValue v, std::complex<double> s) {
+    if (s == std::complex<double>(1.0, 0.0)) return v;
+    switch (v.kind) {
+        case ReductionValue::Kind::Int:
+            if (s.imag() != 0.0 || !scalar::is_exact_int_factor(s) || std::abs(s.real()) > 4294967296.0) return std::nullopt;
+            v.i *= static_cast<int64_t>(s.real());
+            return v;
+        case ReductionValue::Kind::Real:
+            if (s.imag() != 0.0) return std::nullopt;
+            v.r *= s.real();
+            return v;
+        case ReductionValue::Kind::Complex:
+            v.c *= s;
+            return v;
+    }
+    return std::nullopt;
+}
+
+// sum(L @ R) = (1^T L)(R 1): L's column sums against R's row sums, two matrix-vector products.
 static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
-    const auto p = pending_product(m);
+    const auto pv = pending_product_view(m);
     const DataType dt = m.get_data_type();
-    if (!p || !(product_float(dt) || product_counts(*p, dt))) return std::nullopt;
+    if (!pv || !(product_float(dt) || product_counts(*pv, dt))) return std::nullopt;
+    const ProductView* p = &*pv;
     auto ones = [](uint64_t n) {
         auto v = std::make_unique<DenseVector<double>>(n, std::string());
         std::fill(v->data(), v->data() + n, 1.0);
         return v;
     };
-    const auto col = vector_matrix_multiply(*ones(p->a->rows()), *p->a);  // 1^T A
-    const auto row = matrix_vector_multiply(*p->b, *ones(p->b->cols()));  // B 1
-    const uint64_t k = p->a->cols();
+    const auto col = vector_matrix_multiply(*ones(p->left->rows()), *p->left);  // 1^T L
+    const auto row = matrix_vector_multiply(*p->right, *ones(p->right->cols()));  // R 1
+    const uint64_t k = p->left->cols();
     ReductionValue out;
     if (product_counts(*p, dt)) {  // counts below 2^53: exact in float64, multiplied in 128 bits
         out.kind = ReductionValue::Kind::Int;
@@ -279,8 +300,9 @@ static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
         out.kind = ReductionValue::Kind::Real;
         for (uint64_t i = 0; i < k; ++i) out.r += col->get_element_as_double(i) * row->get_element_as_double(i);
     }
-    debug_trace::set_last("lazy.sum");
-    return out;
+    auto scaled = with_factor(out, p->factor);
+    if (scaled) debug_trace::set_last("lazy.sum");
+    return scaled;
 }
 
 static ReductionValue sum_compute(const MatrixBase& m) {
@@ -420,10 +442,10 @@ static ReductionValue trace_eager(const MatrixBase& m);
 
 static ReductionValue trace_compute(const MatrixBase& m) {
     // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
-    if (const auto p = pending_product(m); p && m.rows() == m.cols() &&
-                                           (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
-        const auto bt = p->b->transpose();
-        const auto had = elementwise_multiply(*p->a, *bt);
+    if (const auto p = pending_product_view(m); p && m.rows() == m.cols() &&
+                                                (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
+        const auto rt = p->right->transpose();
+        const auto had = elementwise_multiply(*p->left, *rt);
         ReductionValue out = sum(*had);
         if (product_counts(*p, m.get_data_type())) {
             out.kind = ReductionValue::Kind::Int;
@@ -433,8 +455,10 @@ static ReductionValue trace_compute(const MatrixBase& m) {
         } else if (out.kind != ReductionValue::Kind::Real) {
             return trace_eager(m);
         }
+        auto scaled = with_factor(out, p->factor);
+        if (!scaled) return trace_eager(m);
         debug_trace::set_last("lazy.trace");
-        return out;
+        return *scaled;
     }
     return trace_eager(m);
 }

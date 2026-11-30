@@ -189,3 +189,49 @@ def test_save_and_load_a_pending_product(mats, tmp_path):
     path = tmp_path / "p.pycauset"
     pc.save(P, path)
     np.testing.assert_allclose(to_np(pc.load(path)), a @ b, rtol=1e-12, atol=1e-10)
+
+
+@requires_lazy
+def test_views_of_products_are_read_through_the_recipe_at_any_depth(mats):
+    # A factor and a transpose on a pending product (or nested in a chain) are applied by the
+    # consumers: s (A B) x = A (B (s x)), (A B)^T x = B^T (A^T x). Nothing per expression.
+    a, b, A, B = mats
+    x = np.linspace(-1, 1, N)
+    X = np.arange(N * 2, dtype=np.float64).reshape(N, 2) / N
+    cases = {
+        "2*(A@B)": (lambda: 2 * (A @ B), 2 * (a @ b)),
+        "(A@B).T": (lambda: (A @ B).T, (a @ b).T),
+        "-0.5*(A@B).T": (lambda: -0.5 * (A @ B).T, -0.5 * (a @ b).T),
+        "((2*(A@B)).T)@A": (lambda: (2 * (A @ B)).T @ A, (2 * (a @ b)).T @ a),
+        "A@(3*(B@A))": (lambda: A @ (3 * (B @ A)), a @ (3 * (b @ a))),
+    }
+    for name, (build, ref) in cases.items():
+        P = build()
+        y = P @ pc.vector(x)
+        assert native._debug_last_kernel_trace() == "lazy.matvec", name
+        np.testing.assert_allclose(to_np(y), ref @ x, rtol=1e-9, atol=1e-6, err_msg=name)
+        z = pc.vector(x) @ P
+        assert native._debug_last_kernel_trace() == "lazy.vecmat", name
+        np.testing.assert_allclose(to_np(z), x @ ref, rtol=1e-9, atol=1e-6, err_msg=name)
+        Y = P @ pc.matrix(X)
+        assert native._debug_last_kernel_trace() == "lazy.matmul.reordered", name
+        np.testing.assert_allclose(to_np(Y), ref @ X, rtol=1e-9, atol=1e-6, err_msg=name)
+        assert pc.sum(P) == pytest.approx(float(ref.sum()), rel=1e-9, abs=1e-6), name
+        assert native._debug_last_kernel_trace() == "lazy.sum", name
+        assert pc.trace(P) == pytest.approx(float(np.trace(ref)), rel=1e-9, abs=1e-6), name
+        assert P.is_lazy and P._pending, name  # nothing above computed the product
+        np.testing.assert_allclose(to_np(P), ref, rtol=1e-9, atol=1e-6, err_msg=name)
+
+
+@requires_lazy
+def test_views_of_path_counts_stay_exact():
+    n = 300
+    C = pc.causal_matrix(n)
+    c = to_np(C).astype(np.int64)
+    P = C @ C
+    assert pc.sum(P.T) == int((c @ c).sum()) and P._pending
+    x = np.linspace(0, 1, n)
+    np.testing.assert_allclose(to_np(P.T @ pc.vector(x)), (c @ c).T @ x, rtol=1e-12, atol=1e-9)
+    assert native._debug_last_kernel_trace() == "lazy.matvec" and P._pending
+    # (An integer factor, 3 * P, needs P's exact extremes for its dtype (value bounds): computed.)
+    assert pc.sum(3 * P) == 3 * int((c @ c).sum())

@@ -950,17 +950,22 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
     // A pending product (LAZY.md L3): (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
-    if (const auto p = pending_product(m)) {
+    // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
+    if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {
             return promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, x, y).result_dtype;
         };
         const DataType r = (lazy_float(m.get_data_type()) || lazy_float(v.get_data_type()))
                                ? mv(m.get_data_type(), v.get_data_type()) : DataType::UNKNOWN;
-        if (lazy_float(r) && mv(p->a->get_data_type(), mv(p->b->get_data_type(), v.get_data_type())) == r) {
-            auto x = matrix_vector_multiply(*p->b, v);
-            auto out = matrix_vector_multiply(*p->a, *x);
-            debug_trace::set_last("lazy.matvec");
-            return out;
+        if (lazy_float(r) && mv(p->left->get_data_type(), mv(p->right->get_data_type(), v.get_data_type())) == r) {
+            std::unique_ptr<VectorBase> sv;
+            if (p->factor != std::complex<double>(1.0, 0.0)) sv = scaled_vector_view(v, p->factor);
+            if (sv || p->factor == std::complex<double>(1.0, 0.0)) {
+                auto x = matrix_vector_multiply(*p->right, sv ? *sv : v);
+                auto out = matrix_vector_multiply(*p->left, *x);
+                debug_trace::set_last("lazy.matvec");
+                return out;
+            }
         }
     }
     if (auto out = complex_closure_matvec(m, v)) return out;
@@ -1001,18 +1006,22 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
-    if (const auto p = pending_product(m)) {
+    if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {
             return promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, x, y).result_dtype;
         };
         const DataType r = (lazy_float(m.get_data_type()) || lazy_float(v.get_data_type()))
                                ? mv(m.get_data_type(), v.get_data_type()) : DataType::UNKNOWN;
-        if (lazy_float(r) && mv(p->b->get_data_type(), mv(p->a->get_data_type(), v.get_data_type())) == r) {
-            auto x = vector_matrix_multiply(v, *p->a);
-            auto out = vector_matrix_multiply(*x, *p->b);
-            out->set_transposed(v.is_transposed());
-            debug_trace::set_last("lazy.vecmat");
-            return out;
+        if (lazy_float(r) && mv(p->right->get_data_type(), mv(p->left->get_data_type(), v.get_data_type())) == r) {
+            std::unique_ptr<VectorBase> sv;
+            if (p->factor != std::complex<double>(1.0, 0.0)) sv = scaled_vector_view(v, p->factor);
+            if (sv || p->factor == std::complex<double>(1.0, 0.0)) {
+                auto x = vector_matrix_multiply(sv ? *sv : v, *p->left);
+                auto out = vector_matrix_multiply(*x, *p->right);
+                out->set_transposed(v.is_transposed());
+                debug_trace::set_last("lazy.vecmat");
+                return out;
+            }
         }
     }
     // A closure C +- C^T is its own transpose up to sign (M^T = M, or -M for C - C^T, whatever
@@ -1249,6 +1258,10 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
         const auto r = weak.lock();
         if (!r) throw std::logic_error("lazy matmul: the recipe is gone before the product was computed");
         auto res = matmul_now(*r->a, *r->b, std::string());
+        // The eager product of scaled operands carries their factors as a view factor; the
+        // pending storage holds the logical values (written out once: the same values).
+        if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
+            res = convert(*res, res->get_data_type(), Keep::Structure);
         const auto* tri = dynamic_cast<const TriangularMatrixBase*>(res.get());
         if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
             res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
@@ -1268,27 +1281,42 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
 // than computing A @ B (multiply-adds by shape: m k n + m n p against k n p + m k p); a @ (C @ D)
 // likewise (a @ C) @ D. Floats only (tier A), and only when both orders give the eager dtype.
 std::unique_ptr<MatrixBase> reordered_product(const MatrixBase& a, const MatrixBase& b) {
-    if (!pending_product(a) && !pending_product(b)) return nullptr;
+    const auto pa = pending_product_view(a);
+    std::optional<ProductView> pb;
+    if (!pa) pb = pending_product_view(b);
+    if (!pa && !pb) return nullptr;
     if (!lazy_float(a.get_data_type()) && !lazy_float(b.get_data_type())) return nullptr;  // a float result needs one
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
     if (!lazy_float(r)) return nullptr;
     auto mm = [](DataType x, DataType y) { return promotion::resolve(promotion::BinaryOp::Matmul, x, y).result_dtype; };
-    if (const auto p = pending_product(a)) {
-        const double m = double(p->a->rows()), k = double(p->a->cols()), n = double(p->b->cols()), q = double(b.cols());
-        if (k * n * q + m * k * q < m * k * n + m * n * q &&
-            mm(p->a->get_data_type(), mm(p->b->get_data_type(), b.get_data_type())) == r) {
-            auto right = dispatch_matmul(*p->b, b);
-            auto out = dispatch_matmul(*p->a, *right);
+    // The factor goes on the other operand as an O(1) view, when that keeps its dtype.
+    auto scaled = [](const MatrixBase& x, std::complex<double> s) -> std::unique_ptr<MatrixBase> {
+        const DataType dt = x.get_data_type();
+        if (!lazy_float(dt) || (s.imag() != 0.0 && !is_complex_dtype(dt)) || (x.is_conjugated() && is_complex_dtype(dt)))
+            return nullptr;
+        return x.scaled_clone(s);
+    };
+    if (pa) {
+        const MatrixBase& L = *pa->left;
+        const MatrixBase& R = *pa->right;
+        const double m = double(L.rows()), k = double(L.cols()), n = double(R.cols()), q = double(b.cols());
+        if (k * n * q + m * k * q < m * k * n + m * n * q && mm(L.get_data_type(), mm(R.get_data_type(), b.get_data_type())) == r) {
+            std::unique_ptr<MatrixBase> sb;
+            if (pa->factor != std::complex<double>(1.0, 0.0) && !(sb = scaled(b, pa->factor))) return nullptr;
+            auto right = dispatch_matmul(R, sb ? *sb : b);
+            auto out = dispatch_matmul(L, *right);
             debug_trace::set_last("lazy.matmul.reordered");
             return out;
         }
-    }
-    if (const auto p = pending_product(b)) {
-        const double m = double(a.rows()), n = double(a.cols()), k = double(p->a->cols()), q = double(p->b->cols());
-        if (m * n * k + m * k * q < n * k * q + m * n * q &&
-            mm(mm(a.get_data_type(), p->a->get_data_type()), p->b->get_data_type()) == r) {
-            auto left = dispatch_matmul(a, *p->a);
-            auto out = dispatch_matmul(*left, *p->b);
+    } else {
+        const MatrixBase& L = *pb->left;
+        const MatrixBase& R = *pb->right;
+        const double m = double(a.rows()), n = double(a.cols()), k = double(L.cols()), q = double(R.cols());
+        if (m * n * k + m * k * q < n * k * q + m * n * q && mm(mm(a.get_data_type(), L.get_data_type()), R.get_data_type()) == r) {
+            std::unique_ptr<MatrixBase> sa;
+            if (pb->factor != std::complex<double>(1.0, 0.0) && !(sa = scaled(a, pb->factor))) return nullptr;
+            auto left = dispatch_matmul(sa ? *sa : a, L);
+            auto out = dispatch_matmul(*left, R);
             debug_trace::set_last("lazy.matmul.reordered");
             return out;
         }
@@ -1305,6 +1333,35 @@ std::shared_ptr<const ProductRecipe> pending_product(const MatrixBase& m) {
         return nullptr;
     }
     return std::dynamic_pointer_cast<const ProductRecipe>(mp->recipe());
+}
+
+std::optional<ProductView> pending_product_view(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || m.is_subview() || (m.is_conjugated() && is_complex_dtype(m.get_data_type())))
+        return std::nullopt;
+    const auto r = std::dynamic_pointer_cast<const ProductRecipe>(mp->recipe());
+    if (!r) return std::nullopt;
+    auto shared = [](std::unique_ptr<MatrixBase> x) { return std::shared_ptr<const MatrixBase>(std::move(x)); };
+    ProductView out;
+    out.factor = m.get_scalar();
+    if (m.is_transposed()) {
+        out.left = shared(r->b->transpose());
+        out.right = shared(r->a->transpose());
+    } else {
+        out.left = r->a;
+        out.right = r->b;
+    }
+    return out;
+}
+
+std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s) {
+    const DataType dt = v.get_data_type();
+    if (!lazy_float(dt) || (s.imag() != 0.0 && !is_complex_dtype(dt)) || (v.is_conjugated() && is_complex_dtype(dt)))
+        return nullptr;
+    auto c = v.clone();
+    std::unique_ptr<VectorBase> out(static_cast<VectorBase*>(c.release()));
+    out->set_scalar(out->get_scalar() * s);
+    return out;
 }
 
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {

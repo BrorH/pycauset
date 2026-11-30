@@ -442,7 +442,11 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       recursive, so chains), `P @ X` for a narrow X (chain ordering by multiply-add count), `sum`
       (`(1^T A)(B 1)`, exact for `C @ C`), `trace` (`sum(A * B^T)`). n = 2000: `(A@B)@v` 58.6 ->
       1.2 ms; n = 8000: `sum(C@C)` 785 -> 9.8 ms. IO traces record a pending operand without
-      computing it (`_pending`). `tests/engine/test_lazy_products.py` (13 tests). Next: L3.2
+      computing it (`_pending`). `tests/engine/test_lazy_products.py`. Views of pending products
+      (a factor, a transpose, nested anywhere in a chain) are read through the recipe too:
+      `pending_product_view` gives factor * (L @ R) with (L, R) = (A, B) or (B^T, A^T), and each
+      consumer applies the factor once (on x, on the narrow operand, or on the reduction), so
+      nothing is per expression. Next: L3.2
       `inv(A)` as a solve, L3.3 `matrix_power(C, k) @ v`, L3.4 sums `aA + bB` for matvec, `diagonal`.
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
 - [ ] L5 Element-wise fusion via sum nodes (only after F-012; benchmark gate)

@@ -59,6 +59,9 @@ Some operations never need the elements:
   `(x @ A) @ B`: two matrix-vector products instead of an n x n x n product. A chain
   `A @ B @ C` is kept the same way, so `(A @ B @ C) @ x` is three matrix-vector products.
 * `P @ X` for a narrow `X` (a few columns) is `A @ (B @ X)` when that costs less.
+* The same holds for views of a product and for products nested in a chain: `(2 * (A @ B)).T @ x`
+  is `B.T @ (A.T @ (2 * x))`, at any depth. (An integer multiple of `C @ C`, `3 * (C @ C)`, is
+  computed: its dtype depends on the exact largest count.)
 * `pc.sum(P)` is `A`'s column sums against `B`'s row sums; `pc.trace(P)` reads `A` against
   `B.T` (both O(n^2) instead of O(n^3)). `pc.sum(C @ C)`, the number of 2-chains of a causal
   set, is exact.

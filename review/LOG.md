@@ -1199,3 +1199,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   arithmetic warning claimed "result is int32" for `C @ C`, which value bounds make int8 /
   int16 / int32: it states the NumPy difference only. test_6_5 asserts kernels at creation:
   runs eager.
+- L3.1, views (session 11; maintainer asked how chains nest): views of pending products (a factor,
+  a transpose, nested in a chain) are read through the recipe, one rule for all depths:
+  `pending_product_view(m)` = factor * (L @ R), (L, R) = (A, B) or (B^T, A^T); matvec, vecmat,
+  narrow products, sum and trace apply the factor once. The eager product of scaled operands
+  carries a view factor: the producer writes it out before adopting the storage (the planned
+  class check caught it). An integer multiple of `C @ C` still computes the product: its dtype
+  needs the exact extremes (value bounds).
