@@ -3775,3 +3775,18 @@ def test_identity_is_read_only_with_one_error_whatever_its_factor():
         for key in ((0, 0), (0, 1), slice(None), (slice(0, 2), 1)):
             with pytest.raises(TypeError, match="read-only"):
                 I[key] = 5
+
+
+def test_phase_4_2_init_is_a_facade():
+    # Session 11 (PLAN 4.2 / 4.4): the public functions live in _internal/api/; __init__.py only
+    # sets the environment, re-exports and builds __all__ (it was 1,600 lines of definitions).
+    import ast
+    import inspect
+    from pathlib import Path
+
+    src = Path(pc.__file__).read_text()
+    defs = [n.name for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+    assert defs == ["__getattr__"]
+    assert len(src.splitlines()) < 400
+    for name in ("matrix", "matmul", "save", "set_backing_dir", "diag", "plot_hasse"):
+        assert inspect.getmodule(getattr(pc, name)).__name__.startswith("pycauset._internal.api.")

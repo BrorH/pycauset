@@ -103,8 +103,9 @@ section-order = ["future", "standard-library", "pycauset", "third-party", "first
 pycauset = ["pycauset"]
 
 [tool.ruff.lint.per-file-ignores]
-# The native extension must be loaded (and the DLL paths set) before the modules that use it.
-"python/pycauset/__init__.py" = ["E402"]
+# The native extension must be loaded (and the DLL paths set) before the modules that use it;
+# the facade re-exports the API (its `__all__` is built at import, which F401 cannot follow).
+"python/pycauset/__init__.py" = ["E402", "F401"]
 # Generated from the bindings (tools/gen_stub.py): long signatures, docstrings as written.
 "python/pycauset/__init__.pyi" = ["E501", "E402"]
 # Tests write the PyCauset and NumPy statements side by side (`B[i] = 5; b[i] = 5`) and use the

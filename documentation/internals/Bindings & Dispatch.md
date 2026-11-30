@@ -5,8 +5,8 @@ kernel) is [[internals/Compute Architecture]].
 
 ## Layers
 
-- **`pycauset.*`** (`python/pycauset/__init__.py`): the public names. Thin: argument
-  checks, then the engine.
+- **`pycauset.*`** (`python/pycauset/__init__.py`, the facade; the functions in
+  `_internal/api/`): the public names. Thin: argument checks, then the engine.
 - **`pycauset._pycauset`**: the pybind11 module. `src/bindings.cpp` is the
   `PYBIND11_MODULE` entry; the bindings live in `src/bindings/`, one file per subsystem:
 
@@ -39,5 +39,6 @@ kernel) is [[internals/Compute Architecture]].
 
 1. The engine function, per [[project/protocols/Adding Operations|Adding Operations]].
 2. The binding in the subsystem's `bind_*.cpp`.
-3. The public entry in `__init__.py` (or none, for an internal `_name`).
+3. The public entry in `_internal/api/`, re-exported by `__init__.py` (or none, for an internal
+   `_name`).
 4. Tests in `tests/engine/`, an atlas entry for an operation, and the doc page.

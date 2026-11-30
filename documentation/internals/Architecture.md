@@ -11,8 +11,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
 ```
  user code     pc.matrix(...), A @ B, pc.solve(A, b), pc.causet(n=...), pc.save(...)
  ──────────────────────────────────────────────────────────────────────────────────
- Python        __init__.py (public names) -> _internal/ (glue, persistence, block
-               matrices); causet.py, spacetime.py, synthetic.py, vis.py on top
+ Python        __init__.py (facade) -> _internal/api/ (public functions) -> _internal/
+               (glue, persistence, block matrices); causet.py, spacetime.py, ... on top
  ──────────────────────────────────────────────────────────────────────────────────
  bindings      src/bindings.cpp + src/bindings/*.cpp  ->  pycauset._pycauset
  ──────────────────────────────────────────────────────────────────────────────────
@@ -98,13 +98,18 @@ owner (views share the storage). `pc.save` writes a single-file `.pycauset` cont
 
 ## Python layer
 
-`__init__.py` is the public module. It defines the Python functions (thin: the array-like
-rule `ops._import_operand`, argument checks, then the engine); every other non-underscore native
-name reaches users through its `__getattr__` and `__all__`. At import it also:
-- patches the native classes: `repr` / `str` (`_internal/formatting.py`), `__array__` through
-  the export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, and the debug
-  wrapper on `@`;
-- fixes the storage root and sweeps it. `_internal/ops.py` holds the linear-algebra glue, `persistence.py` the
+`__init__.py` is the facade: it sets the OpenBLAS environment before the engine loads, then
+re-exports the public functions, the classes, the dtype tokens and `__all__`; every other
+non-underscore native name reaches users through its `__getattr__`. The functions live in
+`_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
+engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
+(constructors), `compute.py` (operations), `io.py` (files and NumPy), `plots.py`, and
+`methods.py`, whose `install()` patches the native classes at import: `__array__` through the
+export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
+ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
+objects (the `OpsDeps` bundle, the IO observer); `_internal/debug.py` reads `pc.debug_mode` at
+each call. `repr` / `str` come from `_internal/formatting.py`. `_internal/ops.py` holds the
+linear-algebra glue, `persistence.py` the
 container, `blockmatrix.py` / `thunks.py` the Python-level block matrices
 ([[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the
 Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet` is a bit

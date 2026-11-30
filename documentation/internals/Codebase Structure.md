@@ -16,7 +16,7 @@ Where things live and how a call flows through them.
 
 | Path | Contents |
 |---|---|
-| `python/pycauset/__init__.py` | the public facade: every `pc.*` name |
+| `python/pycauset/__init__.py` | the public facade: every `pc.*` name (re-exported from `_internal/api/`) |
 | `python/pycauset/_internal/` | implementation modules behind the facade ([[internals/Python Internals]]) |
 | `python/pycauset/causet.py`, `spacetime.py`, `synthetic.py`, `vis.py` | causal sets, the Minkowski diamond, synthetic orders, lightweight plots |
 | `include/pycauset/`, `src/` | the C++ engine, one folder per subsystem (below) |
@@ -59,8 +59,8 @@ The procedure for adding or changing an operation is
 
 ## Where new code goes
 
-- **User-facing function:** the entry in `__init__.py` delegating to `_internal/` and the
-  engine; a page under `documentation/docs/`, a guide section if it changes a workflow;
+- **User-facing function:** the entry in `_internal/api/` (re-exported by `__init__.py`)
+  delegating to `_internal/` and the engine; a page under `documentation/docs/`, a guide section if it changes a workflow;
   tests in `tests/engine/` and an atlas entry for an operation.
 - **Engine operation or kernel:** `src/math/` (entry) and `src/compute/cpu/` (kernel), per
   the protocol; docs under `documentation/internals/`.

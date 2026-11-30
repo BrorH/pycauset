@@ -1175,3 +1175,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   pure moves. ScalarOps.cpp -> + Conversions.cpp (the conversions; `run_exact` moved from an
   anonymous namespace into `pycauset::detail`, declared in src/math/ScalarOpsDetail.hpp).
   LinearAlgebra.cpp -> + Decompositions.cpp (everything LAPACK). Gates unchanged.
+- PLAN 4.2 closed (session 11): `__init__.py` 1,609 -> ~330 lines, a facade (environment, re-exports,
+  dtype tokens, `__all__`). The functions moved unchanged into `_internal/api/` (settings,
+  construct, compute, io, methods with one `install()`, plots); `_internal/context.py` loads the
+  extension once and builds `OpsDeps`; `_internal/debug.py` reads `pc.debug_mode` at call time,
+  which is what blocked the split before. Checked: `__all__`, every public name and signature,
+  and the generated stub are identical; only private names and two leaked globals
+  (`cleanup_storage`, the stdlib `warnings`) left the package namespace. Pickles now name
+  `pycauset._internal.api.methods._unpickle` (pre-alpha: old pickles do not load).

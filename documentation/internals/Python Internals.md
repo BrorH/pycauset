@@ -19,6 +19,9 @@ Nothing in `_internal/` should be treated as a public API.
 
 | Module | Owns |
 |---|---|
+| `api/` | the public functions, by area (`settings`, `construct`, `compute`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
+| `context.py` | loading the extension once and the shared objects (`OpsDeps`, the IO observer) |
+| `debug.py` | `pc.debug_mode` lines (read at each call) |
 | `native.py` | importing the extension (Windows DLL paths); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `runtime.py` | backing-directory roots and temporary-file cleanup at exit |
 | `ops.py` | the glue of the linear algebra entry points (`solve`, `lstsq`, `pinv`, `norm`, ...), each traced for `last_io_trace` |
@@ -35,12 +38,13 @@ If you’re unsure where a new helper belongs, prefer `_internal/` first.
 ## How to add a new top-level function safely
 
 1. Implement the logic in an `_internal/` module.
-2. Add a thin wrapper/re-export at `pycauset.<name>` in `python/pycauset/__init__.py`.
+2. Add the thin public function in the `_internal/api/` module of its area and re-export it in
+   `python/pycauset/__init__.py` (the import and `_extra_exports`).
 3. Add or update a test under `tests/engine/` (usually `test_api_surface.py`) that uses the symbol through `pycauset.*`.
 4. Add its doc page under `documentation/docs/` (`test_api_surface.py` fails for a public name without one).
 5. If the feature needs a new native binding, follow [[internals/Bindings & Dispatch]].
 
 ## Status
 
-`__init__.py` is still large (about 1,500 lines); splitting it is review PLAN 4.4, after the
-Python patch stack goes (4.3).
+`__init__.py` is a facade of about 330 lines (review PLAN 4.2 / 4.4, session 11): the
+functions moved to `_internal/api/` unchanged.

@@ -20,7 +20,7 @@ Python implementation:
 
 Integration points:
 
-- `python/pycauset/__init__.py`: `pycauset.matrix(...)` block-grid construction disambiguation.
+- `python/pycauset/_internal/api/construct.py`: `pycauset.matrix(...)` block-grid construction disambiguation.
 - `python/pycauset/_internal/ops.py`: `pycauset.matmul(a, b)` routes to block orchestration if either operand is a `BlockMatrix`.
 
 ## Data model

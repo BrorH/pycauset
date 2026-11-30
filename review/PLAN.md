@@ -307,7 +307,7 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
 - [x] 4.1c bit/bool arithmetic = integer counting everywhere (RESTRUCTURE §3.2 B, F-013).
       Checked session 9: + - @ and scalar products count in int32, * is AND (the 0/1
       product), unary minus raises as in NumPy; documented in DType System section 6.
-- [~] 4.2 Split CpuSolver.cpp, bind_matrix.cpp and `__init__.py` (pure moves). Session 9:
+- [x] 4.2 Split CpuSolver.cpp, bind_matrix.cpp and `__init__.py` (pure moves). Session 9:
       bind_matrix.cpp 1769 -> 1043 lines (indexing into `src/bindings/matrix_indexing.hpp`);
       CpuSolver.cpp is 864 lines after the earlier kernel-file splits; `__init__.py` waits for
       4.4 (its wrappers need `_OPS_DEPS`, a module split there is a circular import).
@@ -316,7 +316,11 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
     exact multiply-by-one shared through the internal `src/math/ScalarOpsDetail.hpp`).
     LinearAlgebra.cpp (1,969) -> LinearAlgebra.cpp (1,378: element-wise, vectors, matvec,
     matmul) + Decompositions.cpp (645: LAPACK solvers, eigen, norms, rank, pinv, compute_k).
-    Pure moves. Open: `__init__.py` (with 4.4).
+    Pure moves. `__init__.py` (1,609 -> ~330 lines, a facade): its functions moved unchanged to
+    `_internal/api/` (settings, construct, compute, io, methods, plots); `_internal/context.py`
+    loads the extension and builds the shared objects; `_internal/debug.py` reads `pc.debug_mode`
+    at each call (the module-globals obstacle). Public surface identical (`__all__`, signatures,
+    stub). `test_phase_4_2_init_is_a_facade`.
   - session 9: CpuSolver.cpp (2,574 lines) -> CpuMatmul.cpp, CpuElementwise.cpp,
     CpuIterative.cpp, CpuSolver.cpp (vector ops, norms, svd, solve) + internal
     CpuKernelsCommon.hpp. bind_matrix.cpp 2,268 -> 1,784 lines: the NumPy importer shared
