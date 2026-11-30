@@ -409,8 +409,13 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       `C - cI`, `cI - C` of a strict causal C are `BitScaledMatrix` views with a third value on
       the diagonal (`bit_shift` in LinearAlgebra.cpp reads the three values off the eager
       operation on a 3 x 3 probe, so they are the eager ones); matvec reads the bits (L C x + D x);
-      `test_shift*`. Left: complex factors (1j * (C - C.T) is packed complex antisymmetric), the
-      shift of other matrices (`A - lambda I` of a dense A is a copy) and of closures.
+      `test_shift*`. Session 11: complex factors are closures too (`BitClosure<complex128>`:
+      `0.5j * (C - C.T)`, the Pauli-Jordan operator, over C's bits; matvec through the real bit
+      kernel; `test_complex_closure*`, `test_pauli_jordan_matvec_uses_the_bits`), and the eager
+      rule now keeps complex symmetric / antisymmetric structure under any scalar. Deferred (low
+      payoff for the cost, session 11): the shift of other matrices (`A - lambda I` of a dense A
+      is a copy) and of closures; L1's cast views of dense integer matrices (`2.5 * A`: at most
+      2x memory). Revisit with L3.
 - [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)

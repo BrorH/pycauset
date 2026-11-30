@@ -287,6 +287,14 @@ target_include_directories(_pycauset PRIVATE include)
 target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen PyCausetBLAS)
 target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
+# ScalarOps.cpp instantiates every scalar kernel for every source class and result dtype: GCC
+# needed more than 13.6 GB for it (killed for memory, session 11). A more frequent collection of
+# GCC's own heap keeps the peak at 7.7 GB (the compile takes ~25% longer). GCC only.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(src/math/ScalarOps.cpp PROPERTIES
+        COMPILE_OPTIONS "--param=ggc-min-expand=10;--param=ggc-min-heapsize=65536")
+endif()
+
 # Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the
 # scipy-openblas64 package's directory (a development build; a wheel's repair step copies the
 # library in and rewrites this). CMake's link-path RUNPATH had empty entries, which the loader

@@ -596,3 +596,89 @@ def test_integer_cast_view_sums_are_exact_popcounts(n):
         with eager():
             want = pc.sum(f(c))
         assert isinstance(got, int) and got == want, (got, want)
+
+
+# --- complex closures (PLAN L2, session 11): k (C +- C^T) with a complex k, the Pauli-Jordan
+# operator i a (C - C^T), over C's bits (it was a packed complex128 copy: 16 bytes per element).
+COMPLEX_EXPRS = {
+    "1j*(C-C.T)": lambda c: 1j * (c - c.T),
+    "0.5j*(C-C.T)": lambda c: 0.5j * (c - c.T),
+    "1j*(0.5*(C-C.T))": lambda c: 1j * (0.5 * (c - c.T)),
+    "(C+C.T)*(1+2j)": lambda c: (c + c.T) * (1 + 2j),
+    "(1j*(C-C.T))/3": lambda c: (1j * (c - c.T)) / 3,
+    "(1j*(C-C.T))*2": lambda c: (1j * (c - c.T)) * 2,
+    "(1j*(C-C.T)).conj()": lambda c: (1j * (c - c.T)).conj(),
+    "(1j*(C-C.T)).T": lambda c: (1j * (c - c.T)).T,
+    "(1j*(C-C.T)).H": lambda c: (1j * (c - c.T)).H,
+}
+
+
+def _same_complex_bits(x, y):
+    x, y = np.asarray(x), np.asarray(y)
+    return _same_bits(x.real, y.real) and _same_bits(x.imag, y.imag)
+
+
+@requires_lazy
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("expr", list(COMPLEX_EXPRS))
+def test_complex_closures_are_views_with_the_eager_values(expr, causal):
+    c, _ = causal
+    got = COMPLEX_EXPRS[expr](c)
+    with eager():
+        want = COMPLEX_EXPRS[expr](c)
+    assert native._debug_is_closure(got) and got.is_lazy, expr
+    assert type(got) is type(want) and got.dtype == want.dtype == "complex_float64"
+    assert _same_complex_bits(to_np(got), to_np(want)), expr
+    assert _same_complex_bits([[got[i, j] for j in range(N)] for i in range(N)], to_np(want))
+    # Materialized: the same values (the sign of a zero real part in the mirrored half depends on
+    # whether a factor is applied before or after the mirror, for eager views too).
+    np.testing.assert_array_equal(to_np(pc.materialize(got)), to_np(want))
+
+
+COMPLEX_CONSUMERS = {
+    "neg": lambda m: to_np(-m),
+    "times3": lambda m: to_np(3 * m),
+    "plus1": lambda m: to_np(m + 1),
+    "plus_dense": lambda m: to_np(m + pc.matrix(np.ones((N, N)))),
+    "matvec_real": lambda m: to_np(m @ pc.vector(np.linspace(-1, 1, N))),
+    "matvec_complex": lambda m: to_np(m @ pc.vector(np.linspace(-1, 1, N) + 0.5j)),
+    "vecmat": lambda m: to_np(pc.vector(np.linspace(-1, 1, N)) @ m),
+    "matmul": lambda m: to_np(m @ pc.matrix(np.eye(N) * 2.0)),
+    "sum": lambda m: complex(pc.sum(m)),
+    "trace": lambda m: complex(pc.trace(m)),
+    "norm": lambda m: pc.norm(m),
+    "eigvalsh": lambda m: np.sort(to_np(pc.eigvalsh(m))) if np.allclose(to_np(m), to_np(m).conj().T) else 0.0,
+}
+
+
+@pytest.mark.parametrize("expr", ["1j*(C-C.T)", "0.5j*(C-C.T)", "(C+C.T)*(1+2j)", "(1j*(C-C.T)).conj()"])
+@pytest.mark.parametrize("consumer", list(COMPLEX_CONSUMERS))
+def test_complex_closure_consumers_match_eager(expr, consumer, causal):
+    c, _ = causal
+    got = COMPLEX_CONSUMERS[consumer](COMPLEX_EXPRS[expr](c))
+    with eager():
+        ref = COMPLEX_CONSUMERS[consumer](COMPLEX_EXPRS[expr](c))
+    np.testing.assert_allclose(np.asarray(got, dtype=complex), np.asarray(ref, dtype=complex), rtol=1e-12, atol=1e-12)
+
+
+@requires_lazy
+def test_pauli_jordan_matvec_uses_the_bits(causal):
+    c, a = causal
+    pj = 0.5j * (c - c.T)  # i a (C - C^T), a = 1/2 (2D)
+    assert native._storage_bytes(pj) == native._storage_bytes(c)  # the bits, nothing else
+    native._debug_clear_kernel_trace()
+    x = np.linspace(-1, 1, N) + 0.25j
+    y = pj @ pc.vector(x)
+    assert native._debug_last_kernel_trace() == "cpu.matvec.complex_closure"
+    np.testing.assert_allclose(to_np(y), (0.5j * (a - a.T)) @ x, rtol=1e-12, atol=1e-12)
+    ref = np.sort(np.linalg.eigvalsh(0.5j * (a - a.T)))
+    np.testing.assert_allclose(np.sort(to_np(pc.eigvalsh(pj))), ref, atol=1e-10)
+    assert native._debug_is_closure(pj)  # never written out
+
+
+def test_complex_closure_save_load(causal, tmp_path):
+    c, a = causal
+    pj = 0.5j * (c - c.T)
+    pc.save(pj, tmp_path / "pj.pycauset")
+    back = pc.load(tmp_path / "pj.pycauset")
+    np.testing.assert_array_equal(to_np(back), 0.5j * (a - a.T))

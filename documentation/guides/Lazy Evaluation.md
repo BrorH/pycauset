@@ -14,16 +14,19 @@ laziness only changes speed and memory.
 | `k * C`, `C / k` for a causal matrix `C` (int32 or float64 result: `2 * C`, `0.5 * C`), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
 | `K - K.T` for `K = k * C` (`0.5 * C - (0.5 * C).T`, the retarded minus the advanced propagator) | O(1) | nothing: computed from `C`'s bits |
 | `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
-| `C + C.T`, `C - C.T` for a causal matrix `C`, and real multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`) | O(1) | nothing: computed from `C`'s bits |
+| `C + C.T`, `C - C.T` for a causal matrix `C`, and real or complex multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`, `0.5j * (C - C.T)`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
 
 `0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
 `AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64
 result, and its matrix-vector products (so `eigvals_arnoldi`) read the bits. (`eigvals_skew` and
 `eig_skew` solve the full dense problem with LAPACK, which needs the n x n matrix in memory.)
-Other scalar operations on `C + C.T` / `C - C.T` (`1j * (C - C.T)`, `(C + C.T) + 1`)
-are computed into the packed symmetric / antisymmetric result, the same class as computing
-`C - C.T` first. A complex multiple of a real symmetric or antisymmetric matrix keeps its
+The Pauli-Jordan operator `i a (C - C.T)` (`0.5j * (C - C.T)` in 2D) is a complex128
+`AntiSymmetricMatrix` over `C`'s bits too (at n = 2,000: 0.26 MB, where the packed complex
+result is 32 MB); its matrix-vector products use the bit kernel, one pass for a real vector, two
+for a complex one. `eigvalsh` writes the dense Hermitian matrix out (LAPACK needs it).
+Other scalar operations on `C + C.T` / `C - C.T` (`(C + C.T) + 1`) are computed into the packed
+symmetric / antisymmetric result, the same class as computing `C - C.T` first. A complex multiple of a real symmetric or antisymmetric matrix keeps its
 structure (it is complex symmetric / antisymmetric).
 
 `A.is_lazy` says whether elements are computed when read: a factor, a transpose, conjugation, or

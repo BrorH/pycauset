@@ -338,6 +338,10 @@ decltype(auto) visit_matrix(M& m, F&& f) {
         } else if (dt == DataType::FLOAT64) {
             using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<double>, BitClosure<double>>;
             if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::COMPLEX_FLOAT64) {
+            using CC = BitClosure<std::complex<double>>;
+            using CT = std::conditional_t<std::is_const_v<M>, const CC, CC>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
         }
     }
     return visit_dtype(dt, [&](auto tag) -> decltype(auto) {

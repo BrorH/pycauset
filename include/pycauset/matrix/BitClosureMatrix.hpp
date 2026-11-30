@@ -42,8 +42,14 @@ namespace pycauset {
 template <typename T>
 inline std::string bit_cell_key(T one, T zero) {
     char buf[80];
-    std::snprintf(buf, sizeof buf, "|%a|%a", static_cast<double>(one), static_cast<double>(zero));
-    return buf;
+    if constexpr (std::is_same_v<T, std::complex<double>>) {
+        char cbuf[160];
+        std::snprintf(cbuf, sizeof cbuf, "|%a,%a|%a,%a", one.real(), one.imag(), zero.real(), zero.imag());
+        return cbuf;
+    } else {
+        std::snprintf(buf, sizeof buf, "|%a|%a", static_cast<double>(one), static_cast<double>(zero));
+        return buf;
+    }
 }
 
 // What every view over a causal matrix's bits has (the closures C +- C^T and the cast views
@@ -82,7 +88,11 @@ protected:
 
 template <typename T>
 class BitClosure final : public BitClosureMatrix {
-    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double>, "closures are int32 or float64");
+    // complex128: k * (C - C^T) with a complex k (the Pauli-Jordan operator i a (C - C^T)) and
+    // k * (C + C^T) (review session 11, PLAN L2).
+    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>,
+                  "closures are int32, float64 or complex128");
+    static constexpr bool kComplex = std::is_same_v<T, std::complex<double>>;
 
 public:
     BitClosure(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, T one = T(1), T zero = T(0))
@@ -113,10 +123,11 @@ public:
     // The antisymmetric diagonal is +0.0 whatever the factor (F-078, as SymmetricMatrix).
     std::complex<double> logical(uint64_t i, uint64_t j) const {
         if (sign_ < 0 && i == j && i < rows()) return {0.0, 0.0};
-        return view_value(get(i, j), scalar_, false);
+        return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
     }
     T value(uint64_t i, uint64_t j) const {
         if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(logical(i, j).real());
+        else if constexpr (kComplex) return logical(i, j);
         else return logical(i, j).real();
     }
 
@@ -145,7 +156,9 @@ public:
 
     std::optional<double> bit_unit() const override {
         if (materialized_ || scalar_.imag() != 0.0) return std::nullopt;
-        if constexpr (std::is_same_v<T, int32_t>) {
+        if constexpr (kComplex) {
+            return std::nullopt;  // complex values: LinearAlgebra's complex closure matvec
+        } else if constexpr (std::is_same_v<T, int32_t>) {
             // Integer factors only (int32 closures' other scalar ops make a float64 closure).
             if (zero_ != 0) return std::nullopt;
             return static_cast<double>(one_) * scalar_.real();
@@ -158,15 +171,16 @@ public:
     // int32: an integer view factor is an O(1) view (int_scale_view); other factors change the
     // dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
+        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(s);
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(static_cast<double>(s));
+        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(static_cast<double>(s));
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {
-        return materialized_copy()->multiply_scalar(s, f);
+        if constexpr (kComplex) return scaled_clone(s);  // O(1), the factor composes as the complex classes'
+        else return materialized_copy()->multiply_scalar(s, f);
     }
 
     // (C + C^T)^T = itself; (C - C^T)^T = -(C - C^T): a factor of -1 (as SymmetricMatrix).
@@ -184,6 +198,7 @@ public:
             out->materialized_.reset(static_cast<SymmetricMatrix<T>*>(m.release()));
         }
         out->set_scalar(get_scalar());
+        out->set_conjugated(is_conjugated());  // (a complex closure's conj(); a no-op for real ones)
         out->set_seed(get_seed());
         out->set_view_origin(view_origin());
         return out;
@@ -205,9 +220,10 @@ private:
         auto m = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
-            const double v = view_value(raw, scalar_, false).real();
-            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(v);
-            else return v;
+            const std::complex<double> z = view_value(raw, scalar_, is_conjugated());
+            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(z.real());
+            else if constexpr (kComplex) return z;
+            else return z.real();
         };
         const T v1 = val(one_), v0 = val(zero_);
         const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0 (F-078)

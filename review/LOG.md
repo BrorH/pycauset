@@ -1141,3 +1141,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   through the per-element general loop (int8 -> int16 1.5 ms): `convert` has an integer cast loop
   for plain dense matrices now (115 us, NumPy astype 118). A widened int8 add is 412 us, NumPy's
   same exact computation (astype + add) 394 us.
+- PLAN L2 leftover (session 11): complex closures. `0.5j * (C - C.T)` (the Pauli-Jordan operator)
+  and every complex multiple / quotient of `C +- C.T` is a `BitClosure<complex128>` over C's bits
+  (n = 2,000: 0.26 MB, the packed complex result 32 MB), the cells the eager result's; matvec is the
+  real bit kernel times the logical cell (one pass per real / imaginary part of x). The eager rule
+  now keeps complex symmetric / antisymmetric structure under any scalar (complex antisymmetric / 3
+  went dense; only the Hermitian kinds must not keep it). ScalarOps.cpp then needed more than
+  13.6 GB to compile (killed): CMake gives it GCC's `--param ggc-min-expand=10
+  ggc-min-heapsize=65536` (peak 7.7 GB). The other L1 / L2 leftovers (shifts of other matrices,
+  cast views of dense integer matrices) are deferred, recorded in PLAN.
+- Branches (maintainer asked to consolidate onto main): planned and listed in NEXT.md; pushing to
+  main, tags or deleting branches needs the maintainer's permission in this environment (the tag
+  push was refused), so it waits for them.

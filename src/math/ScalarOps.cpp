@@ -413,10 +413,14 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // (A complex result keeps the structure only from a real source: a scalar multiple of a real
     // symmetric / antisymmetric matrix is complex symmetric / antisymmetric, 1j * (C - C.T) included;
     // a complex Hermitian source times a complex factor is not Hermitian, review 3.2 C-4.)
-    if constexpr (is_symmetric_src_v<Src> &&
-                  (!(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
-                   !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
-                     std::is_same_v<In, complex_half>))) if (keep_structure) {
+    // A complex symmetric or antisymmetric source keeps its kind under any scalar too (k A^T = (k A)^T);
+    // only the Hermitian kinds do not (review session 11: complex antisymmetric / 3 went dense, while
+    // the lazy closure i (C - C^T) / 3 stays antisymmetric).
+    constexpr bool real_case = !(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
+                               !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
+                                 std::is_same_v<In, complex_half>);
+    if constexpr (is_symmetric_src_v<Src>) if (keep_structure && (real_case || a.get_structure() == Structure::SYMMETRIC ||
+                                                                  a.get_structure() == Structure::ANTISYMMETRIC)) {
         const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
         if (!anti || preserves_zero(op, s)) {
             auto out = std::make_unique<SymmetricMatrix<R>>(rows, std::string(), anti ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
@@ -712,8 +716,12 @@ std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
 // A float64 closure under * keeps its cells and composes the view factor, as the float
 // classes do (scalar_op's float path, multiply_scalar), and under a / that is not a view the
 // cells are divided. nullptr: compute the eager way.
+static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureMatrix& cl, ScalarOpKind op,
+                                                               const ScalarArg& s);
+
 static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& cl, ScalarOpKind op, const ScalarArg& s,
                                                        DataType out) {
+    if (lazy_enabled().load() && out == DataType::COMPLEX_FLOAT64) return closure_scalar_view_complex(cl, op, s);
     if (!lazy_enabled().load() || out != DataType::FLOAT64 || s.kind == ScalarArg::Kind::Complex) return nullptr;
     if (op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) return nullptr;
     // C - C^T times inf or / 0 has nan on the diagonal (0 * inf): not antisymmetric, the eager
@@ -741,6 +749,41 @@ static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& c
         return nullptr;
     }
     return std::make_unique<BitClosure<double>>(cl.rows(), cl.shared_mapper(), cl.sign(), one, zero);
+}
+
+// A complex128 result of k * (C +- C^T) or (C +- C^T) / k, from an int32 or float64 closure (a
+// complex k: the Pauli-Jordan operator i a (C - C^T)), or a complex128 closure divided (its * is
+// the O(1) factor view, multiply_scalar): a complex128 closure over the same bits (PLAN L2,
+// review session 11). Its two cell values are the eager packed result's: the closure's logical
+// values converted, then the operation through the one scalar `apply`, as run_for_result does it.
+// The eager result was 16 bytes per stored element (n = 2,000: 32 MB, the bits 0.26 MB).
+static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureMatrix& cl, ScalarOpKind op,
+                                                               const ScalarArg& s) {
+    using Z = std::complex<double>;
+    if (op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) return nullptr;
+    if (cl.sign() < 0 && !preserves_zero(op, s)) return nullptr;  // nan on the diagonal: dense
+    const Z k = scalar_as<Z>(s);
+    Z one, zero;
+    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&cl)) {
+        if (c->get_scalar().imag() != 0.0) return nullptr;
+        auto w = [&](int32_t x) { return static_cast<int32_t>(view_value(x, c->get_scalar(), false).real()); };
+        one = apply<Z>(op, convert_in<Z>(w(c->one())), k);
+        zero = apply<Z>(op, convert_in<Z>(w(c->zero())), k);
+    } else if (const auto* d = dynamic_cast<const BitClosure<double>*>(&cl)) {
+        if (d->get_scalar().imag() != 0.0) return nullptr;
+        const double f = d->get_scalar().real();
+        auto logical = [&](double v) { return f == 1.0 ? v : v * f; };  // TypedReader's float read
+        one = apply<Z>(op, convert_in<Z>(logical(d->one())), k);
+        zero = apply<Z>(op, convert_in<Z>(logical(d->zero())), k);
+    } else if (const auto* z = dynamic_cast<const BitClosure<Z>*>(&cl)) {
+        if (op == ScalarOpKind::Mul) return nullptr;  // the O(1) factor view
+        auto logical = [&](Z v) { return view_value(v, z->get_scalar(), z->is_conjugated()); };
+        one = apply<Z>(op, logical(z->one()), k);
+        zero = apply<Z>(op, logical(z->zero()), k);
+    } else {
+        return nullptr;
+    }
+    return std::make_unique<BitClosure<Z>>(cl.rows(), cl.shared_mapper(), cl.sign(), one, zero);
 }
 
 // k * C and C / k for a bit triangular C (a causal matrix), int32 or float64 result: a cast view
@@ -947,7 +990,8 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
         if (auto view = cl ? closure_scalar_view(*cl, op, s, out) : bit_scale_view(a, op, s, out)) return view;
         // A float64 view under * or an exact / (1/k a power of two) goes on to the float path
         // below: the O(1) factor view.
-        const bool float_view = (dynamic_cast<const BitClosure<double>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a)) &&
+        const bool float_view = (dynamic_cast<const BitClosure<double>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a) ||
+                                 dynamic_cast<const BitClosure<std::complex<double>>*>(&a)) &&
                                 out == in && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
         if (!float_view) return scalar_op(*bv->materialized_copy(), op, s);
     }

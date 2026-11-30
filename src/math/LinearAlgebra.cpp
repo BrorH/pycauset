@@ -908,8 +908,40 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m, const VectorBas
 // closure C +- C^T over causal bits keeps its two-pass bit kernel (no materialisation) when
 // the result is float64. Replaces ~900 lines of hand-written per-dtype matvec / vecmat kernels
 // whose structured and complex paths read every element through the virtual accessor.
+// A complex128 closure L (C +- C^T) with zero cells (the Pauli-Jordan operator) times x: L times
+// the real unit closure's bit matvec of x, the real and imaginary parts of x a pass each (PLAN L2,
+// session 11). The closure is never materialized (16 n^2 / 2 bytes). Null: not this case.
+static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, const VectorBase& v) {
+    using Z = std::complex<double>;
+    const auto* cc = dynamic_cast<const BitClosure<Z>*>(&m);
+    if (!cc || cc->is_materialized() || cc->zero() != Z(0.0, 0.0) || m.is_subview()) return nullptr;
+    const Z L = view_value(cc->one(), cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
+    if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
+    const uint64_t n = m.rows();
+    std::vector<Z> x(n);
+    if (n && !read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    BitClosure<double> unit(n, cc->shared_mapper(), cc->sign(), 1.0, 0.0);
+    auto pass = [&](auto part) {
+        auto xv = std::make_unique<DenseVector<double>>(n, std::string());
+        double* p = xv->data();
+        for (uint64_t i = 0; i < n; ++i) p[i] = part(x[i]);
+        auto y = matrix_vector_multiply(unit, *xv);  // the bit kernel (bit_unit 1)
+        return std::vector<double>(static_cast<DenseVector<double>&>(*y).data(), static_cast<DenseVector<double>&>(*y).data() + n);
+    };
+    const auto yr = pass([](Z z) { return z.real(); });
+    bool imag = false;
+    for (const Z& z : x) imag |= z.imag() != 0.0;
+    const auto yi = imag ? pass([](Z z) { return z.imag(); }) : std::vector<double>();
+    auto out = std::make_unique<DenseVector<Z>>(n, std::string());
+    Z* o = out->data();
+    for (uint64_t i = 0; i < n; ++i) o[i] = scalar::multiply(L, Z(yr[i], imag ? yi[i] : 0.0));
+    debug_trace::set_last("cpu.matvec.complex_closure");
+    return out;
+}
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
         const std::optional<double> k = cl->bit_unit();
