@@ -11,6 +11,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests import value_bounds
 from tests.conftest import to_np
 
 
@@ -165,10 +166,17 @@ def test_outer_any_lengths_numpy_dtype(da, db):
     x, y = pc.vector(a), pc.vector(b)
     got = pc.outer(x, y)
     want = np.outer(a, b)
-    # The engine's multiply dtype (NumPy's, except within-float under-promotion, F-034).
-    assert got.dtype == pc._debug_resolve_promotion("elementwise_multiply", x.dtype, y.dtype)["result_dtype"]
-    if want.dtype.kind in "biu":
-        np.testing.assert_array_equal(to_np(got), want)  # integers wrap as NumPy's
+    # The engine's multiply dtype (NumPy's, except within-float under-promotion, F-034, and integer
+    # results that could leave it: value bounds, exact).
+    promised = pc._debug_resolve_promotion("elementwise_multiply", x.dtype, y.dtype)["result_dtype"]
+    if want.dtype.kind in "iu":
+        want_dt, exact = value_bounds.expected("*", promised, a[:, None], b[None, :], str(x.dtype), str(y.dtype))
+        assert got.dtype == want_dt
+        np.testing.assert_array_equal(to_np(got).astype(object), np.multiply.outer(a.astype(object), b.astype(object)))
+        return
+    assert got.dtype == promised
+    if want.dtype.kind == "b":
+        np.testing.assert_array_equal(to_np(got), want)
     else:
         np.testing.assert_allclose(to_np(got), want, rtol=1e-3)
 

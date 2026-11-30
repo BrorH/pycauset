@@ -164,3 +164,40 @@ def test_complex_dot_as_numpy(dt):
     got_c = pc.dot(pc.vector(a).conj(), pc.vector(b))  # a conjugated operand: the product path
     want_c = np.dot(np.conj(a).astype(np.complex128), b.astype(np.complex128))
     assert abs(complex(got_c) - want_c) <= (1e-4 if dt == np.complex64 else 1e-10) * np.abs(a).dot(np.abs(b))
+
+
+@pytest.mark.parametrize("da, db", [("int8", "int8"), ("uint8", "int8"), ("int16", "uint16"), ("int64", "int64"),
+                                    ("uint64", "int8"), ("bool", "int8")])
+def test_outer_and_cross_do_not_wrap(da, db):
+    # PLAN F1.3 (session 11): outer and cross multiplied in NumPy's dtype and wrapped (int8 100 *
+    # 100 was 16). The interval of the products chooses the dtype; values are exact.
+    rng = np.random.default_rng(7)
+
+    def vals(dt, n):
+        if dt == "bool":
+            return rng.integers(0, 2, n).astype(bool)
+        info = np.iinfo(dt)
+        pool = [info.min, info.max, 0, 1, 2] if dt != "uint64" else [2**63 + 3, 7, 0, 1]
+        return np.array(rng.choice(np.array(pool, dtype=object), n).tolist(), dtype=dt)
+
+    a, b = vals(da, 4), vals(db, 3)
+    want = np.multiply.outer(a.astype(object), b.astype(object))
+    fits = (-(2**63) <= min(want.flat) and max(want.flat) <= 2**64 - 1 and
+            not (min(want.flat) < 0 and max(want.flat) > 2**63 - 1))
+    if not fits:
+        with pytest.raises(OverflowError):
+            pc.outer(pc.vector(a), pc.vector(b))
+    else:
+        r = pc.outer(pc.vector(a), pc.vector(b))
+        np.testing.assert_array_equal(to_np(r).astype(object), want)
+        info = np.iinfo(str(r.dtype))
+        assert info.min <= min(want.flat) and max(want.flat) <= info.max
+    if da != "bool":
+        x, y = vals(da, 3), vals(db if db != "bool" else da, 3)
+        cw = np.cross(x.astype(object), y.astype(object))
+        try:
+            r = pc.cross(pc.vector(x), pc.vector(y))
+        except OverflowError:
+            assert min(cw) < -(2**63) or max(cw) > 2**64 - 1 or (min(cw) < 0 and max(cw) > 2**63 - 1)
+        else:
+            np.testing.assert_array_equal(to_np(r).astype(object), cw)

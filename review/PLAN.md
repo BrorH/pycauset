@@ -436,8 +436,16 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       `test_max_min_and_value_bounds_as_numpy`, `test_value_bounds_are_saved_with_the_file`).
       Next: F1.2 writers that know their range record it (imports, factories, sprinkling,
       kernels that measure) so scans are rare; then F1.3 / F1.4, the dtype rule.
-- [ ] F1.2 Sources (bit=[0,1], factories, NumPy import min/max, setitem widening, unknown on opaque writes)
-- [ ] F1.3 Propagation rules for every op in the spec table
+- [~] F1.2 Sources (bit=[0,1], factories, NumPy import min/max, setitem widening, unknown on opaque writes).
+      With exact extremes (the design above) a source needs nothing to be correct: any write
+      drops them and the next use scans. What is left is speed: writers that know their range
+      record it (done: scalar ops, negation, widening; open: + - * of two arrays and products
+      measuring while they write, imports, factories).
+- [~] F1.3 Propagation rules for every op in the spec table. Done: + - * (arrays, scalars), -A,
+      matmul / matvec / vecmat / dot, outer and cross (session 11: they wrapped), C @ C, sums
+      and trace (exact Python ints), uint64 with signed. No integer result elsewhere: division,
+      linear algebra and norms are float; bitwise and comparisons cannot overflow; `abs`, `//`,
+      `%` and `**` do not exist on PyCauset objects (if added, they follow this rule).
 - [~] F1.4 Bounds-aware integer result dtype; delete the heuristic overflow preflight.
       F1.4a (session 10): `+ - *` between integer matrices / vectors (`bounded_elementwise` in
       LinearAlgebra.cpp, `math/ValueBounds.hpp`; the Python oracle `tests/value_bounds.py`, used

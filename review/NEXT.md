@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,862 / 6,832 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,868 / 6,838 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -157,12 +157,19 @@ Counts at the last commit: 6,862 / 6,832 / 48 / 5 (no xfails left; ctest has the
    integer views now cover diagonals and vectors (session 10), L2's float-factor closures are
    views (session 10: `0.5 * (C - C.T)` keeps only C's bits), L1's cast views of causal
    matrices too (`0.5 * C`, `BitScaledMatrix`; PLAN L1 lists what is left) and L2's diagonal
-   shift of causal matrices (`I - C`). What is left of L1 / L2 is listed in PLAN Phase L (cast
-   views of dense bool and integer matrices, complex closures, shifts of other matrices; a
-   top-k skew eigensolver on the bit matvec is a lead there). Then (4.x cleanup, L3+ lazy
-   features, F1 value bounds, 5.2 API docs) in PLAN order. Done in session 10 besides: PLAN D.4
-   (derived results saved as container sections), C.5 / N.4 (the atlas test fails on generic
-   and NumPy paths too).
+   shift of causal matrices (`I - C`). Done in session 10 besides: PLAN D.4 (derived results
+   saved as container sections), C.5 / N.4 (the atlas test fails on generic and NumPy paths too).
+9. **Phase F1 (value bounds), in progress (sessions 10-11):** taken before the L1 / L2 leftovers
+   once the maintainer answered RESTRUCTURE §3.2 C (PLAN's feature order is L1 -> L2 -> F1 -> L3;
+   the leftovers are optional). Done: F1.1, F1.4 (but `C + C.T` below int32), F1.6, most of F1.3
+   and F1.5. **Next:** F1.2's speed half (results of + - * and products record their measured
+   extremes while writing, so a chain scans once), then F1.5's rest; then close F1.
+10. Then, in PLAN order: the L1 / L2 leftovers (cast views of dense integer matrices, complex
+   closures, shifts of other matrices); Phase 4 cleanup (4.1 dead code Tiers B-D, 4.2 file
+   splits, 4.4 `_internal/` subpackages); L3 (expression nodes); 5.2 (API reference). The open
+   speed items (§6) belong to C.3 / 6.1 and are worked between them when a change touches them.
+11. Not doable from this container: 6.4 (out-of-core benchmark on a real disk) and the macOS run
+   (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
 - **Decided (maintainer, session 10):** follow NumPy for `diag` / `diagonal` (done: `pc.diag(v)`

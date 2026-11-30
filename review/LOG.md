@@ -1127,3 +1127,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   twelve changed operations re-timed: 6,466 below. dot's median 0.04x -> 0.49x, max / min 0.6x
   -> 0.7x (structured classes and views read through the row reader), add / sub / mul 0.74-0.81x
   -> 0.82-0.87x. The open speed items are in NEXT.md §6.
+- Plan check (maintainer asked, session 11): re-read README / PLAN / NEXT §7. The work since the
+  value-bounds decision is PLAN Phase F1 (taken before the optional L1 / L2 leftovers, PLAN's
+  feature order L1 -> L2 -> F1 -> L3) and its speed gate (C.3 / 6.1). The bookkeeping lagged:
+  F1.2 / F1.3 statuses and the NEXT §7 queue are current now. Found by the F1.3 check: outer and
+  cross still multiplied in NumPy's dtype and wrapped (int8 100 * 100 = 16): they take the value-
+  bounds dtype now (`int_plan`; exact 128-bit elements where the operands would wrap on
+  conversion or the result passes 64 bits).

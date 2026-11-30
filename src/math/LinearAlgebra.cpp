@@ -699,10 +699,71 @@ double norm(const MatrixBase& m) {
 // Cross product of two 3-vectors, NumPy's cross: NumPy's multiply dtype (bool raises, as
 // NumPy's subtract does); integers wrap. float16 / complex32: each product is rounded to the
 // dtype, then the difference (NumPy computes every step in the dtype).
+// Value bounds for integer outer and cross products (PLAN F1.3): the result interval chooses the
+// dtype (NumPy's when it holds it, else the smallest wider one; uint64 with a signed integer:
+// int64 / uint64 by the values, F-035b). `exact` when the operands can be converted to that dtype
+// without wrapping and the result cannot overflow it (the fast kernels are then exact);
+// otherwise the caller computes each element in 128 bits and raises past the dtype.
+struct IntPlan {
+    DataType dt;
+    bool fast;
+};
+static std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b, DataType numpy_r,
+                                       IntRange (*interval)(IntRange, IntRange)) {
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    const bool ia = is_int_dtype(da) || da == DataType::BIT, ib = is_int_dtype(db) || db == DataType::BIT;
+    if (!ia || !ib || (da == DataType::BIT && db == DataType::BIT)) return std::nullopt;
+    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    if (!mixed && !is_int_dtype(numpy_r)) return std::nullopt;
+    const auto ra = int_range(a), rb = int_range(b);
+    if (!ra || !rb) return std::nullopt;
+    const IntRange r = interval(*ra, *rb);
+    std::optional<DataType> dt;
+    if (mixed) dt = bounded_int_dtype(r, DataType::INT64) ? DataType::INT64 : (r.lo >= 0 ? bounded_int_dtype(r, DataType::UINT64) : std::nullopt);
+    else dt = bounded_int_dtype(r, numpy_r);
+    if (!dt) return IntPlan{(r.lo < 0 || (!mixed && !is_unsigned_int_dtype(numpy_r))) ? DataType::INT64 : DataType::UINT64, false};
+    auto holds = [&](const IntRange& x) { return bounded_int_dtype(x, *dt) == *dt; };
+    return IntPlan{*dt, holds(*ra) && holds(*rb)};
+}
+
+// The int64 buffer of a vector's values (uint64 values mod 2^64) and whether they are uint64.
+static std::vector<int64_t> int_values(const VectorBase& v) {
+    std::vector<int64_t> x(v.size());
+    if (!x.empty() && !read_rows(*as_row_matrix(v), 0, 1, x.data())) throw std::logic_error("int_values: unreadable vector");
+    return x;
+}
+static int128 int_at(const std::vector<int64_t>& x, bool u, uint64_t i) {
+    return u ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
+}
+static void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
+    visit_dtype(out.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            if (bounded_int_dtype(IntRange{v, v}, out.get_data_type()) != out.get_data_type())
+                throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+            static_cast<DenseMatrix<T>&>(out).data()[idx] = static_cast<T>(v);
+        }
+    });
+}
+
 std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase& b) {
     if (a.size() != 3 || b.size() != 3) throw std::invalid_argument("cross: vectors must have 3 elements");
-    const DataType r = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), b.get_data_type()).result_dtype;
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    const DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     if (r == DataType::BIT) throw dtype_error("cross: not defined for bool vectors (NumPy's subtract rejects bool)");
+    if (const auto plan = int_plan(a, b, r, [](IntRange x, IntRange y) { return range_sub(range_mul(x, y), range_mul(x, y)); })) {
+        // Integers: three elements, each exactly in 128 bits (value bounds; it wrapped).
+        const auto x = int_values(a), y = int_values(b);
+        const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
+        auto out = ObjectFactory::create_matrix(1, 3, plan->dt, Structure::DENSE, "");
+        debug_trace::set_last("cpu.cross.int");
+        for (int k = 0; k < 3; ++k) {
+            const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
+            store_checked(*out, k, int_at(x, ua, i1) * int_at(y, ub, i2) - int_at(x, ua, i2) * int_at(y, ub, i1));
+        }
+        return as_vector(std::move(out), false);
+    }
     const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32 : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32 : r;
     auto ra = convert(*as_row_matrix(a), c);
     auto rb = convert(*as_row_matrix(b), c);
@@ -759,7 +820,24 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 // read integers through double (CpuSolver::outer_product).
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file) {
     const uint64_t n = a.size(), m = b.size();
-    const DataType r = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), b.get_data_type()).result_dtype;
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
+    // Value bounds (PLAN F1.3): the interval of a[i] * b[j] chooses an integer result's dtype; the
+    // kernel below is exact when the operands convert to it without wrapping, otherwise each
+    // element is computed in 128 bits and checked (it wrapped: int8 100 * 100 was 16).
+    if (const auto plan = n && m ? int_plan(a, b, r, range_mul) : std::nullopt) {
+        r = plan->dt;
+        if (!plan->fast) {
+            const auto x = int_values(a), y = int_values(b);
+            const bool ua = da == DataType::UINT64, ub = db == DataType::UINT64;
+            auto out = ObjectFactory::create_matrix(n, m, r, Structure::DENSE, result_file);
+            debug_trace::set_last("cpu.outer.int_checked");
+            for (uint64_t i = 0; i < n; ++i)
+                for (uint64_t j = 0; j < m; ++j) store_checked(*out, i * m + j, int_at(x, ua, i) * int_at(y, ub, j));
+            return out;
+        }
+    }
     const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32 : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32 : r;
     // A bool result has bool operands: convert keeps their packed bits.
     auto row = [c](const VectorBase& v) { return convert(*as_row_matrix(v), c); };
