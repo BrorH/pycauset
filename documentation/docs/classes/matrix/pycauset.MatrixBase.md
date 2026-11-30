@@ -36,6 +36,26 @@ Base class of every matrix. Not constructed directly; its methods are available 
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 
+## Storage and views
+
+* `A.is_lazy`: whether the elements are computed on read (a factor, transpose or conjugation
+  view, a closure such as `C - C.T`, or a lazy product not computed yet;
+  [[guides/Lazy Evaluation|Lazy Evaluation]]).
+* `A.is_transposed()`, `A.is_conjugated()`: the view's flags; `A.scalar`: the view's factor
+  (a complex number; `(2 * A).scalar == 2`).
+* `A.conj()` (also `A.conjugate()`): the conjugate, an O(1) view.
+* `A.get_backing_file()` (also the `backing_file` attribute): `":memory:"` or the file's path;
+  `A.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
+* `A.seed`: the seed a random matrix was drawn with (`causal_matrix(n, seed=7).seed == 7`; 0
+  otherwise).
+* `A.hint(pc.MemoryHint.sequential(start, length))`: advice to the operating system on how a
+  file-backed object's bytes will be read (read-ahead); values never change.
+* `A.close()`: drop this object's hold on the storage now (other views keep it).
+* `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
+* `A.ndim`: 2 (NumPy's attribute).
+* `A.get_element_as_double(i, j)`, `A.get_element_as_complex(i, j)`: the element as a Python
+  `float` / `complex` (`A[i, j]` gives it in the element's own type).
+
 ## Linear algebra
 
 `A @ B` and `A.trace()`, as on a NumPy array. The rest are functions, as in NumPy:

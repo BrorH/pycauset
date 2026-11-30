@@ -1243,3 +1243,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Python function's page is generated from its docstring now. Fixed: svdvals "implemented via
   NumPy SVD" (the engine's), inv's derived-value caching qualified (kept while in RAM and at most
   64 MB). Each example asserts its result.
+- 5.2 closed (session 11): the class pages are drift-tested (every public member of the base
+  classes named on their pages, every member a class adds on its own). Added the 14 MatrixBase /
+  VectorBase members no page named (is_lazy, is_transposed / is_conjugated, scalar, seed,
+  get_backing_file, is_temporary, hint, close, save, conj, ndim, get_element_as_double /
+  complex; vectors' get / set / size), MinkowskiDiamond.boundary / display_axes; AccessPattern's
+  page described the removed streaming manager. Question for the maintainer in NEXT §8: the
+  duplicate get_element_as_* accessors.

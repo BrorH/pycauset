@@ -4,10 +4,9 @@
 pycauset.AccessPattern
 ```
 
-Enum describing how a streaming operation walks a backing buffer.
-
-Used by memory hints and the streaming manager to declare the intended access
-order so lookahead and prefetch can be scheduled accordingly.
+How a file-backed object's bytes will be read: part of a `MemoryHint`, which `A.hint(...)` passes
+to the operating system as read-ahead advice. Each member has NumPy-enum-style `.name` and
+`.value` attributes.
 
 ## Members
 

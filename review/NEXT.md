@@ -75,7 +75,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,979 / 6,925 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,980 / 6,926 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -197,6 +197,10 @@ Counts at the last commit: 6,979 / 6,925 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
+- **Public surface question (session 11, 5.2):** `A.get_element_as_double(i, j)` /
+  `get_element_as_complex` (matrices and vectors) duplicate `A[i, j]` and nothing in the package
+  uses them; `A.seed` / `A.scalar` expose storage and view internals. Documented for now; remove
+  them? (Pre-alpha allows it; the API rules want your approval for a removal.)
 - **Decided (maintainer, session 10):** follow NumPy for `diag` / `diagonal` (done: `pc.diag(v)`
   builds, `pc.diagonal(A, offset)` extracts); `CausalSet.links()` returns the PyCauset matrix
   (done).

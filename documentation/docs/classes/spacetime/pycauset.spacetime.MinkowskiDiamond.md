@@ -22,6 +22,8 @@ implementation (`include/pycauset/causet/Spacetime.hpp`) does both.
 *   **volume()** → *float*: $2 V_{d-1} (1/2)^d / d$, with $V_k$ the volume of the unit $k$-ball
     ($1/2$ in $d = 2$). A sprinkle at density $\rho$ has $\rho \cdot$ `volume()` points on average.
 *   **is_causal(u, v)** → *bool*: whether point `u` is in the causal past of point `v`.
+*   **boundary()**, **display_axes()**: what the plots draw: the diamond's outline paths (its rim
+    circle and the lines to its tips in 3D; nothing above 3D), and the axes to display.
 
 ## Example
 

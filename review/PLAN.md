@@ -558,7 +558,7 @@ are engine-owned metadata on the storage).
 - [x] 5.1 Fix every broken snippet (F-008); the snippet test is green (every page with code,
       81 pages, session 9). Includes removing GPU
       prose from guides/internals (pages moved in 4.0; prose left for this pass)
-- [~] 5.2 API reference generated from docstrings, one page per public function/class
+- [x] 5.2 API reference generated from docstrings, one page per public function/class
       (NumPy-style); no pages for missing symbols. **Style rules:** lead with what it
       does in one sentence; signature, parameters, returns, raises; one minimal
       runnable example; NumPy differences called out explicitly. No marketing words,
@@ -570,8 +570,11 @@ are engine-owned metadata on the storage).
       migrated yet (`NOT_YET`, which must shrink; a new function needs the docstring). Before:
       73 of 83 function pages disagreed with the code (no Parameters section, wrong parameter
       lists, stale signatures). Migrated by area: settings (5), io and plots (13), construct (14), compute (25 + 23 linear algebra): every public Python function (`NOT_YET` is
-      empty). Left: the class pages and the native-only functions (`get_num_threads`, ...), whose
-      docstrings are in the bindings.
+      empty). The class pages stay prose (the engine classes' docstrings are in the bindings) and
+      are drift-tested instead: a base class's page names every public member, another class's
+      page every member it adds (`test_class_pages_name_every_public_member`; it found 14
+      undocumented MatrixBase / VectorBase members and a stale AccessPattern page). Five native
+      entries (get / set_num_threads, I, bool, synthetic) stay hand-written. Done.
 - [x] 5.3 Delete historical plans/archive (done); one ROADMAP (done, session 9:
       `documentation/project/Roadmap.md` replaces internals/plans/TODO.md, whose "R1 is
       complete" was no longer true; the R2 physics plans moved to
