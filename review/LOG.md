@@ -1134,3 +1134,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   cross still multiplied in NumPy's dtype and wrapped (int8 100 * 100 = 16): they take the value-
   bounds dtype now (`int_plan`; exact 128-bit elements where the operands would wrap on
   conversion or the result passes 64 bits).
+- PLAN F1.2 (speed half): + - * of two integer arrays measure their result's extremes while
+  writing (`BlockExtremes` in CpuElementwise: one min / max per written block, in cache; the SIMD
+  path and the plain dense path), so a chain of integer operations scans its inputs once (int32
+  1024^2 add with kept bounds 307 us, NumPy 283). The value-bounds widening of an operand went
+  through the per-element general loop (int8 -> int16 1.5 ms): `convert` has an integer cast loop
+  for plain dense matrices now (115 us, NumPy astype 118). A widened int8 add is 412 us, NumPy's
+  same exact computation (astype + add) 394 us.

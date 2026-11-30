@@ -1139,6 +1139,39 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         });
         return out;
     }
+    // Integer to integer of a plain dense matrix: one cast loop (the value-bounds widening of an
+    // operand, int8 -> int16, went through the per-element general loop: 1.5 ms for 2^20
+    // elements, NumPy's astype 0.12 ms; session 11). Same values as the multiply by one below.
+    const DataType in = a.get_data_type();
+    if (is_int_dtype(in) && is_int_dtype(dt) && in != dt && a.get_structure() == Structure::DENSE && is_plain(a) &&
+        a.rows() == a.base_rows() && a.cols() == a.base_cols()) {
+        std::unique_ptr<MatrixBase> out;
+        visit_dtype(in, [&](auto itag) {
+            using I = typename decltype(itag)::type;
+            if constexpr (std::is_integral_v<I> && !std::is_same_v<I, bool>) {
+                visit_dtype(dt, [&](auto otag) {
+                    using O = typename decltype(otag)::type;
+                    if constexpr (std::is_integral_v<O> && !std::is_same_v<O, bool>) {
+                        std::unique_ptr<DenseMatrix<O>> res;
+                        {
+                            UninitializedStorage u;  // every element is written below
+                            res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
+                        }
+                        const I* x = static_cast<const DenseMatrix<I>&>(a).data();
+                        O* z = res->data();
+                        debug_trace::set_last("convert.int_cast");
+                        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+                            const I* __restrict xr = x;
+                            O* __restrict zr = z;
+                            for (size_t k = k0; k < k1; ++k) zr[k] = static_cast<O>(xr[k]);
+                        });
+                        out = std::move(res);
+                    }
+                });
+            }
+        });
+        if (out) return out;
+    }
     // Multiplying by one in the target type is an exact conversion (ints, floats, complex).
     return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1), keep == Keep::Structure);
 }

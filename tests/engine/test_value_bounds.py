@@ -201,3 +201,19 @@ def test_outer_and_cross_do_not_wrap(da, db):
             assert min(cw) < -(2**63) or max(cw) > 2**64 - 1 or (min(cw) < 0 and max(cw) > 2**63 - 1)
         else:
             np.testing.assert_array_equal(to_np(r).astype(object), cw)
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "uint16", "int64"])
+def test_elementwise_results_carry_measured_bounds(dt):
+    # PLAN F1.2 (session 11): + - * of two integer arrays measure their result's extremes while
+    # writing (a block at a time, in cache); a chain of operations scans its inputs once.
+    hits = lambda: pc._native._derived_cache_stats()[0]  # noqa: E731
+    rng = np.random.default_rng(8)
+    info = np.iinfo(dt)
+    a = rng.integers(max(info.min, -50), min(info.max, 50), (300, 300)).astype(dt)
+    b = rng.integers(max(info.min, -50), min(info.max, 50), (300, 300)).astype(dt)
+    x, y = pc.matrix(a), pc.matrix(b)
+    for r, ref in ((x + y, a.astype(object) + b), (x * y, a.astype(object) * b), (x - y, a.astype(object) - b)):
+        before = hits()
+        assert r.value_bounds == (int(ref.min()), int(ref.max()))
+        assert hits() == before + 1  # measured while written, not scanned

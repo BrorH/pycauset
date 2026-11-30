@@ -57,7 +57,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,868 / 6,838 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,872 / 6,842 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -162,8 +162,10 @@ Counts at the last commit: 6,868 / 6,838 / 48 / 5 (no xfails left; ctest has the
 9. **Phase F1 (value bounds), in progress (sessions 10-11):** taken before the L1 / L2 leftovers
    once the maintainer answered RESTRUCTURE §3.2 C (PLAN's feature order is L1 -> L2 -> F1 -> L3;
    the leftovers are optional). Done: F1.1, F1.4 (but `C + C.T` below int32), F1.6, most of F1.3
-   and F1.5. **Next:** F1.2's speed half (results of + - * and products record their measured
-   extremes while writing, so a chain scans once), then F1.5's rest; then close F1.
+   and F1.5, F1.2 (session 11: + - * of two arrays measure their extremes while writing, so a chain
+   scans its inputs once). **Next:** close F1: what is left is optional (`C + C.T` below int32
+   needs an int8 closure; an explicit `dtype=` for NumPy's wrapping; products / imports recording
+   their extremes). Then item 10.
 10. Then, in PLAN order: the L1 / L2 leftovers (cast views of dense integer matrices, complex
    closures, shifts of other matrices); Phase 4 cleanup (4.1 dead code Tiers B-D, 4.2 file
    splits, 4.4 `_internal/` subpackages); L3 (expression nodes); 5.2 (API reference). The open

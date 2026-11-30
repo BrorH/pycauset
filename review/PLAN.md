@@ -439,8 +439,8 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
 - [~] F1.2 Sources (bit=[0,1], factories, NumPy import min/max, setitem widening, unknown on opaque writes).
       With exact extremes (the design above) a source needs nothing to be correct: any write
       drops them and the next use scans. What is left is speed: writers that know their range
-      record it (done: scalar ops, negation, widening; open: + - * of two arrays and products
-      measuring while they write, imports, factories).
+      record it (done: scalar ops, negation, widening, and + - * of two arrays measuring while
+      they write, session 11; open, minor: products, imports, factories).
 - [~] F1.3 Propagation rules for every op in the spec table. Done: + - * (arrays, scalars), -A,
       matmul / matvec / vecmat / dot, outer and cross (session 11: they wrapped), C @ C, sums
       and trace (exact Python ints), uint64 with signed. No integer result elsewhere: division,

@@ -42,6 +42,9 @@
 #include <limits>
 #include <random>
 #include "CpuKernelsCommon.hpp"
+#include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/math/Reductions.hpp"
+#include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -102,7 +105,45 @@ namespace {
     template<> SimdKernel<double> get_div_kernel<double>() { return has_avx2() ? avx2_binary<double, std::divides<>> : scalar_div<double>; }
 #endif
 
-    template<typename T>
+    // Value bounds, measured while writing (PLAN F1.2): an integer result's exact extremes, one
+// min / max per written block while it is in cache, kept with the result (derived-value cache) so
+// the next integer operation needs no scan. Only when the cache is on (nothing would keep them).
+template <typename T>
+struct BlockExtremes {
+    std::vector<T> lo, hi;
+    bool on = false;
+    explicit BlockExtremes(size_t blocks) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            on = derived_cache::enabled().load(std::memory_order_relaxed) && blocks > 0;
+            if (on) { lo.resize(blocks); hi.resize(blocks); }
+        }
+    }
+    void measure(size_t blk, const T* __restrict p, size_t n) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            if (!on || n == 0) return;
+            T l = p[0], h = p[0];
+            for (size_t k = 0; k < n; ++k) {
+                const T v = p[k];
+                l = v < l ? v : l;
+                h = h < v ? v : h;
+            }
+            lo[blk] = l;
+            hi[blk] = h;
+        }
+    }
+    void record(const MatrixBase& result) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            if (!on) return;
+            Extremes e;
+            e.lo.kind = e.hi.kind = ReductionValue::Kind::Int;
+            e.lo.i = static_cast<int128>(*std::min_element(lo.begin(), lo.end()));
+            e.hi.i = static_cast<int128>(*std::max_element(hi.begin(), hi.end()));
+            record_extremes(result, e);
+        }
+    }
+};
+
+template<typename T>
     void parallel_simd_binary_op(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, SimdKernel<T> kernel) {
         if (a.is_transposed() || b.is_transposed() || result.is_transposed()) {
             // Fallback for non-contiguous memory layouts
@@ -117,11 +158,14 @@ namespace {
         size_t block_size = 32768 / sizeof(T); // L1/L2 cache friendly chunk
         size_t num_blocks = (total + block_size - 1) / block_size;
         
-        ParallelFor(0, num_blocks, [=](size_t block_idx) {
+        BlockExtremes<T> ext(num_blocks);
+        ParallelFor(0, num_blocks, [&](size_t block_idx) {
             size_t start = block_idx * block_size;
             size_t end = std::min(start + block_size, total);
             kernel(res_ptr + start, a_ptr + start, b_ptr + start, end - start);
+            ext.measure(block_idx, res_ptr + start, end - start);
         });
+        ext.record(result);
     }
 
     template<typename T>
@@ -421,12 +465,17 @@ namespace {
                 const T* b_data = b_dense->data();
                 T* res_data = res_dense->data();
                 
-                ParallelForRange(0, rows * cols, [&](size_t i0, size_t i1) {
+                constexpr size_t kBlock = size_t{1} << 14;  // ParallelForRange's default block
+                const size_t total = rows * cols;
+                BlockExtremes<T> ext((total + kBlock - 1) / kBlock);
+                ParallelForRange(0, total, [&](size_t i0, size_t i1) {
                     const T* __restrict xr = a_data;
                     const T* __restrict yr = b_data;
                     T* __restrict zr = res_data;
                     for (size_t i = i0; i < i1; ++i) zr[i] = op(xr[i], yr[i]);
-                });
+                    ext.measure(i0 / kBlock, zr + i0, i1 - i0);
+                }, kBlock);
+                ext.record(result);
                 return;
             }
             
