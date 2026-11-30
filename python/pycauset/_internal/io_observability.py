@@ -23,6 +23,9 @@ def _facts(obj: Any) -> tuple[Any, Any, Any]:
     """What a trace keeps of an operand at call time: shape, dtype and backing file, raw.
     Formatting them waits for `last()` (each traced call paid ~1 us for it, F-096)."""
     try:
+        # A lazy product's storage does not exist yet: asking for its file would compute it.
+        if getattr(obj, "_pending", False):
+            return obj.shape, obj.dtype, ":pending:"
         return obj.shape, obj.dtype, obj.get_backing_file()
     except AttributeError:
         return getattr(obj, "shape", None), getattr(obj, "dtype", None), None
@@ -30,7 +33,9 @@ def _facts(obj: Any) -> tuple[Any, Any, Any]:
 
 def _snapshot(facts: tuple[Any, Any, Any]) -> dict[str, Any]:
     shape, dtype, backing = facts
-    if not backing or backing == ":memory:":
+    if backing == ":pending:":
+        storage, backing = "pending", None
+    elif not backing or backing == ":memory:":
         storage, backing = "memory", None
     else:
         storage = "temp" if _storage.is_temporary_file(Path(backing)) else "file"

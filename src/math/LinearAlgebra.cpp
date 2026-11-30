@@ -51,6 +51,13 @@ namespace pycauset {
 // --- Helpers ---
 
 namespace {
+// float32 / float64 / complex64 / complex128: the dtypes whose products the lazy consumers
+// reorder (tier A, LAZY.md §3). Integers keep the eager order unless exact (path counts).
+bool lazy_float(DataType d) {
+    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
+           d == DataType::COMPLEX_FLOAT64;
+}
+
 
     inline std::pair<uint64_t, uint64_t> broadcast_shape_2d(const MatrixBase& a, const MatrixBase& b, const char* opname) {
         const uint64_t ar = a.rows();
@@ -941,6 +948,21 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
 
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    // A pending product (LAZY.md L3): (A @ B) x = A (B x), two matrix-vector products and no
+    // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
+    if (const auto p = pending_product(m)) {
+        auto mv = [](DataType x, DataType y) {
+            return promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, x, y).result_dtype;
+        };
+        const DataType r = (lazy_float(m.get_data_type()) || lazy_float(v.get_data_type()))
+                               ? mv(m.get_data_type(), v.get_data_type()) : DataType::UNKNOWN;
+        if (lazy_float(r) && mv(p->a->get_data_type(), mv(p->b->get_data_type(), v.get_data_type())) == r) {
+            auto x = matrix_vector_multiply(*p->b, v);
+            auto out = matrix_vector_multiply(*p->a, *x);
+            debug_trace::set_last("lazy.matvec");
+            return out;
+        }
+    }
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
@@ -978,6 +1000,21 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
+    // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
+    if (const auto p = pending_product(m)) {
+        auto mv = [](DataType x, DataType y) {
+            return promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, x, y).result_dtype;
+        };
+        const DataType r = (lazy_float(m.get_data_type()) || lazy_float(v.get_data_type()))
+                               ? mv(m.get_data_type(), v.get_data_type()) : DataType::UNKNOWN;
+        if (lazy_float(r) && mv(p->b->get_data_type(), mv(p->a->get_data_type(), v.get_data_type())) == r) {
+            auto x = vector_matrix_multiply(v, *p->a);
+            auto out = vector_matrix_multiply(*x, *p->b);
+            out->set_transposed(v.is_transposed());
+            debug_trace::set_last("lazy.vecmat");
+            return out;
+        }
+    }
     // A closure C +- C^T is its own transpose up to sign (M^T = M, or -M for C - C^T, whatever
     // its view flags): v @ M = +-(M v), the closure's bit kernel. It was written out as an
     // n x n float64 matrix (review 3.6 C-17).
@@ -1061,6 +1098,29 @@ std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std
     return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, saveas, MatrixOptions{diag});
 }
 
+// R2's operands: bit-packed, plain or transposed, dense or triangular, a factor the kernels take.
+bool mm_bit_ready(const MatrixBase& x) {
+    return x.get_data_type() == DataType::BIT && !x.is_subview() && mm_factor_ok(x) &&
+           (x.get_structure() == Structure::DENSE || x.get_structure() == Structure::TRIANGULAR);
+}
+
+bool mm_has_diagonal(const MatrixBase& m);
+
+// The causal path count C @ C': strict upper bit triangles (the path-count kernel).
+bool mm_path_count_pair(const MatrixBase& a, const MatrixBase& b) {
+    return mm_bit_ready(a) && mm_bit_ready(b) && a.get_structure() == Structure::TRIANGULAR &&
+           b.get_structure() == Structure::TRIANGULAR && !a.is_transposed() && !b.is_transposed() &&
+           !mm_has_diagonal(a) && !mm_has_diagonal(b);
+}
+
+// Value bounds (PLAN F1.4b): a path count of strict n x n triangles is at most n - 2 (the
+// elements strictly between i and j), so C @ C is int8 / int16 / int32 by n: half the memory of
+// int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
+DataType path_count_dtype(uint64_t n) {
+    const int128 hi = n >= 2 ? static_cast<int128>(n) - 2 : 0;
+    return bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
+}
+
 bool mm_has_diagonal(const MatrixBase& m) {
     auto* t = dynamic_cast<const TriangularMatrixBase*>(&m);
     return t != nullptr && t->has_diagonal();
@@ -1127,7 +1187,138 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     return dispatch_matmul(*wa, *wb, saveas);
 }
 
+// ---- Lazy products (LAZY.md L3, "deferred storage"; PLAN L3.1)
+// A product the planner takes is returned at once as the eager result's class with pending
+// storage: the first read of its elements computes them by matmul_now (the eager path), once.
+// Matrix-vector products, sum, trace and diagonal read the recipe instead (A (B x), ...).
+static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b, std::string saveas);
+
+namespace {
+
+std::shared_ptr<const MatrixBase> keep_operand(const MatrixBase& m) {
+    auto c = m.clone();  // shares the storage, copy-on-write
+    return std::shared_ptr<const MatrixBase>(static_cast<MatrixBase*>(c.release()));
+}
+
+int recipe_depth(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending()) return 0;
+    const auto r = mp->recipe();
+    return r ? r->depth : 0;
+}
+
+// The planner: the class the eager product has, for the products L3.1 makes lazy; nothing
+// otherwise (eager). A pure function of the expression (LAZY.md §3 rule 1).
+struct ProductPlan {
+    Structure structure;
+    DataType dtype;
+};
+
+std::optional<ProductPlan> plan_lazy_product(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
+    if (!lazy_enabled().load() || !saveas.empty()) return std::nullopt;
+    const uint64_t m = a.rows(), n = b.cols();
+    // Small products: the bookkeeping costs more than it saves (LAZY.md §6); a matrix-vector
+    // shaped product (n = 1) is consumed at once.
+    if (std::min(m, n) < 16 || m * n < (uint64_t{1} << 16)) return std::nullopt;
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    // (Only these operand dtypes; the resolver is asked after: it raises for some integer pairs,
+    // which the eager path handles first.)
+    if (!(lazy_float(da) && lazy_float(db)) && !(da == DataType::BIT && db == DataType::BIT)) return std::nullopt;
+    const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
+    const Structure sa = a.get_structure(), sb = b.get_structure();
+    if (lazy_float(da) && lazy_float(db) && lazy_float(r) && sa == Structure::DENSE && sb == Structure::DENSE)
+        return ProductPlan{Structure::DENSE, r};  // R5 with c = r
+    if (r == DataType::INT32 && mm_path_count_pair(a, b))
+        return ProductPlan{Structure::TRIANGULAR, path_count_dtype(m)};  // R2, the path count
+    return std::nullopt;
+}
+
+std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
+    const auto plan = plan_lazy_product(a, b, saveas);
+    if (!plan) return nullptr;
+    const int depth = 1 + std::max(recipe_depth(a), recipe_depth(b));
+    if (depth > 8) return nullptr;  // deep trees are computed now (LAZY.md §7)
+    auto recipe = std::make_shared<ProductRecipe>();
+    recipe->a = keep_operand(a);
+    recipe->b = keep_operand(b);
+    recipe->depth = depth;
+    const uint64_t m = a.rows(), n = b.cols();
+    const ProductPlan pl = *plan;
+    std::weak_ptr<const ProductRecipe> weak = recipe;  // the recipe owns the operands
+    auto producer = [weak, pl, m, n]() -> std::shared_ptr<MemoryMapper> {
+        const auto r = weak.lock();
+        if (!r) throw std::logic_error("lazy matmul: the recipe is gone before the product was computed");
+        auto res = matmul_now(*r->a, *r->b, std::string());
+        const auto* tri = dynamic_cast<const TriangularMatrixBase*>(res.get());
+        if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
+            res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
+            res->get_scalar() != std::complex<double>(1.0, 0.0) || (tri && tri->has_diagonal())) {
+            throw std::logic_error("lazy matmul: the eager product is not the planned class (matmul rules changed?)");
+        }
+        return res->shared_mapper();
+    };
+    MatrixOptions opts;
+    opts.has_diagonal = false;
+    auto out = adopt_matrix(pl.structure, pl.dtype, MemoryMapper::pending(std::move(producer), recipe), m, n, opts);
+    debug_trace::set_last("lazy.matmul");
+    return out;
+}
+
+// Chain ordering (L3.1): a pending (A @ B) times a narrow c is A @ (B @ c) when that costs less
+// than computing A @ B (multiply-adds by shape: m k n + m n p against k n p + m k p); a @ (C @ D)
+// likewise (a @ C) @ D. Floats only (tier A), and only when both orders give the eager dtype.
+std::unique_ptr<MatrixBase> reordered_product(const MatrixBase& a, const MatrixBase& b) {
+    if (!pending_product(a) && !pending_product(b)) return nullptr;
+    if (!lazy_float(a.get_data_type()) && !lazy_float(b.get_data_type())) return nullptr;  // a float result needs one
+    const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
+    if (!lazy_float(r)) return nullptr;
+    auto mm = [](DataType x, DataType y) { return promotion::resolve(promotion::BinaryOp::Matmul, x, y).result_dtype; };
+    if (const auto p = pending_product(a)) {
+        const double m = double(p->a->rows()), k = double(p->a->cols()), n = double(p->b->cols()), q = double(b.cols());
+        if (k * n * q + m * k * q < m * k * n + m * n * q &&
+            mm(p->a->get_data_type(), mm(p->b->get_data_type(), b.get_data_type())) == r) {
+            auto right = dispatch_matmul(*p->b, b);
+            auto out = dispatch_matmul(*p->a, *right);
+            debug_trace::set_last("lazy.matmul.reordered");
+            return out;
+        }
+    }
+    if (const auto p = pending_product(b)) {
+        const double m = double(a.rows()), n = double(a.cols()), k = double(p->a->cols()), q = double(p->b->cols());
+        if (m * n * k + m * k * q < n * k * q + m * n * q &&
+            mm(mm(a.get_data_type(), p->a->get_data_type()), p->b->get_data_type()) == r) {
+            auto left = dispatch_matmul(a, *p->a);
+            auto out = dispatch_matmul(*left, *p->b);
+            debug_trace::set_last("lazy.matmul.reordered");
+            return out;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+std::shared_ptr<const ProductRecipe> pending_product(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || m.is_transposed() || m.is_subview() || m.is_conjugated() ||
+        m.get_scalar() != std::complex<double>(1.0, 0.0)) {
+        return nullptr;
+    }
+    return std::dynamic_pointer_cast<const ProductRecipe>(mp->recipe());
+}
+
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
+    if (a.cols() != b.rows()) {
+        throw std::invalid_argument("Dimension mismatch");
+    }
+    if (saveas.empty()) {
+        if (auto out = reordered_product(a, b)) return out;
+    }
+    if (auto out = lazy_product(a, b, saveas)) return out;
+    return matmul_now(a, b, std::move(saveas));
+}
+
+static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -1177,18 +1368,10 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     if (sb == Structure::IDENTITY && b.rows() == b.cols()) return identity_times(b, a);
 
     // R2 bit-packed.
-    auto bit_ready = [](const MatrixBase& x) {
-        return x.get_data_type() == DataType::BIT && !x.is_subview() && mm_factor_ok(x) &&
-               (x.get_structure() == Structure::DENSE || x.get_structure() == Structure::TRIANGULAR);
-    };
+    const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
-        if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && !a.is_transposed() && !b.is_transposed() &&
-            !mm_has_diagonal(a) && !mm_has_diagonal(b)) {  // the path-count kernel: strict operands
-            // Value bounds (PLAN F1.4b): a path count of strict n x n triangles is at most n - 2
-            // (the elements strictly between i and j), so C @ C is int8 / int16 / int32 by n: half
-            // the memory of int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
-            const int128 hi = m >= 2 ? static_cast<int128>(m) - 2 : 0;
-            const DataType dt = bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
+        if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
+            const DataType dt = path_count_dtype(m);
             std::unique_ptr<MatrixBase> res;
             if (dt == DataType::INT8) res = std::make_unique<TriangularMatrix<int8_t>>(m, saveas);
             else if (dt == DataType::INT16) res = std::make_unique<TriangularMatrix<int16_t>>(m, saveas);

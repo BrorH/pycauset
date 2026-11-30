@@ -2,11 +2,15 @@
 
 #include <any>
 #include <atomic>
+#include <functional>
+#include <memory>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+
+#include "pycauset/core/LazyRecipe.hpp"
 
 namespace pycauset {
 // While one of these is alive on a thread, new RAM (:memory:) storage is not zeroed: for a
@@ -36,16 +40,31 @@ public:
     const void* get_data() const;
     
     size_t get_data_size() const;
-    size_t get_offset() const { return offset_; }
-    const std::string& get_filename() const { return filename_; }
-    bool is_private() const { return private_; }
+    size_t get_offset() const { ensure(); return offset_; }
+    const std::string& get_filename() const { ensure(); return filename_; }
+    bool is_private() const { ensure(); return private_; }
+
+    // Deferred storage (LAZY.md L3). A pending mapper has no storage yet: `producer` builds the
+    // eager result's storage the first time anything needs it (every accessor of the storage
+    // calls ensure()), once, thread-safely (a producer that throws leaves it pending: the next
+    // access tries again), and this mapper adopts it. Realizing does not change the version or
+    // the derived values: the values are the same. `recipe` is what node-aware consumers read
+    // instead of the elements; it is dropped (and with it the operands) once realized.
+    using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
+    static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
+    bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
+    void ensure() const {
+        if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
+    }
 
     // A temporary file (auto-named storage, copy-on-write copies) is deleted when the mapper
     // is destroyed, i.e. when the last object viewing the storage goes (review 3.1 C-3: they
     // stayed until the process exited). A file the user named, and a loaded snapshot, stay.
     // RAM storage counts as temporary (it is gone with the mapper anyway).
-    bool is_temporary() const { return heap_ || unlink_on_close_; }
+    bool is_temporary() const { ensure(); return heap_ || unlink_on_close_; }
     void set_temporary(bool temporary) {
+        ensure();
         if (!heap_ && !private_ && filename_ != ":memory:") unlink_on_close_ = temporary;
     }
 
@@ -131,4 +150,14 @@ private:
 
     void open_file(bool create_new);
     void close_file();
+
+    struct PendingTag {};
+    explicit MemoryMapper(PendingTag);
+    void realize() const;
+    void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
+    mutable std::atomic<bool> pending_{false};
+    mutable std::once_flag realize_once_;
+    mutable std::mutex pending_mutex_;  // producer_ and recipe_
+    mutable Producer producer_;
+    mutable std::shared_ptr<const pycauset::LazyRecipe> recipe_;
 };

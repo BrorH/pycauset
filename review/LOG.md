@@ -1186,3 +1186,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN 4.4 closed (session 11, tech lead's call): `_internal/api/` is the one subpackage; the 19
   other modules stay flat (RESTRUCTURE's grouping targeted 30; the module table in Python
   Internals lists what each owns). The stub half (F-007) was done in session 9.
+- PLAN L3.1 (session 11): lazy products by deferred storage (LAZY.md "L3 implementation plan").
+  A product is its eager class (DenseMatrix, the int8 / int16 / int32 TriangularMatrix of path
+  counts) whose MemoryMapper is pending: every storage accessor (`get_data`, file name, size,
+  temporary-ness) computes it once (`std::call_once`; a failed producer leaves it pending) by
+  the eager path and adopts the eager result's storage (field swap), so every existing consumer
+  is correct at eager cost with no change. matvec / vecmat, narrow products, sum and trace read
+  the recipe: n = 2000 `(A@B)@v` 58.6 -> 1.2 ms, n = 8000 `sum(C@C)` 785 -> 9.8 ms. Found on the
+  way: the planner and reorderer asked the promotion resolver before the eager path's own
+  int / uint64 handling (it raises for those pairs): guarded; the IO trace's backing-file fact
+  computed a pending operand (`pc.trace(P)` computed P): it records "pending" now; the bit
+  arithmetic warning claimed "result is int32" for `C @ C`, which value bounds make int8 /
+  int16 / int32: it states the NumPy difference only. test_6_5 asserts kernels at creation:
+  runs eager.

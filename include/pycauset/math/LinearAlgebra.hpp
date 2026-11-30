@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
@@ -11,6 +12,18 @@ namespace pycauset {
 class MatrixBase;
 class VectorBase;
 template <typename T> class TriangularMatrix;
+
+// A lazy product's recipe (LAZY.md L3): the result of a @ b is the eager class with pending
+// storage; a and b are clones of the operands (shared storage, copy-on-write: later writes to
+// the operands do not change the product).
+struct ProductRecipe : LazyRecipe {
+    std::shared_ptr<const MatrixBase> a, b;
+};
+
+// The recipe of m when m is a pending product read without a view (factor 1, not transposed,
+// windowed or conjugated); null otherwise (then m's elements are read as any matrix's: the
+// first read computes them).
+std::shared_ptr<const ProductRecipe> pending_product(const MatrixBase& m);
 
 // NumPy's LAPACK dtype for operands of dtypes a and b: integers and bit in float64, float16 /
 // float32 in float32, complex stays complex (complex64 when nothing needs double precision).

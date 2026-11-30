@@ -59,15 +59,77 @@ MemoryMapper::~MemoryMapper() {
 }
 
 void* MemoryMapper::get_data() {
+    ensure();
     return mapped_ptr_;
 }
 
 const void* MemoryMapper::get_data() const {
+    ensure();
     return mapped_ptr_;
 }
 
 size_t MemoryMapper::get_data_size() const {
+    ensure();
     return data_size_;
+}
+
+// ---- Deferred storage (LAZY.md L3; MemoryMapper.hpp)
+MemoryMapper::MemoryMapper(PendingTag)
+    : filename_(":memory:"), data_size_(0), offset_(0), mapped_ptr_(nullptr), base_ptr_(nullptr)
+#ifdef _WIN32
+      , hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr)
+#endif
+{}
+
+std::shared_ptr<MemoryMapper> MemoryMapper::pending(Producer producer,
+                                                    std::shared_ptr<const pycauset::LazyRecipe> recipe) {
+    std::shared_ptr<MemoryMapper> out(new MemoryMapper(PendingTag{}));
+    out->producer_ = std::move(producer);
+    out->recipe_ = std::move(recipe);
+    out->pending_.store(true, std::memory_order_release);
+    return out;
+}
+
+std::shared_ptr<const pycauset::LazyRecipe> MemoryMapper::recipe() const {
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    return recipe_;
+}
+
+void MemoryMapper::realize() const {
+    std::call_once(realize_once_, [this] {
+        Producer produce;
+        {
+            std::lock_guard<std::mutex> lock(pending_mutex_);
+            produce = producer_;
+        }
+        std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
+        if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
+        // The object is not const (only this accessor is): the storage is filled in once.
+        auto* self = const_cast<MemoryMapper*>(this);
+        src->ensure();
+        self->adopt(*src);
+        {
+            std::lock_guard<std::mutex> lock(pending_mutex_);
+            producer_ = nullptr;
+            recipe_.reset();  // the operands go
+        }
+        pending_.store(false, std::memory_order_release);
+    });
+}
+
+void MemoryMapper::adopt(MemoryMapper& src) {
+    std::swap(filename_, src.filename_);
+    std::swap(data_size_, src.data_size_);
+    std::swap(offset_, src.offset_);
+    std::swap(mapped_ptr_, src.mapped_ptr_);
+    std::swap(base_ptr_, src.base_ptr_);
+#ifdef _WIN32
+    std::swap(hFile_, src.hFile_);
+    std::swap(hMapping_, src.hMapping_);
+#endif
+    std::swap(private_, src.private_);
+    std::swap(unlink_on_close_, src.unlink_on_close_);
+    std::swap(heap_, src.heap_);
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).

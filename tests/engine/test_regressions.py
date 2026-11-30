@@ -2908,15 +2908,20 @@ def test_6_5_path_counts_and_triangular_powers(n):
     ref = np.triu(rng.random((n, n)) < 0.5, 1)
     C = pc.causal_matrix(ref)
     R = ref.astype(np.int64)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        P = C @ C
-        assert pc._debug_last_kernel_trace() == "cpu.matmul.bit_triangular"
-        np.testing.assert_array_equal(np.asarray(P), R @ R)
-        P3 = P @ C
-        assert pc._debug_last_kernel_trace() == "cpu.matmul.triangular"
-        np.testing.assert_array_equal(np.asarray(P3), R @ R @ R)
-        np.testing.assert_array_equal(np.asarray(pc.matrix_power(C, 3)), R @ R @ R)
+    lazy = pc._native._get_lazy()
+    pc._native._set_lazy(False)  # the kernels run at the product (a lazy C @ C defers them, L3)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            P = C @ C
+            assert pc._debug_last_kernel_trace() == "cpu.matmul.bit_triangular"
+            np.testing.assert_array_equal(np.asarray(P), R @ R)
+            P3 = P @ C
+            assert pc._debug_last_kernel_trace() == "cpu.matmul.triangular"
+            np.testing.assert_array_equal(np.asarray(P3), R @ R @ R)
+            np.testing.assert_array_equal(np.asarray(pc.matrix_power(C, 3)), R @ R @ R)
+    finally:
+        pc._native._set_lazy(lazy)
 
 
 def _upper(values, dtype="int64"):

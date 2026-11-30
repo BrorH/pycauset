@@ -432,8 +432,18 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       payoff for the cost, session 11): the shift of other matrices (`A - lambda I` of a dense A
       is a copy) and of closures; L1's cast views of dense integer matrices (`2.5 * A`: at most
       2x memory). Revisit with L3.
-- [ ] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
+- [~] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
+      Session 11, L3.1 done (LAZY.md "L3 implementation plan"): deferred storage instead of a node
+      class. `A @ B` (float / complex dense, >= 2^16 elements) and the path count `C @ C` return the
+      eager class with a pending `MemoryMapper`: the first touch of the storage computes it by the
+      eager path (`matmul_now`) once, thread-safely, and adopts the result's storage (checked
+      against the planned class). Consumers that read the recipe: matvec / vecmat (`A (B x)`,
+      recursive, so chains), `P @ X` for a narrow X (chain ordering by multiply-add count), `sum`
+      (`(1^T A)(B 1)`, exact for `C @ C`), `trace` (`sum(A * B^T)`). n = 2000: `(A@B)@v` 58.6 ->
+      1.2 ms; n = 8000: `sum(C@C)` 785 -> 9.8 ms. IO traces record a pending operand without
+      computing it (`_pending`). `tests/engine/test_lazy_products.py` (13 tests). Next: L3.2
+      `inv(A)` as a solve, L3.3 `matrix_power(C, k) @ v`, L3.4 sums `aA + bB` for matvec, `diagonal`.
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
 - [ ] L5 Element-wise fusion via sum nodes (only after F-012; benchmark gate)
 - [ ] L6 Constant matrices, slice views

@@ -26,6 +26,8 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/Int128.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset {
 namespace {
@@ -240,7 +242,49 @@ ReductionValue sum_generic(const MatrixBase& m) {
 
 }  // namespace
 
+// Reductions of a pending product (LAZY.md L3) that never compute it. The kinds are the eager
+// ones: Int for an integer product (exact), Real / Complex for float / complex (tier A).
+static bool product_float(DataType d) {
+    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
+           d == DataType::COMPLEX_FLOAT64;
+}
+
+static bool product_counts(const ProductRecipe& p, DataType dt) {  // C @ C': exact integer counts
+    return is_int_dtype(dt) && p.a->get_data_type() == DataType::BIT && p.b->get_data_type() == DataType::BIT;
+}
+
+// sum(A @ B) = (1^T A)(B 1): A's column sums against B's row sums, two matrix-vector products.
+static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
+    const auto p = pending_product(m);
+    const DataType dt = m.get_data_type();
+    if (!p || !(product_float(dt) || product_counts(*p, dt))) return std::nullopt;
+    auto ones = [](uint64_t n) {
+        auto v = std::make_unique<DenseVector<double>>(n, std::string());
+        std::fill(v->data(), v->data() + n, 1.0);
+        return v;
+    };
+    const auto col = vector_matrix_multiply(*ones(p->a->rows()), *p->a);  // 1^T A
+    const auto row = matrix_vector_multiply(*p->b, *ones(p->b->cols()));  // B 1
+    const uint64_t k = p->a->cols();
+    ReductionValue out;
+    if (product_counts(*p, dt)) {  // counts below 2^53: exact in float64, multiplied in 128 bits
+        out.kind = ReductionValue::Kind::Int;
+        for (uint64_t i = 0; i < k; ++i)
+            out.i += static_cast<int128>(static_cast<int64_t>(col->get_element_as_double(i))) *
+                     static_cast<int64_t>(row->get_element_as_double(i));
+    } else if (is_complex_dtype(dt)) {
+        out.kind = ReductionValue::Kind::Complex;
+        for (uint64_t i = 0; i < k; ++i) out.c += col->get_element_as_complex(i) * row->get_element_as_complex(i);
+    } else {
+        out.kind = ReductionValue::Kind::Real;
+        for (uint64_t i = 0; i < k; ++i) out.r += col->get_element_as_double(i) * row->get_element_as_double(i);
+    }
+    debug_trace::set_last("lazy.sum");
+    return out;
+}
+
 static ReductionValue sum_compute(const MatrixBase& m) {
+    if (auto v = product_sum(m)) return *v;
     const DataType dt = m.get_data_type();
     const std::complex<double> f = m.get_scalar();
     const bool int_like = dt != DataType::BIT && !is_real_float_dtype(dt) && !is_complex_dtype(dt);
@@ -372,7 +416,30 @@ ReductionValue sum(const MatrixBase& m) {
     return cached<ReductionValue>(m, "sum", "", [&] { return sum_compute(m); });
 }
 
+static ReductionValue trace_eager(const MatrixBase& m);
+
 static ReductionValue trace_compute(const MatrixBase& m) {
+    // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
+    if (const auto p = pending_product(m); p && m.rows() == m.cols() &&
+                                           (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
+        const auto bt = p->b->transpose();
+        const auto had = elementwise_multiply(*p->a, *bt);
+        ReductionValue out = sum(*had);
+        if (product_counts(*p, m.get_data_type())) {
+            out.kind = ReductionValue::Kind::Int;
+        } else if (is_complex_dtype(m.get_data_type())) {
+            if (out.kind == ReductionValue::Kind::Real) out.c = out.r;
+            out.kind = ReductionValue::Kind::Complex;
+        } else if (out.kind != ReductionValue::Kind::Real) {
+            return trace_eager(m);
+        }
+        debug_trace::set_last("lazy.trace");
+        return out;
+    }
+    return trace_eager(m);
+}
+
+static ReductionValue trace_eager(const MatrixBase& m) {
     const uint64_t n = std::min(m.rows(), m.cols());
     const DataType dt = m.get_data_type();
     const std::complex<double> f = m.get_scalar();

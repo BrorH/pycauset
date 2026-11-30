@@ -104,7 +104,7 @@ inline void maybe_warn_bit_promotes_to_int32(const char* op_name, promotion::Bin
     }
 
     const auto decision = promotion::resolve(op, da, db);
-    if (decision.result_dtype != DataType::INT32) {
+    if (!is_int_dtype(decision.result_dtype)) {
         return;
     }
 
@@ -112,8 +112,9 @@ inline void maybe_warn_bit_promotes_to_int32(const char* op_name, promotion::Bin
     message.reserve(256);
     message += "pycauset ";
     message += op_name;
-    message += ": bit operands promote to int32 because the result can exceed {0,1} (mathematically unavoidable). ";
-    message += "Even though int16 exists, bit-bit reductions commonly exceed int16; result is int32.";
+    // The integer dtype is the value bounds' (C @ C is int8 / int16 / int32 by n): the warning
+    // says what differs from NumPy, not a dtype it may not be (it claimed int32, session 11).
+    message += ": bit operands are counted in an integer dtype (NumPy keeps bool, where True + True is True).";
 
     bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }

@@ -16,6 +16,7 @@ laziness only changes speed and memory.
 | `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real or complex multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`, `0.5j * (C - C.T)`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
+| `A @ B` for float32 / float64 / complex64 / complex128 dense matrices, and the path count `C @ C` of a causal matrix (at least 16 x 16 and 65,536 elements) | O(1) until read | nothing: `A` and `B` are kept until the product is first read |
 
 `0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
 `AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64
@@ -46,6 +47,26 @@ is computed, as the result is not triangular.
 
 Chains fold: `2 * (3 * A)` stores one factor, 6. Matrix-vector products on `C - C.T` read the
 bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the full matrix.
+
+### Products
+
+`P = A @ B` returns at once an ordinary `DenseMatrix` (or, for `C @ C`, the `TriangularMatrix` of
+path counts, int8 / int16 / int32 by n). Its elements are computed by the first operation that
+reads them, once, exactly as `A @ B` would have computed them; after that `P` is a stored matrix.
+Some operations never need the elements:
+
+* `P @ x` and `x @ P` for a vector `x` (float or complex result) are `A @ (B @ x)` and
+  `(x @ A) @ B`: two matrix-vector products instead of an n x n x n product. A chain
+  `A @ B @ C` is kept the same way, so `(A @ B @ C) @ x` is three matrix-vector products.
+* `P @ X` for a narrow `X` (a few columns) is `A @ (B @ X)` when that costs less.
+* `pc.sum(P)` is `A`'s column sums against `B`'s row sums; `pc.trace(P)` reads `A` against
+  `B.T` (both O(n^2) instead of O(n^3)). `pc.sum(C @ C)`, the number of 2-chains of a causal
+  set, is exact.
+
+Floating-point results of these reordered forms can differ from computing `P` first in the
+last digits (deterministically; integer results are exact). Errors that `A @ B` raises (shapes)
+are raised at `A @ B`. Writing into `A` after `P = A @ B` does not change `P`. `P.is_lazy` is
+True until the product is computed.
 
 ## Guarantees
 

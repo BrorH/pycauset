@@ -285,6 +285,12 @@ class MatrixBase:
         ...
 
     @property
+    def _pending(self) -> builtins.bool:
+        """
+        Internal: the storage is a lazy product not computed yet (asking for its file computes it).
+        """
+
+    @property
     def backing_file(self) -> str:
         ...
 
