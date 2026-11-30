@@ -62,6 +62,9 @@ Some operations never need the elements:
 * The same holds for views of a product and for products nested in a chain: `(2 * (A @ B)).T @ x`
   is `B.T @ (A.T @ (2 * x))`, at any depth. (An integer multiple of `C @ C`, `3 * (C @ C)`, is
   computed: its dtype depends on the exact largest count.)
+* `pc.matrix_power(A, k) @ x` (float or complex `A`) is k matrix-vector products: the power is
+  built from products, so it is kept the same way. (`matrix_power(C, k)` of a causal matrix is
+  computed: its integer dtype depends on the exact counts.)
 * `pc.sum(P)` is `A`'s column sums against `B`'s row sums; `pc.trace(P)` reads `A` against
   `B.T` (both O(n^2) instead of O(n^3)). `pc.sum(C @ C)`, the number of 2-chains of a causal
   set, is exact.

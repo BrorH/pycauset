@@ -446,7 +446,16 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       (a factor, a transpose, nested anywhere in a chain) are read through the recipe too:
       `pending_product_view` gives factor * (L @ R) with (L, R) = (A, B) or (B^T, A^T), and each
       consumer applies the factor once (on x, on the narrow operand, or on the reduction), so
-      nothing is per expression. Next: L3.2
+      nothing is per expression. L3.3 (float powers) comes free: `matrix_power` is binary
+      exponentiation through `@`, so `matrix_power(A, 6) @ v` is 6 matvecs (n = 2000: 201 ->
+      2.2 ms). Integer powers (`matrix_power(C, k)`) cannot be planned: the dtype of each
+      intermediate product comes from its exact extremes (value bounds), so they are computed.
+      L3.2 (inverse as a solve) built, measured and backed out: keeping A's LU (getrf at inv(A),
+      so a singular A still raises there) made the first `inv(A) @ v` 2.5x faster (n = 2000: 177
+      -> 72 ms) but every later product 8x slower than eager's cached inverse (5.9 vs 0.76 ms:
+      two triangular solves vs one gemv), the NumPy habit `Ai = inv(A); Ai @ v ...` included;
+      switching after a few uses would make the bits depend on the call history (§3 rule 1).
+      `pc.solve` is the one-shot solve. Next: L3.2
       `inv(A)` as a solve, L3.3 `matrix_power(C, k) @ v`, L3.4 sums `aA + bB` for matvec, `diagonal`.
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
 - [ ] L5 Element-wise fusion via sum nodes (only after F-012; benchmark gate)

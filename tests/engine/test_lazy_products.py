@@ -235,3 +235,16 @@ def test_views_of_path_counts_stay_exact():
     assert native._debug_last_kernel_trace() == "lazy.matvec" and P._pending
     # (An integer factor, 3 * P, needs P's exact extremes for its dtype (value bounds): computed.)
     assert pc.sum(3 * P) == 3 * int((c @ c).sum())
+
+
+@requires_lazy
+def test_float_matrix_power_times_a_vector_is_k_matvecs(mats):
+    # matrix_power is binary exponentiation through @, so a float power is a tree of pending
+    # products and A^k x is k matrix-vector products (LAZY.md L3.3).
+    a, _, A, _ = mats
+    x = np.linspace(-1, 1, N)
+    P = pc.matrix_power(A / N, 6)
+    assert P._pending
+    y = P @ pc.vector(x)
+    assert native._debug_last_kernel_trace() == "lazy.matvec" and P._pending
+    np.testing.assert_allclose(to_np(y), np.linalg.matrix_power(a / N, 6) @ x, rtol=1e-9, atol=1e-12)

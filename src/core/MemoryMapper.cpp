@@ -104,6 +104,9 @@ void MemoryMapper::realize() const {
         }
         std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
         if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
+        // Adopting takes the storage away from src: it must be src's alone (a cached result's
+        // clone shares its storage with the cache entry).
+        if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
         // The object is not const (only this accessor is): the storage is filled in once.
         auto* self = const_cast<MemoryMapper*>(this);
         src->ensure();

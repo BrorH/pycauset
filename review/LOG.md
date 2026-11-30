@@ -1206,3 +1206,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   carries a view factor: the producer writes it out before adopting the storage (the planned
   class check caught it). An integer multiple of `C @ C` still computes the product: its dtype
   needs the exact extremes (value bounds).
+- L3.2 / L3.3 (session 11): float `matrix_power(A, k) @ v` is k matvecs without new code (binary
+  exponentiation through lazy `@`; n = 2000, k = 6: 201 -> 2.2 ms). The lazy inverse (LU kept from
+  inv(A), products as solves, LU as a derived value, the realized inverse cached as eager's) was
+  built and measured: first `inv(A) @ v` 177 -> 72 ms, but repeated products 0.76 -> 5.9 ms (two
+  triangular solves cost ~3.5 ms at any nrhs, gemv 0.5 ms), so the common `Ai = inv(A)` then
+  many `Ai @ v` got slower; a switch after k uses would make the bits depend on history (LAZY.md
+  §3 rule 1). Backed out; kept: `realize` refuses a produced storage that is shared (adopting it
+  would take it from its other owner, e.g. a cached result's clone).

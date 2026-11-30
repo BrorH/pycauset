@@ -241,7 +241,8 @@ result with the eager code path (`dispatch_matmul`) and adopts its storage. Cons
   <= 8 (§7). Consumers: matvec / vecmat with a float or complex result, `sum`, `trace`,
   `diagonal`. Errors that eager raises at creation (shape) still raise at creation; integer
   products whose bound does not fit stay eager (their OverflowError is data-dependent).
-- L3.2 `inv(A)` consumed by `@` (a solve) and matvec; L3.3 `matrix_power(A, k)` consumed by matvec
+- L3.2 `inv(A)` consumed by `@` (a solve) and matvec (built and measured in session 11, not
+  adopted: PLAN L3); L3.3 `matrix_power(A, k)` consumed by matvec
   (k matvecs; path counting); L3.4 sums `aA + bB` consumed by matvec; L3.5 chain ordering when a
   non-square chain is materialized.
 **Tests.** Asymptotic (kernel trace: `(A @ B) @ v` runs two matvecs, no matmul; `sum(C @ C)` no

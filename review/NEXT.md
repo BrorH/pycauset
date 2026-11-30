@@ -75,7 +75,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
 ```
-Counts at the last commit: 6,951 / 6,898 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,952 / 6,898 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -97,6 +97,11 @@ Counts at the last commit: 6,951 / 6,898 / 48 / 5 (no xfails left; ctest has the
   commit trailer your session's instructions give you.
 
 ## 6. State at handoff (session 10)
+- **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
+  (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
+  `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so
+  the deferred storage is not the first suspect. If it recurs, rerun with the faulthandler
+  timeout to get the stacks.
 - Phase 3 (area reviews): every R1 area is reviewed; the status of each is in the PLAN.md
   Phase 3 table. Session 10 closed 3.8 C-4 and C-9, 3.6 C-16, 3.4 C-16 / C-18 / C-5, and
   decided 3.2 C-10 (documented). The area files' "Open:" lines are the full list of leftovers.
