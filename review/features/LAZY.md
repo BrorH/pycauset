@@ -216,6 +216,39 @@ or constant (bandwidth factor).
   when `a*(A+B)` is consumed by a matvec, eigensolver, trace or sum: then `A+B` is never
   formed at all.
 
+#### L3 implementation plan (session 11)
+**Mechanism: deferred storage, not a node class.** A lazy product is the eager result's own class
+(same Python class, dtype, structure; `DenseMatrix<double>`, `TriangularMatrix<int8_t>`, ...)
+whose `MemoryMapper` is *pending*: it holds a producer that runs once (thread-safe), on the first
+access to the storage (`get_data` and every accessor that reveals storage), computes the eager
+result with the eager code path (`dispatch_matmul`) and adopts its storage. Consequences:
+- every consumer is correct and at full speed with no change: one that touches elements pays
+  exactly the eager cost, once (rule §2; no second-class object, no generic slow path);
+- node-aware consumers ask the storage for its pending recipe *before* touching it, and use it:
+  matvec / vecmat (`(A@B) x = A (B x)`, recursively, so a chain is k matvecs), `sum`
+  (`(1^T A)(B 1)`), `trace` and `diagonal` (row i of A against column i of B, O(n^2));
+- value semantics: the recipe holds clones of the operands (shared storage, copy-on-write);
+- save, export, extremes, writes: they touch the storage, so they materialize first; realizing
+  never bumps the storage version (the values do not change);
+- the class and dtype are decided at creation by a planner that covers the cases below and
+  otherwise declines (eager); after realization the eager result's class and dtype are checked
+  against the plan (`logic_error`), so a rule change in `dispatch_matmul` cannot diverge
+  silently.
+**Increments.**
+- L3.1 products: float32 / float64 / complex64 / complex128 dense @ dense (R5 with c = r), and the
+  causal path count C @ C (strict bit triangles, R2; int8 / int16 / int32 by n). Lazy only at
+  >= 2^16 result elements (small products: bookkeeping costs more, §6 "rejected"), nesting depth
+  <= 8 (§7). Consumers: matvec / vecmat with a float or complex result, `sum`, `trace`,
+  `diagonal`. Errors that eager raises at creation (shape) still raise at creation; integer
+  products whose bound does not fit stay eager (their OverflowError is data-dependent).
+- L3.2 `inv(A)` consumed by `@` (a solve) and matvec; L3.3 `matrix_power(A, k)` consumed by matvec
+  (k matvecs; path counting); L3.4 sums `aA + bB` consumed by matvec; L3.5 chain ordering when a
+  non-square chain is materialized.
+**Tests.** Asymptotic (kernel trace: `(A @ B) @ v` runs two matvecs, no matmul; `sum(C @ C)` no
+matmul), lazy == eager values and classes (the `PYCAUSET_LAZY=0` suite), value semantics
+(writes to A after `P = A @ B`), concurrent first reads from threads, save / load of a pending
+product.
+
 ### L4 Derived-value algebra (answers without touching data)
 - **What:** results that follow from cached derived values (det, trace, eigenvalues, ...;
   the derived-value cache, `DERIVED_CACHE.md`, phase D) of the operands through views and
