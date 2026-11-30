@@ -4005,3 +4005,15 @@ def test_triangular_products_and_inverse_through_blas(dtype):
     u0[5, 5] = 0
     with pytest.raises(np.linalg.LinAlgError):
         pc.inv(pc._native._pack_as(pc.matrix(u0), "triangular", True))
+
+
+def test_compute_k_by_one_triangular_inverse():
+    # Session 11: K = C (aI + C)^-1 = I - a (aI + C)^-1, so K is -a times the inverse's strict upper
+    # part (one ?trtri; the column back substitution took 143 ms at n = 2000).
+    C = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=5).C
+    c = to_np(C).astype(np.float64)
+    for a in (2.0, -6.5, 0.3):
+        want = c @ np.linalg.inv(a * np.eye(400) + c)
+        K = pc.compute_k(C, a)
+        assert type(K).__name__ == "TriangularMatrix" and K.dtype == "float64"
+        np.testing.assert_allclose(to_np(K), np.triu(want, 1), rtol=1e-9, atol=1e-9 * np.abs(want).max())

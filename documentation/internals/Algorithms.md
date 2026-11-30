@@ -109,8 +109,12 @@ The term in the brackets, $X = C(\alpha_{eff}I + C)^{-1}$, is exactly the form s
 
 ### How `compute_k` computes it
 
-$X (\alpha I + C) = C$ with $C$ strictly upper triangular gives each column of $X$ by back
-substitution, $X_{ij} = (C_{ij} - \sum_{i<m<j} C_{im} X_{mj}) / \alpha$, where the sum runs only
-over the set bits of row $i$ of $C$ (`std::countr_zero` on the packed words). Columns are
-independent and run in parallel (`ParallelFor`), each needing one column of workspace. The
-result is a `TriangularMatrix` (`CpuSolver::compute_k_matrix`).
+$C$ commutes with $\alpha I + C$, so $X = C(\alpha I + C)^{-1} = I - \alpha(\alpha I + C)^{-1}$:
+the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k` writes
+$\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
+times its strict upper triangle in a `TriangularMatrix` (`CpuSolver::compute_k_matrix`; n = 2000
+in 55 ms). Below n = 64, and where the dense scratch would pass 2 GiB, it solves
+$X(\alpha I + C) = C$ column by column instead: back
+substitution, $X_{ij} = (C_{ij} - \sum_{i<m<j} C_{im} X_{mj}) / \alpha$, the sum over the set bits
+of row $i$ of $C$; columns in parallel, each with one column of workspace.
+

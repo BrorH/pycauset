@@ -1367,4 +1367,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   K_R: 238 -> 112 ms (NumPy 231). Left: `compute_k` (the bit back-substitution kernel for the
   same K) takes 143 ms, slower now than the generic route.
   `test_triangular_products_and_inverse_through_blas`.
+- `compute_k` (session 11): K = C (aI + C)^-1 = I - a (aI + C)^-1, since C commutes with aI + C:
+  K's strict upper part is -a times the inverse's, one ?trtri on the dense aI + C (the column back
+  substitution stays past 2 GiB of scratch and below n = 64). n = 2000: 143 -> 55 ms.
+  `test_compute_k_by_one_triangular_inverse`.
 

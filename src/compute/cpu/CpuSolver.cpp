@@ -639,6 +639,31 @@ std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
     const char* c_raw_bytes = reinterpret_cast<const char*>(C.data());
     char* k_base_ptr = reinterpret_cast<char*>(K->data());
 
+    // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
+    // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C (n = 2000: 143 -> ~35 ms;
+    // session 11). The back substitution below where the dense scratch would pass 2 GiB, for
+    // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
+    if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
+        n <= static_cast<uint64_t>(std::numeric_limits<int>::max())) {
+        std::unique_ptr<double[]> m(new double[n * n]);
+        ParallelFor(0, n, [&](size_t i) {
+            double* r = m.get() + i * n;
+            r[i] = a;  // below the diagonal is not read
+            const uint64_t* w = reinterpret_cast<const uint64_t*>(c_raw_bytes + C.get_row_offset(i));
+            for (uint64_t b = 0; b + i + 1 < n; ++b) r[i + 1 + b] = ((w[b / 64] >> (b % 64)) & 1u) ? 1.0 : 0.0;
+        });
+        debug_trace::set_last("cpu.compute_k.trtri");
+        const lapack_int ln = static_cast<lapack_int>(n);
+        const lapack_int info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m.get(), ln);
+        if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
+        ParallelFor(0, n, [&](size_t i) {
+            double* k = reinterpret_cast<double*>(k_base_ptr + K->get_row_offset(i));
+            const double* r = m.get() + i * n;
+            for (uint64_t j = i + 1; j < n; ++j) k[j - i - 1] = -a * r[j];
+        });
+        return K;
+    }
+
     ParallelFor(0, n, [&](size_t j) {
         std::vector<double> col_j(j + 1, 0.0);
 
