@@ -54,7 +54,7 @@ session in `LOG.md`. Record every issue in `FINDINGS.md`.
 - [x] Findings F-001 … F-024 → `FINDINGS.md`
 - [x] Restructure proposal with open decisions → `RESTRUCTURE.md`
 - [x] Technical decisions recorded (RESTRUCTURE §3.1)
-- [ ] **Maintainer answers the product questions** (RESTRUCTURE §3.2: R1 dtype and
+- [x] **Maintainer answers the product questions** (all decided 2026-11-24; RESTRUCTURE §3.2 A-C) (RESTRUCTURE §3.2: R1 dtype and
       structure scope, bool semantics). Blocks only the scope pruning in Phase 4.
 - [x] Dead-code tooling evaluated plus a coverage-based pipeline → `DEADCODE.md`
 - [x] Test-suite redesign strategy plus redundancy measurement → `TESTS.md`
@@ -255,7 +255,7 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       the int8 linalg recipe adds n to the diagonal; use small values at timing size. (Session
       9: integer linalg operands are sparse 0/1 + 3I; `outer` times n-element vectors, an
       n^2-element pair asked NumPy for terabytes. The 390 error cells were these.)
-- [ ] N.5 Structure × dtype completeness (maintainer, session 8: "the heart of PyCauset:
+- [x] N.5 Structure × dtype completeness (all eight steps done) (maintainer, session 8: "the heart of PyCauset:
       specialised matrix types for every occasion"; complex symmetric and Hermitian are
       different and both supported as separate flags). Steps, each gated by the atlas
       (new combinations turn from "unavailable" into live cells automatically):
@@ -392,7 +392,7 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
 Views and deferred expressions for every dtype, structure and vector. Rule: laziness is
 unobservable except through speed and memory. Order: L0 is Phase 4.3 + 4.6 + F-043;
 then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
-- [ ] L0 Prerequisites: structure classes (4.6a ✅), single operator path
+- [x] L0 Prerequisites (4.6a, 4.3, F-043 all done): structure classes (4.6a ✅), single operator path
       (4.3), views read at kernel speed (F-043)
 - [~] L1 `ViewSpec`: typed exact factors, scale/negate/conj/transpose/cast views for all
       16 dtypes × all structures × matrices and vectors; free transposes (F-044); streaming
