@@ -6,3 +6,6 @@ pycauset\.[A-Za-z]+$
 pycauset\.(MatrixBase|VectorBase|MemoryGovernor)\.__init__
 # Submodules: Python sources with inline types, not covered by __init__.pyi (placeholders here).
 pycauset\.(_internal|causet|spacetime|synthetic|vis|libpycauset_core)(\..*)?
+# The OpenBLAS library installed beside the engine (Linux / macOS source installs; CMakeLists):
+# its .so name makes it look like a submodule.
+pycauset\.libscipy_openblas64_.*

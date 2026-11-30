@@ -74,7 +74,17 @@ def _clean_docstrings(tree: ast.AST) -> None:
             first = node.body[0]
             if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
                     and isinstance(first.value.value, str)):
-                first.value.value = _dedent_313(first.value.value)
+                first.value.value = _blank_lines_empty(_dedent_313(first.value.value))
+
+
+def _blank_lines_empty(doc: str) -> str:
+    """Whitespace-only lines empty and trailing empty lines one: 3.13 empties a docstring's last
+    line of indentation (the one before the closing quotes) where 3.12 keeps its spaces, so the
+    two versions gave different stubs (CI, session 11)."""
+    lines = [line if line.strip() else "" for line in doc.split(chr(10))]
+    while len(lines) > 1 and lines[-1] == "" and lines[-2] == "":
+        lines.pop()
+    return chr(10).join(lines)
 
 
 def _public_native_classes() -> set[str]:
@@ -125,7 +135,11 @@ def main(argv: list[str]) -> int:
     updated = splice(current, generate())
     if "--check" in argv:
         if updated != current:
+            import difflib
+
+            diff = difflib.unified_diff(current.splitlines(True), updated.splitlines(True), "stub", "generated", n=1)
             print(f"{STUB} is out of date: run `PYTHONPATH=python python tools/gen_stub.py`", file=sys.stderr)
+            print("".join(list(diff)[:80]), file=sys.stderr)
             return 1
         return 0
     STUB.write_text(updated)

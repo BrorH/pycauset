@@ -1287,3 +1287,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   integer and bool operands get a constant dense result, float / complex ones compare with
   float(k). `test_integer_scalar_comparisons_inside_and_outside_the_dtype`,
   `test_comparisons_with_ints_beyond_64_bits_answer_as_numpy`.
+- CI round 2 (session 11): Linux and the sanitizer build now complete (memory). Left: the stub
+  check (CI's Python 3.12 keeps a docstring's last indentation-only line, 3.13 empties it; the
+  migrated docstrings end that way: stub docstrings now have empty blank lines on both,
+  checked by running the generator with 3.12-style docstrings; `--check` prints a diff), and
+  stubtest listing the OpenBLAS library installed beside the engine as a module (allowlisted).

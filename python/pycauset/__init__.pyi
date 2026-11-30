@@ -48,26 +48,26 @@ class MatrixBase:
     def conjugate(*args, **kwargs):
         """
         conj(self: pycauset._pycauset.MatrixBase) -> pycauset._pycauset.MatrixBase
-        """
+"""
 
     @staticmethod
     def save(obj: typing.Any, path: str | Path) -> None:
         """
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
-        
+
         The file is a snapshot: the values (the engine writes the storage straight into the
         container), the class, dtype and view, and the derived values computed so far (cached
         eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
         saved with its values computed. The write is atomic: the file is replaced only once
         complete, and a later change to the object does not change the file.
-        
+
         Parameters
         ----------
         obj : matrix, vector, BlockMatrix or CausalSet
             The object to save.
         path : str or Path
             The file.
-        
+
         Notes
         -----
         A block matrix writes a small container and a sibling directory of child files,
@@ -75,20 +75,20 @@ class MatrixBase:
         one is deleted after the container is replaced). The manifest pins each child's payload id,
         and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
         save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
-        
+
         Examples
         --------
         import pycauset as pc
-        
+
         pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
         A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
         pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
-        
+
         See Also
         --------
         load : read it back
         [[guides/Storage and Memory.md|Storage and Memory]]
-        """
+"""
 
     def __add__(self, other: typing.Any) -> typing.Any:
         ...
@@ -167,7 +167,7 @@ class MatrixBase:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __rmatmul__(self, other: numpy.ndarray) -> typing.Any:
         ...
@@ -220,18 +220,18 @@ class MatrixBase:
     def all(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         Whether every element is non-zero, or each column / row's (NumPy's ndarray.all).
-        """
+"""
 
     def any(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         Whether any element is non-zero, or each column / row's (NumPy's ndarray.any).
-        """
+"""
 
     def astype(self, dtype: typing.Any) -> typing.Any:
         """
         A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
         truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`).
-        """
+"""
 
     def close(self) -> None:
         ...
@@ -245,7 +245,7 @@ class MatrixBase:
     def copy(self) -> typing.Any:
         """
         An independent copy with the elements stored, the class kept (NumPy's ndarray.copy).
-        """
+"""
 
     def diagonal(self, offset: int=0, axis1: int=0, axis2: int=1) -> typing.Any:
         ...
@@ -253,7 +253,7 @@ class MatrixBase:
     def dot(self, other: typing.Any) -> typing.Any:
         """
         `pycauset.dot(self, other)` (NumPy's ndarray.dot).
-        """
+"""
 
     def fill(self, value: typing.Any) -> None:
         ...
@@ -279,7 +279,7 @@ class MatrixBase:
     def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
-        """
+"""
 
     def min(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
         ...
@@ -293,12 +293,12 @@ class MatrixBase:
     def sum(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum).
-        """
+"""
 
     def tolist(self) -> typing.Any:
         """
         The elements as nested Python lists (NumPy's ndarray.tolist), through the export.
-        """
+"""
 
     def trace(self) -> typing.Any:
         ...
@@ -318,7 +318,7 @@ class MatrixBase:
     def _pending(self) -> builtins.bool:
         """
         Internal: the storage is a lazy product not computed yet (asking for its file computes it).
-        """
+"""
 
     @property
     def backing_file(self) -> str:
@@ -328,13 +328,13 @@ class MatrixBase:
     def dtype(self):
         """
         Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
-        """
+"""
 
     @property
     def is_lazy(self) -> builtins.bool:
         """
         True when the elements are computed on read (a view or closure) rather than stored.
-        """
+"""
 
     @property
     def is_temporary(self) -> builtins.bool:
@@ -344,7 +344,7 @@ class MatrixBase:
     def ndim(self) -> int:
         """
         Number of dimensions (2), as NumPy's ndarray.ndim.
-        """
+"""
 
     @property
     def scalar(self) -> complex:
@@ -362,7 +362,7 @@ class MatrixBase:
     def size(self) -> int:
         """
         Number of elements (rows * cols), as NumPy's ndarray.size.
-        """
+"""
 
     @property
     def value_bounds(self) -> typing.Any:
@@ -371,7 +371,7 @@ class MatrixBase:
         object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
         complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
         an empty object.
-        """
+"""
 class VectorBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0
     __array_ufunc__ = None
@@ -382,20 +382,20 @@ class VectorBase:
     def save(obj: typing.Any, path: str | Path) -> None:
         """
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
-        
+
         The file is a snapshot: the values (the engine writes the storage straight into the
         container), the class, dtype and view, and the derived values computed so far (cached
         eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
         saved with its values computed. The write is atomic: the file is replaced only once
         complete, and a later change to the object does not change the file.
-        
+
         Parameters
         ----------
         obj : matrix, vector, BlockMatrix or CausalSet
             The object to save.
         path : str or Path
             The file.
-        
+
         Notes
         -----
         A block matrix writes a small container and a sibling directory of child files,
@@ -403,20 +403,20 @@ class VectorBase:
         one is deleted after the container is replaced). The manifest pins each child's payload id,
         and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
         save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
-        
+
         Examples
         --------
         import pycauset as pc
-        
+
         pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
         A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
         pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
-        
+
         See Also
         --------
         load : read it back
         [[guides/Storage and Memory.md|Storage and Memory]]
-        """
+"""
 
     def __add__(self, other: typing.Any) -> typing.Any:
         ...
@@ -488,7 +488,7 @@ class VectorBase:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -535,18 +535,18 @@ class VectorBase:
     def all(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         Whether every element is non-zero, or each column / row's (NumPy's ndarray.all).
-        """
+"""
 
     def any(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         Whether any element is non-zero, or each column / row's (NumPy's ndarray.any).
-        """
+"""
 
     def astype(self, dtype: typing.Any) -> typing.Any:
         """
         A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
         truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`).
-        """
+"""
 
     def close(self) -> None:
         ...
@@ -560,7 +560,7 @@ class VectorBase:
     def copy(self) -> typing.Any:
         """
         An independent copy with the elements stored, the class kept (NumPy's ndarray.copy).
-        """
+"""
 
     def dot(self, other: VectorBase) -> typing.Any:
         ...
@@ -586,7 +586,7 @@ class VectorBase:
     def mean(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count.
-        """
+"""
 
     def min(self, axis: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=True) -> typing.Any:
         ...
@@ -597,12 +597,12 @@ class VectorBase:
     def sum(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum).
-        """
+"""
 
     def tolist(self) -> typing.Any:
         """
         The elements as nested Python lists (NumPy's ndarray.tolist), through the export.
-        """
+"""
 
     def transpose(self) -> VectorBase:
         ...
@@ -623,7 +623,7 @@ class VectorBase:
     def dtype(self):
         """
         Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
-        """
+"""
 
     @property
     def is_temporary(self) -> builtins.bool:
@@ -633,7 +633,7 @@ class VectorBase:
     def ndim(self) -> int:
         """
         Number of dimensions (len(shape): 1, or 2 for a transposed (1, n) vector).
-        """
+"""
 
     @property
     def scalar(self) -> complex:
@@ -651,7 +651,7 @@ class VectorBase:
     def size(self) -> int:
         """
         Number of elements, as NumPy's ndarray.size.
-        """
+"""
 
     @property
     def value_bounds(self) -> typing.Any:
@@ -660,7 +660,7 @@ class VectorBase:
         object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
         complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
         an empty object.
-        """
+"""
 class AccessPattern:
     """
     Members:
@@ -745,7 +745,7 @@ class DenseMatrix(MatrixBase):
     def random(rows: int, cols: int | None=None, p: float=0.5, seed: int | None=None) -> MatrixBase:
         """
         Random bit (dtype 'bool') matrix; each entry is 1 with probability p.
-        """
+"""
 
     def __init__(self, rows: int, cols: int | None=None, dtype: typing.Any='float64') -> None:
         ...
@@ -754,7 +754,7 @@ class DenseMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -773,7 +773,7 @@ class TriangularMatrix(MatrixBase):
     def random(n: int, p: float=0.5, seed: int | None=None) -> MatrixBase:
         """
         Random strictly upper-triangular bit (dtype 'bool') matrix; each entry is 1 with probability p.
-        """
+"""
 
     def __init__(self, n: int, dtype: typing.Any='float64', has_diagonal: builtins.bool=False) -> None:
         ...
@@ -782,7 +782,7 @@ class TriangularMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -805,7 +805,7 @@ class DiagonalMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -830,7 +830,7 @@ class IdentityMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -846,7 +846,7 @@ class SymmetricMatrix(MatrixBase):
     def from_triangular(source: MatrixBase) -> typing.Any:
         """
         Symmetric matrix whose upper triangle is `source`'s.
-        """
+"""
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
@@ -855,7 +855,7 @@ class SymmetricMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -871,7 +871,7 @@ class AntiSymmetricMatrix(MatrixBase):
     def from_triangular(source: MatrixBase) -> typing.Any:
         """
         Antisymmetric matrix whose strict upper triangle is `source`'s.
-        """
+"""
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
@@ -880,7 +880,7 @@ class AntiSymmetricMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -896,7 +896,7 @@ class HermitianMatrix(MatrixBase):
     def from_triangular(source: MatrixBase) -> typing.Any:
         """
         Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).
-        """
+"""
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
@@ -905,7 +905,7 @@ class HermitianMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -921,7 +921,7 @@ class SkewHermitianMatrix(MatrixBase):
     def from_triangular(source: MatrixBase) -> typing.Any:
         """
         Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).
-        """
+"""
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:
         ...
@@ -930,7 +930,7 @@ class SkewHermitianMatrix(MatrixBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     def __repr__(self) -> str:
         ...
@@ -949,7 +949,7 @@ class DenseVector(VectorBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 class UnitVector(VectorBase):
     """
     Standard basis vector e_k (read-only).
@@ -962,7 +962,7 @@ class UnitVector(VectorBase):
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
         export ceiling does not apply) and the structure class (review 3.8 C-19).
-        """
+"""
 
     @property
     def active_index(self) -> int:
