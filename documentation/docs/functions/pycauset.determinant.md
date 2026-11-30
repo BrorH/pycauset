@@ -1,33 +1,37 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.determinant
 
 ```python
 pycauset.determinant(a)
 ```
 
-Returns the determinant of a square matrix.
+The determinant of a square matrix (NumPy's `linalg.det`; also `pycauset.det`).
+
+LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies
+its diagonal). Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 
 ## Parameters
 
-*   **a** (matrix): A square matrix.
+* **a** (*matrix or array-like*): Square.
 
 ## Returns
 
-A scalar: the determinant.
+* **float or complex**: `complex` for complex matrices, `float` otherwise.
 
-## Notes
+## Raises
 
-Computed by the engine for every dtype, structure and view: complex for complex matrices, float otherwise (F-059). LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies its diagonal).
+* **numpy.linalg.LinAlgError**: Not square.
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-pc.determinant(A)   # -2.0
+assert abs(pc.determinant(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) + 2.0) < 1e-12
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.trace.md|pycauset.trace]]
-* [[docs/functions/pycauset.slogdet.md|pycauset.slogdet]]
+* [[docs/functions/pycauset.slogdet.md|pycauset.slogdet]]: without overflow
+* [[docs/functions/pycauset.trace.md|pycauset.trace]]: the trace

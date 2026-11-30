@@ -569,8 +569,9 @@ are engine-owned metadata on the storage).
       `tests/engine/test_api_docs.py` keeps the pages current and lists the functions not
       migrated yet (`NOT_YET`, which must shrink; a new function needs the docstring). Before:
       73 of 83 function pages disagreed with the code (no Parameters section, wrong parameter
-      lists, stale signatures). Migrated by area: settings (5), io and plots (13), construct (14), compute part 1 (25: element-wise, products, reductions, bitwise). Then the linear algebra;
-      classes and the native-only functions after.
+      lists, stale signatures). Migrated by area: settings (5), io and plots (13), construct (14), compute (25 + 23 linear algebra): every public Python function (`NOT_YET` is
+      empty). Left: the class pages and the native-only functions (`get_num_threads`, ...), whose
+      docstrings are in the bindings.
 - [x] 5.3 Delete historical plans/archive (done); one ROADMAP (done, session 9:
       `documentation/project/Roadmap.md` replaces internals/plans/TODO.md, whose "R1 is
       complete" was no longer true; the R2 physics plans moved to

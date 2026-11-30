@@ -1,16 +1,38 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.eigvals
 
 ```python
 pycauset.eigvals(a)
 ```
 
-Eigenvalues of a general square matrix, as `numpy.linalg.eigvals`.
+The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
+
+Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+is. LAPACK `?geev`. For symmetric or Hermitian input prefer `eigvalsh`.
+
+## Parameters
+
+* **a** (*matrix or array-like*): Square.
 
 ## Returns
 
-A complex vector of eigenvalues (complex64 or complex128).
+* **DenseVector**: Complex (complex64 or complex128), in LAPACK's order.
 
-## Notes
+## Raises
 
-- Every dtype, structure and view. Computed in NumPy's LAPACK dtype: integers and bool in float64, float16/float32 in float32, complex32/complex64 in complex64, complex128 as is. LAPACK `?geev`.
-- For symmetric or Hermitian input prefer `pycauset.eigvalsh`.
+* **numpy.linalg.LinAlgError**: Not square.
+
+## Examples
+
+```python
+import pycauset as pc
+
+w = pc.eigvals(pc.matrix([[2.0, 1.0], [0.0, 3.0]]))
+assert sorted(x.real for x in w) == [2.0, 3.0]
+```
+
+## See also
+
+* [[docs/functions/pycauset.eig.md|pycauset.eig]]: with the eigenvectors
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: symmetric / Hermitian

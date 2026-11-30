@@ -1,23 +1,40 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.pinv
 
 ```python
 pycauset.pinv(a)
 ```
 
-Moore-Penrose pseudoinverse, as `numpy.linalg.pinv` with its default cutoff.
+The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv` with its default cutoff).
 
-$A = U S V^H \Rightarrow A^+ = V S^+ U^H$, where singular values at or below
-$\max(m, n) \cdot \varepsilon \cdot \max(s)$ are treated as zero.
+`A = U S V^H` gives `A+ = V S+ U^H`, singular values at or below `max(m, n) * eps * max(s)`
+counting as zero. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+is. Through `svd` and the engine's matmul.
+
+## Parameters
+
+* **a** (*matrix or array-like*): m x n.
 
 ## Returns
 
-* **MatrixBase**: an n×m dense matrix in the LAPACK dtype.
+* **DenseMatrix**: n x m, in the LAPACK dtype.
 
-## Notes
+## Raises
 
-Every dtype, structure and view. Computed in NumPy's LAPACK dtype: integers and bool in float64, float16/float32 in float32, complex32/complex64 in complex64, complex128 as is. Through `pycauset.svd` (LAPACK `?gesdd`) and the engine's matmul.
+* **numpy.linalg.LinAlgError**: An infinite or nan element ("SVD did not converge").
+
+## Examples
+
+```python
+import numpy as np
+import pycauset as pc
+
+a = np.array([[1.0, 2.0], [2.0, 4.0], [0.0, 1.0]])
+np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
+```
 
 ## See also
 
-* [[docs/functions/pycauset.svd.md|pycauset.svd]]
-* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]
+* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: least squares
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the inverse

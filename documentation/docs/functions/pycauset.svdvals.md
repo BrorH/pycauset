@@ -1,33 +1,33 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.svdvals
 
 ```python
 pycauset.svdvals(a)
 ```
 
-Returns the singular values of a matrix (the `S` vector of an SVD), in descending order.
+The singular values of a matrix, descending (the S of `svd`, without U and Vh).
 
 ## Parameters
 
-*   **a** (matrix): The input matrix.
+* **a** (*matrix or array-like*): Any shape.
 
 ## Returns
 
-A vector of singular values, descending.
+* **DenseVector**: Real, descending.
 
-## Notes
+## Raises
 
-Implemented via NumPy SVD with `compute_uv=False`.
+* **numpy.linalg.LinAlgError**: An infinite or nan element ("SVD did not converge").
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-A = pc.matrix([ [1.0, 0.0], [0.0, 2.0] ])
-pc.svdvals(A)   # [2.0, 1.0]
+assert list(pc.svdvals(pc.matrix([[1.0, 0.0], [0.0, 2.0]]))) == [2.0, 1.0]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.svd.md|pycauset.svd]]
-* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the decomposition
+* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the rank

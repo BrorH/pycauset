@@ -1,54 +1,50 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.eigvals_arnoldi
 
-~~~python
-pycauset.eigvals_arnoldi(a, k, m, tol=1e-6)
-~~~
+```python
+pycauset.eigvals_arnoldi(a, k, m, tol=1e-06)
+```
 
-The `k` eigenvalues of largest magnitude, computed with a restarted Krylov method
-(implicitly restarted Lanczos for symmetric input, implicitly restarted Arnoldi otherwise).
+The `k` eigenvalues of largest magnitude by a restarted Krylov method (Lanczos or Arnoldi).
+
+`a` is read only through matrix-vector products, so it is never copied or materialized: any
+structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
+Implicitly restarted Lanczos for symmetric input (detected exactly), Arnoldi otherwise
+(Spectra, MPL-2.0). Deterministic: the starting vector comes from a fixed seed. Problems too
+small for a Krylov method use a dense solver.
 
 ## Parameters
 
-* **a**: Square real matrix of any structure or dtype, in RAM or disk-backed. It is only
-  accessed through matrix-vector products, so it is never copied or materialized.
-* **k**: Number of eigenvalues to return (`1 <= k <= n`).
-* **m**: Krylov subspace size. Raised to at least `2k + 1` (capped at `n`); larger values
-  converge in fewer restarts at the cost of `m` vectors of length `n` in RAM.
-* **tol**: Relative accuracy of each returned eigenvalue.
+* **a** (*matrix*): Square, real.
+* **k** (*int*): How many eigenvalues (1 <= k <= n).
+* **m** (*int*): The Krylov subspace size, raised to at least 2k + 1 (at most n): larger converges in fewer restarts, at the cost of m vectors of length n in RAM.
+* **tol** (*float*): The relative accuracy of each eigenvalue.
 
 ## Returns
 
-* **DenseVector (float64)** of length `k` if `a` is symmetric, otherwise **DenseVector (complex_float64)**.
-  Sorted by descending magnitude (ties by real part, then imaginary part).
+* **DenseVector**: Length k, by descending magnitude (ties by real part, then imaginary part): float64 for symmetric `a`, complex_float64 otherwise.
 
 ## Raises
 
-* `RuntimeError` if the iteration does not converge to `tol`. Increase `m` (or `tol`).
-  The function never returns unconverged values.
-* `ValueError` for a non-square matrix or `k` / `m` below 1; `TypeError` for a complex
-  matrix (real dtypes only).
+* **RuntimeError**: No convergence to `tol` (increase m or tol); unconverged values are never returned.
+* **ValueError**: Non-square `a`, or k / m below 1.
+* **TypeError**: A complex matrix.
 
-## Notes
-
-* Results are deterministic: the starting vector is generated from a fixed seed.
-* Symmetry is detected exactly (structure, then an element-by-element check).
-* Implementation: [Spectra](https://spectralib.org) (MPL-2.0), driving PyCauset's own
-  matrix-vector kernels. Problems too small for a Krylov method use a dense eigensolver.
-* For real skew-symmetric matrices (e.g. Pauli–Jordan), `pycauset.eigvals_skew` exploits
-  the ±iλ pairing.
-
-## Example
+## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
 rng = np.random.default_rng(0)
 a = rng.standard_normal((300, 300))
 s = a + a.T
 w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, m=40, tol=1e-10))
-
 ref = np.linalg.eigvalsh(s)
-ref = ref[np.argsort(-np.abs(ref))][:5]          # the 5 largest in magnitude
-assert np.allclose(w, ref)
+assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
 ```
+
+## See also
+
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: skew-symmetric matrices, exact pairs
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: all eigenvalues of a symmetric matrix

@@ -930,9 +930,46 @@ def bitwise_xnor(a: Any, b: Any) -> Any:
 
 
 def inv(a: Any) -> Any:
-    """The inverse of a square matrix, as NumPy's `linalg.inv` (integers give float64).
+    """The inverse of a square matrix (NumPy's `linalg.inv`). `invert` is element-wise NOT.
 
-    Raises numpy.linalg.LinAlgError (a ValueError) if the matrix is singular."""
+    NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves on A X = I).
+    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,
+    a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`; a scaled view inverts with the
+    reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
+    and at most 64 MB) until the matrix changes.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    matrix
+        The inverse, in the LAPACK dtype.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square, or singular (a zero pivot; every strictly triangular matrix, such as a causal
+        matrix).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix([[4.0, 7.0], [2.0, 6.0]])
+    np.testing.assert_allclose(np.asarray(pc.inv(A)), [[0.6, -0.7], [-0.2, 0.4]])
+    assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
+
+    See Also
+    --------
+    solve : a linear system (cheaper than inv(a) @ b)
+    pinv : the pseudoinverse
+    """
     if _debug_enabled():
         _debug(f"inv {_matrix_desc(a)}")
     with _debug_time("inv"):
@@ -977,76 +1014,492 @@ def invert(a: Any) -> Any:
 
 
 def lstsq(a: Any, b: Any) -> Any:
-    """x minimizing ||a @ x - b|| (minimum norm if rank-deficient): NumPy's lstsq(a, b)[0],
-    computed with LAPACK ?gelsd. Returns only x (NumPy returns a tuple)."""
+    """The least-squares solution x minimizing `||a @ x - b||` (NumPy's `lstsq(a, b)[0]`).
+
+    NumPy's algorithm: `?gelsd` with NumPy's default cutoff (singular values at or below
+    `eps * max(m, n) * max(s)` count as zero), so a rank-deficient `a` gives the minimum-norm
+    solution. Integers compute in float64, single precision stays single. Any shape, structure and
+    view. Difference from NumPy: only x is returned (NumPy returns it with the residuals, the rank
+    and the singular values).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        m x n.
+    b : vector, matrix or array-like
+        m rows.
+
+    Returns
+    -------
+    vector or matrix
+        x (n rows), of `b`'s kind.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]])
+    b = np.array([1.0, 2.0, 2.0])
+    x = pc.lstsq(pc.matrix(a), pc.vector(b))
+    np.testing.assert_allclose(np.asarray(x), np.linalg.lstsq(a, b, rcond=None)[0])
+
+    See Also
+    --------
+    solve : a square system
+    pinv : the pseudoinverse
+    """
     return _ops.lstsq(a, b, deps=_OPS_DEPS)
 
 
 def slogdet(a: Any) -> tuple[float, float]:
-    """Return `(sign, logabsdet)` using the current determinant implementation."""
+    """The sign and log of the absolute determinant (NumPy's `linalg.slogdet`), from the LU pivots.
+
+    It does not overflow where `determinant` would. Every dtype, structure and view, in NumPy's
+    LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    tuple
+        `(sign, logabsdet)`: `sign` is -1.0, 0.0 or 1.0 for real matrices, a complex number of
+        modulus 1 for complex ones; `logabsdet` is `log(abs(det(a)))`, `-inf` when singular.
+
+    Examples
+    --------
+    import math
+    import pycauset as pc
+
+    sign, logdet = pc.slogdet(pc.matrix([[1.0, 2.0], [3.0, 4.0]]))
+    assert sign == -1.0 and abs(logdet - math.log(2.0)) < 1e-12
+
+    See Also
+    --------
+    determinant : the determinant itself
+    """
     return _ops.slogdet(a, deps=_OPS_DEPS)
 
 
 def cond(a: Any, p: Any = None) -> float:
-    """Condition number with NumPy's definition: smax/smin for p None/2, else ||A||_p ||A^-1||_p."""
+    """The condition number (NumPy's `linalg.cond`).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        The matrix (square unless p is None or 2 / -2).
+    p : None, int, float or str
+        `None` or `2`: the largest over the smallest singular value; `-2` the inverse ratio; `1`,
+        `-1`, `inf`, `-inf`, `'fro'`, `'nuc'`: `norm(a, p) * norm(inv(a), p)`.
+
+    Returns
+    -------
+    float
+        `inf` for a singular matrix, as NumPy.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.cond(pc.matrix([[2.0, 0.0], [0.0, 1.0]])) == 2.0
+
+    See Also
+    --------
+    norm : the norms
+    svdvals : the singular values
+    """
     return _ops.cond(a, deps=_OPS_DEPS, p=p)
 
 
 def eigh(a: Any) -> tuple[Any, Any]:
-    """Eigenvalues (real, ascending) and eigenvectors of a symmetric/Hermitian matrix (lower triangle)."""
+    """The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
+
+    Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
+    view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
+    `?heevd`. The result is kept with the matrix (a derived value) until it changes.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    tuple
+        `(w, v)`: `w` the real eigenvalues, ascending (float32 or float64); `v` a matrix whose
+        columns are the orthonormal eigenvectors, in the LAPACK dtype.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    w, v = pc.eigh(pc.matrix([[2.0, 1.0], [1.0, 2.0]]))
+    assert list(w) == [1.0, 3.0]
+
+    See Also
+    --------
+    eigvalsh : the eigenvalues only
+    eig : general matrices
+    """
     return _ops.eigh(a, deps=_OPS_DEPS)
 
 
 def eigvalsh(a: Any) -> Any:
-    """Eigenvalues (real, ascending) of a symmetric/Hermitian matrix (lower triangle)."""
+    """The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
+
+    Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
+    view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
+    `?heevd`. The result is kept with the matrix (a derived value) until it changes.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    DenseVector
+        Real, ascending (float32 or float64).
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert list(pc.eigvalsh(pc.matrix([[2.0, 1.0], [1.0, 2.0]]))) == [1.0, 3.0]
+
+    See Also
+    --------
+    eigh : with the eigenvectors
+    eig : general matrices
+    """
     return _ops.eigvalsh(a, deps=_OPS_DEPS)
 
 
 def eigvals_arnoldi(a: Any, k: int, m: int, tol: float = 1e-6) -> Any:
-    """Top-k eigenvalues via Arnoldi/Lanczos-style iteration (native when available)."""
+    """The `k` eigenvalues of largest magnitude by a restarted Krylov method (Lanczos or Arnoldi).
+
+    `a` is read only through matrix-vector products, so it is never copied or materialized: any
+    structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
+    Implicitly restarted Lanczos for symmetric input (detected exactly), Arnoldi otherwise
+    (Spectra, MPL-2.0). Deterministic: the starting vector comes from a fixed seed. Problems too
+    small for a Krylov method use a dense solver.
+
+    Parameters
+    ----------
+    a : matrix
+        Square, real.
+    k : int
+        How many eigenvalues (1 <= k <= n).
+    m : int
+        The Krylov subspace size, raised to at least 2k + 1 (at most n): larger converges in fewer
+        restarts, at the cost of m vectors of length n in RAM.
+    tol : float
+        The relative accuracy of each eigenvalue.
+
+    Returns
+    -------
+    DenseVector
+        Length k, by descending magnitude (ties by real part, then imaginary part): float64 for
+        symmetric `a`, complex_float64 otherwise.
+
+    Raises
+    ------
+    RuntimeError
+        No convergence to `tol` (increase m or tol); unconverged values are never returned.
+    ValueError
+        Non-square `a`, or k / m below 1.
+    TypeError
+        A complex matrix.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((300, 300))
+    s = a + a.T
+    w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, m=40, tol=1e-10))
+    ref = np.linalg.eigvalsh(s)
+    assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
+
+    See Also
+    --------
+    eigvals_skew : skew-symmetric matrices, exact pairs
+    eigvalsh : all eigenvalues of a symmetric matrix
+    """
 
     return _ops.eigvals_arnoldi(a, k, m, tol, deps=_OPS_DEPS)
 
 
 def solve_triangular(a: Any, b: Any) -> Any:
-    """Solve A X = B for a triangular, diagonal or identity A (by class)."""
+    """The solution X of `a @ X = b` for a triangular, diagonal or identity `a`: one triangular solve.
+
+    `a` is a `TriangularMatrix` (or a view of one, such as its transpose), a `DiagonalMatrix` or an
+    `IdentityMatrix`. The answer is `solve(a, b)`'s, which recognises the structure too: O(n^2) per
+    right-hand side (`?trsm`), in NumPy's LAPACK dtype.
+
+    Parameters
+    ----------
+    a : TriangularMatrix, DiagonalMatrix or IdentityMatrix
+        The triangle.
+    b : vector or matrix
+        The right-hand side.
+
+    Returns
+    -------
+    vector or matrix
+        X, of `b`'s kind.
+
+    Raises
+    ------
+    ValueError
+        Another class of `a` (use `solve`).
+    numpy.linalg.LinAlgError
+        A zero on the diagonal (every strictly triangular matrix).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
+    A[0, 0], A[1, 1], A[2, 2], A[0, 2] = 1.0, 2.0, 4.0, 1.0
+    x = pc.solve_triangular(A, pc.vector([1.0, 2.0, 3.0]))
+    assert abs(x[2] - 0.75) < 1e-15
+
+    See Also
+    --------
+    solve : any square system
+    """
     return _ops.solve_triangular(a, b, deps=_OPS_DEPS)
 
 
 def pinv(a: Any) -> Any:
-    """Moore-Penrose pseudoinverse (NumPy's default cutoff)."""
+    """The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv` with its default cutoff).
+
+    `A = U S V^H` gives `A+ = V S+ U^H`, singular values at or below `max(m, n) * eps * max(s)`
+    counting as zero. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+    is. Through `svd` and the engine's matmul.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        m x n.
+
+    Returns
+    -------
+    DenseMatrix
+        n x m, in the LAPACK dtype.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        An infinite or nan element ("SVD did not converge").
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[1.0, 2.0], [2.0, 4.0], [0.0, 1.0]])
+    np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
+
+    See Also
+    --------
+    lstsq : least squares
+    inv : the inverse
+    """
     return _ops.pinv(a, deps=_OPS_DEPS)
 
 
 def eig(a: Any) -> tuple[Any, Any]:
-    """Complex eigenvalues and right eigenvectors of a general square matrix."""
+    """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
+
+    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+    is. LAPACK `?geev`. For real input, complex-conjugate eigenvalue pairs have complex-
+    conjugate
+    eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is faster and exact in
+    structure. The result is kept with the matrix (a derived value) until it changes.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    tuple
+        `(w, v)`: `w` the complex eigenvalues (complex64 or complex128) in LAPACK's order, `v` a
+        complex matrix whose columns are the normalised right eigenvectors.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[2.0, 1.0], [0.0, 3.0]])
+    w, v = pc.eig(pc.matrix(a))
+    np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
+
+    See Also
+    --------
+    eigvals : the eigenvalues only
+    eigh : symmetric / Hermitian
+    """
     return _ops.eig(a, deps=_OPS_DEPS)
 
 
 def eigvals(a: Any) -> Any:
-    """Complex eigenvalues of a general square matrix."""
+    """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
+
+    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+    is. LAPACK `?geev`. For symmetric or Hermitian input prefer `eigvalsh`.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    DenseVector
+        Complex (complex64 or complex128), in LAPACK's order.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    w = pc.eigvals(pc.matrix([[2.0, 1.0], [0.0, 3.0]]))
+    assert sorted(x.real for x in w) == [2.0, 3.0]
+
+    See Also
+    --------
+    eig : with the eigenvectors
+    eigvalsh : symmetric / Hermitian
+    """
     return _ops.eigvals(a, deps=_OPS_DEPS)
 
 
 def eigvals_skew(a: Any, k: int) -> Any:
-    """Top-k (by magnitude) eigenvalues of a real skew-symmetric matrix.
+    """The `k` eigenvalues of largest magnitude of a real skew-symmetric matrix.
 
-    A real skew-symmetric matrix (``A == -A.T``) has purely imaginary eigenvalues
-    that come in ``+/-i*lambda`` pairs (plus a zero eigenvalue for odd dimension).
-    Returns a complex vector of length ``min(k, n)`` sorted by descending
-    magnitude.
+    A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
+    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
+    `iA`: exact pairs at real-arithmetic accuracy, `+i` first within a pair. The solve is dense
+    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
+    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
+    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
+
+    Parameters
+    ----------
+    a : matrix
+        Square, real and exactly skew-symmetric.
+    k : int
+        How many (k > n gives n).
+
+    Returns
+    -------
+    DenseVector
+        Complex, by descending magnitude, length min(k, n) (real parts at machine precision).
+
+    Raises
+    ------
+    TypeError
+        A complex matrix.
+    ValueError
+        `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
+        zero diagonal, checked element by element; the message names the first pair that differs).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    w = pc.eigvals_skew(pc.matrix([[0.0, 2.0], [-2.0, 0.0]]), 2)
+    assert sorted(round(x.imag) for x in w) == [-2, 2]
+
+    See Also
+    --------
+    eig_skew : with the eigenvectors
+    eigvals_arnoldi : the iterative solver
     """
 
     return _ops.eigvals_skew(a, k, deps=_OPS_DEPS)
 
 
 def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
-    """Top-k eigenvalues and eigenvectors of a real skew-symmetric matrix.
+    """The `k` eigenpairs of largest magnitude of a real skew-symmetric matrix.
 
-    Returns ``(w, v)``: ``w`` is a complex vector of the top-|k| eigenvalues by
-    magnitude, and ``v`` is the ``n x min(k, n)`` complex matrix of the matching
-    eigenvectors, in the same order. This is the diagonalization used to build the
-    Sorkin-Johnston vacuum ``W`` from ``i*Delta``.
+    A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
+    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
+    `iA`: exact pairs at real-arithmetic accuracy, `+i` first within a pair. The solve is dense
+    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
+    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
+    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
+    orthonormal. This is the diagonalisation that builds the
+    Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
+
+    Parameters
+    ----------
+    a : matrix
+        Square, real and exactly skew-symmetric.
+    k : int
+        How many (k > n gives n).
+
+    Returns
+    -------
+    tuple
+        `(w, v)`: `w` the complex eigenvalues by descending magnitude (length min(k, n)); `v` the
+        complex n x min(k, n) matrix of the matching eigenvectors, `A v_j = w_j v_j`.
+
+    Raises
+    ------
+    TypeError
+        A complex matrix.
+    ValueError
+        `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
+        zero diagonal, checked element by element; the message names the first pair that differs).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[0.0, 2.0], [-2.0, 0.0]])
+    w, v = pc.eig_skew(pc.matrix(a), 2)
+    np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
+
+    See Also
+    --------
+    eigvals_skew : the eigenvalues only
     """
 
     return _ops.eig_skew(a, k, deps=_OPS_DEPS)
@@ -1083,27 +1536,205 @@ def trace(a: Any) -> Any:
 
 
 def cholesky(a: Any) -> Any:
-    """Lower Cholesky factor L with A = L Lᴴ; ValueError when not positive definite."""
+    """The Cholesky factor L, `L @ L.H = a`, of a symmetric / Hermitian positive-definite matrix.
+
+    As NumPy's `linalg.cholesky`: only the lower triangle is read; L is dense, in the LAPACK dtype.
+    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?potrf`.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    DenseMatrix
+        L, lower triangular.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not positive definite, or not square.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[4.0, 2.0], [2.0, 3.0]])
+    L = np.asarray(pc.cholesky(pc.matrix(a)))
+    np.testing.assert_allclose(L @ L.T, a)
+
+    See Also
+    --------
+    eigh : symmetric eigenproblems
+    """
     return _ops.cholesky(a, deps=_OPS_DEPS)
 
 
 def qr(a: Any, mode: str = 'reduced') -> Any:
-    """QR decomposition; mode 'reduced', 'complete' or 'r' (NumPy's shapes)."""
+    """The QR decomposition `a = Q R` (NumPy's `linalg.qr`), with NumPy's signs.
+
+    The same factorization as NumPy's (`?geqrf` + `?orgqr`), computed as the LQ of the transposed
+    buffer (`?gelqf` + `?orglq`). Every dtype, structure and view, in NumPy's LAPACK dtype:
+    integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Any shape (m x n; k = min(m, n)).
+    mode : str
+        `'reduced'`: Q m x k, R k x n; `'complete'`: Q m x m, R m x n; `'r'`: R only. NumPy's
+        `'raw'` is not offered.
+
+    Returns
+    -------
+    tuple or matrix
+        `(Q, R)`, or R for `mode='r'`.
+
+    Raises
+    ------
+    ValueError
+        Another mode.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[1.0, 2.0], [3.0, 4.0]])
+    Q, R = pc.qr(pc.matrix(a))
+    np.testing.assert_allclose(np.asarray(Q) @ np.asarray(R), a)
+
+    See Also
+    --------
+    lu : the LU decomposition
+    """
     return _ops.qr(a, mode=mode, deps=_OPS_DEPS)
 
 
 def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
-    """Return SVD decomposition."""
+    """The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
+
+    Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        m x n.
+    full_matrices : bool
+        U m x m and Vh n x n (True), or m x k and k x n (k = min(m, n)).
+    compute_uv : bool
+        False returns S only (as `svdvals`).
+
+    Returns
+    -------
+    tuple or DenseVector
+        `(U, S, Vh)`, S the k singular values descending (real, also for complex input); or S.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        A matrix with an infinite or nan element raises `numpy.linalg.LinAlgError("SVD did not
+        converge")` on every platform (LAPACK's SVD is undefined there; NumPy's answer depends on the
+        platform's LAPACK).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.arange(6.0).reshape(2, 3)
+    U, S, Vh = pc.svd(pc.matrix(a), full_matrices=False)
+    np.testing.assert_allclose(np.asarray(U) @ np.diag(np.asarray(S)) @ np.asarray(Vh), a, atol=1e-12)
+
+    See Also
+    --------
+    svdvals : the singular values only
+    pinv : the pseudoinverse
+    """
     return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv, deps=_OPS_DEPS)
 
 
 def lu(a: Any) -> Any:
-    """Return LU decomposition (P, L, U)."""
+    """The LU decomposition with partial pivoting, `a = P L U` (SciPy's `linalg.lu`; NumPy has none).
+
+    A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
+    view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?getrf`.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        m x n (k = min(m, n)).
+
+    Returns
+    -------
+    tuple
+        `(P, L, U)`: P the m x m permutation (real dtype), L m x k unit lower triangular, U k x n
+        upper triangular.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = np.array([[1.0, 2.0], [3.0, 4.0]])
+    P, L, U = pc.lu(pc.matrix(a))
+    np.testing.assert_allclose(np.asarray(P) @ np.asarray(L) @ np.asarray(U), a)
+
+    See Also
+    --------
+    solve : a linear system
+    qr : the QR decomposition
+    """
     return _ops.lu(a, deps=_OPS_DEPS)
 
 
 def solve(a: Any, b: Any) -> Any:
-    """Solve linear system AX = B."""
+    """The solution X of `a @ X = b` (NumPy's `linalg.solve`).
+
+    NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves) in the operands'
+    common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
+    structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+    b : vector, matrix or array-like
+        The right-hand side (its rows = `a`'s).
+
+    Returns
+    -------
+    vector or matrix
+        X, of `b`'s kind.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        `a` is not square or is singular.
+    ValueError
+        `b`'s rows differ from `a`'s.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix(((4.0, 1.0), (2.0, 3.0)))
+    x = pc.solve(A, pc.vector((1.0, 0.0)))
+    np.testing.assert_allclose(np.asarray(A) @ np.asarray(x), [1.0, 0.0], atol=1e-12)
+
+    See Also
+    --------
+    solve_triangular : a triangular system
+    lstsq : least squares
+    """
     if _debug_enabled():
         _debug(f"solve {_matrix_desc(a)} with RHS {_matrix_desc(b)}")
     with _debug_time("solve"):
@@ -1111,17 +1742,105 @@ def solve(a: Any, b: Any) -> Any:
 
 
 def determinant(a: Any) -> Any:
-    """Return the determinant of a square matrix."""
+    """The determinant of a square matrix (NumPy's `linalg.det`; also `pycauset.det`).
+
+    LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies
+    its diagonal). Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    float or complex
+        `complex` for complex matrices, `float` otherwise.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert abs(pc.determinant(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) + 2.0) < 1e-12
+
+    See Also
+    --------
+    slogdet : without overflow
+    trace : the trace
+    """
     return _ops.determinant(a, deps=_OPS_DEPS)
 
 
 def svdvals(a: Any) -> Any:
-    """Singular values of a matrix, descending."""
+    """The singular values of a matrix, descending (the S of `svd`, without U and Vh).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Any shape.
+
+    Returns
+    -------
+    DenseVector
+        Real, descending.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        An infinite or nan element ("SVD did not converge").
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert list(pc.svdvals(pc.matrix([[1.0, 0.0], [0.0, 2.0]]))) == [2.0, 1.0]
+
+    See Also
+    --------
+    svd : the decomposition
+    matrix_rank : the rank
+    """
     return _ops.svdvals(a, deps=_OPS_DEPS)
 
 
 def matrix_rank(a: Any, tol: Any = None) -> int:
-    """Numerical rank of a matrix."""
+    """The numerical rank: the number of singular values above `tol` (NumPy's `linalg.matrix_rank`).
+
+    Also `pycauset.rank`. Every dtype, structure and view.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Any shape.
+    tol : float or None
+        The threshold; `None` is NumPy's, `max(s) * max(m, n) * eps`.
+
+    Returns
+    -------
+    int
+        The rank.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        An infinite or nan element ("SVD did not converge").
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.matrix_rank(pc.matrix([[1.0, 0.0], [0.0, 0.0]])) == 1
+
+    See Also
+    --------
+    svdvals : the singular values
+    """
     return _ops.matrix_rank(a, tol=tol, deps=_OPS_DEPS)
 
 

@@ -1,38 +1,43 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.solve
 
 ```python
 pycauset.solve(a, b)
 ```
 
-Solve the linear system:
+The solution X of `a @ X = b` (NumPy's `linalg.solve`).
 
-$$
-A X = B
-$$
+NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves) in the operands'
+common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
+structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 
 ## Parameters
 
-* **a** (*MatrixBase*): Coefficient matrix $A$.
-* **b** (*VectorBase or MatrixBase*): Right-hand side $B$.
+* **a** (*matrix or array-like*): Square.
+* **b** (*vector, matrix or array-like*): The right-hand side (its rows = `a`'s).
 
 ## Returns
 
-* **VectorBase or MatrixBase**: The solution $X$.
+* **vector or matrix**: X, of `b`'s kind.
 
-## Notes
+## Raises
 
-NumPy's algorithm, `np.linalg.solve`: LU with partial pivoting (LAPACK `?getrf` and triangular
-solves) in the operands' common LAPACK dtype (integers in float64). Any structure, view and
-dtype; structured operands are written out first. `b` may be a matrix or a vector (the
-result has `b`'s kind). A singular `a` raises `ValueError` (NumPy: `LinAlgError`, a `ValueError`).
+* **numpy.linalg.LinAlgError**: `a` is not square or is singular.
+* **ValueError**: `b`'s rows differ from `a`'s.
 
 ## Examples
 
 ```python
+import numpy as np
 import pycauset as pc
 
 A = pc.matrix(((4.0, 1.0), (2.0, 3.0)))
-b = pc.vector((1.0, 0.0))
-
-x = pc.solve(A, b)
+x = pc.solve(A, pc.vector((1.0, 0.0)))
+np.testing.assert_allclose(np.asarray(A) @ np.asarray(x), [1.0, 0.0], atol=1e-12)
 ```
+
+## See also
+
+* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: a triangular system
+* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: least squares

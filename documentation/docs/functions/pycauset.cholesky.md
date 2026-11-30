@@ -1,21 +1,39 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.cholesky
 
 ```python
 pycauset.cholesky(a)
 ```
 
-Cholesky factorisation of a symmetric / Hermitian positive-definite matrix, as
-`numpy.linalg.cholesky`. Only the lower triangle is read.
+The Cholesky factor L, `L @ L.H = a`, of a symmetric / Hermitian positive-definite matrix.
+
+As NumPy's `linalg.cholesky`: only the lower triangle is read; L is dense, in the LAPACK dtype.
+Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?potrf`.
+
+## Parameters
+
+* **a** (*matrix or array-like*): Square.
 
 ## Returns
 
-* **MatrixBase**: the lower-triangular factor $L$ with $L L^H = a$, dense, in the LAPACK dtype.
+* **DenseMatrix**: L, lower triangular.
 
 ## Raises
 
-* **numpy.linalg.LinAlgError** (a `ValueError`): the matrix is not positive definite, or not
-  square ("Last 2 dimensions of the array must be square"), as NumPy.
+* **numpy.linalg.LinAlgError**: Not positive definite, or not square.
 
-## Notes
+## Examples
 
-Every dtype, structure and view. Computed in NumPy's LAPACK dtype: integers and bool in float64, float16/float32 in float32, complex32/complex64 in complex64, complex128 as is. LAPACK `?potrf`.
+```python
+import numpy as np
+import pycauset as pc
+
+a = np.array([[4.0, 2.0], [2.0, 3.0]])
+L = np.asarray(pc.cholesky(pc.matrix(a)))
+np.testing.assert_allclose(L @ L.T, a)
+```
+
+## See also
+
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: symmetric eigenproblems

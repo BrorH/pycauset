@@ -1,13 +1,35 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.rank
 
 ```python
 pycauset.rank(a, tol=None)
 ```
 
-Alias of [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]].
+The numerical rank: the number of singular values above `tol` (NumPy's `linalg.matrix_rank`).
 
-Returns the numerical rank of a matrix.
+Also `pycauset.rank`. Every dtype, structure and view.
+
+## Parameters
+
+* **a** (*matrix or array-like*): Any shape.
+* **tol** (*float or None*): The threshold; `None` is NumPy's, `max(s) * max(m, n) * eps`.
+
+## Returns
+
+* **int**: The rank.
+
+## Raises
+
+* **numpy.linalg.LinAlgError**: An infinite or nan element ("SVD did not converge").
+
+## Examples
+
+```python
+import pycauset as pc
+
+assert pc.matrix_rank(pc.matrix([[1.0, 0.0], [0.0, 0.0]])) == 1
+```
 
 ## See also
 
-* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values

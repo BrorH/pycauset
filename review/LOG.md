@@ -1239,3 +1239,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   wrap" (value bounds widen), matmul "bit operands promote to int32" (C @ C is int8 / int16 /
   int32 by n), vecdot "float for real inputs" (an exact int for integers); matmul documents the
   lazy products.
+- 5.2 batch 4b (session 11): the linear algebra (23 incl. the det / rank aliases): every public
+  Python function's page is generated from its docstring now. Fixed: svdvals "implemented via
+  NumPy SVD" (the engine's), inv's derived-value caching qualified (kept while in RAM and at most
+  64 MB). Each example asserts its result.

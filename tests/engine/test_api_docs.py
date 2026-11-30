@@ -12,13 +12,9 @@ _spec = importlib.util.spec_from_file_location("gen_api_docs", ROOT / "tools" / 
 gen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen)
 
-# Public functions whose docstring is not NumPy-style yet (their pages are hand-written). The
-# migration removes names from here; a new function must come with a NumPy-style docstring.
-NOT_YET = {
-    "cholesky", "cond", "det", "determinant", "eig", "eig_skew", "eigh", "eigvals",
-    "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "inv", "lstsq", "lu", "matrix_rank", "pinv",
-    "qr", "rank", "slogdet", "solve", "solve_triangular", "svd", "svdvals",
-}
+# Public Python functions whose docstring is not NumPy-style (their pages hand-written): none.
+# A new function must come with a NumPy-style docstring.
+NOT_YET: set[str] = set()
 
 
 def test_generated_pages_are_up_to_date():

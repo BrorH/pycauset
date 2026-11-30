@@ -1,32 +1,41 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.svd
 
 ```python
 pycauset.svd(a, full_matrices=True, compute_uv=True)
 ```
 
-Singular value decomposition `a = U @ diag(S) @ Vh`, as NumPy's `linalg.svd`: LAPACK
-`?gesdd` in the operand's precision (integers in float64). Any shape.
+The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
+
+Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+
+## Parameters
+
+* **a** (*matrix or array-like*): m x n.
+* **full_matrices** (*bool*): U m x m and Vh n x n (True), or m x k and k x n (k = min(m, n)).
+* **compute_uv** (*bool*): False returns S only (as `svdvals`).
 
 ## Returns
 
-*   With `compute_uv=True`: a tuple `(U, S, Vh)`. `U` is m x m and `Vh` n x n, or m x k and
-    k x n with `full_matrices=False` (k = min(m, n)). `S` is a vector of the k singular
-    values, descending (real, also for complex input).
-*   With `compute_uv=False`: `S` only (also [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]).
+* **tuple or DenseVector**: `(U, S, Vh)`, S the k singular values descending (real, also for complex input); or S.
 
-## Example
+## Raises
+
+* **numpy.linalg.LinAlgError**: A matrix with an infinite or nan element raises `numpy.linalg.LinAlgError("SVD did not converge")` on every platform (LAPACK's SVD is undefined there; NumPy's answer depends on the platform's LAPACK).
+
+## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
 a = np.arange(6.0).reshape(2, 3)
 U, S, Vh = pc.svd(pc.matrix(a), full_matrices=False)
 np.testing.assert_allclose(np.asarray(U) @ np.diag(np.asarray(S)) @ np.asarray(Vh), a, atol=1e-12)
-np.testing.assert_allclose(np.asarray(pc.svd(pc.matrix(a), compute_uv=False)), np.linalg.svd(a, compute_uv=False))
 ```
 
-A matrix with an infinite or NaN element raises `numpy.linalg.LinAlgError("SVD did not converge")`
-(also `svdvals`, `matrix_rank`, `pinv`, `norm(A, 2)`, `norm(A, "nuc")` and `cond(A)`, which use the
-SVD). LAPACK's SVD is undefined for such input, and NumPy's answer for an infinity depends on the
-platform's LAPACK (an error on Windows, nan values on Linux): PyCauset raises everywhere.
+## See also
+
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
+* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the pseudoinverse
