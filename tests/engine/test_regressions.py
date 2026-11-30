@@ -3974,3 +3974,34 @@ def test_causal_matrix_input_checks_bits_by_words():
         with pytest.warns(pc.PyCausetWarning, match="lower triangle"):
             D = pc.causal_matrix(b)
         np.testing.assert_array_equal(to_np(D), np.triu(b, 1))
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_triangular_products_and_inverse_through_blas(dtype):
+    # Session 11: a product of float triangles ran a row loop (n = 2000: 121 ms, NumPy's dense
+    # product 54) and a triangle's inverse was solve(A, I) (92 ms, ?trtri 28). Now ?trmm / ?trtri;
+    # the values are NumPy's to rounding, the structures kept.
+    n = 300
+    rng = np.random.default_rng(2)
+    u = np.triu(rng.random((n, n)) - 0.5).astype(dtype)
+    u[np.diag_indices(n)] += 4  # well conditioned
+    s = np.triu(rng.random((n, n)), 1).astype(dtype)  # strictly upper
+    U = pc._native._pack_as(pc.matrix(u), "triangular", True)
+    S = pc._native._pack_as(pc.matrix(s), "triangular", False)
+    tol = 1e-4 if dtype == "float32" else 1e-11
+    for X, Y, x, y in ((U, U, u, u), (U, S, u, s), (S, U, s, u), (S, S, s, s)):
+        R = X @ Y
+        assert type(R).__name__ == "TriangularMatrix"
+        np.testing.assert_allclose(to_np(R), x.astype(np.float64) @ y.astype(np.float64), rtol=tol, atol=tol * n)
+    C = pc.causet(n=n, seed=1).C
+    c = to_np(C).astype(np.float64)
+    np.testing.assert_allclose(to_np(C @ U), c @ u.astype(np.float64), rtol=tol, atol=tol * n)
+    Ui = pc.inv(U)
+    assert type(Ui).__name__ == "TriangularMatrix"
+    np.testing.assert_allclose(to_np(Ui), np.linalg.inv(u.astype(np.float64)), rtol=tol * 10, atol=tol * 10)
+    want = np.linalg.inv(2.0 * u.astype(np.float64))
+    np.testing.assert_allclose(to_np(pc.inv(2.0 * U)), want, rtol=tol * 10, atol=tol * 10)
+    u0 = u.copy()
+    u0[5, 5] = 0
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.inv(pc._native._pack_as(pc.matrix(u0), "triangular", True))

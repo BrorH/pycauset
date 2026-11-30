@@ -60,6 +60,8 @@ public:
     // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
     void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
     void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
+    // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
+    void triangular_inverse(MatrixBase& A);
 
     // Eigen Solvers
     // Hermitian/Symmetric (Real eigenvalues)

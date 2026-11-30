@@ -286,6 +286,14 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         }
     }
 
+    // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
+    // the LAPACK dtype), the upper part packed. Through solve(A, I) (trsm on n right-hand sides)
+    // n = 2000 took 92 ms, trtri ~28 (session 11). The same singular cases: a zero on the diagonal.
+    if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
+        auto d = convert(a, dt);
+        ComputeContext::instance().get_device()->triangular_inverse(*d);
+        return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
+    }
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye, "");

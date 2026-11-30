@@ -1356,4 +1356,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   copy 89 -> 8 (NumPy 16.5), `np.asarray(C)` 5.0 -> 0.8 (NumPy's copy 1.2), `pc.causal_matrix(A)`
   38 -> 1.2-4.3. `test_windows_slices_and_copies_read_rows_in_bulk`,
   `test_causal_matrix_input_checks_bits_by_words`.
+- PLAN 6.7, float propagators (session 11; a second panel: K_R = a C (I - ab C)^-1 and its
+  parts at n = 2000). A product of float triangles ran a row-update loop (~22 GFLOP/s): float32 /
+  float64 triangles now go through BLAS ?trmm (B unpacked dense, multiplied in place by A's upper
+  triangle; up to 2 GiB of scratch, the row kernel past it and below n = 128): `M @ M` 141 -> 43 ms
+  (NumPy's dense product 56). A triangle's inverse was solve(A, I) (?trsm on n right-hand sides,
+  92 ms): ?trtri on a dense copy (`CpuSolver::triangular_inverse`, all four LAPACK dtypes). A cast
+  view `0.5 * C` converted to a float triangle element by element (130 ms; its packed copy 6):
+  `convert(Keep::Structure)` of a bit view in its own dtype is its packed result. The whole
+  K_R: 238 -> 112 ms (NumPy 231). Left: `compute_k` (the bit back-substitution kernel for the
+  same K) takes 143 ms, slower now than the generic route.
+  `test_triangular_products_and_inverse_through_blas`.
 

@@ -27,6 +27,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -153,6 +154,11 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         }
         return out;
     }
+    // A view over causal bits (k * C, C +- C.T, ...) in its own dtype, structure kept: its packed
+    // result (the scalar kernel read it element by element: 0.5 * C at n = 2000 took 130 ms,
+    // the packed copy 12; it is the K_R product's operand; session 11).
+    if (keep == Keep::Structure && dt == a.get_data_type())
+        if (const auto* v = dynamic_cast<const BitView*>(&a)) return v->materialized_copy();
     // Half-precision targets: the typed float64 / complex128 conversion (exact for every
     // source the old per-element path read exactly), then one rounding to half precision.
     if (dt == DataType::FLOAT16) {

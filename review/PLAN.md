@@ -659,6 +659,9 @@ are engine-owned metadata on the storage).
       in bulk (`C[a:b, c:d]` 144 -> 0.27 ms; any dense window's copy 80-90 -> 6-8 ms), bits
       unpacked eight at a time (`np.asarray(C)` 5.0 -> 0.8 ms), the `causal_matrix` input check by
       words (38 -> 1.2-4.3 ms). Below NumPy in the panel: `C * 2 + 1` (0.88x).
+      Float side (session 11): triangle products by ?trmm (141 -> 43 ms at n = 2000), triangular
+      inverse by ?trtri, cast views packed directly: K_R = a C (I - ab C)^-1 238 -> 112 ms (NumPy
+      231). Next: `compute_k` (143 ms, slower than the generic route now), eigensolvers.
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs

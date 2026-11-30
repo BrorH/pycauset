@@ -1081,6 +1081,27 @@ void CpuSolver::solve_triangular(const MatrixBase& a, const MatrixBase& b, Matri
     throw std::runtime_error("solve_triangular: operands must be dense float32/float64/complex64/complex128");
 }
 
+// The upper triangle of a dense, plain n x n matrix replaced by its inverse (?trtri; the part
+// below the diagonal is not read or written). A zero on the diagonal raises (singular).
+void CpuSolver::triangular_inverse(MatrixBase& a) {
+    if (a.rows() != a.cols() || !is_plain(a)) throw std::logic_error("triangular_inverse: a plain square dense matrix");
+    const uint64_t n = a.rows();
+    require_blas_dims({n}, "inv");
+    if (n == 0) return;
+    debug_trace::set_last("cpu.inverse.trtri");
+    const lapack_int ln = static_cast<lapack_int>(n);
+    lapack_int info = 0;
+    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, d->data(), ln);
+    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) info = LAPACKE_strtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, f->data(), ln);
+    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a))
+        info = LAPACKE_ztrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, reinterpret_cast<lapack_complex_double*>(z->data()), ln);
+    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a))
+        info = LAPACKE_ctrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, reinterpret_cast<lapack_complex_float*>(c->data()), ln);
+    else throw std::logic_error("triangular_inverse: float32/float64/complex64/complex128 only");
+    if (info > 0) throw pycauset::linalg_error("Singular matrix");
+    if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
+}
+
 // Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
 void CpuSolver::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
