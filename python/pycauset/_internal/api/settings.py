@@ -32,15 +32,39 @@ def storage_root() -> Path:
 
 
 def set_backing_dir(path: str | Path) -> Path:
-    """Set the directory used for auto-created backing files.
+    """Set the directory of the files behind large matrices and vectors.
 
-    This is the recommended way to choose where PyCauset places temporary
-    disk-backed payloads (the files behind large matrices).
+    Objects above the memory threshold live in automatically named files in this directory
+    (default: `.pycauset` in the working directory at import). They are deleted with their
+    objects, and leftovers of crashed runs are swept at import.
 
-    Guidance:
-    - Call once, right after importing PyCauset, before creating large matrices.
-    - Repeatedly switching this directory mid-session is allowed, but not
-      guaranteed to be stable for already-created objects.
+    Parameters
+    ----------
+    path : str or Path
+        The directory; created when the first file-backed object needs it.
+
+    Returns
+    -------
+    Path
+        The resolved directory.
+
+    Notes
+    -----
+    Call it once, right after importing PyCauset and before creating large matrices: objects
+    created earlier stay in the old directory (a `PyCausetStorageWarning` says so when this
+    process has files there).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.set_backing_dir("pycauset_tmp")  # e.g. a scratch disk with room
+    M = pc.zeros((5000, 5000), dtype=pc.int32)
+
+    See Also
+    --------
+    set_memory_threshold : what goes to a file
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     new_root = Path(path).expanduser().resolve()
 
@@ -66,7 +90,23 @@ def set_backing_dir(path: str | Path) -> Path:
 
 
 def get_memory_threshold() -> int:
-    """Objects up to this many bytes live in RAM; larger ones are file-backed."""
+    """The memory threshold: objects up to this many bytes live in RAM, larger ones in files.
+
+    Returns
+    -------
+    int
+        The threshold in bytes (1 GiB unless set).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.get_memory_threshold() > 0
+
+    See Also
+    --------
+    set_memory_threshold : change it
+    """
     return int(native.get_memory_threshold())
 
 
@@ -86,8 +126,41 @@ def byte_count(limit: Any, what: str) -> int:
 
 
 def set_memory_threshold(limit: int | None) -> int:
-    """Objects up to `limit` bytes live in RAM, larger ones are file-backed; `None` restores
-    the threshold in effect at import (the engine's default). Returns the threshold now in effect."""
+    """Set the memory threshold: new objects up to `limit` bytes live in RAM, larger ones in files.
+
+    A file-backed object is memory-mapped: the operating system pages it in and out, so it
+    can be larger than RAM. An object also goes to a file when it does not fit in free RAM.
+
+    Parameters
+    ----------
+    limit : int or None
+        The threshold in bytes; `None` restores the one in effect at import (1 GiB).
+
+    Returns
+    -------
+    int
+        The threshold now in effect.
+
+    Raises
+    ------
+    TypeError
+        `limit` is not an integer or None.
+    ValueError
+        `limit` is negative or not below 2**64.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.set_memory_threshold(100 * 1024 * 1024)  # 100 MiB
+    m = pc.zeros((5000, 5000))                   # 200 MB of float64: a file
+    pc.set_memory_threshold(None)
+
+    See Also
+    --------
+    get_memory_threshold : the current threshold
+    set_backing_dir : where the files go
+    """
     target = _DEFAULT_MEMORY_THRESHOLD if limit is None else byte_count(limit, "set_memory_threshold")
     native.set_memory_threshold(target)
     debug(f"set_memory_threshold -> {target} bytes")
@@ -95,10 +168,64 @@ def set_memory_threshold(limit: int | None) -> int:
 
 
 def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
-    """Return the most recent IO trace (optionally filtered by op name)."""
+    """The record of the most recent traced call, or of the most recent call of one operation.
+
+    Traced calls are the `pycauset.<op>(...)` functions (`matmul`, `inv`, `solve`, the
+    decompositions and norms, `trace`, `determinant`, the bitwise functions, ...); operators such
+    as `a @ b` are not traced. A traced call that calls another one records only the outer call.
+
+    Parameters
+    ----------
+    op : str or None
+        An operation name (`"matmul"`); `None` for the most recent call of any operation.
+
+    Returns
+    -------
+    dict or None
+        A copy of the record, or `None` when there is none.
+
+    Notes
+    -----
+    A record holds facts only:
+
+    | Key | Meaning |
+    |---|---|
+    | `op` | the operation name |
+    | `operands` | one dict per input: `shape`, `dtype`, `storage`, `backing_file` |
+    | `kernels` | every kernel the engine ran for the call, in order (`"cpu.matmul.f64"`, ...) |
+    | `timestamp` | `time.time()` at the start of the call |
+
+    `storage` is `"memory"`, `"file"`, `"temp"` (an automatically named file) or `"pending"` (a
+    lazy product not computed yet).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    pc.matmul(A, A)
+    t = pc.last_io_trace("matmul")
+    assert t["op"] == "matmul" and t["operands"][0]["storage"] == "memory"
+
+    See Also
+    --------
+    clear_io_traces : forget the records
+    """
     return IO_OBS.last(op)
 
 
 def clear_io_traces() -> None:
-    """Clear recorded IO traces (observability/debug only)."""
+    """Forget the recorded IO traces (a diagnostic helper; nothing depends on them).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.clear_io_traces()
+    assert pc.last_io_trace() is None
+
+    See Also
+    --------
+    last_io_trace : the most recent record
+    """
     IO_OBS.clear()

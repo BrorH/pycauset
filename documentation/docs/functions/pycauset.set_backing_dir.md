@@ -1,32 +1,40 @@
-````markdown
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.set_backing_dir
 
 ```python
-pycauset.set_backing_dir(path: str | Path) -> Path
+pycauset.set_backing_dir(path)
 ```
 
-Sets the directory used for **auto-created backing files** (the temporary on-disk files that hold payload bytes for large matrices/vectors during a session).
+Set the directory of the files behind large matrices and vectors.
 
-## When to call it
+Objects above the memory threshold live in automatically named files in this directory
+(default: `.pycauset` in the working directory at import). They are deleted with their
+objects, and leftovers of crashed runs are swept at import.
 
-Call it **once**, immediately after importing PyCauset, and **before** creating large matrices:
+## Parameters
+
+* **path** (*str or Path*): The directory; created when the first file-backed object needs it.
+
+## Returns
+
+* **Path**: The resolved directory.
+
+## Notes
+
+Call it once, right after importing PyCauset and before creating large matrices: objects
+created earlier stay in the old directory (a `PyCausetStorageWarning` says so when this
+process has files there).
+
+## Examples
 
 ```python
 import pycauset as pc
 
-pc.set_backing_dir("pycauset_tmp")  # e.g. r"D:\pycauset_tmp" or "/scratch/pycauset_tmp": a disk with room
-
+pc.set_backing_dir("pycauset_tmp")  # e.g. a scratch disk with room
 M = pc.zeros((5000, 5000), dtype=pc.int32)
-M[0, 0] = 42
 ```
-
-## Notes on switching
-
-You *can* call this multiple times, but switching the backing directory mid-session is not guaranteed to be stable for already-created objects (some may remain backed by the old directory).
-
 
 ## See also
 
-- [[guides/Storage and Memory.md|Storage and Memory]]
-- [[internals/Storage Semantics.md|Storage Semantics]]
-````
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: what goes to a file
+* [[guides/Storage and Memory.md|Storage and Memory]]

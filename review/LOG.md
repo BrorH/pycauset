@@ -1218,3 +1218,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   ordering at creation are in; L3.2 (inverse as solve) and L3.4 (sums for matvec) not adopted:
   both make each repeated product slower than eager's stored result (measured for L3.2; for L3.4
   two passes over n^2 per matvec instead of one), and their use is repeated products.
+- PLAN 5.2 (session 11), started: the function pages are generated from NumPy-style docstrings
+  (`tools/gen_api_docs.py`; `test_api_docs.py` checks they are current and that every public
+  function is migrated or listed). A drift check first: 73 of 83 pages disagreed with the code.
+  Batch 1, settings: set_backing_dir (its page was wrapped in a stray markdown fence),
+  get / set_memory_threshold, last_io_trace (it still described streaming; now lists the
+  "pending" storage of a lazy product), clear_io_traces.

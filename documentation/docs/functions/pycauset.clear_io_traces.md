@@ -1,11 +1,21 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.clear_io_traces
 
 ```python
 pycauset.clear_io_traces()
 ```
 
-Clear all recorded IO traces.
+Forget the recorded IO traces (a diagnostic helper; nothing depends on them).
 
-IO traces are lightweight observability records produced during operations (see
-[[pycauset.last_io_trace]]). Clearing them frees the accumulated records; this is a
-debug/observability helper, not a runtime requirement.
+## Examples
+
+```python
+import pycauset as pc
+
+pc.clear_io_traces()
+assert pc.last_io_trace() is None
+```
+
+## See also
+
+* [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]: the most recent record

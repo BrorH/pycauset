@@ -1,31 +1,39 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.set_memory_threshold
 
 ```python
 pycauset.set_memory_threshold(limit)
 ```
 
-Sets the size threshold (in bytes) below which objects are stored in RAM instead of on disk.
+Set the memory threshold: new objects up to `limit` bytes live in RAM, larger ones in files.
 
-Objects smaller than this threshold will be created in memory (using anonymous mapping) to improve performance and avoid disk I/O. Objects larger than this threshold will be backed by temporary files on disk.
-
-The default threshold is 1 GB.
+A file-backed object is memory-mapped: the operating system pages it in and out, so it
+can be larger than RAM. An object also goes to a file when it does not fit in free RAM.
 
 ## Parameters
 
-*   **limit** (*int* or *None*): The threshold in bytes; `None` restores the default.
+* **limit** (*int or None*): The threshold in bytes; `None` restores the one in effect at import (1 GiB).
 
 ## Returns
 
-*   **int**: the threshold now in effect.
+* **int**: The threshold now in effect.
 
-## Example
+## Raises
+
+* **TypeError**: `limit` is not an integer or None.
+* **ValueError**: `limit` is negative or not below 2**64.
+
+## Examples
 
 ```python
-import pycauset
+import pycauset as pc
 
-# Set threshold to 100 MB
-pycauset.set_memory_threshold(100 * 1024 * 1024)
-
-# This matrix (approx 12.5 MB) will now be in RAM
-m = pycauset.TriangularMatrix(10000, dtype="bool") 
+pc.set_memory_threshold(100 * 1024 * 1024)  # 100 MiB
+m = pc.zeros((5000, 5000))                   # 200 MB of float64: a file
+pc.set_memory_threshold(None)
 ```
+
+## See also
+
+* [[docs/functions/pycauset.get_memory_threshold.md|pycauset.get_memory_threshold]]: the current threshold
+* [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]]: where the files go

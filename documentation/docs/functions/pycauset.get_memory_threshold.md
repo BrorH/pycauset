@@ -1,11 +1,24 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.get_memory_threshold
 
 ```python
-pycauset.get_memory_threshold() -> int
+pycauset.get_memory_threshold()
 ```
 
-Get the current memory threshold in bytes.
+The memory threshold: objects up to this many bytes live in RAM, larger ones in files.
 
 ## Returns
 
-*   **int**: The current threshold in bytes.
+* **int**: The threshold in bytes (1 GiB unless set).
+
+## Examples
+
+```python
+import pycauset as pc
+
+assert pc.get_memory_threshold() > 0
+```
+
+## See also
+
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: change it

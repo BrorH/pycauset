@@ -558,12 +558,19 @@ are engine-owned metadata on the storage).
 - [x] 5.1 Fix every broken snippet (F-008); the snippet test is green (every page with code,
       81 pages, session 9). Includes removing GPU
       prose from guides/internals (pages moved in 4.0; prose left for this pass)
-- [ ] 5.2 API reference generated from docstrings, one page per public function/class
+- [~] 5.2 API reference generated from docstrings, one page per public function/class
       (NumPy-style); no pages for missing symbols. **Style rules:** lead with what it
       does in one sentence; signature, parameters, returns, raises; one minimal
       runnable example; NumPy differences called out explicitly. No marketing words,
       no restating the name as a sentence, no "powerful/seamless/robust", no padding
       sections. Every example is executed in CI.
+      Session 11: `tools/gen_api_docs.py` writes a function's page from its NumPy-style docstring
+      and its real signature (a Parameters list that differs from the signature is refused);
+      `tests/engine/test_api_docs.py` keeps the pages current and lists the functions not
+      migrated yet (`NOT_YET`, which must shrink; a new function needs the docstring). Before:
+      73 of 83 function pages disagreed with the code (no Parameters section, wrong parameter
+      lists, stale signatures). Migrated by area: settings (5). Then io, construct, compute;
+      classes and the native-only functions after.
 - [x] 5.3 Delete historical plans/archive (done); one ROADMAP (done, session 9:
       `documentation/project/Roadmap.md` replaces internals/plans/TODO.md, whose "R1 is
       complete" was no longer true; the R2 physics plans moved to
