@@ -10,6 +10,8 @@
 #include "pycauset/math/Compare.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstring>
 #include <atomic>
 #include <complex>
 #include <stdexcept>
@@ -105,13 +107,27 @@ CompareOp mirror(CompareOp op) {
     }
 }
 
-// Bits of one row: w[j / 64] gets bit j % 64 when f(j). Whole words, written once.
+// Bits of one row: w[j / 64] gets bit j % 64 when f(j). Whole words, written once. A full word:
+// 64 results as 0 / 1 bytes (a loop the compiler vectorizes), then eight bytes packed into eight
+// bits by one multiply (byte i of v lands in bit 56 + i of v * 0x0102040810204080; little-endian
+// byte order). Packing one bit at a time ran int8 a == b at 0.27x NumPy (session 11).
+static_assert(std::endian::native == std::endian::little, "row_bits packs little-endian bytes");
 template <typename F>
 inline void row_bits(uint64_t* w, uint64_t cols, F&& f) {
+    alignas(8) uint8_t t[64];
     for (uint64_t j0 = 0; j0 < cols; j0 += 64) {
         const uint64_t n = std::min<uint64_t>(64, cols - j0);
         uint64_t word = 0;
-        for (uint64_t b = 0; b < n; ++b) word |= static_cast<uint64_t>(f(j0 + b)) << b;
+        if (n == 64) {
+            for (uint64_t b = 0; b < 64; ++b) t[b] = static_cast<uint8_t>(f(j0 + b));
+            for (uint64_t k = 0; k < 8; ++k) {
+                uint64_t v;
+                std::memcpy(&v, t + 8 * k, 8);
+                word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
+            }
+        } else {
+            for (uint64_t b = 0; b < n; ++b) word |= static_cast<uint64_t>(f(j0 + b)) << b;
+        }
         w[j0 / 64] = word;
     }
 }
@@ -260,38 +276,102 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
     return out;
 }
 
+// Two whole, plain bool matrices of one shape, word by word (64 elements at a time): x op y for
+// bits is Eq ~(x ^ y), Ne x ^ y, Lt ~x & y, Le ~x | y, Gt x & ~y, Ge x | ~y; the padding bits of a
+// row's last word stay zero.
+static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    const auto& A = static_cast<const DenseMatrix<bool>&>(a);
+    const auto& B = static_cast<const DenseMatrix<bool>&>(b);
+    const uint64_t rows = a.rows(), cols = a.cols(), nw = (cols + 63) / 64;
+    auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
+    const uint64_t sa = A.stride_bytes() / 8, sb = B.stride_bytes() / 8, so = out->stride_bytes() / 8;
+    const uint64_t* x = A.data();
+    const uint64_t* y = B.data();
+    uint64_t* z = out->data();
+    const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
+    debug_trace::set_last("cpu.compare.bits");
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        ParallelForRange(0, rows, [&](size_t i0, size_t i1) {
+            for (size_t i = i0; i < i1; ++i) {
+                const uint64_t* xr = x + i * sa;
+                const uint64_t* yr = y + i * sb;
+                uint64_t* zr = z + i * so;
+                for (uint64_t k = 0; k < nw; ++k) {
+                    const uint64_t u = xr[k], v = yr[k];
+                    uint64_t w;
+                    if constexpr (O == CompareOp::Eq) w = ~(u ^ v);
+                    else if constexpr (O == CompareOp::Ne) w = u ^ v;
+                    else if constexpr (O == CompareOp::Lt) w = ~u & v;
+                    else if constexpr (O == CompareOp::Le) w = ~u | v;
+                    else if constexpr (O == CompareOp::Gt) w = u & ~v;
+                    else w = u | ~v;
+                    zr[k] = k + 1 == nw ? (w & tail) : w;
+                }
+            }
+        }, 64);
+        return 0;
+    });
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
     if (auto fast = compare_scalar(a, b, op)) return fast;
+    auto whole_plain = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && is_plain(m) && m.rows() == m.base_rows() &&
+               m.cols() == m.base_cols();
+    };
+    const DataType da = a.get_data_type();
+    const bool same = da == b.get_data_type() && whole_plain(a) && whole_plain(b);
+    if (same && da == DataType::BIT && a.rows() == b.rows() && a.cols() == b.cols()) return compare_bits(a, b, op);
+    auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
+    // Rows in parallel, written as packed words (a row of a bit matrix is whole words; the new
+    // storage is zero). `set` would bump the storage version per element.
+    auto run = [&](const auto* x, const auto* y, uint64_t ac, uint64_t bc, bool ar, bool br) {
+        const bool acb = ac == 1, bcb = bc == 1;
+        uint64_t* words = out->data();
+        const uint64_t stride = out->stride_bytes() / 8;
+        with_op(op, [&](auto oc) {
+            constexpr CompareOp O = decltype(oc)::value;
+            ParallelFor(0, rows, [&](size_t i) {
+                const auto* xr = x + (ar ? 0 : i) * ac;
+                const auto* yr = y + (br ? 0 : i) * bc;
+                row_bits(words + i * stride, cols,
+                         [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j], yr[bcb ? 0 : j]); });
+            });
+            return 0;
+        });
+    };
+    // Two plain dense operands of one integer or real float dtype compare in their own type
+    // (exact; they were widened to 64 bits first: int8 a == b 3.9 ms vs NumPy 0.16 at n = 1024).
+    bool done = false;
+    if (same && da != DataType::BIT && da != DataType::FLOAT16 && !is_complex_dtype(da)) {
+        visit_dtype(da, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) {
+                run(static_cast<const DenseMatrix<T>&>(a).data(), static_cast<const DenseMatrix<T>&>(b).data(), a.cols(),
+                    b.cols(), a.rows() == 1, b.rows() == 1);
+                done = true;
+            }
+        });
+    }
+    if (done) {
+        debug_trace::set_last("cpu.compare.same");
+        return out;
+    }
     const MatrixBase* pa = nullptr;
     const MatrixBase* pb = nullptr;
     const auto ha = read_as(a, wide_dtype(a.get_data_type()), pa);
     const auto hb = read_as(b, wide_dtype(b.get_data_type()), pb);
-    auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
     debug_trace::set_last("cpu.compare");
     with_wide(pa->get_data_type(), [&](auto xt) {
         using X = decltype(xt);
         with_wide(pb->get_data_type(), [&](auto yt) {
             using Y = decltype(yt);
-            const X* x = static_cast<const DenseMatrix<X>&>(*pa).data();
-            const Y* y = static_cast<const DenseMatrix<Y>&>(*pb).data();
-            const uint64_t ac = pa->cols(), bc = pb->cols();
-            const bool ar = pa->rows() == 1, br = pb->rows() == 1, acb = ac == 1, bcb = bc == 1;
-            // Rows in parallel, written as packed words (a row of a bit matrix is whole words; the
-            // new storage is zero). `set` would bump the storage version per element.
-            uint64_t* words = out->data();
-            const uint64_t stride = out->stride_bytes() / 8;
-            with_op(op, [&](auto oc) {
-                constexpr CompareOp O = decltype(oc)::value;
-                ParallelFor(0, rows, [&](size_t i) {
-                    const X* xr = x + (ar ? 0 : i) * ac;
-                    const Y* yr = y + (br ? 0 : i) * bc;
-                    row_bits(words + i * stride, cols,
-                             [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j], yr[bcb ? 0 : j]); });
-                });
-                return 0;
-            });
+            run(static_cast<const DenseMatrix<X>&>(*pa).data(), static_cast<const DenseMatrix<Y>&>(*pb).data(), pa->cols(),
+                pb->cols(), pa->rows() == 1, pb->rows() == 1);
             return 0;
         });
         return 0;

@@ -1275,3 +1275,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - PLAN 1b (session 11): Skylos in CI (`tools/check_dead_code.py`, lint job, pinned 5.8.0). Its
   one finding: causet.py imported the extension through a try / except fallback and treated
   NumPy as optional (a dependency): it uses `_internal.context.native` and NumPy directly.
+- Speed (session 11): comparisons, the largest slow group in TIMING.md (eq 430 / 447 cells below
+  0.9x). Two plain dense operands of one integer / real float dtype compare in that dtype (both
+  were widened to 64 bits first), two bool matrices word by word (~(x ^ y), ~x & y, ...), and a
+  row's results are packed eight per multiply (0x0102040810204080) instead of one bit at a
+  time. n = 1024: int8 a == b 3.9 -> 0.095 ms (NumPy 0.15), int32 0.84 -> 0.20 (0.53), float64
+  0.51 -> 0.25 (0.85), bool 4.7 -> 0.013 (0.09). `test_same_dtype_comparisons_run_in_their_own_type`.

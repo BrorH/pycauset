@@ -3824,3 +3824,21 @@ def test_dense_matvec_is_one_gemv_with_the_view_folded_in(dt):
         np.testing.assert_allclose(to_np(z), w @ ref, err_msg=name, **tol)
         s = pc.vector(x) * 2  # a scaled vector: its factor folds into alpha too
         np.testing.assert_allclose(to_np(M @ s), ref @ (2 * x), err_msg=name, **tol)
+
+
+@pytest.mark.parametrize("dt", [np.bool_, np.int8, np.uint16, np.int32, np.float32, np.float64])
+def test_same_dtype_comparisons_run_in_their_own_type(dt):
+    # Session 11: a == b of two int8 / bool matrices widened both to 64 bits first (int8 3.9 ms,
+    # bool 4.7 ms vs NumPy 0.16 / 0.14 at n = 1024). Now in the dtype (bool word by word); the
+    # values are NumPy's, a row that is not whole words included, and broadcasting a row too.
+    rng = np.random.default_rng(7)
+    shape = (37, 70)
+    a = (rng.random(shape) * 3).astype(dt) if dt is not np.bool_ else rng.random(shape) < 0.5
+    b = (rng.random(shape) * 3).astype(dt) if dt is not np.bool_ else rng.random(shape) < 0.5
+    A, B = pc.matrix(a), pc.matrix(b)
+    import operator
+    for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
+        np.testing.assert_array_equal(to_np(op(A, B)), op(a, b), err_msg=op.__name__)
+        assert pc._debug_last_kernel_trace() == ("cpu.compare.bits" if dt is np.bool_ else "cpu.compare.same")
+        row = b[:1]
+        np.testing.assert_array_equal(to_np(op(A, pc.matrix(row))), op(a, row), err_msg=op.__name__)

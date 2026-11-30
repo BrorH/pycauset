@@ -75,7 +75,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 6,984 / 6,930 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 6,990 / 6,936 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -150,6 +150,9 @@ Counts at the last commit: 6,984 / 6,930 / 48 / 5 (no xfails left; ctest has the
   structured matvec writes the matrix out (complex64 Hermitian 0.92 ms vs NumPy 0.13); running
   them through the double kernel's row reader was slower (4.4 ms, session 11): template the
   packed kernel on the storage type);
+  comparisons (session 11: two plain dense operands of one dtype compare in it, bool word by
+  word, results packed eight per multiply: int8 a == b 3.9 -> 0.095 ms, NumPy 0.15; bool 4.7 ->
+  0.013, NumPy 0.09; left: scalar forms of narrow dtypes, int8 A >= 2 0.22 vs 0.05);
   integer + - * cold (each call scans its operands' extremes: int8 0.45x, int32 0.6x with the cache
   off, as the harness runs; results could record measured extremes, PLAN F1.2). Not separate items:
   the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9
