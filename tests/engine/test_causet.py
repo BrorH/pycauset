@@ -30,6 +30,74 @@ def test_sprinkle_is_minkowski_in_every_dimension(d):
     np.testing.assert_array_equal(np.asarray(c.C).astype(bool), np.triu(_minkowski_order(x), 1))
 
 
+def _minkowski_rows(x: np.ndarray, rows: slice) -> np.ndarray:
+    """_minkowski_order for a block of rows (dx2 summed coordinate by coordinate, in order)."""
+    u = x[rows]
+    dt = x[None, :, 0] - u[:, None, 0]
+    dx2 = np.zeros_like(dt)
+    for c in range(1, x.shape[1]):
+        e = x[None, :, c] - u[:, None, c]
+        dx2 += e * e
+    return (dt > 0) & (dt * dt > dx2)
+
+
+@pytest.mark.parametrize(("d", "n"), [(2, 8000), (3, 1500), (4, 1500), (5, 1500)])
+@pytest.mark.parametrize("threads", [1, 4])
+def test_sprinkle_kernel_matches_the_interval_bit_for_bit(d, n, threads):
+    """PLAN 6.7: the sprinkler computes 64 pairs a word (AVX2 where the CPU has it), writes
+    packed rows, and runs rows across threads in rounds (n = 8000: two). Its bits are exactly
+    the interval's, for every row length mod 64 and any thread count."""
+    previous = pc.get_num_threads()
+    try:
+        pc.set_num_threads(threads)
+        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=3)
+    finally:
+        pc.set_num_threads(previous)
+    x = c.coordinates()
+    got = np.asarray(c.C).astype(bool)
+    for r0 in range(0, n, 500):
+        rows = slice(r0, min(n, r0 + 500))
+        want = _minkowski_rows(x, rows) & (np.arange(n)[None, :] > np.arange(rows.start, rows.stop)[:, None])
+        np.testing.assert_array_equal(got[rows], want)
+
+
+def test_sprinkle_releases_the_gil_and_stops_on_ctrl_c():
+    """The sprinkle runs without the GIL (another thread keeps going) and polls Ctrl-C between
+    rounds of rows, on the calling thread."""
+    import _thread
+    import threading
+    import time
+
+    ticks = []
+    done = threading.Event()
+
+    def count():
+        while not done.is_set():
+            ticks.append(1)
+            time.sleep(0.001)
+
+    t = threading.Thread(target=count)
+    t.start()
+    try:
+        time.sleep(0.01)
+        before = len(ticks)
+        pc.causet(n=25000, spacetime=pc.spacetime.MinkowskiDiamond(5), seed=1)  # ~0.1 s on 4 cores
+        during = len(ticks) - before
+    finally:
+        done.set()
+        t.join()
+    assert during >= 5  # with the GIL held: 0 or 1
+
+    timer = threading.Timer(0.05, _thread.interrupt_main)
+    timer.start()
+    start = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        pc.causet(n=60000, spacetime=pc.spacetime.MinkowskiDiamond(5), seed=1)
+        time.sleep(5)  # finished before the interrupt: it lands here instead (and fails the time bound)
+    timer.cancel()
+    assert time.perf_counter() - start < 2.0
+
+
 def test_sprinkle_is_seeded_and_a_valid_order():
     a = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=5)
     b = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=5)

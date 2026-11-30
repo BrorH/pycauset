@@ -1,5 +1,6 @@
 #include "pycauset/causet/Sprinkler.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include <vector>
 #include <random>
@@ -80,18 +81,32 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     std::vector<std::vector<double>> coords;
     const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords, should_abort);
 
+    // The time-sorted points, coordinate-major (the layout causal_row reads).
+    const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
+    std::vector<double> pts(n * d);
+    for (uint64_t k = 0; k < n; ++k) {
+        const std::vector<double>& p = coords[order[k]];
+        for (uint64_t c = 0; c < d; ++c) pts[c * n + k] = p[c];
+    }
+    coords.clear();
+    coords.shrink_to_fit();
+
     auto matrix = std::make_unique<TriangularMatrix<bool>>(n, saveas);
-    for (uint64_t i = 0; i < n; ++i) {
-        // Poll the abort hook frequently (every 64 outer rows) so Ctrl+C stays
-        // responsive even while the O(n^2) causality loop is running.
-        if ((i & 0x3F) == 0) {
-            check_abort(should_abort);
-        }
-        for (uint64_t j = i + 1; j < n; ++j) {
-            if (spacetime.causality(coords[order[i]], coords[order[j]])) {
-                matrix->set(i, j, true);
-            }
-        }
+    uint64_t* const words = matrix->data();
+    const TriangularMatrix<bool>& m = *matrix;
+    // Rows in parallel, each written whole (its own words, so no two threads share one). Row i
+    // costs n - i - 1 pairs: the visiting order i = 0, n-1, 1, n-2, ... gives every run of
+    // consecutive slots about the same work. Rounds of ~2^25 pairs keep Ctrl-C responsive: the
+    // abort hook runs between rounds, on this thread (it may need the GIL).
+    const auto row_of = [n](uint64_t r) { return (r & 1) ? n - 1 - r / 2 : r / 2; };
+    const uint64_t round = std::max<uint64_t>(256, (uint64_t{1} << 25) / std::max<uint64_t>(n, 1));
+    for (uint64_t r0 = 0; r0 < n; r0 += round) {
+        check_abort(should_abort);
+        const uint64_t r1 = std::min(n, r0 + round);
+        ParallelFor(r0, r1, [&](size_t r) {
+            const uint64_t i = row_of(r);
+            if (i + 1 < n) spacetime.causal_row(pts.data(), n, i, words + m.get_row_offset(i) / 8);
+        });
     }
     return matrix;
 }

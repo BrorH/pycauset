@@ -647,6 +647,10 @@ are engine-owned metadata on the storage).
       `C + C.T` written out (107 ms, 1.9); slow: `C == C` (22 ms) and `C & C.T` (34 ms) on causal
       matrices (the dense-bit fast paths do not take triangles). Parallel already: C @ C (3.9),
       bit matvec and row sums (3.5), validation (3.0), links (2.7), element-wise floats (3.4), BLAS.
+      Done: **sprinkling** (session 11): rows of packed words from a vectorised kernel (64 pairs
+      a word, AVX2 at run time, `CausalSpacetime::causal_row`), rows on the pool in balanced
+      rounds, Ctrl-C between rounds, no GIL held; bits identical to the serial loop. n = 20,000
+      in 4D: 1.39 -> 0.052 s; ~1.5 (4D) / 2.5 (2D) billion pairs a second per core.
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs

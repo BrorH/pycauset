@@ -54,11 +54,22 @@ operation's entry function lists its structure rules
 2. The points are sorted by time (stable), which labels the elements so that every
    relation lands in the upper triangle.
 3. For every pair `i < j` the spacetime's causality test (Minkowski: `dt > 0` and
-   `dt² > |dx|²`) sets bit `(i, j)` of a `TriangularMatrix<bool>`.
+   `dt² > |dx|²`) gives bit `(i, j)` of a `TriangularMatrix<bool>`. The bulk form
+   `CausalSpacetime::causal_row` writes a whole packed row; the Minkowski one
+   (`src/causet/Spacetime.cpp`) reads the sorted points coordinate-major, tests 64 pairs a
+   word in loops the compiler vectorises (an AVX2 build chosen at run time), and packs the
+   results eight bytes per multiply. It does each pair's arithmetic exactly as `causality()`
+   does (`-ffp-contract=off`), so the bits are the same.
+4. Rows run on the thread pool in rounds of about 2^25 pairs, visited `0, n-1, 1, n-2, ...`
+   so every chunk has about the same work (row `i` has `n - i - 1` pairs). Between rounds
+   the calling thread polls Ctrl-C; the sprinkle runs without the GIL.
+
+Speed (4 cores, AVX2): about 1.5 billion pairs a second per core in 4D and 2.5 in 2D; a
+20,000-point 4D sprinkle takes 0.05 s (it took 1.4 s with the serial pair loop).
 
 The `CausalSet` keeps only the seed: `coordinates()` regenerates the points (all `n` of
 them, then picks the requested indices). Sprinkling holds all `n·d` coordinates in RAM while
-it runs and the pair loop is serial O(n²); both are on the speed list (review PLAN Phase 6).
+it runs.
 
 ## Derivation: Retarded Propagator ($K_R$)
 

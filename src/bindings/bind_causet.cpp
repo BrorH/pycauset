@@ -15,7 +15,9 @@ using namespace pycauset;
 
 // Poll Python's pending-signal flag (raises KeyboardInterrupt when SIGINT was
 // received). Passed into the sprinkle loop so Ctrl+C reliably halts it.
+// The sprinkle runs without the GIL (other Python threads keep going); the check takes it.
 static bool python_interrupt_pending() {
+    py::gil_scoped_acquire gil;
     return PyErr_CheckSignals() != 0;
 }
 
@@ -25,7 +27,11 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
     uint64_t seed
 ) {
     // Ctrl-C: pycauset::interrupted, translated to the pending KeyboardInterrupt (bindings.cpp).
-    std::unique_ptr<MatrixBase> base = Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
+    std::unique_ptr<MatrixBase> base;
+    {
+        py::gil_scoped_release nogil;
+        base = Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
+    }
 
     auto* tbm = dynamic_cast<TriangularBitMatrix*>(base.get());
     if (tbm == nullptr) {

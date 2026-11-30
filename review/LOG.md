@@ -1300,3 +1300,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Session 11: `pc.causet(matrix=C)` raised "Must provide either 'n' or 'density'" (the size of the
   order is the matrix's): fixed, `test_causet_from_a_matrix_alone_takes_its_size`. Found by a
   parallelism audit (cores used per causal-set operation; NEXT §6).
+- PLAN 6.7, sprinkling (session 11; the maintainer: efficient Minkowski-diamond sprinkling is
+  R1). The pair loop was serial, one `set()` per relation through `std::vector` points (n =
+  20,000 in 4D: 1.39 s on one core). Now: the sorted points coordinate-major,
+  `CausalSpacetime::causal_row` writes a packed row (the Minkowski one in `src/causet/Spacetime.cpp`:
+  64 pairs a word in vectorised loops, an AVX2 build picked at run time, eight results packed
+  per multiply; each pair's arithmetic exactly `causality()`'s), rows on the pool visited
+  0, n-1, 1, n-2, ... (equal work per chunk) in rounds of ~2^25 pairs with the Ctrl-C poll
+  between rounds, and the GIL released. 0.052 s (27x); 2D n = 50,000 0.15 s. Bits identical
+  to the old output on 64 (d, n, seed) cases. `CpuKernelsCommon.hpp` now includes what it uses.
+  `test_sprinkle_kernel_matches_the_interval_bit_for_bit`,
+  `test_sprinkle_releases_the_gil_and_stops_on_ctrl_c`.

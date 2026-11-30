@@ -241,6 +241,7 @@ set(PYCAUSET_SOURCES
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
+    src/causet/Spacetime.cpp
     src/causet/Sprinkler.cpp
 )
 

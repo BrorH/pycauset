@@ -4,10 +4,15 @@
 
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <string>
+
+#include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/ViewValue.hpp"
+#include "pycauset/matrix/DenseMatrix.hpp"
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <intrin.h>
