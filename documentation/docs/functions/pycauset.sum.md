@@ -1,55 +1,42 @@
-﻿# pycauset.sum
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
+# pycauset.sum
 
 ```python
-pycauset.sum(x, axis=None) -> int | float | complex | vector
+pycauset.sum(x, axis=None)
 ```
 
-Return the sum of all elements in a vector or matrix, or of each row or column, like `numpy.sum`.
+The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
+
+Every structure and view is read in place (a causal matrix's sum is its bit count; `C - C.T` is
+summed from C's bits). Float sums are deterministic: the same for any thread count.
 
 ## Parameters
 
-- `x`: A vector or matrix.
-- `axis` (*int or None*): `None` sums everything; `0` sums each column, `1` (or `-1`) each row,
-  as NumPy. For a vector, `0` is the whole sum.
+* **x** (*vector, matrix or array-like*): The operand.
+* **axis** (*int or None*): `None` sums everything; `0` each column, `1` (or `-1`) each row. For a vector, `0` is the whole sum.
 
 ## Returns
 
-- With `axis=None`: an `int` for integer and bool inputs, exact (no wrap-around; `OverflowError`
-  only beyond 128 bits; for a causal matrix `C` the number of relations, counted on the bits); a
-  `float` for real float inputs, a `complex` for complex inputs.
-- With an axis: a vector of NumPy's dtype: `int64` for signed integers and bool, `uint64` for
-  unsigned, the input's own float or complex type otherwise. For a causal matrix,
-  `pc.sum(C, axis=1)` counts each element's future and `axis=0` its past, from the bits. An
-  integer sum beyond int64 raises `OverflowError` (NumPy wraps).
+* **int, float, complex or DenseVector**: With `axis=None`: an exact `int` for integer and bool input (`OverflowError` only beyond 128 bits), `float` for real, `complex` for complex. With an axis: a vector of NumPy's dtype (int64 for signed integers and bool, uint64 for unsigned, the input's float or complex type otherwise); an integer sum beyond 64 bits raises `OverflowError` (NumPy wraps).
 
-Notes:
+## Raises
 
-- Views are respected: scaled views (`3 * A`, integer elements wrap first, as in NumPy),
-  transposes, slices, conjugated views (`x.conj()` / `x.H`), and lazy closures
-  (`pc.sum(C - C.T)` is computed from `C`'s bit count without writing anything out).
-- Float sums are deterministic: same result for any thread count (fixed summation order).
-
-## Exceptions
-
-- Raises `TypeError` if `x` is not a `VectorBase` or `MatrixBase`.
+* **TypeError**: A non-integer axis.
+* **numpy.exceptions.AxisError**: An axis out of range.
 
 ## Examples
 
 ```python
 import pycauset as pc
-import numpy as np
 
-v = pc.vector(np.array([1.0, 2.0, 3.0], dtype=np.float64), dtype="float64")
-assert pc.sum(v) == 6.0
-assert pc.sum(pc.vector([1, 2, 3])) == 6  # an int
-
-z = pc.vector(np.array([1 + 2j, 3 - 4j], dtype=np.complex128), dtype="complex_float64")
-assert pc.sum(z) == (1 + 2j) + (3 - 4j)
-assert pc.sum(z.conj()) == np.conj(pc.sum(z))
+assert pc.sum(pc.vector([1, 2, 3])) == 6
+A = pc.matrix([[1, 2], [3, 4]])
+assert list(pc.sum(A, axis=0)) == [4, 6]
+C = pc.causal_matrix(50, seed=2)
+assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future
 ```
 
 ## See also
 
-- [[docs/functions/pycauset.norm.md|pycauset.norm]]
-- [[docs/functions/pycauset.matrix.md|pycauset.matrix]]
-- [[docs/functions/pycauset.vector.md|pycauset.vector]]
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: norms
+* [[docs/functions/pycauset.max.md|pycauset.max]]: the largest element

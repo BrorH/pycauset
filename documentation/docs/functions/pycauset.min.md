@@ -1,22 +1,46 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.min
 
 ```python
-pycauset.min(a)      # also A.min(); np.min(A) calls it
+pycauset.min(a, axis=None, out=None, keepdims=<no value>, initial=<no value>, where=True)
 ```
 
-NumPy's `min`: the smallest element of a matrix or vector, with the same rules as
-[[docs/functions/pycauset.max.md|pycauset.max]] (exact for every dtype, nan if any element is nan,
-implicit zeros count, empty input raises `ValueError`, only `axis=None`).
+NumPy's `min`: the smallest element of a matrix or vector. Also the method `A.min()`.
 
-## Example
+Exact for every dtype: an `int` for integers (int64 / uint64 beyond 2**53 included), a `bool`
+for bool, a `float` for real floats, a `complex` in NumPy's lexicographic order. As NumPy, nan if
+any element is nan, a structured class's implicit zeros count, and empty input raises. Every
+structure and view is read in place (a causal matrix from its bit count). The answer is kept
+with the object until it changes, saved with it, and is what `A.value_bounds` reports.
+
+## Parameters
+
+* **a** (*matrix, vector or array-like*): The operand.
+* **axis** (*None*): Only None (the whole array).
+* **out** (*None*): Not supported.
+* **keepdims** (*bool*): Only False.
+* **initial** (*<no value>*): Not supported.
+* **where** (*bool*): Only True.
+
+## Returns
+
+* **int, bool, float or complex**: The smallest element.
+
+## Raises
+
+* **ValueError**: Empty input.
+* **TypeError**: A keyword other than its default.
+
+## Examples
 
 ```python
 import pycauset as pc
 
 C = pc.causal_matrix(4)
-assert pc.min(C) == False    # the zeros below the diagonal
+assert pc.min(C) == False   # the zeros below the diagonal
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.max.md|pycauset.max]]
+* [[docs/functions/pycauset.max.md|pycauset.max]]: the largest element
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum

@@ -1233,3 +1233,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   signatures, IDEs and the stub; other keywords still raise TypeError, now Python's), and
   `causal_matrix` names `seed` (its only accepted keyword); `seed` with `populate=False` raises a
   plain TypeError instead of pybind's constructor dump. Stub updated.
+- 5.2 batch 4a (session 11): element-wise ops, products, reductions, bitwise (25), max / min
+  included (they have pages but stay out of `__all__`: the generator and test now cover every
+  function with a page). Stale claims fixed against the code: outer / cross / sum "integers
+  wrap" (value bounds widen), matmul "bit operands promote to int32" (C @ C is int8 / int16 /
+  int32 by n), vecdot "float for real inputs" (an exact int for integers); matmul documents the
+  lazy products.

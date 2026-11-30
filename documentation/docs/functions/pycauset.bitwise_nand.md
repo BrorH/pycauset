@@ -1,40 +1,42 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.bitwise_nand
 
 ```python
-pycauset.bitwise_nand(a, b)    # ~(a & b)
+pycauset.bitwise_nand(a, b)
 ```
 
-Element-wise NAND, `~(a & b)` (no NumPy equivalent). For matrices and vectors of dtype `bool` or an integer dtype.
+Element-wise NAND: `~(a & b)` (no NumPy equivalent).
 
-Works for every structure and view (results are dense). Shapes broadcast as in NumPy (a
-vector is a row). A scalar operand follows NumPy 2: a Python `bool` or `int` takes the integer
-operand's dtype and must fit it (`OverflowError` otherwise; with a `bool` operand a Python int
-gives `int64`); a NumPy scalar or 0-d array brings its own dtype.
-
-dtype rule (NumPy): `bool` op `bool` is `bool`; integer operands promote as NumPy does
-(`int8` op `uint8` is `int16`; `bool` op `int32` is `int32`). Float and complex operands
-raise `TypeError`, as in NumPy.
+For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+(`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result is dense.
 
 ## Parameters
 
-*   **a**, **b** (matrix, vector, NumPy array or scalar; at least one not a scalar): the
-    operands, broadcast together.
+* **a** (*matrix, vector, array-like or scalar*): The left operand (at least one is not a scalar).
+* **b** (*matrix, vector, array-like or scalar*): The right operand.
 
 ## Returns
 
-A dense matrix (or vector) of the result dtype.
+* **matrix or vector**: Of the promoted dtype.
 
-## Example
+## Raises
+
+* **TypeError**: A float or complex operand.
+
+## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
 a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
 b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
-print(pc.bitwise_nand(a, b))
+assert pc.bitwise_nand(a, b).shape == (2, 2)
 ```
 
 ## See also
 
-[[docs/functions/pycauset.bitwise_and.md|bitwise_and]] · [[docs/functions/pycauset.bitwise_or.md|bitwise_or]] · [[docs/functions/pycauset.bitwise_xor.md|bitwise_xor]] · [[docs/functions/pycauset.bitwise_nor.md|bitwise_nor]] · [[docs/functions/pycauset.bitwise_xnor.md|bitwise_xnor]] · [[docs/functions/pycauset.bitwise_not.md|bitwise_not]]
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: NOT

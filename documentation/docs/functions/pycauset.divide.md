@@ -1,61 +1,44 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.divide
 
 ```python
-pycauset.divide(a, b) -> Any
+pycauset.divide(a, b)
 ```
 
-Elementwise division.
+The element-wise quotient `a / b` with NumPy's broadcasting (the `/` operator's function form).
 
-The function form of the `/` operator, with **NumPy-style 2D broadcasting**. Matrices,
-vectors, NumPy arrays and nested lists are accepted: array-like operands are imported into the
-engine first (an ndarray pair used to be divided by NumPy). One operand may be a scalar; two
-scalars raise `TypeError`.
+Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
+operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D array or
+vector is a row). The result keeps a structure when the operation does (two triangles: a
+triangle).
+Two integer or bool operands give the float that holds both: float32 for bool and 8 / 16-bit
+integers, float64 for 32 / 64-bit (NumPy: float64 always), a scalar divisor included.
 
 ## Parameters
 
-- `a`: Left operand (typically a matrix).
-- `b`: Right operand (matrix, vector, array-like or scalar).
+* **a** (*matrix, vector, array-like or scalar*): The left operand.
+* **b** (*matrix, vector, array-like or scalar*): The right operand.
 
 ## Returns
 
-- A new `pycauset` object containing the elementwise division result.
+* **matrix or vector**: Of the broadcast shape.
 
-## Broadcasting rules (2D)
+## Raises
 
-Two shapes `(a_rows, a_cols)` and `(b_rows, b_cols)` are compatible if each dimension is either equal or one of them is `1`. The result shape is:
-
-- `(max(a_rows, b_rows), max(a_cols, b_cols))`
-
-When mixing a matrix with a **1D NumPy array** in an elementwise operation, the array is treated as a **row vector** of shape `(1, n)`.
-
-## Dtype behavior
-
-- If either operand is float/complex, the result is a float/complex type.
-- If neither operand is float/complex (e.g. int/uint/bit), the result is a float that can
-  hold both operand dtypes: `float32` for bit/8-bit/16-bit integers, `float64` for 32/64-bit
-  integers. This holds for a scalar divisor too (`int8 M / 1` is float32). NumPy gives
-  float64 for every integer division.
-
-## Exceptions
-
-- Raises `TypeError` if the operand types are not supported by the `/` operator, or both are
-  scalars.
-- Raises `ValueError` on shapes that do not broadcast.
+* **TypeError**: Two scalars, or an operand of no supported kind.
+* **ValueError**: Shapes that do not broadcast.
 
 ## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
-A = pc.zeros((3, 4), dtype="float64")
-row = np.arange(4, dtype=np.float64)
-
-B = pc.divide(A, row)   # broadcasts (3,4) / (1,4)
-C = A / row             # equivalent
+A = pc.matrix(np.arange(6.0).reshape(2, 3))
+out = pc.divide(A, np.ones(3) * 2)
+np.testing.assert_allclose(np.asarray(out), np.divide(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
 ```
 
 ## See also
 
-- [[docs/functions/pycauset.matmul.md|pycauset.matmul]]
-- [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]]
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product

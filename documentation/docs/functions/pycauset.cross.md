@@ -1,34 +1,36 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.cross
 
 ```python
 pycauset.cross(a, b)
 ```
 
-Returns the 3D cross product of two length-3 vectors.
+The cross product of two vectors of length 3.
+
+Integer results are exact (the dtype widens instead of wrapping).
 
 ## Parameters
 
-*   **a** (vector): A vector of length 3 in NumPy's multiply dtype (integers wrap).
-*   **b** (vector): A vector of length 3 in NumPy's multiply dtype (integers wrap).
+* **a** (*vector*): Length 3.
+* **b** (*vector*): Length 3.
 
 ## Returns
 
-A vector of length 3 in NumPy's multiply dtype (integers wrap).
+* **DenseVector**: Length 3, in NumPy's multiply dtype or a wider integer.
 
 ## Raises
 
-*   `ValueError`: if either input is not of length 3, or both are bool (NumPy's subtract rejects bool).
+* **ValueError**: A length other than 3, or two bool vectors (NumPy's subtract rejects bool).
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-a = pc.vector([1.0, 0.0, 0.0])
-b = pc.vector([0.0, 1.0, 0.0])
-pc.cross(a, b)   # [0, 0, 1]
+c = pc.cross(pc.vector([1.0, 0.0, 0.0]), pc.vector([0.0, 1.0, 0.0]))
+assert list(c) == [0.0, 0.0, 1.0]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.outer.md|pycauset.outer]]
+* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product

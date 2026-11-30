@@ -1,22 +1,38 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.invert
 
 ```python
-pycauset.invert(a)    # ~a
+pycauset.invert(a)
 ```
 
-NumPy's `invert`: element-wise NOT, the same function as
-[[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]. Logical not for dtype `bool`,
-two's-complement not for integer dtypes; float and complex operands raise `TypeError`.
+Element-wise NOT (NumPy's `invert`, the `~` operator): logical for bool, two's complement for integers.
 
-The matrix inverse is [[docs/functions/pycauset.inv.md|pycauset.inv]] (NumPy's `linalg.inv`).
-`pycauset.invert` used to be the inverse: a NumPy name with another meaning (review 3.8 C-7).
+Float and complex operands raise `TypeError`. Every structure and view. The same function as
+`bitwise_not`. The matrix inverse is `inv` (NumPy's `linalg.inv`).
 
-## Example
+## Parameters
+
+* **a** (*matrix or vector*): Of dtype bool or an integer dtype.
+
+## Returns
+
+* **matrix or vector**: Of `a`'s dtype.
+
+## Raises
+
+* **TypeError**: A float or complex operand.
+
+## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
 C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
 np.testing.assert_array_equal(np.asarray(pc.invert(C)), np.invert(np.asarray(C)))
 ```
+
+## See also
+
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: the same function
+* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: AND

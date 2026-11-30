@@ -1,25 +1,41 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.compute_k
 
 ```python
-pycauset.compute_k(matrix: TriangularMatrix (bool), a: float) -> TriangularMatrix (float64)
+pycauset.compute_k(matrix, a)
 ```
 
-Compute the matrix $K = C(aI + C)^{-1}$ for a causal matrix $C$ and scalar $a$.
+K = C (aI + C)^-1 for a causal matrix C and a scalar a, without forming the inverse.
 
-This function uses an optimized column-independent backward substitution algorithm that exploits the binary and sparse nature of $C$.
+A column-wise back substitution over C's bits; K is strictly upper triangular like C.
 
 ## Parameters
 
-*   **matrix** (*TriangularMatrix (bool)*): The input causal matrix $C$.
-*   **a** (*float*): The scalar parameter $a$.
+* **matrix** (*TriangularMatrix*): The causal matrix C (dtype bool, strictly upper triangular; `C.T` gives the transposed K).
+* **a** (*float*): The scalar a (non-zero).
 
 ## Returns
 
-*   **TriangularMatrix (float64)**: The result matrix $K$. For a transposed (past-pointing)
-    `C.T`, the transposed $K$ of `C` (an O(1) view: $(aI + C^T)^{-1}$ commutes with $C^T$).
+* **TriangularMatrix**: K, float64.
 
 ## Raises
 
-*   `TypeError` if `matrix` is not a causal matrix (a `TriangularMatrix` of dtype `bool`).
-*   `ValueError` for a triangle with a diagonal, a window or a scaled view.
-*   `numpy.linalg.LinAlgError` (a `ValueError`) for `a == 0`: $aI + C$ is singular.
+* **TypeError**: `matrix` is not a causal matrix.
+* **ValueError**: A triangle with a diagonal, a window or a scaled view.
+* **numpy.linalg.LinAlgError**: `a == 0` (aI + C is singular).
+
+## Examples
+
+```python
+import numpy as np
+import pycauset as pc
+
+C = pc.causal_matrix(6, seed=3)
+K = pc.compute_k(C, 2.0)
+c = np.asarray(C).astype(float)
+np.testing.assert_allclose(np.asarray(K), c @ np.linalg.inv(2.0 * np.eye(6) + c), atol=1e-12)
+```
+
+## See also
+
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse

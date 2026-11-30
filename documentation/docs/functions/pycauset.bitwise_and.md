@@ -1,45 +1,45 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.bitwise_and
 
 ```python
-pycauset.bitwise_and(a, b)    # a & b
+pycauset.bitwise_and(a, b)
 ```
 
-Element-wise bitwise AND (`a & b`). For matrices and vectors of dtype `bool` or an integer dtype.
+Element-wise AND: `a & b`.
 
-Works for every structure and view. The result keeps the structure the operation implies (it
-was dense; session 10): `&` is zero where either operand is: a triangle or a diagonal operand makes the result
-triangular or diagonal (two causal matrices: the packed bits), and two symmetric operands a
-symmetric result. With a scalar `k`, `& k` (and `| 0`, `^ 0`) keeps a
-triangle or a diagonal, and any `k` keeps a symmetric matrix symmetric. An antisymmetric operand
-gives no symmetry (bitwise operations are not odd), so its results are dense. Values are NumPy's. Shapes broadcast as in NumPy (a
-vector is a row). A scalar operand follows NumPy 2: a Python `bool` or `int` takes the integer
-operand's dtype and must fit it (`OverflowError` otherwise; with a `bool` operand a Python int
-gives `int64`); a NumPy scalar or 0-d array brings its own dtype.
-
-dtype rule (NumPy): `bool` op `bool` is `bool`; integer operands promote as NumPy does
-(`int8` op `uint8` is `int16`; `bool` op `int32` is `int32`). Float and complex operands
-raise `TypeError`, as in NumPy.
+For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+(`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result
+keeps the structure the zeros imply: a triangle or diagonal operand gives a
+triangle or diagonal (two causal matrices: packed bits), two symmetric operands a symmetric one.
 
 ## Parameters
 
-*   **a**, **b** (matrix, vector, NumPy array or scalar; at least one not a scalar): the
-    operands, broadcast together.
+* **a** (*matrix, vector, array-like or scalar*): The left operand (at least one is not a scalar).
+* **b** (*matrix, vector, array-like or scalar*): The right operand.
 
 ## Returns
 
-A matrix (or vector) of the result dtype, structured as above.
+* **matrix or vector**: Of the promoted dtype.
 
-## Example
+## Raises
+
+* **TypeError**: A float or complex operand.
+
+## Examples
 
 ```python
-import pycauset as pc
 import numpy as np
+import pycauset as pc
 
 a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
 b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
-print(pc.bitwise_and(a, b))
+expected = np.bitwise_and(np.asarray(a), np.asarray(b))
+np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
 ```
 
 ## See also
 
-[[docs/functions/pycauset.bitwise_or.md|bitwise_or]] · [[docs/functions/pycauset.bitwise_xor.md|bitwise_xor]] · [[docs/functions/pycauset.bitwise_nand.md|bitwise_nand]] · [[docs/functions/pycauset.bitwise_nor.md|bitwise_nor]] · [[docs/functions/pycauset.bitwise_xnor.md|bitwise_xnor]] · [[docs/functions/pycauset.bitwise_not.md|bitwise_not]]
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: NOT

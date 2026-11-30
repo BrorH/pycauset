@@ -35,21 +35,174 @@ def _extreme(x: Any, which: int, name: str, axis: Any, out: Any, keepdims: Any, 
 
 def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,  # noqa: A001
         where: Any = True) -> Any:
-    """NumPy's ``max``: the largest element of a matrix or vector, exact (an ``int`` for integer
-    dtypes, uint64 included; ``bool`` for bool; nan if any element is nan; complex numbers in
-    NumPy's lexicographic order). Every structure and view (a structured class's implicit zeros
-    count, as in NumPy). Empty input raises ValueError. Only ``axis=None``."""
+    """NumPy's `max`: the largest element of a matrix or vector. Also the method `A.max()`.
+
+    Exact for every dtype: an `int` for integers (int64 / uint64 beyond 2**53 included), a `bool`
+    for bool, a `float` for real floats, a `complex` in NumPy's lexicographic order. As NumPy, nan if
+    any element is nan, a structured class's implicit zeros count, and empty input raises. Every
+    structure and view is read in place (a causal matrix from its bit count). The answer is kept
+    with the object until it changes, saved with it, and is what `A.value_bounds` reports.
+
+    Parameters
+    ----------
+    a : matrix, vector or array-like
+        The operand.
+    axis : None
+        Only None (the whole array).
+    out : None
+        Not supported.
+    keepdims : bool
+        Only False.
+    initial : <no value>
+        Not supported.
+    where : bool
+        Only True.
+
+    Returns
+    -------
+    int, bool, float or complex
+        The largest element.
+
+    Raises
+    ------
+    ValueError
+        Empty input.
+    TypeError
+        A keyword other than its default.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([[1, -7], [3, 2]])
+    assert pc.max(A) == 3 and A.min() == -7
+    assert A.value_bounds == (-7, 3)
+
+    See Also
+    --------
+    min : the smallest element
+    sum : the sum
+    """
     return _extreme(a, 1, "max", axis, out, keepdims, initial, where)
 
 
 def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,  # noqa: A001
         where: Any = True) -> Any:
-    """NumPy's ``min``: the smallest element (as ``max``)."""
+    """NumPy's `min`: the smallest element of a matrix or vector. Also the method `A.min()`.
+
+    Exact for every dtype: an `int` for integers (int64 / uint64 beyond 2**53 included), a `bool`
+    for bool, a `float` for real floats, a `complex` in NumPy's lexicographic order. As NumPy, nan if
+    any element is nan, a structured class's implicit zeros count, and empty input raises. Every
+    structure and view is read in place (a causal matrix from its bit count). The answer is kept
+    with the object until it changes, saved with it, and is what `A.value_bounds` reports.
+
+    Parameters
+    ----------
+    a : matrix, vector or array-like
+        The operand.
+    axis : None
+        Only None (the whole array).
+    out : None
+        Not supported.
+    keepdims : bool
+        Only False.
+    initial : <no value>
+        Not supported.
+    where : bool
+        Only True.
+
+    Returns
+    -------
+    int, bool, float or complex
+        The smallest element.
+
+    Raises
+    ------
+    ValueError
+        Empty input.
+    TypeError
+        A keyword other than its default.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    C = pc.causal_matrix(4)
+    assert pc.min(C) == False   # the zeros below the diagonal
+
+    See Also
+    --------
+    max : the largest element
+    sum : the sum
+    """
     return _extreme(a, 0, "min", axis, out, keepdims, initial, where)
 
 
 def matmul(a: Any, b: Any) -> Any:
-    """Matrix product ``a @ b`` (NumPy's ``matmul``); the engine picks the kernel by structure and dtype."""
+    """The matrix product `a @ b` (NumPy's `matmul`), the engine choosing the kernel by structure and dtype.
+
+    Shapes as NumPy: `(m, k) @ (k, n)` is `(m, n)`, a matrix times a vector `(m, k) @ (k,)` is
+    `(m,)`, `(k,) @ (k, n)` is `(n,)` (a transposed `(1, k)` vector gives the `(1, n)` row), two
+    vectors their dot product. A `BlockMatrix` operand gives a block matrix of lazy blocks.
+
+    Parameters
+    ----------
+    a : matrix, vector or BlockMatrix
+        The left operand.
+    b : matrix, vector or BlockMatrix
+        The right operand (`a`'s columns = `b`'s rows).
+
+    Returns
+    -------
+    matrix, vector or scalar
+        By the operands' ranks.
+
+    Raises
+    ------
+    ValueError
+        The inner dimensions differ.
+    OverflowError
+        An integer entry does not fit in 64 bits.
+
+    Notes
+    -----
+    The values are NumPy's; the result keeps a structure when the product has it:
+
+    | Operands | Result |
+    |---|---|
+    | identity `@` X, X `@` identity | X scaled (X's structure) |
+    | upper triangular `@` upper triangular | `TriangularMatrix` (a diagonal only if both have one) |
+    | causal `@` causal (strict bool triangles) | `TriangularMatrix` of path counts, int8 / int16 / int32 by n |
+    | diagonal `@` diagonal | `DiagonalMatrix` |
+    | diagonal `@` triangular, triangular `@` diagonal | `TriangularMatrix` of the triangle's orientation |
+    | anything else (a lower triangle `T.T` included) | dense |
+
+    Structured products skip structural zeros, so they differ from NumPy only where a skipped
+    `0 * inf` or `0 * nan` would give nan. Integer products are exact: the dtype widens when an
+    entry could leave NumPy's (judged from the operands' value ranges); past 64 bits an entry that
+    does not fit raises `OverflowError` (DType System §5.1).
+
+    A float or complex dense product of at least 16 x 16 and 65,536 elements, and the causal path
+    count, is lazy: it is computed when first read, and `(A @ B) @ x`, `sum`, `trace` of it are
+    computed from `A` and `B` (Lazy Evaluation guide).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    np.testing.assert_array_equal(np.asarray(pc.matmul(A, A)), np.asarray(A @ A))
+    C = pc.causal_matrix(100, seed=1)
+    P = C @ C                       # path counts, int8 (n - 2 = 98)
+    assert P.dtype == "int8"
+
+    See Also
+    --------
+    dot : NumPy's dot
+    matrix_power : repeated products
+    [[guides/Lazy Evaluation.md|Lazy Evaluation]]
+    """
     # The one debug line for a product (the `@` operator has no Python layer; review 3.8 C-21:
     # a wrapper on `@` and this function both logged it).
     if _debug_enabled():
@@ -60,14 +213,39 @@ def matmul(a: Any, b: Any) -> Any:
 
 
 def dot(a: Any, b: Any) -> Any:
-    """Compute a dot product or matrix product, matching NumPy's `np.dot`.
+    """NumPy's `dot`: the inner product of two vectors, otherwise the matrix product.
 
-    Semantics:
-    - vector . vector: scalar inner product (no implicit conjugation).
-    - matrix . matrix: matrix multiplication.
-    - matrix . vector / vector . matrix: matrix-vector product.
+    Parameters
+    ----------
+    a : vector or matrix
+        The first operand.
+    b : vector or matrix
+        The second operand.
 
-    Matrix cases route through `matmul`.
+    Returns
+    -------
+    scalar, vector or matrix
+        Two vectors: a scalar (no conjugation): an exact `int` for integers (past 64 bits
+        `OverflowError`; NumPy wraps), `float` or `complex` otherwise. Otherwise `matmul`'s result.
+
+    Raises
+    ------
+    ValueError
+        Sizes that do not match.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    v = pc.vector([1.0, 2.0, 3.0])
+    assert pc.dot(v, v) == 14.0
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    assert pc.dot(A, pc.vector([1.0, 1.0])).shape == (2,)
+
+    See Also
+    --------
+    matmul : the matrix product
+    vecdot : the conjugate dot product
     """
     native_vector_base = _native.VectorBase
     a_is_vector = native_vector_base is not None and isinstance(a, native_vector_base)
@@ -84,32 +262,224 @@ def dot(a: Any, b: Any) -> Any:
 
 
 def add(a: Any, b: Any) -> Any:
-    """Element-wise `a + b` with NumPy's broadcasting; array-like operands are imported."""
+    """The element-wise sum `a + b` with NumPy's broadcasting (the `+` operator's function form).
+
+    Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
+    operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D array or
+    vector is a row). The result keeps a structure when the operation does (two triangles: a
+    triangle).
+    Integer results are exact: the dtype widens when the operands' values could leave NumPy's
+    result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
+    count in int32 (NumPy keeps bool).
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand.
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the broadcast shape.
+
+    Raises
+    ------
+    TypeError
+        Two scalars, or an operand of no supported kind.
+    ValueError
+        Shapes that do not broadcast.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix(np.arange(6.0).reshape(2, 3))
+    out = pc.add(A, np.ones(3) * 2)
+    np.testing.assert_allclose(np.asarray(out), np.add(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+
+    See Also
+    --------
+    matmul : the matrix product
+    """
     return _ops.elementwise(lambda x, y: x + y, a, b, "add", deps=_OPS_DEPS)
 
 
 def subtract(a: Any, b: Any) -> Any:
-    """Element-wise `a - b` with NumPy's broadcasting; array-like operands are imported."""
+    """The element-wise difference `a - b` with NumPy's broadcasting (the `-` operator's function form).
+
+    Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
+    operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D array or
+    vector is a row). The result keeps a structure when the operation does (two triangles: a
+    triangle).
+    Integer results are exact: the dtype widens when the operands' values could leave NumPy's
+    result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
+    count in int32 (NumPy keeps bool).
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand.
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the broadcast shape.
+
+    Raises
+    ------
+    TypeError
+        Two scalars, or an operand of no supported kind.
+    ValueError
+        Shapes that do not broadcast.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix(np.arange(6.0).reshape(2, 3))
+    out = pc.subtract(A, np.ones(3) * 2)
+    np.testing.assert_allclose(np.asarray(out), np.subtract(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+
+    See Also
+    --------
+    matmul : the matrix product
+    """
     return _ops.elementwise(lambda x, y: x - y, a, b, "subtract", deps=_OPS_DEPS)
 
 
 def multiply(a: Any, b: Any) -> Any:
-    """Element-wise `a * b` with NumPy's broadcasting; array-like operands are imported."""
+    """The element-wise product `a * b` with NumPy's broadcasting (the `*` operator's function form).
+
+    Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
+    operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D array or
+    vector is a row). The result keeps a structure when the operation does (two triangles: a
+    triangle).
+    Integer results are exact: the dtype widens when the operands' values could leave NumPy's
+    result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
+    count in int32 (NumPy keeps bool).
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand.
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the broadcast shape.
+
+    Raises
+    ------
+    TypeError
+        Two scalars, or an operand of no supported kind.
+    ValueError
+        Shapes that do not broadcast.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix(np.arange(6.0).reshape(2, 3))
+    out = pc.multiply(A, np.ones(3) * 2)
+    np.testing.assert_allclose(np.asarray(out), np.multiply(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+
+    See Also
+    --------
+    matmul : the matrix product
+    """
     return _ops.elementwise(lambda x, y: x * y, a, b, "multiply", deps=_OPS_DEPS)
 
 
 def divide(a: Any, b: Any) -> Any:
-    """Element-wise `a / b` with NumPy's broadcasting; array-like operands are imported."""
+    """The element-wise quotient `a / b` with NumPy's broadcasting (the `/` operator's function form).
+
+    Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
+    operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D array or
+    vector is a row). The result keeps a structure when the operation does (two triangles: a
+    triangle).
+    Two integer or bool operands give the float that holds both: float32 for bool and 8 / 16-bit
+    integers, float64 for 32 / 64-bit (NumPy: float64 always), a scalar divisor included.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand.
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the broadcast shape.
+
+    Raises
+    ------
+    TypeError
+        Two scalars, or an operand of no supported kind.
+    ValueError
+        Shapes that do not broadcast.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix(np.arange(6.0).reshape(2, 3))
+    out = pc.divide(A, np.ones(3) * 2)
+    np.testing.assert_allclose(np.asarray(out), np.divide(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+
+    See Also
+    --------
+    matmul : the matrix product
+    """
     return _ops.elementwise(lambda x, y: x / y, a, b, "divide", deps=_OPS_DEPS)
 
 
 def norm(x: Any, ord: Any = None) -> float:
-    """Return the norm of a vector or matrix.
+    """The norm of a vector or matrix with NumPy's `ord` values, computed in the engine (double precision).
 
-    - ord=None: Frobenius norm (matrix) / L2 norm (vector).
-    - ord='fro': Frobenius norm.
-    - ord=2: spectral norm (matrix, largest singular value) / L2 norm (vector).
-    - ord=1, ord=inf, ord='nuc': 1-norm, infinity-norm, nuclear norm.
+    Parameters
+    ----------
+    x : vector, matrix or array-like
+        The operand (array-likes become a dense matrix).
+    ord : None, int, float or str
+        Matrices: `None` / `'fro'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2`
+        (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`),
+        `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p`
+        (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
+
+    Returns
+    -------
+    float
+        The norm.
+
+    Raises
+    ------
+    ValueError
+        An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1`
+        with no columns, `-inf` with no rows) of an empty matrix.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    v = pc.vector([3.0, 4.0])
+    assert pc.norm(v) == 5.0 and pc.norm(v, 1) == 7.0
+    A = pc.matrix([[3.0, 4.0], [0.0, 0.0]])
+    assert pc.norm(A) == 5.0 and pc.norm(A, 1) == 4.0
+
+    See Also
+    --------
+    sum : the sum of the elements
     """
 
     if ord is not None:
@@ -124,17 +494,48 @@ _SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int6
 
 
 def sum(x: Any, axis: int | None = None) -> Any:
-    """Return the sum of all elements in a vector or matrix, like ``numpy.sum``.
+    """The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
 
-    Integer and bool inputs give an exact Python ``int`` (no wrap; ``OverflowError`` beyond
-    128 bits), real floats a ``float``, complex inputs a ``complex``. Float sums are
-    deterministic (fixed summation order, independent of the thread count).
+    Every structure and view is read in place (a causal matrix's sum is its bit count; `C - C.T` is
+    summed from C's bits). Float sums are deterministic: the same for any thread count.
 
-    ``axis=0`` sums each column, ``axis=1`` (or -1) each row, into a vector of NumPy's dtype
-    (int64 / uint64 for integers and bool, the input's float or complex type otherwise): the
-    matrix times a vector of ones, through the engine's products (a causal matrix's row sums,
-    the number of elements in each element's future, are a popcount of its bits). An integer
-    sum that leaves int64 raises OverflowError (NumPy wraps).
+    Parameters
+    ----------
+    x : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None` sums everything; `0` each column, `1` (or `-1`) each row. For a vector, `0` is the
+        whole sum.
+
+    Returns
+    -------
+    int, float, complex or DenseVector
+        With `axis=None`: an exact `int` for integer and bool input (`OverflowError` only beyond 128
+        bits), `float` for real, `complex` for complex. With an axis: a vector of NumPy's dtype
+        (int64 for signed integers and bool, uint64 for unsigned, the input's float or complex type
+        otherwise); an integer sum beyond 64 bits raises `OverflowError` (NumPy wraps).
+
+    Raises
+    ------
+    TypeError
+        A non-integer axis.
+    numpy.exceptions.AxisError
+        An axis out of range.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.sum(pc.vector([1, 2, 3])) == 6
+    A = pc.matrix([[1, 2], [3, 4]])
+    assert list(pc.sum(A, axis=0)) == [4, 6]
+    C = pc.causal_matrix(50, seed=2)
+    assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future
+
+    See Also
+    --------
+    norm : norms
+    max : the largest element
     """
     a = _ops._import_operand(x, deps=_OPS_DEPS)
     if axis is None:
@@ -157,56 +558,374 @@ def sum(x: Any, axis: int | None = None) -> Any:
 
 
 def materialize(a: Any) -> Any:
-    """`a` with its elements stored (materialize.md); an array-like is imported (review 3.8
-    C-10: an ndarray or list raised pybind's TypeError dump)."""
+    """`a` with its elements stored: a lazy result is computed, a view written out; values never change.
+
+    A plain stored matrix is returned as it is. Operations read views and lazy results directly, so
+    this is only worth calling to trade memory for repeated-access speed (for example before
+    millions of single-element reads). An array-like is imported.
+
+    Parameters
+    ----------
+    a : matrix, vector or array-like
+        The object.
+
+    Returns
+    -------
+    matrix or vector
+        Of the same class and dtype, stored.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    C = pc.causal_matrix(100, seed=1)
+    D = C - C.T             # lazy: read from C's bits
+    E = pc.materialize(D)   # the same values, stored
+    assert not E.is_lazy
+
+    See Also
+    --------
+    [[guides/Lazy Evaluation.md|Lazy Evaluation]]
+    """
     return _native.materialize(_ops._import_operand(a, deps=_OPS_DEPS))
 
 def compute_k(matrix: Any, a: float):
-    """
-    Compute K = C(aI + C)^-1.
-    
-    Args:
-        matrix: The causal matrix C (bit TriangularMatrix).
-        a: The scalar a.
-        
-    Returns:
-        A float64 TriangularMatrix representing K.
+    """K = C (aI + C)^-1 for a causal matrix C and a scalar a, without forming the inverse.
+
+    A column-wise back substitution over C's bits; K is strictly upper triangular like C.
+
+    Parameters
+    ----------
+    matrix : TriangularMatrix
+        The causal matrix C (dtype bool, strictly upper triangular; `C.T` gives the transposed K).
+    a : float
+        The scalar a (non-zero).
+
+    Returns
+    -------
+    TriangularMatrix
+        K, float64.
+
+    Raises
+    ------
+    TypeError
+        `matrix` is not a causal matrix.
+    ValueError
+        A triangle with a diagonal, a window or a scaled view.
+    numpy.linalg.LinAlgError
+        `a == 0` (aI + C is singular).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    C = pc.causal_matrix(6, seed=3)
+    K = pc.compute_k(C, 2.0)
+    c = np.asarray(C).astype(float)
+    np.testing.assert_allclose(np.asarray(K), c @ np.linalg.inv(2.0 * np.eye(6) + c), atol=1e-12)
+
+    See Also
+    --------
+    inv : the matrix inverse
     """
     return _ops.compute_k(matrix, a, deps=_OPS_DEPS)
 
 
 def bitwise_not(a: Any) -> Any:
-    """Element-wise NOT (`~a`) of a bool or integer matrix or vector, as NumPy's `invert`."""
+    """Element-wise NOT (NumPy's `invert`, the `~` operator): logical for bool, two's complement for integers.
+
+    Float and complex operands raise `TypeError`. Every structure and view. The complement of a
+    symmetric matrix is symmetric; every other result is dense (the zeros of
+    a triangle become True or -1).
+
+    Parameters
+    ----------
+    a : matrix or vector
+        Of dtype bool or an integer dtype.
+
+    Returns
+    -------
+    matrix or vector
+        Of `a`'s dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    np.testing.assert_array_equal(np.asarray(pc.bitwise_not(C)), np.invert(np.asarray(C)))
+
+    See Also
+    --------
+    invert : NumPy's name
+    bitwise_and : AND
+    """
     return _ops.bitwise_not(a, deps=_OPS_DEPS)
 
 
 def bitwise_and(a: Any, b: Any) -> Any:
-    """Elementwise bitwise AND of two bit matrices or vectors."""
+    """Element-wise AND: `a & b`.
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result
+    keeps the structure the zeros imply: a triangle or diagonal operand gives a
+    triangle or diagonal (two causal matrices: packed bits), two symmetric operands a symmetric one.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    expected = np.bitwise_and(np.asarray(a), np.asarray(b))
+    np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_and(a, b, deps=_OPS_DEPS)
 
 
 def bitwise_or(a: Any, b: Any) -> Any:
-    """Elementwise bitwise OR of two bit matrices or vectors."""
+    """Element-wise OR: `a | b`.
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). Two triangles
+    (or a triangle and a diagonal) give a triangle, two diagonals a diagonal, two
+    symmetric operands (or `A | A.T`) a symmetric result.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    expected = np.bitwise_or(np.asarray(a), np.asarray(b))
+    np.testing.assert_array_equal(np.asarray(pc.bitwise_or(a, b)), expected)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_or(a, b, deps=_OPS_DEPS)
 
 
 def bitwise_xor(a: Any, b: Any) -> Any:
-    """Elementwise bitwise XOR of two bit matrices or vectors."""
+    """Element-wise XOR: `a ^ b`.
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). Structured as `bitwise_or`.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    expected = np.bitwise_xor(np.asarray(a), np.asarray(b))
+    np.testing.assert_array_equal(np.asarray(pc.bitwise_xor(a, b)), expected)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_xor(a, b, deps=_OPS_DEPS)
 
 
 def bitwise_nand(a: Any, b: Any) -> Any:
-    """Elementwise bitwise NAND (NOT AND)."""
+    """Element-wise NAND: `~(a & b)` (no NumPy equivalent).
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result is dense.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    assert pc.bitwise_nand(a, b).shape == (2, 2)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_nand(a, b, deps=_OPS_DEPS)
 
 
 def bitwise_nor(a: Any, b: Any) -> Any:
-    """Elementwise bitwise NOR (NOT OR)."""
+    """Element-wise NOR: `~(a | b)` (no NumPy equivalent).
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result is dense.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    assert pc.bitwise_nor(a, b).shape == (2, 2)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_nor(a, b, deps=_OPS_DEPS)
 
 
 def bitwise_xnor(a: Any, b: Any) -> Any:
-    """Elementwise bitwise XNOR (NOT XOR)."""
+    """Element-wise XNOR: `~(a ^ b)` (no NumPy equivalent).
+
+    For dtype bool and the integer dtypes; float and complex operands raise `TypeError`, as NumPy.
+    Every structure and view; shapes broadcast as NumPy's (a vector is a row). A scalar operand
+    follows NumPy 2: a Python bool or int takes the other operand's dtype and must fit it
+    (`OverflowError` otherwise; a Python int with a bool operand gives int64); a NumPy scalar
+    brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). The result is dense.
+
+    Parameters
+    ----------
+    a : matrix, vector, array-like or scalar
+        The left operand (at least one is not a scalar).
+    b : matrix, vector, array-like or scalar
+        The right operand.
+
+    Returns
+    -------
+    matrix or vector
+        Of the promoted dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
+    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    assert pc.bitwise_xnor(a, b).shape == (2, 2)
+
+    See Also
+    --------
+    bitwise_not : NOT
+    """
     return _ops.bitwise_xnor(a, b, deps=_OPS_DEPS)
 
 
@@ -221,8 +940,39 @@ def inv(a: Any) -> Any:
 
 
 def invert(a: Any) -> Any:
-    """Element-wise NOT (`~a`), NumPy's `invert` (the same as `bitwise_not`). The matrix inverse
-    is `inv` (review 3.8 C-7: `invert` was the inverse, a NumPy name with another meaning)."""
+    """Element-wise NOT (NumPy's `invert`, the `~` operator): logical for bool, two's complement for integers.
+
+    Float and complex operands raise `TypeError`. Every structure and view. The same function as
+    `bitwise_not`. The matrix inverse is `inv` (NumPy's `linalg.inv`).
+
+    Parameters
+    ----------
+    a : matrix or vector
+        Of dtype bool or an integer dtype.
+
+    Returns
+    -------
+    matrix or vector
+        Of `a`'s dtype.
+
+    Raises
+    ------
+    TypeError
+        A float or complex operand.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    np.testing.assert_array_equal(np.asarray(pc.invert(C)), np.invert(np.asarray(C)))
+
+    See Also
+    --------
+    bitwise_not : the same function
+    bitwise_and : AND
+    """
     return _ops.bitwise_not(a, deps=_OPS_DEPS)
 
 
@@ -303,7 +1053,32 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
 
 
 def trace(a: Any) -> Any:
-    """Return the sum of the diagonal elements."""
+    """The sum of the diagonal of a matrix (NumPy's `trace`).
+
+    Computed in the engine for every dtype, structure and view; for a lazy product `A @ B`, from A
+    and B (O(n^2), not the product).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        The matrix (the diagonal runs to min(rows, cols)).
+
+    Returns
+    -------
+    int, float or complex
+        An exact `int` for integer and bool matrices, `float` or `complex` otherwise.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.trace(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) == 5.0
+
+    See Also
+    --------
+    diagonal : the diagonal itself
+    determinant : the determinant
+    """
     return _ops.trace(a, deps=_OPS_DEPS)
 
 
@@ -351,21 +1126,147 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
 
 
 def matrix_power(a: Any, n: int) -> Any:
-    """Integer power of a square matrix (A^n)."""
+    """The integer power `a^n` of a square matrix (NumPy's `linalg.matrix_power`), by repeated squaring.
+
+    `n == 0` gives the identity of `a`'s shape and dtype, `n == 1` `a` itself (as NumPy), `n < 0`
+    the power of the inverse. A float or complex power is a tree of lazy products, so
+    `matrix_power(A, k) @ x` is k matrix-vector products.
+
+    Parameters
+    ----------
+    a : matrix
+        Square.
+    n : int
+        The exponent.
+
+    Returns
+    -------
+    matrix
+        `a^n` (integer powers are exact: the dtype widens instead of wrapping).
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Non-square `a`, or `n < 0` with a singular `a`.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    expected = np.linalg.matrix_power(np.asarray(A), 3)
+    np.testing.assert_allclose(np.asarray(pc.matrix_power(A, 3)), expected)
+
+    See Also
+    --------
+    matmul : one product
+    inv : the inverse
+    """
     return _ops.matrix_power(a, n, deps=_OPS_DEPS)
 
 
 def outer(a: Any, b: Any) -> Any:
-    """Outer product of two vectors."""
+    """The outer product of two vectors: `out[i, j] = a[i] * b[j]`, a dense matrix.
+
+    Any dtype and view of either vector; the lengths may differ. Array-likes are flattened, as
+    NumPy does. Integer results are exact (the dtype widens instead of wrapping).
+
+    Parameters
+    ----------
+    a : vector or array-like
+        The first vector.
+    b : vector or array-like
+        The second vector.
+
+    Returns
+    -------
+    DenseMatrix
+        Of shape `(len(a), len(b))`, in NumPy's multiply dtype or a wider integer.
+
+    Raises
+    ------
+    TypeError
+        A PyCauset matrix operand.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    M = pc.outer(pc.vector([1.0, 2.0]), pc.vector([3.0, 4.0]))
+    assert M[1, 1] == 8.0
+
+    See Also
+    --------
+    vecdot : the inner product
+    """
     return _ops.outer(a, b, deps=_OPS_DEPS)
 
 
 def cross(a: Any, b: Any) -> Any:
-    """Cross product of two 3-element vectors."""
+    """The cross product of two vectors of length 3.
+
+    Integer results are exact (the dtype widens instead of wrapping).
+
+    Parameters
+    ----------
+    a : vector
+        Length 3.
+    b : vector
+        Length 3.
+
+    Returns
+    -------
+    DenseVector
+        Length 3, in NumPy's multiply dtype or a wider integer.
+
+    Raises
+    ------
+    ValueError
+        A length other than 3, or two bool vectors (NumPy's subtract rejects bool).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    c = pc.cross(pc.vector([1.0, 0.0, 0.0]), pc.vector([0.0, 1.0, 0.0]))
+    assert list(c) == [0.0, 0.0, 1.0]
+
+    See Also
+    --------
+    outer : the outer product
+    """
     return _ops.cross(a, b, deps=_OPS_DEPS)
 
 
 def vecdot(a: Any, b: Any) -> Any:
-    """Conjugate dot product: sum(conj(a) * b)."""
+    """The conjugate dot product `sum(conj(a) * b)` (NumPy's `vecdot` of two vectors).
+
+    For real vectors this is `dot`. Computed as `a.conj().dot(b)` (the conjugate is an O(1) view).
+
+    Parameters
+    ----------
+    a : vector
+        Conjugated.
+    b : vector
+        The other vector.
+
+    Returns
+    -------
+    int, float or complex
+        An exact `int` for integer vectors, `float` for real, `complex` for complex.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    a = pc.vector([1 + 1j, 2 + 0j])
+    b = pc.vector([1 - 1j, 3 + 0j])
+    assert pc.vecdot(a, b) == (1 - 1j) * (1 - 1j) + 6
+
+    See Also
+    --------
+    dot : without conjugation
+    """
     return _ops.vecdot(a, b, deps=_OPS_DEPS)
 

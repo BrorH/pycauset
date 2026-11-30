@@ -117,7 +117,9 @@ def documented_functions() -> dict[str, object]:
     import pycauset as pc
 
     out = {}
-    for name in sorted(pc.__all__):
+    # __all__, and the functions with a page that stay out of `import *` (max, min: builtins).
+    paged = {p.stem.split(".", 1)[1] for p in PAGES.glob("pycauset.*.md")}
+    for name in sorted(set(pc.__all__) | paged):
         fn = getattr(pc, name, None)
         if not inspect.isfunction(fn) or not fn.__module__.startswith("pycauset."):
             continue

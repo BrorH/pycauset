@@ -1,32 +1,32 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.trace
 
 ```python
 pycauset.trace(a)
 ```
 
-Returns the sum of the diagonal elements of a square matrix.
+The sum of the diagonal of a matrix (NumPy's `trace`).
+
+Computed in the engine for every dtype, structure and view; for a lazy product `A @ B`, from A
+and B (O(n^2), not the product).
 
 ## Parameters
 
-*   **a** (matrix): A square matrix.
+* **a** (*matrix or array-like*): The matrix (the diagonal runs to min(rows, cols)).
 
 ## Returns
 
-A scalar: the trace (sum of `a[i, i]`).
-
-## Notes
-
-Computed by the engine for every dtype, structure and view: an exact integer for integer matrices, float or complex otherwise (F-059).
+* **int, float or complex**: An exact `int` for integer and bool matrices, `float` or `complex` otherwise.
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-pc.trace(A)   # 5.0
+assert pc.trace(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) == 5.0
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.determinant.md|pycauset.determinant]]
+* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: the diagonal itself
+* [[docs/functions/pycauset.determinant.md|pycauset.determinant]]: the determinant
