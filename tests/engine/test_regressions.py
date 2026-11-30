@@ -3842,3 +3842,29 @@ def test_same_dtype_comparisons_run_in_their_own_type(dt):
         assert pc._debug_last_kernel_trace() == ("cpu.compare.bits" if dt is np.bool_ else "cpu.compare.same")
         row = b[:1]
         np.testing.assert_array_equal(to_np(op(A, pc.matrix(row))), op(a, row), err_msg=op.__name__)
+
+
+@pytest.mark.parametrize("dt", [np.int8, np.uint8, np.int16, np.uint32, np.int64, np.uint64])
+def test_integer_scalar_comparisons_inside_and_outside_the_dtype(dt):
+    # Session 11: an integer scalar that fits the dtype compares in it; one outside the dtype's
+    # range gives every element the same answer (NumPy's values, both sides).
+    import operator
+    info = np.iinfo(dt)
+    a = np.linspace(info.min, info.max, 70 * 3).astype(dt).reshape(3, 70)
+    A = pc.matrix(a)
+    edges = (int(info.max), int(info.min), int(info.max) + 1, int(info.min) - 1)
+    for k in (0, 1, -1, 100, *edges, 2**64, 2**70, -(2**70)):
+        for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
+            want = op(a.astype(object), k)
+            np.testing.assert_array_equal(to_np(op(A, k)), want.astype(bool), err_msg=f"{op.__name__} {k}")
+
+
+def test_comparisons_with_ints_beyond_64_bits_answer_as_numpy():
+    # Session 11: `A < 2**70` raised TypeError (the scalar has no engine dtype); NumPy 2 answers.
+    import operator
+    a = np.array([[1.5, -3.0], [float(2**65), 7.0]])
+    for k in (2**64, 2**70, -(2**70)):
+        for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
+            np.testing.assert_array_equal(to_np(op(pc.matrix(a), k)), op(a, k))
+            v = np.array([1, 2], dtype=np.int16)
+            np.testing.assert_array_equal(to_np(op(pc.vector(v), k)), op(v, k))

@@ -9,6 +9,7 @@
 #include "binding_warnings.hpp"
 #include "numpy_dtypes.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -317,5 +318,33 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other) {
     }
     return nullptr;
 }
+
+// `a op k` for a Python int k beyond 64 bits (NumPy 2 answers these comparisons; the scalar
+// does not convert to an engine dtype, so it raised TypeError). Every integer or bool element is
+// on one side of k: a dense bool matrix of one value. A float or complex `a` compares with
+// float(k), as NumPy's. Null when `other` is not such an int.
+inline std::unique_ptr<MatrixBase> huge_int_compare(const MatrixBase& a, const py::object& other, pycauset::CompareOp op) {
+    if (!PyLong_Check(other.ptr()) || PyBool_Check(other.ptr())) return nullptr;
+    int overflow = 0;
+    (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
+    if (overflow == 0) return nullptr;  // fits int64
+    if (overflow > 0) {
+        unsigned long long u = PyLong_AsUnsignedLongLong(other.ptr());
+        if (!(u == static_cast<unsigned long long>(-1) && PyErr_Occurred())) return nullptr;  // fits uint64
+        PyErr_Clear();
+    }
+    const DataType dt = a.get_data_type();
+    if (is_complex_dtype(dt) || is_real_float_dtype(dt)) {
+        const auto k = compare_operand(py::float_(other));
+        return k ? pycauset::compare(a, *k, op) : nullptr;
+    }
+    using C = pycauset::CompareOp;
+    const bool above = overflow > 0;  // k above every element
+    const bool truth = above ? (op == C::Ne || op == C::Lt || op == C::Le) : (op == C::Ne || op == C::Gt || op == C::Ge);
+    auto out = std::make_unique<pycauset::DenseMatrix<bool>>(a.rows(), a.cols(), std::string());
+    if (truth) out->fill(true);
+    return out;
+}
+
 
 }  // namespace pycauset_bindings::numpy_import

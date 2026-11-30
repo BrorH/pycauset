@@ -330,10 +330,13 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
-    const auto b = compare_operand(other);
-    if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     auto row = pycauset::as_row_matrix(v);
-    auto out = pycauset::compare(*row, *b, op);
+    std::unique_ptr<MatrixBase> out = huge_int_compare(*row, other, op);
+    if (!out) {
+        const auto b = compare_operand(other);
+        if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+        out = pycauset::compare(*row, *b, op);
+    }
     if (out->rows() != 1) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), v.is_transposed()).release()));
 }

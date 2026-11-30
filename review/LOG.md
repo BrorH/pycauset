@@ -1281,3 +1281,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   row's results are packed eight per multiply (0x0102040810204080) instead of one bit at a
   time. n = 1024: int8 a == b 3.9 -> 0.095 ms (NumPy 0.15), int32 0.84 -> 0.20 (0.53), float64
   0.51 -> 0.25 (0.85), bool 4.7 -> 0.013 (0.09). `test_same_dtype_comparisons_run_in_their_own_type`.
+- Comparisons with a scalar (session 11): an integer scalar that fits the integer dtype compares
+  in it (int8 A >= 2: 0.22 -> 0.086 ms, NumPy 0.082); one outside it answers every element at
+  once. Found: a Python int beyond 64 bits raised TypeError in a comparison (NumPy 2 answers):
+  integer and bool operands get a constant dense result, float / complex ones compare with
+  float(k). `test_integer_scalar_comparisons_inside_and_outside_the_dtype`,
+  `test_comparisons_with_ints_beyond_64_bits_answer_as_numpy`.

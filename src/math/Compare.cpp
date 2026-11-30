@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <cstring>
 #include <atomic>
 #include <complex>
@@ -258,9 +259,29 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                             if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
                             xs = buf.get();
                         }
-                        for (uint64_t i = r0; i < r1; ++i) {
-                            const T* xr = xs + (i - r0) * cols;
-                            row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], k); });
+                        // An integer scalar that fits the integer dtype compares in it (exact; the
+                        // mixed int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x
+                        // NumPy). One outside it gives every element the same answer.
+                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                            if (std::in_range<T>(k)) {
+                                const T kk = static_cast<T>(k);
+                                for (uint64_t i = r0; i < r1; ++i) {
+                                    const T* xr = xs + (i - r0) * cols;
+                                    row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], kk); });
+                                }
+                            } else {
+                                const bool all = cmp<O>(std::numeric_limits<T>::min(), k);
+                                const uint64_t nw = (cols + 63) / 64;
+                                const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
+                                for (uint64_t i = r0; i < r1; ++i)
+                                    for (uint64_t q = 0; q < nw; ++q)
+                                        words[i * stride + q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
+                            }
+                        } else {
+                            for (uint64_t i = r0; i < r1; ++i) {
+                                const T* xr = xs + (i - r0) * cols;
+                                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], k); });
+                            }
                         }
                     });
                     if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
