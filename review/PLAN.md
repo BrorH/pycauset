@@ -432,7 +432,7 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       payoff for the cost, session 11): the shift of other matrices (`A - lambda I` of a dense A
       is a copy) and of closures; L1's cast views of dense integer matrices (`2.5 * A`: at most
       2x memory). Revisit with L3.
-- [~] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
+- [x] L3 `ExprNode`: sums, products with chain ordering, powers, inverse-as-solve;
       matvec/trace/sum/diag consumers; asymptotic tests via kernel trace
       Session 11, L3.1 done (LAZY.md "L3 implementation plan"): deferred storage instead of a node
       class. `A @ B` (float / complex dense, >= 2^16 elements) and the path count `C @ C` return the
@@ -455,7 +455,13 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       -> 72 ms) but every later product 8x slower than eager's cached inverse (5.9 vs 0.76 ms:
       two triangular solves vs one gemv), the NumPy habit `Ai = inv(A); Ai @ v ...` included;
       switching after a few uses would make the bits depend on the call history (§3 rule 1).
-      `pc.solve` is the one-shot solve. Next: L3.2
+      `pc.solve` is the one-shot solve. L3.4 (sums `aA + bB` read by matvec) not adopted for
+      the same reason: two matvecs per product instead of one over the stored sum pays once and
+      loses from the third product on, and iterative eigensolvers (the use) apply it many
+      times. L3.5 (chain ordering) is the pairwise rule at creation: `P @ X` with P pending
+      takes the cheaper association by multiply-add count (`reordered_product`), so a chain is
+      ordered as it is built. Closed; `diagonal(A @ B)` (O(n^2)) is left as a possible
+      consumer. Was next: L3.2
       `inv(A)` as a solve, L3.3 `matrix_power(C, k) @ v`, L3.4 sums `aA + bB` for matvec, `diagonal`.
 - [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
 - [ ] L5 Element-wise fusion via sum nodes (only after F-012; benchmark gate)

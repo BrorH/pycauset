@@ -1214,3 +1214,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   many `Ai @ v` got slower; a switch after k uses would make the bits depend on history (LAZY.md
   §3 rule 1). Backed out; kept: `realize` refuses a produced storage that is shared (adopting it
   would take it from its other owner, e.g. a cached result's clone).
+- PLAN L3 closed (session 11): L3.1 products and views, L3.3 float powers, L3.5 pairwise chain
+  ordering at creation are in; L3.2 (inverse as solve) and L3.4 (sums for matvec) not adopted:
+  both make each repeated product slower than eager's stored result (measured for L3.2; for L3.4
+  two passes over n^2 per matvec instead of one), and their use is repeated products.
