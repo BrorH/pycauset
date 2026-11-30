@@ -13,7 +13,7 @@ The core goals are:
 
 Python implementation:
 
-- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration (`block_matmul`, `block_add`, `block_sub`, `block_mul`, `block_div`).
+- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration (`block_matmul`; elementwise `+ - * /` go through the operators).
 - `python/pycauset/_internal/submatrix_view.py`: `SubmatrixView` (no-copy rectangular view).
 - `python/pycauset/_internal/thunks.py`: `ThunkBlock` (lazy, cached per-block evaluation).
 - `python/pycauset/_internal/persistence.py`: `matrix_type=BLOCK` save/load support via a sidecar directory.

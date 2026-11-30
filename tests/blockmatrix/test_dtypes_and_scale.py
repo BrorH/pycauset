@@ -114,7 +114,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         self._close(dense_left, dense_right, expected)
 
     def test_mixed_dtype_elementwise_add_matches_dense(self):
-        from pycauset._internal.blockmatrix import BlockMatrix, block_add
+        from pycauset._internal.blockmatrix import BlockMatrix
 
         a = b = expected = None
         try:
@@ -125,7 +125,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             right = BlockMatrix([[b]])
 
             expected = pycauset.matrix([[1.5, 3.5], [5.5, 7.5]], dtype="float32")
-            out = block_add(left, right)
+            out = left + right
 
             for i in range(2):
                 for j in range(2):
@@ -214,7 +214,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_set_block_makes_existing_thunk_stale(self):
-        from pycauset._internal.blockmatrix import BlockMatrix, block_add
+        from pycauset._internal.blockmatrix import BlockMatrix
         from pycauset._internal.thunks import StaleThunkError
 
         a1 = b1 = a2 = None
@@ -226,7 +226,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
 
             left = BlockMatrix([[a1]])
             right = BlockMatrix([[b1]])
-            out = block_add(left, right)
+            out = left + right
 
             # Trigger evaluation to populate cache.
             self.assertEqual(out.get(0, 0), 3.0)

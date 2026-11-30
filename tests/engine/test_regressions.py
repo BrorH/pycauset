@@ -3711,3 +3711,19 @@ def test_value_bounds_choose_the_elementwise_dtype():
     # Broadcasting: a vector row against a matrix.
     r = i8([[100, 1], [2, 3]]) + pc.vector(np.array([100, 1], dtype=np.int8))
     assert r.dtype == "int16" and to_np(r).tolist() == [[200, 2], [102, 4]]
+
+
+def test_phase_4_1_public_methods_the_coverage_run_found_unexecuted():
+    # Session 11 coverage pass (PLAN 4.1): public methods no test called.
+    from pycauset._internal.persistence import _Cursor, _decode_value, _encode_value
+    from pycauset._internal.submatrix_view import SubmatrixView
+
+    c = pc.causet(n=12, seed=4)
+    assert len(c) == 12 and repr(c).startswith("<CausalSet n=12")
+    st = pc.spacetime.MinkowskiDiamond(2)
+    assert repr(st) == "MinkowskiDiamond(dimension=2)"
+    assert st.is_causal([0.1, 0.0], [0.6, 0.05]) and not st.is_causal([0.1, 0.0], [0.2, 0.4])
+    v = SubmatrixView(pc.matrix(np.arange(9.0).reshape(3, 3)), 1, 1, 2, 2)
+    assert str(v) == repr(v)
+    for value in (-5, -(2**63), 2**64 - 1, 3, True, 1.5):
+        assert _decode_value(_Cursor(_encode_value(value))) == value

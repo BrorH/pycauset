@@ -1,4 +1,4 @@
-from pycauset._internal.blockmatrix import BlockMatrix, block_add
+from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.thunks import StaleThunkError, ThunkBlock
 
 import pytest
@@ -42,7 +42,7 @@ def test_block_add_creates_thunks_and_is_lazy_on_repr():
     left = BlockMatrix([[A]])
     right = BlockMatrix([[B]])
 
-    out = block_add(left, right)
+    out = (left + right)
     blk = out.get_block(0, 0)
     assert isinstance(blk, ThunkBlock)
 
@@ -58,7 +58,7 @@ def test_block_add_evaluates_on_element_access():
     A = ToyMatrix([[1, 2], [3, 4]], counters=counters)
     B = ToyMatrix([[10, 20], [30, 40]], counters=counters)
 
-    out = block_add(BlockMatrix([[A]]), BlockMatrix([[B]]))
+    out = (BlockMatrix([[A]]) + BlockMatrix([[B]]))
 
     assert out.get(0, 0) == 11
     assert out.get(1, 1) == 44
@@ -76,7 +76,7 @@ def test_block_add_aligns_partitions_by_refinement_union():
     left = BlockMatrix([[A]]).refine_partitions(row_partitions=[0, 1, 2], col_partitions=[0, 1, 2])
     right = BlockMatrix([[B]])
 
-    out = block_add(left, right)
+    out = (left + right)
 
     assert out.block_rows == 2
     assert out.block_cols == 2
@@ -95,7 +95,7 @@ def test_block_add_stale_thunk_raises_after_input_version_changes():
     left = BlockMatrix([[A]])
     right = BlockMatrix([[B]])
 
-    out = block_add(left, right)
+    out = (left + right)
 
     left.set_block(0, 0, A)
 
@@ -112,10 +112,27 @@ def test_block_add_stale_thunk_raises_when_leaf_version_changes_even_if_parent_d
     left = BlockMatrix([[A]]).refine_partitions(row_partitions=[0, 1, 2], col_partitions=[0, 1, 2])
     right = BlockMatrix([[B]])
 
-    out = block_add(left, right)
+    out = (left + right)
     assert out.get(0, 0) == 11
 
     # Mutate leaf in-place; no BlockMatrix.set_block() call.
     A[1, 1] = 9
     with pytest.raises(StaleThunkError):
         out.get(0, 0)
+
+
+def test_block_matrix_transpose_and_thunk_indexing():
+    # Phase 4.1 (session 11): public methods the coverage run found unexecuted.
+    import pycauset as pc
+
+    import numpy as np
+
+    a = pc.matrix(np.arange(4.0).reshape(2, 2))
+    b = pc.matrix(np.ones((2, 2)))
+    bm = BlockMatrix([[a, b]])
+    np.testing.assert_array_equal(np.asarray(bm.transpose()), np.asarray(bm.T))
+    out = BlockMatrix([[a]]) + BlockMatrix([[b]])
+    blk = out.get_block(0, 0)
+    assert blk[1, 1] == 4.0 and str(blk) == repr(blk)
+    with pytest.raises(TypeError):
+        blk[0]

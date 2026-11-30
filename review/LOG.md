@@ -1153,3 +1153,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Branches (maintainer asked to consolidate onto main): planned and listed in NEXT.md; pushing to
   main, tags or deleting branches needs the maintainer's permission in this environment (the tag
   push was refused), so it waits for them.
+- PLAN 4.1 (session 11), Python half: a coverage run of the full suite listed 14 public functions
+  never executed. The module wrappers `block_add` / `block_sub` / `block_mul` / `block_div`
+  duplicated the BlockMatrix operators (same `_block_elementwise` call) and are removed; the
+  others (CausalSet len / repr, MinkowskiDiamond repr / is_causal, SubmatrixView str, the
+  block-manifest value codec, BlockMatrix transpose and thunk indexing) are tested now
+  (`test_phase_4_1_public_methods_the_coverage_run_found_unexecuted`,
+  `test_block_matrix_transpose_and_thunk_indexing`). The C++ half (gcov) follows.

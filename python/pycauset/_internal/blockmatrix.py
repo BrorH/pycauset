@@ -755,19 +755,3 @@ def _scalar_dtype(grid_dtype: str | None, fn: Any) -> str | None:
         return None
     pc = _get_pycauset()
     return str(fn(pc.zeros((1, 1), dtype=grid_dtype)).dtype)
-
-
-def block_add(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
-    return _block_elementwise("add", left, right)
-
-
-def block_sub(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
-    return _block_elementwise("sub", left, right)
-
-
-def block_mul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
-    return _block_elementwise("mul", left, right)
-
-
-def block_div(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
-    return _block_elementwise("div", left, right)
