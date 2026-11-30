@@ -223,7 +223,9 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuLinalg.cpp
     src/math/Eigen.cpp
     src/math/LinearAlgebra.cpp
+    src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
+    src/math/Conversions.cpp
     src/math/ViewRead.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp

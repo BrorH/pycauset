@@ -311,6 +311,12 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
       bind_matrix.cpp 1769 -> 1043 lines (indexing into `src/bindings/matrix_indexing.hpp`);
       CpuSolver.cpp is 864 lines after the earlier kernel-file splits; `__init__.py` waits for
       4.4 (its wrappers need `_OPS_DEPS`, a module split there is a circular import).
+  - session 11: ScalarOps.cpp (1,504) -> ScalarOps.cpp (1,086: kernels, views, entry points) +
+    Conversions.cpp (469: convert, write_out, pack_as, has_structure, diagonal_from_vector; the
+    exact multiply-by-one shared through the internal `src/math/ScalarOpsDetail.hpp`).
+    LinearAlgebra.cpp (1,969) -> LinearAlgebra.cpp (1,378: element-wise, vectors, matvec,
+    matmul) + Decompositions.cpp (645: LAPACK solvers, eigen, norms, rank, pinv, compute_k).
+    Pure moves. Open: `__init__.py` (with 4.4).
   - session 9: CpuSolver.cpp (2,574 lines) -> CpuMatmul.cpp, CpuElementwise.cpp,
     CpuIterative.cpp, CpuSolver.cpp (vector ops, norms, svd, solve) + internal
     CpuKernelsCommon.hpp. bind_matrix.cpp 2,268 -> 1,784 lines: the NumPy importer shared

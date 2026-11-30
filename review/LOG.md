@@ -1171,3 +1171,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   design (non-AVX2 loops, CUDA's pinning budget, kernel contracts), listed in DEADCODE.md.
   Found: writing into an identity raised RuntimeError, into a scaled identity TypeError; every
   write now checks for an identity first (TypeError, "read-only"), as UnitVector does.
+- PLAN 4.2 (session 11): the two files that grew past 1,500 lines in sessions 10-11 are split by
+  pure moves. ScalarOps.cpp -> + Conversions.cpp (the conversions; `run_exact` moved from an
+  anonymous namespace into `pycauset::detail`, declared in src/math/ScalarOpsDetail.hpp).
+  LinearAlgebra.cpp -> + Decompositions.cpp (everything LAPACK). Gates unchanged.

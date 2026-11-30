@@ -76,7 +76,7 @@ When PyCauset underpromotes, it means:
 There is no silent widening of intermediates “for accuracy” in the default path.
 
 Linear algebra is the exception: `solve`, `inv`, `det`, `lstsq`, `svd` and the other LAPACK
-operations compute in NumPy's LAPACK dtype (`lapack_dtype` in `math/LinearAlgebra.cpp`):
+operations compute in NumPy's LAPACK dtype (`lapack_dtype` in `math/Decompositions.cpp`):
 integers and bit in float64, float16 / float32 in float32, a float32 with a float64 operand in
 float64 (`solve(float32, float64)` is float64, as in NumPy).
 
