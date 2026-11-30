@@ -1342,4 +1342,18 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   was unused (added only for an extension-module suffix now); the C++ job's runner died at
   `-j 2` (memory): `-j 1`, 120 minutes. A newer push now cancels a run in progress
   (`concurrency`): every push had started its own four-hour sanitizer run.
+- PLAN 6.7, slicing and conversions (session 11; a panel of causal-set operations against
+  NumPy found them). Slices of bool matrices, `copy()` of any dense window, and slices of
+  structured matrices (`C[a:b, c:d]` of a causal matrix) went element by element: 75-90 ms for a
+  1900 x 2950 window in every dtype (NumPy 1-13 ms). `window_copy` (math/Conversions.cpp) copies
+  rows in bulk and in parallel: bit rows shifted a word at a time (a triangle's zeros before its
+  first column included), other dtypes read by the class's row reader in their own type; slicing,
+  gather and the write-out of a dense window use it, and `pack_as(DENSE)` returns the write-out
+  (or one storage copy) instead of a second element-by-element copy. Bits unpack to bytes eight
+  at a time (a table of 256 words; `unpack_bits`), and a causal matrix exports straight from its
+  rows. The bool input check of `pc.causal_matrix` reads words (it widened to int64 rows). n =
+  4000: `C[100:2000, 50:3000]` 144 -> 0.27 ms (NumPy 0.54), bool slice 85 -> 0.4, float64 window
+  copy 89 -> 8 (NumPy 16.5), `np.asarray(C)` 5.0 -> 0.8 (NumPy's copy 1.2), `pc.causal_matrix(A)`
+  38 -> 1.2-4.3. `test_windows_slices_and_copies_read_rows_in_bulk`,
+  `test_causal_matrix_input_checks_bits_by_words`.
 

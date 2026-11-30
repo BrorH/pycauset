@@ -13,6 +13,8 @@
 // then read element by element.
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -38,18 +40,33 @@ inline constexpr bool has_raw_rows_v =
            std::is_same_v<Src, SymmetricMatrix<T>> || std::is_same_v<Src, DiagonalMatrix<T>>);
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element
-// 64 w + k) into bytes.
+// 64 w + k) into bytes, eight at a time from a byte of the row (one table load: byte -> eight 0 / 1
+// bytes; bit by bit, np.asarray of a causal matrix ran at 0.22x NumPy's copy, session 11).
+inline constexpr auto kSpreadByte = [] {
+    std::array<uint64_t, 256> t{};
+    for (uint64_t v = 0; v < 256; ++v)
+        for (uint64_t k = 0; k < 8; ++k) t[v] |= ((v >> k) & 1u) << (8 * k);
+    return t;
+}();
+static_assert(std::endian::native == std::endian::little, "unpack_bits reads the words' bytes in order");
 inline void unpack_bits(const uint64_t* __restrict words, uint64_t b0, uint64_t len, bool* __restrict out) {
     uint64_t k = 0;
-    while (k < len) {
-        const uint64_t b = b0 + k;
-        uint64_t w = words[b / 64] >> (b % 64);
-        const uint64_t take = std::min<uint64_t>(64 - b % 64, len - k);
-        for (uint64_t q = 0; q < take; ++q, w >>= 1) out[k + q] = (w & 1u) != 0;
-        k += take;
+    for (; k < len && (b0 + k) % 8; ++k) out[k] = ((words[(b0 + k) / 64] >> ((b0 + k) % 64)) & 1u) != 0;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(words);
+    for (; k + 8 <= len; k += 8) {
+        const uint64_t v = kSpreadByte[bytes[(b0 + k) / 8]];
+        std::memcpy(out + k, &v, 8);
     }
+    for (; k < len; ++k) out[k] = ((words[(b0 + k) / 64] >> ((b0 + k) % 64)) & 1u) != 0;
 }
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
+// 64 bits of a packed row of nw words from bit o on (zero past the row; rows are zero-padded).
+inline uint64_t bits64_at(const uint64_t* words, uint64_t nw, uint64_t o) {
+    const uint64_t q = o / 64, s = o % 64;
+    uint64_t v = q < nw ? words[q] >> s : 0;
+    if (s && q + 1 < nw) v |= words[q + 1] << (64 - s);
+    return v;
+}
 
 // dst[(i - i0) * cols + j] = f(col(j)[i - first(j)]) for j in [0, jn) and i in
 // [max(i0, start(j)), i1), start(j) >= first(j): a

@@ -3928,3 +3928,49 @@ def test_bit_closure_written_out_in_parallel():
     c = to_np(C).astype(np.int64)
     for X, want in ((C + C.T, c + c.T), (C - C.T, c - c.T), (2 * (C + C.T), 2 * (c + c.T))):
         np.testing.assert_array_equal(to_np(pc.materialize(X)), want)
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "int32", "float32", "float64", "complex128"])
+def test_windows_slices_and_copies_read_rows_in_bulk(dtype):
+    # Session 11: slices of bool matrices, copy() of any dense window and slices of structured
+    # matrices went element by element (75-90 ms for a 1900 x 2950 window; NumPy 1-13 ms). Now
+    # whole rows (bit rows shifted a word at a time); the values are NumPy's.
+    rng = np.random.default_rng(7)
+    a = (rng.random((150, 140)) * 5).astype(dtype) if dtype != "bool" else rng.random((150, 140)) < 0.5
+    A = pc.matrix(a)
+    keys = [(slice(3, 120), slice(5, 133)), (slice(0, 150, 3), slice(64, 128)), (slice(None), slice(1, 2)),
+            ([4, 9, 4, 100], slice(60, 139)), (slice(10, 11), slice(0, 140)), (7, slice(3, 77)), (slice(2, 90), 5)]
+    for key in keys:
+        np.testing.assert_array_equal(to_np(A[key]), a[key], err_msg=str(key))
+        np.testing.assert_array_equal(to_np(A[key].copy()) if hasattr(A[key], "copy") else to_np(A[key]), a[key])
+        np.testing.assert_array_equal(to_np(A.T[key[::-1]]), a.T[key[::-1]], err_msg=f"T {key}")
+    if dtype == "bool":
+        C = pc.causet(n=300, seed=3).C
+        c = to_np(C).astype(bool)
+        for key in [(slice(10, 250), slice(5, 290)), (slice(100, 101), slice(None)), ([299, 0, 150], slice(0, 300)),
+                    (slice(0, 300, 7), slice(130, 200))]:
+            np.testing.assert_array_equal(to_np(C[key]), c[key], err_msg=str(key))
+            np.testing.assert_array_equal(to_np(C.T[key]), c.T[key], err_msg=f"T {key}")
+        np.testing.assert_array_equal(np.asarray(C), c)  # rows unpacked from the triangle
+    else:
+        sq = a[:140, :140]
+        for st, want in (("triangular", np.triu(sq, 1)), ("symmetric", np.triu(sq) + np.triu(sq, 1).T)):
+            if st == "symmetric" and dtype == "int8":
+                continue
+            M = pc._native._pack_as(pc.matrix(want), st, False)
+            keys = ((slice(10, 100), slice(20, 139)), ([5, 130, 5], slice(0, 140)), (slice(0, 140, 9), slice(64, 65)))
+            for key in keys:
+                np.testing.assert_array_equal(to_np(M[key]), want[key], err_msg=f"{st} {key}")
+
+
+def test_causal_matrix_input_checks_bits_by_words():
+    # Session 11: the bool input check widened the bits to int64 rows (40 ms at n = 4000).
+    a = np.triu(np.random.default_rng(1).random((130, 130)) < 0.4, 1)
+    C = pc.causal_matrix(a)
+    np.testing.assert_array_equal(to_np(C), a)
+    for i, j in ((0, 0), (64, 63), (129, 129), (65, 0), (127, 64)):
+        b = a.copy()
+        b[i, j] = True
+        with pytest.warns(pc.PyCausetWarning, match="lower triangle"):
+            D = pc.causal_matrix(b)
+        np.testing.assert_array_equal(to_np(D), np.triu(b, 1))

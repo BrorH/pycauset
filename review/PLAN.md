@@ -655,7 +655,10 @@ are engine-owned metadata on the storage).
       triangle; transposes written out by 64 x 64 bit blocks: `C != D` 22 -> 0.15 ms, `C & C.T`
       19 -> 2.3, NumPy 2.4 / 9.0), **`C + C.T` written out** on the pool (107 -> 12 ms),
       **`longest_chain` / `layers`** native (50 -> 1.5 ms; any labelling). Left from the audit:
-      nothing serial; next, the rest of the list above against NumPy.
+      nothing serial. Done besides (session 11, a panel against NumPy): slicing and window copies
+      in bulk (`C[a:b, c:d]` 144 -> 0.27 ms; any dense window's copy 80-90 -> 6-8 ms), bits
+      unpacked eight at a time (`np.asarray(C)` 5.0 -> 0.8 ms), the `causal_matrix` input check by
+      words (38 -> 1.2-4.3 ms). Below NumPy in the panel: `C * 2 + 1` (0.88x).
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs

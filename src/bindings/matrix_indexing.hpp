@@ -287,6 +287,22 @@ inline std::shared_ptr<DenseMatrix<T>> slice_dense_matrix(const DenseMatrix<T>& 
         }
     }
 
+    // Bits, contiguous columns: whole words shifted into place (window_copy). Element by element
+    // a 1900 x 2950 window took 85 ms (NumPy 3.5; session 11).
+    if constexpr (std::is_same_v<T, bool>) {
+        if (!(r.is_array && c.is_array) && !c.is_array && (c.is_scalar || c.step == 1) &&
+            mat.get_scalar() == std::complex<double>(1.0, 0.0)) {
+            std::vector<uint64_t> rows(slice_length(r));
+            for (uint64_t k = 0; k < rows.size(); ++k)
+                rows[k] = r.is_array ? r.indices[k]
+                                     : r.is_scalar ? r.index
+                                                   : static_cast<uint64_t>(r.start + static_cast<py::ssize_t>(k) * r.step);
+            const uint64_t c0 = c.is_scalar ? c.index : static_cast<uint64_t>(c.start);
+            if (auto w = pycauset::window_copy(mat, rows, c0, slice_length(c)))
+                return std::shared_ptr<DenseMatrix<T>>(static_cast<DenseMatrix<T>*>(w.release()));
+        }
+    }
+
     if (r.is_array && c.is_array) {
         const uint64_t len_r = slice_length(r);
         const uint64_t len_c = slice_length(c);
@@ -1007,7 +1023,15 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
             return dense_getitem(typed, key);  // windows of dense matrices are views
         } else {
             if (auto w = principal_window(mat, parsed)) return *w;
-            return gather(mat, select(parsed));  // a copy (structured storage has no window view)
+            const Selection sel = select(parsed);
+            // Contiguous columns: rows read in bulk (window_copy); element by element, C[100:2000,
+            // 50:3000] of a causal matrix took 74 ms (session 11).
+            bool consecutive = !sel.one_d && !sel.cols.empty();
+            for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
+            if (consecutive && !sel.rows.empty())
+                if (auto w = pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size()))
+                    return py::cast(std::shared_ptr<MatrixBase>(w.release()));
+            return gather(mat, sel);  // a copy (structured storage has no window view)
         }
     });
 }

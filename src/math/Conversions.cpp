@@ -7,6 +7,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/TileRead.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
 
@@ -232,6 +233,12 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         });
         if (out) return out;
     }
+    // A window of a dense matrix in its own dtype: its rows in bulk (window_copy).
+    if (dt == in && keep == Keep::Dense && a.is_subview() && !a.is_transposed()) {
+        std::vector<uint64_t> all(rows);
+        for (uint64_t i = 0; i < rows; ++i) all[i] = i;
+        if (auto w = window_copy(a, all, 0, cols)) return w;
+    }
     // Multiplying by one in the target type is an exact conversion (ints, floats, complex).
     return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1), keep == Keep::Structure);
 }
@@ -367,6 +374,24 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     const uint64_t cols = a.cols();
     std::atomic<bool> nonbinary{false}, lower{false};
     debug_trace::set_last("causal_input_check");
+    // Bits (the usual input, a NumPy bool array): only "lower" can hold, read from the words of
+    // columns 0 .. i of each row. (Through int64 rows: 40 ms at n = 4000, session 11.)
+    if (const auto* b = dynamic_cast<const DenseMatrix<bool>*>(&a); b && is_plain(a) && !a.is_subview()) {
+        const uint64_t* w = b->data();
+        const uint64_t stride = b->stride_bytes() / 8;
+        ParallelFor(0, a.rows(), [&](size_t i) {
+            if (lower.load(std::memory_order_relaxed)) return;
+            const uint64_t last = std::min<uint64_t>(i, cols - 1);  // columns 0 .. last
+            if (cols == 0) return;
+            const uint64_t* r = w + i * stride;
+            uint64_t any = 0;
+            for (uint64_t q = 0; q < last / 64; ++q) any |= r[q];
+            const uint64_t rem = last % 64;
+            any |= r[last / 64] & (rem == 63 ? ~uint64_t{0} : (uint64_t{2} << rem) - 1);
+            if (any) lower.store(true, std::memory_order_relaxed);
+        });
+        return {false, lower.load()};
+    }
     auto scan = [&](auto tag) {
         using W = typename decltype(tag)::type;
         for_row_blocks<W>(a, [&](uint64_t i0, uint64_t i1, const W* rows) {
@@ -402,11 +427,112 @@ const X& dependent_on(Tag, const X& x) { return x; }
 // already), then whole stored rows copied (memcpy; bit rows shifted into place). Entries outside
 // the stored region are not read (the caller vouches for them, e.g. pc.symmetric validates its
 // input first). The symmetric family's diagonal goes through `set` for its checks.
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
+                                        uint64_t width) {
+    const DataType dt = a.get_data_type();
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt))) return nullptr;
+    if (c0 + width > a.cols()) throw std::out_of_range("window_copy: columns out of range");
+    for (const uint64_t i : rows)
+        if (i >= a.rows()) throw std::out_of_range("window_copy: row out of range");
+    const uint64_t nr = rows.size();
+    debug_trace::set_last("window_copy");
+    if (dt == DataType::BIT) {
+        // Row i's bits hold columns fc .. fc + len - 1 (a causal matrix: fc = i + 1; dense: 0).
+        // Output word q starts at column c = c0 + 64 q: bits from c - fc, or the row's first bits
+        // shifted up past the zero columns before fc.
+        std::unique_ptr<MatrixBase> h;
+        const auto* tri = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+        const auto* den = dynamic_cast<const DenseMatrix<bool>*>(&a);
+        if (a.is_transposed() || a.is_subview() || !(tri || den)) {
+            // The whole matrix written out first: not for a small window of a large one.
+            if (nr * width * 16 < a.rows() * a.cols()) return nullptr;
+            h = write_out(a);  // transposes by 64 x 64 bit blocks
+            tri = nullptr;
+            den = static_cast<const DenseMatrix<bool>*>(h.get());
+        }
+        auto out = std::make_unique<DenseMatrix<bool>>(nr, width, std::string());
+        uint64_t* ow = out->data();
+        const uint64_t os = out->stride_bytes() / 8, nw = (width + 63) / 64;
+        ParallelFor(0, nr, [&](size_t k) {
+            const uint64_t i = rows[k];
+            const uint64_t* w;
+            uint64_t fc, len;
+            if (tri) {
+                w = tri->data() + tri->get_row_offset(i) / 8;
+                fc = tri->first_col(i);
+                len = tri->row_bits(i);
+            } else {
+                w = den->data() + i * (den->stride_bytes() / 8);
+                fc = 0;
+                len = den->cols();
+            }
+            const uint64_t sw = (len + 63) / 64;
+            uint64_t* o = ow + k * os;
+            for (uint64_t q = 0; q < nw; ++q) {
+                const uint64_t c = c0 + 64 * q;
+                uint64_t v = c >= fc ? bits64_at(w, sw, c - fc) : (fc - c < 64 ? bits64_at(w, sw, 0) << (fc - c) : 0);
+                if (const uint64_t left = width - 64 * q; left < 64) v &= (uint64_t{1} << left) - 1;
+                o[q] = v;
+            }
+        });
+        return out;
+    }
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            if (!tile::bulk_readable<T>(a)) return;
+            std::unique_ptr<DenseMatrix<T>> res;
+            {
+                UninitializedStorage u;  // every element is written below
+                res = std::make_unique<DenseMatrix<T>>(nr, width, std::string());
+            }
+            T* z = res->data();
+            const uint64_t cols = a.cols();
+            std::atomic<bool> ok{true};
+            // 16 output rows per task, the source rows read whole in T by the class's row reader
+            // (as one tile when they are consecutive: a transposed matrix's rows are gathers).
+            ParallelFor(0, (nr + 15) / 16, [&](size_t b) {
+                const uint64_t k0 = 16 * b, k1 = std::min<uint64_t>(nr, k0 + 16);
+                bool run = true;
+                for (uint64_t k = k0 + 1; k < k1; ++k) run = run && rows[k] == rows[k0] + (k - k0);
+                std::vector<T> buf((run ? k1 - k0 : 1) * cols);
+                if (run && !tile::read_tile<T>(a, rows[k0], rows[k0] + (k1 - k0), buf.data())) {
+                    ok = false;
+                    return;
+                }
+                for (uint64_t k = k0; k < k1; ++k) {
+                    if (!run && !tile::read_tile<T>(a, rows[k], rows[k] + 1, buf.data())) {
+                        ok = false;
+                        return;
+                    }
+                    std::memcpy(z + k * width, buf.data() + (run ? (k - k0) * cols : 0) + c0, width * sizeof(T));
+                }
+            });
+            if (ok) out = std::move(res);
+        }
+    });
+    return out;
+}
+
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal) {
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
     const DataType dt = a.get_data_type();
     const uint64_t n = a.rows(), cols = a.cols();
+    if (s == Structure::DENSE) {
+        // A dense copy: written out when a is a view or structured (a new matrix already), its
+        // storage copied when plain dense. (Element by element: copy() of a 1900 x 2950 window
+        // took 80-90 ms in every dtype, NumPy 1-13; session 11.)
+        if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) return write_out(a);
+        auto out = make_matrix(s, dt, n, cols, "", opts);
+        const size_t bytes = out->require_mapper()->get_data_size();
+        if (a.require_mapper()->get_data_size() >= bytes) {
+            debug_trace::set_last("pack_as.dense_copy");
+            ParallelCopy(out->require_mapper()->get_data(), a.require_mapper()->get_data(), bytes);
+            return out;
+        }
+    }
     if (s != Structure::DENSE) detail::require_square(s, a.rows(), a.cols());
     auto out = make_matrix(s, dt, a.rows(), a.cols(), "", opts);
     if (s == Structure::IDENTITY) return out;

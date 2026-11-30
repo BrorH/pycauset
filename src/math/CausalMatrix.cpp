@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 
@@ -69,14 +70,6 @@ const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
     return t;
 }
 
-// 64 bits of a packed row from bit `o` on (zero past the row's nw words; a row's padding is zero).
-inline uint64_t bits_at(const uint64_t* w, uint64_t nw, uint64_t o) {
-    const uint64_t q = o / 64, s = o % 64;
-    uint64_t v = q < nw ? w[q] >> s : 0;
-    if (s && q + 1 < nw) v |= w[q + 1] << (64 - s);
-    return v;
-}
-
 // A plain causal matrix (time-labelled: every relation i < j): pushed in index order, so a rank
 // is final before its element pushes. Blocks of 256 rows: within the block in order, then the
 // block's rows push to the columns after it, column ranges in parallel (each range's ranks
@@ -92,7 +85,7 @@ std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
         const uint64_t nw = (t.row_bits(i) + 63) / 64;
         const uint32_t ri = r[i] + 1;
         for (uint64_t c = c0; c < c1; c += 64) {
-            uint64_t v = bits_at(w, nw, c - i - 1);
+            uint64_t v = bits64_at(w, nw, c - i - 1);
             if (c1 - c < 64) v &= (uint64_t{1} << (c1 - c)) - 1;
             while (v) {
                 const uint64_t j = c + static_cast<uint64_t>(std::countr_zero(v));

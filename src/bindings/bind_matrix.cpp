@@ -26,6 +26,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 
@@ -154,6 +155,22 @@ py::object export_numpy(const MatrixBase& mat) {
     // (review 3.7 C-4). The reads go through the pinned mapper's memory.
     (void)mat.require_mapper();  // closed: ValueError
     const std::shared_ptr<MemoryMapper> keep = mat.shared_mapper();
+    // A causal matrix: its rows unpacked straight from the triangle (zeros before each row's
+    // first column), without the dense bit copy.
+    if (const auto* t = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&mat);
+        t && pycauset::is_plain(mat) && dynamic_cast<const pycauset::BitClosureMatrix*>(&mat) == nullptr) {
+        py::array_t<bool> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
+        bool* dst = out.mutable_data();
+        const auto* base = reinterpret_cast<const char*>(t->data());
+        py::gil_scoped_release release;
+        pycauset::ParallelFor(0, rows, [&](size_t i) {
+            bool* o = dst + i * cols;
+            const uint64_t fc = std::min<uint64_t>(t->first_col(i), cols), len = t->row_bits(i);
+            std::memset(o, 0, fc);
+            pycauset::unpack_bits(reinterpret_cast<const uint64_t*>(base + t->get_row_offset(i)), 0, len, o + fc);
+        });
+        return out;
+    }
     if (!plain) {
         py::gil_scoped_release release;
         h = dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt);
@@ -167,10 +184,7 @@ py::object export_numpy(const MatrixBase& mat) {
         const uint64_t* words = b.data();
         const uint64_t stride = b.stride_bytes() / 8;
         py::gil_scoped_release release;
-        pycauset::ParallelFor(0, rows, [&](size_t i) {
-            const uint64_t* w = words + i * stride;
-            for (uint64_t j = 0; j < cols; ++j) dst[i * cols + j] = (w[j / 64] >> (j % 64)) & 1u;
-        });
+        pycauset::ParallelFor(0, rows, [&](size_t i) { pycauset::unpack_bits(words + i * stride, 0, cols, dst + i * cols); });
         return out;
     }
     if (dt == DataType::COMPLEX_FLOAT16) {

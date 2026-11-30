@@ -18,6 +18,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <vector>
 #include <utility>
 
 #include "pycauset/core/Types.hpp"
@@ -77,6 +78,13 @@ bool is_plain(const MatrixBase& a);
 // kernels that read storage directly (F-061, F-062).
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
 
+
+// Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
+// new dense matrix of a's dtype: bit rows shifted a word at a time, other dtypes read a row at
+// a time in their own type; rows in parallel. Null where a factor or conjugation must apply, or
+// the class has no bulk reader (the caller's element path then).
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
+                                        uint64_t width);
 
 // a's stored region (view applied) as a new matrix of structure s in a's dtype; entries
 // outside the region are not read. Exact for every dtype. Raises for pairs not offered.
