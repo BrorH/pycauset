@@ -2475,7 +2475,8 @@ def test_3_7_C11_first_write_into_a_scale_view_folds_in_place():
         "        import psutil\n"
         "        return psutil.Process().memory_info().peak_wset / 1024\n"
         "    import resource\n"
-        "    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+        "    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+        "    return peak / 1024 if sys.platform == 'darwin' else peak  # macOS: bytes, Linux: KiB\n"
         "B = pc.zeros((2000, 2000)) * 2\n"
         "r0 = peak_kb()\n"
         "B[0, 0] = 1\n"
@@ -2834,10 +2835,11 @@ def test_3_4_C5_kernels_release_the_gil_and_threads_agree():
         for r in outs:
             np.testing.assert_allclose(r, serial[k], rtol=1e-10, atol=1e-10, err_msg=k)
 
-    # Another Python thread runs while a long product computes.
+    # Another Python thread runs while a long product computes. `B @ B` is lazy (L3): it is
+    # computed by the element read, which holds the GIL, so the engine's runner releases it.
     B = pc.matrix(rng.random((1500, 1500)))
     done, ticks = threading.Event(), [0]
-    t = threading.Thread(target=lambda: (B @ B, done.set()))
+    t = threading.Thread(target=lambda: ((B @ B)[0, 0], done.set()))
     t.start()
     while not done.is_set():
         ticks[0] += 1

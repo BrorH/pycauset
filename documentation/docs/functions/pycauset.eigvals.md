@@ -28,7 +28,7 @@ is. LAPACK `?geev`. For symmetric or Hermitian input prefer `eigvalsh`.
 ```python
 import pycauset as pc
 
-w = pc.eigvals(pc.matrix([[2.0, 1.0], [0.0, 3.0]]))
+w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
 assert sorted(x.real for x in w) == [2.0, 3.0]
 ```
 

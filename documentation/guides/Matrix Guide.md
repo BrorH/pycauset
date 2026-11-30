@@ -152,7 +152,7 @@ M64 = pc.empty((5000, 5000), dtype="float64")
 ## Indexing, slicing, and assignment (NumPy-style)
 
 PyCauset implements NumPy's indexing for matrices and vectors. A key indexes the rows when it is
-not a tuple (`M[0]` is row 0, `M[1:]`, `M[[0, 2]]`), and iterating a matrix gives its rows.
+not a tuple (`M[0]` is row 0, `M[1:]`, `M[ [0, 2] ]`), and iterating a matrix gives its rows.
 Dense slices with step 1 are views (below). Every other selection is a copy:
 - a principal window of a structured matrix (the same rows and columns, `T[2:5, 2:5]`,
   `S[::2, ::2]`) keeps its structure: a diagonal block of a triangular, symmetric,
@@ -186,12 +186,12 @@ assert M[0, 1] == 2 and sub[0, 0] == 20
 ### Advanced indexing → copies
 
 * Supported per axis: 1D integer arrays (negative wrap), 0-d integer arrays (an integer) and
-  1D boolean masks; a list on its own (`M[[0, 2]]`) selects rows, as in NumPy. Float index
+  1D boolean masks; a list on its own (`M[ [0, 2] ]`) selects rows, as in NumPy. Float index
   arrays, bool scalars and `None` raise `IndexError`.
 * A 2-D boolean mask of the matrix's shape (a NumPy array, or a pycauset bool matrix such as
   `M > 5`) picks its `True` elements in row-major order: `M[M > 5]` is a vector, and
   `M[M > 5] = 0` writes them.
-* Vectors take the same keys: `v[1:3]`, `v[::-1]`, `v[[0, 2]]`, `v[v > 2]`, `v[...]`.
+* Vectors take the same keys: `v[1:3]`, `v[::-1]`, `v[ [0, 2] ]`, `v[v > 2]`, `v[...]`.
 * Any use of arrays (alone or mixed with basic) returns a copy with NumPy shape rules; two array axes must have equal length or length-1.
 
 ```python
@@ -236,8 +236,8 @@ otherwise, so `if A == B:` cannot pass silently. To test equality of whole matri
 `pc.sum(A == B) == A.size`.
 
 ```python
-A = pc.matrix([[1, 2], [3, 4]])
-mask = A > 2             # [[False, False], [True, True]], dtype bool
+A = pc.matrix([ [1, 2], [3, 4] ])
+mask = A > 2             # [ [False, False], [True, True] ], dtype bool
 assert pc.sum(mask) == 2
 ```
 
@@ -308,7 +308,7 @@ PyCauset includes a suite of linear algebra tools.
 
 ```python
 # Compute inverse
-Inv = pc.inv(pc.matrix([[4.0, 7.0], [2.0, 6.0]]))
+Inv = pc.inv(pc.matrix([ [4.0, 7.0], [2.0, 6.0] ]))
 ```
 
 

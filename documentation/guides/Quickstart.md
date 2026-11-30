@@ -19,7 +19,7 @@ first slows PyCauset's BLAS/LAPACK calls (PyCauset warns when it happens).
 import pycauset as pc
 import numpy as np
 
-A = pc.matrix(np.array([[4.0, 1.0], [2.0, 3.0]]))
+A = pc.matrix(np.array([ [4.0, 1.0], [2.0, 3.0] ]))
 v = pc.vector([1.0, 2.0])
 
 A @ v              # matrix-vector product (a vector)
@@ -50,7 +50,7 @@ R = C + C.T                    # the comparability matrix: a lazy view over C's 
 ## 3. Structured matrices
 
 ```python
-S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 2.0]]))   # stores one triangle
+S = pc.symmetric(np.array([ [2.0, 1.0], [1.0, 2.0] ]))   # stores one triangle
 w, V = pc.eigh(S)                                     # LAPACK, like np.linalg.eigh
 D = pc.diag([1.0, 2.0, 3.0])                      # stores n values
 pc.determinant(D)                                     # O(n) for a diagonal

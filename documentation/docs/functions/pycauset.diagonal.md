@@ -32,7 +32,7 @@ method `A.diagonal(offset)`.
 ```python
 import pycauset as pc
 
-A = pc.matrix([[1, 2, 3], [4, 5, 6]])
+A = pc.matrix([ [1, 2, 3], [4, 5, 6] ])
 assert list(pc.diagonal(A)) == [1, 5] and list(A.diagonal(1)) == [2, 6]
 ```
 

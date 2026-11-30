@@ -34,6 +34,9 @@ jobs:
           # LD_PRELOAD below.
           # UBSan is fatal (-fno-sanitize-recover): non-fatal UB reports are easy to miss
           # because pytest captures stderr (review/FINDINGS.md F-027).
+          # One unit at a time: a sanitized unit needs ~9 GB (BASELINE.md); several at once ran
+          # the runner out of memory ("shutdown signal").
+          CMAKE_BUILD_PARALLEL_LEVEL: "1"
           CMAKE_ARGS: '-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address,undefined"'
         run: |
           python -m pip install --upgrade pip

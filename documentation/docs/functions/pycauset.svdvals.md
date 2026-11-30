@@ -24,7 +24,7 @@ The singular values of a matrix, descending (the S of `svd`, without U and Vh).
 ```python
 import pycauset as pc
 
-assert list(pc.svdvals(pc.matrix([[1.0, 0.0], [0.0, 2.0]]))) == [2.0, 1.0]
+assert list(pc.svdvals(pc.matrix([ [1.0, 0.0], [0.0, 2.0] ]))) == [2.0, 1.0]
 ```
 
 ## See also

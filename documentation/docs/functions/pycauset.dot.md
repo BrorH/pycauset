@@ -27,7 +27,7 @@ import pycauset as pc
 
 v = pc.vector([1.0, 2.0, 3.0])
 assert pc.dot(v, v) == 14.0
-A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 assert pc.dot(A, pc.vector([1.0, 1.0])).shape == (2,)
 ```
 

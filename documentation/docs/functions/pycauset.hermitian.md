@@ -30,7 +30,7 @@ tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 ```python
 import pycauset as pc
 
-H = pc.hermitian([[2, 1j], [-1j, 3]])
+H = pc.hermitian([ [2, 1j], [-1j, 3] ])
 assert H.dtype == "complex_float64"
 ```
 

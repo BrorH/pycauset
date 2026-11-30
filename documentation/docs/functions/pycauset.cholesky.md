@@ -29,7 +29,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 import numpy as np
 import pycauset as pc
 
-a = np.array([[4.0, 2.0], [2.0, 3.0]])
+a = np.array([ [4.0, 2.0], [2.0, 3.0] ])
 L = np.asarray(pc.cholesky(pc.matrix(a)))
 np.testing.assert_allclose(L @ L.T, a)
 ```

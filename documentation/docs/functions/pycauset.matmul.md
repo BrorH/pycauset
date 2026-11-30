@@ -53,7 +53,7 @@ computed from `A` and `B` (Lazy Evaluation guide).
 import numpy as np
 import pycauset as pc
 
-A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 np.testing.assert_array_equal(np.asarray(pc.matmul(A, A)), np.asarray(A @ A))
 C = pc.causal_matrix(100, seed=1)
 P = C @ C                       # path counts, int8 (n - 2 = 98)

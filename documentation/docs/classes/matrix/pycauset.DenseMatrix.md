@@ -31,5 +31,5 @@ import numpy as np
 
 A = pc.DenseMatrix(2, 3, dtype="uint8")
 A[1, 2] = 255
-assert np.array_equal(pc.to_numpy(A), [[0, 0, 0], [0, 0, 255]])
+assert np.array_equal(pc.to_numpy(A), [ [0, 0, 0], [0, 0, 255] ])
 ```

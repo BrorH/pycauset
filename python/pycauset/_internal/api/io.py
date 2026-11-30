@@ -138,7 +138,7 @@ def save(obj: Any, path: str | Path) -> None:
     --------
     import pycauset as pc
 
-    pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "data.pycauset")
+    pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
     A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
     pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
 
@@ -314,8 +314,8 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     import numpy as np
     import pycauset as pc
 
-    pc.save_npy(pc.matrix([[1, 2], [3, 4]]), "m.npy")
-    assert np.load("m.npy").tolist() == [[1, 2], [3, 4]]
+    pc.save_npy(pc.matrix([ [1, 2], [3, 4] ]), "m.npy")
+    assert np.load("m.npy").tolist() == [ [1, 2], [3, 4] ]
 
     See Also
     --------
@@ -419,7 +419,7 @@ def convert_file(
     import numpy as np
     import pycauset as pc
 
-    pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "A.pycauset")
+    pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "A.pycauset")
     pc.convert_file("A.pycauset", "A.npy")
     pc.convert_file("A.npy", "A_roundtrip.pycauset")
     np.savez("bundle.npz", vector0=np.arange(4.0))

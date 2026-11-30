@@ -74,7 +74,7 @@ def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     --------
     import pycauset as pc
 
-    A = pc.matrix([[1, -7], [3, 2]])
+    A = pc.matrix([ [1, -7], [3, 2] ])
     assert pc.max(A) == 3 and A.min() == -7
     assert A.value_bounds == (-7, 3)
 
@@ -191,7 +191,7 @@ def matmul(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
     np.testing.assert_array_equal(np.asarray(pc.matmul(A, A)), np.asarray(A @ A))
     C = pc.causal_matrix(100, seed=1)
     P = C @ C                       # path counts, int8 (n - 2 = 98)
@@ -239,7 +239,7 @@ def dot(a: Any, b: Any) -> Any:
 
     v = pc.vector([1.0, 2.0, 3.0])
     assert pc.dot(v, v) == 14.0
-    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
     assert pc.dot(A, pc.vector([1.0, 1.0])).shape == (2,)
 
     See Also
@@ -474,7 +474,7 @@ def norm(x: Any, ord: Any = None) -> float:
 
     v = pc.vector([3.0, 4.0])
     assert pc.norm(v) == 5.0 and pc.norm(v, 1) == 7.0
-    A = pc.matrix([[3.0, 4.0], [0.0, 0.0]])
+    A = pc.matrix([ [3.0, 4.0], [0.0, 0.0] ])
     assert pc.norm(A) == 5.0 and pc.norm(A, 1) == 4.0
 
     See Also
@@ -527,7 +527,7 @@ def sum(x: Any, axis: int | None = None) -> Any:
     import pycauset as pc
 
     assert pc.sum(pc.vector([1, 2, 3])) == 6
-    A = pc.matrix([[1, 2], [3, 4]])
+    A = pc.matrix([ [1, 2], [3, 4] ])
     assert list(pc.sum(A, axis=0)) == [4, 6]
     C = pc.causal_matrix(50, seed=2)
     assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future
@@ -703,8 +703,8 @@ def bitwise_and(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     expected = np.bitwise_and(np.asarray(a), np.asarray(b))
     np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
 
@@ -748,8 +748,8 @@ def bitwise_or(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     expected = np.bitwise_or(np.asarray(a), np.asarray(b))
     np.testing.assert_array_equal(np.asarray(pc.bitwise_or(a, b)), expected)
 
@@ -791,8 +791,8 @@ def bitwise_xor(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     expected = np.bitwise_xor(np.asarray(a), np.asarray(b))
     np.testing.assert_array_equal(np.asarray(pc.bitwise_xor(a, b)), expected)
 
@@ -834,8 +834,8 @@ def bitwise_nand(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     assert pc.bitwise_nand(a, b).shape == (2, 2)
 
     See Also
@@ -876,8 +876,8 @@ def bitwise_nor(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     assert pc.bitwise_nor(a, b).shape == (2, 2)
 
     See Also
@@ -918,8 +918,8 @@ def bitwise_xnor(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-    b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
     assert pc.bitwise_xnor(a, b).shape == (2, 2)
 
     See Also
@@ -961,8 +961,8 @@ def inv(a: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    A = pc.matrix([[4.0, 7.0], [2.0, 6.0]])
-    np.testing.assert_allclose(np.asarray(pc.inv(A)), [[0.6, -0.7], [-0.2, 0.4]])
+    A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
+    np.testing.assert_allclose(np.asarray(pc.inv(A)), [ [0.6, -0.7], [-0.2, 0.4] ])
     assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
 
     See Also
@@ -1039,7 +1039,7 @@ def lstsq(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]])
+    a = np.array([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
     b = np.array([1.0, 2.0, 2.0])
     x = pc.lstsq(pc.matrix(a), pc.vector(b))
     np.testing.assert_allclose(np.asarray(x), np.linalg.lstsq(a, b, rcond=None)[0])
@@ -1075,7 +1075,7 @@ def slogdet(a: Any) -> tuple[float, float]:
     import math
     import pycauset as pc
 
-    sign, logdet = pc.slogdet(pc.matrix([[1.0, 2.0], [3.0, 4.0]]))
+    sign, logdet = pc.slogdet(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]))
     assert sign == -1.0 and abs(logdet - math.log(2.0)) < 1e-12
 
     See Also
@@ -1105,7 +1105,7 @@ def cond(a: Any, p: Any = None) -> float:
     --------
     import pycauset as pc
 
-    assert pc.cond(pc.matrix([[2.0, 0.0], [0.0, 1.0]])) == 2.0
+    assert pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])) == 2.0
 
     See Also
     --------
@@ -1143,7 +1143,7 @@ def eigh(a: Any) -> tuple[Any, Any]:
     --------
     import pycauset as pc
 
-    w, v = pc.eigh(pc.matrix([[2.0, 1.0], [1.0, 2.0]]))
+    w, v = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))
     assert list(w) == [1.0, 3.0]
 
     See Also
@@ -1181,7 +1181,7 @@ def eigvalsh(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert list(pc.eigvalsh(pc.matrix([[2.0, 1.0], [1.0, 2.0]]))) == [1.0, 3.0]
+    assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))) == [1.0, 3.0]
 
     See Also
     --------
@@ -1318,7 +1318,7 @@ def pinv(a: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[1.0, 2.0], [2.0, 4.0], [0.0, 1.0]])
+    a = np.array([ [1.0, 2.0], [2.0, 4.0], [0.0, 1.0] ])
     np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
 
     See Also
@@ -1360,7 +1360,7 @@ def eig(a: Any) -> tuple[Any, Any]:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[2.0, 1.0], [0.0, 3.0]])
+    a = np.array([ [2.0, 1.0], [0.0, 3.0] ])
     w, v = pc.eig(pc.matrix(a))
     np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
 
@@ -1398,7 +1398,7 @@ def eigvals(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    w = pc.eigvals(pc.matrix([[2.0, 1.0], [0.0, 3.0]]))
+    w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
     assert sorted(x.real for x in w) == [2.0, 3.0]
 
     See Also
@@ -1443,7 +1443,7 @@ def eigvals_skew(a: Any, k: int) -> Any:
     --------
     import pycauset as pc
 
-    w = pc.eigvals_skew(pc.matrix([[0.0, 2.0], [-2.0, 0.0]]), 2)
+    w = pc.eigvals_skew(pc.matrix([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
     assert sorted(round(x.imag) for x in w) == [-2, 2]
 
     See Also
@@ -1493,7 +1493,7 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[0.0, 2.0], [-2.0, 0.0]])
+    a = np.array([ [0.0, 2.0], [-2.0, 0.0] ])
     w, v = pc.eig_skew(pc.matrix(a), 2)
     np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
 
@@ -1525,7 +1525,7 @@ def trace(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert pc.trace(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) == 5.0
+    assert pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) == 5.0
 
     See Also
     --------
@@ -1562,7 +1562,7 @@ def cholesky(a: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[4.0, 2.0], [2.0, 3.0]])
+    a = np.array([ [4.0, 2.0], [2.0, 3.0] ])
     L = np.asarray(pc.cholesky(pc.matrix(a)))
     np.testing.assert_allclose(L @ L.T, a)
 
@@ -1604,7 +1604,7 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[1.0, 2.0], [3.0, 4.0]])
+    a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
     Q, R = pc.qr(pc.matrix(a))
     np.testing.assert_allclose(np.asarray(Q) @ np.asarray(R), a)
 
@@ -1682,7 +1682,7 @@ def lu(a: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    a = np.array([[1.0, 2.0], [3.0, 4.0]])
+    a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
     P, L, U = pc.lu(pc.matrix(a))
     np.testing.assert_allclose(np.asarray(P) @ np.asarray(L) @ np.asarray(U), a)
 
@@ -1767,7 +1767,7 @@ def determinant(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert abs(pc.determinant(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) + 2.0) < 1e-12
+    assert abs(pc.determinant(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) + 2.0) < 1e-12
 
     See Also
     --------
@@ -1799,7 +1799,7 @@ def svdvals(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert list(pc.svdvals(pc.matrix([[1.0, 0.0], [0.0, 2.0]]))) == [2.0, 1.0]
+    assert list(pc.svdvals(pc.matrix([ [1.0, 0.0], [0.0, 2.0] ]))) == [2.0, 1.0]
 
     See Also
     --------
@@ -1835,7 +1835,7 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
     --------
     import pycauset as pc
 
-    assert pc.matrix_rank(pc.matrix([[1.0, 0.0], [0.0, 0.0]])) == 1
+    assert pc.matrix_rank(pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])) == 1
 
     See Also
     --------
@@ -1873,7 +1873,7 @@ def matrix_power(a: Any, n: int) -> Any:
     import numpy as np
     import pycauset as pc
 
-    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
     expected = np.linalg.matrix_power(np.asarray(A), 3)
     np.testing.assert_allclose(np.asarray(pc.matrix_power(A, 3)), expected)
 

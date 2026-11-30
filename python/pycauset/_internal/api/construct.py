@@ -246,7 +246,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
                     "Provide either all matrices (block grid) or all numeric scalars (dense data)."
                 )
 
-            if all_matrix and any_matrix:  # (vacuously all for [[]], which is a 1 x 0 matrix)
+            if all_matrix and any_matrix:  # (vacuously all for [ [] ], which is a 1 x 0 matrix)
                 if dtype is not None or kwargs:
                     raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
                 return BlockMatrix(source)
@@ -451,7 +451,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
 
     C = pc.causal_matrix(1000, seed=1)
     E = pc.causal_matrix(1000, populate=False)
-    D = pc.causal_matrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]])
+    D = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
     assert D[0, 2] and not D[2, 0]
 
     See Also
@@ -697,7 +697,7 @@ def symmetric(data: Any, *, rtol: float | None = None, atol: float | None = None
     --------
     import pycauset as pc
 
-    S = pc.symmetric([[2, 1], [1, 5]])
+    S = pc.symmetric([ [2, 1], [1, 5] ])
     assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
 
     See Also
@@ -738,7 +738,7 @@ def antisymmetric(data: Any, *, rtol: float | None = None, atol: float | None = 
     --------
     import pycauset as pc
 
-    A = pc.antisymmetric([[0, 2], [-2, 0]])
+    A = pc.antisymmetric([ [0, 2], [-2, 0] ])
     assert A[1, 0] == -2
 
     See Also
@@ -779,7 +779,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     --------
     import pycauset as pc
 
-    H = pc.hermitian([[2, 1j], [-1j, 3]])
+    H = pc.hermitian([ [2, 1j], [-1j, 3] ])
     assert H.dtype == "complex_float64"
 
     See Also
@@ -890,7 +890,7 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     --------
     import pycauset as pc
 
-    A = pc.matrix([[1, 2, 3], [4, 5, 6]])
+    A = pc.matrix([ [1, 2, 3], [4, 5, 6] ])
     assert list(pc.diagonal(A)) == [1, 5] and list(A.diagonal(1)) == [2, 6]
 
     See Also

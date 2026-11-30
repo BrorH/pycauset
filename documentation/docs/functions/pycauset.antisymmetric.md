@@ -29,7 +29,7 @@ Signed integer, float and complex dtypes (unsigned and bool cannot be negated). 
 ```python
 import pycauset as pc
 
-A = pc.antisymmetric([[0, 2], [-2, 0]])
+A = pc.antisymmetric([ [0, 2], [-2, 0] ])
 assert A[1, 0] == -2
 ```
 

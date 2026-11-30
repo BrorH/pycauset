@@ -21,7 +21,7 @@ The condition number (NumPy's `linalg.cond`).
 ```python
 import pycauset as pc
 
-assert pc.cond(pc.matrix([[2.0, 0.0], [0.0, 1.0]])) == 2.0
+assert pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])) == 2.0
 ```
 
 ## See also

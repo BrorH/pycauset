@@ -11,7 +11,7 @@ import numpy as np
 ## Build matrices and vectors
 
 ```python
-A = pc.matrix([[4.0, 1.0], [1.0, 3.0]])          # from nested lists: float64
+A = pc.matrix([ [4.0, 1.0], [1.0, 3.0] ])          # from nested lists: float64
 B = pc.matrix(np.arange(6).reshape(2, 3))        # from NumPy: keeps int64
 Z = pc.zeros((3, 3), dtype="int16")              # allocate by shape
 v = pc.vector([1.0, 2.0])                        # vectors are 1-D, like NumPy's
@@ -32,7 +32,7 @@ dense = np.asarray(C)                  # bool array, C[i, j] is True when i prec
 ## Structured matrices
 
 ```python
-S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 3.0]]))   # stores one triangle
+S = pc.symmetric(np.array([ [2.0, 1.0], [1.0, 3.0] ]))   # stores one triangle
 D = pc.diag([1.0, 2.0, 3.0])                       # stores n values
 T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
 T[0, 1] = 5.0                                          # writes below the diagonal raise
@@ -57,7 +57,7 @@ Operations]] for every operation.
 ## NumPy interop
 
 ```python
-m = pc.matrix(np.array([[1.0, 2.0], [3.0, 4.0]]))
+m = pc.matrix(np.array([ [1.0, 2.0], [3.0, 4.0] ]))
 m + np.ones((2, 2))                    # NumPy arrays are operands too
 np.ones(2) @ m                         # either side
 back = np.asarray(m)                   # one copy into NumPy

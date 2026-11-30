@@ -25,7 +25,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 import math
 import pycauset as pc
 
-sign, logdet = pc.slogdet(pc.matrix([[1.0, 2.0], [3.0, 4.0]]))
+sign, logdet = pc.slogdet(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]))
 assert sign == -1.0 and abs(logdet - math.log(2.0)) < 1e-12
 ```
 

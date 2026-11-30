@@ -107,9 +107,9 @@ MkDocs supports wiki links, and we use them deliberately.
 
 Prefer explicit, stable links that include the path, so the target is unambiguous:
 
-- `[[docs/functions/pycauset.matmul.md|pycauset.matmul]]`
-- `[[docs/functions/pycauset.matrix.md|pycauset.matrix]]`
-- `[[internals/DType System|internals/DType System]]`
+- `[ [docs/functions/pycauset.matmul.md|pycauset.matmul] ]`
+- `[ [docs/functions/pycauset.matrix.md|pycauset.matrix] ]`
+- `[ [internals/DType System|internals/DType System] ]`
 
 Note: `mkdocs-roamlinks-plugin` treats any `.` in the filename as “has an extension”, so for targets like `pycauset.matmul` / `pycauset.matrix` you should include the `.md` suffix.
 

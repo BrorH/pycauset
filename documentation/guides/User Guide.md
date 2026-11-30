@@ -30,7 +30,7 @@ and view (the operation atlas). Where PyCauset deliberately differs, the
 import pycauset as pc
 import numpy as np
 
-A = pc.matrix([[4.0, 1.0], [1.0, 3.0]])          # from data
+A = pc.matrix([ [4.0, 1.0], [1.0, 3.0] ])          # from data
 B = pc.matrix(np.arange(6.0).reshape(2, 3))      # from NumPy (dtype kept)
 Z = pc.zeros((1000, 1000), dtype="float32")      # by shape
 v = pc.vector([1.0, 2.0])                        # 1-D, like NumPy
@@ -57,7 +57,7 @@ stores the upper part.
 ```python
 D = pc.diag([1.0, 2.0, 3.0])
 type(D @ D).__name__                                 # 'DiagonalMatrix'
-S = pc.symmetric(np.array([[2.0, 1.0], [1.0, 2.0]]))
+S = pc.symmetric(np.array([ [2.0, 1.0], [1.0, 2.0] ]))
 type(S + S).__name__                                 # 'SymmetricMatrix'
 T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
 type(T * pc.matrix(np.ones((3, 3)))).__name__        # 'TriangularMatrix'

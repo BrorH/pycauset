@@ -31,7 +31,7 @@ Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
 import numpy as np
 import pycauset as pc
 
-pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "A.pycauset")
+pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "A.pycauset")
 pc.convert_file("A.pycauset", "A.npy")
 pc.convert_file("A.npy", "A_roundtrip.pycauset")
 np.savez("bundle.npz", vector0=np.arange(4.0))

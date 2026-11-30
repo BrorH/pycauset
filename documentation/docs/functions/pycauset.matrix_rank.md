@@ -27,7 +27,7 @@ Also `pycauset.rank`. Every dtype, structure and view.
 ```python
 import pycauset as pc
 
-assert pc.matrix_rank(pc.matrix([[1.0, 0.0], [0.0, 0.0]])) == 1
+assert pc.matrix_rank(pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])) == 1
 ```
 
 ## See also

@@ -32,8 +32,8 @@ brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). St
 import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
 expected = np.bitwise_xor(np.asarray(a), np.asarray(b))
 np.testing.assert_array_equal(np.asarray(pc.bitwise_xor(a, b)), expected)
 ```

@@ -36,7 +36,7 @@ with the object until it changes, saved with it, and is what `A.value_bounds` re
 ```python
 import pycauset as pc
 
-A = pc.matrix([[1, -7], [3, 2]])
+A = pc.matrix([ [1, -7], [3, 2] ])
 assert pc.max(A) == 3 and A.min() == -7
 assert A.value_bounds == (-7, 3)
 ```

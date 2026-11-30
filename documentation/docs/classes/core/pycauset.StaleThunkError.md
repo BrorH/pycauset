@@ -24,12 +24,12 @@ import numpy as np
 from pycauset._internal.blockmatrix import BlockMatrix
 
 a = pc.matrix(np.ones((2, 2)))
-out = BlockMatrix([[a]]) @ BlockMatrix([[pc.matrix(np.eye(2))]])
+out = BlockMatrix([ [a] ]) @ BlockMatrix([ [pc.matrix(np.eye(2))] ])
 a[0, 0] = 5.0
 try:
     out.get(0, 0)
 except pc.StaleThunkError:
-    out = BlockMatrix([[a]]) @ BlockMatrix([[pc.matrix(np.eye(2))]])  # recompute
+    out = BlockMatrix([ [a] ]) @ BlockMatrix([ [pc.matrix(np.eye(2))] ])  # recompute
 ```
 
 ## See also

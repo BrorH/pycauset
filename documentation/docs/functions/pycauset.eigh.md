@@ -29,7 +29,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 ```python
 import pycauset as pc
 
-w, v = pc.eigh(pc.matrix([[2.0, 1.0], [1.0, 2.0]]))
+w, v = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))
 assert list(w) == [1.0, 3.0]
 ```
 

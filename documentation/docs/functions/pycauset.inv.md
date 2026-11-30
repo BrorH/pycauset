@@ -33,8 +33,8 @@ and at most 64 MB) until the matrix changes.
 import numpy as np
 import pycauset as pc
 
-A = pc.matrix([[4.0, 7.0], [2.0, 6.0]])
-np.testing.assert_allclose(np.asarray(pc.inv(A)), [[0.6, -0.7], [-0.2, 0.4]])
+A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
+np.testing.assert_allclose(np.asarray(pc.inv(A)), [ [0.6, -0.7], [-0.2, 0.4] ])
 assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
 ```
 

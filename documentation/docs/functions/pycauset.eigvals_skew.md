@@ -33,7 +33,7 @@ matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
 ```python
 import pycauset as pc
 
-w = pc.eigvals_skew(pc.matrix([[0.0, 2.0], [-2.0, 0.0]]), 2)
+w = pc.eigvals_skew(pc.matrix([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
 assert sorted(round(x.imag) for x in w) == [-2, 2]
 ```
 

@@ -34,8 +34,8 @@ triangle or diagonal (two causal matrices: packed bits), two symmetric operands 
 import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
 expected = np.bitwise_and(np.asarray(a), np.asarray(b))
 np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
 ```

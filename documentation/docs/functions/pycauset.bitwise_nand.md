@@ -32,8 +32,8 @@ brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). Th
 import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
 assert pc.bitwise_nand(a, b).shape == (2, 2)
 ```
 

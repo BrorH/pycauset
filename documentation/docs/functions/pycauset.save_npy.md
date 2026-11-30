@@ -24,8 +24,8 @@ Write a matrix or vector to a NumPy `.npy` file, through the size-guarded export
 import numpy as np
 import pycauset as pc
 
-pc.save_npy(pc.matrix([[1, 2], [3, 4]]), "m.npy")
-assert np.load("m.npy").tolist() == [[1, 2], [3, 4]]
+pc.save_npy(pc.matrix([ [1, 2], [3, 4] ]), "m.npy")
+assert np.load("m.npy").tolist() == [ [1, 2], [3, 4] ]
 ```
 
 ## See also

@@ -32,23 +32,23 @@ import numpy as np
 
 # Convert 1D NumPy array to Vector
 arr_1d = np.array([1.0, 2.0, 3.0])
-vec = pc.vector(arr_1d)  # Returns [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `float64`)
+vec = pc.vector(arr_1d)  # Returns [ [docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector] ] (dtype `float64`)
 
 # Convert 2D NumPy array to Matrix
 arr_2d = np.array(((1, 2), (3, 4)), dtype=np.int32)
-mat = pc.matrix(arr_2d)  # Returns [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`)
+mat = pc.matrix(arr_2d)  # Returns [ [docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix] ] (dtype `int32`)
 
 # Unsigned integers
 arr_u = np.array(((1, 2), (3, 4)), dtype=np.uint32)
-mat_u = pc.matrix(arr_u)  # Returns [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `uint32`)
+mat_u = pc.matrix(arr_u)  # Returns [ [docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix] ] (dtype `uint32`)
 
 # Complex
 arr_c = np.array(((1 + 2j, 0), (0, 3 - 4j)), dtype=np.complex64)
-mat_c = pc.matrix(arr_c)  # Returns [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `complex_float32`)
+mat_c = pc.matrix(arr_c)  # Returns [ [docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix] ] (dtype `complex_float32`)
 
 # Convert Boolean array
 arr_bool = np.array([True, False], dtype=bool)
-vec_bool = pc.vector(arr_bool)  # Returns [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`)
+vec_bool = pc.vector(arr_bool)  # Returns [ [docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector] ] (dtype `bool`)
 ```
 
 **Note**: This operation creates a **copy** of the data. Depending on the size and the configured memory threshold, the new object will be stored in RAM or on disk. See [[guides/Storage and Memory|guides/Storage and Memory]].

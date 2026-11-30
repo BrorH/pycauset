@@ -57,6 +57,12 @@ public:
     void ensure() const {
         if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
     }
+    // How waiting for and computing a pending storage run. The bindings set one that releases
+    // Python's GIL: a lazy product computed inside an element read must not freeze the other
+    // Python threads, and a thread waiting for another's computation with the GIL held would
+    // deadlock against it. Default (no bindings, C++ tests): directly.
+    using Runner = void (*)(const std::function<void()>& body);
+    static void set_runner(Runner runner);
 
     // A temporary file (auto-named storage, copy-on-write copies) is deleted when the mapper
     // is destroyed, i.e. when the last object viewing the storage goes (review 3.1 C-3: they
@@ -154,6 +160,7 @@ private:
     struct PendingTag {};
     explicit MemoryMapper(PendingTag);
     void realize() const;
+    void realize_now() const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
     mutable std::atomic<bool> pending_{false};
     mutable std::once_flag realize_once_;

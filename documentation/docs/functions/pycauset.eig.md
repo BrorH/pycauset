@@ -32,7 +32,7 @@ structure. The result is kept with the matrix (a derived value) until it changes
 import numpy as np
 import pycauset as pc
 
-a = np.array([[2.0, 1.0], [0.0, 3.0]])
+a = np.array([ [2.0, 1.0], [0.0, 3.0] ])
 w, v = pc.eig(pc.matrix(a))
 np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
 ```

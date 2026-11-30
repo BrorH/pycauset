@@ -34,8 +34,8 @@ symmetric operands (or `A | A.T`) a symmetric result.
 import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int8))
-b = pc.matrix(np.array([[3, 3], [3, 3]], dtype=np.int8))
+a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
+b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
 expected = np.bitwise_or(np.asarray(a), np.asarray(b))
 np.testing.assert_array_equal(np.asarray(pc.bitwise_or(a, b)), expected)
 ```

@@ -6,6 +6,17 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 PYBIND11_MODULE(_pycauset, m) {
+    // Lazy products are computed where they are first read, often inside a call that holds
+    // the GIL (an element read): run that computation, and the wait for another thread's,
+    // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).
+    MemoryMapper::set_runner([](const std::function<void()>& body) {
+        if (PyGILState_Check()) {
+            py::gil_scoped_release release;
+            body();
+        } else {
+            body();
+        }
+    });
     m.doc() = "PyCauset: High-performance Causal Set Theory library";
 
     // pycauset::dtype_error is a TypeError, pycauset::linalg_error NumPy's LinAlgError

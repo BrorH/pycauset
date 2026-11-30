@@ -27,7 +27,7 @@ import pycauset as pc
 
 v = pc.vector([3.0, 4.0])
 assert pc.norm(v) == 5.0 and pc.norm(v, 1) == 7.0
-A = pc.matrix([[3.0, 4.0], [0.0, 0.0]])
+A = pc.matrix([ [3.0, 4.0], [0.0, 0.0] ])
 assert pc.norm(A) == 5.0 and pc.norm(A, 1) == 4.0
 ```
 

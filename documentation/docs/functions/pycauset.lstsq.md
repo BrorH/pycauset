@@ -28,7 +28,7 @@ and the singular values).
 import numpy as np
 import pycauset as pc
 
-a = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]])
+a = np.array([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
 b = np.array([1.0, 2.0, 2.0])
 x = pc.lstsq(pc.matrix(a), pc.vector(b))
 np.testing.assert_allclose(np.asarray(x), np.linalg.lstsq(a, b, rcond=None)[0])

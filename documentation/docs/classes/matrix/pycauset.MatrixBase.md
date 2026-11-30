@@ -25,7 +25,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `TriangularMatrix`) raises `ValueError`.
 * NumPy's indexing for every structure: `A[0]` (a row), slices, index arrays and boolean
   masks (`A[A > 5]`), for reading and assignment: `A[0:2, 1:3] = 0`,
-  `A[[0, 1], [2, 3]] = [5, 6]`. Dense slices with step 1 are views, everything else a copy; a
+  `A[ [0, 1], [2, 3] ] = [5, 6]`. Dense slices with step 1 are views, everything else a copy; a
   principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure
   ([[guides/Matrix Guide|Matrix Guide]]).
 * `A.fill(v)`: set every stored element (dense matrices).

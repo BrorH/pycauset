@@ -30,7 +30,7 @@ is. Through `svd` and the engine's matmul.
 import numpy as np
 import pycauset as pc
 
-a = np.array([[1.0, 2.0], [2.0, 4.0], [0.0, 1.0]])
+a = np.array([ [1.0, 2.0], [2.0, 4.0], [0.0, 1.0] ])
 np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
 ```
 

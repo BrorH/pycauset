@@ -28,7 +28,7 @@ import pycauset as pc
 
 C = pc.causal_matrix(1000, seed=1)
 E = pc.causal_matrix(1000, populate=False)
-D = pc.causal_matrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]])
+D = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
 assert D[0, 2] and not D[2, 0]
 ```
 

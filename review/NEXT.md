@@ -73,7 +73,7 @@ PYCAUSET_LAZY=0 PYTHONPATH=python python3 -m pytest tests/engine tests/blockmatr
 PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          # 45
 (cd build/cpp && ctest)                                                          # 4/4
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
-NO_MKDOCS_2_WARNING=1 mkdocs build --strict -q
+NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
 Counts at the last commit: 6,984 / 6,930 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
@@ -145,7 +145,11 @@ Counts at the last commit: 6,984 / 6,930 / 48 / 5 (no xfails left; ctest has the
   0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x;
   session 11: dense float / complex with any view is one ?gemv, complex at parity, conjugated
   views 7-15x faster than NumPy's copy; left: Hermitian / skew-Hermitian 0.03x, bool dense 0.02x,
-  integer dense ~0.4x, symmetric / triangular 0.3-0.46x);
+  integer dense ~0.4x, symmetric / triangular 0.3-0.46x. The packed kernel (`packed` in
+  CpuSolver::matrix_vector_multiply) reads float64 / complex128 storage only: float32 / complex64
+  structured matvec writes the matrix out (complex64 Hermitian 0.92 ms vs NumPy 0.13); running
+  them through the double kernel's row reader was slower (4.4 ms, session 11): template the
+  packed kernel on the storage type);
   integer + - * cold (each call scans its operands' extremes: int8 0.45x, int32 0.6x with the cache
   off, as the harness runs; results could record measured extremes, PLAN F1.2). Not separate items:
   the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9

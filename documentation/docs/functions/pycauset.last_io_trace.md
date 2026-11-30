@@ -38,7 +38,7 @@ lazy product not computed yet).
 ```python
 import pycauset as pc
 
-A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 pc.matmul(A, A)
 t = pc.last_io_trace("matmul")
 assert t["op"] == "matmul" and t["operands"][0]["storage"] == "memory"

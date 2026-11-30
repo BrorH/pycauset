@@ -23,7 +23,7 @@ and B (O(n^2), not the product).
 ```python
 import pycauset as pc
 
-assert pc.trace(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) == 5.0
+assert pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) == 5.0
 ```
 
 ## See also

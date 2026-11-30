@@ -1260,3 +1260,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   column-major reading). n = 1024: complex64 0.29 -> 0.05 ms (NumPy 0.05), complex128 0.29 ->
   0.19 (0.20), a conjugated view 5.0 -> 0.20 ms (NumPy, which copies, 1.4). cgemv declared.
   `test_dense_matvec_is_one_gemv_with_the_view_folded_in`.
+- CI (session 11): the first GitHub runs on main failed in every job but Windows and ruff. Docs:
+  the strict gate was ineffective locally (`-q` hides warnings, so strict passes); 72 warnings
+  fixed (nested lists in code read as wiki links: written `[ [`; the generator refuses `[[` that
+  is not a link; a removed page in the nav). C++ job: install scipy-openblas64. Linux and ASan
+  builds: killed by memory (parallel compiles of ~8 GB units): CMAKE_BUILD_PARALLEL_LEVEL 2 / 1.
+  macOS (5 failures): Clang contracts a*b + c into FMA by default on ARM, so sum([1e308,
+  -1e308] * 10) was inf (NumPy nan) and dot compositions differed: `-ffp-contract=off` for GCC /
+  Clang; a memory test read ru_maxrss as KiB (bytes on macOS); and a real regression from L3:
+  a lazy product computed inside an element read ran with the GIL held, freezing other Python
+  threads (the GIL test's `B @ B` was lazy, so it tested nothing): the bindings install a
+  MemoryMapper runner that releases the GIL around the wait and the computation (waiting with
+  the GIL held would deadlock against the computing thread).

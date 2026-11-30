@@ -69,6 +69,16 @@ Rationale: the suite passes while F-001 (int scalar multiply is a no-op) exists,
       stop copying `.so` files into `python/pycauset/` in CI (F-023). Session 9: CI and ASan run `pytest -o pythonpath=`
       against the installed package; the copy steps are gone (simulated here with the package
       outside the tree: same results; first GitHub run to watch).
+      Session 11, first runs on main (the review branch never ran CI): failures fixed: (1) docs:
+      `mkdocs build --strict -q` passes with warnings (`-q` hides them, strict counts none): the
+      gate never ran; 72 warnings (code `[[...]]` read as wiki links, a removed page in the nav);
+      fixed, gate without -q, the page generator refuses a non-link `[[`. (2) C++ job: no
+      scipy-openblas64 installed. (3) Linux / ASan builds killed ("shutdown signal") by memory:
+      parallel compiles of ~8-9 GB units; CMAKE_BUILD_PARALLEL_LEVEL 2 / 1. (4) macOS: Clang's
+      FP contraction (FMA) changed results (sum of a scaled view inf instead of nan, dot
+      compositions): `-ffp-contract=off`; ru_maxrss is bytes on macOS (a test's unit); lazy
+      `B @ B` computed inside an element read held the GIL (other threads froze): the bindings
+      give MemoryMapper a runner that releases it. Watch the next runs.
 - [x] **1.2 C++ tests in CI:** all 9 gtests wired; `cpp-tests` job in `ci.yml` (session 2;
       first GitHub run still to be observed).
 - [x] **1.3 Sanitizers on PRs:** `asan.yml` now runs ASan+UBSan (fatal) on pushes and PRs,

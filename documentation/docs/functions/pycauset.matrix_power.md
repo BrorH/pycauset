@@ -30,7 +30,7 @@ the power of the inverse. A float or complex power is a tree of lazy products, s
 import numpy as np
 import pycauset as pc
 
-A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 expected = np.linalg.matrix_power(np.asarray(A), 3)
 np.testing.assert_allclose(np.asarray(pc.matrix_power(A, 3)), expected)
 ```

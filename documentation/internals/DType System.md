@@ -89,7 +89,7 @@ This is independent from overflow policy (see below): widening is a dtype/semant
 ### 3.2) Default integer dtype: int32 (a deliberate difference from NumPy)
 
 Data without a dtype of its own gets **int32** where NumPy picks int64: Python integer
-literals (`pycauset.vector([1, 2])`, `pycauset.matrix([[1, 2]])`) and the type tokens `int` /
+literals (`pycauset.vector([1, 2])`, `pycauset.matrix([ [1, 2] ])`) and the type tokens `int` /
 `"int"` (`"uint"` is uint32). Half the memory of int64, values up to 2^31 - 1.
 
 Data that already has a dtype keeps it: a NumPy int64 array imports as int64. PyCauset never

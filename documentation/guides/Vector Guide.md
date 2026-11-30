@@ -171,9 +171,9 @@ v2 = pc.vector([4, 5, 6]) # Column
 # Column @ Row -> Matrix (N x N)
 M = v1 @ v2.T 
 # M is:
-# [[ 4,  5,  6],
+# [ [ 4,  5,  6],
 #  [ 8, 10, 12],
-#  [12, 15, 18]]
+#  [12, 15, 18] ]
 ```
 
 **Type Safety**:

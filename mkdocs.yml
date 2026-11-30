@@ -238,7 +238,6 @@ nav:
       - docs/functions/pycauset.zeros.md
     - Parameters:
       - docs/parameters/index.md
-      - docs/parameters/pycauset.keep_temp_files.md
       - docs/parameters/pycauset.debug_mode.md
   - Developers:
     - internals/index.md

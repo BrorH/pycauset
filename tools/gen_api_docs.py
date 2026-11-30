@@ -75,8 +75,16 @@ def signature(name: str, fn: object) -> tuple[str, list[str]]:
     return f"pycauset.{name}({', '.join(parts)})", names
 
 
+# The docs' wiki-link plugin reads `[[...]]` as a link even inside code: nested lists are
+# written `[ [1, 2], [3, 4] ]` (a link starts with a folder of the documentation).
+_LINK = re.compile(r"\[\[(docs|guides|internals|project|dev)/")
+
+
 def render(name: str, fn: object) -> str:
     doc = inspect.getdoc(fn) or ""
+    for m in re.finditer(r"\[\[", doc):
+        if not _LINK.match(doc, m.start()):
+            raise ValueError(f"pycauset.{name}: `[[` that is not a link (write nested lists as `[ [`)")
     summary, sec = split_sections(doc)
     sig, names = signature(name, fn)
     documented = [h.split(":")[0].strip() for h, _ in entries(sec.get("Parameters", ""))]

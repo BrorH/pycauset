@@ -30,7 +30,7 @@ summed from C's bits). Float sums are deterministic: the same for any thread cou
 import pycauset as pc
 
 assert pc.sum(pc.vector([1, 2, 3])) == 6
-A = pc.matrix([[1, 2], [3, 4]])
+A = pc.matrix([ [1, 2], [3, 4] ])
 assert list(pc.sum(A, axis=0)) == [4, 6]
 C = pc.causal_matrix(50, seed=2)
 assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future

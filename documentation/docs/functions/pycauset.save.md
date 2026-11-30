@@ -31,7 +31,7 @@ save raises if a captured input changed since. See [[internals/Block Matrices.md
 ```python
 import pycauset as pc
 
-pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "data.pycauset")
+pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
 A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
 pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
 ```

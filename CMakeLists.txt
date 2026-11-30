@@ -55,6 +55,14 @@ if(MSVC)
     # In Release, we keep it default (usually off unless requested)
 endif()
 
+# No floating-point contraction: a*b + c stays two roundings, as NumPy computes it. Clang
+# contracts into FMA by default on ARM (macOS: sum([1e308, -1e308] * 10) gave inf where NumPy
+# gives nan, and compositions of dot differed); results must not depend on the compiler.
+# (MSVC does not contract without /fp:contract.) BLAS is a separate library and keeps its FMA.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
+endif()
+
 # NOTE: no global -march is added anywhere. SIMD is runtime-dispatched via cpuid,
 # and the AVX2/AVX-512 kernels carry per-function __attribute__((target(...))).
 # -march=native emitted native-ISA instructions throughout the TU, producing

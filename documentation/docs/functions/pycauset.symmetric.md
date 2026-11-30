@@ -31,7 +31,7 @@ element with NumPy's `isclose(rtol, atol)`. A complex symmetric matrix is not He
 ```python
 import pycauset as pc
 
-S = pc.symmetric([[2, 1], [1, 5]])
+S = pc.symmetric([ [2, 1], [1, 5] ])
 assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
 ```
 

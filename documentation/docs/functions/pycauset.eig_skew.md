@@ -36,7 +36,7 @@ Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
 import numpy as np
 import pycauset as pc
 
-a = np.array([[0.0, 2.0], [-2.0, 0.0]])
+a = np.array([ [0.0, 2.0], [-2.0, 0.0] ])
 w, v = pc.eig_skew(pc.matrix(a), 2)
 np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
 ```

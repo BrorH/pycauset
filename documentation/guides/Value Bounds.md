@@ -9,11 +9,11 @@ result in an integer type that holds that range.
 import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([[100, 2]], dtype=np.int8))
+a = pc.matrix(np.array([ [100, 2] ], dtype=np.int8))
 print(a.value_bounds)          # (2, 100)
 print((a + a).dtype)           # int16: 200 does not fit int8 (NumPy: int8, -56)
 print((a * 1).dtype)           # int8: NumPy's type, when the values fit
-small = pc.matrix(np.array([[1, 2]], dtype=np.int8))
+small = pc.matrix(np.array([ [1, 2] ], dtype=np.int8))
 print((small + small).dtype)   # int8
 ```
 

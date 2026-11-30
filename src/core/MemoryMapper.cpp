@@ -95,7 +95,22 @@ std::shared_ptr<const pycauset::LazyRecipe> MemoryMapper::recipe() const {
     return recipe_;
 }
 
+// One process-wide runner, defined here (not in an inline header: one copy in the core library).
+static std::atomic<MemoryMapper::Runner> g_realize_runner{nullptr};
+
+void MemoryMapper::set_runner(Runner runner) {
+    g_realize_runner.store(runner, std::memory_order_release);
+}
+
 void MemoryMapper::realize() const {
+    if (const Runner run = g_realize_runner.load(std::memory_order_acquire)) {
+        run([this] { realize_now(); });
+        return;
+    }
+    realize_now();
+}
+
+void MemoryMapper::realize_now() const {
     std::call_once(realize_once_, [this] {
         Producer produce;
         {

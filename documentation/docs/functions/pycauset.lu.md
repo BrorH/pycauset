@@ -25,7 +25,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 import numpy as np
 import pycauset as pc
 
-a = np.array([[1.0, 2.0], [3.0, 4.0]])
+a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
 P, L, U = pc.lu(pc.matrix(a))
 np.testing.assert_allclose(np.asarray(P) @ np.asarray(L) @ np.asarray(U), a)
 ```
