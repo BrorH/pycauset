@@ -1168,4 +1168,5 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `is_temporary`, `m[...]`, the zgemv row-block matvec, float32 / complex64 lstsq and more
   (`test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted`). The rest is kept by
   design (non-AVX2 loops, CUDA's pinning budget, kernel contracts), listed in DEADCODE.md.
-  Found: writing into an identity raises RuntimeError, into a scaled identity TypeError (next).
+  Found: writing into an identity raised RuntimeError, into a scaled identity TypeError; every
+  write now checks for an identity first (TypeError, "read-only"), as UnitVector does.

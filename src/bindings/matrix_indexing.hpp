@@ -714,15 +714,17 @@ auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double>
 // values is a no-op flag and is just cleared (writing to `v.conj()` of an int / bool object
 // raised, review 3.2 C-13).
 inline void fold_value_view_for_write(MatrixBase& mat) {
+    using S = pycauset::Structure;
+    const auto st = mat.get_structure();
+    // Every write starts here: an identity is read-only whatever its factor (a plain one raised
+    // the engine's RuntimeError, a scaled one this TypeError).
+    if (st == S::IDENTITY) throw py::type_error(describe(mat) + " is read-only");
     const std::complex<double> s = mat.get_scalar();
     const bool conj = mat.is_conjugated() && is_complex_dtype(mat.get_data_type());
     if (s == std::complex<double>(1.0, 0.0) && !conj) {
         mat.set_conjugated(false);
         return;
     }
-    using S = pycauset::Structure;
-    const auto st = mat.get_structure();
-    if (st == S::IDENTITY) throw py::type_error(describe(mat) + " is read-only");
     // Which logical positions are stored (each once). Dense: all of them.
     bool lower = false, diag_too = false;
     if (st == S::TRIANGULAR) {

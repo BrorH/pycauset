@@ -3767,3 +3767,11 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
         got = pc.lstsq(pc.matrix(A), pc.matrix(B))
         assert native._debug_last_kernel_trace() == "cpu.lstsq.gelsd"
         np.testing.assert_allclose(to_np(got), np.linalg.lstsq(A, B, rcond=None)[0], rtol=1e-4, atol=1e-5)
+
+
+def test_identity_is_read_only_with_one_error_whatever_its_factor():
+    # A plain identity raised the engine's RuntimeError, a scaled one TypeError (session 11).
+    for I in (pc.identity(3), pc.identity(3) * 2, pc.identity(3, dtype="int8"), pc.identity(3).T):
+        for key in ((0, 0), (0, 1), slice(None), (slice(0, 2), 1)):
+            with pytest.raises(TypeError, match="read-only"):
+                I[key] = 5
