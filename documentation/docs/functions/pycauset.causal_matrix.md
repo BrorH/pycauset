@@ -1,31 +1,37 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.causal_matrix
 
 ```python
-pycauset.causal_matrix(source, populate=True, **kwargs)
+pycauset.causal_matrix(source, populate=True, *, seed=None)
 ```
 
-Factory function for creating a [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) suitable for representing a causal relation.
+A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (bit-packed).
 
 ## Parameters
 
-*   **source** (*int* or 2-D data): a size `n` (an n x n matrix), or square data (a PyCauset
-    matrix, a NumPy array or nested lists) whose strict upper triangle becomes the relation
-    (non-zero is related). Data is checked and packed in the engine; a warning names values
-    other than 0 / 1 and non-zero values on or below the diagonal (which are dropped).
-*   **populate** (*bool*): with a size: `True` (default) fills each relation with probability 0.5,
-    `False` leaves it empty. Ignored for data.
-*   **kwargs**: with a size, passed to `TriangularMatrix.random` / the constructor (e.g. `seed`).
-    With data, keyword arguments raise `TypeError`.
+* **source** (*int or 2-D data*): A size `n`, or square data (a PyCauset matrix, a NumPy array, nested lists) whose strict upper triangle is the relation (non-zero is related). Data is checked in the engine: a warning names values other than 0 / 1 and non-zero values on or below the diagonal (dropped).
+* **populate** (*bool*): With a size: True fills each relation with probability 0.5, False leaves the matrix empty. Ignored for data.
+* **seed** (*int or None*): The random fill's seed (with a size and `populate=True`).
 
 ## Returns
 
-*   **TriangularMatrix (bool)**: A new instance of [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`).
+* **TriangularMatrix**: Of dtype bool, strictly upper triangular.
 
-## Example
+## Raises
+
+* **TypeError**: `seed` with data or with `populate=False`.
+
+## Examples
 
 ```python
-import pycauset
+import pycauset as pc
 
-c = pycauset.causal_matrix(1000)
-c_empty = pycauset.causal_matrix(1000, populate=False)
+C = pc.causal_matrix(1000, seed=1)
+E = pc.causal_matrix(1000, populate=False)
+D = pc.causal_matrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]])
+assert D[0, 2] and not D[2, 0]
 ```
+
+## See also
+
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set (sprinkled, with coordinates)

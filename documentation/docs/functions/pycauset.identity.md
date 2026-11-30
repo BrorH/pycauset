@@ -1,51 +1,35 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.identity
 
 ```python
-pycauset.identity(x, dtype="float64")
+pycauset.identity(x, dtype='float64')
 ```
 
-Creates an identity-like matrix (ones on the diagonal, zeros elsewhere) with shape derived from `x`.
-
-This is a convenience factory around [[pycauset.IdentityMatrix]] and supports multiple input forms.
+An identity matrix (`IdentityMatrix`: no stored elements), square or rectangular.
 
 ## Parameters
 
-`x` can be:
+* **x** (*int, sequence, matrix or vector*): `n` for n x n; `[rows, cols]` for a rectangle (ones on the diagonal up to min(rows, cols)); a matrix for its shape; a vector of length n for n x n.
+* **dtype** (*str or type*): The element type (float64, as NumPy's `identity`).
 
-1. **Integer `N`** (a Python or NumPy integer)
-   - Returns an $N \times N$ identity matrix.
+## Returns
 
-2. **Shape sequence `[rows, cols]`**
-   - Returns a `rows × cols` identity-like matrix.
-   - The diagonal is filled with ones up to $\min(rows, cols)$.
+* **IdentityMatrix**: Of the dtype.
 
-3. **A Matrix or Vector**
-   - If `x` is a matrix, returns an identity-like matrix with shape `(x.rows(), x.cols())`.
-   - If `x` is a vector, returns an $N \times N$ identity matrix where $N = $ `x.size`.
+## Raises
 
-`dtype` is the element type (float64 by default, as NumPy's `identity`).
+* **TypeError**: Another `x`.
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-# 1) Integer input
-I5 = pc.identity(5)            # 5x5
-
-# 2) Rectangular shape input
-I35 = pc.identity([3, 5])      # 3x5
-
-# 3) Matrix input
-A = pc.DenseMatrix(2, 4, dtype="float64")
-IA = pc.identity(A)            # 2x4
-
-# 3) Vector input
-v = pc.DenseVector(7, dtype="int32")
-Iv = pc.identity(v)            # 7x7
+I5 = pc.identity(5)
+I35 = pc.identity([3, 5])
+assert I35.shape == (3, 5) and I5[2, 2] == 1.0
 ```
 
 ## See also
 
-* [[docs/classes/matrix/pycauset.IdentityMatrix.md|pycauset.IdentityMatrix]]
-* [[docs/functions/pycauset.I.md|pycauset.I]]
+* [[docs/functions/pycauset.diag.md|pycauset.diag]]: a diagonal matrix

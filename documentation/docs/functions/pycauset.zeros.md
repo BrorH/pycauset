@@ -1,29 +1,29 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.zeros
 
 ```python
-pycauset.zeros(shape, *, dtype="float64", storage=None, max_in_ram_bytes=None)
+pycauset.zeros(shape, *, dtype='float64', storage=None, max_in_ram_bytes=None)
 ```
 
-A new vector (`shape` an int) or matrix (`shape` a `(rows, cols)` pair) filled with zeros.
+A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with zeros.
 
 ## Parameters
 
-* **shape** (*int or tuple*): `n` for a `DenseVector`, `(rows, cols)` for a `DenseMatrix`.
-* **dtype** (*str or type*): element type, `"float64"` by default as in NumPy. Any pycauset
-  dtype: `"bool"`, `"int8"`…`"uint64"`, `"float16"`…`"float64"`, `"complex_float16"`…
-  `"complex_float64"`; Python `int`, `float`, `bool` and NumPy dtypes are accepted too.
-* **storage** (*"ram" or "disk", optional*): `"disk"` places the object in a file whatever its
-  size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does
-  not fit. Any other value raises `ValueError`.
-* **max_in_ram_bytes** (*int, optional*): an object larger than this goes to a file.
-* Other keywords raise `TypeError`, as does a dtype PyCauset does not store (`"junk"`,
-  `np.longdouble`).
+* **shape** (*int or tuple*): `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+* **dtype** (*str or type*): The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ... `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and Python `int`, `float`, `bool` or NumPy dtypes.
+* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does not fit in free RAM.
+* **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
 
 ## Returns
 
-* **DenseVector** or **DenseMatrix** of the given dtype.
+* **DenseVector or DenseMatrix**: Of the dtype.
 
-## Example
+## Raises
+
+* **TypeError**: A shape that is not an int or a tuple of ints, or an unknown dtype.
+* **ValueError**: A shape of 3 or more dimensions, or an unknown `storage`.
+
+## Examples
 
 ```python
 import pycauset as pc
@@ -32,3 +32,8 @@ m = pc.zeros((3, 4))
 assert m.dtype == "float64" and m[2, 3] == 0.0
 assert pc.zeros(5, dtype="int16").dtype == "int16"
 ```
+
+## See also
+
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: from data
+* [[docs/functions/pycauset.identity.md|pycauset.identity]]: the identity matrix

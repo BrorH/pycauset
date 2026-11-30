@@ -1228,3 +1228,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   gone: to_numpy's "RuntimeError if NumPy is unavailable" (NumPy is a dependency), save_npz's
   "resolved Path" (it returns `path`); added what the pages omitted: load is copy-on-write
   O(1), saved derived values come back, save is atomic and computes lazy results.
+- 5.2 batch 3 (session 11): the constructors (14). `matrix`, `vector`, `zeros`, `ones`, `empty`
+  name `storage` / `max_in_ram_bytes` in their signatures (they were in `**kwargs`, invisible to
+  signatures, IDEs and the stub; other keywords still raise TypeError, now Python's), and
+  `causal_matrix` names `seed` (its only accepted keyword); `seed` with `populate=False` raises a
+  plain TypeError instead of pybind's constructor dump. Stub updated.

@@ -569,7 +569,7 @@ are engine-owned metadata on the storage).
       `tests/engine/test_api_docs.py` keeps the pages current and lists the functions not
       migrated yet (`NOT_YET`, which must shrink; a new function needs the docstring). Before:
       73 of 83 function pages disagreed with the code (no Parameters section, wrong parameter
-      lists, stale signatures). Migrated by area: settings (5), io and plots (13). Then construct, compute;
+      lists, stale signatures). Migrated by area: settings (5), io and plots (13), construct (14). Then compute;
       classes and the native-only functions after.
 - [x] 5.3 Delete historical plans/archive (done); one ROADMAP (done, session 9:
       `documentation/project/Roadmap.md` replaces internals/plans/TODO.md, whose "R1 is

@@ -1,36 +1,41 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.symmetric
 
 ```python
 pycauset.symmetric(data, *, rtol=None, atol=None)
 ```
 
-Creates a [[docs/classes/matrix/pycauset.SymmetricMatrix.md|pycauset.SymmetricMatrix]]
-($A = A^T$, packed upper triangle, about half the memory of dense) from a 2D array, in the
-input's dtype (every dtype, including complex: a complex symmetric matrix is not Hermitian,
-see [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]).
+A `SymmetricMatrix` (A = A.T; the upper triangle stored, half the memory) in the input's dtype.
+
+The input is checked in the engine: integers and bool exactly, float and complex element by
+element with NumPy's `isclose(rtol, atol)`. A complex symmetric matrix is not Hermitian (see
+`hermitian`).
 
 ## Parameters
 
-*   **data** (array-like): a 2D square array.
-*   **rtol**, **atol** (float, optional): tolerances of the float/complex check (defaults `1e-5`, `1e-8`).
+* **data** (*matrix or array-like*): A square 2-D array (a PyCauset matrix is read in place; Python ints are int32).
+* **rtol** (*float or None*): The relative tolerance of the float / complex check (1e-5 when None).
+* **atol** (*float or None*): The absolute tolerance (1e-8 when None).
 
-## Validation
+## Returns
 
-Always, in the engine: integer/bool input exactly, float and complex input element by element
-with NumPy's `isclose(rtol, atol)` rules (the input is a PyCauset matrix, read in place, or an
-array-like; only the stored triangle is kept; Python ints are int32, as in
-`pycauset.matrix`). Non-square or non-conforming input raises `ValueError`; a 0 x 0 input is an
-empty matrix.
+* **SymmetricMatrix**: Of the input's dtype.
+
+## Raises
+
+* **ValueError**: Non-square or non-symmetric input (0 x 0 is an empty matrix).
+* **TypeError**: A BlockMatrix (convert it explicitly).
 
 ## Examples
 
 ```python
 import pycauset as pc
 
-S = pc.symmetric([[2, 1], [1, 5]])   # SymmetricMatrix, int32
+S = pc.symmetric([[2, 1], [1, 5]])
+assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]
-* [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]
+* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]: A = -A.T
+* [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]: A = A.conj().T

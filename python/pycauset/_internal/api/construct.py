@@ -31,19 +31,63 @@ def _is_sequence_like(value: Any) -> bool:
     return _coercion.is_sequence_like(value)
 
 
+def _placement(storage: Any, max_in_ram_bytes: Any) -> dict[str, Any]:
+    """The placement keywords given (storage, max_in_ram_bytes), for the factories."""
+    out: dict[str, Any] = {}
+    if storage is not None:
+        out["storage"] = storage
+    if max_in_ram_bytes is not None:
+        out["max_in_ram_bytes"] = max_in_ram_bytes
+    return out
+
+
 def vector(
     source: Any,
     dtype: Any = None,
     *,
+    storage: Any = None,
     max_in_ram_bytes: int | None = None,
-    **kwargs: Any,
 ) -> Any:
-    """Create a 1D vector from vector-like input.
+    """A vector from 1-D data (NumPy's 1-D `np.array`).
 
-    NumPy alignment: this is a data constructor. Use `zeros/ones/empty` for allocation.
-    `max_in_ram_bytes`: a vector larger than this goes to a file (vector.md).
+    Parameters
+    ----------
+    source : sequence or numpy.ndarray
+        1-D data: a list, a tuple, a NumPy array, or a PyCauset vector (returned as it is).
+    dtype : str, type or None
+        The element type (`"float64"`, `"int32"`, `float`, `int`, a NumPy dtype). Without it a NumPy
+        array keeps its dtype and Python ints are int32 (NumPy: int64).
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
+
+    Returns
+    -------
+    DenseVector
+        Of the dtype.
+
+    Raises
+    ------
+    TypeError
+        2-D or scalar input, an unknown dtype, or `dtype` / placement with a vector as input.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    v = pc.vector([1, 2, 3])                     # int32
+    w = pc.vector([1 + 2j, 3 - 4j], dtype="complex_float32")
+    assert v.dtype == "int32" and w.shape == (2,)
+
+    See Also
+    --------
+    matrix : 2-D data
+    zeros : allocate by shape
+    asarray : NumPy's asarray
     """
-    max_in_ram_bytes = kwargs.pop("max_in_ram_bytes", max_in_ram_bytes)
+    kwargs = _placement(storage, None)
     if _is_scalar_0d(source):
         raise TypeError(
             "vector(...) constructs from data; shape allocation uses zeros/ones/empty. "
@@ -78,23 +122,56 @@ def vector(
     )
 
 
-def matrix(source: Any, dtype: Any = None, **kwargs: Any) -> Any:
-    """Create a vector or matrix from data.
+def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
+    """A matrix from 2-D data (NumPy's `np.array`), or a block matrix from a grid of matrices.
 
-    - 1D input -> vector
-    - 2D input -> matrix
+    2-D data gives a `DenseMatrix`; 1-D data a vector (as `vector`). Bool data is stored as bits.
+    A 2-D grid whose elements are all matrices gives a `BlockMatrix` (block rows share a height,
+    block columns a width); a grid mixing matrices and numbers raises.
 
-    NumPy alignment: this is a data constructor. Use `zeros/ones/empty` for allocation.
+    Parameters
+    ----------
+    source : sequence, numpy.ndarray or matrix
+        Nested lists / tuples, a NumPy array, a grid of matrices, or a PyCauset matrix or vector
+        (returned as it is).
+    dtype : str, type or None
+        The element type. Without it a NumPy array keeps its dtype and Python ints are int32
+        (NumPy: int64; DType System §3.2).
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
 
-    ``storage`` controls backing for 2D NumPy-array input:
+    Returns
+    -------
+    DenseMatrix, DenseVector or BlockMatrix
+        By the input.
 
-    - ``storage="ram"`` (default): RAM-first, spills to disk only when the memory
-      threshold is exceeded.
-    - ``storage="disk"``: force a disk-backed (mmap) matrix regardless of size.
+    Raises
+    ------
+    TypeError
+        Scalar or 3-D input, a grid mixing matrices and numbers, an unknown dtype, or `dtype` /
+        placement with a matrix or a block grid as input.
 
-    For explicit persistence use `save()`/`load()`; for automatic spill control use
-    `set_memory_threshold()`.
+    Examples
+    --------
+    import pycauset as pc
+
+    m = pc.matrix(((1, 2), (3, 4)))                  # int32
+    f = pc.matrix(((1, 2), (3, 4)), dtype="float32")
+    A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
+    BM = pc.matrix(((A, A), (A, A)))                 # a 4 x 4 BlockMatrix
+    assert BM.shape == (4, 4)
+
+    See Also
+    --------
+    vector : 1-D data
+    asarray : NumPy's asarray
+    zeros : allocate by shape
+    [[internals/Block Matrices.md|Block Matrices]]
     """
+    kwargs = _placement(storage, max_in_ram_bytes)
     if _is_scalar_0d(source):
         raise TypeError(
             "matrix(...) constructs from data; shape allocation uses zeros/ones/empty. "
@@ -204,36 +281,185 @@ def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) ->
     return out
 
 
-def zeros(shape: Any, *, dtype: Any = "float64", **kwargs: Any) -> Any:
-    """A vector (int shape) or matrix ((rows, cols) shape) filled with zeros.
+def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
+    """A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with zeros.
 
-    dtype defaults to float64, as in NumPy; pass dtype= for any other element type.
+    Parameters
+    ----------
+    shape : int or tuple
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+    dtype : str or type
+        The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        Python `int`, `float`, `bool` or NumPy dtypes.
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
+
+    Returns
+    -------
+    DenseVector or DenseMatrix
+        Of the dtype.
+
+    Raises
+    ------
+    TypeError
+        A shape that is not an int or a tuple of ints, or an unknown dtype.
+    ValueError
+        A shape of 3 or more dimensions, or an unknown `storage`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    m = pc.zeros((3, 4))
+    assert m.dtype == "float64" and m[2, 3] == 0.0
+    assert pc.zeros(5, dtype="int16").dtype == "int16"
+
+    See Also
+    --------
+    matrix : from data
+    identity : the identity matrix
     """
-    return _allocate_like(shape, "zeros", dtype if dtype is not None else "float64", kwargs)
+    return _allocate_like(shape, "zeros", dtype if dtype is not None else "float64",
+                          _placement(storage, max_in_ram_bytes))
 
 
-def ones(shape: Any, *, dtype: Any = "float64", **kwargs: Any) -> Any:
-    """A vector (int shape) or matrix ((rows, cols) shape) filled with ones.
+def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
+    """A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with ones.
 
-    dtype defaults to float64, as in NumPy; pass dtype= for any other element type.
+    Parameters
+    ----------
+    shape : int or tuple
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+    dtype : str or type
+        The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        Python `int`, `float`, `bool` or NumPy dtypes.
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
+
+    Returns
+    -------
+    DenseVector or DenseMatrix
+        Of the dtype.
+
+    Raises
+    ------
+    TypeError
+        A shape that is not an int or a tuple of ints, or an unknown dtype.
+    ValueError
+        A shape of 3 or more dimensions, or an unknown `storage`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    m = pc.ones((2, 3), dtype="int8")
+    assert m.sum() == 6
+
+    See Also
+    --------
+    matrix : from data
+    identity : the identity matrix
     """
-    return _allocate_like(shape, "ones", dtype if dtype is not None else "float64", kwargs)
+    return _allocate_like(shape, "ones", dtype if dtype is not None else "float64",
+                          _placement(storage, max_in_ram_bytes))
 
 
-def empty(shape: Any, *, dtype: Any = "float64", **kwargs: Any) -> Any:
-    """A vector (int shape) or matrix ((rows, cols) shape) without initializing the elements.
+def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
+    """A new vector (`shape` an int) or dense matrix (`shape` a pair), its elements not set.
 
-    dtype defaults to float64, as in NumPy; pass dtype= for any other element type.
+    New storage is zeroed, so the elements are 0 (NumPy leaves them undefined).
+
+    Parameters
+    ----------
+    shape : int or tuple
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+    dtype : str or type
+        The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        Python `int`, `float`, `bool` or NumPy dtypes.
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
+
+    Returns
+    -------
+    DenseVector or DenseMatrix
+        Of the dtype.
+
+    Raises
+    ------
+    TypeError
+        A shape that is not an int or a tuple of ints, or an unknown dtype.
+    ValueError
+        A shape of 3 or more dimensions, or an unknown `storage`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    m = pc.empty((2, 2))
+    assert m.shape == (2, 2)
+
+    See Also
+    --------
+    matrix : from data
+    identity : the identity matrix
     """
-    return _allocate_like(shape, "empty", dtype if dtype is not None else "float64", kwargs)
+    return _allocate_like(shape, "empty", dtype if dtype is not None else "float64",
+                          _placement(storage, max_in_ram_bytes))
 
 
-def causal_matrix(source: Any, populate: bool = True, **kwargs: Any) -> Any:
-    """Causal matrix: a strictly upper-triangular TriangularMatrix of dtype 'bool'.
+def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None) -> Any:
+    """A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (bit-packed).
 
-    `source` is a size n (random with p=0.5 when populate=True, else empty) or 2-D data whose
-    strict upper triangle is used.
+    Parameters
+    ----------
+    source : int or 2-D data
+        A size `n`, or square data (a PyCauset matrix, a NumPy array, nested lists) whose strict
+        upper triangle is the relation (non-zero is related). Data is checked in the engine: a
+        warning names values other than 0 / 1 and non-zero values on or below the diagonal
+        (dropped).
+    populate : bool
+        With a size: True fills each relation with probability 0.5, False leaves the matrix
+        empty. Ignored for data.
+    seed : int or None
+        The random fill's seed (with a size and `populate=True`).
+
+    Returns
+    -------
+    TriangularMatrix
+        Of dtype bool, strictly upper triangular.
+
+    Raises
+    ------
+    TypeError
+        `seed` with data or with `populate=False`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    C = pc.causal_matrix(1000, seed=1)
+    E = pc.causal_matrix(1000, populate=False)
+    D = pc.causal_matrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]])
+    assert D[0, 2] and not D[2, 0]
+
+    See Also
+    --------
+    causet : a causal set (sprinkled, with coordinates)
     """
+    if seed is not None and not populate:
+        raise TypeError("causal_matrix: seed applies to a random fill (populate=True)")
     return _factories.causal_matrix_factory(
         source,
         populate=populate,
@@ -241,7 +467,7 @@ def causal_matrix(source: Any, populate: bool = True, **kwargs: Any) -> Any:
         TriangularMatrix=TriangularMatrix,
         native=_native,
         square_source=_square_source,
-        kwargs=kwargs,
+        kwargs={} if seed is None else {"seed": seed},
     )
 
 
@@ -256,14 +482,83 @@ def causet(
     seed: int | str | None = None,
     matrix=None,
 ) -> CausalSet:
-    """A causal set: sprinkled (`n` or `density`, `spacetime`, `seed`) or from a causal matrix."""
+    """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
+
+    The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisson number at
+    `density`) uniformly in the region and relates them by the causal order.
+
+    Parameters
+    ----------
+    n : int or None
+        The number of elements (exactly n).
+    density : float or None
+        The mean number of elements per unit volume (a Poisson number), instead of `n`.
+    spacetime : MinkowskiDiamond or None
+        The region; the 2-D causal diamond by default.
+    seed : int, str or None
+        The sprinkling's seed (a string is hashed).
+    matrix : causal matrix or None
+        Build the set from this causal matrix instead (no coordinates).
+
+    Returns
+    -------
+    CausalSet
+        The causal set.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    c = pc.causet(n=1000, seed=42)
+    assert len(c) == 1000
+
+    See Also
+    --------
+    causal_matrix : the matrix alone
+    """
     return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix)
 
 
 def asarray(a: Any, dtype: Any = None) -> Any:
-    """A pycauset vector (1-D) or matrix (2-D) of an array-like, as NumPy's `asarray`: a pycauset
-    object is returned as it is (no copy) when no other dtype is asked for; NumPy arrays, lists and
-    tuples are imported (one import path with `matrix` / `vector`)."""
+    """A PyCauset vector (1-D input) or matrix (2-D input), as NumPy's `asarray`.
+
+    A PyCauset object is returned as it is (no copy) unless another dtype is asked for; NumPy
+    arrays, lists and tuples are imported by the rules of `matrix` / `vector` (one import path;
+    any byte order and strides).
+
+    Parameters
+    ----------
+    a : array-like
+        A PyCauset object, a NumPy array, or nested lists / tuples; 1-D or 2-D.
+    dtype : str, type or None
+        The result's dtype (default: the input's).
+
+    Returns
+    -------
+    DenseVector or matrix
+        By the input (a NumPy array of dtype bool gives a bit-packed matrix).
+
+    Raises
+    ------
+    ValueError
+        Input that is not 1-D or 2-D.
+    TypeError
+        A dtype PyCauset does not store.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    M = pc.asarray(np.arange(6).reshape(2, 3))
+    assert type(M).__name__ == "DenseMatrix" and M.dtype == "int64"
+    assert pc.asarray(M) is M
+
+    See Also
+    --------
+    matrix : from data
+    to_numpy : back to NumPy
+    """
     if isinstance(a, (_native.MatrixBase, _native.VectorBase)) and (
         dtype is None or _matrix_api.dtype_or_raise(dtype) == a.dtype
     ):
@@ -276,12 +571,37 @@ def asarray(a: Any, dtype: Any = None) -> Any:
 
 
 def identity(x: Any, dtype: Any = "float64") -> Any:
-    """Create an identity-like matrix of `dtype` (float64, as NumPy's `identity`).
+    """An identity matrix (`IdentityMatrix`: no stored elements), square or rectangular.
 
-    Accepted inputs:
-    - int N (Python or NumPy): returns an N×N identity matrix.
-    - sequence [rows, cols]: returns a rows×cols rectangular identity (ones on the diagonal, zeros elsewhere).
-    - Matrix/Vector: returns an identity-like matrix sized to the input (matrix: rows×cols, vector: N×N).
+    Parameters
+    ----------
+    x : int, sequence, matrix or vector
+        `n` for n x n; `[rows, cols]` for a rectangle (ones on the diagonal up to min(rows, cols));
+        a matrix for its shape; a vector of length n for n x n.
+    dtype : str or type
+        The element type (float64, as NumPy's `identity`).
+
+    Returns
+    -------
+    IdentityMatrix
+        Of the dtype.
+
+    Raises
+    ------
+    TypeError
+        Another `x`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    I5 = pc.identity(5)
+    I35 = pc.identity([3, 5])
+    assert I35.shape == (3, 5) and I5[2, 2] == 1.0
+
+    See Also
+    --------
+    diag : a diagonal matrix
     """
     def size(d: Any) -> Any:
         return None if isinstance(d, bool) or not hasattr(d, "__index__") else _operator.index(d)
@@ -346,34 +666,125 @@ def _validated(m: Any, structure: str, rtol: float | None, atol: float | None, w
 
 
 def symmetric(data: Any, *, rtol: float | None = None, atol: float | None = None) -> Any:
-    """A `SymmetricMatrix` (A == A.T, packed upper triangle) of the input's dtype.
+    """A `SymmetricMatrix` (A = A.T; the upper triangle stored, half the memory) in the input's dtype.
 
-    The input is validated in the engine: exactly for integer/bool, with NumPy's
-    `isclose(rtol, atol)` element by element for float and complex input (only the upper
-    triangle is stored). A complex symmetric matrix is not Hermitian; use `hermitian` for
-    A == A.conj().T.
+    The input is checked in the engine: integers and bool exactly, float and complex element by
+    element with NumPy's `isclose(rtol, atol)`. A complex symmetric matrix is not Hermitian (see
+    `hermitian`).
+
+    Parameters
+    ----------
+    data : matrix or array-like
+        A square 2-D array (a PyCauset matrix is read in place; Python ints are int32).
+    rtol : float or None
+        The relative tolerance of the float / complex check (1e-5 when None).
+    atol : float or None
+        The absolute tolerance (1e-8 when None).
+
+    Returns
+    -------
+    SymmetricMatrix
+        Of the input's dtype.
+
+    Raises
+    ------
+    ValueError
+        Non-square or non-symmetric input (0 x 0 is an empty matrix).
+    TypeError
+        A BlockMatrix (convert it explicitly).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    S = pc.symmetric([[2, 1], [1, 5]])
+    assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
+
+    See Also
+    --------
+    antisymmetric : A = -A.T
+    hermitian : A = A.conj().T
     """
     return _validated(_square_source(data, name="symmetric"), "symmetric", rtol, atol,
                       "symmetric() input is not symmetric: A != A.T")
 
 
 def antisymmetric(data: Any, *, rtol: float | None = None, atol: float | None = None) -> Any:
-    """An `AntiSymmetricMatrix` (A == -A.T, strict upper triangle stored) of the input's dtype.
+    """An `AntiSymmetricMatrix` (A = -A.T; the strict upper triangle stored) in the input's dtype.
 
-    Signed integer, float and complex dtypes (unsigned and bool cannot negate: ValueError).
-    Validated like `symmetric`; the diagonal must be zero.
+    Signed integer, float and complex dtypes (unsigned and bool cannot be negated). Checked as
+    `symmetric` does; the diagonal must be zero.
+
+    Parameters
+    ----------
+    data : matrix or array-like
+        A square 2-D array.
+    rtol : float or None
+        The relative tolerance of the float / complex check (1e-5 when None).
+    atol : float or None
+        The absolute tolerance (1e-8 when None).
+
+    Returns
+    -------
+    AntiSymmetricMatrix
+        Of the input's dtype.
+
+    Raises
+    ------
+    ValueError
+        Non-square or non-antisymmetric input, a non-zero diagonal, or an unsigned / bool dtype.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.antisymmetric([[0, 2], [-2, 0]])
+    assert A[1, 0] == -2
+
+    See Also
+    --------
+    symmetric : A = A.T
     """
     return _validated(_square_source(data, name="antisymmetric"), "antisymmetric", rtol, atol,
                       "antisymmetric() input is not anti-symmetric: A != -A.T or a non-zero diagonal")
 
 
 def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None) -> Any:
-    """A `HermitianMatrix` (A == A.conj().T, packed upper triangle) of the input's complex dtype.
+    """A `HermitianMatrix` (A = A.conj().T; the upper triangle stored) of a complex dtype.
 
-    Real input is promoted to the complex dtype of its precision (float16 / float32 to
-    complex_float32, others to complex_float64, as NumPy's `astype(complex)` would not narrow);
-    a real symmetric matrix is Hermitian, and `symmetric` gives a real packed type. Validated
-    like `symmetric` (always within tolerance); the diagonal must be real.
+    Complex input keeps its dtype; real input becomes the complex dtype of its precision
+    (float16 / float32: complex_float32, others complex_float64). Checked in the engine within
+    tolerance (the diagonal must be real). For a real packed type use `symmetric`.
+
+    Parameters
+    ----------
+    data : matrix or array-like
+        A square 2-D array.
+    rtol : float or None
+        The relative tolerance of the float / complex check (1e-5 when None).
+    atol : float or None
+        The absolute tolerance (1e-8 when None).
+
+    Returns
+    -------
+    HermitianMatrix
+        Of the complex dtype.
+
+    Raises
+    ------
+    ValueError
+        Non-square or non-Hermitian input (0 x 0 is an empty matrix).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    H = pc.hermitian([[2, 1j], [-1j, 3]])
+    assert H.dtype == "complex_float64"
+
+    See Also
+    --------
+    symmetric : real (or complex) symmetric
     """
     m = _square_source(data, name="hermitian")
     dt = str(m.dtype)
@@ -386,9 +797,44 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
 
 
 def diag(v: Any, k: int = 0) -> Any:
-    """NumPy's ``diag``: a 1-D input (vector or array-like) gives a ``DiagonalMatrix`` with
-    ``v`` on the diagonal, in its dtype (written straight onto the diagonal, no n x n array);
-    a 2-D input gives its ``k``-th diagonal as a vector (``diagonal(v, k)``)."""
+    """NumPy's `diag`: a diagonal matrix from a 1-D input, or a 2-D input's diagonal.
+
+    A 1-D input (a vector, list or NumPy array) gives a `DiagonalMatrix` with it on the diagonal, in
+    its dtype (written straight onto the diagonal: no n x n array). A 2-D input gives its `k`-th
+    diagonal as a vector (`diagonal(v, k)`).
+
+    Parameters
+    ----------
+    v : vector, matrix or array-like
+        1-D or 2-D.
+    k : int
+        The diagonal of a 2-D input (> 0 above the main one). For a 1-D input only 0 (NumPy places
+        v on the k-th diagonal of a larger matrix; a DiagonalMatrix holds the main diagonal).
+
+    Returns
+    -------
+    DiagonalMatrix or DenseVector
+        By the input.
+
+    Raises
+    ------
+    TypeError
+        `k != 0` with a 1-D input.
+    ValueError
+        Input of more than 2 dimensions.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    D = pc.diag([1, 2, 3])                     # DiagonalMatrix, int32
+    assert list(pc.diag(D)) == [1, 2, 3]
+
+    See Also
+    --------
+    diagonal : a matrix's diagonal
+    identity : the identity
+    """
     if isinstance(v, _native.VectorBase):
         _diag_offset(k)
         return _native._diagonal_from_vector(v)
@@ -411,10 +857,47 @@ def _diag_offset(k: Any) -> None:
 
 
 def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
-    """NumPy's ``diagonal``: the elements ``a[i, i + offset]`` as a new vector of ``a``'s dtype
-    (``offset`` > 0 above the main diagonal, < 0 below; empty past the corner). Every
-    structure and view; computed by the engine (NumPy's result is a read-only view, this is a
-    copy)."""
+    """NumPy's `diagonal`: the elements `a[i, i + offset]` as a new vector of `a`'s dtype.
+
+    Every structure, dtype and view, in O(length) (a window of a structured matrix is written out
+    first). Differences from NumPy: the result is a copy (NumPy's is a read-only view). Also the
+    method `A.diagonal(offset)`.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        2-D.
+    offset : int
+        > 0 above the main diagonal, < 0 below; past the corner the result is empty.
+    axis1 : int
+        With `axis2`, which axes: `(1, 0)` reads the transpose, as in NumPy.
+    axis2 : int
+        See `axis1`.
+
+    Returns
+    -------
+    DenseVector
+        Of `a`'s dtype.
+
+    Raises
+    ------
+    ValueError
+        A vector, `axis1 == axis2`, or input that is not 2-D.
+    TypeError
+        A BlockMatrix.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([[1, 2, 3], [4, 5, 6]])
+    assert list(pc.diagonal(A)) == [1, 5] and list(A.diagonal(1)) == [2, 6]
+
+    See Also
+    --------
+    diag : build a diagonal matrix
+    trace : the sum of the diagonal
+    """
     if axis1 % 2 == axis2 % 2:
         raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
     if isinstance(a, _native.VectorBase):

@@ -1,30 +1,39 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.vector
 
 ```python
 pycauset.vector(source, dtype=None, *, storage=None, max_in_ram_bytes=None)
 ```
 
-Create a 1D vector from vector-like input.
-
-This is a data constructor (aligned with 1D `np.array([...])`). 
+A vector from 1-D data (NumPy's 1-D `np.array`).
 
 ## Parameters
 
-*   **source** (*sequence or numpy.ndarray*): 1D data (e.g. list) or a 1D NumPy array.
-*   **dtype** (*str or type, optional*): Coerce storage dtype (e.g. `"float64"`, `"int32"`, `float`, `int`). Without it, a NumPy array keeps its dtype, and Python integers become **int32** (NumPy: int64), as do `int` and `"int"`; see [[internals/DType System|DType System]] §3.2.
-*   **storage** (*"ram" or "disk", optional*): `"disk"` places the vector in a file whatever its size; any other value than `"ram"` / `"disk"` raises `ValueError`.
-*   **max_in_ram_bytes** (*int or None, optional*): a vector larger than this goes to a file.
-*   Other keywords raise `TypeError`, as does a dtype PyCauset does not store. A vector is built by the same rules as `matrix` (one import path).
+* **source** (*sequence or numpy.ndarray*): 1-D data: a list, a tuple, a NumPy array, or a PyCauset vector (returned as it is).
+* **dtype** (*str, type or None*): The element type (`"float64"`, `"int32"`, `float`, `int`, a NumPy dtype). Without it a NumPy array keeps its dtype and Python ints are int32 (NumPy: int64).
+* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does not fit in free RAM.
+* **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
 
 ## Returns
 
-*   **VectorBase**: An instance of a concrete vector class (see [[pycauset.VectorBase]] and [[docs/classes/vector/index.md|vector classes]]).
+* **DenseVector**: Of the dtype.
+
+## Raises
+
+* **TypeError**: 2-D or scalar input, an unknown dtype, or `dtype` / placement with a vector as input.
 
 ## Examples
 
 ```python
-import pycauset
+import pycauset as pc
 
-v = pycauset.vector([1, 2, 3])
-v_c = pycauset.vector([1+2j, 3-4j], dtype="complex_float32")
+v = pc.vector([1, 2, 3])                     # int32
+w = pc.vector([1 + 2j, 3 - 4j], dtype="complex_float32")
+assert v.dtype == "int32" and w.shape == (2,)
 ```
+
+## See also
+
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: 2-D data
+* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: allocate by shape
+* [[docs/functions/pycauset.asarray.md|pycauset.asarray]]: NumPy's asarray
