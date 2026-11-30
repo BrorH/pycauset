@@ -49,10 +49,20 @@ def test_3_8_C9_stub_classes_are_generated_from_the_bindings():
 
 def test_3_8_C9_stubtest_agrees_with_the_runtime(tmp_path):
     pytest.importorskip("mypy")
+    import pycauset
+
     stubs = _stubs_only(tmp_path)
+    allowlist = tmp_path / "allowlist.txt"
+    text = (TYPING / "stubtest_allowlist.txt").read_text()
+    if list(Path(pycauset.__file__).parent.glob("libscipy_openblas64_*")):
+        # The OpenBLAS library installed beside the engine (Linux / macOS source installs,
+        # CMakeLists): its .so name makes it look like a submodule. Only where it is there (an
+        # allowlist entry that matches nothing is an error).
+        text += "\npycauset\\.libscipy_openblas64_.*\n"
+    allowlist.write_text(text)
     r = subprocess.run(
         [sys.executable, "-m", "mypy.stubtest", "pycauset",
-         "--mypy-config-file", os.devnull, "--allowlist", str(TYPING / "stubtest_allowlist.txt")],
+         "--mypy-config-file", os.devnull, "--allowlist", str(allowlist)],
         cwd=stubs, env=_env(), capture_output=True, text=True,
     )
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
