@@ -3868,3 +3868,12 @@ def test_comparisons_with_ints_beyond_64_bits_answer_as_numpy():
             np.testing.assert_array_equal(to_np(op(pc.matrix(a), k)), op(a, k))
             v = np.array([1, 2], dtype=np.int16)
             np.testing.assert_array_equal(to_np(op(pc.vector(v), k)), op(v, k))
+
+
+def test_causet_from_a_matrix_alone_takes_its_size():
+    # Session 11: pc.causet(matrix=C) raised "Must provide either 'n' or 'density'".
+    C = pc.causet(n=30, seed=2).causal_matrix  # a transitive order (validated)
+    c = pc.causet(matrix=C)
+    assert len(c) == 30 and c.causal_matrix is C
+    with pytest.raises(ValueError):
+        pc.causet(n=31, matrix=C)

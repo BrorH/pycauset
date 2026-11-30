@@ -1297,3 +1297,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   where x86 nan), so NumPy's answer depends on its BLAS: the sweep compares a non-finite dot by
   which components are non-finite (the finite parts exactly). Job limits: C++ 30 -> 90 minutes,
   ASan 60 -> 240 (both were cancelled at the limit with the bounded parallelism).
+- Session 11: `pc.causet(matrix=C)` raised "Must provide either 'n' or 'density'" (the size of the
+  order is the matrix's): fixed, `test_causet_from_a_matrix_alone_takes_its_size`. Found by a
+  parallelism audit (cores used per causal-set operation; NEXT §6).

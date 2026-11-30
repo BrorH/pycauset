@@ -128,6 +128,8 @@ class CausalSet:
             self._seed = rng.randint(0, 2**63 - 1)
 
         # --- N / Density Setup ---
+        if n is None and density is None and matrix is not None and hasattr(matrix, "rows"):
+            n = matrix.rows()  # the order's size (it raised "Must provide either 'n' or 'density'")
         if n is not None:
             self._n = int(n)
         elif density is not None:
