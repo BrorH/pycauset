@@ -188,7 +188,7 @@ Counts at the last commit: 6,997 / 6,943 / 48 / 5 (no xfails left; ctest has the
    the leftovers are optional). Done: F1.1, F1.4 (but `C + C.T` below int32), F1.6, most of F1.3
    and F1.5, F1.2 (session 11: + - * of two arrays measure their extremes while writing, so a chain
    scans its inputs once). **Next:** close F1: what is left is optional (`C + C.T` below int32
-   needs an int8 closure; an explicit `dtype=` for NumPy's wrapping; products / imports recording
+   needs an int8 closure; an explicit `dtype=` for NumPy's wrapping (dropped for R1); products / imports recording
    their extremes). Then item 10.
 10. Then, in PLAN order: the L1 / L2 leftovers (session 11: complex closures done, the Pauli-Jordan
    operator over C's bits; the shifts of other matrices and the cast views of dense integer matrices
@@ -199,6 +199,12 @@ Counts at the last commit: 6,997 / 6,943 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
+- **Decided (maintainer, session 11):** speed priorities: the operations causal-set work uses most
+  go well beyond parity, rare combinations stay correct at lower priority (PLAN 6.7). Efficient
+  sprinkling into the Minkowski diamond is R1 ("how can I work with causal sets if I can't create
+  them"). The causal-matrix operations that miss the fast paths get them. The explicit `dtype=`
+  for NumPy's integer wrapping is dropped for R1. N.1b (the shared normaliser) stays: the fastest
+  design, even if it takes longer.
 - **Decided (maintainer, session 11):** the Python `get_element_as_double` /
   `get_element_as_complex` accessors (duplicates of `A[i, j]`) are removed. `A.seed` / `A.scalar`
   stay documented.
@@ -218,7 +224,7 @@ Counts at the last commit: 6,997 / 6,943 / 48 / 5 (no xfails left; ctest has the
 - **Value bounds (PLAN F1), maintainer's direction (session 10):** no silent wrapping. Results are
   exact: the dtype is the smallest integer type the value bounds prove holds the result (bounds
   from the data at creation, carried through operations), so small dtypes stay small and widen
-  only when the result could leave them. (Planned, not built: an explicit `dtype=` on pc.add /
+  only when the result could leave them. (Dropped for R1, session 11: an explicit `dtype=` on pc.add /
   subtract / multiply to ask for NumPy's wrapping.) Past int64:
   OverflowError (maintainer). RESTRUCTURE §3.2 C records it.
 - Windows run: `pytest tests/engine tests/blockmatrix`, `python benchmarks/parity.py`. Check

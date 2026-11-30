@@ -523,7 +523,7 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       below int32 (the closures are int32; an int8 closure would keep lazy == eager); F1.2
       (session 10, part: scalar results record their exact extremes from the operand's, a
       monotone map; still to do: + - * of two arrays and products measuring while writing) recording at the writers (speed: a cold op scans its
-      operands); an explicit `dtype=` asking for NumPy's wrapping (planned). The sampled int32
+      operands); an explicit `dtype=` asking for NumPy's wrapping (dropped for R1, maintainer, session 11). The sampled int32
       matmul overflow estimate is deleted (session 10).
 - [~] F1.5 Soundness invariant (session 10: `tests/engine/test_value_bounds.py`, random integer
       chains: exact values, the dtype holds them, never narrower than NumPy, value_bounds exact);
