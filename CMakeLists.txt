@@ -205,7 +205,6 @@ set(PYCAUSET_SOURCES
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
-    src/core/SystemUtils.cpp
     src/core/ParallelUtils.cpp
     src/core/PromotionResolver.cpp
     src/core/StructureResolver.cpp

@@ -1,225 +1,129 @@
-C++ functions never executed by the full pytest suite + demos (06_large_n timed out under coverage; no gtests). 2026-11-28, a7e5d52
-## src/compute/AutoSolver.cpp (27)
-  L23    ~ 11  std::filesystem::path get_hardware_profile_path() {
-  L34    ~ 16  std::string escape_json_string(const std::string& input) {
-  L50    ~ 17  std::optional<double> parse_json_number(const std::string& text, const std::string& key) {
-  L67    ~ 31  std::optional<std::string> parse_json_string(const std::string& text, const std::string& key) {
-  L98    ~ 34  bool load_profile_from_disk(const std::filesystem::path& path, pycauset::HardwareProfile& out) {
-  L132   ~ 18  bool save_profile_to_disk(const std::filesystem::path& path, const pycauset::HardwareProfile& profile) {
-  L150   ~ 14  double bytes_per_element(pycauset::DataType dtype) {
-  L168   ~  2  AutoSolver::~AutoSolver() = default;
-  L170   ~  4  void AutoSolver::set_backend_preference(BackendPreference pref) {
-  L174   ~  4  BackendPreference AutoSolver::get_backend_preference() const {
-  L178   ~  7  bool AutoSolver::benchmark(bool force, HardwareProfile& out) {
-  L185   ~  6  bool AutoSolver::get_hardware_profile(HardwareProfile& out) const {
-  L191   ~ 10  void AutoSolver::set_gpu_device(std::unique_ptr<ComputeDevice> device) {
-  L201   ~ 35  bool AutoSolver::run_benchmark(bool force) {
-  L236   ~ 51  auto benchmark_cpu = [this](uint64_t n, bool use_float32) -> double {
-  L287   ~  6  void AutoSolver::disable_gpu() {
-  L297   ~  7  std::string AutoSolver::name() const {
-  L304   ~  4  bool AutoSolver::is_gpu() const {
-  L308   ~ 14  bool AutoSolver::load_cached_profile(const HardwareProfile& device_profile) {
-  L322   ~  4  void AutoSolver::apply_dynamic_pinning_budget() {
-  L326   ~ 13  double AutoSolver::estimate_gpu_time(double ops, double bytes, DataType dtype) const {
-  L339   ~  6  double AutoSolver::estimate_cpu_time(double ops, DataType dtype) const {
-  L345   ~ 27  bool AutoSolver::should_use_gpu(double ops, double bytes, DataType dtype) const {
-  L372   ~  7  void* AutoSolver::allocate_pinned(size_t size) {
-  L379   ~  8  void AutoSolver::free_pinned(void* ptr) {
-  L387   ~  8  void AutoSolver::register_host_memory(void* ptr, size_t size) {
-  L395   ~ 12  void AutoSolver::unregister_host_memory(void* ptr) {
-## src/compute/cpu/CpuElementwise.cpp (12)
-  L130   ~  3  template<typename T> void scalar_sub(T* dst, const T* a, const T* b, size_t n) {
-  L133   ~  3  template<typename T> void scalar_mul(T* dst, const T* a, const T* b, size_t n) {
-  L136   ~ 14  template<typename T> void scalar_div(T* dst, const T* a, const T* b, size_t n) {
-  L276   ~ 14  inline uint64_t broadcast_index(uint64_t out_index, uint64_t in_dim) {
-  L965   ~  3  binary_op_impl<int8_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L968   ~  3  binary_op_impl<int16_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L971   ~  3  binary_op_impl<int32_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L974   ~  3  binary_op_impl<int64_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L977   ~  3  binary_op_impl<uint8_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L980   ~  3  binary_op_impl<uint16_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-  L983   ~  3  binary_op_impl<uint32_t>(a, b, result, [](auto x, auto y) { return pycauset::scalar::true_divide(x, y); });
-## src/core/MemoryGovernor.cpp (12)
-  L102   ~  3  MemoryGovernor::~MemoryGovernor() {
-  L192   ~  6  uint64_t MemoryGovernor::get_total_system_ram() const {
-  L211   ~  6  void MemoryGovernor::reset_for_testing() {
-  L226   ~ 14  bool MemoryGovernor::try_pin_memory(size_t size_bytes) {
-  L240   ~  8  void MemoryGovernor::unpin_memory(size_t size_bytes) {
-  L248   ~  4  uint64_t MemoryGovernor::get_pinned_memory_usage() const {
-  L252   ~  4  uint64_t MemoryGovernor::get_max_pinned_memory() const {
-  L256   ~  4  void MemoryGovernor::set_max_pinned_memory(uint64_t bytes) {
-  L260   ~  5  void MemoryGovernor::set_pinning_budget_override(uint64_t bytes) {
-  L265   ~  4  void MemoryGovernor::clear_pinning_budget_override() {
-  L269   ~  4  bool MemoryGovernor::has_pinning_budget_override() const {
-## include/pycauset/vector/ComplexFloat16Vector.hpp (11)
-  L19    ~ 14  ComplexFloat16Vector(uint64_t n, const std::string& backing_file = "")
-  L33    ~ 25  ComplexFloat16Vector(uint64_t n,
-  L63    ~  1  pycauset::float16_t* real_data() { return static_cast<pycauset::float16_t*>(require_mapper()->get_data()); }
-  L64    ~  4  const pycauset::float16_t* real_data() const {
-  L68    ~  1  pycauset::float16_t* imag_data() { return real_data() + n_; }
-  L69    ~  2  const pycauset::float16_t* imag_data() const { return real_data() + n_; }
-  L71    ~  7  void set(uint64_t i, std::complex<double> value) {
-  L78    ~  5  std::complex<double> get(uint64_t i) const {
-  L83    ~  5  double element_as_double(uint64_t i) const override {
-  L88    ~  7  std::complex<double> element_as_complex(uint64_t i) const override {
-## src/compute/ComputeContext.cpp (11)
-  L119   ~  5  bool ComputeContext::is_gpu_active() const {
-  L124   ~  4  void ComputeContext::force_backend(BackendPreference pref) {
-  L128   ~  4  BackendPreference ComputeContext::get_backend_preference() const {
-  L132   ~  4  bool ComputeContext::benchmark_gpu(bool force, HardwareProfile& out) {
-  L136   ~  4  bool ComputeContext::get_hardware_profile(HardwareProfile& out) const {
-  L140   ~  5  void ComputeContext::enable_gpu(const AcceleratorConfig& config) {
-  L145   ~  4  void ComputeContext::disable_gpu() {
-  L149   ~  5  void* ComputeContext::allocate_pinned(size_t size) {
-  L154   ~  4  void ComputeContext::free_pinned(void* ptr) {
-  L158   ~  4  void ComputeContext::register_host_memory(void* ptr, size_t size) {
-## include/pycauset/core/Float16.hpp (8)
-  L166   ~  1  inline bool operator==(float16_t a, float16_t b) { return static_cast<float>(a) == static_cast<float>(b); }
-  L167   ~  9  inline bool operator!=(float16_t a, float16_t b) { return !(a == b); }
-  L178   ~  1  complex_half(double v) : re(v), im(0) {}
-  L181   ~  2  complex_half(const std::complex<V>& z) : re(static_cast<double>(z.real())), im(static_cast<double>(z.imag())) 
-  L183   ~  1  float real() const { return re; }
-  L184   ~  2  float imag() const { return im; }
-  L194   ~  1  inline bool operator==(complex_half a, complex_half b) { return a.re == b.re && a.im == b.im; }
-  L195   ~  1  inline bool operator!=(complex_half a, complex_half b) { return !(a == b); }
-## include/pycauset/matrix/ComplexFloat16Matrix.hpp (7)
-  L46    ~ 30  ComplexFloat16Matrix(uint64_t rows,
-  L89    ~ 19  void fill(std::complex<double> value) {
-  L117   ~ 10  std::complex<double> get(uint64_t i, uint64_t j) const {
-  L127   ~  6  double element_as_double(uint64_t i, uint64_t j) const override {
-  L133   ~  4  std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
-  L137   ~  4  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L146   ~  4  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const overrid
-## src/bindings/bind_matrix.cpp (7)
-  L345   ~ 11  .def_property_readonly("__array_priority__", [](const MatrixBase&) {
-  L561   ~  1  .def("inverse", [](const MatrixBase& mat) { return matrix_inverse(mat); })
-  L563   ~  1  .def("matmul", [](const MatrixBase& a, const MatrixBase& b) { return matmul_mm(a, b); }, py::arg("other"))
-  L568   ~  1  .def("eigvals", [](const MatrixBase& mat) { return std::shared_ptr<VectorBase>(pycauset::eigvals(mat).release(
-  L573   ~  5  .def("eigvalsh", [](const MatrixBase& mat) { return std::shared_ptr<VectorBase>(pycauset::eigvalsh(mat).releas
-  L628   ~  2  .def("get_diagonal", [](const pycauset::DiagonalMatrixBase& mat, uint64_t i) { return element_get(mat, i, i); 
-  L741   ~  3  m.def("_debug_is_closure", [](const MatrixBase& mat) {
-## include/pycauset/compute/ComputeDevice.hpp (6)
-  L25    ~ 98  virtual ~ComputeDevice() = default;
-  L123   ~  3  virtual bool fill_hardware_profile(HardwareProfile& profile, bool run_benchmarks) { return false; }
-  L126   ~  1  virtual void* allocate_pinned(size_t size) { return nullptr; }
-  L127   ~  1  virtual void free_pinned(void* ptr) {}
-  L128   ~  1  virtual void register_host_memory(void* ptr, size_t size) {}
-## src/bindings/bind_vector.cpp (6)
-  L363   ~  1  .def("get", [](const VectorBase& v, uint64_t i) { return vector_element_get(v, i); }, py::arg("i"))
-  L367   ~  3  .def("__setitem__", [](VectorBase& v, py::ssize_t i, const py::object& value) {
-  L416   ~  7  [](const VectorBase& v) {
-  L455   ~  1  .def("__or__", [](const VectorBase& a, const VectorBase& b) { return vector_bitwise(a, &b, pycauset::BitwiseOp
-  L459   ~  1  .def("__radd__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Add, true); }
-  L463   ~  1  .def("__rmul__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Mul, true); }
-## src/matrix/DenseBitMatrix.cpp (6)
-  L24    ~  3  DenseMatrix<bool>::DenseMatrix(uint64_t n, const std::string& backing_file)
-  L42    ~  8  DenseMatrix<bool>::DenseMatrix(uint64_t n,
-  L77    ~  3  DenseMatrix<bool>::DenseMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
-  L148   ~  4  double DenseMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
-  L152   ~  5  std::unique_ptr<MatrixBase> DenseMatrix<bool>::multiply_scalar(double factor, const std::string& result_file) 
-  L187   ~  6  std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::random(uint64_t n, double density,
-## src/math/LinearAlgebra.cpp (5)
-  L144   ~ 32  if (auto r = transposed_pair(a, b, result_file, [](const MatrixBase& x, const MatrixBase& y) { return add(x, y
-  L210   ~ 31  if (auto r = transposed_pair(a, b, result_file, [](const MatrixBase& x, const MatrixBase& y) { return elementw
-  L787   ~  7  write([&]<typename E>(uint64_t i) { return diag_elem<E>(x[i] * y[i]); });
-  L970   ~  1  auto singular = []() -> std::unique_ptr<MatrixBase> { throw std::runtime_error("inverse: matrix is singular");
-## include/pycauset/core/ScalarUtils.hpp (4)
-  L14    ~  1  inline std::complex<double> to_complex_double(int32_t v) { return {static_cast<double>(v), 0.0}; }
-  L15    ~  1  inline std::complex<double> to_complex_double(int16_t v) { return {static_cast<double>(v), 0.0}; }
-  L20    ~  5  inline std::complex<double> to_complex_double(T v) {
-  L129   ~ 10  constexpr U wrap_scale(U x, int64_t k) {
-## include/pycauset/matrix/BitClosureMatrix.hpp (4)
-  L68    ~  3  std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
-  L71    ~  5  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L85    ~  3  std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-  L88    ~  5  std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-## include/pycauset/matrix/DiagonalMatrix.hpp (4)
-  L74    ~  5  virtual T get_diagonal(uint64_t i) const {
-  L98    ~  4  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L109   ~  4  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
-## include/pycauset/matrix/TriangularMatrix.hpp (4)
-  L119   ~  4  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L174   ~  4  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
-  L178   ~  6  std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const overri
-## src/math/ScalarOps.cpp (4)
-  L41    ~  8  ScalarArg ScalarArg::from_uint64(uint64_t v) {
-  L512   ~ 12  inline R from_logical(std::complex<double> v) {
-  L524   ~ 22  std::unique_ptr<MatrixBase> run_virtual(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
-  L712   ~  5  std::unique_ptr<MatrixBase> materialize(const MatrixBase& a) {
+C++ functions never executed by the full pytest suite (incl. atlas) + demos (no gtests). 2026-11-30, 0f81ca3
+
+## src/core/MemoryGovernor.cpp (13)
+   L102   pycauset::core::MemoryGovernor::~MemoryGovernor  (~3 lines)
+   L192   pycauset::core::MemoryGovernor::get_total_system_ram  (~6 lines)
+   L198   pycauset::core::MemoryGovernor::get_available_system_ram  (~5 lines)
+   L211   pycauset::core::MemoryGovernor::reset_for_testing  (~6 lines)
+   L226   pycauset::core::MemoryGovernor::try_pin_memory  (~14 lines)
+   L240   pycauset::core::MemoryGovernor::unpin_memory  (~8 lines)
+   L248   pycauset::core::MemoryGovernor::get_pinned_memory_usage  (~4 lines)
+   L252   pycauset::core::MemoryGovernor::get_max_pinned_memory  (~4 lines)
+   L256   pycauset::core::MemoryGovernor::set_max_pinned_memory  (~4 lines)
+   L260   pycauset::core::MemoryGovernor::set_pinning_budget_override  (~5 lines)
+   L265   pycauset::core::MemoryGovernor::clear_pinning_budget_override  (~4 lines)
+   L269   pycauset::core::MemoryGovernor::has_pinning_budget_override  (~4 lines)
+   L287   pycauset::core::MemoryGovernor::apply_dynamic_pinning_budget
+## src/compute/cpu/CpuElementwise.cpp (7)
+   L64    void pycauset::  (~3 lines)
+   L67    void pycauset::  (~3 lines)
+   L70    void pycauset::  (~14 lines)
+   L91    void   (~1 lines)
+   L92    void   (~1 lines)
+   L93    void   (~4 lines)
+   L195   pycauset::  (~14 lines)
+## include/pycauset/matrix/BitClosureMatrix.hpp (6)
+   L128   pycauset::BitClosure<double>::value  (~6 lines)
+   L141   pycauset::BitClosure<double>::set_element_double  (~2 lines)
+   L177   pycauset::BitClosure<double>::multiply_scalar  (~4 lines)
+   L310   pycauset::BitScaledMatrix<double>::set_element_double  (~2 lines)
+   L338   pycauset::BitScaledMatrix<double>::multiply_scalar  (~4 lines)
+   L342   pycauset::BitScaledMatrix<double>::multiply_scalar  (~4 lines)
+## src/matrix/DenseBitMatrix.cpp (5)
+   L22    pycauset::DenseMatrix<bool>::DenseMatrix  (~3 lines)
+   L40    pycauset::DenseMatrix<bool>::DenseMatrix  (~8 lines)
+   L75    pycauset::DenseMatrix<bool>::DenseMatrix  (~3 lines)
+   L150   pycauset::DenseMatrix<bool>::multiply_scalar  (~5 lines)
+   L185   pycauset::DenseMatrix<bool>::random  (~6 lines)
+## src/core/PersistentObject.cpp (4)
+   L124   PersistentObject::copy_storage  (~18 lines)
+   L155   PersistentObject::is_temporary  (~4 lines)
+   L159   PersistentObject::set_temporary  (~4 lines)
+   L202   PersistentObject::hint
+## include/pycauset/compute/cpu/BlasFunctions.def (3)
+   L17    pycauset::cblas_zgemv  (~2 lines)
+   L42    pycauset::LAPACKE_sgelsd  (~1 lines)
+   L44    pycauset::LAPACKE_cgelsd  (~1 lines)
 ## include/pycauset/core/MemoryHints.hpp (3)
-  L34    ~  4  MemoryHint()
-  L38    ~  9  static MemoryHint sequential(size_t start, size_t len) {
+   L34    pycauset::core::MemoryHint::MemoryHint  (~4 lines)
+   L38    pycauset::core::MemoryHint::sequential  (~9 lines)
+   L47    pycauset::core::MemoryHint::strided
+## include/pycauset/matrix/DiagonalMatrix.hpp (3)
+   L74    pycauset::DiagonalMatrix<bool>::get_diagonal  (~5 lines)
+   L98    pycauset::DiagonalMatrix<bool>::set_element_double  (~4 lines)
+   L109   pycauset::DiagonalMatrix<bool>::multiply_scalar  (~4 lines)
 ## include/pycauset/matrix/IdentityMatrix.hpp (3)
-  L79    ~  4  void set(uint64_t /*i*/, uint64_t /*j*/, T /*value*/) {
-  L102   ~  9  void set_element_double(uint64_t i, uint64_t j, double value) override {
-## include/pycauset/matrix/SymmetricMatrix.hpp (3)
-  L159   ~  5  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L168   ~  4  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
-  L172   ~  7  std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const overri
-## src/bindings/matrix_indexing.hpp (3)
-  L95    ~  4  inline SliceInfo make_full_slice(uint64_t dim) {
-  L335   ~  5  inline bool cast_scalar_to<bool>(const py::object& value) {
-  L576   ~  5  inline std::string describe(const MatrixBase& mat) {
-## src/bindings/numpy_import.hpp (3)
-  L125   ~ 10  pycauset::ParallelFor(0, rows, [&](size_t i) {
-  L135   ~ 10  pycauset::ParallelFor(0, rows, [&](size_t i) {
-  L145   ~ 96  pycauset::ParallelFor(0, rows, [&](size_t i) {
-## src/core/PersistentObject.cpp (3)
-  L149   ~  4  bool PersistentObject::is_temporary() const {
-  L153   ~  4  void PersistentObject::set_temporary(bool temp) {
-## include/pycauset/compute/HardwareProfile.hpp (2)
-  L24    ~  7  bool is_compatible_with(const HardwareProfile& device) const {
-## include/pycauset/compute/cpu/CpuDevice.hpp (2)
-  L54    ~  1  std::string name() const override { return "CPU"; }
+   L79    <unknown function 79>  (~4 lines)
+   L102   pycauset::IdentityMatrix<bool>::set_element_double  (~9 lines)
+   L120   pycauset::IdentityMatrix<bool>::multiply_scalar
+## include/pycauset/matrix/TriangularMatrix.hpp (3)
+   L120   pycauset::TriangularMatrix<double>::set_element_double  (~4 lines)
+   L175   pycauset::TriangularMatrix<double>::multiply_scalar  (~4 lines)
+   L185   pycauset::TriangularMatrix<double>::transpose
+## src/core/MemoryMapper.cpp (3)
+   L518   msync_range  (~8 lines)
+   L526   MemoryMapper::flush  (~16 lines)
+   L542   MemoryMapper::flush
+## src/math/Reductions.cpp (3)
+   L414   pycauset::trace_compute  (~4 lines)
+   L418   pycauset::trace_compute  (~4 lines)
+   L522   void pycauset::  (~32 lines)
+## src/math/ScalarOps.cpp (3)
+   L51    pycauset::ScalarArg::from_uint64  (~8 lines)
+   L509   double pycauset::  (~12 lines)
+   L521   d::unique_ptr<pycauset::MatrixBase, std::default_delete<pycauset::MatrixBase> > pycauset::  (~22 lines)
 ## include/pycauset/core/DTypeDispatch.hpp (2)
-  L266   ~  2  return visit_structure(s, [&](auto st) -> std::unique_ptr<MatrixBase> {
-  L268   ~ 36  return visit_dtype(dt, [&](auto tag) -> std::unique_ptr<MatrixBase> {
+   L253   t::MatrixBase, std::default_delete<pycauset::MatrixBase> > pycauset::detail::build_matrix<  (~2 lines)
+   L255   t::MatrixBase, std::default_delete<pycauset::MatrixBase> > pycauset::detail::build_matrix<  (~36 lines)
 ## include/pycauset/matrix/DenseBitMatrix.hpp (2)
-  L50    ~ 13  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L63    ~ 13  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const overrid
+   L50    pycauset::DenseMatrix<bool>::set_element_double  (~13 lines)
+   L63    pycauset::DenseMatrix<bool>::multiply_scalar  (~13 lines)
 ## include/pycauset/matrix/DenseMatrix.hpp (2)
-  L30    ~  3  DenseMatrix(uint64_t n, const std::string& backing_file = "")
-  L111   ~  4  void set_element_double(uint64_t i, uint64_t j, double value) override {
-## include/pycauset/matrix/MatrixBase.hpp (2)
-  L96    ~ 12  virtual std::complex<double> element_as_complex(uint64_t i, uint64_t j) const {
-  L108   ~  8  virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar, const std::string& result_fil
+   L110   pycauset::DenseMatrix<double>::set_element_double  (~4 lines)
+   L190   pycauset::DenseMatrix<double>::transpose
+## include/pycauset/matrix/SymmetricMatrix.hpp (2)
+   L159   pycauset::SymmetricMatrix<bool>::set_element_double  (~5 lines)
+   L168   pycauset::SymmetricMatrix<bool>::multiply_scalar  (~4 lines)
 ## include/pycauset/matrix/TriangularBitMatrix.hpp (2)
-  L55    ~ 11  void set_element_double(uint64_t i, uint64_t j, double value) override {
-  L66    ~  8  std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const overrid
-## src/bindings/bind_core.cpp (2)
-  L219   ~  4  m.def("_debug_access_count_start", []() {
-  L223   ~ 30  m.def("_debug_access_count_stop", []() {
-## src/bindings/bind_math.cpp (2)
-  L24    ~  4  m.def("norm", [](const pycauset::MatrixBase& m) {
-  L28    ~  4  m.def("norm", [](const pycauset::VectorBase& v) {
+   L55    pycauset::TriangularMatrix<bool>::set_element_double  (~7 lines)
+   L62    pycauset::TriangularMatrix<bool>::multiply_scalar  (~8 lines)
+## src/bindings/bind_vector.cpp (2)
+   L381   bind_vector_classes  (~4 lines)
+   L438   bind_vector_classes  (~8 lines)
+## src/bindings/matrix_indexing.hpp (2)
+   L89    pycauset_bindings::indexing::make_full_slice  (~4 lines)
+   L655   pycauset_bindings::indexing::describe[abi:cxx11]  (~15 lines)
+## src/compute/cpu/CpuMatmul.cpp (2)
+   L104   pycauset::  (~10 lines)
+   L552   void pycauset::  (~6 lines)
 ## src/core/IOAccelerator.cpp (2)
-  L58    ~128  void IOAccelerator::process_hint(const MemoryHint& hint) {
-  L191   ~  4  void IOAccelerator::prefetch_ranges_impl(const std::vector<std::pair<void*, size_t>>& ranges) {
-## src/math/Reductions.cpp (2)
-  L378   ~  4  out.c = diag_sum(std::complex<double>(0.0, 0.0), [&](uint64_t i) { return m.get_element_as_complex(i, i); });
-  L382   ~  4  out.r = diag_sum(0.0, [&](uint64_t i) { return m.get_element_as_double(i, i); });
-## src/vector/DenseVector.cpp (2)
-  L20    ~ 22  DenseVector<bool>::DenseVector(uint64_t n,
-  L70    ~  4  double DenseVector<bool>::element_as_double(uint64_t i) const {
+   L58    pycauset::core::IOAccelerator::process_hint  (~128 lines)
+   L191   pycauset::core::IOAccelerator::prefetch_ranges_impl  (~4 lines)
+## include/pycauset/core/Float16.hpp (1)
+   L178   pycauset::complex_half::complex_half  (~1 lines)
 ## include/pycauset/core/MemoryMapper.hpp (1)
-  L50    ~  1  bool is_temporary() const { return heap_ || unlink_on_close_; }
-## include/pycauset/math/ViewValue.hpp (1)
-## include/pycauset/vector/UnitVector.hpp (1)
-  L68    ~  8  std::unique_ptr<VectorBase> transpose(const std::string& saveas = "") const override {
+   L50    MemoryMapper::is_temporary  (~1 lines)
+## include/pycauset/core/ScalarUtils.hpp (1)
+   L129   int pycauset::scalar::wrap_scale<int>  (~10 lines)
+## include/pycauset/matrix/MatrixBase.hpp (1)
+   L109   pycauset::MatrixBase::multiply_scalar  (~8 lines)
 ## include/pycauset/vector/VectorBase.hpp (1)
-## src/bindings/binding_warnings.cpp (1)
-  L23    ~  6  void warn(const char* message, int stacklevel) {
-## src/bindings/bindings_common.hpp (1)
-## src/compute/cpu/CpuDevice.cpp (1)
-  L172   ~  6  bool CpuDevice::fill_hardware_profile(HardwareProfile& profile, bool run_benchmarks) {
+   L59    pycauset::VectorBase::element_as_complex
+## src/bindings/bind_core.cpp (1)
+   L84    bind_core_classes  (~10 lines)
+## src/bindings/bind_matrix.cpp (1)
+   L549   bind_matrix_classes  (~5 lines)
 ## src/compute/cpu/CpuIterative.cpp (1)
-  L103   ~ 17  ParallelFor(0, n, [&](size_t i) {
+   L63    pycauset::  (~17 lines)
 ## src/compute/cpu/CpuLinalg.cpp (1)
-  L42    ~  7  [[noreturn]] void contract(const char* op) {
-## src/compute/cpu/CpuMatmul.cpp (1)
-  L707   ~ 15  auto plain = [](const DenseMatrix<bool>& X) {
-## src/compute/cpu/CpuSolver.cpp (1)
-  L186   ~ 34  [](auto... p) { cblas_cdotu_sub(p...); }, [](auto... p) { cblas_cdotc_sub(p...); })) {
-## src/core/MemoryMapper.cpp (1)
+   L44    pycauset::  (~7 lines)
+## src/core/ParallelUtils.cpp (1)
+   L194   pycauset::ThreadPool::~ThreadPool
 ## src/core/SystemUtils.cpp (1)
+   L18    pycauset::SystemUtils::get_home_directory[abi:cxx11]
+## src/math/Compare.cpp (1)
+   L98    pycauset::  (~12 lines)
 ## src/matrix/TriangularBitMatrix.cpp (1)
+   L156   pycauset::TriangularMatrix<bool>::multiply_scalar
+## src/vector/DenseVector.cpp (1)
+   L70    pycauset::DenseVector<bool>::element_as_double  (~4 lines)

@@ -3727,3 +3727,43 @@ def test_phase_4_1_public_methods_the_coverage_run_found_unexecuted():
     assert str(v) == repr(v)
     for value in (-5, -(2**63), 2**64 - 1, 3, True, 1.5):
         assert _decode_value(_Cursor(_encode_value(value))) == value
+
+
+def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
+    # Session 11 C++ coverage pass (PLAN 4.1): reachable engine paths no test ran.
+    native = pc._native
+    # A Python int past int64 is a uint64 scalar (ScalarArg::from_uint64).
+    m = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.uint64))
+    r = m + 2**63
+    assert r.dtype == "uint64"
+    np.testing.assert_array_equal(to_np(r), np.array([[1, 2], [3, 4]], dtype=np.uint64) + np.uint64(2**63))
+    assert m.is_temporary and pc.vector([1.0, 2.0]).is_temporary
+    # A memory hint is advice only: the values do not change.
+    a = pc.matrix(np.arange(6.0).reshape(2, 3))
+    a.hint(pc.MemoryHint.sequential(0, 48))
+    a.hint(pc.MemoryHint.strided(0, 48, 24, 8))
+    np.testing.assert_array_equal(to_np(a[...]), np.arange(6.0).reshape(2, 3))
+    v = pc.vector([1.0, 2.0])
+    v.set(0, 5.0)
+    np.testing.assert_array_equal(to_np(v), [5.0, 2.0])
+    np.testing.assert_array_equal(to_np(v.transpose()), [[5.0, 2.0]])
+    d = pc.DiagonalMatrix(3)
+    d.set_diagonal(1, 7.0)
+    assert d.get_diagonal(1) == 7.0 and d.get_diagonal(-1) == 0.0
+    assert native._physical_cores() >= 1
+    # Integer structured matrix times a complex vector: row blocks through zgemv.
+    t = pc.TriangularMatrix(3, dtype="int8")
+    t[0, 1], t[1, 2], t[0, 2] = 2, -3, 4
+    x = np.array([1, 2j, 3])
+    np.testing.assert_allclose(to_np(t @ pc.vector(x)), to_np(t) @ x)
+    assert native._debug_last_kernel_trace() == "cpu.matvec.rows_c128"
+    # lstsq in float32 and complex64 (?gelsd at the operands' precision).
+    rng = np.random.default_rng(3)
+    for dt in (np.float32, np.complex64):
+        A = rng.standard_normal((5, 3)).astype(dt)
+        B = rng.standard_normal((5, 2)).astype(dt)
+        if dt is np.complex64:
+            A = A + 1j * rng.standard_normal((5, 3)).astype(np.float32)
+        got = pc.lstsq(pc.matrix(A), pc.matrix(B))
+        assert native._debug_last_kernel_trace() == "cpu.lstsq.gelsd"
+        np.testing.assert_allclose(to_np(got), np.linalg.lstsq(A, B, rcond=None)[0], rtol=1e-4, atol=1e-5)

@@ -121,24 +121,6 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
 }
 
 
-std::string PersistentObject::copy_storage(const std::string& result_file_hint) const {
-    const MemoryMapper* src = require_mapper();
-    std::string dest_path = resolve_backing_file(result_file_hint, "copy");
-    // Copies the bytes in memory into a new file (with its header): RAM objects and payloads
-    // inside a container (offset > 0) have no file of their own to copy.
-    try {
-        const size_t size = src->get_data_size();
-        MemoryMapper dest(dest_path, size, 0, true);
-        if (size > 0) {  // empty objects have null data pointers (F-025)
-            std::memcpy(dest.get_data(), src->get_data(), size);
-        }
-        dest.flush();
-    } catch (const std::exception& e) {
-        throw std::runtime_error("Failed to copy storage to " + dest_path + ": " + e.what());
-    }
-    return dest_path;
-}
-
 void PersistentObject::set_scalar(std::complex<double> s) {
     scalar_ = s;
 }

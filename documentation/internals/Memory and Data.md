@@ -83,9 +83,10 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
   file: RAM storage and copy-on-write snapshots (written pages exist only in memory) are
   skipped, and only whole pages inside the range are dropped.
 
-POSIX wants page-aligned addresses for `madvise` and `msync`, and the data starts 64 bytes
-into the mapping (the header): `PageRange.hpp` widens a range to the pages it touches (sync,
-read-ahead) or narrows it to the pages inside it (discard). A failed `msync` raises.
+POSIX wants page-aligned addresses for `madvise`, and the data starts 64 bytes into the
+mapping (the header): `PageRange.hpp` widens a range to the pages it touches (read-ahead) or
+narrows it to the pages inside it (discard). Saves do not go through the mapping: `save()`
+fsyncs the container it writes.
 
 The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 

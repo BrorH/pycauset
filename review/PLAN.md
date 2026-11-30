@@ -277,7 +277,9 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
 Behaviour-preserving moves in their own commits, then logic consolidation.
 - [x] 4.0 CUDA moved to `experimental/cuda` (code, bindings, `pycauset.cuda`, GPU tests, docs,
       `[gpu]` extra). Dormant core hooks listed in `experimental/cuda/README.md`.
-- [ ] 4.1 Dead code Tiers B–D (DEADCODE.md) and debug leftovers (F-019)
+- [x] 4.1 Dead code Tiers B–D (DEADCODE.md) and debug leftovers (F-019). Session 11: coverage
+      passes over Python and C++ (91 of 1,412 C++ functions never run, each triaged in DEADCODE.md
+      "Session 11": removed, now tested, kept by design, or interface members); F-019 fixed earlier.
   - session 9: tool re-run (vulture, cppcheck). Removed 4 Python + 20 C++ dead helpers and the
     uncalled device methods inverse / multiply_scalar / preferred_precision with their
     CPU, AutoSolver and CUDA implementations (~900 lines). Still open: the C++ coverage run

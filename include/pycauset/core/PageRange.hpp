@@ -18,7 +18,7 @@ inline uintptr_t page_size() {
     return p;
 }
 
-// The pages that touch [ptr, ptr + len): for syncing and read-ahead.
+// The pages that touch [ptr, ptr + len): for read-ahead.
 inline PageRange pages_covering(const void* ptr, size_t len) {
     const uintptr_t p = reinterpret_cast<uintptr_t>(ptr), page = page_size();
     const uintptr_t start = p & ~(page - 1);

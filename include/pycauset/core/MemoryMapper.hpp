@@ -40,9 +40,6 @@ public:
     const std::string& get_filename() const { return filename_; }
     bool is_private() const { return private_; }
 
-    void flush();
-    void flush(void* ptr, size_t size);
-
     // A temporary file (auto-named storage, copy-on-write copies) is deleted when the mapper
     // is destroyed, i.e. when the last object viewing the storage goes (review 3.1 C-3: they
     // stayed until the process exited). A file the user named, and a loaded snapshot, stay.

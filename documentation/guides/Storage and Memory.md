@@ -323,5 +323,5 @@ See [[guides/Numpy Integration.md|Numpy Integration]] for details.
 PyCauset employs several mechanisms to minimize data loss in the event of a power failure or crash:
 
 1.  **Atomic Metadata Updates**: .pycauset files use double-buffered metadata slots. Updates are written to a new slot, flushed to disk, and then the "Active Slot" pointer is updated atomically.
-2.  **Explicit Flushes**: Critical write operations (like `save()`) call FlushFileBuffers (Windows) or msync (Linux) to ensure data reaches physical media.
+2.  **Explicit Flushes**: `save()` fsyncs the container before renaming it into place, and the directory after.
 3.  **Header Protection**: All backing files include a versioned header to prevent partial or corrupt files from being misinterpreted as valid data.

@@ -222,3 +222,34 @@ No new removals from this pass; the clearly dead code went in earlier passes (Ti
 - [x] StreamingManager, ComputeWorker, CpuComputeWorker, `CpuSolver::gemm`, the
       CpuWorkerContract gtest, `streaming.*` labels and the trace's `streamed` (F-135); Windows
       `EnablePrivilege` / `SetFileValidData`; matmul's no-op RAM check.
+
+## Session 11 coverage pass (PLAN 4.1, Tiers B–D closed)
+Python (coverage.py, whole suite): 14 public functions never ran. `block_add` / `block_sub` /
+`block_mul` / `block_div` duplicated the BlockMatrix operators: removed. The rest are tested
+(`test_phase_4_1_public_methods_the_coverage_run_found_unexecuted`,
+`test_block_matrix_transpose_and_thunk_indexing`).
+
+C++ (`--coverage -O0`, whole suite incl. atlas + demos, no gtests): **91 of 1,412 source
+functions never execute** (194 of 1,234 in session 9); merged over template instantiations,
+90% of executable lines and 94% of functions run (`review/deadcode/cpp_coverage_by_file.txt`;
+the 35% / 45% of §3 counted every instantiation's lines). Triage of the 91:
+- **Removed (no caller anywhere):** `PersistentObject::copy_storage` (its binding went with
+  F-129), `MemoryMapper::flush` (both overloads) and `msync_range` (saves fsync the container
+  from Python; nothing synced through the mapping any more), `SystemUtils` (its one function,
+  `get_home_directory`, served the GPU code that moved to experimental/cuda). The storage guide
+  claimed save() msyncs: corrected.
+- **Untested, now tested** (`test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted`):
+  uint64 scalars (a Python int past int64), `is_temporary`, `hint` / `MemoryHint` (+ strided),
+  `m[...]`, vector `set` / `transpose`, `DiagonalMatrix.get_diagonal`, `_physical_cores`, an
+  integer structured matrix times a complex vector (the zgemv row-block path), float32 and
+  complex64 `lstsq` (sgelsd / cgelsd).
+- **Kept, by design:** the plain loops beside AVX2 copies (element-wise kernels, `minmax_span`,
+  `row_axpy`: they run on CPUs without AVX2 and under MSVC); MemoryGovernor's pinning budget
+  (used by experimental/cuda; gtested); `IOAccelerator::process_hint` (gtested; now also from
+  Python); overflow checks that a test would need 2^63 counts to reach
+  (`checked_add_int64`); kernel-contract `throw`s; the generic accessor fallbacks for operands
+  `read_rows` cannot read (`run_virtual`, CpuIterative's dense copy).
+- **Interface members:** the virtual `set_element_double` / `multiply_scalar(double|int64)` /
+  `transpose` overrides of bool / double classes the typed paths no longer call. They are the
+  MatrixBase interface; deleting them belongs to an interface slimming, not to dead code.
+Snapshot: `review/deadcode/cpp_never_executed.txt` (taken before the removals above).

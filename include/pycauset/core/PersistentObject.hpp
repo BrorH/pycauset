@@ -83,9 +83,6 @@ public:
     uint64_t get_rows() const { return rows_; }
     uint64_t get_cols() const { return cols_; }
 
-    // Creates a copy of the backing file and returns the new path
-    std::string copy_storage(const std::string& result_file_hint) const;
-
     // Access to IO Accelerator
     pycauset::core::IOAccelerator* get_accelerator() const;
 

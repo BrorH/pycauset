@@ -1160,3 +1160,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   block-manifest value codec, BlockMatrix transpose and thunk indexing) are tested now
   (`test_phase_4_1_public_methods_the_coverage_run_found_unexecuted`,
   `test_block_matrix_transpose_and_thunk_indexing`). The C++ half (gcov) follows.
+- PLAN 4.1 (session 11), C++ half, closed: a `--coverage -O0` build ran the whole suite and the
+  demos. 91 of 1,412 source functions never execute (194 of 1,234 in session 9); merged over
+  template instantiations 90% of executable lines run. Removed (no caller): `copy_storage`,
+  `MemoryMapper::flush` + `msync_range`, SystemUtils (`get_home_directory`); the storage guide's
+  "save() msyncs" corrected (save fsyncs the container). Tested now: uint64 scalars, `hint`,
+  `is_temporary`, `m[...]`, the zgemv row-block matvec, float32 / complex64 lstsq and more
+  (`test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted`). The rest is kept by
+  design (non-AVX2 loops, CUDA's pinning budget, kernel contracts), listed in DEADCODE.md.
+  Found: writing into an identity raises RuntimeError, into a scaled identity TypeError (next).
