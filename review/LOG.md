@@ -1292,3 +1292,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   migrated docstrings end that way: stub docstrings now have empty blank lines on both,
   checked by running the generator with 3.12-style docstrings; `--check` prints a diff), and
   stubtest listing the OpenBLAS library installed beside the engine as a module (allowlisted).
+- CI round 3 (session 11): macOS passes but for the dot sweep: a complex dot with infinities is
+  BLAS ?dotu on both sides and BLAS's handling of complex infinities is unspecified (arm64 inf
+  where x86 nan), so NumPy's answer depends on its BLAS: the sweep compares a non-finite dot by
+  which components are non-finite (the finite parts exactly). Job limits: C++ 30 -> 90 minutes,
+  ASan 60 -> 240 (both were cancelled at the limit with the bounded parallelism).

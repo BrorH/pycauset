@@ -100,7 +100,7 @@ jobs:
     # CPU worker contract. Built with warnings on.
     name: C++ unit tests · Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90  # a full build at -j 2 took over 30 minutes
     steps:
       - uses: actions/checkout@v4
 
