@@ -52,7 +52,43 @@ class MatrixBase:
 
     @staticmethod
     def save(obj: typing.Any, path: str | Path) -> None:
-        ...
+        """
+        Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
+        
+        The file is a snapshot: the values (the engine writes the storage straight into the
+        container), the class, dtype and view, and the derived values computed so far (cached
+        eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
+        saved with its values computed. The write is atomic: the file is replaced only once
+        complete, and a later change to the object does not change the file.
+        
+        Parameters
+        ----------
+        obj : matrix, vector, BlockMatrix or CausalSet
+            The object to save.
+        path : str or Path
+            The file.
+        
+        Notes
+        -----
+        A block matrix writes a small container and a sibling directory of child files,
+        `<name>.blocks.<token>/` (a new one per save, named in the container's manifest; the previous
+        one is deleted after the container is replaced). The manifest pins each child's payload id,
+        and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
+        save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
+        
+        Examples
+        --------
+        import pycauset as pc
+        
+        pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "data.pycauset")
+        A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
+        pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
+        
+        See Also
+        --------
+        load : read it back
+        [[guides/Storage and Memory.md|Storage and Memory]]
+        """
 
     def __add__(self, other: typing.Any) -> typing.Any:
         ...
@@ -350,7 +386,43 @@ class VectorBase:
 
     @staticmethod
     def save(obj: typing.Any, path: str | Path) -> None:
-        ...
+        """
+        Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
+        
+        The file is a snapshot: the values (the engine writes the storage straight into the
+        container), the class, dtype and view, and the derived values computed so far (cached
+        eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
+        saved with its values computed. The write is atomic: the file is replaced only once
+        complete, and a later change to the object does not change the file.
+        
+        Parameters
+        ----------
+        obj : matrix, vector, BlockMatrix or CausalSet
+            The object to save.
+        path : str or Path
+            The file.
+        
+        Notes
+        -----
+        A block matrix writes a small container and a sibling directory of child files,
+        `<name>.blocks.<token>/` (a new one per save, named in the container's manifest; the previous
+        one is deleted after the container is replaced). The manifest pins each child's payload id,
+        and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
+        save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
+        
+        Examples
+        --------
+        import pycauset as pc
+        
+        pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "data.pycauset")
+        A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
+        pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
+        
+        See Also
+        --------
+        load : read it back
+        [[guides/Storage and Memory.md|Storage and Memory]]
+        """
 
     def __add__(self, other: typing.Any) -> typing.Any:
         ...

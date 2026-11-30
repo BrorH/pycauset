@@ -36,6 +36,7 @@ PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x st
 PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md
 PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, review/atlas/TIMING.md
 PYTHONPATH=python python tools/gen_stub.py               # after a binding change: the stub's classes
+PYTHONPATH=python python tools/gen_api_docs.py           # after a docstring change: the function pages
 ```
 Windows (MSVC 2022 x64; run `vcvars64.bat` first, or use an "x64 Native Tools" prompt):
 ```
