@@ -16,14 +16,13 @@ _spec.loader.exec_module(gen)
 # migration removes names from here; a new function must come with a NumPy-style docstring.
 NOT_YET = {
     "add", "antisymmetric", "asarray", "bitwise_and", "bitwise_nand", "bitwise_nor", "bitwise_not",
-    "bitwise_or", "bitwise_xnor", "bitwise_xor", "causal_matrix", "causet", "cholesky", "compute_k",
-    "cond", "convert_file", "cross", "det", "determinant", "diag", "diagonal", "divide", "dot", "eig",
-    "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "empty", "hermitian",
-    "identity", "inv", "invert", "load", "load_npy", "load_npz", "lstsq", "lu", "materialize", "matmul",
-    "matrix", "matrix_power", "matrix_rank", "multiply", "norm", "ones", "outer", "pinv",
-    "plot_causal_matrix", "plot_embedding", "plot_hasse", "qr", "rank", "save", "save_npy", "save_npz",
-    "set_export_max_bytes", "show", "slogdet", "solve", "solve_triangular", "subtract", "sum", "svd",
-    "svdvals", "symmetric", "to_numpy", "trace", "vecdot", "vector", "zeros",
+    "bitwise_or", "bitwise_xnor", "bitwise_xor", "causal_matrix", "causet", "cholesky",
+    "compute_k", "cond", "cross", "det", "determinant", "diag", "diagonal", "divide", "dot", "eig",
+    "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "empty",
+    "hermitian", "identity", "inv", "invert", "lstsq", "lu", "materialize", "matmul", "matrix",
+    "matrix_power", "matrix_rank", "multiply", "norm", "ones", "outer", "pinv", "qr", "rank",
+    "slogdet", "solve", "solve_triangular", "subtract", "sum", "svd", "svdvals", "symmetric",
+    "trace", "vecdot", "vector", "zeros",
 }
 
 

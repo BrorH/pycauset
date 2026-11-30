@@ -1,23 +1,34 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.save_npy
 
 ```python
 pycauset.save_npy(obj, path, *, allow_huge=False, dtype=None)
 ```
 
-Saves a PyCauset matrix or vector to a NumPy `.npy` file.
+Write a matrix or vector to a NumPy `.npy` file, through the size-guarded export.
 
 ## Parameters
 
-*   **obj** (matrix or vector): The object to save.
-*   **path** (str or Path): Destination `.npy` path.
-*   **allow_huge** (bool): If `True`, bypasses the NumPy materialization guard.
-*   **dtype** (optional): NumPy dtype for the export.
+* **obj** (*matrix or vector*): The object.
+* **path** (*str or Path*): The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
+* **allow_huge** (*bool*): Skip the export's size guard.
+* **dtype** (*NumPy dtype or None*): The array's dtype in the file.
 
 ## Returns
 
-The `Path` of the written file: exactly `path` (no `.npy` is added, unlike `numpy.save`).
+* **Path**: `path`.
+
+## Examples
+
+```python
+import numpy as np
+import pycauset as pc
+
+pc.save_npy(pc.matrix([[1, 2], [3, 4]]), "m.npy")
+assert np.load("m.npy").tolist() == [[1, 2], [3, 4]]
+```
 
 ## See also
 
-* [[docs/functions/pycauset.save_npz.md|pycauset.save_npz]]
-* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]
+* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: read one
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: the export

@@ -1,20 +1,31 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.plot_embedding
 
 ```python
 pycauset.plot_embedding(causet, **kwargs)
 ```
 
-Plot a causal set's embedding (spacetime coordinates).
+Plot a causal set's elements at their spacetime coordinates (Plotly).
 
-Lazy top-level sugar for the `CausalSet.plot_embedding` method, which is the primary
-citizen and accepts the same keyword arguments (subsetting, `force`, title, etc.).
-Plotly is imported on first use.
+The same as `CausalSet.plot_embedding` (Plotly is imported on first use).
 
 ## Parameters
 
-*   **causet** (*CausalSet*): The causal set to plot.
-*   **kwargs**: Passed through to `CausalSet.plot_embedding`.
+* **causet** (*CausalSet*): The causal set; further keyword arguments go to `CausalSet.plot_embedding`.
 
 ## Returns
 
-*   Plotly `Figure`.
+* **plotly.graph_objects.Figure**: The figure.
+
+## Examples
+
+```python
+import pycauset as pc
+
+fig = pc.plot_embedding(pc.causet(n=200, seed=1))
+```
+
+## See also
+
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the embedding and open it
+* [[guides/Visualization.md|Visualization]]

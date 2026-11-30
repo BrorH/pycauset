@@ -1,20 +1,31 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.plot_hasse
 
 ```python
 pycauset.plot_hasse(causet, **kwargs)
 ```
 
-Plot a causal set's Hasse diagram (the transitive reduction of its order).
+Plot a causal set's Hasse diagram: its elements at their coordinates, lines between links.
 
-Lazy top-level sugar for the `CausalSet.plot_hasse` method, which is the primary
-citizen. Elements are placed at their spacetime coordinates and lines connect only
-immediate causal neighbors (links). Plotly is imported on first use.
+The same as `CausalSet.plot_hasse` (Plotly is imported on first use).
 
 ## Parameters
 
-*   **causet** (*CausalSet*): The causal set to plot.
-*   **kwargs**: Passed through to `CausalSet.plot_hasse`.
+* **causet** (*CausalSet*): The causal set; further keyword arguments go to `CausalSet.plot_hasse`.
 
 ## Returns
 
-*   Plotly `Figure`.
+* **plotly.graph_objects.Figure**: The figure.
+
+## Examples
+
+```python
+import pycauset as pc
+
+fig = pc.plot_hasse(pc.causet(n=200, seed=1))
+```
+
+## See also
+
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the embedding and open it
+* [[guides/Visualization.md|Visualization]]

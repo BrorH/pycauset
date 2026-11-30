@@ -1,34 +1,31 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.to_numpy
 
 ```python
 pycauset.to_numpy(obj, *, allow_huge=False, dtype=None, copy=True)
 ```
 
-Convert a PyCauset object (matrix/vector/block matrix) to a NumPy array.
+A new NumPy array with the values of a matrix, vector or block matrix.
 
-This is the **explicit** NumPy export entrypoint. It exists because converting out-of-core objects to NumPy can cause surprise full materialization; `to_numpy` enforces the same safety rules described in [[guides/Numpy Integration.md|NumPy Integration]] and [[guides/Storage and Memory.md|Storage and Memory]].
+`np.asarray(x)` does the same with the default arguments. The export is a copy and is
+size-guarded: an array that would not fit in free RAM, or is above the
+`set_export_max_bytes` ceiling, raises unless `allow_huge=True`.
 
 ## Parameters
 
-- **obj**: A PyCauset matrix/vector (and selected internal matrix-like objects).
-- **allow_huge** (bool, default `False`):
-  - When `False`, the size guard applies: an export that would not fit in free RAM, or exceeds the
-    `set_export_max_bytes` ceiling, raises. RAM- and file-backed objects are treated alike.
-  - Set to `True` only when you intentionally want to materialize into RAM.
-- **dtype** (optional): the NumPy dtype of the result (converted after the export; the size
-  guard counts both arrays).
-- **copy** (bool, default `True`): every export is a new array. `copy=False` raises
-  `ValueError`, as `np.asarray(x, copy=False)` does when a copy cannot be avoided.
+* **obj** (*matrix, vector or BlockMatrix*): The object to export.
+* **allow_huge** (*bool*): Skip the size guard (materialize into RAM on purpose).
+* **dtype** (*NumPy dtype or None*): The result's dtype (converted after the export; the guard counts both arrays).
+* **copy** (*bool*): Must be True: every export is a new array (NumPy raises for `copy=False` when a copy is needed, and so does this).
 
 ## Returns
 
-- A `numpy.ndarray`.
+* **numpy.ndarray**: The values (a complex_float16 object exports as complex64; NumPy has no complex32).
 
-## Exceptions
+## Raises
 
-- `RuntimeError` if NumPy is unavailable.
-- `MemoryError` (NumPy's class for an array it cannot allocate) if the size guard blocks the export (too large, without `allow_huge=True`).
-- `ValueError` for `copy=False`.
+* **MemoryError**: The size guard blocks the export.
+* **ValueError**: `copy=False`.
 
 ## Examples
 
@@ -44,7 +41,5 @@ wide = pc.to_numpy(M, dtype=np.float64)
 
 ## See also
 
-- [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]
-- [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]
-- [[guides/Numpy Integration.md|NumPy Integration]]
-- [[guides/Storage and Memory.md|Storage and Memory]]
+* [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]: the size ceiling
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a file

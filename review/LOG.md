@@ -1224,3 +1224,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Batch 1, settings: set_backing_dir (its page was wrapped in a stray markdown fence),
   get / set_memory_threshold, last_io_trace (it still described streaming; now lists the
   "pending" storage of a lazy product), clear_io_traces.
+- 5.2 batch 2 (session 11): io and plots (13 functions) generated from docstrings. Stale claims
+  gone: to_numpy's "RuntimeError if NumPy is unavailable" (NumPy is a dependency), save_npz's
+  "resolved Path" (it returns `path`); added what the pages omitted: load is copy-on-write
+  O(1), saved derived values come back, save is atomic and computes lazy results.

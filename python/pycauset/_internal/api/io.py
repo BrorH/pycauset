@@ -20,10 +20,36 @@ from .settings import byte_count as _byte_count
 
 
 def set_export_max_bytes(limit: int | None) -> None:
-    """Set the materialization ceiling (bytes) for NumPy exports.
+    """Set the largest NumPy export, in bytes.
 
-    Exports larger than it raise unless `allow_huge=True`. None removes the ceiling: then an
-    export raises only when it would not fit in free RAM.
+    `np.asarray(x)`, `np.array(x)` and `pycauset.to_numpy(x)` raise `MemoryError` for an export
+    above this ceiling (RAM- and file-backed objects alike). Without a ceiling (the default) an
+    export raises only when the new array would not fit in free RAM. `to_numpy(x, allow_huge=True)`
+    skips the check.
+
+    Parameters
+    ----------
+    limit : int or None
+        The ceiling in bytes; `None` removes it.
+
+    Raises
+    ------
+    TypeError
+        `limit` is not an integer or None.
+    ValueError
+        `limit` is negative or not below 2**64.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.set_export_max_bytes(512 * 1024 * 1024)  # exports up to 512 MiB
+    pc.set_export_max_bytes(None)               # back to the default
+
+    See Also
+    --------
+    to_numpy : the export
+    [[guides/Numpy Integration.md|NumPy Integration]]
     """
 
     if limit is not None:
@@ -33,11 +59,50 @@ def set_export_max_bytes(limit: int | None) -> None:
 
 
 def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: bool = True) -> Any:
-    """Convert a PyCauset object to a new NumPy array under the export size guard.
+    """A new NumPy array with the values of a matrix, vector or block matrix.
 
-    An export larger than free RAM or the `set_export_max_bytes` ceiling raises unless
-    `allow_huge=True` (RAM- and file-backed objects alike). `dtype` converts the result;
-    `copy=False` raises (every export is a copy).
+    `np.asarray(x)` does the same with the default arguments. The export is a copy and is
+    size-guarded: an array that would not fit in free RAM, or is above the
+    `set_export_max_bytes` ceiling, raises unless `allow_huge=True`.
+
+    Parameters
+    ----------
+    obj : matrix, vector or BlockMatrix
+        The object to export.
+    allow_huge : bool
+        Skip the size guard (materialize into RAM on purpose).
+    dtype : NumPy dtype or None
+        The result's dtype (converted after the export; the guard counts both arrays).
+    copy : bool
+        Must be True: every export is a new array (NumPy raises for `copy=False` when a copy is
+        needed, and so does this).
+
+    Returns
+    -------
+    numpy.ndarray
+        The values (a complex_float16 object exports as complex64; NumPy has no complex32).
+
+    Raises
+    ------
+    MemoryError
+        The size guard blocks the export.
+    ValueError
+        `copy=False`.
+
+    Examples
+    --------
+    import pycauset as pc
+    import numpy as np
+
+    M = pc.zeros((3, 3), dtype="float32")
+    arr = pc.to_numpy(M)
+    assert isinstance(arr, np.ndarray) and arr.dtype == np.float32
+    wide = pc.to_numpy(M, dtype=np.float64)
+
+    See Also
+    --------
+    set_export_max_bytes : the size ceiling
+    save_npy : export to a file
     """
 
     return _export_guard.export_to_numpy(obj, allow_huge=allow_huge, dtype=dtype, copy=copy)
@@ -46,6 +111,42 @@ _PERSISTENCE_DEPS = _SimpleNamespace(CausalSet=CausalSet, native=_native)
 
 
 def save(obj: Any, path: str | Path) -> None:
+    """Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
+
+    The file is a snapshot: the values (the engine writes the storage straight into the
+    container), the class, dtype and view, and the derived values computed so far (cached
+    eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
+    saved with its values computed. The write is atomic: the file is replaced only once
+    complete, and a later change to the object does not change the file.
+
+    Parameters
+    ----------
+    obj : matrix, vector, BlockMatrix or CausalSet
+        The object to save.
+    path : str or Path
+        The file.
+
+    Notes
+    -----
+    A block matrix writes a small container and a sibling directory of child files,
+    `<name>.blocks.<token>/` (a new one per save, named in the container's manifest; the previous
+    one is deleted after the container is replaced). The manifest pins each child's payload id,
+    and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
+    save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "data.pycauset")
+    A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
+    pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
+
+    See Also
+    --------
+    load : read it back
+    [[guides/Storage and Memory.md|Storage and Memory]]
+    """
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
     with _debug_time(f"save -> {path}"):
@@ -53,6 +154,40 @@ def save(obj: Any, path: str | Path) -> None:
 
 
 def load(path: str | Path) -> Any:
+    """Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
+
+    The values are memory-mapped copy-on-write from the file, so loading is O(1) and the file is
+    never changed: writing into the loaded object changes the object, not the file (save it to
+    keep the change). Derived values saved with the file come back with it.
+
+    Parameters
+    ----------
+    path : str or Path
+        The file.
+
+    Returns
+    -------
+    matrix, vector, BlockMatrix or CausalSet
+        The saved object, of the saved class, dtype and view.
+
+    Notes
+    -----
+    A block matrix's children are read from the directory its manifest names; a missing child,
+    or one whose payload id is not the pinned one, raises (snapshots are never mixed).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.save(pc.matrix(((1.0, 2.0), (3.0, 4.0))), "A.pycauset")
+    A2 = pc.load("A.pycauset")
+    assert A2.shape == (2, 2)
+
+    See Also
+    --------
+    save : write a file
+    [[guides/Storage and Memory.md|Storage and Memory]]
+    """
     _debug(f"load {path}")
     with _debug_time(f"load <- {path}"):
         return _persistence.load(path, deps=_PERSISTENCE_DEPS)
@@ -72,11 +207,77 @@ def _array_to_pycauset(arr: Any) -> Any:
 def load_npy(path: str | Path) -> Any:
     # Memory-mapped: the import reads from the page cache and goes to a file when the array
     # does not fit (it read the whole file into RAM first, then copied it, review 3.9 C-12).
+    """Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
+
+    The file is memory-mapped while it is read, so it need not fit in RAM twice.
+
+    Parameters
+    ----------
+    path : str or Path
+        The `.npy` file.
+
+    Returns
+    -------
+    matrix or vector
+        Of the array's dtype (NumPy's dtype names; bool is a bit matrix).
+
+    Raises
+    ------
+    ValueError
+        The array is not 1-D or 2-D.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    np.save("a.npy", np.arange(6.0).reshape(2, 3))
+    assert pc.load_npy("a.npy").shape == (2, 3)
+
+    See Also
+    --------
+    save_npy : write one
+    load_npz : from an archive
+    """
     arr = _np.load(path, mmap_mode="r")
     return _array_to_pycauset(arr)
 
 
 def load_npz(path: str | Path, *, key: str | None = None) -> Any:
+    """Import one array of a NumPy `.npz` archive as a matrix (2-D) or vector (1-D).
+
+    Parameters
+    ----------
+    path : str or Path
+        The `.npz` archive.
+    key : str or None
+        The array's name; `None` takes the alphabetically first.
+
+    Returns
+    -------
+    matrix or vector
+        Of the array's dtype.
+
+    Raises
+    ------
+    ValueError
+        The archive is empty, or the array is not 1-D or 2-D.
+    KeyError
+        No array is named `key`.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    np.savez("bundle.npz", v=np.arange(4.0))
+    assert pc.load_npz("bundle.npz", key="v").shape == (4,)
+
+    See Also
+    --------
+    save_npz : write one
+    load_npy : from a .npy file
+    """
     data = _np.load(path)
     keys = list(data.keys())
     if not keys:
@@ -90,8 +291,37 @@ def load_npz(path: str | Path, *, key: str | None = None) -> Any:
 
 
 def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any = None) -> Path:
-    """Write `obj` as a .npy file at exactly `path` (through a file handle: np.save appended
-    ".npy" to a path without it, and the returned path did not exist, review 3.8 C-15)."""
+    """Write a matrix or vector to a NumPy `.npy` file, through the size-guarded export.
+
+    Parameters
+    ----------
+    obj : matrix or vector
+        The object.
+    path : str or Path
+        The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
+    allow_huge : bool
+        Skip the export's size guard.
+    dtype : NumPy dtype or None
+        The array's dtype in the file.
+
+    Returns
+    -------
+    Path
+        `path`.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    pc.save_npy(pc.matrix([[1, 2], [3, 4]]), "m.npy")
+    assert np.load("m.npy").tolist() == [[1, 2], [3, 4]]
+
+    See Also
+    --------
+    load_npy : read one
+    to_numpy : the export
+    """
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:
         _np.save(f, arr)
@@ -106,6 +336,39 @@ def save_npz(
     dtype: Any = None,
     key: str = "array",
 ) -> Path:
+    """Write a matrix or vector to a NumPy `.npz` archive, through the size-guarded export.
+
+    Parameters
+    ----------
+    obj : matrix or vector
+        The object.
+    path : str or Path
+        The archive: exactly this path (`numpy.savez` appends `.npz`).
+    allow_huge : bool
+        Skip the export's size guard.
+    dtype : NumPy dtype or None
+        The array's dtype in the archive.
+    key : str
+        The array's name in the archive.
+
+    Returns
+    -------
+    Path
+        `path`.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    pc.save_npz(pc.vector([1.0, 2.0]), "v.npz", key="v")
+    assert np.load("v.npz")["v"].tolist() == [1.0, 2.0]
+
+    See Also
+    --------
+    load_npz : read one
+    save_npy : a single-array file
+    """
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:  # at exactly `path` (np.savez appended ".npz")
         _np.savez(f, **{key: arr})
@@ -121,12 +384,51 @@ def convert_file(
     dtype: Any = None,
     npz_key: str | None = None,
 ) -> Path:
-    """Convert between .pycauset and NumPy formats (.npy/.npz).
+    """Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
 
-    - dst_format defaults from dst_path suffix when not provided.
-    - npz imports default to the alphabetically first key unless npz_key is provided.
-    - dtype converts .npy / .npz exports; with a .pycauset destination it raises.
-    - Exports respect the NumPy materialization guard via allow_huge.
+    Parameters
+    ----------
+    src_path : str or Path
+        The source; its suffix (`.pycauset`, `.npy`, `.npz`) gives its format.
+    dst_path : str or Path
+        The destination.
+    dst_format : str or None
+        `"pycauset"`, `"npy"` or `"npz"`; `None` takes it from `dst_path`'s suffix.
+    allow_huge : bool
+        Skip the export's size guard (NumPy destinations).
+    dtype : NumPy dtype or None
+        The dtype of a NumPy destination's array.
+    npz_key : str or None
+        The array to read from an `.npz` source (default: the alphabetically first) or its name
+        in an `.npz` destination (default: `"array"`).
+
+    Returns
+    -------
+    Path
+        `dst_path`.
+
+    Raises
+    ------
+    ValueError
+        A format is not one of the three, or cannot be inferred from the suffix.
+    TypeError
+        `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype).
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    pc.save(pc.matrix([[1.0, 2.0], [3.0, 4.0]]), "A.pycauset")
+    pc.convert_file("A.pycauset", "A.npy")
+    pc.convert_file("A.npy", "A_roundtrip.pycauset")
+    np.savez("bundle.npz", vector0=np.arange(4.0))
+    pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
+
+    See Also
+    --------
+    save : write a .pycauset file
+    to_numpy : the export
     """
 
     src = Path(src_path)
