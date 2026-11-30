@@ -116,7 +116,9 @@ Rationale: the suite passes while F-001 (int scalar multiply is a no-op) exists,
 
 ## Phase 1b: Dead code, Tier A (cheap, early; shrinks context for everything after)
 - [x] Remove DEADCODE.md §4 Tier A items, batch 1 (session 1: 43 files, −832 lines)
-- [~] Add Skylos and ruff-F to CI so new dead code is flagged on PRs (ruff-F done, session 9)
+- [x] Add Skylos and ruff-F to CI so new dead code is flagged on PRs (ruff-F done, session 9;
+      Skylos session 11: `tools/check_dead_code.py` in the lint job, pinned 5.8.0; its one finding
+      was causet.py's silent import fallbacks, now the package's native handle and NumPy)
 
 ## Phase 2: Critical correctness fixes
 Each fix: regression test first (from Phase 1), then fix, then FINDINGS status.

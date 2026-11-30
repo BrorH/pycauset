@@ -1272,3 +1272,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   threads (the GIL test's `B @ B` was lazy, so it tested nothing): the bindings install a
   MemoryMapper runner that releases the GIL around the wait and the computation (waiting with
   the GIL held would deadlock against the computing thread).
+- PLAN 1b (session 11): Skylos in CI (`tools/check_dead_code.py`, lint job, pinned 5.8.0). Its
+  one finding: causet.py imported the extension through a try / except fallback and treated
+  NumPy as optional (a dependency): it uses `_internal.context.native` and NumPy directly.

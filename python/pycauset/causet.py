@@ -16,21 +16,11 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 import os
 import random
 from collections.abc import Sequence
-from importlib import import_module
 from pathlib import Path
 
-# Import the native extension relative to this package
-try:
-    _native = import_module("._pycauset", package=__package__)
-except ImportError:
-    # Try absolute import as fallback
-    import pycauset._pycauset as _native
+import numpy as _np  # a dependency (pyproject)
 
-try:  # NumPy is optional at runtime
-    import numpy as _np
-except ImportError:  # pragma: no cover - exercised when numpy is absent
-    _np = None
-
+from ._internal.context import native as _native
 from .spacetime import MinkowskiDiamond as _DefaultDiamond
 
 
@@ -141,8 +131,6 @@ class CausalSet:
         if n is not None:
             self._n = int(n)
         elif density is not None:
-            if _np is None:
-                raise ImportError("NumPy is required for density-based sprinkling (Poisson distribution).")
             rng = _np.random.default_rng(self._seed)
             volume = self._spacetime.volume()
             self._n = rng.poisson(density * volume)
@@ -375,9 +363,7 @@ class CausalSet:
         indices = [int(i) for i in indices]
         coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
 
-        if _np:
-            return _np.array(coords)
-        return coords
+        return _np.array(coords)
 
     def save(self, path: str | os.PathLike):
         """Save the CausalSet to the single-file `.pycauset` container."""
