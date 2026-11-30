@@ -357,7 +357,11 @@ Behaviour-preserving moves in their own commits, then logic consolidation.
     (pid in the name, F-121), and the exit sweep deletes this process's files (temp files
     already go with their storage, F-123). Open: properties, `__iadd__`. Windows: a file still
     mapped at exit cannot be deleted; the next import's sweep removes it (dead pid).
-- [ ] 4.4 Python `_internal/` subpackages; `.pyi` generation (F-007)
+- [x] 4.4 Python `_internal/` subpackages; `.pyi` generation (F-007). Session 11 (tech lead): the
+      public functions are the `_internal/api/` subpackage (4.2); the other 19 modules stay flat.
+      RESTRUCTURE's grouping was for 30 modules; with 19, each listed with what it owns in
+      internals/Python Internals.md, regrouping would rewrite ~70 test imports for no navigation
+      gain. The stub is generated since session 9 (`tools/gen_stub.py`, F-007).
 - [x] 4.5 Retire the old test suite per TESTS.md §4 migration rules (session 9: 72 files retired by coverage, 4 removed with OpRegistry, 19 moved to tests/physics, 9 to tests/blockmatrix; stress substance restored in test_stress.py)
 - [x] 4.6a **Structure classes** (§3.1 item 4, revised): `MatrixType`→`Structure` enum; one
       Python class per structure with `.dtype` (F-032 fixed by construction); persistence keyed

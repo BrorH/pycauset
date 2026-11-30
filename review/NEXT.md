@@ -186,9 +186,7 @@ Counts at the last commit: 6,936 / 6,896 / 48 / 5 (no xfails left; ctest has the
    their extremes). Then item 10.
 10. Then, in PLAN order: the L1 / L2 leftovers (session 11: complex closures done, the Pauli-Jordan
    operator over C's bits; the shifts of other matrices and the cast views of dense integer matrices
-   deferred, low payoff, PLAN Phase L); Phase 4 cleanup (~~4.1 dead code Tiers B-D~~, done session 11; 4.2 file
-   splits: LinearAlgebra.cpp and ScalarOps.cpp grew past 1,500 lines in sessions 10-11; 4.4
-   `_internal/` subpackages); L3 (expression nodes); 5.2 (API reference). The open
+   deferred, low payoff, PLAN Phase L); ~~Phase 4 cleanup~~ (4.1, 4.2, 4.4 done, session 11); L3 (expression nodes); 5.2 (API reference). The open
    speed items (§6) belong to C.3 / 6.1 and are worked between them when a change touches them.
 11. Not doable from this container: 6.4 (out-of-core benchmark on a real disk) and the macOS run
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).

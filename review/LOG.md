@@ -1183,3 +1183,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   and the generated stub are identical; only private names and two leaked globals
   (`cleanup_storage`, the stdlib `warnings`) left the package namespace. Pickles now name
   `pycauset._internal.api.methods._unpickle` (pre-alpha: old pickles do not load).
+- PLAN 4.4 closed (session 11, tech lead's call): `_internal/api/` is the one subpackage; the 19
+  other modules stay flat (RESTRUCTURE's grouping targeted 30; the module table in Python
+  Internals lists what each owns). The stub half (F-007) was done in session 9.
