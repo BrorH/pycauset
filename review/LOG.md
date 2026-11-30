@@ -1150,9 +1150,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   13.6 GB to compile (killed): CMake gives it GCC's `--param ggc-min-expand=10
   ggc-min-heapsize=65536` (peak 7.7 GB). The other L1 / L2 leftovers (shifts of other matrices,
   cast views of dense integer matrices) are deferred, recorded in PLAN.
-- Branches (maintainer asked to consolidate onto main): planned and listed in NEXT.md; pushing to
-  main, tags or deleting branches needs the maintainer's permission in this environment (the tag
-  push was refused), so it waits for them.
+- Branches (maintainer asked to consolidate onto main, then allowed it): `main` fast-forwarded to
+  the review branch (046c5ab -> 30e5c2c). The git proxy refuses tag pushes and branch deletion
+  (403); the archive tags and deletions are listed for the maintainer in NEXT.md §1, with the
+  assessment branch's PyPI release guards to port.
 - PLAN 4.1 (session 11), Python half: a coverage run of the full suite listed 14 public functions
   never executed. The module wrappers `block_add` / `block_sub` / `block_mul` / `block_div`
   duplicated the BlockMatrix operators (same `_block_elementwise` call) and are removed; the

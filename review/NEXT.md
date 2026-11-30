@@ -5,14 +5,32 @@ it fully before doing anything, then the files it names. Nothing important lives
 previous conversation.
 
 ## 1. The branch
-- All work so far is on branch `ccr-366933fe-71cbew` (331 commits ahead of `main`; `main` is
-  an ancestor, so it is a clean continuation). `main` does NOT have this work.
-- Start from that branch: `git fetch origin ccr-366933fe-71cbew` and create your own working
-  branch from `FETCH_HEAD` (or work on the branch your session is told to use, based on that
-  commit). `git log --oneline -3` must show the commit "Handoff for the next session:
-  review/NEXT.md ..." (or later ones on that branch). Never start from `main` unless the
-  maintainer has merged this branch into it.
-- Push only to your session's designated branch. No pull requests unless the maintainer asks.
+- **`main` has all the work** (session 11: the maintainer asked to consolidate; `main` was
+  fast-forwarded to the review branch, which had every other branch's commits). Work on `main`
+  unless the session is told to use another branch; push only where the session is told to.
+  No pull requests unless the maintainer asks.
+- Branches to delete (their commits are on `main`, or archived below): `windows-testing`,
+  `ccr-366933fe-71cbew`, `ccr-feb64628-umkvcy`. Branches with history not on `main`, to keep as
+  tags `archive/copilot-vscode-2026-02` (an early OpRegistry design, unrelated history) and
+  `archive/repo-assessment-2026-11` (the PyPI release guards below) and then delete:
+  `copilot/vscode-mlgd9wit-af2g`, `claude/pycauset-repo-assessment-kz468g`. Keep `gh-pages`
+  (the docs site). The cloud environment's git proxy refuses tag pushes and branch deletion
+  (HTTP 403), so the maintainer does this:
+  ```
+  git fetch origin
+  git tag archive/copilot-vscode-2026-02 origin/copilot/vscode-mlgd9wit-af2g
+  git tag archive/repo-assessment-2026-11 origin/claude/pycauset-repo-assessment-kz468g
+  git push origin archive/copilot-vscode-2026-02 archive/repo-assessment-2026-11
+  git push origin --delete windows-testing ccr-366933fe-71cbew ccr-feb64628-umkvcy \
+      copilot/vscode-mlgd9wit-af2g claude/pycauset-repo-assessment-kz468g
+  ```
+- For the release / packaging review, from `archive/repo-assessment-2026-11` (PyPI's 10 GB
+  project quota was once filled by dev builds): publish.yml uploads on a published release
+  but also on a manual "Run workflow"; that branch made manual runs and pre-releases
+  build-only, added a preflight (tag is vX.Y.Z, PyPI has room) and a verify-dist step
+  (`tools/check_pypi_release.py`), and trimmed the sdist (docs, images, demos, benchmarks out:
+  3.8 -> 0.47 MB). Port these when releases resume. Its other commit (the physics layer's dense
+  NumPy round trips) predates the native CausalSet work; check it against today's code.
 
 ## 2. Read, in this order
 1. `CLAUDE.md` (repository root): build, test, the rules that are easy to break.
