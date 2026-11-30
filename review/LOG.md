@@ -1250,3 +1250,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   complex; vectors' get / set / size), MinkowskiDiamond.boundary / display_axes; AccessPattern's
   page described the removed streaming manager. Question for the maintainer in NEXT §8: the
   duplicate get_element_as_* accessors.
+- Session 11: the Python `get_element_as_double` / `get_element_as_complex` accessors of matrices
+  and vectors are removed (maintainer: duplicates of `A[i, j]`; the engine keeps its virtual
+  accessors). Tests read `A[i, j]`. Speed: `dot`'s mid-size gap retried with a lower pool
+  threshold: slower (a hand-off ~35 us), reverted; it is PLAN 6.2's pool latency.

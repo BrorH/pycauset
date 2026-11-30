@@ -144,8 +144,10 @@ Counts at the last commit: 6,980 / 6,926 / 48 / 5 (no xfails left; ctest has the
   the dot / min-max work). Open, in order: max / min of structured classes and views (median
   0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x);
   integer + - * cold (each call scans its operands' extremes: int8 0.45x, int32 0.6x with the cache
-  off, as the harness runs; results could record measured extremes, PLAN F1.2); float64 dot
-  (0.4x, older); complex64 dot (0.45x: no cdotu declared in Blas.hpp).
+  off, as the harness runs; results could record measured extremes, PLAN F1.2). Not separate items:
+  the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9
+  us) and are the pool's wake-up latency (PLAN 6.2; session 11 retried letting `dot` hand its 18
+  blocks to the pool: 48 -> 63 us, reverted).
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`
@@ -198,10 +200,9 @@ Counts at the last commit: 6,980 / 6,926 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
-- **Public surface question (session 11, 5.2):** `A.get_element_as_double(i, j)` /
-  `get_element_as_complex` (matrices and vectors) duplicate `A[i, j]` and nothing in the package
-  uses them; `A.seed` / `A.scalar` expose storage and view internals. Documented for now; remove
-  them? (Pre-alpha allows it; the API rules want your approval for a removal.)
+- **Decided (maintainer, session 11):** the Python `get_element_as_double` /
+  `get_element_as_complex` accessors (duplicates of `A[i, j]`) are removed. `A.seed` / `A.scalar`
+  stay documented.
 - **Decided (maintainer, session 10):** follow NumPy for `diag` / `diagonal` (done: `pc.diag(v)`
   builds, `pc.diagonal(A, offset)` extracts); `CausalSet.links()` returns the PyCauset matrix
   (done).

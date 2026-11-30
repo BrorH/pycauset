@@ -372,7 +372,7 @@ classDiagram
         +uint64_t cols()
         +uint64_t size()
         +complex scalar_
-        +get_element_as_double()
+        +get(i, j)
     }
     class DenseMatrix~T~ {
         +read(i, j) T

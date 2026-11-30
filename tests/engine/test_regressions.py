@@ -876,15 +876,15 @@ def test_F126_structured_reads_out_of_range_raise():
     """C-8: triangular get returned 0 for an out-of-range row."""
     for t in (pc.TriangularMatrix(4), pc.TriangularMatrix(4, dtype="bool")):
         with pytest.raises(IndexError):
-            t.get_element_as_double(100, 0)
+            t[100, 0]
 
 
 def test_F126_element_accessors_use_the_view_rule():
     """C-9: a complex multiply in DenseMatrix's own rule gave inf + nan j."""
     m = pc.matrix(np.array([[np.inf, -0.0], [1.0, 2.0]])) * 2.0
-    assert m.get_element_as_complex(0, 0) == complex(np.inf, 0.0)
+    assert m[0, 0] == np.inf and to_np(m)[0, 0] == complex(np.inf, 0.0)
     b = pc.matrix(np.array([[True, False]])) * -1.0
-    assert np.signbit(b.get_element_as_double(0, 1))
+    assert np.signbit(b[0, 1])
 
 
 def test_F126_random_bit_matrices_check_p_and_keep_the_seed():

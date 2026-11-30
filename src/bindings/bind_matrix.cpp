@@ -328,8 +328,6 @@ void bind_matrix_classes(py::module_& m) {
         .def("__len__", [](const MatrixBase& m) { return m.rows(); })  // NumPy: len is shape[0] (review 3.8 C-19)
         .def("rows", &MatrixBase::rows)
         .def("cols", &MatrixBase::cols)
-        .def("get_element_as_double", &MatrixBase::get_element_as_double, py::arg("i"), py::arg("j"))
-        .def("get_element_as_complex", &MatrixBase::get_element_as_complex, py::arg("i"), py::arg("j"))
         .def("_to_numpy_fast", [](const MatrixBase& mat, bool allow_huge) -> py::object {
             if (!allow_huge) {
                 pycauset::bindings::ensure_numpy_export_allowed(mat);

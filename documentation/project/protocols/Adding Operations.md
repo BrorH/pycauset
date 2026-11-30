@@ -77,7 +77,7 @@ The entry function does not cache, does not call NumPy, and has no
   flags it reads natively (typically transposition and a real scale factor), what it
   writes. Anything else is a contract violation: throw, never guess.
 - Kernels read storage through typed pointers or the shared readers (§4), never through
-  `get_element_as_double/complex` in a loop (the atlas counts those calls as ○ generic).
+  the virtual `get_element_as_double/complex` in a loop (the atlas counts those calls as ○ generic).
 - Linear algebra (factorisations, eigen problems, det): the entry normalises with
   `convert(a, lapack_dtype(...))`; the kernel is one LAPACK template over float, double,
   complex<float>, complex<double> whose contract is "plain dense in the LAPACK dtype"

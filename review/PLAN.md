@@ -606,7 +606,11 @@ are engine-owned metadata on the storage).
       per-GEMM raise was a race with the GIL released); no OpenMP (Eigen single-threaded, no
       runtime linked). Left, only if measured worth it: OpenBLAS's work on our pool
       (`openblas_set_threads_callback_function`, exported by scipy-openblas64), and the `dot`
-      gap (pool wake-up latency, see below).
+      gap (pool wake-up latency, see below). Session 11: `ParallelFor` with a lower item
+      threshold for `dot`'s 8,192-element blocks (fixed blocks: the bits do not change) made it
+      slower (n = 32,768: ~10 -> 40 us; n = 147,456: 48 -> 63 us; NumPy 3.5 / 9 us): a hand-off
+      costs ~35 us, more than the serial work below ~30 blocks. Reverted; the gap needs a
+      cheaper hand-off (spinning workers lost elsewhere, session 9) or OpenBLAS on our pool.
       - Tried and reverted (session 9): workers spinning 100 us before sleeping, plus the
         caller taking a share of the chunks. `dot` of 10^5 / 10^6 did not improve (0.0146 /
         0.13 ms; NumPy 0.005 / 0.036 ms, whose OpenBLAS threads spin between calls),

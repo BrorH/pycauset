@@ -53,8 +53,6 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * `A.close()`: drop this object's hold on the storage now (other views keep it).
 * `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `A.ndim`: 2 (NumPy's attribute).
-* `A.get_element_as_double(i, j)`, `A.get_element_as_complex(i, j)`: the element as a Python
-  `float` / `complex` (`A[i, j]` gives it in the element's own type).
 
 ## Linear algebra
 

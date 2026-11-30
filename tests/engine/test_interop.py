@@ -257,10 +257,10 @@ def test_vecmat_promotion_is_reported():
 
 def test_typed_element_accessors_honour_the_view():
     m = pc.matrix(np.array([[1, 2], [3, 40]], dtype=np.int8)) * 3  # an integer factor view (fits int8)
-    assert m.get_element_as_double(1, 1) == 120.0
+    assert m[1, 1] == 120
     v = pc.vector(np.array([1 + 1j, 2j]))
-    assert v.get_element_as_complex(1) == 2j
-    assert v.conj().get_element_as_complex(0) == 1 - 1j
+    assert v[1] == 2j
+    assert v.conj()[0] == 1 - 1j
 
 
 @pytest.mark.parametrize("op", ["matvec", "vecmat"])
@@ -278,13 +278,11 @@ def test_complex_matvec_matches_numpy():
 
 def test_unit_vector_accessors():
     u = pc.UnitVector(4, 2, dtype="float64")
-    assert [u.get_element_as_double(i) for i in range(4)] == [0.0, 0.0, 1.0, 0.0]
-    assert u.get_element_as_complex(2) == 1.0
+    assert [u[i] for i in range(4)] == [0.0, 0.0, 1.0, 0.0]
     c = pc.UnitVector(3, 0, dtype="complex_float64")
-    with pytest.raises(RuntimeError, match="get_element_as_complex"):
-        c.get_element_as_double(0)
-    with pytest.raises((IndexError, RuntimeError, ValueError)):
-        u.get_element_as_complex(9)
+    assert c[0] == 1.0 and c[1] == 0.0
+    with pytest.raises(IndexError):
+        u[9]
 
 
 @pytest.mark.parametrize("sym", [True, False])

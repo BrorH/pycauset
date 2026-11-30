@@ -371,8 +371,6 @@ void bind_vector_classes(py::module_& m) {
         .def("is_conjugated", &VectorBase::is_conjugated)
         // Internal (persistence): the saved conjugation flag (`conj()` sets it on every dtype).
         .def("_restore_conjugated", [](VectorBase& o) { o.set_conjugated(true); })
-        .def("get_element_as_double", &VectorBase::get_element_as_double, py::arg("i"))
-        .def("get_element_as_complex", &VectorBase::get_element_as_complex, py::arg("i"))
         .def_property_readonly(
             "dtype",
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },

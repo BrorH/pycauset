@@ -32,8 +32,6 @@ the matrices' (see MatrixBase); NumPy's `np.sum(v)` / `np.mean(v)` use them.
 * `v.close()`: drop this object's hold on the storage now (other views keep it).
 * `v.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `v.ndim`: 1 (NumPy's attribute).
-* `v.get_element_as_double(i)`, `v.get_element_as_complex(i)`: the element as a Python `float` /
-  `complex` (`v[i]` gives it in the element's own type).
 
 ## Fill
 
