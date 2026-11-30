@@ -147,6 +147,15 @@ Counts at the last commit: 7,033 / 6,979 / 48 / 5 (no xfails left; ctest has the
   the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9
   us) and are the pool's wake-up latency (PLAN 6.2; session 11 retried letting `dot` hand its 18
   blocks to the pool: 48 -> 63 us, reverted).
+- **Causal-set hot paths (PLAN 6.7, session 11; maintainer: the most-used causal-set operations
+  go well beyond NumPy, rare combinations stay correct).** Three panels against NumPy at n = 4000
+  / 2000 (scripts in the LOG entries' spirit: time pc vs the NumPy float32 / int32 / float64
+  route). Done: sprinkling (vectorised, parallel), comparisons / bit ops / sums of causal
+  matrices and transposes, `C +- C.T` write-out, longest_chain / layers (native, any labelling),
+  slicing and window copies, bool export / import, float triangle products (?trmm), triangular
+  inverse (?trtri), `compute_k` (one ?trtri), K_R end to end 2x NumPy. Below NumPy in the panels:
+  `C * 2 + 1` (0.88x, the two extremes scans). Not yet measured: eigensolvers on Pauli-Jordan
+  operators beyond n = 2000 (LAPACK either way), the atlas TIMING.md (regenerate from a full run).
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`

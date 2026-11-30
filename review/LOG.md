@@ -1376,4 +1376,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   34): each stored row's bits now pick one of op(0 | 1, 0 | 1) (`binary_op_impl`): 6.2 / 5.5 ms.
   The rest of the panel is ahead of NumPy's float32 / int32 routes (C.T @ C 2.5x, (C @ C) > 0 4.4x,
   C @ C @ C 2.5x, C | D 8.7x). `test_causal_matrix_sums_combine_the_bits_row_by_row`.
+- CI round 4 result (session 11): every CI job passes on 83a6ffe (Linux, macOS, Windows, C++ unit
+  tests at -j 1, lint with Skylos, docs). The sanitizer run (four hours) is cancelled by each
+  later push; it completes on a quiet branch.
 
