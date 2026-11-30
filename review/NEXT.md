@@ -9,21 +9,9 @@ previous conversation.
   fast-forwarded to the review branch, which had every other branch's commits). Work on `main`
   unless the session is told to use another branch; push only where the session is told to.
   No pull requests unless the maintainer asks.
-- Branches to delete (their commits are on `main`, or archived below): `windows-testing`,
-  `ccr-366933fe-71cbew`, `ccr-feb64628-umkvcy`. Branches with history not on `main`, to keep as
-  tags `archive/copilot-vscode-2026-02` (an early OpRegistry design, unrelated history) and
-  `archive/repo-assessment-2026-11` (the PyPI release guards below) and then delete:
-  `copilot/vscode-mlgd9wit-af2g`, `claude/pycauset-repo-assessment-kz468g`. Keep `gh-pages`
-  (the docs site). The cloud environment's git proxy refuses tag pushes and branch deletion
-  (HTTP 403), so the maintainer does this:
-  ```
-  git fetch origin
-  git tag archive/copilot-vscode-2026-02 origin/copilot/vscode-mlgd9wit-af2g
-  git tag archive/repo-assessment-2026-11 origin/claude/pycauset-repo-assessment-kz468g
-  git push origin archive/copilot-vscode-2026-02 archive/repo-assessment-2026-11
-  git push origin --delete windows-testing ccr-366933fe-71cbew ccr-feb64628-umkvcy \
-      copilot/vscode-mlgd9wit-af2g claude/pycauset-repo-assessment-kz468g
-  ```
+- Branches: consolidated (maintainer ran the cleanup, session 11). GitHub has `main` and
+  `gh-pages` only, and the tags `archive/copilot-vscode-2026-02` (an early OpRegistry design)
+  and `archive/repo-assessment-2026-11` (the PyPI release guards below).
 - For the release / packaging review, from `archive/repo-assessment-2026-11` (PyPI's 10 GB
   project quota was once filled by dev builds): publish.yml uploads on a published release
   but also on a manual "Run workflow"; that branch made manual runs and pre-releases

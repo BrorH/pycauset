@@ -633,6 +633,20 @@ are engine-owned metadata on the storage).
         second spinning pool.
 - [x] 6.3 Out-of-core paths for eigh/svd/rank (F-011) or document them as in-RAM only
       (documented, session 9)
+- [ ] 6.7 **Causal-set hot paths first (maintainer, session 11).** Not every dtype x structure x
+      view cell must reach 0.9x NumPy for R1; the operations causal-set work uses most must, and
+      should go well beyond parity ("optimized beyond what we usually go for"): bool / bit
+      matrices (causal matrices, `C @ C`, `C + C.T`, comparisons, `&` `|` `~`, row / column sums,
+      transposes), sprinkling, the order methods (links, longest chain, layers, intervals,
+      Myrheim-Meyer), float64 / complex128 on dense and structured classes (propagators,
+      Pauli-Jordan, eigensolvers, matvec). Rare combinations (bool with complex128) keep working
+      and correct, at lower priority. Parallelism is part of it: every loop that can run on
+      several cores does (small inputs serial by design: a pool hand-off costs ~35 us).
+      Audit (session 11, 4 cores, n = 4000 unless noted; cores used = CPU time / wall time):
+      serial: sprinkling (n = 20,000: 2.3 s, 1.0 core), `longest_chain` / `layers` (50 ms, 1.2),
+      `C + C.T` written out (107 ms, 1.9); slow: `C == C` (22 ms) and `C & C.T` (34 ms) on causal
+      matrices (the dense-bit fast paths do not take triangles). Parallel already: C @ C (3.9),
+      bit matvec and row sums (3.5), validation (3.0), links (2.7), element-wise floats (3.4), BLAS.
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs
