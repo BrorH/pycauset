@@ -1379,4 +1379,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - CI round 4 result (session 11): every CI job passes on 83a6ffe (Linux, macOS, Windows, C++ unit
   tests at -j 1, lint with Skylos, docs). The sanitizer run (four hours) is cancelled by each
   later push; it completes on a quiet branch.
+- Atlas timing, full run (session 11): 6,221 of 14,321 cells below 0.9x (6,466 before this
+  session's speed work). Its slow cells in the causal-set dtypes, all per-element or 64-bit-copy
+  paths (5-16 ms at n = 1024, NumPy 0.1-1): comparisons with a transposed dense operand (widened
+  to int64: `A == A.T` int32 16 -> 0.43 ms; now tiles read and compared in the dtype); symmetric /
+  antisymmetric operands with a factor (an antisymmetric K.T is K with factor -1; `K.T + K.T`
+  12 -> ~1 ms, `K.T * K` 14.5; now the stored upper triangles row by row, factor -1 an exact
+  negation); bool symmetric operands (`S + S` 13 -> 0.2 ms; `S == S` 7.9 -> 1.0, its bit
+  write-out packs the stored rows and ORs in their transpose by 64 x 64 blocks); bits counted in
+  a float or integer dtype (`B / B` 7.8 -> 3.9 ms, the rows unpacked to bytes and cast).
+  `test_symmetric_family_and_transposed_operands_take_bulk_paths`.
 

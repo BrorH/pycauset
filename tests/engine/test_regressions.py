@@ -4029,3 +4029,38 @@ def test_causal_matrix_sums_combine_the_bits_row_by_row():
     for R, want in ((C + D, c + d), (C - D, c - d), (D - C, d - c), (C + C, 2 * c), (2.5 * C + D, 2.5 * c + d)):
         np.testing.assert_array_equal(to_np(R), want)
     assert type(C + D).__name__ == "TriangularMatrix"
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+@pytest.mark.parametrize("dtype", ["int32", "int64", "float64"])
+def test_symmetric_family_and_transposed_operands_take_bulk_paths(dtype):
+    # Session 11 (atlas timing): K.T + K.T, K.T * K of an antisymmetric K (K.T is K with factor -1),
+    # S + S / S == S of a bool symmetric S, A == A.T and B / B for bools ran per element or through
+    # 64-bit copies (5-16 ms at n = 1024, NumPy 0.1-1). The values are NumPy's.
+    n = 150
+    C = pc.causet(n=n, seed=4).C
+    c = to_np(C).astype(np.int64)
+    k = (c - c.T).astype(dtype)
+    K = pc._native._pack_as(pc.matrix(k), "antisymmetric", False)
+    sym = (c + c.T + np.eye(n, dtype=np.int64)).astype(dtype)
+    S2 = pc._native._pack_as(pc.matrix(sym), "symmetric", False)
+    # References from the exported operands: K.T is K with factor -1, so a float zero reads -0.0.
+    import operator as o
+    for X, Y, f in ((K.T, K.T, o.add), (K.T, K, o.mul), (K, K.T, o.sub), (K.T, S2, o.sub), (S2, K.T, o.mul),
+                    (-S2, K, o.add)):
+        got, want = to_np(f(X, Y)), f(to_np(X), to_np(Y))
+        np.testing.assert_array_equal(got, want)
+        if dtype == "float64":
+            np.testing.assert_array_equal(np.signbit(got), np.signbit(want))
+    S = pc.materialize(C | C.T)
+    s = to_np(S).astype(bool)
+    np.testing.assert_array_equal(to_np(S + S), 2 * s.astype(np.int64))
+    np.testing.assert_array_equal(to_np(S == S.T), np.ones((n, n), bool))
+    B = pc.matrix(np.random.default_rng(1).random((n, n)) < 0.5)
+    b = to_np(B).astype(bool)
+    np.testing.assert_array_equal(to_np(S < B), s < b)
+    np.testing.assert_allclose(to_np(B / (B | True)), b / np.ones((n, n)))
+    a = (np.random.default_rng(2).random((n, n)) * 50).astype(dtype)
+    A = pc.matrix(a)
+    np.testing.assert_array_equal(to_np(A == A.T), a == a.T)
+    np.testing.assert_array_equal(to_np(A.T < A), a.T < a)

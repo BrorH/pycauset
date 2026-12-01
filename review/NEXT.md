@@ -63,7 +63,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 7,033 / 6,979 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 7,036 / 6,982 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -127,9 +127,9 @@ Counts at the last commit: 7,033 / 6,979 / 48 / 5 (no xfails left; ctest has the
   decision). Built: `extremes` (pc.max / pc.min / value_bounds, a derived value), the bounds
   dtype for + - * (arrays, scalars), -A, products, uint64 with signed (F-035b), C @ C in int8 /
   int16; the Python oracle `tests/value_bounds.py`; the sweep `test_value_bounds.py`; the page
-  guides/Value Bounds.md. Left in PLAN F1. **Speed (session 11):** TIMING.md regenerated (full run on the merged
-  branch, then the changed operations re-timed): 6,466 of 14,321 cells below 0.9x (6,616 before
-  the dot / min-max work). Open, in order: max / min of structured classes and views (median
+  guides/Value Bounds.md. Left in PLAN F1. **Speed (session 11):** TIMING.md regenerated (a full run late in session
+  11, then eq / lt / add / sub / mul / div re-timed): 6,032 of 14,321 cells below 0.9x (6,466 at
+  the start of the session's causal-set speed work, 6,616 before the dot / min-max work). Open, in order: max / min of structured classes and views (median
   0.7x: they take the row reader, not the dense typed loop); matvec / vecmat (median 0.45x;
   session 11: dense float / complex with any view is one ?gemv, complex at parity, conjugated
   views 7-15x faster than NumPy's copy; left: Hermitian / skew-Hermitian 0.03x, bool dense 0.02x,

@@ -226,6 +226,24 @@ namespace {
                         if (!raw_rows<T>(typed, a, b, dst.data() + (a - r0) * cols)) ok = false;
                     });
                     done = ok;
+                } else if constexpr (std::is_same_v<In, bool> && !std::is_same_v<T, bool> && has_raw_rows_v<bool, M> &&
+                                     (std::is_arithmetic_v<T> || is_std_complex_v<T>)) {
+                    // Bits counted in T (C / C, B + 1.5): unpacked to bytes, then cast (through
+                    // the double rows: 7.8 ms for a 1024 x 1024 B / B, NumPy 0.9; session 11).
+                    dst.resize((i1 - i0) * cols);
+                    const uint64_t n = r1 - r0, tile = std::clamp<uint64_t>(n / 32, 1, 32);
+                    std::atomic<bool> ok{true};
+                    ParallelFor(0, (n + tile - 1) / tile, [&](size_t t) {
+                        const uint64_t a = r0 + t * tile, b = std::min(r1, a + tile);
+                        std::unique_ptr<bool[]> bits(new bool[(b - a) * cols]);
+                        if (!raw_rows<bool>(typed, a, b, bits.get())) {
+                            ok = false;
+                            return;
+                        }
+                        T* out = dst.data() + (a - r0) * cols;
+                        for (uint64_t k = 0; k < (b - a) * cols; ++k) out[k] = bits[k] ? T(1) : T(0);
+                    });
+                    done = ok;
                 }
             });
             if (done) return true;
@@ -400,6 +418,69 @@ namespace {
 
         const bool a_full = (a.rows() == rows) && (a.cols() == cols);
         const bool b_full = (b.rows() == rows) && (b.cols() == cols);
+
+        // Symmetric-family operands and result (symmetric / antisymmetric storage, of T or bits,
+        // no window, factor or conjugation): the stored upper triangles row by row. A transposed
+        // antisymmetric operand reads its stored values mirrored (K.T = -K) off the diagonal; a
+        // transposed symmetric one as stored; an antisymmetric result keeps a +0 diagonal (F-078).
+        // K.T + K.T, K.T * K and S + S for a bool S ran per element: 10-15 ms at n = 1024,
+        // NumPy 0.1-1.0 (session 11).
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+            auto sym_kind = [](Structure st) { return st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC; };
+            auto* rs = dynamic_cast<SymmetricMatrix<T>*>(&result);
+            // Factor 1 or -1 (an antisymmetric K.T is K with factor -1): -1 negates exactly, wrapping
+            // for integers as the view rule does (ViewValue.hpp).
+            auto unit_factor = [](const MatrixBase& m) {
+                const std::complex<double> f = m.get_scalar();
+                return f.imag() == 0.0 && (f.real() == 1.0 || f.real() == -1.0);
+            };
+            auto plain_sym = [&](const MatrixBase& m) {
+                return sym_kind(m.get_structure()) && !m.is_subview() && !m.is_conjugated() && unit_factor(m);
+            };
+            if (rs && a_full && b_full && rows == cols && is_plain(result) && sym_kind(result.get_structure()) &&
+                plain_sym(a) && plain_sym(b)) {
+                auto run_sym = [&](const auto* sa, const auto* sb) -> bool {
+                    if (!sa || !sb) return false;
+                    const bool anti_out = result.get_structure() == Structure::ANTISYMMETRIC;
+                    const bool ma = a.is_transposed(), mb = b.is_transposed();
+                    const bool fa = a.get_scalar().real() < 0, fb = b.get_scalar().real() < 0;
+                    auto neg = [](T v) -> T {
+                        if constexpr (std::is_integral_v<T>) return static_cast<T>(std::make_unsigned_t<T>(0) - static_cast<std::make_unsigned_t<T>>(v));
+                        else return -v;
+                    };
+                    rs->ensure_unique();  // first: it may move the storage
+                    auto* zb = static_cast<uint8_t*>(rs->require_mapper()->get_data());
+                    const auto* ab = static_cast<const uint8_t*>(sa->require_mapper()->get_data());
+                    const auto* bb = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
+                    using UA = std::decay_t<decltype(sa->get(0, 0))>;
+                    using UB = std::decay_t<decltype(sb->get(0, 0))>;
+                    debug_trace::set_last("cpu.elementwise.symmetric_rows");
+                    ParallelFor(0, rows, [&](size_t i) {
+                        const UA* x = reinterpret_cast<const UA*>(ab + sa->get_row_offset(i));
+                        const UB* y = reinterpret_cast<const UB*>(bb + sb->get_row_offset(i));
+                        T* z = reinterpret_cast<T*>(zb + rs->get_row_offset(i));
+                        const uint64_t len = rows - i;
+                        // An antisymmetric operand's diagonal is +0 whatever is stored (F-078).
+                        T dx = sa->is_antisymmetric() ? T(0) : static_cast<T>(x[0]);
+                        T dy = sb->is_antisymmetric() ? T(0) : static_cast<T>(y[0]);
+                        if (fa && !sa->is_antisymmetric()) dx = neg(dx);
+                        if (fb && !sb->is_antisymmetric()) dy = neg(dy);
+                        z[0] = anti_out ? T(0) : static_cast<T>(op(dx, dy));
+                        for (uint64_t k = 1; k < len; ++k) {
+                            T u = static_cast<T>(ma ? sa->mirror(x[k]) : x[k]);
+                            T v = static_cast<T>(mb ? sb->mirror(y[k]) : y[k]);
+                            if (fa) u = neg(u);
+                            if (fb) v = neg(v);
+                            z[k] = static_cast<T>(op(u, v));
+                        }
+                    });
+                    return true;
+                };
+                if (run_sym(dynamic_cast<const SymmetricMatrix<T>*>(&a), dynamic_cast<const SymmetricMatrix<T>*>(&b)) ||
+                    run_sym(dynamic_cast<const SymmetricMatrix<bool>*>(&a), dynamic_cast<const SymmetricMatrix<bool>*>(&b)))
+                    return;
+            }
+        }
 
         // Two causal matrices (bit triangles of one layout) into a triangle of T (C + D, C - D,
         // C * D counted in an integer or float dtype): each stored row's two bits pick one of

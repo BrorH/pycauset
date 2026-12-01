@@ -107,6 +107,32 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             });
             return out;
         }
+        // A bool symmetric matrix (C | C.T): its stored upper rows packed into bits, then the lower
+        // triangle filled with the upper's transpose, 64 x 64 bit blocks. (Through int64 rows: 3 ms
+        // at n = 1024, so S == S ran at 0.01x NumPy; session 11.)
+        if (const auto* sm = dynamic_cast<const SymmetricMatrix<bool>*>(&a);
+            sm && sm->kind() == Structure::SYMMETRIC && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+            const auto* base = static_cast<const uint8_t*>(sm->require_mapper()->get_data());
+            debug_trace::set_last("convert.bit_symmetric");
+            ParallelFor(0, rows, [&](size_t i) {
+                const auto* r = reinterpret_cast<const bool*>(base + sm->get_row_offset(i));  // columns i ..
+                uint64_t* w = words + i * stride;
+                for (uint64_t j = i; j < cols; ++j)
+                    if (r[j - i]) w[j / 64] |= uint64_t{1} << (j % 64);
+            });
+            ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
+                uint64_t blk[64];
+                for (uint64_t bj = 0; bj <= bi; ++bj) {  // block (bj, bi) of the upper part into (bi, bj)
+                    for (uint64_t r = 0; r < 64; ++r) {
+                        const uint64_t sr = 64 * bj + r;
+                        blk[r] = sr < rows ? words[sr * stride + bi] : 0;
+                    }
+                    transpose_bits64(blk);
+                    for (uint64_t r = 0; r < 64 && 64 * bi + r < rows; ++r) words[(64 * bi + r) * stride + bj] |= blk[r];
+                }
+            });
+            return out;
+        }
         // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
         // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms, session 11.)
         if (a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&

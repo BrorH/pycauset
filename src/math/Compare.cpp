@@ -430,6 +430,45 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const Matr
         debug_trace::set_last("cpu.compare.same");
         return out;
     }
+    // Two operands of one integer / real float dtype read in bulk (transposes, windows, structured
+    // classes): a tile of rows of each, read and compared in the dtype. They were widened to 64
+    // bits first: A == A.T int32 at n = 1024 took 16 ms, NumPy 0.36 (session 11).
+    if (da == b.get_data_type() && a.rows() == rows && a.cols() == cols && b.rows() == rows && b.cols() == cols &&
+        da != DataType::BIT && da != DataType::FLOAT16 && !is_complex_dtype(da)) {
+        visit_dtype(da, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) {
+                if (!tile::bulk_readable<T>(a) || !tile::bulk_readable<T>(b)) return;
+                uint64_t* words = out->data();
+                const uint64_t stride = out->stride_bytes() / 8;
+                const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
+                std::atomic<bool> ok{true};
+                with_op(op, [&](auto oc) {
+                    constexpr CompareOp O = decltype(oc)::value;
+                    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+                        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
+                        std::unique_ptr<T[]> xa(new T[(r1 - r0) * cols]), xb(new T[(r1 - r0) * cols]);
+                        if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
+                            ok = false;
+                            return;
+                        }
+                        for (uint64_t i = r0; i < r1; ++i) {
+                            const T* x = xa.get() + (i - r0) * cols;
+                            const T* y = xb.get() + (i - r0) * cols;
+                            row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+                        }
+                    });
+                    return 0;
+                });
+                if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
+                done = true;
+            }
+        });
+        if (done) {
+            debug_trace::set_last("cpu.compare.tiles");
+            return out;
+        }
+    }
     const MatrixBase* pa = nullptr;
     const MatrixBase* pb = nullptr;
     const auto ha = read_as(a, wide_dtype(a.get_data_type()), pa);
