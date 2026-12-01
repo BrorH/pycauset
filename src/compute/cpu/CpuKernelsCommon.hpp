@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -223,14 +224,25 @@ namespace pycauset::cpu_detail {
     // vector is one long row (Adding Operations §7): a few row tiles split their columns into
     // spans of 16K elements, so the pool gets work (ParallelFor runs fewer than 32 items inline,
     // as any loop below 2^19 elements).
+    // (fn may take a fifth argument, the task's index below tiles_and_spans_tasks(...).)
+    inline uint64_t tiles_and_spans_count(uint64_t rows, uint64_t cols, uint64_t tile) {
+        const uint64_t row_tiles = (rows + tile - 1) / tile;
+        return row_tiles >= 32 ? 1 : std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
+    }
+    inline uint64_t tiles_and_spans_tasks(uint64_t rows, uint64_t cols, uint64_t tile) {
+        return (rows + tile - 1) / tile * tiles_and_spans_count(rows, cols, tile);
+    }
     template <typename F>
     void tiles_and_spans(uint64_t rows, uint64_t cols, uint64_t tile, F&& fn) {
         const uint64_t row_tiles = (rows + tile - 1) / tile;
-        const uint64_t spans = row_tiles >= 32 ? 1 : std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
+        const uint64_t spans = tiles_and_spans_count(rows, cols, tile);
         const uint64_t span = (cols + spans - 1) / spans;
         ParallelFor(0, row_tiles * spans, [&](size_t task) {
             const uint64_t rt = task / spans, sp = task % spans;
-            fn(rt * tile, std::min(rows, rt * tile + tile), sp * span, std::min(cols, sp * span + span));
+            const uint64_t i0 = rt * tile, i1 = std::min(rows, rt * tile + tile);
+            const uint64_t j0 = sp * span, j1 = std::min(cols, sp * span + span);
+            if constexpr (std::is_invocable_v<F&, uint64_t, uint64_t, uint64_t, uint64_t, size_t>) fn(i0, i1, j0, j1, task);
+            else fn(i0, i1, j0, j1);
         });
     }
 

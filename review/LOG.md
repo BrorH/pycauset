@@ -1502,4 +1502,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (`install.strip`). Build System.md "Compile time and memory" has the table and the rule (no
   unit over ~2.5 GB). Also fixed: the MSVC build of bc03a11 (a lambda parameter typed by an
   enclosing generic lambda's T).
-
+- Atlas timing, full run (session 11, after the vector and build work): 5,554 of 14,321 cells
+  below 0.9x (5,739 before). Then: an integer + - * whose exact range needs a wider dtype
+  computes in it from the operands as they are (the strided and row readers convert while
+  reading) instead of widened copies of both first (uint8 - uint8 into int16 at 2^20: 1.3 ->
+  0.47 ms; identities and bit operands keep the widening, for their O(1) and bit rules), and the
+  dense strided kernel measures integer results' extremes while writing (PLAN F1.2, as the
+  plain kernel). conj() / .H of real (non-complex) objects set no conjugation flag (the flag
+  changed no value but sent every kernel down its view path: a bool vector's conj / itself 13.5
+  -> 4.8 ms). Tried and reverted: the scalar ops' widening the same way (3 - x of a uint8 vector
+  0.8 -> 2.1 ms: run_exact's per-element path for a mixed pair). 
+  `test_bounded_widening_reads_operands_in_place_and_real_conj_is_plain`.

@@ -263,7 +263,8 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
 // v.conj(): a view with the conjugation flag flipped (no copy).
 inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
     std::unique_ptr<VectorBase> out(static_cast<VectorBase*>(v.clone().release()));
-    out->set_conjugated(!v.is_conjugated());
+    // Conjugating real values changes nothing: no flag, so kernels read them plain (session 11).
+    out->set_conjugated(is_complex_dtype(v.get_data_type()) && !v.is_conjugated());
     return std::shared_ptr<VectorBase>(out.release());
 }
 
@@ -431,7 +432,7 @@ void bind_vector_classes(py::module_& m) {
             "H",
             [](const VectorBase& v) {
                 auto out = v.transpose("");
-                out->set_conjugated(!v.is_conjugated());
+                out->set_conjugated(is_complex_dtype(v.get_data_type()) && !v.is_conjugated());
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def(

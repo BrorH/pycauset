@@ -315,7 +315,8 @@ void bind_matrix_classes(py::module_& m) {
                 // A^H = conj(A^T): toggle the transposed result's flag (a Hermitian transpose
                 // already toggles it; using `mat`'s flag dropped that, so A.H was wrong).
                 auto out = mat.transpose("");
-                out->set_conjugated(!out->is_conjugated());
+                // (Conjugating real values changes nothing: no flag, so kernels read them plain.)
+                out->set_conjugated(is_complex_dtype(mat.get_data_type()) && !out->is_conjugated());
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def(
@@ -332,7 +333,9 @@ void bind_matrix_classes(py::module_& m) {
                 if (!m) {
                     throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
                 }
-                m->set_conjugated(!mat.is_conjugated());
+                // Conjugating real values changes nothing: no flag (it sent every kernel down its
+                // view path: a bool vector's conj / itself 13.5 ms, plain 4.8; session 11).
+                m->set_conjugated(is_complex_dtype(mat.get_data_type()) && !mat.is_conjugated());
                 return std::shared_ptr<MatrixBase>(static_cast<MatrixBase*>(out.release()));
             })
         .def_property_readonly("shape", [](const MatrixBase& mat) {

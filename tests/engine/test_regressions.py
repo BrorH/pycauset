@@ -4388,3 +4388,37 @@ def test_long_bool_vectors_count_and_divide_in_spans():
     with pytest.warns(pc.PyCausetDTypeWarning):
         np.testing.assert_array_equal(_np_of(X - Y), a.astype(np.int32) - b.astype(np.int32))
     assert np.array_equal(_np_of(X == Y), a == b) and np.array_equal(_np_of(X < Y), a < b)
+
+
+def test_bounded_widening_reads_operands_in_place_and_real_conj_is_plain():
+    # Session 11: an integer + - * whose exact range needs a wider dtype (uint8 - uint8 is int16)
+    # copied both operands into it first (two passes, two allocations: 10x NumPy's time); the
+    # kernels now read the narrow operands while computing in the wide dtype. Structured,
+    # transposed and broadcast operands as well. And conj() of real values sets no flag (it sent
+    # every kernel down its view path).
+    rng = np.random.default_rng(9)
+    a = rng.integers(0, 255, (70, 70)).astype(np.uint8)
+    b = rng.integers(0, 255, (70, 70)).astype(np.uint8)
+    A, B = pc.matrix(a), pc.matrix(b)
+    ea, eb = a.astype(np.int64), b.astype(np.int64)
+    for got, want in ((A - B, ea - eb), (A + B, ea + eb), (A * B, ea * eb), (A.T - B, ea.T - eb),
+                      (A - pc.matrix(b[:1]), ea - eb[:1])):
+        assert np.array_equal(np.asarray(got), want) and np.asarray(got).dtype.itemsize >= 2
+    t = np.triu(rng.integers(-128, 127, (40, 40))).astype(np.int8)
+    T2 = pc.TriangularMatrix(40, dtype="int8", has_diagonal=True)
+    for i, j in zip(*np.nonzero(t)):
+        T2[i, j] = int(t[i, j])
+    for got, want in ((T2 * T2, t.astype(np.int64) ** 2), (T2 + T2.T, t.astype(np.int64) + t.T)):
+        assert np.array_equal(np.asarray(got), want)
+    v = pc.vector(rng.integers(0, 255, 600_001).astype(np.uint8))
+    w = pc.vector(rng.integers(0, 255, 600_001).astype(np.uint8))
+    assert np.array_equal(np.asarray(v - w), np.asarray(v).astype(np.int64) - np.asarray(w).astype(np.int64))
+    # Real conj: the same values, no flag; complex conj still conjugates.
+    x = rng.random(1000) < 0.5
+    X = pc.vector(x)
+    assert np.array_equal(np.asarray(X.conj()), x)
+    R = pc.matrix(rng.random((5, 5)))
+    assert np.array_equal(np.asarray(R.H), np.asarray(R).T) and np.array_equal(np.asarray(R.conj()), np.asarray(R))
+    C = pc.matrix(rng.random((5, 5)) + 1j * rng.random((5, 5)))
+    assert np.array_equal(np.asarray(C.conj()), np.asarray(C).conj())
+    assert np.array_equal(np.asarray(C.H), np.asarray(C).conj().T)

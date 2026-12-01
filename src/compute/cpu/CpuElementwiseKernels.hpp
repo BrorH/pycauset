@@ -137,6 +137,15 @@ struct BlockExtremes {
             hi[blk] = h;
         }
     }
+    // Several pieces into one block (a task writing many row segments); `first` starts it.
+    void include(size_t blk, const T* __restrict p, size_t n, bool first) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            if (!on || n == 0) return;
+            const T l0 = lo[blk], h0 = hi[blk];
+            measure(blk, p, n);
+            if (!first) { lo[blk] = std::min(lo[blk], l0); hi[blk] = std::max(hi[blk], h0); }
+        }
+    }
     void record(const MatrixBase& result) {
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             if (!on) return;
@@ -734,8 +743,11 @@ namespace {
             if (res_plain && make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
                 T* res_data = res_dense->data();
                 constexpr uint64_t TILE = 64;
+                // The result's extremes measured while written (integers; PLAN F1.2), a block per task.
+                BlockExtremes<T> ext(tiles_and_spans_tasks(rows, cols, TILE));
                 // Row tiles x column spans: a vector (one row) ran on one thread.
-                tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
+                tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je, size_t task) {
+                    bool first = true;
                     for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
                         const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
                         T bufa[TILE];
@@ -748,9 +760,12 @@ namespace {
                             for (uint64_t k = 0; k < w; ++k) {
                                 out[k] = op(bufa[k], bufb[k]);
                             }
+                            ext.include(task, out, w, first);
+                            first = false;
                         }
                     }
                 });
+                if (rows > 0 && cols > 0) ext.record(result);
                 return;
             }
 

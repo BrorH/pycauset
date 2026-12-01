@@ -289,7 +289,8 @@ enum class Ew { Add, Sub, Mul, Div };
 // the smallest wider one (ValueBounds.hpp), the operands converted to it first (their extremes
 // carry over). Past 64 bits: computed exactly per element in int64 / uint64, OverflowError on an
 // actual overflow. bool + bool counting keeps its int32 (F1.4b).
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file);
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file,
+                                              DataType bounded = DataType::UNKNOWN);
 
 // `range` is the result's exact range (the operands' extremes): when the target holds all of it,
 // no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
@@ -369,6 +370,17 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
     const auto dt = bounded_int_dtype(r, floor);
     if (dt && *dt == floor) return nullptr;
+    // The kernels compute in the wider dtype from the operands as they are (the strided and row
+    // readers convert while reading): widening copies of both operands first cost two passes and
+    // two operand-sized allocations (uint8 - uint8 into int16 at 2^20: 1.3 ms, NumPy's wrapping
+    // 0.12; session 11).
+    // (Identities and bit operands keep the widening: their structure rules, O(1) or on the bits,
+    // read the operands in the result's dtype.)
+    auto plain_kind = [](const MatrixBase& m) {
+        return m.get_structure() != Structure::IDENTITY && m.get_data_type() != DataType::BIT &&
+               dynamic_cast<const BitView*>(&m) == nullptr;
+    };
+    if (dt && plain_kind(a) && plain_kind(b)) return elementwise_entry(op, a, b, result_file, *dt);
     if (dt) {
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
@@ -377,13 +389,15 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
 }
 
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
+// `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN: decide here).
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file,
+                                              DataType bounded) {
     static constexpr const char* names[] = {"add", "subtract", "elementwise_multiply", "elementwise_divide"};
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};
     const char* name = names[static_cast<int>(op)];
     const promotion::BinaryOp bop = bops[static_cast<int>(op)];
-    if (op != Ew::Div)
+    if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
 
     if (auto r = transposed_pair(a, b, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
@@ -406,7 +420,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     const auto [out_rows, out_cols] = broadcast_shape_2d(a, b, name);
 
     const DataType type_a = a.get_data_type(), type_b = b.get_data_type();
-    const DataType res_dtype = promotion::resolve(bop, type_a, type_b).result_dtype;
+    const DataType res_dtype = bounded != DataType::UNKNOWN ? bounded : promotion::resolve(bop, type_a, type_b).result_dtype;
     Structure res_mtype = Structure::DENSE;
     bool has_diagonal = false;
     if (op != Ew::Div) {
