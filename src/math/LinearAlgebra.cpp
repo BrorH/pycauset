@@ -637,17 +637,23 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
 // written out first: 0.05x NumPy at n = 2^20 (session 11).
 static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const VectorBase& b, DataType r) {
     if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
-    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0) ||
-        a.is_conjugated() || b.is_conjugated())
+    // Conjugated operands too (review session 11: x.conj() @ y went to the generic product,
+    // 25x NumPy's time): conj is exact, so conj(x) . y is ?dotc's sum, x . conj(y) the same with
+    // the operands swapped, and conj(x) . conj(y) = conj(x . y). A factor other than 1 is not
+    // taken (NumPy rounds each scaled element first).
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0))
         return nullptr;
+    const bool ca = a.is_conjugated(), cb = b.is_conjugated();
     std::unique_ptr<MatrixBase> out;
     auto run = [&](auto tag) {
         using C = typename decltype(tag)::type;
         const auto* da = dynamic_cast<const DenseVector<C>*>(&a);
         const auto* db = dynamic_cast<const DenseVector<C>*>(&b);
         if (!da || !db) return;
-        const C* x = da->data();
-        const C* y = db->data();
+        // x . y with x the conjugated one when exactly one is (dotc conjugates its first operand).
+        const C* x = (cb && !ca) ? db->data() : da->data();
+        const C* y = (cb && !ca) ? da->data() : db->data();
+        const bool one_conj = ca != cb, both_conj = ca && cb;
         const uint64_t n = a.size();
         constexpr uint64_t kBlock = 8192;
         const uint64_t blocks = (n + kBlock - 1) / kBlock;
@@ -657,14 +663,16 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
             if constexpr (std::is_same_v<C, std::complex<double>>) {
                 // complex128: BLAS zdotu per block (its AVX kernel; the plain loop ran at 0.35x NumPy).
                 std::complex<double> d;
-                cblas_zdotu_sub(static_cast<blas_int>(i1 - i0), x + i0, 1, y + i0, 1, &d);
+                if (one_conj) cblas_zdotc_sub(static_cast<blas_int>(i1 - i0), x + i0, 1, y + i0, 1, &d);
+                else cblas_zdotu_sub(static_cast<blas_int>(i1 - i0), x + i0, 1, y + i0, 1, &d);
                 re[blk] = d.real();
                 im[blk] = d.imag();
                 return;
             }
+            const double cx = one_conj ? -1.0 : 1.0;  // conj(x): x's imaginary parts negated
             double sr = 0.0, si = 0.0;
             for (uint64_t i = i0; i < i1; ++i) {
-                const double xr = x[i].real(), xi = x[i].imag(), yr = y[i].real(), yi = y[i].imag();
+                const double xr = x[i].real(), xi = cx * x[i].imag(), yr = y[i].real(), yi = y[i].imag();
                 sr += xr * yr - xi * yi;
                 si += xr * yi + xi * yr;
             }
@@ -673,6 +681,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         });
         double sr = 0.0, si = 0.0;
         for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
+        if (both_conj) si = -si;  // conj(x) . conj(y) = conj(x . y)
         auto res = std::make_unique<DenseMatrix<C>>(1, 1, std::string());
         res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
         out = std::move(res);

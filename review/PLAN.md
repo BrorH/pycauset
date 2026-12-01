@@ -241,7 +241,9 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       fallback), step 2 (comparisons: normaliser with exact dtype widening, symmetric and closure
       pairs), step 3 (scalar ops: bool symmetric class kept, stored rows, long rows in spans),
       step 5 (single-precision structured matvec on the packed kernel) and step 6 (the protocol).
-      Open: step 4 (reductions of complex vectors: a column-range row reader).
+      Step 4 (reductions) done in session 11 except the int8 bool counting below: structured
+      extremes from stored rows, closure and cast-view rules, complex vectors in flat parallel
+      chunks through the view, conjugated complex dots on ?dotc.
 - [~] N.6 Per-call overhead (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
       remaining in `pc.matmul`'s Python layer and the operator wrappers). Original item:: 30-50 µs per `+` / `@` vs NumPy's 0.3-0.7 µs; profile
       the Python wrapper stack (monkeypatches, property patches, io traces) and cut it.
@@ -528,7 +530,10 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       and scalars per element from the operands; products when both operands fit). F1.4b
       (session 10, part): the causal path counts `C @ C` in int8 / int16 / int32 by n (bound
       n - 2; the bit kernel writes any of them). Left: `C + C.T` and other bool counting results
-      below int32 (the closures are int32; an int8 closure would keep lazy == eager); F1.2
+      below int32 (the closures are int32; an int8 closure would keep lazy == eager). Plan
+      (session 11, deferred behind the speed work): int8 / int16 variants of BitClosure and
+      BitScaledMatrix (about 25 dispatch sites plus visit_matrix compile time), then a bool sum
+      picks int8 / int16 / int32 by its operand count, as `C @ C` does by n; F1.2
       (session 10, part: scalar results record their exact extremes from the operand's, a
       monotone map; still to do: + - * of two arrays and products measuring while writing) recording at the writers (speed: a cold op scans its
       operands); an explicit `dtype=` asking for NumPy's wrapping (dropped for R1, maintainer, session 11). The sampled int32

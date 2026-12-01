@@ -4305,3 +4305,25 @@ def test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk():
             np.testing.assert_allclose(to_np(R), want, rtol=1e-6)
         M = pc.matrix(v.reshape(2, 35000))
         np.testing.assert_allclose(to_np(M * 2.5), v.reshape(2, 35000) * 2.5, rtol=1e-6)
+
+
+@pytest.mark.parametrize("dt", ["complex64", "complex128"])
+def test_complex_vector_reductions_and_conjugate_dot_in_parallel(dt):
+    # Session 11 (N.1b step 4): a complex vector (one row) was summed and scanned on one thread
+    # (2^20 complex128: sum 4.9 ms, max 8.2, NumPy 0.6 / 2.5), and x.conj() @ y went to the
+    # generic product (10.7 ms, NumPy 0.4). Flat chunks in parallel through the view; ?dotc.
+    rng = np.random.default_rng(4)
+    for shape in ((70000,), (120, 130), (1, 5)):
+        a = (rng.integers(-50, 50, shape) + 1j * rng.integers(-50, 50, shape)).astype(dt)
+        X = pc.vector(a) if len(shape) == 1 else pc.matrix(a)
+        views = [(X, a), (X.conj(), a.conj()), (X * (2 - 1j), a.astype(np.complex128) * (2 - 1j))]
+        for V, v in views:
+            assert complex(pc.max(V)) == complex(v.max()) and complex(pc.min(V)) == complex(v.min())
+            np.testing.assert_allclose(complex(pc.sum(V)), v.sum(), rtol=1e-9)
+    x = (rng.random(70000) + 1j * rng.random(70000)).astype(dt)
+    y = (rng.random(70000) + 1j * rng.random(70000)).astype(dt)
+    X, Y = pc.vector(x), pc.vector(y)
+    tol = 1e-5 if dt == "complex64" else 1e-12
+    for got, want in ((pc.dot(X.conj(), Y), np.dot(x.conj(), y)), (pc.dot(X, Y.conj()), np.dot(x, y.conj())),
+                      (pc.dot(X.conj(), Y.conj()), np.dot(x.conj(), y.conj()))):
+        np.testing.assert_allclose(complex(np.asarray(got).ravel()[0]), want, rtol=tol)

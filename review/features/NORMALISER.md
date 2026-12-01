@@ -1,6 +1,8 @@
 # N.1b: one declarative normaliser (design, session 11)
 
-Status: steps 1, 2, 3, 5 and 6 done (session 11); step 4 (reductions: complex vectors need a column-range reader) open. Maintainer (session 11): keep N.1b, "the fastest setup
+Status: steps 1, 2, 3, 5 and 6 done (session 11); step 4 (reductions) mostly done: structured
+extremes from stored rows, closure and cast-view rules, complex vectors in flat parallel chunks
+(session 11); left: the bool sums count in int8 (F1.4b, see PLAN). Maintainer (session 11): keep N.1b, "the fastest setup
 possible, even if that takes more time".
 
 ## Why

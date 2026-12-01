@@ -429,7 +429,35 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         return out;
     }
 
-    // float16 and complex: the virtual accessor applies every view.
+    // complex64 / complex128, any factor or conjugation: each stored value through the view, in
+    // flat chunks in parallel (bulk_sum), combined in chunk order. Through the wide reader a vector
+    // (one row) was summed on one thread: 2^20 complex128 values in 4.9 ms, NumPy 0.57 (session 11).
+    if (dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) {
+        const bool cj = m.is_conjugated();
+        const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<std::complex<double>> {
+            using M = std::decay_t<decltype(typed)>;
+            using T = std::decay_t<decltype(typed.get(0, 0))>;
+            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+                return bulk_sum<std::complex<double>, T, M>(
+                    typed, m,
+                    [f, cj](const T* p, uint64_t len) {
+                        std::complex<double> acc{};
+                        for (uint64_t q = 0; q < len; ++q) acc += view_value(p[q], f, cj);
+                        return acc;
+                    },
+                    [](std::complex<double> x, std::complex<double> y) { return x + y; });
+            } else {
+                return std::nullopt;
+            }
+        });
+        if (r) {
+            out.kind = ReductionValue::Kind::Complex;
+            out.c = *r;
+            return out;
+        }
+    }
+
+    // float16 and the rest: the row reader, the virtual accessor where it cannot read.
     // Integer matrices with a non-integer factor are real-valued: float result.
     return sum_generic(m);
 }
@@ -1010,7 +1038,34 @@ Extremes extremes_compute(const MatrixBase& m) {
         return {int_value(e.lo), int_value(e.hi)};
     }
     if (is_complex_dtype(dt) || f.imag() != 0.0) {
-        const Ext<std::complex<double>> e = scan_extremes<std::complex<double>>(m);
+        // A whole dense matrix (a vector is one row): flat chunks in parallel, each value through
+        // the view, merged in chunk order. By rows, a vector was scanned on one thread (2^20
+        // complex128 values: 8 ms, NumPy 2.5; session 11).
+        std::optional<Ext<std::complex<double>>> flat;
+        const bool cj = m.is_conjugated();
+        visit_matrix(m, [&](const auto& typed) {
+            using M = std::decay_t<decltype(typed)>;
+            using T = std::decay_t<decltype(typed.get(0, 0))>;
+            constexpr bool viewable = std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
+                                      std::is_floating_point_v<T> || (std::is_integral_v<T> && !std::is_same_v<T, bool>);
+            if constexpr (std::is_same_v<M, DenseMatrix<T>> && viewable) {
+                const uint64_t total = m.rows() * m.cols();
+                if (m.is_subview() || total != m.base_rows() * m.base_cols() || total == 0) return;
+                const T* p = typed.data();
+                constexpr uint64_t B = uint64_t{1} << 14;
+                std::vector<Ext<std::complex<double>>> part((total + B - 1) / B);
+                ParallelFor(0, part.size(), [&](size_t c) {
+                    const uint64_t b0 = c * B, b1 = std::min(total, b0 + B);
+                    Ext<std::complex<double>> e;
+                    for (uint64_t q = b0; q < b1; ++q) take(e, view_value(p[q], f, cj));
+                    part[c] = e;
+                });
+                Ext<std::complex<double>> acc;
+                for (const auto& e : part) merge(acc, e);
+                flat = acc;
+            }
+        });
+        const Ext<std::complex<double>> e = flat ? *flat : scan_extremes<std::complex<double>>(m);
         ReductionValue lo, hi;
         lo.kind = hi.kind = ReductionValue::Kind::Complex;
         lo.c = e.lo;

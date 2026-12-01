@@ -1466,4 +1466,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   transposed bool diagonal raised "unsupported result dtype bool" (the C.T.copy() fix covered bit
   triangles only; now every structured bool class without a factor). The operand sweep is kept as
   `tests/engine/test_paths_sweep.py` (four seeds).
+- N.1b step 4 (session 11), vectors: a complex vector (one row) was summed and scanned for min /
+  max on one thread (the row-tiled readers): sums now take the flat parallel chunks (`bulk_sum`)
+  with each value through the view, extremes of a whole dense matrix flat chunks merged in order
+  (2^20 complex128: sum 4.9 -> 0.7 ms, max 8.2 -> 1.7; NumPy 0.6 / 2.5). `x.conj() @ y` and the
+  other conjugated complex dots went to the generic product (10.7 ms, NumPy 0.4): ?dotc / a
+  conjugated sum, 0.7 ms. Also run in session 11: the operand fuzz with lazy results off (600
+  cases) and products of random operand kinds with save / load round trips (900 cases): clean.
+  `test_complex_vector_reductions_and_conjugate_dot_in_parallel`.
 
