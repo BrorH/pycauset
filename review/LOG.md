@@ -1402,4 +1402,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   scratch on the heap (Adding Operations §7: an operand-sized work buffer is a temporary matrix,
   placed like one). Now DenseMatrix temporaries; same speed.
 - PLAN N.1b design (session 11): `review/features/NORMALISER.md`.
+- matvec / vecmat (session 11; NORMALISER.md step 5): float32 / complex64 structured matrices
+  were written out to an n x n dense matrix before each product (the packed kernel took float64
+  / complex128 storage only): the packed kernel now runs in the result type (?sdot / ?cdotu for
+  the gathers), for triangles, the symmetric family and diagonals of the result dtype. A float32
+  symmetric matvec at n = 1024: 0.67 -> 0.24 ms. `test_single_precision_structured_matvec_reads_the_packed_storage`.
 

@@ -443,13 +443,18 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (!out || m.is_subview() || (!is_std_complex_v<W> && sv.imag() != 0.0)) return false;
         const Structure st = m.get_structure();
         const uint64_t n = rows;
+        // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
+        // from operands float32 holds exactly: promotion widens anything else to 64 bits).
+        using Wide = std::conditional_t<is_std_complex_v<W>, std::complex<double>, double>;
+        std::vector<Wide> xw(n);
+        if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return false;
         std::vector<W> x(n);
-        if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
+        for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
         if constexpr (is_std_complex_v<W>) if (cj) for (auto& e : x) e = std::conj(e);
         W* y = out->data();
         auto finish = [&](W raw) -> W {  // the view applied to (A_raw x)_i
-            if constexpr (is_std_complex_v<W>) return cj ? std::conj(sv) * std::conj(raw) : W(sv) * raw;
-            else return sv.real() * raw;
+            if constexpr (is_std_complex_v<W>) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
+            else return static_cast<W>(sv.real() * raw);
         };
         if (st == Structure::DIAGONAL) {
             auto* d = dynamic_cast<const DiagonalMatrix<W>*>(&m);
@@ -578,10 +583,16 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 const W* r = row(i);
                 if (gather) {
                     const int len = static_cast<int>(n - c0);
-                    if constexpr (is_std_complex_v<W>) {
+                    if constexpr (std::is_same_v<W, std::complex<double>>) {
                         W dd;
                         cblas_zdotu_sub(len, r, 1, x.data() + c0, 1, &dd);
                         acc[i] = dd;
+                    } else if constexpr (std::is_same_v<W, std::complex<float>>) {
+                        W dd;
+                        cblas_cdotu_sub(len, r, 1, x.data() + c0, 1, &dd);
+                        acc[i] = dd;
+                    } else if constexpr (std::is_same_v<W, float>) {
+                        acc[i] = cblas_sdot(len, r, 1, x.data() + c0, 1);
                     } else {
                         acc[i] = cblas_ddot(len, r, 1, x.data() + c0, 1);
                     }
@@ -608,15 +619,20 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         });
         if (scatter) {
             for (const auto& d : part)  // a buffer no task claimed is empty
-                for (uint64_t j = 0; j < d.size(); ++j) acc[j] += static_cast<double>(sign) * d[j];
+                for (uint64_t j = 0; j < d.size(); ++j) acc[j] += static_cast<W>(sign) * d[j];
         }
-        const double t_sign = (st == Structure::ANTISYMMETRIC && transposed) ? -1.0 : 1.0;  // A^T = -A
+        const W t_sign = (st == Structure::ANTISYMMETRIC && transposed) ? W(-1) : W(1);  // A^T = -A
         for (uint64_t i = 0; i < n; ++i) y[i] = finish(t_sign * acc[i]);
         out->set_scalar(1.0);
-        debug_trace::set_last(is_std_complex_v<W> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_f64");
+        debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
+                              : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
+                              : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
         return true;
     };
     if (m.get_structure() != Structure::DENSE) {
+        // float32 / complex64 results (the entry routes them here only for storage the packed
+        // kernel reads: session 11; they were written out to an n x n dense matrix first).
+        if (packed(0.0f) || packed(std::complex<float>(0.0f, 0.0f))) return;
         if (packed(0.0) || packed(std::complex<double>(0.0, 0.0))) return;
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0))) return;
     }

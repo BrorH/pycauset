@@ -4097,3 +4097,30 @@ def test_structured_extremes_from_stored_rows_and_closures_packed_first(dtype):
     X, Y = C + C.T, C - C.T
     for R, want in ((X + X, 2 * (c + c.T)), (X * Y, (c + c.T) * (c - c.T)), (X - Y, 2 * c.T), (X + 1, c + c.T + 1)):
         np.testing.assert_array_equal(to_np(R), want)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "complex64"])
+def test_single_precision_structured_matvec_reads_the_packed_storage(dtype):
+    # Session 11: float32 / complex64 structured matrices were written out to an n x n dense
+    # matrix before every matvec / vecmat (a float32 symmetric 0.67 ms at n = 1024); the packed
+    # kernel now runs in the result type (NumPy's single-precision values, to rounding).
+    rng = np.random.default_rng(5)
+    n = 140
+    a = rng.random((n, n)).astype(dtype)
+    if dtype == "complex64":
+        a = (a + 1j * rng.random((n, n))).astype(dtype)
+    x = rng.random(n).astype(np.float32 if dtype == "float32" else np.complex64)
+    X = pc.vector(x)
+    up = np.triu(a, 1)
+    kinds = [("triangular", np.triu(a), True), ("triangular", up, False),
+             ("symmetric", np.triu(a) + up.T, False), ("antisymmetric", up - up.T, False)]
+    if dtype == "complex64":
+        kinds.append(("hermitian", np.triu(a, 1) + np.triu(a, 1).conj().T + np.diag(np.diag(a).real), False))
+    wide = np.complex128
+    for st, ref, diag in kinds:
+        M = pc._native._pack_as(pc.matrix(ref.astype(dtype)), st, diag)
+        for Mv, r in ((M, ref), (M.T, ref.T), (M * 2, ref * 2)):
+            y = Mv @ X
+            assert y.dtype == dtype
+            np.testing.assert_allclose(to_np(y), r.astype(wide) @ x.astype(wide), rtol=1e-4, atol=1e-3)
+            np.testing.assert_allclose(to_np(X @ Mv), x.astype(wide) @ r.astype(wide), rtol=1e-4, atol=1e-3)

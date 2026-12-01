@@ -7,6 +7,8 @@
 
 // --- CBLAS level 1
 PYCAUSET_BLAS_FN(double, cblas_ddot, (blas_int n, const double* x, blas_int incx, const double* y, blas_int incy), (n, x, incx, y, incy))
+PYCAUSET_BLAS_FN(float, cblas_sdot, (blas_int n, const float* x, blas_int incx, const float* y, blas_int incy), (n, x, incx, y, incy))
+PYCAUSET_BLAS_FN(void, cblas_cdotu_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))
 PYCAUSET_BLAS_FN(double, cblas_dsdot, (blas_int n, const float* x, blas_int incx, const float* y, blas_int incy), (n, x, incx, y, incy))
 PYCAUSET_BLAS_FN(void, cblas_zdotu_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))
 PYCAUSET_BLAS_FN(void, cblas_zdotc_sub, (blas_int n, const void* x, blas_int incx, const void* y, blas_int incy, void* ret), (n, x, incx, y, incy, ret))

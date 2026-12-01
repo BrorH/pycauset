@@ -1020,11 +1020,26 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
                                                v.get_data_type()).result_dtype;
         if (auto out = bit_matvec_rule(m, v, rd)) return out;
+        // float32 / complex64 results: the packed kernel in that type, for the storage it reads (a
+        // triangle, the symmetric family, a diagonal of the result dtype; not a window, not a
+        // transposed Hermitian kind). They were written out to an n x n dense matrix first (a
+        // float32 symmetric matvec 0.67 ms at n = 1024, NumPy 0.013; session 11).
+        auto packed32 = [&](auto tag) {
+            using W = decltype(tag);
+            if (m.is_subview() || m.get_data_type() != rd) return false;
+            if (dynamic_cast<const TriangularMatrix<W>*>(&m) || dynamic_cast<const DiagonalMatrix<W>*>(&m)) return true;
+            if (dynamic_cast<const SymmetricMatrix<W>*>(&m) == nullptr) return false;
+            return !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed());
+        };
+        const bool small = (rd == DataType::FLOAT32 && packed32(float{})) ||
+                           (rd == DataType::COMPLEX_FLOAT32 && packed32(std::complex<float>{}));
         if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64) &&
+            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || small) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
+            else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
+            else if (rd == DataType::COMPLEX_FLOAT32) out = std::make_unique<DenseVector<std::complex<float>>>(m.rows(), std::string());
             else out = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
             return out;
