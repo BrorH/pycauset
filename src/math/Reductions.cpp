@@ -1009,6 +1009,21 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (auto e = scaled(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return *e;
     }
     if (dt == DataType::BIT) {
+        // A bool symmetric matrix (C | C.T): its stored upper rows hold every value there is (the
+        // lower triangle mirrors them), so a byte scan answers both (the sum read n^2 elements
+        // through the row reader: 1.1 ms at n = 1024, NumPy's any / all 0.002; session 11).
+        if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m);
+            sb && sb->kind() == Structure::SYMMETRIC && !m.is_subview() && m.rows() > 0) {
+            const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
+            bool one = false, zero = false;
+            for (uint64_t i = 0; i < m.rows() && !(one && zero); ++i) {
+                const uint8_t* r = base + sb->get_row_offset(i);
+                const uint64_t len = m.rows() - i;
+                one = one || std::find_if(r, r + len, [](uint8_t v) { return v != 0; }) != r + len;
+                zero = zero || std::find(r, r + len, uint8_t{0}) != r + len;
+            }
+            return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
+        }
         const ReductionValue ones = sum(m);
         const int128 cells = static_cast<int128>(m.rows()) * m.cols();
         return {int_value(ones.i == cells ? 1 : 0), int_value(ones.i > 0 ? 1 : 0)};

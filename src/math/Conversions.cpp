@@ -104,13 +104,42 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             const auto* base = static_cast<const uint8_t*>(sm->require_mapper()->get_data());
             debug_trace::set_last("convert.bit_symmetric");
             ParallelFor(0, rows, [&](size_t i) {
-                const auto* r = reinterpret_cast<const bool*>(base + sm->get_row_offset(i));  // columns i ..
+                const auto* r = base + sm->get_row_offset(i);  // columns i .., one 0 / 1 byte each
                 uint64_t* w = words + i * stride;
-                for (uint64_t j = i; j < cols; ++j)
-                    if (r[j - i]) w[j / 64] |= uint64_t{1} << (j % 64);
+                const uint64_t len = cols - i;
+                uint64_t k = 0;
+                // 64 bytes to a word: 8 bytes to 8 bits by one multiply (byte q of v lands in bit
+                // 56 + q of v * 0x0102040810204080), placed at bit i + k (a bit at a time: 0.6 ms
+                // of S @ x's 1.5 at n = 1024; session 11).
+                for (; k + 64 <= len; k += 64) {
+                    uint64_t word = 0;
+                    for (uint64_t q = 0; q < 8; ++q) {
+                        uint64_t v;
+                        std::memcpy(&v, r + k + 8 * q, 8);
+                        word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * q);
+                    }
+                    const uint64_t pos = i + k, sh = pos % 64;
+                    w[pos / 64] |= word << sh;
+                    if (sh) w[pos / 64 + 1] |= word >> (64 - sh);
+                }
+                for (; k < len; ++k)
+                    if (r[k]) w[(i + k) / 64] |= uint64_t{1} << ((i + k) % 64);
             });
             mirror_upper_bits(words, stride, rows, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
             return out;
+        }
+        // A bool diagonal or identity: its n diagonal bits into the zeroed storage, O(n) (through
+        // int64 rows it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11; session 11).
+        if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
+            a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+            const uint64_t n = std::min(rows, cols);
+            std::vector<int64_t> d(n);
+            if (n == 0 || read_diagonal(a, d.data())) {
+                debug_trace::set_last("convert.bit_diagonal");
+                for (uint64_t i = 0; i < n; ++i)
+                    if (d[i] != 0) words[i * stride + i / 64] |= uint64_t{1} << (i % 64);
+                return out;
+            }
         }
         // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
         // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms, session 11.)

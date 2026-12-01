@@ -1513,3 +1513,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   -> 4.8 ms). Tried and reverted: the scalar ops' widening the same way (3 - x of a uint8 vector
   0.8 -> 2.1 ms: run_exact's per-element path for a mixed pair). 
   `test_bounded_widening_reads_operands_in_place_and_real_conj_is_plain`.
+- The atlas timing's slowest cells (session 11): the comparability matrix S = C | C.T (bool
+  symmetric, a byte per stored element): S @ x / x @ S packed into dense bits (8 bytes to a byte
+  by one multiply) and the bit kernel: 2.7 -> 0.43 ms at n = 1024; max / min from its stored
+  bytes: 1.06 -> 0.006 ms. Bool diagonals and identities: element-wise results that are
+  diagonal computed from the two diagonals, O(n) (D + E 6.6 -> 0.03 ms), and their dense-bit
+  form set in O(n) (D == E 3.2 -> 0.05 ms). v @ S of a float32 / complex64 structured matrix
+  goes to the packed single-precision kernel as M @ v does (1.1 -> 0.17 ms). Left: complex32
+  matrix-vector products (3-5 ms; the cost is the software half-precision conversion: a bulk
+  F16C converter would serve every half-precision path). `test_bool_symmetric_and_diagonal_paths`.
+

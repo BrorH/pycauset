@@ -1071,15 +1071,23 @@ namespace {
 // float64 is summed over the packed bits (CpuSolver's bit kernel). It converted the n x n
 // bits to the result dtype first (0.27 ms at n = 256; NumPy's float32 gemv 0.004 ms, review
 // 3.15 C-15 / PLAN 6.5). nullptr when the rule does not apply.
-std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m, const VectorBase& v, DataType rd) {
-    const bool bit_m = dynamic_cast<const TriangularMatrix<bool>*>(&m) || dynamic_cast<const DenseMatrix<bool>*>(&m);
-    if (!bit_m || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
-    switch (rd) {
-        case DataType::INT8: case DataType::INT16: case DataType::INT32: case DataType::INT64:
-        case DataType::UINT8: case DataType::UINT16: case DataType::UINT32:
-        case DataType::FLOAT32: case DataType::FLOAT64: break;
-        default: return nullptr;
+std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd) {
+    // A bool symmetric matrix (C | C.T, one byte per stored element) is packed into dense bits
+    // first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006; session 11).
+    std::unique_ptr<MatrixBase> packed;
+    const MatrixBase* mp = &m0;
+    const bool rd_ok = rd == DataType::INT8 || rd == DataType::INT16 || rd == DataType::INT32 || rd == DataType::INT64 ||
+                       rd == DataType::UINT8 || rd == DataType::UINT16 || rd == DataType::UINT32 ||
+                       rd == DataType::FLOAT32 || rd == DataType::FLOAT64;
+    if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m0); rd_ok &&
+        sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
+        m0.rows() > 0) {
+        packed = convert(m0, DataType::BIT, Keep::Dense);
+        mp = packed.get();
     }
+    const MatrixBase& m = *mp;
+    const bool bit_m = dynamic_cast<const TriangularMatrix<bool>*>(&m) || dynamic_cast<const DenseMatrix<bool>*>(&m);
+    if (!bit_m || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
     auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR, "");
     ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
     return out;
@@ -1266,8 +1274,11 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             out->set_transposed(v.is_transposed());
             return out;
         }
+        // (float32 / complex64 results too: the packed single-precision kernel; v @ S of a float32
+        // symmetric S took 1.1 ms at n = 1024 through the general product, NumPy 0.02; session 11.)
         if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64) &&
+            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || rd == DataType::FLOAT32 ||
+             rd == DataType::COMPLEX_FLOAT32) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             auto out = matrix_vector_multiply(*m.transpose(), v);
             out->set_transposed(v.is_transposed());

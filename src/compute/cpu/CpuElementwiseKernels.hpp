@@ -824,6 +824,23 @@ namespace {
                         return;
                 } else if (result.get_structure() == Structure::DIAGONAL) {
                     auto* res_diag = dynamic_cast<DiagonalMatrix<T>*>(&result);
+                    // Kernel: diagonals. Operands of the result's shape: each one's diagonal (the
+                    // typed diagonal reader, any class and view), O(n). The rows kernel read all
+                    // n^2 elements for the n stored (bool D + D at n = 1024: 6.6 ms, NumPy's dense
+                    // 0.11; session 11).
+                    if (res_diag && a_full && b_full && rows == cols) {
+                        using W = wide_of_t<T>;
+                        std::vector<W> da(rows), db(rows);
+                        if (pycauset::read_diagonal(a, da.data()) && pycauset::read_diagonal(b, db.data())) {
+                            auto narrow = [](W v) -> T {
+                                if constexpr (std::is_same_v<T, bool>) return v != W(0);
+                                else if constexpr (std::is_same_v<T, pycauset::float16_t>) return pycauset::float16_t(v);
+                                else return static_cast<T>(v);
+                            };
+                            for (uint64_t i = 0; i < rows; ++i) res_diag->set(i, i, static_cast<T>(op(narrow(da[i]), narrow(db[i]))));
+                            return;
+                        }
+                    }
                     if (res_diag && rows_binary<T>(a, b, rows, cols, op,
                                                    [](uint64_t i) { return std::pair<uint64_t, uint64_t>(i, i + 1); },
                                                    [&](uint64_t i, uint64_t, T v) { res_diag->set(i, i, v); }))

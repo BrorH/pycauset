@@ -4422,3 +4422,40 @@ def test_bounded_widening_reads_operands_in_place_and_real_conj_is_plain():
     C = pc.matrix(rng.random((5, 5)) + 1j * rng.random((5, 5)))
     assert np.array_equal(np.asarray(C.conj()), np.asarray(C).conj())
     assert np.array_equal(np.asarray(C.H), np.asarray(C).conj().T)
+
+
+@pytest.mark.parametrize("n", [70, 1000])
+def test_bool_symmetric_and_diagonal_paths(n):
+    # Session 11 (atlas timing's slowest cells): the comparability matrix S = C | C.T (bool
+    # symmetric, a byte per stored element) went through the general product for S @ x (2.7 ms
+    # at n = 1024; now packed into bits, 0.4) and the n^2 row reader for max / min (1.1 ms; now
+    # its stored bytes); bool diagonals were read as n^2 elements for D + E, D == E (6.6 / 3.2
+    # ms; now O(n)); v @ S of a float32 symmetric S took the general product (now the packed
+    # single-precision kernel).
+    rng = np.random.default_rng(10)
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    S = pc.causal_matrix(c) | pc.causal_matrix(c).T
+    s = c | c.T
+    x = rng.random(n) < 0.5
+    X = pc.vector(x)
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        assert np.array_equal(np.asarray(S @ X), s.astype(np.int64) @ x)
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        assert np.array_equal(np.asarray(X @ S), x.astype(np.int64) @ s)
+    assert (pc.max(S), pc.min(S)) == (s.max(), s.min())
+    full = pc.causal_matrix(np.triu(np.ones((n, n), bool), 1))
+    assert pc.min(full | full.T) == 0 and pc.max(full | full.T) == 1  # the diagonal is False
+    D, E = pc.DiagonalMatrix(n, dtype="bool"), pc.DiagonalMatrix(n, dtype="bool")
+    d, e = rng.random(n) < 0.5, rng.random(n) < 0.5
+    for i in range(n):
+        D[i, i], E[i, i] = bool(d[i]), bool(e[i])
+    dd, ee = np.diag(d), np.diag(e)
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        r = D + E
+    assert type(r) is pc.DiagonalMatrix and np.array_equal(np.asarray(r), dd.astype(np.int64) + ee)
+    for got, want in ((D == E, dd == ee), (D < E, dd < ee), (D != E, dd != ee)):
+        assert np.array_equal(np.asarray(got), want)
+    f = np.triu(rng.random((n, n))).astype(np.float32)
+    F = pc.matrix(f) + pc.matrix(f).T
+    v = rng.random(n).astype(np.float32)
+    np.testing.assert_allclose(np.asarray(pc.vector(v) @ F), v @ (f + f.T), rtol=1e-4)
