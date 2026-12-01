@@ -1531,4 +1531,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   values only) measured 1.23 s, no gain; a skew-symmetric tridiagonal reduction (real arithmetic,
   then a bidiagonal SVD) would be ~2x but is a custom blocked kernel: recorded in PLAN 6.7.
   `test_cast_view_scalar_ops_read_the_bits`.
+- Comparisons against a scalar whose result keeps a triangle or diagonal (False on the zeros,
+  session 11): computed in that structure from the stored values instead of dense and packed. A
+  plain triangle's rows straight into the bool triangle's rows (the same layout); a diagonal or
+  identity from its diagonal, O(n). (C @ C) > 0 (the 2-chain relation) at n = 4000: 2.16 ->
+  0.86 ms (NumPy 2.58); a 1024 x 1024 identity >= 3: 1.7 -> 0.02 ms; triangles 1.3-1.9x NumPy.
+  F1.2 imports: measuring extremes while copying cost more than the later scan it saves (PLAN).
+  `test_structured_scalar_comparisons_in_their_structure`.
 

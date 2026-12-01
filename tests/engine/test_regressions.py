@@ -4479,3 +4479,33 @@ def test_cast_view_scalar_ops_read_the_bits():
     )
     for f, want in cases:
         assert np.array_equal(np.asarray(f()), want)
+
+
+@pytest.mark.parametrize("dt", ["int8", "uint8", "int32", "uint64", "float32", "float64"])
+def test_structured_scalar_comparisons_in_their_structure(dt):
+    # Session 11: a triangle or diagonal against a scalar, where the result keeps the structure
+    # (False on the zeros), was computed dense and packed ((C @ C) > 0 at n = 4000 2.2 ms; now 0.86
+    # from the stored rows; an identity >= 3 1.7 ms, now 0.02). Exact against NumPy, scalars inside
+    # and outside the dtype, float scalars against integers, NaN.
+    rng = np.random.default_rng(12)
+    n = 70
+    info = np.iinfo(dt) if dt.startswith(("int", "uint")) else None
+    lo, hi = (max(int(info.min), -100), min(int(info.max), 100)) if info else (-100, 100)
+    t = np.triu(rng.integers(lo, hi, (n, n))).astype(dt)
+    T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+    S = pc.TriangularMatrix(n, dtype=dt)  # strict
+    for i, j in zip(*np.nonzero(t)):
+        T[i, j] = t[i, j].item()
+        if j > i:
+            S[i, j] = t[i, j].item()
+    s = np.triu(t, 1)
+    D = pc.DiagonalMatrix(n, dtype=dt)
+    d = np.diag(np.diag(t))
+    for i in range(n):
+        D[i, i] = t[i, i].item()
+    ks = [0, 3, -1, 2.5, 300, 2**63, float("nan")] if info else [0, 3, -1, 2.5, 1e300, float("nan")]
+    for X, x in ((T, t), (S, s), (D, d)):
+        for k in ks:
+            for got, want in ((X > k, x > k), (X >= k, x >= k), (X < k, x < k), (X != k, x != k), (X == k, x == k)):
+                assert np.array_equal(np.asarray(got), want), (dt, type(X).__name__, k)
+        assert type(X > 3) is type(X) and type(X == 3) is type(X)  # False on the zeros: the structure kept

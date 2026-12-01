@@ -41,6 +41,8 @@
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 
 namespace pycauset {
@@ -165,9 +167,11 @@ static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, co
 // k: f(0, k) is computed by the same comparison on a 1 x 1 zero, and the matrix operand's
 // triangle or diagonal is kept. With two matrices: !=, < and > are False where both are zero (the
 // sum's zero pattern: triangle with triangle or diagonal, diagonal with diagonal).
+static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m, const MatrixBase& k, CompareOp op, Structure st,
+                                                              bool diag);
+
 static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     if (auto t = compare_bit_triangles(a, b, op)) return t;
-    auto out = compare_dense(a, b, op);
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };
     auto diag_like = [](const MatrixBase& m) { return m.get_structure() == S::DIAGONAL || m.get_structure() == S::IDENTITY; };
@@ -175,25 +179,109 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
         return diag_like(m) || (upper(m) && dynamic_cast<const TriangularMatrixBase&>(m).has_diagonal());
     };
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
+    // The result's structure first: kept where the comparison is False on the operands' zeros.
     S st = S::DENSE;
     bool diag = false;
     if (sa != sb) {
         const MatrixBase& m = sa ? b : a;
-        if (m.rows() != m.cols() || !(upper(m) || diag_like(m))) return out;
-        auto zero = ObjectFactory::create_matrix(1, 1, m.get_data_type(), S::DENSE, std::string());
-        const auto f0 = sa ? compare_dense(a, *zero, op) : compare_dense(*zero, b, op);
-        if (f0->get_element_as_double(0, 0) != 0.0) return out;  // f(0, k) is True: zeros become True
-        st = diag_like(m) ? S::DIAGONAL : S::TRIANGULAR;
-        diag = stores_diag(m);
-    } else {
-        if (a.rows() != a.cols() || a.rows() != b.rows() || a.cols() != b.cols()) return out;
-        if (op != CompareOp::Ne && op != CompareOp::Lt && op != CompareOp::Gt) return out;
+        if (m.rows() == m.cols() && (upper(m) || diag_like(m))) {
+            auto zero = ObjectFactory::create_matrix(1, 1, m.get_data_type(), S::DENSE, std::string());
+            const auto f0 = sa ? compare_dense(a, *zero, op) : compare_dense(*zero, b, op);
+            if (f0->get_element_as_double(0, 0) == 0.0) {  // f(0, k) False: the zeros stay False
+                st = diag_like(m) ? S::DIAGONAL : S::TRIANGULAR;
+                diag = stores_diag(m);
+            }
+        }
+    } else if (a.rows() == a.cols() && a.rows() == b.rows() && a.cols() == b.cols() &&
+               (op == CompareOp::Ne || op == CompareOp::Lt || op == CompareOp::Gt)) {
         if (diag_like(a) && diag_like(b)) st = S::DIAGONAL;
         else if ((upper(a) || diag_like(a)) && (upper(b) || diag_like(b))) st = S::TRIANGULAR;
-        else return out;
-        diag = stores_diag(a) || stores_diag(b);
+        diag = st != S::DENSE && (stores_diag(a) || stores_diag(b));
     }
+    // A structured result against a scalar: computed in its own structure from the stored values
+    // (it was computed dense and packed: (C @ C) > 0 at n = 4000 2.2 ms, a third of it the dense
+    // pass; an identity >= 3 at n = 1024 1.7 ms, NumPy 0.4; session 11).
+    if (st != S::DENSE && sb && !sa)
+        if (auto r = compare_structured_scalar(a, b, op, st, diag)) return r;
+    auto out = compare_dense(a, b, op);
+    if (st == S::DENSE) return out;
     return pack_as(*out, st, diag);
+}
+
+// m (an upper triangle or a diagonal / identity, as decided above) op the 1 x 1 k, into the
+// result's structure st: a diagonal from m's diagonal (O(n)); a triangle from a plain
+// TriangularMatrix<T>'s stored rows, each row's bits written straight into the bool triangle's
+// row (same layout: has_diagonal = diag). Real dtypes; null otherwise (the dense path).
+static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m, const MatrixBase& k, CompareOp op, Structure st,
+                                                              bool diag) {
+    const DataType dt = m.get_data_type();
+    if (is_complex_dtype(dt) || dt == DataType::FLOAT16 || dt == DataType::BIT) return nullptr;
+    const MatrixBase* pk = nullptr;
+    const auto hk = read_as(k, wide_dtype(k.get_data_type()), pk);
+    const uint64_t n = m.rows();
+    std::unique_ptr<MatrixBase> res;
+    with_wide(pk->get_data_type(), [&](auto kt) {
+        using K = decltype(kt);
+        if constexpr (!std::is_same_v<K, std::complex<double>>) {
+            const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
+            with_op(op, [&](auto oc) {
+                constexpr CompareOp O = decltype(oc)::value;
+                if (st == Structure::DIAGONAL) {
+                    // m's diagonal in its own wide type (uint64 through the int64 reader: the same
+                    // bits), compared exactly with k.
+                    with_wide(wide_dtype(dt), [&](auto xt) {
+                        using X = decltype(xt);
+                        if constexpr (!std::is_same_v<X, std::complex<double>>) {
+                            std::vector<X> d(n);
+                            using R = std::conditional_t<std::is_same_v<X, uint64_t>, int64_t, X>;
+                            if (!read_diagonal(m, reinterpret_cast<R*>(d.data()))) return 0;
+                            auto out = std::make_unique<DiagonalMatrix<bool>>(n, std::string());
+                            for (uint64_t i = 0; i < n; ++i) out->set(i, i, cmp<O>(d[i], kv));
+                            debug_trace::set_last("cpu.compare.scalar_diagonal");
+                            res = std::move(out);
+                        }
+                        return 0;
+                    });
+                    return 0;
+                }
+                visit_dtype(dt, [&](auto tag) {
+                    using T = typename decltype(tag)::type;
+                    if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                        const auto* t = dynamic_cast<const TriangularMatrix<T>*>(&m);
+                        if (!t || !is_plain(m) || t->has_diagonal() != diag) return;
+                        auto out = std::make_unique<TriangularMatrix<bool>>(n, std::string(), diag);
+                        const auto* src = static_cast<const char*>(t->require_mapper()->get_data());
+                        auto* dst = reinterpret_cast<char*>(out->data());
+                        // An integer k the dtype holds compares in the dtype (vectorizes), as compare_scalar.
+                        bool in_t = true;
+                        T kk{};
+                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                            in_t = std::in_range<T>(kv);
+                            if (in_t) kk = static_cast<T>(kv);
+                        }
+                        ParallelFor(0, n, [&](size_t i) {
+                            const uint64_t len = out->row_bits(i);
+                            if (!len) return;
+                            const T* r = reinterpret_cast<const T*>(src + t->get_row_offset(i));
+                            auto* w = reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i));
+                            if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                                if (in_t) {
+                                    row_bits(w, len, [&](uint64_t j) { return cmp<O>(r[j], kk); });
+                                    return;
+                                }
+                            }
+                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(r[j], kv); });
+                        });
+                        debug_trace::set_last("cpu.compare.scalar_triangle");
+                        res = std::move(out);
+                    }
+                });
+                return 0;
+            });
+        }
+        return 0;
+    });
+    return res;
 }
 
 // A matrix against a 1 x 1 operand k, read in the matrix's own dtype (no widened copy): a bool

@@ -512,7 +512,10 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       With exact extremes (the design above) a source needs nothing to be correct: any write
       drops them and the next use scans. What is left is speed: writers that know their range
       record it (done: scalar ops, negation, widening, and + - * of two arrays measuring while
-      they write, session 11; open, minor: products, imports, factories).
+      they write, session 11; open, minor: products, factories). Imports measured and not
+      adopted (session 11): measuring while copying a 4000 x 4000 int32 array cost 7.6 ms on top
+      of the 5.9 ms copy, while a later scan costs 1.8 ms; recording at import only moves a
+      small cost.
 - [~] F1.3 Propagation rules for every op in the spec table. Done: + - * (arrays, scalars), -A,
       matmul / matvec / vecmat / dot, outer and cross (session 11: they wrapped), C @ C, sums
       and trace (exact Python ints), uint64 with signed. No integer result elsewhere: division,
