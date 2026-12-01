@@ -4232,3 +4232,55 @@ def test_N1b_elementwise_operands_are_normalised_never_read_per_element():
                 assert reads < n, f"{x} {op.__name__} {y}: {reads} per-element reads"  # O(1) reads only
                 np.testing.assert_allclose(to_np(got), want, rtol=1e-6, atol=1e-6, equal_nan=True,
                                            err_msg=f"{x} {op.__name__} {y}")
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs():
+    # PLAN N.1b step 2 (session 11): the comparison entry packs bit views, converts the narrower of
+    # two dtypes when the other holds it exactly (NumPy compares in that common dtype), and two
+    # symmetric matrices compare their stored upper rows (the lower triangle is the transpose).
+    # Mixed dtypes were widened to 64-bit copies (int32 < float64 5.9 ms, NumPy 3.7; with a
+    # transpose 16.9 ms); closures were read through the view.
+    import operator as o
+    rng = np.random.default_rng(3)
+    n = 70
+    dts = ["bool", "int8", "uint8", "int16", "int32", "int64", "uint64", "float16", "float32", "float64"]
+    vals = {}
+    for d in dts:
+        if d == "bool":
+            a = rng.random((n, n)) < 0.5
+        elif d.startswith("u"):
+            a = rng.integers(0, 60, (n, n)).astype(d)
+        elif d.startswith("int"):
+            a = rng.integers(-60, 60, (n, n)).astype(d)
+        else:
+            a = (rng.integers(-60, 60, (n, n)) + rng.choice([0, 0.5], (n, n))).astype(d)
+        vals[d] = a
+    ops = (o.eq, o.ne, o.lt, o.le, o.gt, o.ge)
+    for d1 in dts:
+        for d2 in dts:
+            A, B = pc.matrix(vals[d1]), pc.matrix(vals[d2])
+            for X, Y, x, y in ((A, B, vals[d1], vals[d2]), (A.T, B, vals[d1].T, vals[d2])):
+                for op in ops:
+                    np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y), err_msg=f"{d1} {op.__name__} {d2}")
+    C, D = pc.causet(n=n, seed=1).C, pc.causet(n=n, seed=2).C
+    c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
+    s1 = np.triu(vals["float64"]) + np.triu(vals["float64"], 1).T
+    s2 = np.triu(vals["int32"]).astype(np.float64)
+    s2 = s2 + np.triu(s2, 1).T
+    S1 = pc._native._pack_as(pc.matrix(s1), "symmetric", False)
+    S2 = pc._native._pack_as(pc.matrix(s2), "symmetric", False)
+    pairs = ((C + C.T, D + D.T, c + c.T, d + d.T), (0.5 * C, D, 0.5 * c, d), (S1, S2, s1, s2), (S1, S2.T, s1, s2),
+             (C - C.T, D + D.T, c - c.T, d + d.T))
+    for X, Y, x, y in pairs:
+        for op in ops:
+            np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y))
+    for m in (1, 2, 63, 64, 65, 130):  # two C + C.T closures: words of the bits, any size
+        E = pc.causet(n=m, seed=1).C if m > 1 else pc.causal_matrix(np.zeros((1, 1), bool))
+        F = pc.causet(n=m, seed=2).C if m > 1 else E
+        e, f2 = to_np(E).astype(np.int64), to_np(F).astype(np.int64)
+        cases = ((E + E.T, F + F.T, e + e.T, f2 + f2.T),
+                 (0.5 * (E + E.T), -1 * (F + F.T), 0.5 * (e + e.T), -(f2 + f2.T)))
+        for X, Y, x, y in cases:
+            for op in ops:
+                np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y), err_msg=f"{m} {op.__name__}")

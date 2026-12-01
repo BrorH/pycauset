@@ -1438,4 +1438,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   ~450 pairings: NumPy's values on the exported operands, O(1) per-element reads). Timing note:
   the container restarted on another host mid-session; atlas medians moved by up to 0.2 between
   runs of the same build there (add 0.93-0.98), so compare TIMING.md runs on one host only.
+- PLAN N.1b step 2 (session 11), comparisons: the entry normalises (bit views packed; of two
+  dtypes where one holds the other exactly, the narrower converted keeping its structure, which
+  is NumPy's comparison in the common dtype) before the kernels; two symmetric matrices compare
+  their stored upper rows (lower triangle by 64 x 64 bit-block transposes, `mirror_upper_bits`
+  now shared in RawRows.hpp); two C + C.T closures compare a 64-bit word at a time from C's bits
+  (a 4-value table as masks). n = 2000: int32 < float64 5.9 -> 3.9 ms (NumPy 3.7), with a
+  transpose 16.9 -> 4.8 (9.1), 0.5 * C < D 16.8 -> 9.5, X == Y of closures 8.3 -> 0.35 (1.6).
+  `test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs` (10 x 10 dtypes x 6 ops
+  x plain / transposed against NumPy, closures at sizes around 64).
 

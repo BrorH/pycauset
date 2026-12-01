@@ -60,6 +60,38 @@ inline void unpack_bits(const uint64_t* __restrict words, uint64_t b0, uint64_t 
     for (; k < len; ++k) out[k] = ((words[(b0 + k) / 64] >> ((b0 + k) % 64)) & 1u) != 0;
 }
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
+// A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
+// masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
+inline void transpose_bits64(uint64_t* a) {
+    uint64_t m = 0x00000000FFFFFFFFULL;
+    for (int j = 32; j != 0; j >>= 1, m ^= m << j) {
+        for (int k = 0; k < 64; k = ((k | j) + 1) & ~j) {
+            const uint64_t t = ((a[k] >> j) ^ a[k | j]) & m;
+            a[k | j] ^= t;
+            a[k] ^= t << j;
+        }
+    }
+}
+
+// Dense bit rows (n x n, `stride` words per row) whose upper triangle (diagonal included) is set:
+// the lower triangle ORed in from the upper's transpose, 64 x 64 bit blocks, block rows in
+// parallel (each writes its own rows; it reads only blocks above the diagonal and its own
+// diagonal block, read whole before it is written). Callers include ParallelUtils.hpp.
+template <typename ParallelForFn>
+inline void mirror_upper_bits(uint64_t* words, uint64_t stride, uint64_t n, ParallelForFn&& parallel_for) {
+    parallel_for((n + 63) / 64, [&](size_t bi) {
+        uint64_t blk[64];
+        for (uint64_t bj = 0; bj <= bi; ++bj) {  // block (bj, bi) of the upper part into (bi, bj)
+            for (uint64_t r = 0; r < 64; ++r) {
+                const uint64_t sr = 64 * bj + r;
+                blk[r] = sr < n ? words[sr * stride + bi] : 0;
+            }
+            transpose_bits64(blk);
+            for (uint64_t r = 0; r < 64 && 64 * bi + r < n; ++r) words[(64 * bi + r) * stride + bj] |= blk[r];
+        }
+    });
+}
+
 // 64 bits of a packed row of nw words from bit o on (zero past the row; rows are zero-padded).
 inline uint64_t bits64_at(const uint64_t* words, uint64_t nw, uint64_t o) {
     const uint64_t q = o / 64, s = o % 64;

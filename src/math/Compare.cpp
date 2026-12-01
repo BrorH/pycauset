@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <optional>
 #include <utility>
 
 #include "pycauset/core/DebugTrace.hpp"
@@ -25,11 +26,16 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
+#include "pycauset/math/Normaliser.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/TileRead.hpp"
+#include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 
 namespace pycauset {
 namespace {
@@ -376,10 +382,178 @@ static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, co
     return out;
 }
 
-static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+
+// Every value of `from` is one of `to` (the cast is exact), so comparing in `to` is NumPy's
+// comparison in the common dtype: bool to any number, integers to wider integers (unsigned to
+// a wider signed one too), integers of up to 16 / 32 bits to float32 / float64, float16 and
+// float32 to wider floats. (int64 with float64, uint8 with int8 ...: neither holds the other;
+// those compare in the 64-bit wide types.)
+static bool widens_exactly(DataType from, DataType to) {
+    auto bits = [](DataType d) -> int {
+        switch (d) {
+            case DataType::INT8: case DataType::UINT8: return 8;
+            case DataType::INT16: case DataType::UINT16: return 16;
+            case DataType::INT32: case DataType::UINT32: return 32;
+            case DataType::INT64: case DataType::UINT64: return 64;
+            default: return 0;
+        }
+    };
+    const bool fi = is_int_dtype(from), ti = is_int_dtype(to);
+    if (is_complex_dtype(from) || is_complex_dtype(to) || to == DataType::FLOAT16 || to == DataType::BIT) return false;
+    if (from == DataType::BIT) return true;
+    if (fi && ti) {
+        if (bits(to) <= bits(from)) return false;
+        return is_signed_int_dtype(to) || !is_signed_int_dtype(from);
+    }
+    if (fi && to == DataType::FLOAT32) return bits(from) <= 16;
+    if (fi && to == DataType::FLOAT64) return bits(from) <= 32;
+    if (from == DataType::FLOAT16) return to == DataType::FLOAT32 || to == DataType::FLOAT64;
+    if (from == DataType::FLOAT32) return to == DataType::FLOAT64;
+    return false;
+}
+
+// The comparison entry's normaliser (N.1b step 2): operands of the full shape are brought to forms
+// the kernels read in bulk (a view over causal bits packed: read through the view, X < Y of two
+// C + C.T closures took 8.9 ms at n = 2000, NumPy 1.9), and of two dtypes where one holds the
+// other the narrower is converted, keeping its structure (int32 < float64 converted both to the
+// 64-bit wide types: 5.9 ms, NumPy 3.7; session 11). A 1 x 1 operand goes to the scalar kernel
+// as it is.
+static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const MatrixBase& b0, CompareOp op) {
+    const bool scalar_pair = (a0.rows() == 1 && a0.cols() == 1) || (b0.rows() == 1 && b0.cols() == 1);
+    if (scalar_pair) return compare_kernels(a0, b0, op);
+    if (auto r = compare_closure_pair(a0, b0, op)) return r;
+    const Operand na = rows_operand(a0), nb = rows_operand(b0);
+    std::unique_ptr<MatrixBase> ca, cb;
+    const DataType ta = na->get_data_type(), tb = nb->get_data_type();
+    if (ta != tb) {
+        if (widens_exactly(ta, tb)) ca = convert(*na, tb, Keep::Structure);
+        else if (widens_exactly(tb, ta)) cb = convert(*nb, ta, Keep::Structure);
+    }
+    return compare_kernels(ca ? *ca : *na, cb ? *cb : *nb, op);
+}
+
+// Two symmetric matrices of one real dtype (SYMMETRIC kind, no view, one size): x op y is
+// symmetric, so the stored upper rows are compared from the packed storage and the lower triangle
+// is the upper's transpose, 64 x 64 bit blocks. Through the tile reader (which mirrors the lower
+// triangle element by element) X == Y of two packed C + C.T took 8.4 ms at n = 2000, NumPy 1.6
+// (session 11). Null outside that.
+static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    const DataType dt = a.get_data_type();
+    auto plain_sym = [&](const MatrixBase& m) {
+        return m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && !m.is_conjugated() &&
+               m.get_scalar() == std::complex<double>(1.0, 0.0) && m.get_data_type() == dt && m.rows() == a.rows() &&
+               m.cols() == a.cols() && m.rows() == m.cols();
+    };
+    if (!plain_sym(a) || !plain_sym(b) || dt == DataType::FLOAT16 || is_complex_dtype(dt)) return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {  // bool: the bit kernels
+            const auto* sa = dynamic_cast<const SymmetricMatrix<T>*>(&a);
+            const auto* sb = dynamic_cast<const SymmetricMatrix<T>*>(&b);
+            if (!sa || !sb) return;
+            const uint64_t n = a.rows();
+            auto res = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+            uint64_t* words = res->data();
+            const uint64_t stride = res->stride_bytes() / 8;
+            const auto* ab = static_cast<const uint8_t*>(sa->require_mapper()->get_data());
+            const auto* bb = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
+            debug_trace::set_last("cpu.compare.symmetric_pair");
+            with_op(op, [&](auto oc) {
+                constexpr CompareOp O = decltype(oc)::value;
+                ParallelFor(0, n, [&](size_t i) {
+                    const T* x = reinterpret_cast<const T*>(ab + sa->get_row_offset(i));  // x[j - i]: (i, j), j >= i
+                    const T* y = reinterpret_cast<const T*>(bb + sb->get_row_offset(i));
+                    row_bits(words + i * stride, n, [&](uint64_t j) { return j >= i && cmp<O>(x[j - i], y[j - i]); });
+                });
+                return 0;
+            });
+            mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
+            out = std::move(res);
+        }
+    });
+    return out;
+}
+
+// Two C + C^T closures (unmaterialized, int32 / float64 cells, a real factor): the result is
+// symmetric, and above the diagonal each pair of cells is one of four, picked by the two bits; a
+// result word is (t00 & ~x & ~y) | (t01 & ~x & y) | (t10 & x & ~y) | (t11 & x & y) of the two
+// bit words (each t all ones or none), the diagonal op(zero, zero), the lower triangle the upper's
+// transpose. Packing both first cost two n^2 passes (X == Y 8.3 ms at n = 2000, NumPy 1.7; session
+// 11). Null outside that (C - C^T: its lower cells are the mirror, not the transpose).
+static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    struct Cells { double one, zero; const TriangularMatrix<bool>* bits; };
+    auto cells_of = [](const MatrixBase& m) -> std::optional<Cells> {
+        const std::complex<double> f = m.get_scalar();
+        if (m.is_subview() || f.imag() != 0.0) return std::nullopt;
+        auto from = [&](const auto* c) -> std::optional<Cells> {
+            if (!c || c->is_materialized() || c->sign() < 0) return std::nullopt;
+            using U = std::decay_t<decltype(c->one())>;
+            auto logical = [&](U raw) -> double {
+                double v = view_value(raw, f, false).real();
+                if constexpr (std::is_same_v<U, int32_t>) {
+                    if (scalar::is_exact_int_factor(f))
+                        v = static_cast<double>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
+                }
+                return v;
+            };
+            return Cells{logical(c->one()), logical(c->zero()), &c->bits()};
+        };
+        if (auto r = from(dynamic_cast<const BitClosure<int32_t>*>(&m))) return r;
+        return from(dynamic_cast<const BitClosure<double>*>(&m));
+    };
+    if (a.rows() != b.rows() || a.cols() != b.cols() || a.rows() != a.cols()) return nullptr;
+    const auto ca = cells_of(a), cb = cells_of(b);
+    if (!ca || !cb) return nullptr;
+    const uint64_t n = a.rows();
+    auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+    uint64_t* words = out->data();
+    const uint64_t stride = out->stride_bytes() / 8, nw = (n + 63) / 64;
+    const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
+    const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
+    debug_trace::set_last("cpu.compare.closure_pair");
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        const uint64_t t00 = cmp<O>(ca->zero, cb->zero) ? ~uint64_t{0} : 0, t01 = cmp<O>(ca->zero, cb->one) ? ~uint64_t{0} : 0;
+        const uint64_t t10 = cmp<O>(ca->one, cb->zero) ? ~uint64_t{0} : 0, t11 = cmp<O>(ca->one, cb->one) ? ~uint64_t{0} : 0;
+        const bool diag = cmp<O>(ca->zero, cb->zero);  // C + C^T has `zero` on its diagonal
+        ParallelFor(0, n, [&](size_t i) {
+            const uint64_t fc = i + 1, len = ca->bits->row_bits(i), sw = (len + 63) / 64;
+            const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
+            const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
+            uint64_t* o = words + i * stride;
+            auto at = [&](const uint64_t* w, uint64_t c) -> uint64_t {  // the row's bits for columns c .. c + 63
+                if (c >= fc) return bits64_at(w, sw, c - fc);
+                return fc - c < 64 ? bits64_at(w, sw, 0) << (fc - c) : 0;
+            };
+            for (uint64_t q = 0; q < nw; ++q) {
+                const uint64_t c = 64 * q;
+                if (c + 64 <= fc) {
+                    o[q] = 0;
+                    continue;
+                }
+                const uint64_t x = at(wa, c), y = at(wb, c);
+                uint64_t v = (t00 & ~x & ~y) | (t01 & ~x & y) | (t10 & x & ~y) | (t11 & x & y);
+                // Only columns i + 1 .. n - 1 (above the diagonal and inside the row).
+                if (fc > c) v &= ~uint64_t{0} << (fc - c);
+                if (c + 64 > n) v &= (uint64_t{1} << (n - c)) - 1;
+                o[q] = v;
+            }
+            if (diag) o[i / 64] |= uint64_t{1} << (i % 64);
+        });
+        return 0;
+    });
+    mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
+    return out;
+}
+
+static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
     if (auto fast = compare_scalar(a, b, op)) return fast;
+    if (auto sym = compare_symmetric_pair(a, b, op)) return sym;
     auto whole_plain = [](const MatrixBase& m) {
         return m.get_structure() == Structure::DENSE && is_plain(m) && m.rows() == m.base_rows() &&
                m.cols() == m.base_cols();

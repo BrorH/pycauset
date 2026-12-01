@@ -238,7 +238,8 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       choosing the cheapest conversion, operations as rule + kernel lists; migration order:
       element-wise, comparisons / bitwise, scalar ops, reductions, matvec, then the protocol).
       Done (session 11): step 1 (element-wise: `rows_operand`, kernel contracts, no per-element
-      fallback) and step 5 (single-precision structured matvec on the packed kernel).
+      fallback), step 2 (comparisons: normaliser with exact dtype widening, symmetric and closure
+      pairs) and step 5 (single-precision structured matvec on the packed kernel).
 - [~] N.6 Per-call overhead (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
       remaining in `pc.matmul`'s Python layer and the operator wrappers). Original item:: 30-50 µs per `+` / `@` vs NumPy's 0.3-0.7 µs; profile
       the Python wrapper stack (monkeypatches, property patches, io traces) and cut it.

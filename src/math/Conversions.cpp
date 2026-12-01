@@ -45,19 +45,6 @@
 namespace pycauset {
 using detail::run_exact;
 
-// A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
-// masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
-static void transpose_bits64(uint64_t* a) {
-    uint64_t m = 0x00000000FFFFFFFFULL;
-    for (int j = 32; j != 0; j >>= 1, m ^= m << j) {
-        for (int k = 0; k < 64; k = ((k | j) + 1) & ~j) {
-            const uint64_t t = ((a[k] >> j) ^ a[k | j]) & m;
-            a[k | j] ^= t;
-            a[k] ^= t << j;
-        }
-    }
-}
-
 bool is_plain(const MatrixBase& a) {
     return !a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
            !(a.is_conjugated() && is_complex_dtype(a.get_data_type()));
@@ -120,17 +107,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
                 for (uint64_t j = i; j < cols; ++j)
                     if (r[j - i]) w[j / 64] |= uint64_t{1} << (j % 64);
             });
-            ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
-                uint64_t blk[64];
-                for (uint64_t bj = 0; bj <= bi; ++bj) {  // block (bj, bi) of the upper part into (bi, bj)
-                    for (uint64_t r = 0; r < 64; ++r) {
-                        const uint64_t sr = 64 * bj + r;
-                        blk[r] = sr < rows ? words[sr * stride + bi] : 0;
-                    }
-                    transpose_bits64(blk);
-                    for (uint64_t r = 0; r < 64 && 64 * bi + r < rows; ++r) words[(64 * bi + r) * stride + bj] |= blk[r];
-                }
-            });
+            mirror_upper_bits(words, stride, rows, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
             return out;
         }
         // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
