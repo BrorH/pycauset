@@ -410,9 +410,16 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     // packed class (one parallel pass over C's bits), which the packed and symmetric-family
     // kernels take. Read through the view element by element, X + X for X = C + C.T took 7.7 ms at
     // n = 1024, NumPy 0.15 (session 11).
+    // (Two closures stay as they are: the closure-pair kernel reads both from the bits.)
     std::unique_ptr<MatrixBase> pa, pb;
-    if (const auto* v = dynamic_cast<const BitView*>(&a); v && !v->is_materialized()) pa = v->materialized_copy();
-    if (const auto* v = dynamic_cast<const BitView*>(&b); v && !v->is_materialized()) pb = v->materialized_copy();
+    auto open_closure = [](const MatrixBase& m) {
+        const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
+        return c && !c->is_materialized();
+    };
+    if (!(open_closure(a) && open_closure(b))) {
+        if (const auto* v = dynamic_cast<const BitView*>(&a); v && !v->is_materialized()) pa = v->materialized_copy();
+        if (const auto* v = dynamic_cast<const BitView*>(&b); v && !v->is_materialized()) pb = v->materialized_copy();
+    }
     const MatrixBase& xa = pa ? *pa : a;
     const MatrixBase& xb = pb ? *pb : b;
     auto* device = ComputeContext::instance().get_device();

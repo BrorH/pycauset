@@ -419,6 +419,65 @@ namespace {
         const bool a_full = (a.rows() == rows) && (a.cols() == cols);
         const bool b_full = (b.rows() == rows) && (b.cols() == cols);
 
+        // Two C +- C^T closures (unmaterialized, int32 / float64 cells, a real factor) into a
+        // symmetric-family result: above the diagonal each operand's cell is one of two values
+        // (its `one` where its bit is set, `zero` where not, through its factor), so each stored
+        // result cell is one of four, picked by the two bits; the diagonal is op(diagonals).
+        // Packing both operands first cost two n^2 passes (X + Y 3.2 ms at n = 1024; session 11).
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+            struct Cells { T one, zero, diag; const TriangularMatrix<bool>* bits; };
+            auto cells_of = [&](const MatrixBase& m) -> std::optional<Cells> {
+                const std::complex<double> f0 = m.get_scalar();
+                if (m.is_subview() || f0.imag() != 0.0) return std::nullopt;
+                auto from = [&](const auto* c) -> std::optional<Cells> {
+                    if (!c || c->is_materialized()) return std::nullopt;
+                    using U = std::decay_t<decltype(c->one())>;
+                    // A transposed C - C^T is its negative (C + C^T its own transpose).
+                    const std::complex<double> f = (m.is_transposed() && c->sign() < 0) ? -f0 : f0;
+                    auto logical = [&](U raw) -> T {
+                        if constexpr (std::is_same_v<U, int32_t>) {
+                            if (!scalar::is_exact_int_factor(f)) return static_cast<T>(view_value(raw, f, false).real());
+                            return static_cast<T>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
+                        } else {
+                            return static_cast<T>(view_value(raw, f, false).real());
+                        }
+                    };
+                    return Cells{logical(c->one()), logical(c->zero()), c->sign() < 0 ? T(0) : logical(c->zero()), &c->bits()};
+                };
+                if (auto r = from(dynamic_cast<const BitClosure<int32_t>*>(&m))) return r;
+                return from(dynamic_cast<const BitClosure<double>*>(&m));
+            };
+            auto* rs = dynamic_cast<SymmetricMatrix<T>*>(&result);
+            const Structure rst = result.get_structure();
+            if (rs && a_full && b_full && rows == cols && is_plain(result) &&
+                (rst == Structure::SYMMETRIC || rst == Structure::ANTISYMMETRIC)) {
+                const auto ca = cells_of(a), cb = cells_of(b);
+                if (ca && cb) {
+                    const T tab[4] = {static_cast<T>(op(ca->zero, cb->zero)), static_cast<T>(op(ca->zero, cb->one)),
+                                      static_cast<T>(op(ca->one, cb->zero)), static_cast<T>(op(ca->one, cb->one))};
+                    const bool anti_out = rst == Structure::ANTISYMMETRIC;
+                    const T d = anti_out ? T(0) : static_cast<T>(op(ca->diag, cb->diag));
+                    rs->ensure_unique();  // first: it may move the storage
+                    auto* zb = static_cast<uint8_t*>(rs->require_mapper()->get_data());
+                    const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
+                    const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
+                    debug_trace::set_last("cpu.elementwise.closure_pair");
+                    ParallelFor(0, rows, [&](size_t i) {
+                        T* z = reinterpret_cast<T*>(zb + rs->get_row_offset(i));
+                        z[0] = d;
+                        const uint64_t len = ca->bits->row_bits(i);  // columns i + 1 .. n - 1
+                        const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
+                        const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
+                        for (uint64_t k = 0; k < len; ++k) {
+                            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
+                            z[k + 1] = tab[2 * x + y];
+                        }
+                    });
+                    return;
+                }
+            }
+        }
+
         // Symmetric-family operands and result (symmetric / antisymmetric storage, of T or bits,
         // no window, factor or conjugation): the stored upper triangles row by row. A transposed
         // antisymmetric operand reads its stored values mirrored (K.T = -K) off the diagonal; a

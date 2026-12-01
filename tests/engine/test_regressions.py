@@ -4137,3 +4137,24 @@ def test_complex_multiple_of_a_real_symmetric_family_matrix_runs_on_the_rows():
         for R, want in ((1j * X, 1j * x), (X * (2 - 1j), x * (2 - 1j)), (X * 2.0, x * 2.0)):
             assert type(R).__name__ == kind
             np.testing.assert_array_equal(to_np(R), want)
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_closure_pairs_and_closure_extremes_read_the_bits():
+    # Session 11: X op Y for two C +- C.T closures packed (or read element by element) both, and
+    # every integer op scanned a closure's extremes through the view (X + Y 10.5 ms at n = 1024,
+    # NumPy 0.15). The extremes follow from the cells and C's popcount; a pair of closures maps
+    # each stored cell through a four-value table of the two bits.
+    import operator as o
+    C1, C2 = pc.causet(n=120, seed=1).C, pc.causet(n=120, seed=2).C
+    c1, c2 = to_np(C1).astype(np.int64), to_np(C2).astype(np.int64)
+    xs = [(C1 + C1.T, c1 + c1.T), (C1 - C1.T, c1 - c1.T), (3 * (C1 + C1.T), 3 * (c1 + c1.T)),
+          (0.5 * (C1 - C1.T), 0.5 * (c1 - c1.T)), ((C1 - C1.T).T, (c1 - c1.T).T)]
+    ys = [(C2 + C2.T, c2 + c2.T), (C2 - C2.T, c2 - c2.T), (-2 * (C2 - C2.T), -2 * (c2 - c2.T))]
+    for X, x in xs:
+        assert pc.max(X) == x.max() and pc.min(X) == x.min()
+        for Y, y in ys:
+            for f in (o.add, o.sub, o.mul):
+                np.testing.assert_array_equal(to_np(f(X, Y)), f(x, y))
+    E = pc.causal_matrix(np.zeros((4, 4), bool))
+    assert pc.max(E + E.T) == 0 and pc.min(E - E.T) == 0

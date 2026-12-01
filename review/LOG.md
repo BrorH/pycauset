@@ -1411,4 +1411,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   eigvalsh 632 vs 714, eigh 3.6 s vs 3.2 s): `1j * (K - K.T)` widened the real antisymmetric
   matrix to complex through get / set on one thread (39 ms, NumPy 26): the stored rows convert in
   parallel (7 ms). `test_complex_multiple_of_a_real_symmetric_family_matrix_runs_on_the_rows`.
+- Closures in the atlas (session 11): the `c_plus_ct` cells (X op Y of two C +- C.T closures, lazy
+  off in timing) still took ~10 ms: each integer op scanned both closures' extremes through the
+  view, then packed both. Extremes of an unmaterialized closure now follow from its cells and C's
+  popcount (exact, O(n^2 / 64)); two closures go to a closure-pair kernel (each stored result cell
+  from a four-value table of the two bits). X + Y at n = 1024: 10.5 -> 0.57 ms.
+  `test_closure_pairs_and_closure_extremes_read_the_bits`.
 

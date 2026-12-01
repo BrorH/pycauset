@@ -874,6 +874,68 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (nan) return {x, x};
         return neg ? Extremes{x, zero} : Extremes{zero, x};
     }
+    // C +- C^T closures (int32 / float64, a real factor): the values are `one` where a bit is set,
+    // `zero` where not, their mirror below the diagonal (negated for C - C^T) and the diagonal
+    // (`zero`, or 0 for C - C^T); which appear follows from C's popcount. Exact, O(n^2 / 64).
+    // Through the view every integer op on X = C + C^T scanned it element by element (session 11).
+    {
+        auto closure = [&](const auto* c) -> std::optional<Extremes> {
+            using T = std::decay_t<decltype(c->one())>;
+            if (!c || c->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
+                return std::nullopt;
+            if constexpr (std::is_same_v<T, int32_t>) {
+                if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+            }
+            const uint64_t n = m.rows();
+            const int128 pairs = static_cast<int128>(n) * (n - 1) / 2;
+            const int128 ones = n >= 2 ? count_ones(c->bits()) : 0;
+            const int sg = c->sign();
+            std::vector<T> raw;  // stored values (before the factor), each present one
+            auto mirror = [&](T v) -> T {  // the lower triangle's stored value (wrapping, as base_get)
+                if constexpr (std::is_same_v<T, int32_t>) return sg < 0 ? static_cast<T>(-static_cast<int64_t>(v)) : v;
+                else return sg < 0 ? -v : v;
+            };
+            if (ones > 0) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
+            if (ones < pairs) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
+            ReductionValue lo, hi;
+            bool first = true;
+            auto take = [&](ReductionValue v) {
+                auto less = [](const ReductionValue& x, const ReductionValue& y) {
+                    return x.kind == ReductionValue::Kind::Int ? x.i < y.i : x.r < y.r;
+                };
+                if (first) lo = hi = v, first = false;
+                if (less(v, lo)) lo = v;
+                if (less(hi, v)) hi = v;
+            };
+            auto logical = [&](T v) {
+                ReductionValue r;
+                if constexpr (std::is_same_v<T, int32_t>) {
+                    r.kind = ReductionValue::Kind::Int;
+                    r.i = wrap32(static_cast<int64_t>(f.real()), v);
+                } else {
+                    r.kind = ReductionValue::Kind::Real;
+                    r.r = view_value(v, f, false).real();
+                }
+                return r;
+            };
+            for (const T v : raw) {
+                if constexpr (std::is_same_v<T, double>) {
+                    if (v != v) return std::nullopt;  // a nan cell: the scan's nan rules
+                }
+                take(logical(v));
+            }
+            if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor (F-078)
+                ReductionValue z;
+                z.kind = std::is_same_v<T, int32_t> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
+                take(z);
+            } else {
+                take(logical(c->zero()));
+            }
+            return Extremes{lo, hi};
+        };
+        if (auto e = closure(dynamic_cast<const BitClosure<int32_t>*>(&m))) return *e;
+        if (auto e = closure(dynamic_cast<const BitClosure<double>*>(&m))) return *e;
+    }
     if (dt == DataType::BIT) {
         const ReductionValue ones = sum(m);
         const int128 cells = static_cast<int128>(m.rows()) * m.cols();
