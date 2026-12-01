@@ -556,6 +556,38 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     return out;
 }
 
+// A dense complex source with a view (conjugation, a complex factor) in its storage layout (not
+// transposed, not a window): each element through the view rule straight from storage, a
+// 1024-element span at a time, then the span loop of the plain case. It went through the wide
+// reader, a complex128 copy of the whole operand (x.conj() + 3 on 2^20 complex128: 14.5 ms, NumPy
+// 1.3; the copy's page faults alone ~6 ms; session 11). Same values: the wide path rounds the
+// same viewed value to R once.
+template <typename R, typename In>
+std::unique_ptr<MatrixBase> run_complex_view(const DenseMatrix<In>& m, ScalarOpKind op, const ScalarArg& s) {
+    const uint64_t rows = m.rows(), cols = m.cols();
+    const R sv = scalar_as<R>(s);
+    std::unique_ptr<DenseMatrix<R>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<R>>(rows, cols, std::string());
+    }
+    const In* p = m.data();
+    R* dst = out->data();
+    const std::complex<double> f = m.get_scalar();
+    const bool cj = m.is_conjugated();
+    for_each_span(rows * cols, [&](uint64_t begin, uint64_t end) {
+        constexpr uint64_t kChunk = 1024;
+        R buf[kChunk];
+        for (uint64_t q0 = begin; q0 < end; q0 += kChunk) {
+            const uint64_t len = std::min(kChunk, end - q0);
+            for (uint64_t q = 0; q < len; ++q) buf[q] = static_cast<R>(view_value(p[q0 + q], f, cj));
+            apply_span<R, R>(op, buf, dst + q0, len, sv, 1, 1.0);
+        }
+    });
+    debug_trace::set_last("scalar.complex_view");
+    return out;
+}
+
 // Generic (exact for |x| < 2^53): read through the virtual complex accessor, which applies
 // views. Only for what has no typed reader below (windows of structured classes, lazy and
 // closure classes); the atlas counts these calls as the `generic` path.
@@ -724,6 +756,13 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     }
 #undef PYCAUSET_TRY_DENSE
 #undef PYCAUSET_TRY_TRI
+    if constexpr (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) {
+        if (!a.is_transposed() && !a.is_subview() && a.cols() == a.base_cols()) {
+            if (auto* m = dynamic_cast<const DenseMatrix<std::complex<double>>*>(&a)) return run_complex_view<R>(*m, op, s);
+            if (auto* m = dynamic_cast<const DenseMatrix<std::complex<float>>*>(&a)) return run_complex_view<R>(*m, op, s);
+            if (auto* m = dynamic_cast<const DenseMatrix<complex_half>*>(&a)) return run_complex_view<R>(*m, op, s);
+        }
+    }
     return run_generic<R>(a, op, s);
 }
 
@@ -905,8 +944,11 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
 namespace {
 
 // a op k exactly per element in int64 / uint64 (the bound passed 64 bits): OverflowError on an
-// actual overflow. Rare, so the plain typed row reader.
-std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed) {
+// actual overflow. `range` is the result's exact range: when the target holds all of it, no
+// element can overflow and a op k is taken modulo 2^64 (exact there), no 128-bit arithmetic
+// (-x of a uint64 vector into int64: 4 ms at 2^20, NumPy's wrapping 0.7; session 11).
+std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed,
+                                                 const IntRange& range) {
     const uint64_t rows = a.rows(), cols = a.cols();
     const bool ua = a.get_data_type() == DataType::UINT64;
     std::vector<int64_t> x(rows * cols);
@@ -918,6 +960,24 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
                                   : static_cast<int128>(std::numeric_limits<uint64_t>::max());
     debug_trace::set_last("scalar.checked_int64");
     std::atomic<bool> overflow{false};
+    if (range.lo >= lo && range.hi <= hi) {
+        // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants alias).
+        uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data())
+                                  : static_cast<DenseMatrix<uint64_t>&>(*out).data();
+        const uint64_t kk = static_cast<uint64_t>(k);  // k mod 2^64
+        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+            const int64_t* __restrict xp = x.data();
+            uint64_t* __restrict o = dst;
+            auto loop = [&](auto f) { for (size_t q = k0; q < k1; ++q) o[q] = f(static_cast<uint64_t>(xp[q])); };
+            switch (op) {
+                case ScalarOpKind::Add: loop([kk](uint64_t v) { return v + kk; }); break;
+                case ScalarOpKind::Sub: loop([kk](uint64_t v) { return v - kk; }); break;
+                case ScalarOpKind::RSub: loop([kk](uint64_t v) { return kk - v; }); break;
+                default: loop([kk](uint64_t v) { return v * kk; }); break;
+            }
+        });
+        return out;
+    }
     ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
         for (size_t q = k0; q < k1; ++q) {
             const int128 v = ua ? static_cast<int128>(static_cast<uint64_t>(x[q])) : static_cast<int128>(x[q]);
@@ -955,7 +1015,7 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     const auto dt = bounded_int_dtype(r, out);
     if (dt && *dt == out) return nullptr;
     if (dt) return scalar_op(*widen(a, *dt), op, s);
-    return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out));
+    return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out), r);
 }
 
 }  // namespace
@@ -1013,7 +1073,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
                 case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
                 default: r = range_mul(*ra, *rk); break;
             }
-            return checked_int64_scalar(a, op, rk->lo, bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0);
+            return checked_int64_scalar(a, op, rk->lo, bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0, r);
         }
     }
     const DataType out = scalar_result_dtype(in, op, s);
@@ -1126,7 +1186,7 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         // wider (signed) dtype; NumPy wraps.
         if (const auto ra = int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
-            if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true);
+            if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
             if (*dt != a.get_data_type()) return negate(*widen(a, *dt));
         }
         // -A is the view factor -1 (unsigned negation of an all-zero matrix: the same zeros).

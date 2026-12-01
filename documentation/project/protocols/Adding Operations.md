@@ -193,6 +193,10 @@ write a fifth.
 - A vector is one long row: a kernel that splits work by rows runs on one thread for it. Split
   long rows into spans (session 11: a bool vector times 2.5 ran 8x slower than NumPy that way).
 - Every operand-sized scratch buffer is storage (a temporary matrix, §7), even inside a kernel.
+- Read operands where they are, through the view, rather than copying them first: a fresh
+  operand-sized buffer pays its first-touch page faults (8 MB: ~3 ms, several NumPy passes over
+  the same data; session 11: a scaled float64 vector's dot took 8 ms in its two copies,
+  read in place, 0.5 ms). Dense operands: the strided reader (`StridedReader`), `view_value` per element.
 - An O(n²) conversion in front of an O(n³) kernel is acceptable only if it is typed. A
   virtual-call conversion costs ~100× a BLAS flop and dominates up to n in the thousands
   (F-083).

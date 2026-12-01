@@ -207,8 +207,10 @@ namespace {
         const uint64_t mr = m.rows(), mc = m.cols();
         const uint64_t r0 = mr == 1 ? 0 : i0, r1 = mr == 1 ? 1 : i1;
         // Stored in T already, no view: the bulk reader straight into dst (no wide copy and no
-        // per-element view rule). Tiles of rows in parallel; ParallelFor wants >= 32 items.
-        if (mr != 1 && mc == cols && m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated()) {
+        // per-element view rule). Tiles of rows in parallel; ParallelFor wants >= 32 items. A
+        // one-row operand is read here too when it is not broadcast (a vector's single row).
+        const bool unbroadcast = mc == cols && (mr != 1 || i1 - i0 == 1);
+        if (unbroadcast && m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated()) {
             bool done = false;
             visit_matrix(m, [&](const auto& typed) {
                 using M = std::decay_t<decltype(typed)>;
@@ -228,6 +230,27 @@ namespace {
                     // the double rows: 7.8 ms for a 1024 x 1024 B / B, NumPy 0.9; session 11).
                     dst.resize((i1 - i0) * cols);
                     const uint64_t n = r1 - r0, tile = std::clamp<uint64_t>(n / 32, 1, 32);
+                    if constexpr (std::is_same_v<M, DenseMatrix<bool>>) {
+                        if (n < 32 && !typed.is_transposed() && !typed.is_subview()) {
+                            // A few long rows (a vector): spans of each row unpacked and cast in
+                            // parallel (one thread unpacked a 2^20 bool vector: B / B 11 ms).
+                            const auto* bytes = static_cast<const uint8_t*>(typed.require_mapper()->get_data());
+                            tiles_and_spans(n, cols, 1, [&](uint64_t q0, uint64_t q1, uint64_t jb, uint64_t je) {
+                                bool tmp[1024];
+                                for (uint64_t q = q0; q < q1; ++q) {
+                                    const auto* w = reinterpret_cast<const uint64_t*>(bytes + (r0 + q) * typed.stride_bytes());
+                                    T* out = dst.data() + q * cols;
+                                    for (uint64_t j = jb; j < je; j += 1024) {
+                                        const uint64_t len = std::min<uint64_t>(1024, je - j);
+                                        unpack_bits(w, j, len, tmp);
+                                        for (uint64_t k = 0; k < len; ++k) out[j + k] = tmp[k] ? T(1) : T(0);
+                                    }
+                                }
+                            });
+                            done = true;
+                            return;
+                        }
+                    }
                     std::atomic<bool> ok{true};
                     ParallelFor(0, (n + tile - 1) / tile, [&](size_t t) {
                         const uint64_t a = r0 + t * tile, b = std::min(r1, a + tile);
@@ -245,7 +268,7 @@ namespace {
             if (done) return true;
         }
         if constexpr (std::is_same_v<T, W>) {
-            if (mr != 1 && mc == cols) {  // no broadcast: straight into dst, no copy pass
+            if (unbroadcast) {  // straight into dst, no copy pass
                 dst.resize((i1 - i0) * cols);
                 return pycauset::read_rows(m, r0, r1, dst.data());
             }
@@ -295,6 +318,30 @@ namespace {
                     for (size_t k = k0; k < k1; ++k)
                         dst[k] = complex_half(op(static_cast<std::complex<double>>(pa[k]),
                                                  static_cast<std::complex<double>>(pb[k])));
+                });
+                out.set_scalar(1.0);
+                return;
+            }
+        }
+
+        // Dense operands with any view (transpose, factor, conjugation, broadcast): read straight
+        // from storage in complex128, rounded once, over row tiles x column spans (a vector's
+        // conj view ran on one thread through the row buffers: 50 ms for 2^20 elements).
+        if (!t_c && storage_cols == cols) {
+            StridedReader<std::complex<double>> ra, rb;
+            if (make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
+                constexpr uint64_t TILE = 64;
+                tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
+                    std::complex<double> bufa[TILE], bufb[TILE];
+                    for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
+                        const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
+                        for (uint64_t i = i0; i < i1; ++i) {
+                            ra.row(i, j0, j1, bufa);
+                            rb.row(i, j0, j1, bufb);
+                            complex_half* o = dst + i * cols + j0;
+                            for (uint64_t k = 0; k < j1 - j0; ++k) o[k] = complex_half(op(bufa[k], bufb[k]));
+                        }
+                    }
                 });
                 out.set_scalar(1.0);
                 return;
@@ -365,12 +412,14 @@ namespace {
             if ((!pa && !load_rows<T>(a, i0, i1, cols, ba)) || (!pb && !load_rows<T>(b, i0, i1, cols, bb))) return false;
             const T* xa = pa ? pa + i0 * cols : ba.data();
             const T* xb = pb ? pb + i0 * cols : bb.data();
-            ParallelFor(i0, i1, [&](size_t ii) {
-                const uint64_t i = static_cast<uint64_t>(ii);
-                const T* x = xa + (i - i0) * cols;
-                const T* y = xb + (i - i0) * cols;
-                const auto [lo, hi] = range(i);
-                for (uint64_t j = lo; j < hi; ++j) write(i, j, static_cast<T>(op(x[j], y[j])));
+            // Rows x column spans (a vector's one row ran on one thread).
+            tiles_and_spans(i1 - i0, cols, 1, [&](uint64_t r0, uint64_t r1, uint64_t jb, uint64_t je) {
+                for (uint64_t i = i0 + r0; i < i0 + r1; ++i) {
+                    const T* x = xa + (i - i0) * cols;
+                    const T* y = xb + (i - i0) * cols;
+                    const auto [lo, hi] = range(i);
+                    for (uint64_t j = std::max(lo, jb); j < std::min(hi, je); ++j) write(i, j, static_cast<T>(op(x[j], y[j])));
+                }
             });
         }
         return true;
@@ -679,11 +728,10 @@ namespace {
             if (res_plain && make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
                 T* res_data = res_dense->data();
                 constexpr uint64_t TILE = 64;
-                const uint64_t row_tiles = (rows + TILE - 1) / TILE;
-                ParallelFor(0, row_tiles, [&](size_t rt) {
-                    const uint64_t i0 = rt * TILE, i1 = std::min<uint64_t>(rows, i0 + TILE);
-                    for (uint64_t j0 = 0; j0 < cols; j0 += TILE) {
-                        const uint64_t j1 = std::min<uint64_t>(cols, j0 + TILE);
+                // Row tiles x column spans: a vector (one row) ran on one thread.
+                tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
+                    for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
+                        const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
                         T bufa[TILE];
                         T bufb[TILE];
                         const uint64_t w = j1 - j0;

@@ -10,6 +10,7 @@
 #include <vector>
 #include <algorithm>
 #include <atomic>
+#include <memory>
 
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -59,6 +60,41 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     const uint64_t cols = a.cols();
     using In = std::decay_t<decltype(m.get(0, 0))>;
     if constexpr (has_raw_rows_v<In, Src>) {
+        // A few long rows (a vector is one row, Adding Operations §7): the stored values in one
+        // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
+        // vector on one thread (a scaled float64 vector read 1.8 ms; session 11).
+        if (i1 - i0 < 32 && (i1 - i0) * cols >= (uint64_t{1} << 19)) {
+            if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+                // Dense storage (windows, transposes): straight from it, no copy of the rows (an
+                // operand-sized buffer costs its page faults: 8 MB, ~3 ms).
+                const uint64_t bc = m.base_cols();
+                const In* base = m.data() + m.row_offset() * bc + m.col_offset();
+                const bool tr = m.is_transposed();
+                const uint64_t spans = std::clamp<uint64_t>(cols >> 14, 1, 64), span = (cols + spans - 1) / spans;
+                ParallelFor(0, (i1 - i0) * spans, [&](size_t t) {
+                    const uint64_t i = i0 + t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
+                    W* out = dst + (i - i0) * cols;
+                    if (!tr) {
+                        const In* __restrict r = base + i * bc;
+                        for (uint64_t j = j0; j < j1; ++j) out[j] = logical_of<W>(r[j], s, conj);
+                    } else {
+                        for (uint64_t j = j0; j < j1; ++j) out[j] = logical_of<W>(base[j * bc + i], s, conj);
+                    }
+                });
+                return;
+            }
+            const uint64_t len = (i1 - i0) * cols;
+            std::unique_ptr<In[]> raw(new In[len]);
+            if (raw_rows<In>(m, i0, i1, raw.get())) {
+                const In* __restrict rr = raw.get();
+                ParallelForRange(0, len, [&](size_t q0, size_t q1) {
+                    for (size_t q = q0; q < q1; ++q) dst[q] = logical_of<W>(rr[q], s, conj);
+                });
+                if (anti)
+                    for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = W(0);
+                return;
+            }
+        }
         // At least 32 tiles when there are rows for it: ParallelFor runs fewer items inline.
         const uint64_t TILE = std::clamp<uint64_t>((i1 - i0) / 32, 1, 32);
         const uint64_t tiles = (i1 - i0 + TILE - 1) / TILE;

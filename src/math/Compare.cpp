@@ -252,46 +252,44 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                 if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
                     std::unique_ptr<MatrixBase> h;
                     const T* x = nullptr;
-                    const bool tiled = !tile::plain_dense<T>(m) && tile::bulk_readable<T>(m);
+                    const bool few_long = rows < 32 && cols >= (uint64_t{1} << 15);
+                    const bool tiled = !tile::plain_dense<T>(m) && tile::bulk_readable<T>(m) && !few_long;
                     if (!tiled) {
                         if (!tile::plain_dense<T>(m)) h = convert(m, dt);
                         x = static_cast<const DenseMatrix<T>&>(h ? *h : m).data();
+                    }
+                    // Row i's columns [j0, j1) (j0 a multiple of 64) from its values xr. An integer
+                    // scalar that fits the integer dtype compares in it (exact; the mixed
+                    // int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x NumPy). One
+                    // outside it gives every element the same answer.
+                    auto emit = [&](uint64_t i, const T* xr, uint64_t j0, uint64_t j1) {
+                        uint64_t* w = words + i * stride + j0 / 64;
+                        const uint64_t len = j1 - j0;
+                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                            if (std::in_range<T>(k)) {
+                                const T kk = static_cast<T>(k);
+                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(xr[j0 + j], kk); });
+                            } else {
+                                const bool all = cmp<O>(std::numeric_limits<T>::min(), k);
+                                const uint64_t nw = (len + 63) / 64;
+                                const uint64_t tail = len % 64 ? (uint64_t{1} << (len % 64)) - 1 : ~uint64_t{0};
+                                for (uint64_t q = 0; q < nw; ++q) w[q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
+                            }
+                        } else {
+                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(xr[j0 + j], k); });
+                        }
+                    };
+                    if (x) {
+                        tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) { emit(i, x + i * cols, j0, j1); });
+                        return 0;
                     }
                     const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
                     std::atomic<bool> ok{true};
                     ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
                         const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                        std::unique_ptr<T[]> buf;
-                        const T* xs = x ? x + r0 * cols : nullptr;
-                        if (!xs) {
-                            buf.reset(new T[(r1 - r0) * cols]);
-                            if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
-                            xs = buf.get();
-                        }
-                        // An integer scalar that fits the integer dtype compares in it (exact; the
-                        // mixed int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x
-                        // NumPy). One outside it gives every element the same answer.
-                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                            if (std::in_range<T>(k)) {
-                                const T kk = static_cast<T>(k);
-                                for (uint64_t i = r0; i < r1; ++i) {
-                                    const T* xr = xs + (i - r0) * cols;
-                                    row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], kk); });
-                                }
-                            } else {
-                                const bool all = cmp<O>(std::numeric_limits<T>::min(), k);
-                                const uint64_t nw = (cols + 63) / 64;
-                                const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
-                                for (uint64_t i = r0; i < r1; ++i)
-                                    for (uint64_t q = 0; q < nw; ++q)
-                                        words[i * stride + q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
-                            }
-                        } else {
-                            for (uint64_t i = r0; i < r1; ++i) {
-                                const T* xr = xs + (i - r0) * cols;
-                                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(xr[j], k); });
-                            }
-                        }
+                        std::unique_ptr<T[]> buf(new T[(r1 - r0) * cols]);
+                        if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
+                        for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols);
                     });
                     if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
                 } else {
@@ -578,11 +576,11 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         const uint64_t stride = out->stride_bytes() / 8;
         with_op(op, [&](auto oc) {
             constexpr CompareOp O = decltype(oc)::value;
-            ParallelFor(0, rows, [&](size_t i) {
+            tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
                 const auto* xr = x + (ar ? 0 : i) * ac;
                 const auto* yr = y + (br ? 0 : i) * bc;
-                row_bits(words + i * stride, cols,
-                         [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j], yr[bcb ? 0 : j]); });
+                row_bits(words + i * stride + j0 / 64, j1 - j0,
+                         [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j0 + j], yr[bcb ? 0 : j0 + j]); });
             });
             return 0;
         });
@@ -640,6 +638,52 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         });
         if (done) {
             debug_trace::set_last("cpu.compare.tiles");
+            return out;
+        }
+    }
+    // Two dense operands of one dtype in their storage layout (not transposed, not windows) with
+    // views (factors, conjugation): each element through the view rule straight from storage, in
+    // the wide type the general kernel reads (complex128, or float64 where it holds every value:
+    // not int64 / uint64). The general kernel copied both operands whole first (x.conj() == y of
+    // 2^20 complex128 took 27 ms, NumPy 1.8; a fresh 16 MB copy pays its page faults; session 11).
+    auto layout = [&](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && !m.is_transposed() && !m.is_subview() && m.rows() == rows &&
+               m.cols() == cols && m.cols() == m.base_cols();
+    };
+    if (da == b.get_data_type() && da != DataType::BIT && da != DataType::INT64 && da != DataType::UINT64 &&
+        layout(a) && layout(b)) {
+        visit_dtype(da, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (!std::is_same_v<T, bool>) {
+                const auto* ma = dynamic_cast<const DenseMatrix<T>*>(&a);
+                const auto* mb = dynamic_cast<const DenseMatrix<T>*>(&b);
+                if (!ma || !mb) return;
+                const T* x = ma->data();
+                const T* y = mb->data();
+                const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
+                const bool ca = a.is_conjugated(), cb = b.is_conjugated();
+                uint64_t* words = out->data();
+                const uint64_t stride = out->stride_bytes() / 8;
+                with_op(op, [&](auto oc) {
+                    constexpr CompareOp O = decltype(oc)::value;
+                    tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
+                        const T* xr = x + i * cols + j0;
+                        const T* yr = y + i * cols + j0;
+                        row_bits(words + i * stride + j0 / 64, j1 - j0, [&](uint64_t j) {
+                            if constexpr (is_complex_storage_v<T>) {
+                                return cmp<O>(view_value(xr[j], sa, ca), view_value(yr[j], sb, cb));
+                            } else {
+                                return cmp<O>(view_value(xr[j], sa, ca).real(), view_value(yr[j], sb, cb).real());
+                            }
+                        });
+                    });
+                    return 0;
+                });
+                done = true;
+            }
+        });
+        if (done) {
+            debug_trace::set_last("cpu.compare.views");
             return out;
         }
     }

@@ -516,11 +516,12 @@ std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b,
     const uint64_t* px = x.data();
     const uint64_t* py = y.data();
     debug_trace::set_last("cpu.bitwise.counts");
-    ParallelFor(0, rows, [&](size_t i) {
+    // Rows x word-aligned column spans (a vector is one row: B + B at 2^20 ran on one thread).
+    tile::row_spans(rows, cols, [&](uint64_t i, uint64_t jb, uint64_t je) {
         const uint64_t* wx = px + i * stride;
         const uint64_t* wy = py + i * stride;
         int32_t* row = z + i * cols;
-        for (uint64_t j0 = 0; j0 < cols; j0 += 64) {
+        for (uint64_t j0 = jb; j0 < je; j0 += 64) {
             const uint64_t u = wx[j0 / 64], v = wy[j0 / 64];
             const uint64_t len = std::min<uint64_t>(64, cols - j0);
             for (uint64_t k = 0; k < len; ++k)

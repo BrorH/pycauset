@@ -4327,3 +4327,64 @@ def test_complex_vector_reductions_and_conjugate_dot_in_parallel(dt):
     for got, want in ((pc.dot(X.conj(), Y), np.dot(x.conj(), y)), (pc.dot(X, Y.conj()), np.dot(x, y.conj())),
                       (pc.dot(X.conj(), Y.conj()), np.dot(x.conj(), y.conj()))):
         np.testing.assert_allclose(complex(np.asarray(got).ravel()[0]), want, rtol=tol)
+
+
+def _np_of(v):
+    return np.asarray(v).ravel()
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "float64", "complex_float16", "complex64", "complex128", "int16",
+                                "uint64"])
+def test_long_vectors_in_parallel_spans(dt):
+    # Session 11 (vectors, Adding Operations §7): a vector is one long row, and the row-parallel
+    # kernels (element-wise with a view, the row readers, comparisons, bool counts, the exact
+    # 64-bit integer path) ran it on one thread; the readers also copied it whole first. Spans
+    # of a row in parallel, values unchanged: checked here against NumPy past the span size,
+    # n not a multiple of 64 (the bit words' tails).
+    n = 600_001
+    rng = np.random.default_rng(7)
+    cplx = dt.startswith("complex")
+    np_dt = {"complex_float16": np.complex64}.get(dt, dt)
+    a = rng.integers(1, 9, n).astype(np_dt)
+    b = rng.integers(1, 9, n).astype(np_dt)
+    if cplx:
+        a = (a + 1j * rng.integers(1, 9, n)).astype(np_dt)
+        b = (b + 1j * rng.integers(1, 9, n)).astype(np_dt)
+    X, Y = pc.vector(a, dtype=dt), pc.vector(b, dtype=dt)
+    views = [(X, a, Y, b)]
+    if dt not in ("int16", "uint64"):
+        views += [(X * 2.0, a * 2, Y * 0.5, b * 0.5), (X.conj(), a.conj(), Y, b)]
+    for XV, av, YV, bv in views:
+        tol = 2e-3 if "16" in dt else 1e-12
+        ea, eb = (av.astype(np.int64), bv.astype(np.int64)) if dt in ("int16", "uint64") else (av, bv)  # exact
+        for got, want in ((XV + YV, ea + eb), (XV - YV, ea - eb), (XV * YV, ea * eb)):
+            np.testing.assert_allclose(_np_of(got), want, rtol=tol)
+        for got, want in ((XV == YV, av == bv), (XV == XV, np.ones(n, bool))):
+            assert np.array_equal(_np_of(got), want)
+        if not cplx:
+            assert np.array_equal(_np_of(XV < YV), av < bv) and np.array_equal(_np_of(XV >= 3), av >= 3)
+        if "16" not in dt:  # (a half-precision dot of 600,001 products overflows, as NumPy's)
+            rt = 1e-5 if dt in ("float32", "complex64") else 1e-12
+            np.testing.assert_allclose(complex(pc.dot(XV, YV)), np.dot(av.astype(np.complex128), bv), rtol=rt)
+    if dt == "uint64":
+        # Exact past NumPy's wrapping: the range fits int64, so no 128-bit path is needed.
+        np.testing.assert_array_equal(_np_of(X - Y), a.astype(np.int64) - b.astype(np.int64))
+        np.testing.assert_array_equal(_np_of(-X), -a.astype(np.int64))
+        np.testing.assert_array_equal(_np_of(3 - X), 3 - a.astype(np.int64))
+        big = pc.vector(np.full(3, 2**64 - 1, dtype=np.uint64))
+        with pytest.raises(OverflowError):
+            big - pc.vector(np.array([-1, 0, 1], dtype=np.int64))
+
+
+def test_long_bool_vectors_count_and_divide_in_spans():
+    n = 600_001
+    rng = np.random.default_rng(8)
+    a, b = rng.random(n) < 0.5, rng.random(n) < 0.5
+    X, Y = pc.vector(a), pc.vector(b)
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        assert int(pc.dot(X, Y)) == int(np.count_nonzero(a & b))
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        np.testing.assert_array_equal(_np_of(X + Y), a.astype(np.int32) + b.astype(np.int32))
+    with pytest.warns(pc.PyCausetDTypeWarning):
+        np.testing.assert_array_equal(_np_of(X - Y), a.astype(np.int32) - b.astype(np.int32))
+    assert np.array_equal(_np_of(X == Y), a == b) and np.array_equal(_np_of(X < Y), a < b)

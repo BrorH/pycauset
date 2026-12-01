@@ -291,8 +291,12 @@ enum class Ew { Add, Sub, Mul, Div };
 // actual overflow. bool + bool counting keeps its int32 (F1.4b).
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file);
 
+// `range` is the result's exact range (the operands' extremes): when the target holds all of it,
+// no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
+// 128-bit arithmetic and no check, and they vectorize (uint64 - uint64 into int64: 12 ms at 2^20,
+// NumPy's wrapping 1.0; session 11). Rows x column spans: a vector is one row.
 static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed,
-                                                             const std::pair<uint64_t, uint64_t>& shape) {
+                                                             const std::pair<uint64_t, uint64_t>& shape, const IntRange& range) {
     const auto [rows, cols] = shape;
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
     std::unique_ptr<MatrixBase> ha, hb;
@@ -308,15 +312,33 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     auto val = [](const std::vector<int64_t>& v, bool u, uint64_t k) -> int128 {
         return u ? static_cast<int128>(static_cast<uint64_t>(v[k])) : static_cast<int128>(v[k]);
     };
-    ParallelFor(0, rows, [&](size_t i) {
-        for (uint64_t j = 0; j < cols; ++j) {
-            const uint64_t ka = (a.rows() == 1 ? 0 : i) * a.cols() + (a.cols() == 1 ? 0 : j);
-            const uint64_t kb = (b.rows() == 1 ? 0 : i) * b.cols() + (b.cols() == 1 ? 0 : j);
-            const int128 p = val(x, ua, ka), q = val(y, ub, kb);
+    const bool fits = range.lo >= lo && range.hi <= hi;
+    // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants may alias).
+    uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data())
+                              : static_cast<DenseMatrix<uint64_t>&>(*out).data();
+    const uint64_t spans = rows >= 32 ? 1 : std::clamp<uint64_t>(cols >> 14, 1, 64);
+    const uint64_t span = (cols + spans - 1) / spans;
+    ParallelFor(0, rows * spans, [&](size_t t) {
+        const uint64_t i = t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
+        const uint64_t sa = a.cols() == 1 ? 0 : 1, sb = b.cols() == 1 ? 0 : 1;
+        const uint64_t ra = (a.rows() == 1 ? 0 : i) * a.cols(), rb = (b.rows() == 1 ? 0 : i) * b.cols();
+        uint64_t* __restrict o = dst + i * cols;
+        if (fits) {
+            const int64_t* __restrict xp = x.data() + ra;
+            const int64_t* __restrict yp = y.data() + rb;
+            auto loop = [&](auto f) {
+                for (uint64_t j = j0; j < j1; ++j) o[j] = f(static_cast<uint64_t>(xp[j * sa]), static_cast<uint64_t>(yp[j * sb]));
+            };
+            if (op == Ew::Add) loop([](uint64_t p, uint64_t q) { return p + q; });
+            else if (op == Ew::Sub) loop([](uint64_t p, uint64_t q) { return p - q; });
+            else loop([](uint64_t p, uint64_t q) { return p * q; });
+            return;
+        }
+        for (uint64_t j = j0; j < j1; ++j) {
+            const int128 p = val(x, ua, ra + j * sa), q = val(y, ub, rb + j * sb);
             const int128 r = op == Ew::Add ? p + q : op == Ew::Sub ? p - q : p * q;  // |p|, |q| < 2^64: exact
             if (r < lo || r > hi) { overflow = true; return; }
-            if (to_signed) static_cast<DenseMatrix<int64_t>&>(*out).data()[i * cols + j] = static_cast<int64_t>(r);
-            else static_cast<DenseMatrix<uint64_t>&>(*out).data()[i * cols + j] = static_cast<uint64_t>(r);
+            o[j] = static_cast<uint64_t>(r);
         }
     });
     if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
@@ -338,7 +360,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         // type could wrap it): int64 when the result's range fits it, otherwise uint64 when it is
         // non-negative; an element past the chosen type raises OverflowError.
         const bool to_signed = bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0;
-        return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name));
+        return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
@@ -352,7 +374,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         return elementwise_entry(op, *wa, *wb, result_file);
     }
     const bool to_signed = r.lo < 0 || !is_unsigned_int_dtype(floor);
-    return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name));
+    return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
 }
 
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
@@ -450,6 +472,67 @@ std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const Matrix
 
 
 
+// a . b of two dense vectors of one dtype with any views (factors, conjugation), in Acc (double
+// for real dtypes, complex<double> for complex ones): fixed blocks in parallel, each element
+// through the view rule (ViewValue.hpp) straight from storage, summed in block order. NumPy
+// scales each element first too; this keeps the scaled values in double (complex64 times a
+// factor: not rounded to complex64 first). The typed reader copied both vectors whole: an
+// operand-sized buffer costs its page faults (8 MB: ~3 ms), a scaled float64 dot took 8.1 ms
+// (NumPy 0.17) and a scaled complex128 one 3.9 (NumPy 0.37; session 11). Null: not this case.
+template <typename Acc>
+static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
+    constexpr bool kComplexAcc = std::is_same_v<Acc, std::complex<double>>;
+    const DataType dt = a.get_data_type();
+    if (dt != b.get_data_type() || dt == DataType::BIT || a.get_structure() != Structure::VECTOR ||
+        b.get_structure() != Structure::VECTOR || is_complex_dtype(dt) != kComplexAcc)
+        return std::nullopt;
+    if constexpr (!kComplexAcc)
+        if (a.get_scalar().imag() != 0.0 || b.get_scalar().imag() != 0.0) return std::nullopt;
+    std::optional<Acc> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            const auto* va = dynamic_cast<const DenseVector<T>*>(&a);
+            const auto* vb = dynamic_cast<const DenseVector<T>*>(&b);
+            if (!va || !vb) return;
+            const T* x = va->data();
+            const T* y = vb->data();
+            const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
+            const bool ca = a.is_conjugated(), cb = b.is_conjugated();
+            const uint64_t n = a.size();
+            constexpr uint64_t kBlock = uint64_t{1} << 14;
+            const uint64_t blocks = (n + kBlock - 1) / kBlock;
+            std::vector<Acc> part(std::max<uint64_t>(blocks, 1), Acc(0));
+            ParallelFor(0, blocks, [&](size_t blk) {
+                const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+                if constexpr (kComplexAcc) {
+                    double sr = 0.0, si = 0.0;
+                    for (uint64_t i = i0; i < i1; ++i) {
+                        const std::complex<double> p = view_value(x[i], sa, ca), q = view_value(y[i], sb, cb);
+                        sr += p.real() * q.real() - p.imag() * q.imag();  // NumPy's plain product
+                        si += p.real() * q.imag() + p.imag() * q.real();
+                    }
+                    part[blk] = Acc(sr, si);
+                } else {
+                    double s0 = 0.0, s1 = 0.0;
+                    uint64_t i = i0;
+                    for (; i + 2 <= i1; i += 2) {
+                        s0 += view_value(x[i], sa, ca).real() * view_value(y[i], sb, cb).real();
+                        s1 += view_value(x[i + 1], sa, ca).real() * view_value(y[i + 1], sb, cb).real();
+                    }
+                    for (; i < i1; ++i) s0 += view_value(x[i], sa, ca).real() * view_value(y[i], sb, cb).real();
+                    part[blk] = s0 + s1;
+                }
+            });
+            Acc acc(0);
+            for (const Acc& p : part) acc += p;
+            out = acc;
+        }
+    });
+    if (out) debug_trace::set_last("cpu.dot.views");
+    return out;
+}
+
 // a . b in float64 for two real vectors whose dot is float64 (dot() below): the dense kernel
 // (fixed blocks, thread-count independent), the unit-vector rule, the typed reader.
 static double dot_real(const VectorBase& a, const VectorBase& b) {
@@ -461,6 +544,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     if (plain(a) && plain(b) && dt_a == dt_b && (dt_a == DataType::FLOAT64 || dt_a == DataType::FLOAT32)) {
         return ComputeContext::instance().get_device()->dot(a, b);
     }
+    if (const auto r = dot_views<double>(a, b)) return *r;
     // A unit vector (finite factor): sum_i u_i y_i is u_k y_k plus terms 0 * y_i, which are 0
     // unless y_i is inf or NaN (then NaN, as NumPy computes them). Same value as the full loop
     // below (it accumulates from +0.0, so a -0.0 product gives +0.0 there too); O(n) reads of y
@@ -542,12 +626,30 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
             }
         }
     }
-    // Every other dtype and view: the typed row reader over the 1 x n bridge.
+    // Every other dtype and view: the typed row reader over the 1 x n bridge, summed in fixed
+    // blocks in parallel, added in block order (one thread summed 2^20 products: a scaled
+    // float64 dot 8.1 ms, NumPy 0.17; session 11).
     std::vector<double> x(a.size()), y(b.size());
     if (read_rows(*as_row_matrix(a), 0, 1, x.data()) && read_rows(*as_row_matrix(b), 0, 1, y.data())) {
         debug_trace::set_last("cpu.dot.typed");
+        constexpr uint64_t kBlock = uint64_t{1} << 14;
+        const uint64_t n = x.size(), blocks = (n + kBlock - 1) / kBlock;
+        std::vector<double> part(std::max<uint64_t>(blocks, 1), 0.0);
+        ParallelFor(0, blocks, [&](size_t blk) {
+            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+            const double* __restrict xp = x.data();
+            const double* __restrict yp = y.data();
+            double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+            uint64_t i = i0;
+            for (; i + 4 <= i1; i += 4) {
+                s0 += xp[i] * yp[i]; s1 += xp[i + 1] * yp[i + 1];
+                s2 += xp[i + 2] * yp[i + 2]; s3 += xp[i + 3] * yp[i + 3];
+            }
+            for (; i < i1; ++i) s0 += xp[i] * yp[i];
+            part[blk] = (s0 + s1) + (s2 + s3);
+        });
         double acc = 0.0;
-        for (uint64_t i = 0; i < x.size(); ++i) acc += x[i] * y[i];
+        for (const double p : part) acc += p;
         return acc;
     }
     throw std::logic_error("dot: the typed reader could not read a real vector");
@@ -639,10 +741,21 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
     if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
     // Conjugated operands too (review session 11: x.conj() @ y went to the generic product,
     // 25x NumPy's time): conj is exact, so conj(x) . y is ?dotc's sum, x . conj(y) the same with
-    // the operands swapped, and conj(x) . conj(y) = conj(x . y). A factor other than 1 is not
-    // taken (NumPy rounds each scaled element first).
-    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0))
-        return nullptr;
+    // the operands swapped, and conj(x) . conj(y) = conj(x . y). With a factor other than 1 each
+    // element goes through the view rule first, as NumPy scales each element (dot_views).
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) {
+        // A factor: each element through the view rule (dot_views).
+        const auto z = dot_views<std::complex<double>>(a, b);
+        if (!z) return nullptr;
+        if (r == DataType::COMPLEX_FLOAT64) {
+            auto res = std::make_unique<DenseMatrix<std::complex<double>>>(1, 1, std::string());
+            res->data()[0] = *z;
+            return res;
+        }
+        auto res = std::make_unique<DenseMatrix<std::complex<float>>>(1, 1, std::string());
+        res->data()[0] = std::complex<float>(*z);
+        return res;
+    }
     const bool ca = a.is_conjugated(), cb = b.is_conjugated();
     std::unique_ptr<MatrixBase> out;
     auto run = [&](auto tag) {
@@ -705,6 +818,35 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
         return out;
     }
     const DataType da = a.get_data_type(), db = b.get_data_type();
+    // Two bool vectors (packed bits, no factor): the count of common set bits, popcount(a & b)
+    // over the words in parallel blocks; matmul's int32 (the general 1 x n @ n x 1 bit product
+    // transposed the column first: 11.7 ms at n = 2^20; session 11).
+    if (da == DataType::BIT && db == DataType::BIT && r == DataType::INT32) {
+        const auto* va = dynamic_cast<const DenseVector<bool>*>(&a);
+        const auto* vb = dynamic_cast<const DenseVector<bool>*>(&b);
+        const auto one = std::complex<double>(1.0, 0.0);
+        if (va && vb && a.get_scalar() == one && b.get_scalar() == one && a.size() <= uint64_t{INT32_MAX}) {
+            const uint64_t n = a.size(), words = n / 64, tail = n % 64;
+            const uint64_t* wa = va->data();
+            const uint64_t* wb = vb->data();
+            constexpr uint64_t kBlock = uint64_t{1} << 12;  // words
+            const uint64_t blocks = (words + kBlock - 1) / kBlock;
+            std::vector<uint64_t> part(std::max<uint64_t>(blocks, 1), 0);
+            ParallelFor(0, blocks, [&](size_t blk) {
+                const uint64_t w0 = blk * kBlock, w1 = std::min(words, w0 + kBlock);
+                uint64_t c = 0;
+                for (uint64_t w = w0; w < w1; ++w) c += static_cast<uint64_t>(std::popcount(wa[w] & wb[w]));
+                part[blk] = c;
+            });
+            uint64_t count = 0;
+            for (const uint64_t p : part) count += p;
+            if (tail) count += static_cast<uint64_t>(std::popcount(wa[words] & wb[words] & ((uint64_t{1} << tail) - 1)));
+            auto out = std::make_unique<DenseMatrix<int32_t>>(1, 1, std::string());
+            out->data()[0] = static_cast<int32_t>(count);
+            debug_trace::set_last("cpu.dot.bits");
+            return out;
+        }
+    }
     if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
         if (auto out = int_dot(a, b, r)) return out;
     if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32)

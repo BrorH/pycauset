@@ -171,8 +171,9 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         const double* src = static_cast<const DenseMatrix<double>&>(*wide).data();
         auto out = std::make_unique<DenseMatrix<pycauset::float16_t>>(rows, cols, std::string());
         pycauset::float16_t* dst = out->data();
-        ParallelFor(0, rows, [&](size_t i) {
-            for (uint64_t j = 0; j < cols; ++j) dst[i * cols + j] = pycauset::float16_t(src[i * cols + j]);
+        // Flat 16K-element blocks (rows in parallel ran a vector, one row, on one thread).
+        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) dst[k] = pycauset::float16_t(src[k]);
         });
         return out;
     }

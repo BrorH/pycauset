@@ -2,6 +2,7 @@
 // Internal to src/compute/cpu: include after the solver headers, not part of the public API.
 #pragma once
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -161,7 +163,7 @@ namespace pycauset::cpu_detail {
     // result; real operands into a real float result; integer operands into an integer result.
     template <typename T, typename U>
     constexpr bool strided_supported_v =
-        is_std_complex_v<T> || (!is_std_complex_v<U> && (!std::is_integral_v<T> || std::is_integral_v<U>));
+        is_std_complex_v<T> || (!pycauset::is_complex_storage_v<U> && (!std::is_integral_v<T> || std::is_integral_v<U>));
 
     template <typename T, typename U>
     bool try_strided(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
@@ -211,8 +213,25 @@ namespace pycauset::cpu_detail {
             case DataType::FLOAT64: return try_strided<T, double>(m, rows, cols, r);
             case DataType::COMPLEX_FLOAT32: return try_strided<T, std::complex<float>>(m, rows, cols, r);
             case DataType::COMPLEX_FLOAT64: return try_strided<T, std::complex<double>>(m, rows, cols, r);
-            default: return false;  // bit, float16, complex16: per-element path
+            case DataType::FLOAT16: return try_strided<T, pycauset::float16_t>(m, rows, cols, r);
+            case DataType::COMPLEX_FLOAT16: return try_strided<T, pycauset::complex_half>(m, rows, cols, r);
+            default: return false;  // bits: the row readers
         }
+    }
+
+    // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A
+    // vector is one long row (Adding Operations §7): a few row tiles split their columns into
+    // spans of 16K elements, so the pool gets work (ParallelFor runs fewer than 32 items inline,
+    // as any loop below 2^19 elements).
+    template <typename F>
+    void tiles_and_spans(uint64_t rows, uint64_t cols, uint64_t tile, F&& fn) {
+        const uint64_t row_tiles = (rows + tile - 1) / tile;
+        const uint64_t spans = row_tiles >= 32 ? 1 : std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
+        const uint64_t span = (cols + spans - 1) / spans;
+        ParallelFor(0, row_tiles * spans, [&](size_t task) {
+            const uint64_t rt = task / spans, sp = task % spans;
+            fn(rt * tile, std::min(rows, rt * tile + tile), sp * span, std::min(cols, sp * span + span));
+        });
     }
 
 }  // namespace pycauset::cpu_detail

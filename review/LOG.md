@@ -1474,4 +1474,20 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   conjugated sum, 0.7 ms. Also run in session 11: the operand fuzz with lazy results off (600
   cases) and products of random operand kinds with save / load round trips (900 cases): clean.
   `test_complex_vector_reductions_and_conjugate_dot_in_parallel`.
+- Vectors (session 11, PLAN 6.7 / N.1b): a vector is one long row, and the kernels that split
+  work by rows ran it on one thread; several also copied it whole first, and a fresh
+  operand-sized buffer pays its page faults (8 MB: ~3 ms, several NumPy passes). Fixed, measured
+  at 2^20 elements against NumPy on the same logical data: element-wise with views (dense
+  strided kernel over row tiles x column spans; float16 / complex32 operands in the strided
+  reader: complex32 conj + 50 -> 3.9 ms), the row reader (a few long dense rows read straight
+  from storage over spans, no copy), comparisons (word-aligned spans; dense views compared
+  through the view rule from storage: complex128 conj == 27 -> 2.7 ms, NumPy 1.8), bool
+  counts and bool / bool (spans; 18 -> 4.8 ms, NumPy 1.2; a conj-flagged bool vector still 13: open), the exact 64-bit integer paths (when the
+  result's exact range fits the target, + - * modulo 2^64 with no 128-bit arithmetic or check:
+  uint64 - uint64 12 -> 3.8 ms, NumPy's wrapping 1.0), complex scalar ops with a conj / complex
+  factor view (from storage, no complex128 copy: 14.5 -> 1.6 ms, NumPy 1.3), half-precision
+  results rounded in flat blocks, and dot: bool . bool by popcount (11.7 -> 0.03 ms), any views
+  of one dtype through the view rule in blocks (scaled float64 8.1 -> 0.54 ms, NumPy 0.17).
+  Adding Operations §6: read operands in place, not copied. `test_long_vectors_in_parallel_spans`,
+  `test_long_bool_vectors_count_and_divide_in_spans`.
 
