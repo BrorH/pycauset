@@ -4124,3 +4124,16 @@ def test_single_precision_structured_matvec_reads_the_packed_storage(dtype):
             assert y.dtype == dtype
             np.testing.assert_allclose(to_np(y), r.astype(wide) @ x.astype(wide), rtol=1e-4, atol=1e-3)
             np.testing.assert_allclose(to_np(X @ Mv), x.astype(wide) @ r.astype(wide), rtol=1e-4, atol=1e-3)
+
+
+def test_complex_multiple_of_a_real_symmetric_family_matrix_runs_on_the_rows():
+    # Session 11: 1j * (K - K.T) (the Pauli-Jordan operator from a propagator) widened a real
+    # antisymmetric matrix to complex through get / set on one thread: 39 ms at n = 2000 (NumPy
+    # 26). The stored rows now convert in parallel; the values and the class are unchanged.
+    C = pc.causet(n=150, seed=7).C
+    K = pc.compute_k(C, 3.0)
+    for X, kind in ((K - K.T, "AntiSymmetricMatrix"), (K + K.T, "SymmetricMatrix")):
+        x = to_np(X)
+        for R, want in ((1j * X, 1j * x), (X * (2 - 1j), x * (2 - 1j)), (X * 2.0, x * 2.0)):
+            assert type(R).__name__ == kind
+            np.testing.assert_array_equal(to_np(R), want)

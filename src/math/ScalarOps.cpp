@@ -442,6 +442,27 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                     return out;
                 }
             }
+            // A widening (real to float64 / complex128: 1j * (K - K.T), the Pauli-Jordan operator):
+            // the stored rows in parallel, each converted and mapped (serial get / set: 39 ms for an
+            // n = 2000 antisymmetric float64, NumPy's 1j * A 26; session 11). An antisymmetric
+            // result keeps a +0 diagonal (F-078).
+            if constexpr (!std::is_same_v<R, In> && !std::is_same_v<In, bool> &&
+                          (std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>)) {
+                if (!a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
+                    !(anti && a.is_transposed())) {
+                    const auto* in_base = static_cast<const char*>(src.require_mapper()->get_data());
+                    auto* out_base = static_cast<char*>(out->require_mapper()->get_data());
+                    const R s_local = sv;
+                    ParallelFor(0, rows, [&](size_t i) {
+                        const In* __restrict xr = reinterpret_cast<const In*>(in_base + src.get_row_offset(i));
+                        R* __restrict zr = reinterpret_cast<R*>(out_base + out->get_row_offset(i));
+                        const uint64_t len = cols - i;
+                        for (uint64_t k = 0; k < len; ++k) zr[k] = apply<R>(op, convert_in<R>(xr[k]), s_local);
+                        if (anti) zr[0] = R(0);
+                    });
+                    return out;
+                }
+            }
             for (uint64_t i = 0; i < rows; ++i) {
                 for (uint64_t j = anti ? i + 1 : i; j < cols; ++j) {
                     out->set(i, j, apply<R>(op, convert_in<R>(read(i, j)), sv));

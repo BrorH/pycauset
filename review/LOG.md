@@ -1407,4 +1407,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   / complex128 storage only): the packed kernel now runs in the result type (?sdot / ?cdotu for
   the gathers), for triangles, the symmetric family and diagonals of the result dtype. A float32
   symmetric matvec at n = 1024: 0.67 -> 0.24 ms. `test_single_precision_structured_matvec_reads_the_packed_storage`.
+- Session 11 (the Pauli-Jordan pipeline at n = 2000: K by compute_k 53 ms vs NumPy 240,
+  eigvalsh 632 vs 714, eigh 3.6 s vs 3.2 s): `1j * (K - K.T)` widened the real antisymmetric
+  matrix to complex through get / set on one thread (39 ms, NumPy 26): the stored rows convert in
+  parallel (7 ms). `test_complex_multiple_of_a_real_symmetric_family_matrix_runs_on_the_rows`.
 
