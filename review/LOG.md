@@ -1458,4 +1458,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   reader is serial; needs a column-range reader), left open. Step 6: Adding Operations §1, §4
   (the normaliser), the shared-tools table and the performance notes rewritten around
   `rows_operand`. `test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk`.
+- Differential fuzz (session 11) of this session's paths against NumPy: random operands (eleven
+  kinds incl. closures, cast views and bool symmetric; plain, transposed, scaled, negated; nine
+  dtypes; sizes around 64) through comparisons, + - *, scalar ops, extremes, slices and copies
+  (2,000 cases), and the linear algebra paths (triangle products, triangular inverse, matvec /
+  vecmat in single precision, compute_k, bit ops with transposes; 300 cases). One bug: copy() of a
+  transposed bool diagonal raised "unsupported result dtype bool" (the C.T.copy() fix covered bit
+  triangles only; now every structured bool class without a factor). The operand sweep is kept as
+  `tests/engine/test_paths_sweep.py` (four seeds).
 

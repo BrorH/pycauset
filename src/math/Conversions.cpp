@@ -63,7 +63,9 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         // view is written out below. (Both went to the scalar kernel, which has no bool result:
         // C.T.copy() raised ValueError, session 11.)
         const bool unit = a.get_scalar() == std::complex<double>(1.0, 0.0);
-        if (keep == Keep::Structure && unit && !a.is_subview() && dynamic_cast<const TriangularMatrix<bool>*>(&a)) {
+        // (Every structured bool class: a transposed diagonal's .copy() raised the same way; found
+        // by the session-11 differential fuzz.)
+        if (keep == Keep::Structure && unit && !a.is_subview() && a.get_structure() != Structure::DENSE) {
             auto c = a.clone();  // the storage shared copy-on-write: a write to either copies it
             return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
         }
