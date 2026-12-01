@@ -234,6 +234,9 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       private element readers (atlas generic after N.2): norm 674 (done, F-085: 11 left), div 564, vecmat 511,
       det/slogdet 457 each, matvec 446, mul/sub/add ~250 each, export 187, save_load 172,
       sum 145, add/rsub scalar 129 each. Rewrite `protocols/Adding Operations.md` around it.
+      Design (session 11): `review/features/NORMALISER.md` (contracts as data, one `normalise`
+      choosing the cheapest conversion, operations as rule + kernel lists; migration order:
+      element-wise, comparisons / bitwise, scalar ops, reductions, matvec, then the protocol).
 - [~] N.6 Per-call overhead (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
       remaining in `pc.matmul`'s Python layer and the operator wrappers). Original item:: 30-50 µs per `+` / `@` vs NumPy's 0.3-0.7 µs; profile
       the Python wrapper stack (monkeypatches, property patches, io traces) and cut it.

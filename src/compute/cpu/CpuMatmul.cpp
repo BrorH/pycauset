@@ -581,12 +581,21 @@ bool triangular_trmm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         const uint64_t n = A.rows();
         if (n < 128 || 2.0 * double(n) * double(n) * sizeof(T) > double(uint64_t{1} << 31)) return false;
         require_blas_dims({n}, "matmul");
-        std::unique_ptr<T[]> ad(new T[n * n]), bd(new T[n * n]);
+        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7). A's part
+        // below the diagonal is never read, so neither is left uninitialised there.
+        std::unique_ptr<DenseMatrix<T>> ad_m, bd_m;
+        {
+            UninitializedStorage u;
+            ad_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
+            bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
+        }
+        T* const ad = ad_m->data();
+        T* const bd = bd_m->data();
         const char* a_base = reinterpret_cast<const char*>(A.data());
         const char* b_base = reinterpret_cast<const char*>(B.data());
         ParallelFor(0, n, [&](size_t i) {
             // A: the upper triangle and the diagonal (trmm reads nothing below it).
-            T* ar = ad.get() + i * n;
+            T* ar = ad + i * n;
             const T* as = reinterpret_cast<const T*>(a_base + A.get_row_offset(i));
             if (A.has_diagonal()) std::memcpy(ar + i, as, (n - i) * sizeof(T));
             else {
@@ -594,7 +603,7 @@ bool triangular_trmm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
                 if (i + 1 < n) std::memcpy(ar + i + 1, as, (n - i - 1) * sizeof(T));
             }
             // B: zeros below, its row above.
-            T* br = bd.get() + i * n;
+            T* br = bd + i * n;
             const T* bs = reinterpret_cast<const T*>(b_base + B.get_row_offset(i));
             const uint64_t f = B.has_diagonal() ? i : i + 1;
             std::fill(br, br + std::min(f, n), T(0));
@@ -603,14 +612,14 @@ bool triangular_trmm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         debug_trace::set_last("cpu.matmul.triangular_trmm");
         if constexpr (std::is_same_v<T, double>)
             cblas_dtrmm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(n),
-                        static_cast<blas_int>(n), 1.0, ad.get(), static_cast<blas_int>(n), bd.get(), static_cast<blas_int>(n));
+                        static_cast<blas_int>(n), 1.0, ad, static_cast<blas_int>(n), bd, static_cast<blas_int>(n));
         else
             cblas_strmm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(n),
-                        static_cast<blas_int>(n), 1.0f, ad.get(), static_cast<blas_int>(n), bd.get(), static_cast<blas_int>(n));
+                        static_cast<blas_int>(n), 1.0f, ad, static_cast<blas_int>(n), bd, static_cast<blas_int>(n));
         char* c_base = reinterpret_cast<char*>(C.data());
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t f = C.has_diagonal() ? i : i + 1;
-            if (f < n) std::memcpy(c_base + C.get_row_offset(i), bd.get() + i * n + f, (n - f) * sizeof(T));
+            if (f < n) std::memcpy(c_base + C.get_row_offset(i), bd + i * n + f, (n - f) * sizeof(T));
         });
         return true;
     }

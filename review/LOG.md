@@ -1398,4 +1398,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   triangle's zeros, an antisymmetric matrix's mirror; an int antisymmetric holding the dtype's
   minimum, whose mirror wraps, keeps the scan): 0.9 ms. `X + 1` 4.9 -> 2.7 ms.
   `test_structured_extremes_from_stored_rows_and_closures_packed_first`.
+- Kernel scratch as storage (session 11): the ?trmm product and `compute_k` held their n x n
+  scratch on the heap (Adding Operations §7: an operand-sized work buffer is a temporary matrix,
+  placed like one). Now DenseMatrix temporaries; same speed.
+- PLAN N.1b design (session 11): `review/features/NORMALISER.md`.
 

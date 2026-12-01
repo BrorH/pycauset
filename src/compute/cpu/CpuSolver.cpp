@@ -645,20 +645,27 @@ std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
     // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
     if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
         n <= static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-        std::unique_ptr<double[]> m(new double[n * n]);
+        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7); the part
+        // below the diagonal is never read.
+        std::unique_ptr<DenseMatrix<double>> mm;
+        {
+            UninitializedStorage u;
+            mm = std::make_unique<DenseMatrix<double>>(n, n, std::string());
+        }
+        double* const m = mm->data();
         ParallelFor(0, n, [&](size_t i) {
-            double* r = m.get() + i * n;
+            double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read
             const uint64_t* w = reinterpret_cast<const uint64_t*>(c_raw_bytes + C.get_row_offset(i));
             for (uint64_t b = 0; b + i + 1 < n; ++b) r[i + 1 + b] = ((w[b / 64] >> (b % 64)) & 1u) ? 1.0 : 0.0;
         });
         debug_trace::set_last("cpu.compute_k.trtri");
         const lapack_int ln = static_cast<lapack_int>(n);
-        const lapack_int info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m.get(), ln);
+        const lapack_int info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln);
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
         ParallelFor(0, n, [&](size_t i) {
             double* k = reinterpret_cast<double*>(k_base_ptr + K->get_row_offset(i));
-            const double* r = m.get() + i * n;
+            const double* r = m + i * n;
             for (uint64_t j = i + 1; j < n; ++j) k[j - i - 1] = -a * r[j];
         });
         return K;
