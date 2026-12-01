@@ -4064,3 +4064,36 @@ def test_symmetric_family_and_transposed_operands_take_bulk_paths(dtype):
     A = pc.matrix(a)
     np.testing.assert_array_equal(to_np(A == A.T), a == a.T)
     np.testing.assert_array_equal(to_np(A.T < A), a.T < a)
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+@pytest.mark.parametrize("dtype", ["int8", "int32", "float64"])
+def test_structured_extremes_from_stored_rows_and_closures_packed_first(dtype):
+    # Session 11: max / min of triangular and symmetric-family matrices went through the row
+    # reader (3 ms for a 1024 x 1024 int32 symmetric; every integer op scans them for its dtype),
+    # and arithmetic between C + C.T closures read them element by element (7.7 ms, NumPy 0.15).
+    # The extremes now come from the stored rows plus the values the class implies (a triangle's
+    # zeros, an antisymmetric matrix's mirror); a closure operand is packed first.
+    rng = np.random.default_rng(3)
+    a = (rng.random((130, 130)) * 200 - 100).astype(dtype)
+    for diag in (True, False):
+        ref = np.triu(a, 0 if diag else 1)
+        M = pc._native._pack_as(pc.matrix(ref), "triangular", diag)
+        for X, r in ((M, ref), (M.T, ref.T)):
+            assert pc.max(X) == r.max() and pc.min(X) == r.min()
+    sym = np.triu(a) + np.triu(a, 1).T
+    anti = np.triu(a, 1) - np.triu(a, 1).T
+    for st, ref in (("symmetric", sym), ("antisymmetric", anti)):
+        M = pc._native._pack_as(pc.matrix(ref), st, False)
+        for X, r in ((M, ref), (M.T, ref.T)):
+            assert pc.max(X) == r.max() and pc.min(X) == r.min(), st
+    if dtype == "int8":  # an antisymmetric int8 holding -128: its mirror wraps (the scan answers)
+        r = np.zeros((3, 3), np.int8)
+        r[0, 1] = r[1, 0] = -128
+        M = pc._native._pack_as(pc.matrix(r), "antisymmetric", False)
+        assert pc.max(M) == 0 and pc.min(M) == -128
+    C = pc.causet(n=130, seed=2).C
+    c = to_np(C).astype(np.int64)
+    X, Y = C + C.T, C - C.T
+    for R, want in ((X + X, 2 * (c + c.T)), (X * Y, (c + c.T) * (c - c.T)), (X - Y, 2 * c.T), (X + 1, c + c.T + 1)):
+        np.testing.assert_array_equal(to_np(R), want)

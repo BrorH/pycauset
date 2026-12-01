@@ -1389,4 +1389,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   write-out packs the stored rows and ORs in their transpose by 64 x 64 blocks); bits counted in
   a float or integer dtype (`B / B` 7.8 -> 3.9 ms, the rows unpacked to bytes and cast).
   `test_symmetric_family_and_transposed_operands_take_bulk_paths`.
+- Session 11, closures and structured extremes: arithmetic between `C +- C.T` closures read them
+  element by element (X + X 7.7 ms at n = 1024, NumPy 0.15): the element-wise entry packs a bit
+  view operand first (one parallel pass), so the symmetric-family kernel takes it (3.1 ms, most of
+  it the packing). max / min (and every integer op's value-bounds scan) of triangular and
+  symmetric-family matrices went through the row reader (3 ms for an int32 symmetric): now the
+  stored rows through the dense min / max kernel, widened by the values the class implies (a
+  triangle's zeros, an antisymmetric matrix's mirror; an int antisymmetric holding the dtype's
+  minimum, whose mirror wraps, keeps the scan): 0.9 ms. `X + 1` 4.9 -> 2.7 ms.
+  `test_structured_extremes_from_stored_rows_and_closures_packed_first`.
 

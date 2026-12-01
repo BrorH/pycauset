@@ -406,12 +406,21 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         if (res_mtype == Structure::DENSE && res_dtype != DataType::BIT && result_file.empty()) u.emplace();
         result = ObjectFactory::create_matrix(out_rows, out_cols, res_dtype, res_mtype, result_file, MatrixOptions{has_diagonal});
     }
+    // Normaliser rule: a view over causal bits (C +- C.T, k * C) not handled above is read as its
+    // packed class (one parallel pass over C's bits), which the packed and symmetric-family
+    // kernels take. Read through the view element by element, X + X for X = C + C.T took 7.7 ms at
+    // n = 1024, NumPy 0.15 (session 11).
+    std::unique_ptr<MatrixBase> pa, pb;
+    if (const auto* v = dynamic_cast<const BitView*>(&a); v && !v->is_materialized()) pa = v->materialized_copy();
+    if (const auto* v = dynamic_cast<const BitView*>(&b); v && !v->is_materialized()) pb = v->materialized_copy();
+    const MatrixBase& xa = pa ? *pa : a;
+    const MatrixBase& xb = pb ? *pb : b;
     auto* device = ComputeContext::instance().get_device();
     switch (op) {
-        case Ew::Add: device->add(a, b, *result); break;
-        case Ew::Sub: device->subtract(a, b, *result); break;
-        case Ew::Mul: device->elementwise_multiply(a, b, *result); break;
-        case Ew::Div: device->elementwise_divide(a, b, *result); break;
+        case Ew::Add: device->add(xa, xb, *result); break;
+        case Ew::Sub: device->subtract(xa, xb, *result); break;
+        case Ew::Mul: device->elementwise_multiply(xa, xb, *result); break;
+        case Ew::Div: device->elementwise_divide(xa, xb, *result); break;
     }
     return result;
 }
