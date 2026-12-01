@@ -7,11 +7,11 @@
 //               32 bits -> int64, uint64 -> uint64, real floats -> float64, complex -> complex128
 //   kernel:     one templated loop over the (row-broadcast) result, comparing exactly; against a
 //               1 x 1 operand the matrix is read in its own dtype (compare_scalar)
-// Internal to src/math: the kernels, compiled per pair of operators closed under mirroring
-// (k op x == x mirror(op) k): CompareEqNe.cpp, CompareLtGt.cpp, CompareLeGe.cpp. Each defines
-// `compiled_op(op)` before including this file; with_op instantiates only those operators. One
-// file for all six took 381 s and 6.8 GB to compile (session 11, build-time work). The entry,
-// compare(), is in Compare.cpp.
+// Internal to src/math: the kernels, compiled once per operator (Compare{Eq,Ne,Lt,Le,Gt,Ge}.cpp).
+// Each defines `compiled_op(op)` before including this file; with_op instantiates only that
+// operator. The entry, compare() in Compare.cpp, moves a 1 x 1 operand to the right first (so no
+// unit needs the mirrored operator). One file for all six took 381 s and 6.8 GB to compile, three
+// pairs 130 s and 2.8 GB each (session 11, build-time work).
 #pragma once
 #include "pycauset/math/Compare.hpp"
 
@@ -112,17 +112,6 @@ int with_op(CompareOp op, F&& f) {
     throw std::logic_error("compare: operator routed to the wrong unit");
 }
 
-// k op x == x mirror(op) k (exact for every kind, NaN and the complex order included).
-CompareOp mirror(CompareOp op) {
-    switch (op) {
-        case CompareOp::Lt: return CompareOp::Gt;
-        case CompareOp::Le: return CompareOp::Ge;
-        case CompareOp::Gt: return CompareOp::Lt;
-        case CompareOp::Ge: return CompareOp::Le;
-        default: return op;
-    }
-}
-
 // Bits of one row: w[j / 64] gets bit j % 64 when f(j). Whole words, written once. A full word:
 // 64 results as 0 / 1 bytes (a loop the compiler vectorizes), then eight bytes packed into eight
 // bits by one multiply (byte i of v lands in bit 56 + i of v * 0x0102040810204080; little-endian
@@ -213,10 +202,10 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
 // session 10). Null for the other cases (the general kernel).
 static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
-    if (sa == sb) return nullptr;
-    const MatrixBase& m = sa ? b : a;
-    const MatrixBase& s = sa ? a : b;
-    const CompareOp o = sa ? mirror(op) : op;  // m o k
+    if (sa || !sb) return nullptr;  // (a 1 x 1 left operand is swapped to the right by compare())
+    const MatrixBase& m = a;
+    const MatrixBase& s = b;
+    const CompareOp o = op;  // m o k
     const DataType dt = m.get_data_type();
     if (is_complex_dtype(dt) || dt == DataType::FLOAT16) return nullptr;
     const MatrixBase* ps = nullptr;

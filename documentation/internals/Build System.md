@@ -78,13 +78,25 @@ everything needs both time and memory. Session 11 measured every unit alone (GCC
 | everything else | < 80 s each | < 2 GB |
 
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
-a header of templates compiled by several small units, split along the dimension that
-multiplies the work: `ScalarKernels.hpp` (two result dtypes per `ScalarKernels*.cpp`),
-`CompareKernels.hpp` (one mirror-closed operator pair per `Compare{EqNe,LtGt,LeGe}.cpp`),
-`CpuElementwiseKernels.hpp` (one operator per `CpuElementwise*.cpp`), `ViewReadKernels.hpp`
-(one wide type per `ViewRead*.cpp`). A clean build: 10 minutes with 4 jobs (peak 10.6 GB for
-the machine). Rule: keep every unit under ~2.5 GB; when one grows past it, split it the same
-way (or cut instantiations: an operator known at compile time instantiates only its kernels).
+a header of templates compiled by small units, split along the dimension that multiplies the
+work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: two integer result dtypes, or one float or
+complex one, per unit), `CompareKernels.hpp` (one operator per `Compare{Eq,Ne,Lt,Le,Gt,Ge}.cpp`;
+`compare()` moves a 1 x 1 operand to the right, so no unit needs the mirrored operator),
+`CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
+integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
+`ViewRead*.cpp`). Every unit now needs at most 2.35 GB. Measured after the split (4 jobs):
+
+| change | rebuild before | after |
+|---|---|---|
+| clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
+| `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
+| `math/ScalarKernels.hpp` | ~18 min | 3.4 min |
+| `compute/cpu/CpuElementwiseKernels.hpp` | ~6 min | 2.0 min |
+| `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
+
+A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: keep every unit
+under ~2.5 GB; when one grows past it, split it the same way (or cut instantiations: an operator
+known at compile time instantiates only its kernels).
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and

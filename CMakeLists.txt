@@ -256,9 +256,12 @@ set(PYCAUSET_SOURCES
     src/math/ViewReadComplex128.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
-    src/math/CompareEqNe.cpp
-    src/math/CompareLtGt.cpp
-    src/math/CompareLeGe.cpp
+    src/math/CompareEq.cpp
+    src/math/CompareNe.cpp
+    src/math/CompareLt.cpp
+    src/math/CompareLe.cpp
+    src/math/CompareGt.cpp
+    src/math/CompareGe.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp

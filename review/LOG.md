@@ -1490,4 +1490,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   of one dtype through the view rule in blocks (scaled float64 8.1 -> 0.54 ms, NumPy 0.17).
   Adding Operations §6: read operands in place, not copied. `test_long_vectors_in_parallel_spans`,
   `test_long_bool_vectors_count_and_divide_in_spans`.
+- Build time and size (session 11, maintainer request): the per-unit cost was measured (GCC 13,
+  -O3, each unit alone): 45 minutes of compiling, 78% in four units needing 5-8.7 GB each
+  (ScalarOps 1,102 s / 8.7 GB, Compare 381 s / 6.8, CpuElementwise 365 s / 7.1, ViewRead 225 s /
+  5.0), so builds ran one compile at a time. Each is now a header of templates compiled by small
+  units along the dimension that multiplies the work (result dtype, operator, wide type); every
+  unit at most 2.35 GB. Clean build 10.8 min with 4 jobs (peak 9.4 GB), the scalar-op rules 9 s
+  to rebuild (was ~18 min), a kernel header 2-3.4 min. `tools/build.sh` (all cores; rebuilds
+  sources edited during the build, so the "do not edit during a build" rule is gone; strips its
+  copies: the core 136 -> 68 MB, the symbol table was half of it); wheels strip
+  (`install.strip`). Build System.md "Compile time and memory" has the table and the rule (no
+  unit over ~2.5 GB). Also fixed: the MSVC build of bc03a11 (a lambda parameter typed by an
+  enclosing generic lambda's T).
 
