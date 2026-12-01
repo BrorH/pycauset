@@ -1522,4 +1522,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   goes to the packed single-precision kernel as M @ v does (1.1 -> 0.17 ms). Left: complex32
   matrix-vector products (3-5 ms; the cost is the software half-precision conversion: a bulk
   F16C converter would serve every half-precision path). `test_bool_symmetric_and_diagonal_paths`.
+- PLAN 6.7 panel items (session 11): `C * 2 + 1` (listed at 0.88x) measured 25.6 ms against
+  NumPy's int32 39.5 at n = 4000 (1.5x); + / - on a cast view k * C no longer materializes the
+  int32 triangle (the typed kernel reads the view from its bits; the bits unpacked eight at a
+  time, only the empty part zeroed): (C * 2) + 1 24 -> 16 ms (2.4x NumPy). Eigensolvers on
+  Pauli-Jordan operators: eigvals_skew at n = 2000 1.28 s vs NumPy's eigvalsh(1j * A) 1.11 s
+  (the same zheevd; the difference is the complex copy). A real singular-value route (dgesdd
+  values only) measured 1.23 s, no gain; a skew-symmetric tridiagonal reduction (real arithmetic,
+  then a bidiagonal SVD) would be ~2x but is a custom blocked kernel: recorded in PLAN 6.7.
+  `test_cast_view_scalar_ops_read_the_bits`.
 

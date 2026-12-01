@@ -4459,3 +4459,23 @@ def test_bool_symmetric_and_diagonal_paths(n):
     F = pc.matrix(f) + pc.matrix(f).T
     v = rng.random(n).astype(np.float32)
     np.testing.assert_allclose(np.asarray(pc.vector(v) @ F), v @ (f + f.T), rtol=1e-4)
+
+
+def test_cast_view_scalar_ops_read_the_bits():
+    # Session 11: + / - on a cast view k * C (BitScaledMatrix) materialized the int32 triangle
+    # first ((C * 2) + 1 took 24 ms at n = 4000, C + 1 8); the typed kernel reads the view from the
+    # bits. Values against NumPy for the cast views and their diagonal shifts.
+    rng = np.random.default_rng(11)
+    n = 150
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc.causal_matrix(c)
+    ci = c.astype(np.int64)
+    eye = np.eye(n, dtype=np.int64)
+    cases = (
+        (lambda: (C * 2) + 1, ci * 2 + 1), (lambda: (C * 2) - 3, ci * 2 - 3), (lambda: 5 - (C * 2), 5 - ci * 2),
+        (lambda: (C * 0.5) + 1, c * 0.5 + 1), (lambda: (C * -3) + 7, ci * -3 + 7),
+        (lambda: ((C + pc.identity(n, dtype="int32")) * 2) + 1, (ci + eye) * 2 + 1),
+        (lambda: (C.T * 2) + 1, ci.T * 2 + 1),
+    )
+    for f, want in cases:
+        assert np.array_equal(np.asarray(f()), want)

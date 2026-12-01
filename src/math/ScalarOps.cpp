@@ -489,7 +489,12 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
         const bool float_view = (dynamic_cast<const BitClosure<double>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a) ||
                                  dynamic_cast<const BitClosure<std::complex<double>>*>(&a)) &&
                                 out == in && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
-        if (!float_view) return scalar_op(*bv->materialized_copy(), op, s);
+        // A cast view k * C under + / - (any op not kept as a view): the typed kernel reads it as
+        // the triangular class it is (run_for_result's BitScaledMatrix cases), straight from the
+        // bits; materializing the int32 triangle first made (C * 2) + 1 three times C + 1 (24 vs
+        // 8 ms at n = 4000; session 11). Closures are materialized (no typed reader of the kind).
+        const bool cast_view = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a);
+        if (!float_view && !cast_view) return scalar_op(*bv->materialized_copy(), op, s);
     }
 
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.

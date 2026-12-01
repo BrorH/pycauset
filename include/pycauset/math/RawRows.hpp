@@ -167,13 +167,23 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
             const T one = m.one(), zero = m.zero();
             const auto shift = m.diag();
-            std::fill(dst, dst + nr * cols, T(0));
+            if (m.is_transposed()) std::fill(dst, dst + nr * cols, T(0));
             if (!m.is_transposed()) {
+                // Unpacked eight at a time, and only the empty part zeroed first (bit by bit over a
+                // zeroed tile: (C * 2) + 1 read at a third of C + 1's speed; session 11).
+                bool bits[1024];
                 for (uint64_t i = i0; i < i1; ++i) {  // row i stores columns [first_col(i), n)
                     const uint64_t len = c.row_bits(i);
                     const uint64_t* w = srow(i);
-                    T* out = dst + (i - i0) * cols + c.first_col(i);
-                    for (uint64_t b = 0; b < len; ++b) out[b] = bit_at(w, b) ? one : zero;
+                    T* row = dst + (i - i0) * cols;
+                    std::fill(row, row + std::min<uint64_t>(cols, c.first_col(i)), T(0));
+                    std::fill(row + std::min<uint64_t>(cols, c.first_col(i) + len), row + cols, T(0));
+                    T* out = row + c.first_col(i);
+                    for (uint64_t b0 = 0; b0 < len; b0 += 1024) {
+                        const uint64_t nb = std::min<uint64_t>(1024, len - b0);
+                        unpack_bits(w, b0, nb, bits);
+                        for (uint64_t b = 0; b < nb; ++b) out[b0 + b] = bits[b] ? one : zero;
+                    }
                 }
             } else {  // (i, j) is stored (j, i) for i >= first_col(j)
                 for (uint64_t j = 0; j < std::min(i1, cols); ++j) {
