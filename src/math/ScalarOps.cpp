@@ -293,14 +293,16 @@ struct TypedReader {
     const Src& m;
     int64_t k = 1;     // integer view factor (F-042), applied with NumPy's wrapping
     double f = 1.0;    // real float view factor (O(1) views of float32/float64 inputs)
-    In operator()(uint64_t i, uint64_t j) const {
+    In operator()(uint64_t i, uint64_t j) const { return scale(m.get(i, j)); }
+    // A stored value through the factor (the logical value of an untransposed stored element).
+    In scale(In v) const {
         if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
-            return k == 1 ? m.get(i, j) : scalar::wrap_scale(m.get(i, j), k);
+            return k == 1 ? v : scalar::wrap_scale(v, k);
         } else if constexpr (std::is_floating_point_v<In>) {
             // Same rounding as the virtual accessor: stored value times the factor in double.
-            return f == 1.0 ? m.get(i, j) : static_cast<In>(static_cast<double>(m.get(i, j)) * f);
+            return f == 1.0 ? v : static_cast<In>(static_cast<double>(v) * f);
         } else {
-            return m.get(i, j);
+            return v;
         }
     }
 };
@@ -469,10 +471,14 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             // The antisymmetric diagonal stays the +0 of the new storage.
             {
                 auto* out_base = static_cast<char*>(out->require_mapper()->get_data());
+                const auto* in_base = static_cast<const char*>(src.require_mapper()->get_data());
+                // The stored upper rows, each through the factor (read(i, j) per element, with its
+                // bounds and mirror checks, took 5 ms for a 1024 x 1024 bool symmetric + 1).
                 ParallelFor(0, rows, [&](size_t i) {
                     R* zr = reinterpret_cast<R*>(out_base + out->get_row_offset(i));  // zr[j - i] is (i, j)
+                    const In* xr = reinterpret_cast<const In*>(in_base + src.get_row_offset(i));
                     for (uint64_t j = anti ? i + 1 : i; j < cols; ++j)
-                        zr[j - i] = apply<R>(op, convert_in<R>(read(i, j)), sv);
+                        zr[j - i] = apply<R>(op, convert_in<R>(read.scale(xr[j - i])), sv);
                 });
             }
             return out;
@@ -512,6 +518,25 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // counts in int32, so R is never bool's own type.)
     if constexpr (has_raw_rows_v<In, Src> &&
                   (fast_pair || std::is_same_v<In, bool> || std::is_same_v<In, complex_half>)) {
+        // A few long rows (a vector is one): read whole, then the arithmetic over spans in parallel
+        // (by rows, a 1 x 2^20 bool vector * 2.5 ran on one thread: 5 ms, NumPy 0.6; session 11).
+        if (rows < 32 && rows * cols >= (uint64_t{1} << 16)) {
+            // The buffer is operand-sized: a temporary matrix, placed like one (Adding Operations
+            // §7); bits unpack to bytes.
+            using Cell = std::conditional_t<std::is_same_v<In, bool>, uint8_t, In>;
+            std::unique_ptr<DenseMatrix<Cell>> buf;
+            {
+                UninitializedStorage u;  // raw_rows writes every element
+                buf = std::make_unique<DenseMatrix<Cell>>(rows, cols, std::string());
+            }
+            In* raw = reinterpret_cast<In*>(buf->data());
+            if (raw_rows<In>(src, 0, rows, raw)) {
+                for_each_span(rows * cols, [&](uint64_t begin, uint64_t end) {
+                    apply_span<R, In>(op, raw + begin, dst + begin, end - begin, sv, read.k, read.f);
+                });
+                return out;
+            }
+        }
         // At least 32 tiles when there are rows for it: ParallelFor runs fewer items inline.
         const uint64_t TILE = std::clamp<uint64_t>(rows / 32, 1, 32);
         const uint64_t tiles = (rows + TILE - 1) / TILE;
@@ -680,6 +705,11 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_SYM(int8_t) PYCAUSET_TRY_SYM(int16_t) PYCAUSET_TRY_SYM(int32_t) PYCAUSET_TRY_SYM(int64_t)
     PYCAUSET_TRY_SYM(uint8_t) PYCAUSET_TRY_SYM(uint16_t) PYCAUSET_TRY_SYM(uint32_t) PYCAUSET_TRY_SYM(uint64_t)
 #undef PYCAUSET_TRY_SYM
+    // A bool symmetric matrix (C | C.T) under any scalar op: symmetric, from its stored rows (it
+    // went through the wide reader into a dense result: S * 2.5 was dense, 10 ms at n = 1024;
+    // session 11).
+    if (auto* m = dynamic_cast<const SymmetricMatrix<bool>*>(&a); m && plain)
+        return run<R, bool>(*m, a, op, s, false, false, keep_structure);
     // Real float symmetric / antisymmetric storage, real result: the packed result too (a float64
     // antisymmetric matrix / 3 was dense; review session 10, found by the float closures).
     // Only where the result is packed: run's dense fallback reads the antisymmetric diagonal as

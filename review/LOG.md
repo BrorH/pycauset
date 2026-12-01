@@ -1447,4 +1447,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   transpose 16.9 -> 4.8 (9.1), 0.5 * C < D 16.8 -> 9.5, X == Y of closures 8.3 -> 0.35 (1.6).
   `test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs` (10 x 10 dtypes x 6 ops
   x plain / transposed against NumPy, closures at sizes around 64).
+- PLAN N.1b step 3 (session 11), scalar ops: a bool symmetric matrix (C | C.T) under a scalar was
+  read element by element through the wide reader into a DENSE result (`S * 2.5`: 10.5 ms at
+  n = 1024, and the structure rule "every scalar op keeps A == A^T" broken): it now takes the
+  typed symmetric path, from its stored rows (1.3 ms; `S + 1` 5 -> 0.4). The symmetric fallback
+  reads stored rows through the factor (`TypedReader::scale`) instead of the checked get; a few
+  long rows (a vector) are read whole into a temporary matrix and mapped over parallel spans (a
+  bool vector * 2.5, 2^20 elements: 5 -> 1.7 ms; one thread before). Step 4 (reductions): the
+  remaining slow cells in the causal-set dtypes are complex vectors (one long row: the row
+  reader is serial; needs a column-range reader), left open. Step 6: Adding Operations §1, §4
+  (the normaliser), the shared-tools table and the performance notes rewritten around
+  `rows_operand`. `test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk`.
 

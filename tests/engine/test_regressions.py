@@ -4284,3 +4284,24 @@ def test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs():
         for X, Y, x, y in cases:
             for op in ops:
                 np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y), err_msg=f"{m} {op.__name__}")
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk():
+    # Session 11 (N.1b step 3): a scalar op on a bool symmetric matrix read every element through
+    # the class's checked get (5 ms at n = 1024), and a vector (one long row) took the row tiles on
+    # one thread (bool vector * 2.5: 5 ms for 2^20 elements, NumPy 0.6). Values unchanged.
+    C = pc.causet(n=150, seed=8).C
+    S = pc.materialize(C | C.T)
+    s = to_np(S).astype(np.int64)
+    for R, want in ((S + 1, s + 1), (3 - S, 3 - s), (S * 2.5, s * 2.5), (S / 4, s / 4)):
+        np.testing.assert_array_equal(to_np(R), want)
+        assert type(R).__name__ == "SymmetricMatrix"  # S * 2.5 came out dense
+    rng = np.random.default_rng(2)
+    for dt in ("bool", "int16", "float32"):
+        v = (rng.random(70000) < 0.5) if dt == "bool" else (rng.random(70000) * 9).astype(dt)
+        V = pc.vector(v)
+        for R, want in ((V * 2.5, v * 2.5), (V + 3, v.astype(np.int64) + 3 if dt == "bool" else v + 3)):
+            np.testing.assert_allclose(to_np(R), want, rtol=1e-6)
+        M = pc.matrix(v.reshape(2, 35000))
+        np.testing.assert_allclose(to_np(M * 2.5), v.reshape(2, 35000) * 2.5, rtol=1e-6)

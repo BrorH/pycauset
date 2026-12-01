@@ -63,7 +63,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 7,046 / 6,992 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 7,047 / 6,993 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
@@ -208,6 +208,13 @@ Counts at the last commit: 7,046 / 6,992 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
+- **Question (session 11), PLAN L4 (derived-value algebra):** the derived-value cache is keyed on
+  the exact view, so a cached answer is bit-identical to recomputing it. L4 would answer
+  `eigvals(k * A)` as `k * eigvals(A)`, `trace(A.T)` as `trace(A)`, `det(k * A)` as `k^n det(A)`
+  from A's cached entry: one rounding away from recomputing (the original D design allowed that;
+  it was tightened to exact keys in session 9). Exact-only rules (integer factors, powers of two)
+  would not cover the main case, Pauli-Jordan studies under different scaling conventions. Allow
+  the one-rounding answers (documented per quantity), or keep the cache bit-exact? L4 waits on it.
 - **Decided (maintainer, session 11):** speed priorities: the operations causal-set work uses most
   go well beyond parity, rare combinations stay correct at lower priority (PLAN 6.7). Efficient
   sprinkling into the Minkowski diamond is R1 ("how can I work with causal sets if I can't create

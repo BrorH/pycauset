@@ -239,7 +239,9 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       element-wise, comparisons / bitwise, scalar ops, reductions, matvec, then the protocol).
       Done (session 11): step 1 (element-wise: `rows_operand`, kernel contracts, no per-element
       fallback), step 2 (comparisons: normaliser with exact dtype widening, symmetric and closure
-      pairs) and step 5 (single-precision structured matvec on the packed kernel).
+      pairs), step 3 (scalar ops: bool symmetric class kept, stored rows, long rows in spans),
+      step 5 (single-precision structured matvec on the packed kernel) and step 6 (the protocol).
+      Open: step 4 (reductions of complex vectors: a column-range row reader).
 - [~] N.6 Per-call overhead (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
       remaining in `pc.matmul`'s Python layer and the operator wrappers). Original item:: 30-50 µs per `+` / `@` vs NumPy's 0.3-0.7 µs; profile
       the Python wrapper stack (monkeypatches, property patches, io traces) and cut it.

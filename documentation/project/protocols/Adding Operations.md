@@ -18,19 +18,22 @@ below makes new combinations correct by construction, and the atlas proves it.
 ```
 Python operator / pycauset.f()        thin binding: no logic, no NumPy
         │
-entry function (one per operation)    src/math/*.cpp   e.g. dispatch_matmul
+entry function (one per operation)    src/math/*.cpp   e.g. elementwise_entry, dispatch_matmul
    1. validate shapes
    2. result dtype = promotion::resolve(op, dtype_a, dtype_b)     (the NumPy rule)
    3. structure rules (declared list, see §3)
-   4. normaliser: bring each operand to a kernel contract         (shared tools, §4)
+   4. normaliser: bring each operand to a kernel contract         (math/Normaliser.hpp, §4)
         │
 kernel(s) with a written contract     src/compute/cpu/CpuSolver.cpp
    accept exactly what the contract says; throw on anything else
 ```
 
-Worked example: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
-(`src/compute/cpu/CpuSolver.cpp`), review F-080. Five rules and four kernel contracts
-replaced ~25 front-end branches and 9 device fallbacks.
+Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
+(`src/compute/cpu/CpuSolver.cpp`), review F-080: five rules and four kernel contracts replaced
+~25 front-end branches and 9 device fallbacks. `elementwise_entry` and `binary_op_impl`
+(`src/compute/cpu/CpuElementwise.cpp`), review N.1b: the entry normalises both operands once
+(`rows_operand`), and the device lists its eight kernels with their contracts at the top of the
+function; no kernel reads element by element.
 
 ## 2. Step by step
 
@@ -70,6 +73,22 @@ The entry function does not cache, does not call NumPy, and has no
 `try { fast } catch { fallback }`.
 
 ### Step 4: the kernels and their contracts
+
+The normaliser (`include/pycauset/math/Normaliser.hpp`, design in
+`review/features/NORMALISER.md`) runs in the entry, once per operand, before any kernel:
+
+- `rows_operand(m)`: what row-reading kernels take (element-wise ops, comparisons). A view over
+  causal bits (`k * C`, `C ± C.T`) is packed (one parallel pass); an operand no row reader
+  reads (a window of a structured class) is written out; everything else stays as it is,
+  because the readers apply transposition, factors and conjugation themselves. Pass
+  `keep_bit_views` when a kernel reads the bits directly (two closures).
+- A dtype step where the operation compares or combines in a common dtype: convert only the
+  operand whose every value the other dtype holds (`widens_exactly` in `Compare.cpp`), keeping
+  its structure; never widen both to 64 bits.
+
+A kernel then states its contract and declines (returns false / falls through) outside it.
+The last kernel of a family is the bulk row kernel, which takes every normalised operand, so
+there is no element-by-element path; a contract violation there is a `std::logic_error`.
 
 - One kernel per *family*, templated on the element type: `dense_kernel<T>` for every
   float, complex and integer T, not one hand-written loop per dtype pair.
@@ -144,6 +163,11 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | NumPy's LAPACK dtype (linalg entries) | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
 | Dtype conversion keeping structure | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
 | Does the operand carry any view? | `is_plain(a)` | `math/ScalarOps.hpp` |
+| The operand as the row kernels read it (bit views packed, unreadable ones written out) | `rows_operand(a)` | `math/Normaliser.hpp` |
+| Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
+| Bulk reads in the operand's own type, a tile of rows (or in place when plain dense) | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
+| Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
+| Bit helpers: 64 bits from any offset, 8 bits to bytes, 64 x 64 transposes, mirror the upper triangle | `bits64_at`, `unpack_bits`, `transpose_bits64`, `mirror_upper_bits` | `math/RawRows.hpp` |
 | Typed traversal of any class (one dispatch, then typed `get`) | `visit_matrix(m, f)` / `visit_vector` | `core/DTypeDispatch.hpp` |
 | A vector as a 1 × n matrix (one implementation for both) | `as_row_matrix(v)` | `math/VectorOps.hpp` |
 | Result dtype | `promotion::resolve(op, a, b)` | `core/PromotionResolver.hpp` |
@@ -166,6 +190,9 @@ write a fifth.
 
 ## 6. Performance notes
 
+- A vector is one long row: a kernel that splits work by rows runs on one thread for it. Split
+  long rows into spans (session 11: a bool vector times 2.5 ran 8x slower than NumPy that way).
+- Every operand-sized scratch buffer is storage (a temporary matrix, §7), even inside a kernel.
 - An O(n²) conversion in front of an O(n³) kernel is acceptable only if it is typed. A
   virtual-call conversion costs ~100× a BLAS flop and dominates up to n in the thousands
   (F-083).
