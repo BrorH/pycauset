@@ -192,10 +192,6 @@ template<typename T>
 }
 
 namespace {
-    inline uint64_t broadcast_index(uint64_t out_index, uint64_t in_dim) {
-        return (in_dim == 1) ? 0 : out_index;
-    }
-
     // Logical rows of an operand, as T, through the typed row reader (ViewRead.hpp): int64 for
     // integer results (lossless for every integer type, wrapping views exact), double for real,
     // complex128 for complex results. Rows [i0, i1) of the RESULT, broadcast from the operand
@@ -306,7 +302,7 @@ namespace {
         }
 
         // Operands through the typed row reader (complex128 rows, a block at a time), rounded
-        // once to complex32; the per-element accessor only for operands it cannot read.
+        // once to complex32 (the entry normalises operands: every one is row-readable).
         {
             const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
             std::vector<std::complex<double>> ba, bb;
@@ -330,22 +326,7 @@ namespace {
             }
         }
 
-        ParallelFor(0, rows, [&](size_t i) {
-            for (size_t j = 0; j < cols; ++j) {
-                const uint64_t ia = broadcast_index(static_cast<uint64_t>(i), a.rows());
-                const uint64_t ja = broadcast_index(static_cast<uint64_t>(j), a.cols());
-                const uint64_t ib = broadcast_index(static_cast<uint64_t>(i), b.rows());
-                const uint64_t jb = broadcast_index(static_cast<uint64_t>(j), b.cols());
-                const std::complex<double> va = a.get_element_as_complex(ia, ja);
-                const std::complex<double> vb = b.get_element_as_complex(ib, jb);
-                const std::complex<double> vc = op(va, vb);
-                const uint64_t idx = t_c ? (static_cast<uint64_t>(j) * storage_cols + static_cast<uint64_t>(i))
-                                        : (static_cast<uint64_t>(i) * storage_cols + static_cast<uint64_t>(j));
-                dst[idx] = complex_half(vc);
-            }
-        });
-
-        out.set_scalar(1.0);
+        throw std::logic_error("element-wise (complex32): an operand the row readers do not read (the entry normalises operands)");
     }
 
 }  // namespace
@@ -404,6 +385,20 @@ namespace {
                m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated();
     }
 
+    // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
+    // each states its contract in its comment and declines (falls through) outside it:
+    //   identity result   an IdentityMatrix result: one value, op(a(0, 0), b(0, 0));
+    //   closure pair      two C +- C^T closures, symmetric-family result: a 4-value table of the bits;
+    //   symmetric rows    symmetric-family operands (of T or bits; factor +-1, transposes) and result;
+    //   bit triangles     two causal matrices of one layout, triangle of T: a 4-value table;
+    //   packed            operands and result of one packed layout read as stored: flat loop;
+    //   dense plain       dense T, no view, full spans: flat loop recording the extremes;
+    //   dense strided     dense numeric storage with views into a plain dense result, tiled;
+    //   rows              anything the row readers read (every class but structured windows),
+    //                     written straight into a fresh result's rows.
+    // The entry (LinearAlgebra.cpp elementwise_entry) normalises operands (math/Normaliser.hpp):
+    // every operand reaching here is row-readable, so there is no element-by-element path; an
+    // operand outside every contract is a logic error.
     template <typename T, typename Op>
     void binary_op_impl(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, Op op) {
         const uint64_t rows = result.rows();
@@ -419,7 +414,26 @@ namespace {
         const bool a_full = (a.rows() == rows) && (a.cols() == cols);
         const bool b_full = (b.rows() == rows) && (b.cols() == cols);
 
-        // Two C +- C^T closures (unmaterialized, int32 / float64 cells, a real factor) into a
+        // Kernel: identity result. Contract: the result is an IdentityMatrix (no storage; its
+        // value is its factor): op of the operands' (0, 0) elements, two reads.
+        if (result.get_structure() == Structure::IDENTITY) {
+            if (rows > 0 && cols > 0) {
+                T va, vb;
+                if constexpr (is_std_complex_v<T>) {
+                    va = static_cast<T>(a.get_element_as_complex(0, 0));
+                    vb = static_cast<T>(b.get_element_as_complex(0, 0));
+                } else {
+                    va = pycauset::scalar::from_double<T>(a.get_element_as_double(0, 0));
+                    vb = pycauset::scalar::from_double<T>(b.get_element_as_double(0, 0));
+                }
+                const T v = op(va, vb);
+                if constexpr (is_std_complex_v<T>) result.set_scalar(std::complex<double>(v));
+                else result.set_scalar(static_cast<double>(v));
+            }
+            return;
+        }
+
+        // Kernel: closure pair. Two C +- C^T closures (unmaterialized, int32 / float64 cells, a real factor) into a
         // symmetric-family result: above the diagonal each operand's cell is one of two values
         // (its `one` where its bit is set, `zero` where not, through its factor), so each stored
         // result cell is one of four, picked by the two bits; the diagonal is op(diagonals).
@@ -478,7 +492,7 @@ namespace {
             }
         }
 
-        // Symmetric-family operands and result (symmetric / antisymmetric storage, of T or bits,
+        // Kernel: symmetric rows. Symmetric-family operands and result (symmetric / antisymmetric storage, of T or bits,
         // no window, factor or conjugation): the stored upper triangles row by row. A transposed
         // antisymmetric operand reads its stored values mirrored (K.T = -K) off the diagonal; a
         // transposed symmetric one as stored; an antisymmetric result keeps a +0 diagonal (F-078).
@@ -541,7 +555,7 @@ namespace {
             }
         }
 
-        // Two causal matrices (bit triangles of one layout) into a triangle of T (C + D, C - D,
+        // Kernel: bit triangles. Two causal matrices (bit triangles of one layout) into a triangle of T (C + D, C - D,
         // C * D counted in an integer or float dtype): each stored row's two bits pick one of
         // the four values op(0 | 1, 0 | 1). Through int64 rows and a per-element write: C + D at
         // n = 4000 took 100 ms, NumPy's int32 sum 20 (session 11).
@@ -574,7 +588,7 @@ namespace {
             }
         }
         
-        // Structure rule: both operands and the result share one packed layout (same class and
+        // Kernel: packed. Both operands and the result share one packed layout (same class and
         // element type, same triangle / symmetry kind, no view): the op runs over the stored
         // elements directly, contiguous and O(stored). Diagonal + diagonal read n^2 logical
         // elements for an O(n) result before (0.1x NumPy for every structured operand).
@@ -624,7 +638,7 @@ namespace {
             auto* a_dense = dynamic_cast<const DenseMatrix<T>*>(&a);
             auto* b_dense = dynamic_cast<const DenseMatrix<T>*>(&b);
             
-            // Fast path: all dense, no transpose, factor 1, full spans (not windows). a_dense /
+            // Kernel: dense plain. All dense, no transpose, factor 1, full spans (not windows). a_dense /
             // b_dense may be null (mixed-type operands): checked first.
             if (a_dense && b_dense && a_full && b_full &&
                 res_dense->get_scalar() == 1.0 && !res_dense->is_transposed() && !res_dense->is_subview() &&
@@ -652,7 +666,7 @@ namespace {
                 return;
             }
             
-            // View-aware dense path (F-043, F-049): each operand is read straight from storage,
+            // Kernel: dense strided (F-043, F-049): each operand is read straight from storage,
             // with transpose / offsets / broadcasting as index arithmetic and the scale factor and
             // conjugation applied in the inner loop. Exact for integers (no detour through
             // double), as fast as the plain path, tiled so transposed reads stay in cache.
@@ -686,7 +700,7 @@ namespace {
                 return;
             }
 
-            // Any other operand (bit, float16, structured, mixed dtypes): the typed row reader,
+            // Kernel: rows. Any other operand (bit, float16, structured, mixed dtypes): the typed row reader,
             // writing straight into a plain result (set() checks and dispatches per element).
             if (res_plain) {
                 T* res_data = res_dense->data();
@@ -698,30 +712,11 @@ namespace {
                                       [&](uint64_t i, uint64_t j, T v) { res_dense->set(i, j, v); })) {
                 return;
             }
-            // Per-element fallback: lazy closures and windows of structured classes.
-            ParallelFor(0, rows, [&](size_t i) {
-                for (size_t j = 0; j < cols; ++j) {
-                    T val_a;
-                    T val_b;
-                    const uint64_t ia = broadcast_index(static_cast<uint64_t>(i), a.rows());
-                    const uint64_t ja = broadcast_index(static_cast<uint64_t>(j), a.cols());
-                    const uint64_t ib = broadcast_index(static_cast<uint64_t>(i), b.rows());
-                    const uint64_t jb = broadcast_index(static_cast<uint64_t>(j), b.cols());
-                    if constexpr (is_std_complex_v<T>) {
-                        val_a = static_cast<T>(a.get_element_as_complex(ia, ja));
-                        val_b = static_cast<T>(b.get_element_as_complex(ib, jb));
-                    } else {
-                        val_a = pycauset::scalar::from_double<T>(a.get_element_as_double(ia, ja));
-                        val_b = pycauset::scalar::from_double<T>(b.get_element_as_double(ib, jb));
-                    }
-                    res_dense->set(i, j, op(val_a, val_b));
-                }
-            });
-            return;
+            throw std::logic_error("element-wise: an operand the row readers do not read (the entry normalises operands)");
         }
 
         {
-            // Structured results (every element type, complex included since session 10): the
+            // Kernel: rows, structured results (every element type, complex included since session 10): the
             // typed row reader over the stored positions; the virtual accessor only for operands
             // the reader cannot read.
             if (rows == cols) {
@@ -766,89 +761,9 @@ namespace {
                         return;
                 }
             }
-            // (Complex results read complex values: the real accessor dropped every imaginary part.)
-            auto read_any = [](const MatrixBase& m, uint64_t i, uint64_t j) -> T {
-                if constexpr (is_std_complex_v<T>) return static_cast<T>(m.get_element_as_complex(i, j));
-                else return static_cast<T>(m.get_element_as_double(i, j));
-            };
-            auto read_a = [&](uint64_t i, uint64_t j) -> T { return read_any(a, i, j); };
-            auto read_b = [&](uint64_t i, uint64_t j) -> T { return read_any(b, i, j); };
-            // 2. TriangularMatrix Result
-            if (auto* res_tri = dynamic_cast<TriangularMatrix<T>*>(&result)) {
-                if (rows != cols) {
-                    throw std::invalid_argument("Triangular result requires square dimensions");
-                }
-                ParallelFor(0, rows, [&](size_t i) {
-                    for (uint64_t j = static_cast<uint64_t>(i) + 1; j < rows; ++j) {
-                        const uint64_t ia = broadcast_index(static_cast<uint64_t>(i), a.rows());
-                        const uint64_t ja = broadcast_index(static_cast<uint64_t>(j), a.cols());
-                        const uint64_t ib = broadcast_index(static_cast<uint64_t>(i), b.rows());
-                        const uint64_t jb = broadcast_index(static_cast<uint64_t>(j), b.cols());
-                        T val = op(read_a(ia, ja),
-                                   read_b(ib, jb));
-                        if (val != static_cast<T>(0)) {
-                            res_tri->set(i, j, val);
-                        }
-                    }
-                });
-                return;
-            }
-
-            // 3. DiagonalMatrix Result
-            if (auto* res_diag = dynamic_cast<DiagonalMatrix<T>*>(&result)) {
-                // Special case for IdentityMatrix (which is a DiagonalMatrix but immutable/special)
-                if (result.get_structure() == Structure::IDENTITY) {
-                     if (rows > 0 && cols > 0) {
-                         const uint64_t ia = broadcast_index(0, a.rows());
-                         const uint64_t ja = broadcast_index(0, a.cols());
-                         const uint64_t ib = broadcast_index(0, b.rows());
-                         const uint64_t jb = broadcast_index(0, b.cols());
-                         T val = op(read_a(ia, ja),
-                                    read_b(ib, jb));
-                         if constexpr (is_std_complex_v<T>) result.set_scalar(std::complex<double>(val));
-                         else result.set_scalar(static_cast<double>(val));
-                     }
-                     return;
-                }
-
-                if (rows != cols) {
-                    throw std::invalid_argument("Diagonal result requires square dimensions");
-                }
-
-                ParallelFor(0, rows, [&](size_t i) {
-                    const uint64_t ia = broadcast_index(static_cast<uint64_t>(i), a.rows());
-                    const uint64_t ja = broadcast_index(static_cast<uint64_t>(i), a.cols());
-                    const uint64_t ib = broadcast_index(static_cast<uint64_t>(i), b.rows());
-                    const uint64_t jb = broadcast_index(static_cast<uint64_t>(i), b.cols());
-                    T val = op(read_a(ia, ja),
-                               read_b(ib, jb));
-                    res_diag->set(i, i, val);
-                });
-                return;
-            }
-
-            // 4. SymmetricMatrix Result
-            if (auto* res_sym = dynamic_cast<SymmetricMatrix<T>*>(&result)) {
-                if (rows != cols) {
-                    throw std::invalid_argument("Symmetric result requires square dimensions");
-                }
-                ParallelFor(0, rows, [&](size_t i) {
-                    // SymmetricMatrix stores upper triangle (including diagonal)
-                    for (uint64_t j = static_cast<uint64_t>(i); j < rows; ++j) {
-                        const uint64_t ia = broadcast_index(static_cast<uint64_t>(i), a.rows());
-                        const uint64_t ja = broadcast_index(static_cast<uint64_t>(j), a.cols());
-                        const uint64_t ib = broadcast_index(static_cast<uint64_t>(i), b.rows());
-                        const uint64_t jb = broadcast_index(static_cast<uint64_t>(j), b.cols());
-                        T val = op(read_a(ia, ja),
-                                   read_b(ib, jb));
-                        res_sym->set(i, j, val);
-                    }
-                });
-                return;
-            }
         }
 
-        throw std::runtime_error("Unsupported result type in binary_op_impl");
+        throw std::logic_error("element-wise: no kernel takes these operands and result (the entry normalises operands)");
     }
 
 }

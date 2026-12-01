@@ -4185,3 +4185,50 @@ def test_cast_view_extremes_and_symmetric_scalar_ops_with_a_view():
     for R, want in ((2.5 * S + 1, 2.5 * sym + 1), (1 - 2.5 * S, 1 - 2.5 * sym), (-K.T, -kk.T), (K.T * 3, kk.T * 3),
                     (K.T * 1.5, kk.T * 1.5)):
         np.testing.assert_array_equal(to_np(R), want)
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetWarning")
+def test_N1b_elementwise_operands_are_normalised_never_read_per_element():
+    # PLAN N.1b step 1 (session 11): the element-wise entry normalises its operands (bit views
+    # packed, row-unreadable operands written out) and the kernels state their contracts; the
+    # element-by-element fallbacks are gone. Every pairing here reads in bulk (a few single reads
+    # at most: an identity's value, a rule's probe) and gives NumPy's values on the exported operands.
+    import operator as o
+    n = 40
+    rng = np.random.default_rng(11)
+    C, D = pc.causet(n=n, seed=1).C, pc.causet(n=n, seed=2).C
+    f = rng.random((n, n))
+    sym = np.triu(f) + np.triu(f, 1).T
+    anti = np.triu(f, 1) - np.triu(f, 1).T
+    z = f + 1j * rng.random((n, n))
+    herm = np.triu(z, 1) + np.triu(z, 1).conj().T + np.diag(np.diag(f))
+    pack = pc._native._pack_as
+    kinds = {
+        "dense": pc.matrix(f), "dense.T": pc.matrix(f).T, "scaled": 2.5 * pc.matrix(f),
+        "int": pc.matrix((f * 9).astype(np.int32)), "tri": pack(pc.matrix(np.triu(f)), "triangular", True),
+        "tri.T": pack(pc.matrix(np.triu(f)), "triangular", True).T, "sym": pack(pc.matrix(sym), "symmetric", False),
+        "anti.T": pack(pc.matrix(anti), "antisymmetric", False).T,
+        "diag": pack(pc.matrix(np.diag(np.diag(f))), "diagonal", False),
+        "identity": pc.identity(n), "causal": C, "causal.T": C.T, "C+C.T": C + C.T, "D-D.T": D - D.T,
+        "0.5C": 0.5 * C, "bool sym": pc.materialize(C | C.T), "herm": pack(pc.matrix(herm), "hermitian", False),
+        "complex": pc.matrix(z), "complex.conj": pc.matrix(z).conj(),
+    }
+    ref = {k: to_np(v) for k, v in kinds.items()}
+    names = list(kinds)
+    for i, x in enumerate(names):
+        for y in names[i:i + 6]:
+            for op in (o.add, o.sub, o.mul, o.truediv):
+                with np.errstate(all="ignore"):
+                    want = op(ref[x].astype(np.result_type(ref[x], np.int64) if ref[x].dtype == bool else ref[x].dtype),
+                              ref[y].astype(np.result_type(ref[y], np.int64) if ref[y].dtype == bool else ref[y].dtype))
+                pc._native._debug_access_count_start()
+                try:
+                    got = op(kinds[x], kinds[y])
+                except (TypeError, ValueError):
+                    pc._native._debug_access_count_stop()
+                    continue  # a dtype rule (e.g. bool - bool raises as NumPy's)
+                reads = pc._native._debug_access_count_stop()
+                assert reads < n, f"{x} {op.__name__} {y}: {reads} per-element reads"  # O(1) reads only
+                np.testing.assert_allclose(to_np(got), want, rtol=1e-6, atol=1e-6, equal_nan=True,
+                                           err_msg=f"{x} {op.__name__} {y}")

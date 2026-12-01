@@ -1427,4 +1427,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - CI (session 11): 61478a7 failed the Linux -Werror build: GCC's -Wreturn-type on a lambda
   whose `if constexpr` branches each returned (the closure-pair kernel); one return now. The
   local build now configures with PYCAUSET_WERROR=ON, as CI's Linux job does (NEXT §4).
+- PLAN N.1b step 1 (session 11), element-wise ops: the entry normalises its operands
+  (`math/Normaliser.hpp`, `rows_operand`: an unmaterialized bit view packed unless both operands
+  are closures, a row-unreadable operand written out, anything else as is; `rows_readable` in
+  ViewRead.hpp); the device kernels are listed with their contracts at the top of
+  `binary_op_impl` (identity result, closure pair, symmetric rows, bit triangles, packed, dense
+  plain, dense strided, rows) and the element-by-element fallbacks (dense, triangular, diagonal,
+  symmetric results, complex32) are gone: an operand outside every contract is a logic error.
+  `test_N1b_elementwise_operands_are_normalised_never_read_per_element` (19 operand kinds, + - * /,
+  ~450 pairings: NumPy's values on the exported operands, O(1) per-element reads). Timing note:
+  the container restarted on another host mid-session; atlas medians moved by up to 0.2 between
+  runs of the same build there (add 0.93-0.98), so compare TIMING.md runs on one host only.
 

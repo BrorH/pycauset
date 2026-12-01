@@ -234,6 +234,7 @@ set(PYCAUSET_SOURCES
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
     src/math/Conversions.cpp
+    src/math/Normaliser.cpp
     src/math/ViewRead.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp

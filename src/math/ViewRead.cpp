@@ -153,6 +153,8 @@ std::unique_ptr<MatrixBase> read_wide(const MatrixBase& a, WideKind kind) {
     return nullptr;
 }
 
+bool rows_readable(const MatrixBase& a) { return typed_readable(a); }
+
 #define PYCAUSET_ROWS(W)                                                                       \
     bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, W* out) { return rows_as<W>(a, i0, i1, out); } \
     bool read_diagonal(const MatrixBase& a, W* out) { return diagonal_as<W>(a, out); }                 \

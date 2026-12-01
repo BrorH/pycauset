@@ -1,6 +1,6 @@
 # N.1b: one declarative normaliser (design, session 11)
 
-Status: design; nothing migrated yet. Maintainer (session 11): keep N.1b, "the fastest setup
+Status: step 1 (element-wise) and step 5 (matvec) done, session 11; the rest open. Maintainer (session 11): keep N.1b, "the fastest setup
 possible, even if that takes more time".
 
 ## Why

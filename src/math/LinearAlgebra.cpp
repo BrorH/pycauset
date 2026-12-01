@@ -7,6 +7,7 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/math/Normaliser.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -406,22 +407,18 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         if (res_mtype == Structure::DENSE && res_dtype != DataType::BIT && result_file.empty()) u.emplace();
         result = ObjectFactory::create_matrix(out_rows, out_cols, res_dtype, res_mtype, result_file, MatrixOptions{has_diagonal});
     }
-    // Normaliser rule: a view over causal bits (C +- C.T, k * C) not handled above is read as its
-    // packed class (one parallel pass over C's bits), which the packed and symmetric-family
-    // kernels take. Read through the view element by element, X + X for X = C + C.T took 7.7 ms at
-    // n = 1024, NumPy 0.15 (session 11).
-    // (Two closures stay as they are: the closure-pair kernel reads both from the bits.)
-    std::unique_ptr<MatrixBase> pa, pb;
+    // The normaliser (N.1b): each operand in a form the kernels read in bulk. A view over causal
+    // bits is packed first (read through the view, X + X for X = C + C.T took 7.7 ms at n = 1024,
+    // NumPy 0.15; session 11), except when both operands are closures (the closure-pair kernel
+    // reads both from the bits); a window of a structured class is written out.
     auto open_closure = [](const MatrixBase& m) {
         const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
         return c && !c->is_materialized();
     };
-    if (!(open_closure(a) && open_closure(b))) {
-        if (const auto* v = dynamic_cast<const BitView*>(&a); v && !v->is_materialized()) pa = v->materialized_copy();
-        if (const auto* v = dynamic_cast<const BitView*>(&b); v && !v->is_materialized()) pb = v->materialized_copy();
-    }
-    const MatrixBase& xa = pa ? *pa : a;
-    const MatrixBase& xb = pb ? *pb : b;
+    const bool closures = open_closure(a) && open_closure(b);
+    const Operand oa = rows_operand(a, closures), ob = rows_operand(b, closures);
+    const MatrixBase& xa = *oa;
+    const MatrixBase& xb = *ob;
     auto* device = ComputeContext::instance().get_device();
     switch (op) {
         case Ew::Add: device->add(xa, xb, *result); break;

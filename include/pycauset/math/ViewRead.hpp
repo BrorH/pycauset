@@ -32,6 +32,8 @@ std::unique_ptr<MatrixBase> read_wide(const MatrixBase& a, WideKind kind);
 // typed and view-applied, O(rows x cols) memory instead of the whole matrix. The diagonal
 // reader fills min(rows, cols) entries. Same element rules and the same `false` cases as
 // read_wide (windows of structured classes, lazy closures): callers then read virtually.
+// Whether read_rows reads a (it does not read windows of structured or bit classes).
+bool rows_readable(const MatrixBase& a);
 bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, int64_t* out);
 bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, double* out);
 bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, std::complex<double>* out);
