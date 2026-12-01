@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Build the engine and copy it next to the Python package (Linux / macOS).
+#
+#     tools/build.sh                 # the extension (_pycauset), all cores
+#     tools/build.sh all             # every target (the C++ unit tests too, for ctest)
+#     JOBS=2 tools/build.sh          # fewer parallel compiles
+#
+# Sources may be edited while it runs. make rebuilds an object only when its source is newer, so
+# a file edited while it was compiling would keep the object of the old text; every source or
+# header changed after the build started is therefore touched and built again before the copy.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BUILD=${BUILD:-build/cpp}
+JOBS=${JOBS:-$(nproc)}
+TARGET=${1:-_pycauset}
+[ "$TARGET" = all ] && target_args=() || target_args=(--target "$TARGET")
+stamp=$(mktemp)
+trap 'rm -f "$stamp"' EXIT
+while :; do
+    touch "$stamp"
+    cmake --build "$BUILD" "${target_args[@]}" -j "$JOBS"
+    mapfile -t changed < <(find src include -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' -o -name '*.def' \) -newer "$stamp")
+    [ ${#changed[@]} -eq 0 ] && break
+    echo "build.sh: edited during the build, building again: ${changed[*]}"
+    touch "${changed[@]}"
+done
+cp "$BUILD"/_pycauset*.so "$BUILD"/libpycauset_core.so python/pycauset/
+# The symbol table (template names, half the core's size: 136 -> 68 MB) is not needed to run;
+# the build directory keeps the unstripped libraries for debugging.
+if [ "$(uname)" = Darwin ]; then strip -x python/pycauset/*.so; else strip --strip-unneeded python/pycauset/*.so; fi

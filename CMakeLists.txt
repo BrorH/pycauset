@@ -227,17 +227,38 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/CpuElementwise.cpp
+    src/compute/cpu/CpuElementwiseAddInt.cpp
+    src/compute/cpu/CpuElementwiseAddFloat.cpp
+    src/compute/cpu/CpuElementwiseSubtractInt.cpp
+    src/compute/cpu/CpuElementwiseSubtractFloat.cpp
+    src/compute/cpu/CpuElementwiseMultiplyInt.cpp
+    src/compute/cpu/CpuElementwiseMultiplyFloat.cpp
+    src/compute/cpu/CpuElementwiseDivide.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuLinalg.cpp
     src/math/Eigen.cpp
     src/math/LinearAlgebra.cpp
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
+    src/math/ScalarKernelsInt8.cpp
+    src/math/ScalarKernelsInt32.cpp
+    src/math/ScalarKernelsUint8.cpp
+    src/math/ScalarKernelsUint32.cpp
+    src/math/ScalarKernelsFloat32.cpp
+    src/math/ScalarKernelsFloat64.cpp
+    src/math/ScalarKernelsComplex64.cpp
+    src/math/ScalarKernelsComplex128.cpp
     src/math/Conversions.cpp
     src/math/Normaliser.cpp
     src/math/ViewRead.cpp
+    src/math/ViewReadInt64.cpp
+    src/math/ViewReadFloat64.cpp
+    src/math/ViewReadComplex128.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
+    src/math/CompareEqNe.cpp
+    src/math/CompareLtGt.cpp
+    src/math/CompareLeGe.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp
@@ -298,13 +319,6 @@ target_include_directories(_pycauset PRIVATE include)
 target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen PyCausetBLAS)
 target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
-# ScalarOps.cpp instantiates every scalar kernel for every source class and result dtype: GCC
-# needed more than 13.6 GB for it (killed for memory, session 11). A more frequent collection of
-# GCC's own heap keeps the peak at 7.7 GB (the compile takes ~25% longer). GCC only.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set_source_files_properties(src/math/ScalarOps.cpp PROPERTIES
-        COMPILE_OPTIONS "--param=ggc-min-expand=10;--param=ggc-min-heapsize=65536")
-endif()
 
 # Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the
 # scipy-openblas64 package's directory (a development build; a wheel's repair step copies the

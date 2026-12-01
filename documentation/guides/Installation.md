@@ -38,8 +38,7 @@ pip install -e .
 For C++ work, rebuild only the extension and run from the source tree:
 
 ```bash
-cmake --build build/cpp --target _pycauset
-cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
+tools/build.sh          # builds the extension on all cores and copies it into python/pycauset
 PYTHONPATH=python python -m pytest
 ```
 

@@ -64,7 +64,7 @@ so a kernel that reads the view natively always wins a tie.
 
 ## Migration, in order (each gated by the atlas paths and TIMING.md: no cell slower)
 
-1. Element-wise `+ - * /` (`elementwise_entry`, `CpuElementwise.cpp`): rules = value bounds,
+1. Element-wise `+ - * /` (`elementwise_entry`, `CpuElementwiseKernels.hpp`): rules = value bounds,
    transposed pair, lower pair, identity pair, bit closures / shift; kernels = bit triangles
    (4-value table), packed same-layout, symmetric family rows, dense SIMD, dense strided, tiles.
 2. Comparisons and bitwise ops (`Compare.cpp`, `Bitwise.cpp`): kernels = bit words (dense /

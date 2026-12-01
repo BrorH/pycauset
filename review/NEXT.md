@@ -36,8 +36,7 @@ previous conversation.
 pip install -e '.[test,dev]' --no-build-isolation   # or: pip install pytest psutil plotly ruff mypy
 pip install -r requirements-docs.txt                 # mkdocs for the docs gate
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DPYCAUSET_WERROR=ON  # CI Linux builds with -Werror
-cmake --build build/cpp --target _pycauset -j1       # ~25 min from scratch; -j2 runs out of memory
-cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
+tools/build.sh                                       # all cores, ~10 min from scratch; copies the .so files
 ```
 If `pip install -e` tries to build the extension itself, skip it and install the test
 dependencies directly; the tests run from `PYTHONPATH=python` against the copied `.so`.
@@ -51,7 +50,7 @@ apt-get update && apt-get install -y --no-install-recommends libspectra-dev libg
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
   -Dpybind11_DIR=$(python3 -m pybind11 --cmakedir) \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest
-cmake --build build/cpp -j1        # all targets: ctest needs the gtest binaries
+tools/build.sh all                 # all targets: ctest needs the gtest binaries
 ```
 
 ## 4. The gates (all must pass before every commit)
@@ -66,10 +65,12 @@ NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings,
 Counts at the last commit: 7,062 / 7,008 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
-- Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
-  two builds at once. Do not time anything while a build or test run is going.
+- Build with `tools/build.sh` (all cores; it rebuilds sources edited during the build, so editing
+  while it runs is fine). Never run two builds at once. Do not time anything while a build or
+  test run is going. Keep every translation unit under ~2.5 GB of compiler memory: split heavy
+  template files (Build System.md, "Compile time and memory").
 - Changing a widely included header (e.g. `ParallelUtils.hpp`, `TriangularBitMatrix.hpp`)
-  rebuilds nearly everything (~25 min): batch such edits.
+  rebuilds nearly everything (~10 min): batch such edits.
 - Every fix gets a regression test (`tests/engine/test_regressions.py`, named after the
   review item, e.g. `test_3_8_C4_...`) and a "Fixed (session N)" note in its area file and
   FINDINGS entry. Update `review/LOG.md` at the end of the session; keep PLAN checkboxes true.

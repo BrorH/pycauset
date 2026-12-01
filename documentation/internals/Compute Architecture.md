@@ -25,7 +25,7 @@ flowchart LR
 | File | Kernels |
 |---|---|
 | `CpuMatmul.cpp` | dense GEMM (BLAS), structured and bit matmul (`popcount`) |
-| `CpuElementwise.cpp` | `+ - * /`, bitwise ops, packed structured element-wise |
+| `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
 | `CpuSolver.cpp` | dot, norms, matrix-vector (dense: BLAS gemv; structured: over the packed storage, see below), `compute_k`, `svd`, `solve` |
 | `CpuIterative.cpp` | Arnoldi, skew eigensolvers |

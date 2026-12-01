@@ -31,7 +31,7 @@ kernel(s) with a written contract     src/compute/cpu/CpuSolver.cpp
 Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
 (`src/compute/cpu/CpuSolver.cpp`), review F-080: five rules and four kernel contracts replaced
 ~25 front-end branches and 9 device fallbacks. `elementwise_entry` and `binary_op_impl`
-(`src/compute/cpu/CpuElementwise.cpp`), review N.1b: the entry normalises both operands once
+(`src/compute/cpu/CpuElementwiseKernels.hpp`), review N.1b: the entry normalises both operands once
 (`rows_operand`), and the device lists its eight kernels with their contracts at the top of the
 function; no kernel reads element by element.
 

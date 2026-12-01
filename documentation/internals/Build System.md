@@ -53,13 +53,38 @@ Common patterns:
 Rebuilding only the extension, without reinstalling (what the review sessions use):
 
 ```
-cmake --build build/cpp --target _pycauset -j1        # -j2 runs out of memory on 4 GB
-cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
+tools/build.sh                     # the extension, all cores, then copies the .so files
+tools/build.sh all                 # every target (the C++ unit tests too)
+JOBS=2 tools/build.sh              # fewer parallel compiles (less memory)
 PYTHONPATH=python python -m pytest -q -p no:cacheprovider
 ```
 
-Do not edit sources while a build runs: a compile that started before the edit finishes
-after it, its object is newer than the source, and make keeps the stale object.
+Sources may be edited while it runs: make rebuilds an object only when its source is newer, so
+a file edited while it was compiling would keep the old object; `build.sh` touches every source
+and header changed after the build started and builds again before copying.
+
+### Compile time and memory
+
+The engine is template-heavy: a kernel is one template instantiated per element type, view and
+class (Adding Operations). The cost lands on few translation units, and a unit that instantiates
+everything needs both time and memory. Session 11 measured every unit alone (GCC 13, -O3):
+
+| unit (before) | time | peak memory |
+|---|---|---|
+| `math/ScalarOps.cpp` (12 result dtypes) | 1,102 s | 8.7 GB (with GCC's collection tuned; 13.6+ GB without) |
+| `math/Compare.cpp` (6 operators) | 381 s | 6.8 GB |
+| `compute/cpu/CpuElementwise.cpp` (4 operators x 12 dtypes) | 365 s | 7.1 GB |
+| `math/ViewRead.cpp` (3 wide types) | 225 s | 5.0 GB |
+| everything else | < 80 s each | < 2 GB |
+
+45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
+a header of templates compiled by several small units, split along the dimension that
+multiplies the work: `ScalarKernels.hpp` (two result dtypes per `ScalarKernels*.cpp`),
+`CompareKernels.hpp` (one mirror-closed operator pair per `Compare{EqNe,LtGt,LeGe}.cpp`),
+`CpuElementwiseKernels.hpp` (one operator per `CpuElementwise*.cpp`), `ViewReadKernels.hpp`
+(one wide type per `ViewRead*.cpp`). A clean build: 10 minutes with 4 jobs (peak 10.6 GB for
+the machine). Rule: keep every unit under ~2.5 GB; when one grows past it, split it the same
+way (or cut instantiations: an operator known at compile time instantiates only its kernels).
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and
@@ -72,6 +97,8 @@ We may keep convenience scripts like `tools/build.ps1`, but **they must remain w
 
 - Allowed: “one-liner wrappers” calling pip with standard args.
 - Not allowed: scripts that introduce separate build flags, separate output layouts, or separate dependency logic.
+- `tools/build.sh` wraps the in-tree development build above (`cmake --build`, the configured
+  flags, no flags of its own) and copies the two libraries into `python/pycauset/`.
 
 ## tools/build.ps1
 
