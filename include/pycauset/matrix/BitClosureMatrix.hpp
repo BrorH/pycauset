@@ -384,13 +384,16 @@ private:
         const T vd = diag_ ? val(*diag_) : T(0);
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
-        for (uint64_t i = 0; i < n; ++i) {
+        // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk; serial, 0.5 * C at
+        // n = 1024 took 3.2 ms to pack; session 11).
+        ParallelFor(0, n, [&](size_t r) {
+            const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
             for (uint64_t b = 0; b < nb; ++b) row[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
-        }
+        });
         return m;
     }
 

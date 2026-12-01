@@ -936,6 +936,50 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (auto e = closure(dynamic_cast<const BitClosure<int32_t>*>(&m))) return *e;
         if (auto e = closure(dynamic_cast<const BitClosure<double>*>(&m))) return *e;
     }
+    // Cast views k * C and shifts C + cI over causal bits (int32 / float64, a real factor): `one`
+    // where a bit is set, `zero` at the clear stored cells, the shift's diagonal, and 0 (through
+    // the factor) in the empty triangle; which appear follows from C's popcount. Exact,
+    // O(n^2 / 64); through the view 1.6 ms at n = 1024 (session 11).
+    {
+        auto scaled = [&](const auto* v) -> std::optional<Extremes> {
+            using T = std::decay_t<decltype(v->one())>;
+            if (!v || v->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
+                return std::nullopt;
+            if constexpr (std::is_same_v<T, int32_t>) {
+                if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+            }
+            const auto& bits = v->bits();
+            const int128 n = static_cast<int128>(m.rows());
+            const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+            const int128 ones = cells > 0 ? count_ones(bits) : 0;
+            const int128 empty = n * n - cells - (v->diag() ? n : 0);
+            std::vector<T> raw;
+            if (ones > 0) raw.push_back(v->one());
+            if (ones < cells) raw.push_back(v->zero());
+            if (v->diag() && n > 0) raw.push_back(*v->diag());
+            if (empty > 0) raw.push_back(T(0));
+            if (raw.empty()) return std::nullopt;
+            ReductionValue lo, hi;
+            for (size_t q = 0; q < raw.size(); ++q) {
+                ReductionValue r;
+                if constexpr (std::is_same_v<T, int32_t>) {
+                    r.kind = ReductionValue::Kind::Int;
+                    r.i = wrap32(static_cast<int64_t>(f.real()), raw[q]);
+                    if (q == 0 || r.i < lo.i) lo = r;
+                    if (q == 0 || hi.i < r.i) hi = r;
+                } else {
+                    if (raw[q] != raw[q]) return std::nullopt;  // nan: the scan's rules
+                    r.kind = ReductionValue::Kind::Real;
+                    r.r = view_value(raw[q], f, false).real();
+                    if (q == 0 || r.r < lo.r) lo = r;
+                    if (q == 0 || hi.r < r.r) hi = r;
+                }
+            }
+            return Extremes{lo, hi};
+        };
+        if (auto e = scaled(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m))) return *e;
+        if (auto e = scaled(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return *e;
+    }
     if (dt == DataType::BIT) {
         const ReductionValue ones = sum(m);
         const int128 cells = static_cast<int128>(m.rows()) * m.cols();

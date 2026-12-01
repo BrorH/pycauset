@@ -435,12 +435,12 @@ namespace {
                     // A transposed C - C^T is its negative (C + C^T its own transpose).
                     const std::complex<double> f = (m.is_transposed() && c->sign() < 0) ? -f0 : f0;
                     auto logical = [&](U raw) -> T {
+                        T v = static_cast<T>(view_value(raw, f, false).real());
                         if constexpr (std::is_same_v<U, int32_t>) {
-                            if (!scalar::is_exact_int_factor(f)) return static_cast<T>(view_value(raw, f, false).real());
-                            return static_cast<T>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
-                        } else {
-                            return static_cast<T>(view_value(raw, f, false).real());
+                            if (scalar::is_exact_int_factor(f))
+                                v = static_cast<T>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
                         }
+                        return v;
                     };
                     return Cells{logical(c->one()), logical(c->zero()), c->sign() < 0 ? T(0) : logical(c->zero()), &c->bits()};
                 };

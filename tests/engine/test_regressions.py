@@ -4158,3 +4158,30 @@ def test_closure_pairs_and_closure_extremes_read_the_bits():
                 np.testing.assert_array_equal(to_np(f(X, Y)), f(x, y))
     E = pc.causal_matrix(np.zeros((4, 4), bool))
     assert pc.max(E + E.T) == 0 and pc.min(E - E.T) == 0
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_cast_view_extremes_and_symmetric_scalar_ops_with_a_view():
+    # Session 11: a cast view k * C packed one row at a time and had no extremes rule (0.5 * C +
+    # 0.5 * D took 7 ms at n = 1024); a scalar op on a symmetric-family matrix carrying a factor
+    # or a transpose went through set() on one thread (7 ms). Values unchanged, NumPy's.
+    C, D = pc.causet(n=130, seed=3).C, pc.causet(n=130, seed=4).C
+    c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
+    I = pc.identity(130)
+    for X, x in ((2.5 * C, 2.5 * c), (3 * C, 3 * c), (-2 * C, -2 * c), (C + 2 * I, c + 2 * np.eye(130, dtype=np.int64)),
+                 ((0.5 * C).T, 0.5 * c.T)):
+        assert pc.max(X) == x.max() and pc.min(X) == x.min()
+    np.testing.assert_array_equal(to_np(0.5 * C + 0.5 * D), 0.5 * c + 0.5 * d)
+    np.testing.assert_array_equal(to_np(3 * C - 2 * D), 3 * c - 2 * d)
+    E = pc.causal_matrix(np.zeros((3, 3), bool))
+    assert pc.max(-4 * E) == 0 and pc.min(-4 * E) == 0
+    rng = np.random.default_rng(6)
+    a = rng.random((90, 90))
+    sym = np.triu(a) + np.triu(a, 1).T
+    S = pc._native._pack_as(pc.matrix(sym), "symmetric", False)
+    k = (np.triu(rng.integers(-50, 50, (90, 90)), 1)).astype(np.int32)
+    K = pc._native._pack_as(pc.matrix(k - k.T), "antisymmetric", False)
+    kk = (k - k.T).astype(np.int64)
+    for R, want in ((2.5 * S + 1, 2.5 * sym + 1), (1 - 2.5 * S, 1 - 2.5 * sym), (-K.T, -kk.T), (K.T * 3, kk.T * 3),
+                    (K.T * 1.5, kk.T * 1.5)):
+        np.testing.assert_array_equal(to_np(R), want)

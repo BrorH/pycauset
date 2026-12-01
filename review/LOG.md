@@ -1417,4 +1417,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   popcount (exact, O(n^2 / 64)); two closures go to a closure-pair kernel (each stored result cell
   from a four-value table of the two bits). X + Y at n = 1024: 10.5 -> 0.57 ms.
   `test_closure_pairs_and_closure_extremes_read_the_bits`.
+- Session 11 (atlas cells, cast views and symmetric scalar ops): a cast view k * C packed one row
+  at a time (3.2 ms at n = 1024) and had no extremes rule (1.6 ms through the view), so
+  `0.5 * C + 0.5 * D` took 7 ms: its packing runs on the pool and its extremes follow from its
+  cells, the shift's diagonal and C's popcount. A scalar op on a symmetric-family matrix with a
+  factor or a transposed antisymmetric one (`2.5 * S + 1`, `-K.T`, `K.T * 3`) went through set()
+  on one thread (7 ms, NumPy 0.5): the same reads, rows in parallel, written into the packed
+  rows. `test_cast_view_extremes_and_symmetric_scalar_ops_with_a_view`.
+- CI (session 11): 61478a7 failed the Linux -Werror build: GCC's -Wreturn-type on a lambda
+  whose `if constexpr` branches each returned (the closure-pair kernel); one return now. The
+  local build now configures with PYCAUSET_WERROR=ON, as CI's Linux job does (NEXT §4).
 

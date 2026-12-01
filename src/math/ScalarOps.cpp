@@ -463,10 +463,17 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                     return out;
                 }
             }
-            for (uint64_t i = 0; i < rows; ++i) {
-                for (uint64_t j = anti ? i + 1 : i; j < cols; ++j) {
-                    out->set(i, j, apply<R>(op, convert_in<R>(read(i, j)), sv));
-                }
+            // Any other view (a factor, a transposed antisymmetric one, a widening): the same
+            // reads, rows in parallel, written straight into the packed rows (one thread through
+            // set(): 7 ms for a 1024 x 1024 float64 symmetric with a factor, NumPy 0.5; session 11).
+            // The antisymmetric diagonal stays the +0 of the new storage.
+            {
+                auto* out_base = static_cast<char*>(out->require_mapper()->get_data());
+                ParallelFor(0, rows, [&](size_t i) {
+                    R* zr = reinterpret_cast<R*>(out_base + out->get_row_offset(i));  // zr[j - i] is (i, j)
+                    for (uint64_t j = anti ? i + 1 : i; j < cols; ++j)
+                        zr[j - i] = apply<R>(op, convert_in<R>(read(i, j)), sv);
+                });
             }
             return out;
         }

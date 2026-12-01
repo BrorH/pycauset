@@ -35,7 +35,7 @@ previous conversation.
 ```
 pip install -e '.[test,dev]' --no-build-isolation   # or: pip install pytest psutil plotly ruff mypy
 pip install -r requirements-docs.txt                 # mkdocs for the docs gate
-cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -DPYCAUSET_WERROR=ON  # CI Linux builds with -Werror
 cmake --build build/cpp --target _pycauset -j1       # ~25 min from scratch; -j2 runs out of memory
 cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
 ```
@@ -63,7 +63,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 7,043 / 6,989 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 7,044 / 6,990 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `-j1`. Never edit C++ while a build runs (make keeps the stale object). Never run
