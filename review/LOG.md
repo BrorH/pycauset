@@ -1746,3 +1746,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - The tiled half-precision scalar path takes every row-readable operand (the wide path's result
   for a half dtype is always dense): the symmetric family too, complex32 S + 3 at n = 1024
   3.7-9.4 -> 1.5-2.4 ms.
+- Unit vectors under element-wise operations (u op w, -u, u op k): one fill plus the active
+  positions, read off the same op on one-hot proxies of length 2 or 3 (same dtype, bounds and
+  values); the n elements were written out first. 2^20 elements: U + W complex128 0.38 ms
+  (NumPy 2.3), int32 0.16 (0.53). `test_unit_vector_elementwise_by_proxy` (a folded factor's
+  signed zero, -(u * 3) complex, is the general path's: (0 + 0j) * -3 is -0 + 0j).

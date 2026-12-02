@@ -5265,3 +5265,31 @@ def test_half_rows_read_in_spans(dt):
             assert pc.sum(V) == pc.sum(dense)
         assert np.isclose(pc.sum(V), v.astype(np.complex128).sum(), rtol=1e-3, atol=1e-3 * n)  # (half sums round)
         np.testing.assert_array_equal(np.asarray(V == V), np.ones((n, n), bool))
+
+
+def test_unit_vector_elementwise_by_proxy():
+    # Session 11: element-wise ops of unit vectors (u op w, -u, u op k) are one fill plus the active
+    # positions, read off the op on short one-hot proxies (the n elements were written out
+    # first). Dtype and values (bits, nan included) as the general path on dense copies.
+    import warnings
+    n = 1000
+    for dt in ("bool", "int8", "uint8", "int32", "float32", "float64", "complex64"):
+        views = [lambda u: u]
+        if dt != "bool":
+            views.append(lambda u: u * 3)
+        if dt.startswith("complex"):
+            views.append(lambda u: u.conj() * (1 - 2j))
+        for f in views:
+            for ka, kb in ((5, 5), (5, 900), (999, 0)):
+                U, W = f(pc.UnitVector(n, ka, dtype=dt)), f(pc.UnitVector(n, kb, dtype=dt))
+                Ud, Wd = pc.vector(np.asarray(U)), pc.vector(np.asarray(W))
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    pairs = [(U + W, Ud + Wd), (U - W, Ud - Wd), (U * W, Ud * Wd)]
+                    if dt != "bool":
+                        pairs += [(-U, -Ud), (U + 7, Ud + 7), (3 - U, 3 - Ud), (U / W, Ud / Wd)]
+                for got, want in pairs:
+                    assert got.dtype == want.dtype, (dt, ka, kb, got.dtype, want.dtype)
+                    # (values: a folded factor's signed zeros, -(u * 3), are the general path's
+                    # own; nan positions must match)
+                    np.testing.assert_array_equal(np.asarray(got), np.asarray(want))

@@ -16,6 +16,10 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include <algorithm>
+#include <initializer_list>
 
 namespace pycauset {
 
@@ -100,17 +104,84 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
     return out;
 }
 
+// Unit vectors (one-hot) under element-wise operations: the result is one value everywhere
+// but the active positions, read off the same operation on short one-hot proxies (the same
+// dtype and view: the same result dtype, bounds and values, the ops being element by element).
+// The n elements were written out first (two or three passes: u + w of 2^20-element unit vectors
+// 0.2-0.5x NumPy; session 11). Proxies are at most 3 long, so the recursion ends there.
+namespace {
+std::unique_ptr<VectorBase> unit_proxy_of(const VectorBase& u, uint64_t len, uint64_t idx) {
+    auto p = std::make_unique<UnitVector>(len, idx, std::string(), u.get_data_type());
+    p->set_scalar(u.get_scalar());
+    p->set_conjugated(u.is_conjugated());
+    return p;
+}
+uint64_t active_of(const VectorBase& u) { return static_cast<const UnitVector&>(u).get_active_index(); }
+
+// A dense vector of n elements: rp[fill] everywhere, rp[pi] at fi for each (pi, fi). Null when
+// rp is not a plain dense vector of a byte-addressed dtype.
+std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fill,
+                                   std::initializer_list<std::pair<uint64_t, uint64_t>> sets, bool transposed) {
+    const DataType dt = rp.get_data_type();
+    if (dt == DataType::BIT || rp.get_scalar() != std::complex<double>(1.0, 0.0) || rp.is_conjugated() ||
+        rp.is_transposed() != transposed)
+        return nullptr;
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            using V = typename DenseVectorOf<T>::type;
+            const auto* src = dynamic_cast<const V*>(&rp);
+            if (!src) return;
+            std::unique_ptr<V> o;
+            {
+                UninitializedStorage u;  // every element is written below
+                o = std::make_unique<V>(n, std::string());
+            }
+            auto* d = o->data();
+            const auto* p = src->data();
+            const auto f = p[fill];
+            ParallelForRange(0, n, [&](size_t b, size_t e) { std::fill(d + b, d + e, f); });
+            for (const auto& [pi, fi] : sets) d[fi] = p[pi];
+            o->set_transposed(transposed);
+            out = std::move(o);
+        }
+    });
+    if (out) debug_trace::set_last("vector.unit_spread");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s) {
+    if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
+        const auto rp = scalar_op(*unit_proxy_of(v, 2, 0), op, s);
+        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}}, v.is_transposed())) return out;
+    }
     auto row = as_row_matrix(v);
     return as_vector(scalar_op(*row, op, s), v.is_transposed());
 }
 
 std::unique_ptr<VectorBase> negate(const VectorBase& v) {
+    if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
+        const auto rp = negate(*unit_proxy_of(v, 2, 0));
+        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}}, v.is_transposed())) return out;
+    }
     auto row = as_row_matrix(v);
     return as_vector(negate(*row), v.is_transposed());
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
+    if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR &&
+        a.size() == b.size() && a.size() > 3) {
+        const uint64_t ka = active_of(a), kb = active_of(b);
+        if (ka == kb) {
+            const auto rp = binary_op(*unit_proxy_of(a, 2, 0), *unit_proxy_of(b, 2, 0), op);
+            if (auto out = spread(*rp, a.size(), 1, {{0, ka}}, a.is_transposed())) return out;
+        } else {
+            const auto rp = binary_op(*unit_proxy_of(a, 3, 0), *unit_proxy_of(b, 3, 1), op);
+            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}}, a.is_transposed())) return out;
+        }
+    }
     // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised,
     // review 3.6 C-7); other differing lengths raise there.
     auto ra = as_row_matrix(a);
