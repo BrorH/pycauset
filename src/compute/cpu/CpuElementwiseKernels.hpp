@@ -647,20 +647,22 @@ namespace {
                 if (m.is_subview() || f0.imag() != 0.0) return std::nullopt;
                 auto from = [&](const auto* c) -> std::optional<Cells> {
                     if (!c || c->is_materialized()) return std::nullopt;
-                    using U = std::decay_t<decltype(c->one())>;
                     // A transposed C - C^T is its negative (C + C^T its own transpose).
                     const std::complex<double> f = (m.is_transposed() && c->sign() < 0) ? -f0 : f0;
-                    auto logical = [&](U raw) -> T {
+                    // (The cell type from the parameter, not the enclosing generic lambda's alias:
+                    // CLAUDE.md's MSVC rule, three integer instantiations since session 12.)
+                    auto logical = [&](auto raw) -> T {
+                        using U = decltype(raw);
                         T v = static_cast<T>(view_value(raw, f, false).real());
-                        if constexpr (std::is_same_v<U, int32_t>) {
+                        if constexpr (std::is_integral_v<U>) {
                             if (scalar::is_exact_int_factor(f))
-                                v = static_cast<T>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
+                                v = static_cast<T>(scalar::wrap_scale<U>(raw, static_cast<int64_t>(f.real())));
                         }
                         return v;
                     };
                     return Cells{logical(c->one()), logical(c->zero()), c->sign() < 0 ? T(0) : logical(c->zero()), &c->bits()};
                 };
-                if (auto r = from(dynamic_cast<const BitClosure<int32_t>*>(&m))) return r;
+                if (auto r = with_int_cells<BitClosure>(m, from)) return r;
                 return from(dynamic_cast<const BitClosure<double>*>(&m));
             };
             auto* rs = dynamic_cast<SymmetricMatrix<T>*>(&result);

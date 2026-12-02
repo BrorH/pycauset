@@ -3,7 +3,7 @@
 // triangular) matrix C, read straight from C's bits: LAZY.md L2b.
 //
 // The comparability matrix and the Pauli-Jordan-like C - C^T are the central objects of a
-// causal set. Written out they take n^2/2 int32 elements (L2a); this view keeps the n^2/2
+// causal set. Written out they take n^2/2 int8 elements (L2a); this view keeps the n^2/2
 // *bits* of C (32x less) and computes elements on read. Matrix-vector products use the bits
 // directly (two triangular passes), so iterative eigensolvers never materialize anything.
 //
@@ -13,14 +13,16 @@
 // operation without a closure-aware path) materializes the packed result in place, so the
 // Python object keeps its identity.
 //
-// Two element types (review session 10, PLAN L2): int32, the bit +- bit promotion, and
+// Element types (review session 10, PLAN L2): an integer type, int8 for the bit +- bit result
+// (session 12, PLAN F1.4b: the value-bounds dtype of 0 / 1 sums; int16 / int32 when an integer
+// factor widens one, `widen`), and
 // float64, the result of a real scalar times or divided by a closure (0.5 * (C - C.T), the 2D
 // Pauli-Jordan function; it was written out as n^2/2 float64). A closure's stored region (the
 // upper triangle, with the diagonal for the symmetric kind) holds one of two values, `one`
 // where C's bit is set and `zero` where it is clear: exactly what the eager packed result
 // stores, so its elements (signed zeros, inf and nan included) are the eager ones. The lower
-// triangle and the antisymmetric diagonal follow the SymmetricMatrix rules. int32 closures
-// have one = 1, zero = 0.
+// triangle and the antisymmetric diagonal follow the SymmetricMatrix rules. C +- C^T has one =
+// 1, zero = 0.
 
 #include <cmath>
 #include <cstdio>
@@ -91,8 +93,9 @@ template <typename T>
 class BitClosure final : public BitClosureMatrix {
     // complex128: k * (C - C^T) with a complex k (the Pauli-Jordan operator i a (C - C^T)) and
     // k * (C + C^T) (review session 11, PLAN L2).
-    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>,
-                  "closures are int32, float64 or complex128");
+    static_assert(std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
+                      std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>,
+                  "closures are int8 / int16 / int32, float64 or complex128");
     static constexpr bool kComplex = std::is_same_v<T, std::complex<double>>;
 
 public:
@@ -127,7 +130,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
     }
     T value(uint64_t i, uint64_t j) const {
-        if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(logical(i, j).real());
+        if constexpr (std::is_integral_v<T>) return static_cast<T>(logical(i, j).real());
         else if constexpr (kComplex) return logical(i, j);
         else return logical(i, j).real();
     }
@@ -159,8 +162,8 @@ public:
         if (materialized_ || scalar_.imag() != 0.0) return std::nullopt;
         if constexpr (kComplex) {
             return std::nullopt;  // complex values: LinearAlgebra's complex closure matvec
-        } else if constexpr (std::is_same_v<T, int32_t>) {
-            // Integer factors only (int32 closures' other scalar ops make a float64 closure).
+        } else if constexpr (std::is_integral_v<T>) {
+            // Integer factors only (integer closures' other scalar ops make a float64 closure).
             if (zero_ != 0) return std::nullopt;
             return static_cast<double>(one_) * scalar_.real();
         } else {
@@ -169,7 +172,7 @@ public:
         }
     }
 
-    // int32: an integer view factor is an O(1) view (int_scale_view); other factors change the
+    // Integer cells: an integer view factor is an O(1) view (int_scale_view); other factors change the
     // dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
         if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(s);
@@ -222,7 +225,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const std::complex<double> z = view_value(raw, scalar_, is_conjugated());
-            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(z.real());
+            if constexpr (std::is_integral_v<T>) return static_cast<T>(z.real());
             else if constexpr (kComplex) return z;
             else return z.real();
         };
@@ -249,7 +252,8 @@ private:
     std::unique_ptr<SymmetricMatrix<T>> materialized_;
 };
 
-// k * C or C / k for a bit triangular matrix C (a causal matrix), int32 or float64 (LAZY.md L1
+// k * C or C / k for a bit triangular matrix C (a causal matrix), int8 / int16 / int32 (the
+// value-bounds dtype of k) or float64 (LAZY.md L1
 // cast views, review session 10): computed from C's bits, 1/32 or 1/64 of the memory of the
 // packed result. 0.5 * C is the 2D retarded propagator, a * L (L the link matrix) the 4D one.
 // A diagonal shift of a strict C (C + I, I - C, C - 2I; LAZY.md L2) has a third value, `diag`,
@@ -260,7 +264,9 @@ private:
 // TriangularMatrix's (C.T * 2 is lower triangular).
 template <typename T>
 class BitScaledMatrix final : public TriangularMatrixBase, public BitView {
-    static_assert(std::is_same_v<T, int32_t> || std::is_same_v<T, double>, "cast views are int32 or float64");
+    static_assert(std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
+                      std::is_same_v<T, double>,
+                  "cast views are int8 / int16 / int32 or float64");
 
 public:
     // `bits_diagonal`: whether C stores its diagonal. `diag`: the shift's diagonal value (C strict).
@@ -325,7 +331,7 @@ public:
             for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
                 const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
                 const std::complex<double> v = view_value(raw, scalar_, false);
-                if constexpr (std::is_same_v<T, int32_t>) out->set(i, j, static_cast<int32_t>(v.real()));
+                if constexpr (std::is_integral_v<T>) out->set(i, j, static_cast<T>(v.real()));
                 else out->set(i, j, v.real());
             }
         }
@@ -333,7 +339,7 @@ public:
         return out;
     }
 
-    // int32: an integer factor is an O(1) view (int_scale_view); others change the dtype.
+    // Integer cells: an integer factor is an O(1) view (int_scale_view); others change the dtype.
     // float64: O(1), the factor composes as TriangularMatrix's.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
         if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
@@ -377,7 +383,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const double v = view_value(raw, scalar_, false).real();
-            if constexpr (std::is_same_v<T, int32_t>) return static_cast<int32_t>(v);
+            if constexpr (std::is_integral_v<T>) return static_cast<T>(v);
             else return v;
         };
         const T v1 = val(one_), v0 = val(zero_);
@@ -414,6 +420,17 @@ template <typename M>
 inline constexpr bool is_bit_closure_v = false;
 template <typename T>
 inline constexpr bool is_bit_closure_v<BitClosure<T>> = true;
+// f(p) with p the matrix as V<T> for its integer cell type T (int8 / int16 / int32), or f of a
+// null V<int32_t> pointer when it is no such view (f handles null). V is BitClosure or
+// BitScaledMatrix. The int32-only casts missed the narrower types the value bounds pick
+// (session 12, PLAN F1.4b).
+template <template <typename> class V, typename F>
+decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
+    if (auto* p = dynamic_cast<const V<int8_t>*>(&m)) return f(p);
+    if (auto* p = dynamic_cast<const V<int16_t>*>(&m)) return f(p);
+    return f(dynamic_cast<const V<int32_t>*>(&m));
+}
+
 // The element type of a closure class (void for any other class).
 template <typename M>
 struct bit_closure_element { using type = void; };

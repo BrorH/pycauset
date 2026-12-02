@@ -925,7 +925,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 return Unit{L, D, &k->bits()};
             };
             if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
-            return from(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m));
+            return with_int_cells<BitScaledMatrix>(m, from);
         };
         const DataType vt = v.get_data_type();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;

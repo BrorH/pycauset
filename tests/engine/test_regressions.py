@@ -3125,11 +3125,17 @@ def test_integer_division_to_float32_warns():
     for make in (lambda dt: pc.matrix(np.ones((2, 2)), dtype=dt), lambda dt: pc.vector(np.ones(2), dtype=dt)):
         for dt in ("int8", "uint8", "int16", "bool"):
             x = make(dt)
-            # (bool / 3 is float64: a Python int with a bool matrix is int32, DType System 9.)
-            for f in (lambda: x / x,) if dt == "bool" else (lambda: x / 3, lambda: x / x, lambda: 3 / x):
+            # (Divided by a Python int it is float64, as NumPy's, with no notice: session 12,
+            # option A; two arrays or a NumPy scalar of 8 / 16 bits keep float32.)
+            fs = (lambda: x / x,) if dt == "bool" else (lambda: x / x, lambda: x / np.dtype(dt).type(3))
+            for f in fs:
                 with pytest.warns(pc.PyCausetDTypeWarning, match="division gives float32"):
                     r = f()
                 assert r.dtype == "float32"
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                for g in (lambda: x / 3, lambda: 3 / x):
+                    assert g().dtype == "float64"
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             make("int32") / 3, make("float32") / 3  # float64 / float32: as NumPy, no notice
@@ -5349,8 +5355,9 @@ def test_scalar_ops_on_causal_cast_views_by_rows():
 
 def test_bitwise_on_causal_closure_pairs():
     # Session 11: & | ^ of two C + C.T closures and ~ of one are computed from the bits (a cell
-    # table by the bit pattern) into the symmetric int32 result; both closures were packed first
-    # (X & Y at n = 1024 3.9 ms). Values and class against the materialized operands.
+    # table by the bit pattern) into the symmetric integer result (int8 since PLAN F1.4b); both
+    # closures were packed first (X & Y at n = 1024 3.9 ms). Values and class against the
+    # materialized operands.
     rng = np.random.default_rng(33)
     n = 200
     for k1, k2 in ((1, 1), (3, -2)):
@@ -5362,7 +5369,7 @@ def test_bitwise_on_causal_closure_pairs():
         x, y = np.asarray(X), np.asarray(Y)
         for got, want in ((X & Y, x & y), (X | Y, x | y), (X ^ Y, x ^ y), (~X, ~x), (X.T & Y, x.T & y)):
             np.testing.assert_array_equal(np.asarray(got), want)
-            assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "int32"
+            assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "int8"
 
 
 def test_eigvals_of_triangular_and_diagonal_are_their_diagonal():
@@ -5792,3 +5799,45 @@ def test_scalar_ops_flat_vectorized_and_transposed_in_storage_order():
     np.testing.assert_allclose(np.asarray(pc.svdvals(pc.matrix(a).T)), np.linalg.svd(a.T, compute_uv=False))
     t = np.triu(rng.standard_normal((4, 4))) + 4 * np.eye(4)
     np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(t).T)), np.linalg.inv(t.T), rtol=1e-12, atol=1e-12)
+
+
+def test_bool_counts_in_int8_and_views_widen_lazily():
+    # PLAN F1.4b (session 12): bool +- bool counts in int8 (values in [-1, 2]); a Python int with a
+    # bool matrix takes part as int8 and the value bounds widen as the value needs. Closures and
+    # cast views over causal bits have int8 / int16 / int32 cells and stay lazy when they widen;
+    # a Python int divisor gives float64 (as NumPy; the closures stay float64 views).
+    import warnings as _w
+
+    rng = np.random.default_rng(41)
+    n = 70
+    up = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+    c = up.astype(np.int64)
+    B = pc.matrix(rng.random((n, n + 3)) < 0.5)
+    b = np.asarray(B).astype(np.int64)
+    with _w.catch_warnings():
+        _w.simplefilter("ignore")
+        cases = [
+            (C + C.T, c + c.T, "int8", True), (C - C.T, c - c.T, "int8", True), (C.T - C, c.T - c, "int8", True),
+            (C * 2, 2 * c, "int8", True), (C * 300, 300 * c, "int16", True), (C * 70000, 70000 * c, "int32", True),
+            ((C + C.T) * 300, 300 * (c + c.T), "int16", True), ((C - C.T) * -200, -200 * (c - c.T), "int16", True),
+            (C + 1, c + 1, "int8", False), (B + B, 2 * b, "int8", False), (B - B, 0 * b, "int8", False),
+            (C / 3, c / 3, "float64", True), ((C - C.T) / 2, (c - c.T) / 2, "float64", True),
+            ((C + C.T) / 3, (c + c.T) / 3, "float64", True),
+            (-128 * C - (-128 * C).T, -128 * (c - c.T), "int16", False),
+        ]
+        for got, want, dt, lazy in cases:
+            assert got.dtype == dt, (got.dtype, dt)
+            if lazy and pc._native._get_lazy():  # (PYCAUSET_LAZY=0: every result eager)
+                assert got.is_lazy, dt
+            np.testing.assert_allclose(np.asarray(got).astype(np.float64), want.astype(np.float64), rtol=1e-15)
+            # Reductions and extremes from the bits agree with the values.
+            assert float(pc.sum(got)) == pytest.approx(float(want.sum()))
+            assert float(pc.max(got)) == float(want.max()) and float(pc.min(got)) == float(want.min())
+        X, Y = C + C.T, (C + C.T) * 3
+        for got, want in ((X & Y, (c + c.T) & (3 * (c + c.T))), (~X, ~(c + c.T)), (X | Y, (c + c.T) | (3 * (c + c.T)))):
+            assert got.dtype == "int8"
+            np.testing.assert_array_equal(np.asarray(got), want)
+        v = rng.standard_normal(n)
+        np.testing.assert_allclose(np.asarray((C * 300) @ pc.vector(v)), (300 * c) @ v, rtol=1e-12)
+        np.testing.assert_allclose(np.asarray(((C - C.T) * -200) @ pc.vector(v)), (-200 * (c - c.T)) @ v, rtol=1e-12)

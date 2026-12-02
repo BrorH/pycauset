@@ -52,10 +52,14 @@ Rules:
    lose precision (e.g. int32 100000 + float16 would be inf).
 5) Integer ÷ integer gives at least float32, and float64 when an operand is a 32/64-bit
    integer (`int16 / uint16` is float32, which holds both exactly; `int8 / uint64` is float64,
-   as in NumPy: a quotient is a float anyway).
-6) `bool + bool`, `bool - bool` and `bool @ bool` count in int32 (bit counting; a causal
-   `C @ C` in the smallest type its count bound n - 2 allows, §5.1); `bool * bool`
-   stays bool (a product of 0/1 values), as in NumPy.
+   as in NumPy: a quotient is a float anyway). A Python `int` divisor or dividend gives float64,
+   as in NumPy (`int8 M / 3`, `C / 3`, `(C - C.T) / 2`; session 12): the float32 rule is for two
+   integer arrays, or a NumPy integer scalar, of 8 / 16 bits.
+6) `bool + bool` and `bool - bool` count in int8 (every value is in [-1, 2]; int32 before
+   session 12), `bool @ bool` in int32 (a causal `C @ C` in the smallest type its count bound
+   n - 2 allows, §5.1); `bool * bool` stays bool (a product of 0/1 values), as in NumPy. A
+   Python `int` with a bool matrix takes part as int8 and the value bounds widen the result as
+   far as it needs (`2 * C` is int8, `300 * C` int16).
 
 Examples:
 
@@ -148,7 +152,7 @@ Overflow behavior depends on the operation class:
   NumPy's type's range (`uint8 - uint8` with a negative possible is `int16`). Past 64 bits the
   result is computed exactly in int64 / uint64 and raises `OverflowError` if an element does not
   fit. So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
-  values, not only the input dtypes. bool + bool keeps counting into int32 (§2.5).
+  values, not only the input dtypes. bool + bool counts into int8 (§2.5).
   With a scalar the same rule reads the scalar's value: `int8 A * 3` stays int8 when A's values
   allow (an O(1) factor view), `int8 A + 300` is int16 (NumPy raises for a Python int outside
   the dtype), `-A` of an unsigned matrix with a non-zero element is signed (NumPy wraps).
@@ -223,12 +227,12 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
   says so. This holds for every operand kind (matrices, vectors, NumPy scalars, matrix-vector
   products) in either order.
 - A **bool** (`True`, `np.True_`) is a bool operand: `B * True` is bool (as `B * B`), `B + True`
-  counts in int32 (as `B + B`), `int8 M * True` is int8, as in NumPy.
-- A **Python scalar** is weak: an `int` takes the matrix's dtype (int32 with a bool matrix,
-  the default integer; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
+  counts in int8 (as `B + B`), `int8 M * True` is int8, as in NumPy.
+- A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
+  widened by the value bounds as the value needs; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
   integer matrix raises `OverflowError`, as NumPy 2), a `float` the matrix's float dtype (float64 with an integer matrix), a
   `complex` the complex of the matrix's precision (complex128 with an integer matrix).
-- Hence `int8 M / 1` is float32 (§2.5; NumPy: float64), and an integer matrix with a NumPy
+- Division by a Python `int` is float64 (§2.5, as NumPy; `int8 M / np.int8(1)` is float32), and an integer matrix with a NumPy
   scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) raises (§7).
 - A Python int that does not fit the matrix's integer dtype widens the result (value bounds,
   §5.1: `int8 M + 300` is int16); NumPy raises `OverflowError`.

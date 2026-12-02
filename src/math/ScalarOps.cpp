@@ -107,12 +107,13 @@ static DataType real_of(DataType c) {
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
 // float with an integer matrix is float64 and a Python complex with a real matrix is the
 // complex of its precision (complex128 for integers), as in NumPy. A Python int with a bool
-// matrix is int32, PyCauset's default integer (F-103).
+// matrix is int8 (session 12, PLAN F1.4b; int32 before, F-103): the value bounds widen the
+// result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
 static DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
     if (s.strong) return s.strong_dtype;
     switch (s.kind) {
         case ScalarArg::Kind::Int:
-            return a == DataType::BIT ? DataType::INT32 : a;
+            return a == DataType::BIT ? DataType::INT8 : a;
         case ScalarArg::Kind::Float:
             return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? real_of(a) : a;
         case ScalarArg::Kind::Complex:
@@ -136,6 +137,13 @@ DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s) {
         case ScalarOpKind::TrueDiv: case ScalarOpKind::RTrueDiv: bop = BinaryOp::Divide; break;
     }
     if (a == DataType::BIT && b == DataType::BIT && bop == BinaryOp::ElementwiseMultiply) return DataType::BIT;
+    // An integer or bool matrix divided by (or dividing) a Python int is float64, as in NumPy
+    // (session 12, maintainer's option A): bool counting results are int8 since PLAN F1.4b, and
+    // the 8 / 16-bit rule (float32, below) made (C - C.T) / 2 and C / 3 float32, losing the
+    // precision and the lazy float64 views they had as int32. Two integer arrays (or a NumPy
+    // scalar) of 8 / 16 bits keep that rule.
+    if (bop == BinaryOp::Divide && !s.strong && s.kind == ScalarArg::Kind::Int && is_integer_or_bit(a))
+        return DataType::FLOAT64;
     return promotion::resolve(bop, a, b).result_dtype;
 }
 
@@ -205,12 +213,20 @@ static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& c
     if (cl.sign() < 0 && !preserves_zero(op, s)) return nullptr;
     const double k = s.as_complex().real();
     double one = 0.0, zero = 0.0;
-    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&cl)) {
-        if (c->get_scalar().imag() != 0.0) return nullptr;
-        // The eager cell values: the int32 closure's logical values, converted, then the op.
-        auto w = [&](int32_t x) { return static_cast<int32_t>(view_value(x, c->get_scalar(), false).real()); };
-        one = apply<double>(op, convert_in<double>(w(c->one())), k);
-        zero = apply<double>(op, convert_in<double>(w(c->zero())), k);
+    // The eager cell values: an integer closure's logical values (in its cell type), converted,
+    // then the op. (The type from the parameter, not an enclosing alias: CLAUDE.md's MSVC rule.)
+    const auto int_cells = with_int_cells<BitClosure>(cl, [&](const auto* c) -> std::optional<std::pair<double, double>> {
+        if (!c || c->get_scalar().imag() != 0.0) return std::nullopt;
+        auto w = [&](auto x) { return static_cast<decltype(x)>(view_value(x, c->get_scalar(), false).real()); };
+        return std::pair<double, double>{apply<double>(op, convert_in<double>(w(c->one())), k),
+                                         apply<double>(op, convert_in<double>(w(c->zero())), k)};
+    });
+    if (int_cells) {
+        one = int_cells->first;
+        zero = int_cells->second;
+    } else if (cl.get_data_type() == DataType::INT8 || cl.get_data_type() == DataType::INT16 ||
+               cl.get_data_type() == DataType::INT32) {
+        return nullptr;  // an integer closure with a complex factor
     } else if (const auto* d = dynamic_cast<const BitClosure<double>*>(&cl)) {
         if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
         // A / k as the factor 1/k only when exact (scalar_op's float path); otherwise per element.
@@ -240,11 +256,18 @@ static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureM
     if (cl.sign() < 0 && !preserves_zero(op, s)) return nullptr;  // nan on the diagonal: dense
     const Z k = scalar_as<Z>(s);
     Z one, zero;
-    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&cl)) {
-        if (c->get_scalar().imag() != 0.0) return nullptr;
-        auto w = [&](int32_t x) { return static_cast<int32_t>(view_value(x, c->get_scalar(), false).real()); };
-        one = apply<Z>(op, convert_in<Z>(w(c->one())), k);
-        zero = apply<Z>(op, convert_in<Z>(w(c->zero())), k);
+    const auto int_cells = with_int_cells<BitClosure>(cl, [&](const auto* c) -> std::optional<std::pair<Z, Z>> {
+        if (!c || c->get_scalar().imag() != 0.0) return std::nullopt;
+        auto w = [&](auto x) { return static_cast<decltype(x)>(view_value(x, c->get_scalar(), false).real()); };
+        return std::pair<Z, Z>{apply<Z>(op, convert_in<Z>(w(c->one())), k), apply<Z>(op, convert_in<Z>(w(c->zero())), k)};
+    });
+    const bool int_closure = cl.get_data_type() == DataType::INT8 || cl.get_data_type() == DataType::INT16 ||
+                             cl.get_data_type() == DataType::INT32;
+    if (int_cells) {
+        one = int_cells->first;
+        zero = int_cells->second;
+    } else if (int_closure) {
+        return nullptr;  // an integer closure with a complex factor
     } else if (const auto* d = dynamic_cast<const BitClosure<double>*>(&cl)) {
         if (d->get_scalar().imag() != 0.0) return nullptr;
         const double f = d->get_scalar().real();
@@ -268,7 +291,8 @@ static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureM
 // operation applied with `apply` to the eager stored values. Only operations that keep 0 at 0
 // (the eager result is triangular only then). nullptr: compute the eager way.
 static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
-    if (!lazy_enabled().load() || (out != DataType::INT32 && out != DataType::FLOAT64)) return nullptr;
+    const bool int_out = out == DataType::INT8 || out == DataType::INT16 || out == DataType::INT32;
+    if (!lazy_enabled().load() || (!int_out && out != DataType::FLOAT64)) return nullptr;
     if ((op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) || !preserves_zero(op, s) || a.is_subview()) return nullptr;
     const uint64_t n = a.rows();
     auto make = [&](auto one, auto zero, const std::shared_ptr<MemoryMapper>& mapper, bool bits_diag,
@@ -280,26 +304,34 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
     };
     if (const auto* c = dynamic_cast<const TriangularMatrix<bool>*>(&a)) {
         if (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.rows() != a.cols()) return nullptr;
-        if (out == DataType::INT32) {
-            const int32_t sv = scalar_as<int32_t>(s);
-            return make(apply<int32_t>(op, convert_in<int32_t>(true), sv), apply<int32_t>(op, convert_in<int32_t>(false), sv),
-                        c->shared_mapper(), c->has_diagonal());
-        }
+        // Integer cells of the value-bounds dtype (int8 for 2 * C, int16 for 300 * C; PLAN F1.4b).
+        auto int_view = [&](auto tag) {
+            using T = decltype(tag);
+            const T sv = scalar_as<T>(s);
+            return make(apply<T>(op, convert_in<T>(true), sv), apply<T>(op, convert_in<T>(false), sv), c->shared_mapper(),
+                        c->has_diagonal());
+        };
+        if (out == DataType::INT8) return int_view(int8_t{});
+        if (out == DataType::INT16) return int_view(int16_t{});
+        if (out == DataType::INT32) return int_view(int32_t{});
         const double sv = scalar_as<double>(s);
         return make(apply<double>(op, convert_in<double>(true), sv), apply<double>(op, convert_in<double>(false), sv),
                     c->shared_mapper(), c->has_diagonal());
     }
     if (out != DataType::FLOAT64 || s.kind == ScalarArg::Kind::Complex || a.get_scalar().imag() != 0.0) return nullptr;
     const double k = scalar_as<double>(s);
-    if (const auto* v = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a)) {
-        // The eager stored values: the int32 view's logical ones (an exact integer factor).
-        const int64_t f = int_view_factor(a);
-        auto logical = [&](int32_t x) { return convert_in<double>(f == 1 ? x : scalar::wrap_scale(x, f)); };
-        std::optional<double> shift;
-        if (v->diag()) shift = apply<double>(op, logical(*v->diag()), k);
-        return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
-                    a.shared_mapper(), v->bits().has_diagonal(), shift);
-    }
+    // The eager stored values: an integer view's logical ones (an exact integer factor, wrapped in
+    // its cell type as the view rule wraps).
+    if (auto r = with_int_cells<BitScaledMatrix>(a, [&](const auto* v) -> std::unique_ptr<MatrixBase> {
+            if (!v) return nullptr;
+            const int64_t f = int_view_factor(a);
+            auto logical = [&](auto x) { return convert_in<double>(f == 1 ? x : scalar::wrap_scale(x, f)); };
+            std::optional<double> shift;
+            if (v->diag()) shift = apply<double>(op, logical(*v->diag()), k);
+            return make(apply<double>(op, logical(v->one()), k), apply<double>(op, logical(v->zero()), k),
+                        a.shared_mapper(), v->bits().has_diagonal(), shift);
+        }))
+        return r;
     if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&a)) {
         if (op == ScalarOpKind::Mul) return nullptr;  // the float path: an O(1) factor view
         int e = 0;
@@ -705,6 +737,9 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     }
     const auto dt = bounded_int_dtype(r, out);
     if (dt && *dt == out) return nullptr;
+    // k * C of a causal C into a wider dtype (300 * C is int16): still a cast view over its bits.
+    if (dt && a.get_data_type() == DataType::BIT)
+        if (auto v = bit_scale_view(a, op, s, *dt)) return v;
     if (dt)
         if (auto r = widened_scalar_dense(a, op, rk->lo, *dt)) return r;
     if (dt) return scalar_op(*widen(a, *dt), op, s);
@@ -813,7 +848,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
         // the triangular class it is (run_for_result's BitScaledMatrix cases), straight from the
         // bits; materializing the int32 triangle first made (C * 2) + 1 three times C + 1 (24 vs
         // 8 ms at n = 4000; session 11). Closures are materialized (no typed reader of the kind).
-        const bool cast_view = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a);
+        const bool cast_view = dynamic_cast<const BitView*>(&a) != nullptr && a.get_structure() == Structure::TRIANGULAR;
         if (!float_view && !cast_view) return scalar_op(*bv->materialized_copy(), op, s);
     }
 

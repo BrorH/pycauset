@@ -45,7 +45,7 @@ static std::optional<CastCells> cast_cells(const MatrixBase& m) {
         return CastCells{one, zero, diag, &c->bits()};
     };
     if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
-    return from(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m));
+    return with_int_cells<BitScaledMatrix>(m, from);
 }
 
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op) {

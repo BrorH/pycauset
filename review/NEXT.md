@@ -291,7 +291,23 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
-- **Question (session 11), PLAN L4 (derived-value algebra):** the derived-value cache is keyed on
+- **Decided (maintainer, session 12; being implemented, see LOG.md):**
+  1. Structural zeros under an infinite / nan view are 0 everywhere (export, `M[i, j]`,
+     comparisons too, as the structured results already are): 0 times anything is 0 for a
+     structural zero. A documented deviation from NumPy (it keeps the classes and dtypes small).
+  2. The IO trace (`pc.last_io_trace`, F-100) is off by default, switched on by a function
+     (`pc.set_io_trace(True)`): it is only a record of the last named call, and it was ~45-55% of
+     a small named call (pc.trace / pc.matmul of 4 x 4). Operators were never traced.
+  3. PLAN L4 (derived-value algebra): allowed, also through several operations (eigvals(k A) from
+     eigvals(A), det(k A) = k^n det(A), trace(A.T) = trace(A), ...) whenever deriving is cheaper
+     than computing; the possible last-digits difference documented per quantity.
+  4. A memory pool for result buffers, configurable in size (0 turns it off): freed blocks kept
+     for the next result of the size, so repeated work does not pay fresh page faults.
+  5. Sums / norms of float-scaled closures by the count formula (not bit-identical to NumPy's
+     summation order).
+  6. Port the PyPI release guards from `archive/repo-assessment-2026-11` (NEXT section 1).
+  Also (PLAN F1.4b, agreed direction): bool counting results below int32 (bool + bool is int8).
+- **Question (session 11; answered session 12, above: allowed), PLAN L4 (derived-value algebra):** the derived-value cache is keyed on
   the exact view, so a cached answer is bit-identical to recomputing it. L4 would answer
   `eigvals(k * A)` as `k * eigvals(A)`, `trace(A.T)` as `trace(A)`, `det(k * A)` as `k^n det(A)`
   from A's cached entry: one rounding away from recomputing (the original D design allowed that;

@@ -39,11 +39,11 @@ def test_float_underpromotion_warns_every_call_and_returns_float32():
         np.testing.assert_array_equal(np.asarray(c), np.diag([2.0, 3.0]).astype(np.float32))
 
 
-def test_bit_arithmetic_warns_int32():
+def test_bit_arithmetic_warns_and_counts():
     a = pc.matrix(np.ones((2, 2), dtype=bool))
     out, w = _caught(lambda: a + a)
     assert _of(w, pc.PyCausetDTypeWarning, "bit operands are counted in an integer dtype")
-    assert out.dtype == "int32"
+    assert out.dtype == "int8"  # bool + bool is in [0, 2] (PLAN F1.4b, session 12; int32 before)
     np.testing.assert_array_equal(np.asarray(out), np.full((2, 2), 2))
 
 

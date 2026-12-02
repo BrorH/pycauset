@@ -175,9 +175,6 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
     }
 }
 
-// int32 value k*x with NumPy's wrap (the closure's logical dtype).
-int128 wrap32(int64_t k, int32_t x) { return scalar::wrap_scale<int32_t>(x, k); }
-
 // Elements to visit in row i: all columns, or just the diagonal for diagonal/identity.
 template <typename F>
 void for_row(const MatrixBase& m, uint64_t i, F&& f) {
@@ -350,13 +347,18 @@ static ReductionValue sum_compute(const MatrixBase& m) {
 
     // C +- C^T closures: 1s at 2|C| places (sum) or +1 and -1 at |C| places each (difference).
     // (A set bit stores `one`: 1 for C +- C^T, k for K - K^T of K = k * C.)
-    if (const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m); c && !c->is_materialized() &&
-                                                                  c->zero() == 0 && scalar::is_exact_int_factor(f)) {
-        const int64_t k = static_cast<int64_t>(f.real());
-        const int128 ones = count_ones(c->bits());
-        const int32_t one = c->one();
+    // (Integer cells of any width: wrapped in their own type, as the view rule wraps.)
+    if (const auto r = with_int_cells<BitClosure>(m, [&](const auto* c) -> std::optional<int128> {
+            if (!c || c->is_materialized() || c->zero() != 0 || !scalar::is_exact_int_factor(f)) return std::nullopt;
+            using T = std::decay_t<decltype(c->one())>;
+            const int64_t k = static_cast<int64_t>(f.real());
+            const int128 ones = count_ones(c->bits());
+            const T one = c->one();
+            const int128 up = scalar::wrap_scale<T>(one, k), down = scalar::wrap_scale<T>(static_cast<T>(-one), k);
+            return c->sign() > 0 ? 2 * ones * up : ones * (up + down);
+        })) {
         out.kind = ReductionValue::Kind::Int;
-        out.i = c->sign() > 0 ? 2 * ones * wrap32(k, one) : ones * (wrap32(k, one) + wrap32(k, static_cast<int32_t>(-one)));
+        out.i = *r;
         return out;
     }
 
@@ -364,16 +366,21 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     // hold `one`, the clear stored cells `zero`, the shift's diagonal `diag` (each through the
     // integer factor), so the exact sum is a popcount (the block reader unpacked every bit: 5x
     // the eager time at n = 4000; session 10).
-    if (const auto* v = dynamic_cast<const BitScaledMatrix<int32_t>*>(&m); v && !v->is_materialized() &&
-                                                                       !m.is_subview() && scalar::is_exact_int_factor(f)) {
-        const int64_t k = static_cast<int64_t>(f.real());
-        const int128 n = static_cast<int128>(m.rows());
-        const auto& bits = v->bits();
-        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-        const int128 ones = count_ones(bits);
+    if (const auto r = with_int_cells<BitScaledMatrix>(m, [&](const auto* v) -> std::optional<int128> {
+            if (!v || v->is_materialized() || m.is_subview() || !scalar::is_exact_int_factor(f)) return std::nullopt;
+            using T = std::decay_t<decltype(v->one())>;
+            const int64_t k = static_cast<int64_t>(f.real());
+            const int128 n = static_cast<int128>(m.rows());
+            const auto& bits = v->bits();
+            const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+            const int128 ones = count_ones(bits);
+            int128 total = ones * static_cast<int128>(scalar::wrap_scale<T>(v->one(), k)) +
+                           (cells - ones) * static_cast<int128>(scalar::wrap_scale<T>(v->zero(), k));
+            if (v->diag()) total += n * static_cast<int128>(scalar::wrap_scale<T>(*v->diag(), k));
+            return total;
+        })) {
         out.kind = ReductionValue::Kind::Int;
-        out.i = ones * wrap32(k, v->one()) + (cells - ones) * wrap32(k, v->zero());
-        if (v->diag()) out.i += n * wrap32(k, *v->diag());
+        out.i = *r;
         return out;
     }
 
@@ -989,6 +996,110 @@ ReductionValue int_value(int128 v) {
     return r;
 }
 
+// Extremes of an unmaterialized C +- C^T closure (integer / float64 cells, a real factor): the
+// values are `one` where a bit is set, `zero` where not, their mirror below the diagonal
+// (negated for C - C^T) and the diagonal (`zero`, or 0 for C - C^T); which appear follows from
+// C's popcount. Exact, O(n^2 / 64). Through the view every integer op on X = C + C^T scanned it
+// element by element (session 11). (Function templates, not generic lambdas: their nested
+// lambdas take the cell type, CLAUDE.md's MSVC rule.)
+template <typename Cl>
+static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::complex<double> f, const Cl* c) {
+    using T = std::decay_t<decltype(c->one())>;
+    if (!c || c->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
+        return std::nullopt;
+    if constexpr (std::is_integral_v<T>) {
+        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+    }
+    const uint64_t n = m.rows();
+    const int128 pairs = static_cast<int128>(n) * (n - 1) / 2;
+    const int128 ones = n >= 2 ? count_ones(c->bits()) : 0;
+    const int sg = c->sign();
+    std::vector<T> raw;  // stored values (before the factor), each present one
+    auto mirror = [&](T v) -> T {  // the lower triangle's stored value (wrapping, as base_get)
+        if constexpr (std::is_integral_v<T>) return sg < 0 ? static_cast<T>(-static_cast<int64_t>(v)) : v;
+        else return sg < 0 ? -v : v;
+    };
+    if (ones > 0) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
+    if (ones < pairs) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
+    ReductionValue lo, hi;
+    bool first = true;
+    auto take = [&](ReductionValue v) {
+        auto less = [](const ReductionValue& x, const ReductionValue& y) {
+            return x.kind == ReductionValue::Kind::Int ? x.i < y.i : x.r < y.r;
+        };
+        if (first) lo = hi = v, first = false;
+        if (less(v, lo)) lo = v;
+        if (less(hi, v)) hi = v;
+    };
+    auto logical = [&](T v) {
+        ReductionValue r;
+        if constexpr (std::is_integral_v<T>) {
+            r.kind = ReductionValue::Kind::Int;
+            r.i = static_cast<int128>(scalar::wrap_scale<T>(v, static_cast<int64_t>(f.real())));
+        } else {
+            r.kind = ReductionValue::Kind::Real;
+            r.r = view_value(v, f, false).real();
+        }
+        return r;
+    };
+    for (const T v : raw) {
+        if constexpr (std::is_same_v<T, double>) {
+            if (v != v) return std::nullopt;  // a nan cell: the scan's nan rules
+        }
+        take(logical(v));
+    }
+    if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor (F-078)
+        ReductionValue z;
+        z.kind = std::is_integral_v<T> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
+        take(z);
+    } else {
+        take(logical(c->zero()));
+    }
+    return Extremes{lo, hi};
+}
+
+// Extremes of a cast view k * C or shift C + cI over causal bits (integer / float64 cells, a real
+// factor): `one` where a bit is set, `zero` at the clear stored cells, the shift's diagonal, and
+// 0 (through the factor) in the empty triangle; which appear follows from C's popcount. Exact,
+// O(n^2 / 64); through the view 1.6 ms at n = 1024 (session 11).
+template <typename V>
+static std::optional<Extremes> scaled_extremes(const MatrixBase& m, std::complex<double> f, const V* v) {
+    using T = std::decay_t<decltype(v->one())>;
+    if (!v || v->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
+        return std::nullopt;
+    if constexpr (std::is_integral_v<T>) {
+        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+    }
+    const auto& bits = v->bits();
+    const int128 n = static_cast<int128>(m.rows());
+    const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+    const int128 ones = cells > 0 ? count_ones(bits) : 0;
+    const int128 empty = n * n - cells - (v->diag() ? n : 0);
+    std::vector<T> raw;
+    if (ones > 0) raw.push_back(v->one());
+    if (ones < cells) raw.push_back(v->zero());
+    if (v->diag() && n > 0) raw.push_back(*v->diag());
+    if (empty > 0) raw.push_back(T(0));
+    if (raw.empty()) return std::nullopt;
+    ReductionValue lo, hi;
+    for (size_t q = 0; q < raw.size(); ++q) {
+        ReductionValue r;
+        if constexpr (std::is_integral_v<T>) {
+            r.kind = ReductionValue::Kind::Int;
+            r.i = static_cast<int128>(scalar::wrap_scale<T>(raw[q], static_cast<int64_t>(f.real())));
+            if (q == 0 || r.i < lo.i) lo = r;
+            if (q == 0 || hi.i < r.i) hi = r;
+        } else {
+            if (raw[q] != raw[q]) return std::nullopt;  // nan: the scan's rules
+            r.kind = ReductionValue::Kind::Real;
+            r.r = view_value(raw[q], f, false).real();
+            if (q == 0 || r.r < lo.r) lo = r;
+            if (q == 0 || hi.r < r.r) hi = r;
+        }
+    }
+    return Extremes{lo, hi};
+}
+
 Extremes extremes_compute(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0)
         throw std::invalid_argument("zero-size array to reduction operation maximum which has no identity");
@@ -1031,112 +1142,14 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (nan) return {x, x};
         return neg ? Extremes{x, zero} : Extremes{zero, x};
     }
-    // C +- C^T closures (int32 / float64, a real factor): the values are `one` where a bit is set,
-    // `zero` where not, their mirror below the diagonal (negated for C - C^T) and the diagonal
-    // (`zero`, or 0 for C - C^T); which appear follows from C's popcount. Exact, O(n^2 / 64).
-    // Through the view every integer op on X = C + C^T scanned it element by element (session 11).
-    {
-        auto closure = [&](const auto* c) -> std::optional<Extremes> {
-            using T = std::decay_t<decltype(c->one())>;
-            if (!c || c->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
-                return std::nullopt;
-            if constexpr (std::is_same_v<T, int32_t>) {
-                if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-            }
-            const uint64_t n = m.rows();
-            const int128 pairs = static_cast<int128>(n) * (n - 1) / 2;
-            const int128 ones = n >= 2 ? count_ones(c->bits()) : 0;
-            const int sg = c->sign();
-            std::vector<T> raw;  // stored values (before the factor), each present one
-            auto mirror = [&](T v) -> T {  // the lower triangle's stored value (wrapping, as base_get)
-                if constexpr (std::is_same_v<T, int32_t>) return sg < 0 ? static_cast<T>(-static_cast<int64_t>(v)) : v;
-                else return sg < 0 ? -v : v;
-            };
-            if (ones > 0) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
-            if (ones < pairs) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
-            ReductionValue lo, hi;
-            bool first = true;
-            auto take = [&](ReductionValue v) {
-                auto less = [](const ReductionValue& x, const ReductionValue& y) {
-                    return x.kind == ReductionValue::Kind::Int ? x.i < y.i : x.r < y.r;
-                };
-                if (first) lo = hi = v, first = false;
-                if (less(v, lo)) lo = v;
-                if (less(hi, v)) hi = v;
-            };
-            auto logical = [&](T v) {
-                ReductionValue r;
-                if constexpr (std::is_same_v<T, int32_t>) {
-                    r.kind = ReductionValue::Kind::Int;
-                    r.i = wrap32(static_cast<int64_t>(f.real()), v);
-                } else {
-                    r.kind = ReductionValue::Kind::Real;
-                    r.r = view_value(v, f, false).real();
-                }
-                return r;
-            };
-            for (const T v : raw) {
-                if constexpr (std::is_same_v<T, double>) {
-                    if (v != v) return std::nullopt;  // a nan cell: the scan's nan rules
-                }
-                take(logical(v));
-            }
-            if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor (F-078)
-                ReductionValue z;
-                z.kind = std::is_same_v<T, int32_t> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
-                take(z);
-            } else {
-                take(logical(c->zero()));
-            }
-            return Extremes{lo, hi};
-        };
-        if (auto e = closure(dynamic_cast<const BitClosure<int32_t>*>(&m))) return *e;
-        if (auto e = closure(dynamic_cast<const BitClosure<double>*>(&m))) return *e;
-    }
-    // Cast views k * C and shifts C + cI over causal bits (int32 / float64, a real factor): `one`
-    // where a bit is set, `zero` at the clear stored cells, the shift's diagonal, and 0 (through
-    // the factor) in the empty triangle; which appear follows from C's popcount. Exact,
-    // O(n^2 / 64); through the view 1.6 ms at n = 1024 (session 11).
-    {
-        auto scaled = [&](const auto* v) -> std::optional<Extremes> {
-            using T = std::decay_t<decltype(v->one())>;
-            if (!v || v->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
-                return std::nullopt;
-            if constexpr (std::is_same_v<T, int32_t>) {
-                if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-            }
-            const auto& bits = v->bits();
-            const int128 n = static_cast<int128>(m.rows());
-            const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-            const int128 ones = cells > 0 ? count_ones(bits) : 0;
-            const int128 empty = n * n - cells - (v->diag() ? n : 0);
-            std::vector<T> raw;
-            if (ones > 0) raw.push_back(v->one());
-            if (ones < cells) raw.push_back(v->zero());
-            if (v->diag() && n > 0) raw.push_back(*v->diag());
-            if (empty > 0) raw.push_back(T(0));
-            if (raw.empty()) return std::nullopt;
-            ReductionValue lo, hi;
-            for (size_t q = 0; q < raw.size(); ++q) {
-                ReductionValue r;
-                if constexpr (std::is_same_v<T, int32_t>) {
-                    r.kind = ReductionValue::Kind::Int;
-                    r.i = wrap32(static_cast<int64_t>(f.real()), raw[q]);
-                    if (q == 0 || r.i < lo.i) lo = r;
-                    if (q == 0 || hi.i < r.i) hi = r;
-                } else {
-                    if (raw[q] != raw[q]) return std::nullopt;  // nan: the scan's rules
-                    r.kind = ReductionValue::Kind::Real;
-                    r.r = view_value(raw[q], f, false).real();
-                    if (q == 0 || r.r < lo.r) lo = r;
-                    if (q == 0 || hi.r < r.r) hi = r;
-                }
-            }
-            return Extremes{lo, hi};
-        };
-        if (auto e = scaled(dynamic_cast<const BitScaledMatrix<int32_t>*>(&m))) return *e;
-        if (auto e = scaled(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return *e;
-    }
+    // C +- C^T closures and cast views over causal bits: from their cells and C's popcount
+    // (closure_extremes / scaled_extremes above).
+    if (auto e = with_int_cells<BitClosure>(m, [&](const auto* c) { return c ? closure_extremes(m, f, c) : std::nullopt; })) return *e;
+    if (const auto* c = dynamic_cast<const BitClosure<double>*>(&m))
+        if (auto e = closure_extremes(m, f, c)) return *e;
+    if (auto e = with_int_cells<BitScaledMatrix>(m, [&](const auto* v) { return v ? scaled_extremes(m, f, v) : std::nullopt; })) return *e;
+    if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&m))
+        if (auto e = scaled_extremes(m, f, v)) return *e;
     if (dt == DataType::BIT) {
         // A bool symmetric matrix (C | C.T): its stored upper rows hold every value there is (the
         // lower triangle mirrors them), so a byte scan answers both (the sum read n^2 elements

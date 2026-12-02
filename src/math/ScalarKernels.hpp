@@ -722,6 +722,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_TRI(float) PYCAUSET_TRY_TRI(double)
     // Cast views k * C read as the triangular class they are (the same rules for the empty
     // triangle: 0 times the factor).
+    if (auto* m = dynamic_cast<const BitScaledMatrix<int8_t>*>(&a); m && plain)
+        return run<R, int8_t>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
+    if (auto* m = dynamic_cast<const BitScaledMatrix<int16_t>*>(&a); m && plain)
+        return run<R, int16_t>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
     if (auto* m = dynamic_cast<const BitScaledMatrix<int32_t>*>(&a); m && plain)
         return run<R, int32_t>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
     if (auto* m = dynamic_cast<const BitScaledMatrix<double>*>(&a); m && plain)

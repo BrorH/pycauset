@@ -320,10 +320,17 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     static_assert(std::is_base_of_v<MatrixBase, std::remove_const_t<M>>);
     const Structure s = m.get_structure();
     const DataType dt = m.get_data_type();
-    // Closure views (LAZY.md L2b) are symmetric/antisymmetric int32 or float64 with bit storage.
-    // Cast views k * C (LAZY.md L1) are triangular int32 or float64 with bit storage.
+    // Closure views (LAZY.md L2b) are symmetric/antisymmetric int8 / int16 / int32, float64 or
+    // complex128 with bit storage. Cast views k * C (LAZY.md L1) are triangular int8 / int16 /
+    // int32 or float64 with bit storage.
     if (s == Structure::TRIANGULAR) {
-        if (dt == DataType::INT32) {
+        if (dt == DataType::INT8) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int8_t>, BitScaledMatrix<int8_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::INT16) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int16_t>, BitScaledMatrix<int16_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::INT32) {
             using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int32_t>, BitScaledMatrix<int32_t>>;
             if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
         } else if (dt == DataType::FLOAT64) {
@@ -332,7 +339,13 @@ decltype(auto) visit_matrix(M& m, F&& f) {
         }
     }
     if (s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC) {
-        if (dt == DataType::INT32) {
+        if (dt == DataType::INT8) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int8_t>, BitClosure<int8_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::INT16) {
+            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int16_t>, BitClosure<int16_t>>;
+            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
+        } else if (dt == DataType::INT32) {
             using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int32_t>, BitClosure<int32_t>>;
             if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
         } else if (dt == DataType::FLOAT64) {

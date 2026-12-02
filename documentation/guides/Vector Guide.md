@@ -85,7 +85,7 @@ Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the sam
 * integer op Python int keeps the integer dtype when the result's values fit it (`int8` stays
   `int8`), and otherwise widens: PyCauset does not wrap (value bounds, DType System §5.1);
 * integer op Python float gives `float64`; true division of integers gives a float;
-* bool/bit vectors count: `bit + bit` and `bit * 3` give `int32` (NumPy keeps `bool` for
+* bool/bit vectors count: `bit + bit` and `bit * 3` give `int8` (wider when the scalar needs it: `bit * 300` is `int16`; NumPy keeps `bool` for
   `+`; PyCauset warns once per call site with `PyCausetDTypeWarning`).
 
 Orientation (row/column) is taken from the left operand.

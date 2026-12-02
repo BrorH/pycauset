@@ -1870,3 +1870,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Handoff for a Windows session (NEXT §0): the SIMD copies are GCC / Clang only, so MSVC builds
   run the baseline loops of tonight's F16C / AVX2 / POPCNT kernels; real-hardware timing, PLAN
   6.4 and 5.4.
+- PLAN F1.4b (maintainer's direction, session 12): bool + bool and bool - bool count in int8
+  (values in [-1, 2]; int32 before) and a Python int with a bool matrix takes part as int8, the
+  value bounds widening as far as the value needs (2 * C int8, 300 * C int16, 70000 * C int32).
+  The closures C +- C^T and the cast views k * C have int8 / int16 / int32 cells
+  (`BitClosure<T>`, `BitScaledMatrix<T>`, dispatched by `with_int_cells`; every int32-only cast
+  generalised: sums and extremes from the popcount, the pair kernels, compares, bitwise tables,
+  scalar views), stay views when they widen (`widen` re-types a view's cells; `bounded_scalar`
+  tries the cast view in the wider dtype first), and K - K^T declines to a closure when a cell
+  or its mirror would leave the dtype (the eager path widens; int8 -128 * C). Nested lambdas over
+  the cell type take `auto` parameters or became function templates (CLAUDE.md's MSVC rule: three
+  integer instantiations now). The maintainer chose option A for division: an integer or bool
+  matrix divided by (or dividing) a Python int is float64, as NumPy (the 8 / 16-bit float32 rule
+  stays for two arrays or a NumPy scalar), so (C - C.T) / 2 and C / 3 stay float64 views. C + D
+  of two causal matrices and B + B write a quarter of the bytes (int8). Docs: DType System 2.5 /
+  5.1 / 9, Value Bounds, Lazy Evaluation, Vector Guide, Warnings, Architecture.
+  `test_bool_counts_in_int8_and_views_widen_lazily`.

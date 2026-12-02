@@ -11,7 +11,7 @@ laziness only changes speed and memory.
 |---|---|---|
 | `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
-| `k * C`, `C / k` for a causal matrix `C` (int32 or float64 result: `2 * C`, `0.5 * C`), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
+| `k * C`, `C / k` for a causal matrix `C` (an integer result in the smallest dtype that holds it, or float64: `2 * C` is int8, `300 * C` int16, `0.5 * C` and `C / 3` float64), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
 | `K - K.T` for `K = k * C` (`0.5 * C - (0.5 * C).T`, the retarded minus the advanced propagator) | O(1) | nothing: computed from `C`'s bits |
 | `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real or complex multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`, `0.5j * (C - C.T)`) | O(1) | nothing: computed from `C`'s bits |
@@ -37,7 +37,7 @@ elements are the stored ones, read in place, so `A[0:2, 0:2].is_lazy` is False.
 An integer `k` times an integer matrix is a factor view in its dtype when the values fit it
 (otherwise the result widens: PyCauset does not wrap, DType System §5.1). `k * A` that changes
 the dtype is computed (`2.5 * A` of an int32 matrix is float64, `2 * B` of a dense bool matrix
-is int32), except for a causal (bool triangular) matrix: `0.5 * C`, the retarded propagator of
+is int8), except for a causal (bool triangular) matrix: `0.5 * C`, the retarded propagator of
 a 2D causal set, is a float64 `TriangularMatrix` that keeps only `C`'s bits (1/64 of the memory)
 and multiplies vectors through them. A factor that does not keep 0 at 0 (`C * inf`, `C / 0`)
 is computed, as the result is not triangular.
@@ -103,7 +103,7 @@ import pycauset as pc
 
 C = pc.causal_matrix(100, seed=1)
 D = C - C.T
-assert D.is_lazy and D.dtype == "int32"   # computed from C's bits on read
+assert D.is_lazy and D.dtype == "int8"    # computed from C's bits on read
 E = pc.materialize(D)                    # same values, now stored
 assert not E.is_lazy and E[3, 7] == D[3, 7]
 ```

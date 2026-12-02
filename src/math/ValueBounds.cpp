@@ -108,6 +108,50 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     return std::nullopt;
 }
 
+namespace {
+template <typename U, typename V>
+std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {
+    using T = std::decay_t<decltype(v->one())>;
+    const std::complex<double> f = v->get_scalar();
+    const int64_t k = static_cast<int64_t>(f.real());
+    auto cell = [&](T x) { return static_cast<U>(scalar::wrap_scale<T>(x, k)); };  // the logical value (fits T)
+    if constexpr (std::is_same_v<V, BitClosure<T>>) {
+        return std::make_unique<BitClosure<U>>(v->rows(), v->shared_mapper(), v->sign(), cell(v->one()), cell(v->zero()));
+    } else {
+        std::optional<U> d;
+        if (v->diag()) d = cell(*v->diag());
+        auto out = std::make_unique<BitScaledMatrix<U>>(v->rows(), v->shared_mapper(), v->bits().has_diagonal(), cell(v->one()),
+                                                        cell(v->zero()), d);
+        out->set_transposed(v->is_transposed());
+        return out;
+    }
+}
+
+template <typename U>
+std::unique_ptr<MatrixBase> widen_bit_view_to(const MatrixBase& m) {
+    auto go = [&](const auto* v) -> std::unique_ptr<MatrixBase> {
+        if (!v || v->is_materialized()) return nullptr;
+        using T = std::decay_t<decltype(v->one())>;
+        if constexpr (sizeof(T) >= sizeof(U)) {
+            return nullptr;
+        } else {
+            return widened_bit_view<U>(v);
+        }
+    };
+    if (auto r = with_int_cells<BitClosure>(m, go)) return r;
+    return with_int_cells<BitScaledMatrix>(m, go);
+}
+
+std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {
+    const std::complex<double> f = m.get_scalar();
+    if (m.is_subview() || f.imag() != 0.0 || !scalar::is_exact_int_factor(f) || dynamic_cast<const BitView*>(&m) == nullptr)
+        return nullptr;
+    if (dt == DataType::INT16) return widen_bit_view_to<int16_t>(m);
+    if (dt == DataType::INT32) return widen_bit_view_to<int32_t>(m);
+    return nullptr;
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
     if (m.get_data_type() == dt) {
         auto c = m.clone();
@@ -123,6 +167,11 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
             return id;
         }
     }
+    // A closure C +- C^T or a cast view k * C over causal bits (unmaterialized, an integer factor):
+    // the same bits with its cell values (the factor applied, exact: they are values of the
+    // narrower dtype) in dt, still a view (session 12, PLAN F1.4b: int8 closures widen, X * 300).
+    // The conversion wrote the packed matrix out.
+    if (auto v = widen_bit_view(m, dt)) return v;
     auto w = convert(m, dt, Keep::Structure);
     // The same values, when dt holds them (a conversion that wraps an element, uint64 to int64,
     // must not carry the source's extremes over).

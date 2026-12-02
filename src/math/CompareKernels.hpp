@@ -641,18 +641,18 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
         if (m.is_subview() || f.imag() != 0.0) return std::nullopt;
         auto from = [&](const auto* c) -> std::optional<Cells> {
             if (!c || c->is_materialized() || c->sign() < 0) return std::nullopt;
-            using U = std::decay_t<decltype(c->one())>;
-            auto logical = [&](U raw) -> double {
+            auto logical = [&](auto raw) -> double {  // (the type from the parameter: CLAUDE.md's MSVC rule)
+                using U = decltype(raw);
                 double v = view_value(raw, f, false).real();
-                if constexpr (std::is_same_v<U, int32_t>) {
+                if constexpr (std::is_integral_v<U>) {
                     if (scalar::is_exact_int_factor(f))
-                        v = static_cast<double>(scalar::wrap_scale<int32_t>(raw, static_cast<int64_t>(f.real())));
+                        v = static_cast<double>(scalar::wrap_scale<U>(raw, static_cast<int64_t>(f.real())));
                 }
                 return v;
             };
             return Cells{logical(c->one()), logical(c->zero()), &c->bits()};
         };
-        if (auto r = from(dynamic_cast<const BitClosure<int32_t>*>(&m))) return r;
+        if (auto r = with_int_cells<BitClosure>(m, from)) return r;
         return from(dynamic_cast<const BitClosure<double>*>(&m));
     };
     if (a.rows() != b.rows() || a.cols() != b.cols() || a.rows() != a.cols()) return nullptr;

@@ -113,7 +113,7 @@ val, logabsdet = pc.slogdet(A)
 
 - Respect user dtype; no silent promotion except documented mixes (float32 with float64 →
   float32 with a `PyCausetDTypeWarning`, integer with float → a float wide enough for the
-  integer, bit arithmetic → int32 counts). Cast inputs to float64 to compute in float64.
+  integer, bit arithmetic → int8 counts, int32 for products). Cast inputs to float64 to compute in float64.
 
 ## Indexing/slicing recap
 

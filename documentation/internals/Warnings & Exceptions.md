@@ -16,7 +16,7 @@ Warnings are for cases where execution can continue correctly, but the user shou
 
 - **Policy surprises**: a result dtype that differs from NumPy's in a way that loses
   precision (a float or complex result narrower than an operand) or range (bit + bit →
-  int32 where NumPy keeps bool). Internal details that don't change the result
+  int8 where NumPy keeps bool). Internal details that don't change the result
   (e.g. which accumulator a reduction uses) are not warned about.
 - **Lossy assignments** (e.g., narrowing or float→int casts)
 - **Advisory risk estimates** (e.g., the int32 matmul overflow estimate from sampled entries)
@@ -142,7 +142,7 @@ Policy notes:
 ## Current implemented warnings
 
 - bit + bit / bit - bit / bit @ bit count in an integer dtype (`PyCausetDTypeWarning`; NumPy keeps
-  bool): int32 for + and -, the value bounds' int8 / int16 / int32 for `C @ C`
+  bool): int8 for + and -, the value bounds' int8 / int16 / int32 for `C @ C`
 - a float or complex result narrower than one of its float / complex operands (`float32` with
   `float64`, `float16` with either, `complex64` with `complex128` or `float64`):
   `PyCausetDTypeWarning`, from the matrix operators and `matmul`. Integer division's float32

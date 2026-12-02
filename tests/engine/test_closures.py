@@ -65,7 +65,7 @@ def causal():
 def test_closure_is_lazy_and_structured(expr, causal):
     c, a = causal
     m = EXPRS[expr][0](c)
-    assert m.is_lazy and m.dtype == "int32"
+    assert m.is_lazy and m.dtype == "int8"  # bool +- bool counts in int8 (PLAN F1.4b, session 12)
     expected_cls = pc.SymmetricMatrix if "+" in expr else pc.AntiSymmetricMatrix
     assert type(m) is expected_cls
     with eager():
@@ -129,7 +129,7 @@ def test_closure_save_load(causal, tmp_path):
     p = tmp_path / "d.pycauset"
     pc.save(d, p)
     loaded = pc.load(p)
-    assert type(loaded) is pc.AntiSymmetricMatrix and loaded.dtype == "int32"
+    assert type(loaded) is pc.AntiSymmetricMatrix and loaded.dtype == "int8"
     np.testing.assert_array_equal(to_np(loaded), a - a.T)
 
 

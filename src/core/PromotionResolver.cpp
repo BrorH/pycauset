@@ -241,8 +241,12 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     // Both are bit.
     if ((a == DataType::BIT) && (b == DataType::BIT)) {
         switch (op) {
+            // bool +- bool counts in int8: every value is in [-1, 2] (session 12, PLAN F1.4b; int32
+            // before). Products count up to the inner dimension: int32 here, the value bounds
+            // narrowing where they prove less (C @ C by n).
             case BinaryOp::Add:
             case BinaryOp::Subtract:
+                return Decision{DataType::INT8, false, DataType::UNKNOWN};
             case BinaryOp::Matmul:
             case BinaryOp::MatrixVectorMultiply:
             case BinaryOp::VectorMatrixMultiply:

@@ -330,21 +330,56 @@ static std::unique_ptr<MatrixBase> bitwise_packed(const MatrixBase& a, const Mat
     });
 }
 
-// An unmaterialized C + C^T closure with int32 cells and an exact integer factor: its two cell
-// values (a set bit's, a clear bit's, the latter also the diagonal), wrapped as an int32 view
-// wraps, and its bits. Null otherwise (C - C^T: its lower cells are the negation).
-struct ClosureCells { int32_t one, zero; const TriangularMatrix<bool>* bits; };
+// An unmaterialized C + C^T closure with integer cells (int8 / int16 / int32) and an exact
+// integer factor: its two cell values (a set bit's, a clear bit's, the latter also the
+// diagonal), wrapped as an integer view of its cell type wraps, and its bits. Null otherwise
+// (C - C^T: its lower cells are the negation).
+struct ClosureCells { int64_t one, zero; const TriangularMatrix<bool>* bits; };
 static std::optional<ClosureCells> closure_cells(const MatrixBase& m) {
-    const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m);
-    if (!c || c->is_materialized() || m.is_subview() || c->sign() < 0 || !scalar::is_exact_int_factor(m.get_scalar()))
-        return std::nullopt;
+    if (m.is_subview() || !scalar::is_exact_int_factor(m.get_scalar())) return std::nullopt;
     const int64_t k = static_cast<int64_t>(m.get_scalar().real());
-    return ClosureCells{scalar::wrap_scale<int32_t>(c->one(), k), scalar::wrap_scale<int32_t>(c->zero(), k), &c->bits()};
+    return with_int_cells<BitClosure>(m, [&](const auto* c) -> std::optional<ClosureCells> {
+        if (!c || c->is_materialized() || c->sign() < 0) return std::nullopt;
+        return ClosureCells{static_cast<int64_t>(scalar::wrap_scale(c->one(), k)),
+                            static_cast<int64_t>(scalar::wrap_scale(c->zero(), k)), &c->bits()};
+    });
 }
 
-// Two C + C^T closures under & | ^ with a symmetric int32 result (the structure rule's): each
+// The symmetric R result of a cell table over C's bits: tab[2x + y] at a stored cell whose two
+// bits are x, y; tab[0] on the diagonal (op(zero, zero)). (A function template, not a lambda in
+// the dtype visit: CLAUDE.md's MSVC rule.)
+template <typename R>
+static std::unique_ptr<MatrixBase> closure_table(uint64_t n, const TriangularMatrix<bool>& ba, const TriangularMatrix<bool>* bb,
+                                                 const R (&tab)[4]) {
+    auto out = std::make_unique<SymmetricMatrix<R>>(n, std::string(), Structure::SYMMETRIC);
+    auto* zb = static_cast<uint8_t*>(out->require_mapper()->get_data());
+    const auto* ab = reinterpret_cast<const uint8_t*>(ba.data());
+    const auto* bbw = bb ? reinterpret_cast<const uint8_t*>(bb->data()) : nullptr;
+    ParallelFor(0, n, [&](size_t i) {
+        R* z = reinterpret_cast<R*>(zb + out->get_row_offset(i));
+        z[0] = tab[0];  // the diagonal
+        const uint64_t len = ba.row_bits(i);  // columns i + 1 .. n - 1
+        const auto* wa = reinterpret_cast<const uint64_t*>(ab + ba.get_row_offset(i));
+        const auto* wb = bb ? reinterpret_cast<const uint64_t*>(bbw + bb->get_row_offset(i)) : nullptr;
+        for (uint64_t k = 0; k < len; ++k) {
+            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = wb ? (wb[k / 64] >> (k % 64)) & 1u : 0u;
+            z[k + 1] = tab[2 * x + y];
+        }
+    });
+    return out;
+}
+
+// Two C + C^T closures under & | ^ with a symmetric integer result (the structure rule's): each
 // stored cell above the diagonal is op of the two cells the two bits pick, the diagonal
 // op(zero, zero). Both closures were packed first: X & Y at n = 1024 3.9 ms (session 11).
+// Bitwise ops commute with truncation, so the table is computed on the cells' int64 values.
+template <typename R>
+static std::unique_ptr<MatrixBase> closure_pair_table(uint64_t n, const ClosureCells& ca, const ClosureCells& cb, BitwiseOp op) {
+    const R tab[4] = {static_cast<R>(apply_op(op, ca.zero, cb.zero)), static_cast<R>(apply_op(op, ca.zero, cb.one)),
+                      static_cast<R>(apply_op(op, ca.one, cb.zero)), static_cast<R>(apply_op(op, ca.one, cb.one))};
+    return closure_table<R>(n, *ca.bits, cb.bits, tab);
+}
+
 static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
     const auto ca = closure_cells(a), cb = closure_cells(b);
     if (!ca || !cb || a.rows() != b.rows() || a.rows() != a.cols() || ca->bits->rows() != cb->bits->rows() ||
@@ -352,25 +387,12 @@ static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, con
         return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::Add, a.get_data_type(), b.get_data_type()).result_dtype;
     const auto rs = bitwise_structure(a, b, op, r);
-    if (r != DataType::INT32 || rs.structure != Structure::SYMMETRIC) return nullptr;
-    const uint64_t n = a.rows();
-    auto out = std::make_unique<SymmetricMatrix<int32_t>>(n, std::string(), Structure::SYMMETRIC);
-    const int32_t tab[4] = {apply_op(op, ca->zero, cb->zero), apply_op(op, ca->zero, cb->one),
-                            apply_op(op, ca->one, cb->zero), apply_op(op, ca->one, cb->one)};
-    auto* zb = static_cast<uint8_t*>(out->require_mapper()->get_data());
-    const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
-    const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
-    ParallelFor(0, n, [&](size_t i) {
-        int32_t* z = reinterpret_cast<int32_t*>(zb + out->get_row_offset(i));
-        z[0] = tab[0];  // the diagonal: op(zero, zero)
-        const uint64_t len = ca->bits->row_bits(i);  // columns i + 1 .. n - 1
-        const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
-        const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
-        for (uint64_t k = 0; k < len; ++k) {
-            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
-            z[k + 1] = tab[2 * x + y];
-        }
-    });
+    if (rs.structure != Structure::SYMMETRIC) return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    if (r == DataType::INT8) out = closure_pair_table<int8_t>(a.rows(), *ca, *cb, op);
+    else if (r == DataType::INT16) out = closure_pair_table<int16_t>(a.rows(), *ca, *cb, op);
+    else if (r == DataType::INT32) out = closure_pair_table<int32_t>(a.rows(), *ca, *cb, op);
+    else return nullptr;
     debug_trace::set_last("cpu.bitwise.closure_pair");
     return out;
 }
@@ -501,22 +523,13 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
-            // ~ of a C + C^T closure (int32 cells): ~one where a bit is set, ~zero elsewhere and
+            // ~ of a C + C^T closure (integer cells): ~one where a bit is set, ~zero elsewhere and
             // on the diagonal, from the bits (it was packed first: 2.1 ms at n = 1024).
-            if constexpr (std::is_same_v<T, int32_t>) {
+            if constexpr (std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t>) {
                 if (const auto cc = closure_cells(a); cc && !cc->bits->has_diagonal()) {
-                    const uint64_t n = a.rows();
-                    auto res = std::make_unique<SymmetricMatrix<int32_t>>(n, std::string(), Structure::SYMMETRIC);
-                    const int32_t t0 = static_cast<int32_t>(~cc->zero), t1 = static_cast<int32_t>(~cc->one);
-                    auto* zb = static_cast<uint8_t*>(res->require_mapper()->get_data());
-                    const auto* ab = reinterpret_cast<const uint8_t*>(cc->bits->data());
-                    ParallelFor(0, n, [&](size_t i) {
-                        int32_t* z = reinterpret_cast<int32_t*>(zb + res->get_row_offset(i));
-                        z[0] = t0;
-                        const uint64_t len = cc->bits->row_bits(i);
-                        const auto* wa = reinterpret_cast<const uint64_t*>(ab + cc->bits->get_row_offset(i));
-                        for (uint64_t k = 0; k < len; ++k) z[k + 1] = ((wa[k / 64] >> (k % 64)) & 1u) ? t1 : t0;
-                    });
+                    const T tab[4] = {static_cast<T>(~cc->zero), static_cast<T>(~cc->zero), static_cast<T>(~cc->one),
+                                      static_cast<T>(~cc->one)};
+                    auto res = closure_table<T>(a.rows(), *cc->bits, nullptr, tab);
                     debug_trace::set_last("cpu.bitwise.not_closure");
                     return res;
                 }
@@ -592,8 +605,9 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     });
 }
 
-// a + b (sign +1) or a - b (sign -1) for two bool matrices of equal shape: int32 counts (bit
-// arithmetic counts, F-013), straight from the packed words (both operands as plain bits).
+// a + b (sign +1) or a - b (sign -1) for two bool matrices of equal shape: int8 counts (bit
+// arithmetic counts, F-013; int8 since session 12, PLAN F1.4b: every value is in [-1, 2]),
+// straight from the packed words (both operands as plain bits).
 std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b, int sign) {
     if (a.rows() != b.rows() || a.cols() != b.cols()) throw std::invalid_argument("bit_counts: equal shapes");
     std::unique_ptr<MatrixBase> ha = plain_bits(a) ? nullptr : write_out(a);
@@ -601,8 +615,12 @@ std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b,
     const auto& x = static_cast<const DenseMatrix<bool>&>(ha ? *ha : a);
     const auto& y = static_cast<const DenseMatrix<bool>&>(hb ? *hb : b);
     const uint64_t rows = a.rows(), cols = a.cols(), stride = x.stride_bytes() / 8;
-    auto out = std::make_unique<DenseMatrix<int32_t>>(rows, cols, std::string());
-    int32_t* z = out->data();
+    std::unique_ptr<DenseMatrix<int8_t>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<int8_t>>(rows, cols, std::string());
+    }
+    int8_t* z = out->data();
     const uint64_t* px = x.data();
     const uint64_t* py = y.data();
     debug_trace::set_last("cpu.bitwise.counts");
@@ -610,12 +628,13 @@ std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b,
     tile::row_spans(rows, cols, [&](uint64_t i, uint64_t jb, uint64_t je) {
         const uint64_t* wx = px + i * stride;
         const uint64_t* wy = py + i * stride;
-        int32_t* row = z + i * cols;
+        int8_t* __restrict row = z + i * cols;
+        const int8_t sg = static_cast<int8_t>(sign);
         for (uint64_t j0 = jb; j0 < je; j0 += 64) {
             const uint64_t u = wx[j0 / 64], v = wy[j0 / 64];
             const uint64_t len = std::min<uint64_t>(64, cols - j0);
             for (uint64_t k = 0; k < len; ++k)
-                row[j0 + k] = static_cast<int32_t>((u >> k) & 1u) + sign * static_cast<int32_t>((v >> k) & 1u);
+                row[j0 + k] = static_cast<int8_t>(static_cast<int8_t>((u >> k) & 1u) + sg * static_cast<int8_t>((v >> k) & 1u));
         }
     });
     return out;

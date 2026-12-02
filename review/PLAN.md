@@ -534,8 +534,8 @@ only on an actual overflow (a loose bound must not refuse a valid computation).
       (session 10): uint64 with a signed integer computes exactly in int64 / uint64 (element-wise
       and scalars per element from the operands; products when both operands fit). F1.4b
       (session 10, part): the causal path counts `C @ C` in int8 / int16 / int32 by n (bound
-      n - 2; the bit kernel writes any of them). Left: `C + C.T` and other bool counting results
-      below int32 (the closures are int32; an int8 closure would keep lazy == eager). Plan
+      n - 2; the bit kernel writes any of them). Done (session 12): `C + C.T` and the other bool
+      counting results below int32 (int8 closures and cast views, widened as views). Plan
       (session 11, deferred behind the speed work): int8 / int16 variants of BitClosure and
       BitScaledMatrix (about 25 dispatch sites plus visit_matrix compile time), then a bool sum
       picks int8 / int16 / int32 by its operand count, as `C @ C` does by n; F1.2
