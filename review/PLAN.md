@@ -686,6 +686,12 @@ are engine-owned metadata on the storage).
       session 11): the packed kernel is one fused four-row pass for every layout with an AVX2
       copy (complex Hermitian / symmetric at n = 4000 1.0-1.6x NumPy's dense gemv, float64
       symmetric parity); causal panel at n = 4000: everything above NumPy but v @ C (0.78x).
+      Late session 11 (overnight): causal matvec by byte tables (C @ x and x @ C at n = 8000
+      ~1.8x NumPy's float32 gemv, at parity at n = 4000); bit products read only overlapping
+      set-word ranges, M M^T / M^T M symmetric over one set of rows, POPCNT copies (C.T @ C,
+      C @ C.T 3-4x NumPy); norm(C) from the popcount (70x); scalar ops on cast views by bulk rows
+      ((C * 2.5) * 1j 37 -> 2.1 ms); & | ^ ~ of C + C^T closures from the bits (3.9 -> 0.46 ms).
+      Panel at n = 4000 below NumPy: np.asarray(C) 0.89x (an export at the memory-write floor).
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs
