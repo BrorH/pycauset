@@ -4647,3 +4647,21 @@ def test_principal_windows_in_bulk_and_bit_scatter_by_rows():
         # product makes inf * 0 nan): the lane path keeps that for a non-finite x.
         want = np.where(c, y[:, None], 0.0).sum(axis=0)
         np.testing.assert_array_equal(np.asarray(pc.vector(y) @ C), want)
+
+
+@pytest.mark.parametrize("dt", ["uint8", "int8", "uint16", "int16", "uint32", "int32"])
+def test_widened_scalar_ops_in_one_pass(dt):
+    # Session 11: an integer scalar op whose exact range needs a wider dtype (3 - x of uint8 is
+    # int16) copied the operand into that dtype first (0.7 ms at 2^20, NumPy's wrapping 0.04);
+    # now one pass from the operand, modulo 2^bits in the wider type (exact: the result fits).
+    # Exact values, extreme operands, scalars beyond the operand's dtype.
+    info = np.iinfo(dt)
+    rng = np.random.default_rng(15)
+    a = rng.integers(info.min, info.max, 5000, endpoint=True).astype(dt)
+    a[:2] = [info.min, info.max]
+    X = pc.vector(a)
+    ea = a.astype(object)
+    for got, want in ((3 - X, 3 - ea), (-X, -ea), (X + 300, ea + 300), (X * -7, ea * -7), (X - 200, ea - 200),
+                      (X * 70000, ea * 70000), (100000 - X, 100000 - ea)):
+        g = np.asarray(got)
+        assert np.array_equal(g.astype(object), want) and g.min() == min(want) and g.max() == max(want)

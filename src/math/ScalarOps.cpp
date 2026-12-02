@@ -370,6 +370,55 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
     return out;
 }
 
+// a op k of a plain dense integer matrix into the wider integer dtype dt that value bounds chose,
+// in one pass from the operand (a widened copy first cost a pass and an allocation: 3 - x of a
+// uint8 vector into int16 took 0.7 ms at 2^20, NumPy's wrapping 0.04; session 11). The result
+// fits dt (the bounds are exact), so arithmetic modulo 2^bits in the unsigned type is exact (and
+// k need not fit dt itself). Null: not a plain dense integer matrix.
+std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
+    if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.is_subview() || !is_int_dtype(a.get_data_type()) ||
+        !is_int_dtype(dt) || a.rows() * a.cols() == 0)
+        return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(a.get_data_type(), [&](auto itag) {
+        using In = typename decltype(itag)::type;
+        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+            const auto* src = dynamic_cast<const DenseMatrix<In>*>(&a);
+            if (!src) return;
+            visit_dtype(dt, [&](auto otag) {
+                using R = typename decltype(otag)::type;
+                if constexpr (std::is_integral_v<R> && !std::is_same_v<R, bool> && sizeof(R) > sizeof(In)) {
+                    using U = std::make_unsigned_t<R>;
+                    std::unique_ptr<DenseMatrix<R>> res;
+                    {
+                        UninitializedStorage u;  // every element is written below
+                        res = std::make_unique<DenseMatrix<R>>(a.rows(), a.cols(), std::string());
+                    }
+                    const In* x = src->data();
+                    R* z = res->data();
+                    const U uk = static_cast<U>(static_cast<uint64_t>(k));  // k mod 2^bits
+                    auto loop = [&](auto f) {
+                        for_each_span(a.rows() * a.cols(), [&](uint64_t b, uint64_t e) {
+                            const In* __restrict xs = x;
+                            R* __restrict zs = z;
+                            for (uint64_t q = b; q < e; ++q) zs[q] = static_cast<R>(f(static_cast<U>(static_cast<R>(xs[q]))));
+                        });
+                    };
+                    switch (op) {
+                        case ScalarOpKind::Add: loop([uk](U v) { return static_cast<U>(v + uk); }); break;
+                        case ScalarOpKind::Sub: loop([uk](U v) { return static_cast<U>(v - uk); }); break;
+                        case ScalarOpKind::RSub: loop([uk](U v) { return static_cast<U>(uk - v); }); break;
+                        default: loop([uk](U v) { return static_cast<U>(v * uk); }); break;
+                    }
+                    debug_trace::set_last("scalar.widened_dense");
+                    out = std::move(res);
+                }
+            });
+        }
+    });
+    return out;
+}
+
 // nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
 // computation, or the checked 64-bit one.
 std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
@@ -387,6 +436,8 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     }
     const auto dt = bounded_int_dtype(r, out);
     if (dt && *dt == out) return nullptr;
+    if (dt)
+        if (auto r = widened_scalar_dense(a, op, rk->lo, *dt)) return r;
     if (dt) return scalar_op(*widen(a, *dt), op, s);
     return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out), r);
 }
@@ -565,7 +616,10 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         if (const auto ra = int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
             if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
-            if (*dt != a.get_data_type()) return negate(*widen(a, *dt));
+            if (*dt != a.get_data_type()) {
+                if (auto r = widened_scalar_dense(a, ScalarOpKind::RSub, 0, *dt)) return r;  // -x = 0 - x
+                return negate(*widen(a, *dt));
+            }
         }
         // -A is the view factor -1 (unsigned negation of an all-zero matrix: the same zeros).
         if (auto view = int_scale_view(a, -1)) return view;

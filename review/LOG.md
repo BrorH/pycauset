@@ -1585,4 +1585,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   is now a strided walk (windows, transposes, offsets as index arithmetic). trace of a
   1024 x 1024 float64 matrix: native 6.1 -> 2.4 us (pc.trace 8.4 -> 5.5 us with the Python layer;
   NumPy 1.5), pc.diagonal 5.5 -> 3.0 us (NumPy's diagonal copy 2.2; its view 0.7).
+- Integer scalar ops whose exact range needs a wider dtype (session 11): a plain dense operand
+  goes in one pass into that dtype, arithmetic modulo 2^bits in its unsigned type (exact: the
+  result fits; the scalar itself need not). It copied the operand into the wider dtype first:
+  3 - x of a uint8 vector (into int16) 0.72 -> 0.19 ms at 2^20 with the derived cache off (the
+  bounds scan included), -x 0.40 -> 0.2. Structured, viewed and bit operands keep the widening.
+  `test_widened_scalar_ops_in_one_pass`.
 
