@@ -4535,3 +4535,31 @@ def test_symmetric_family_scalar_comparisons_from_the_stored_rows(dt):
             for k in (0, 3, -2, 2.5, float("nan")):
                 for got, want in ((M > k, x > k), (M >= k, x >= k), (M < k, x < k), (M == k, x == k), (M != k, x != k)):
                     assert np.array_equal(np.asarray(got), want), (kind, n, k)
+
+
+@pytest.mark.parametrize("dt", ["complex_float32", "complex_float64"])
+def test_complex_symmetric_family_matvec_fused(dt):
+    # Session 11: complex symmetric / antisymmetric / Hermitian / skew-Hermitian matrix-vector
+    # products ran a BLAS dot and a separate scatter per stored row (0.62-0.78x NumPy's dense gemv
+    # at n = 4000); now the fused four-row pass of the real case on the interleaved parts (the
+    # scatter conjugated for the Hermitian kinds; 1.0-1.4x). Sizes at and off the four-row groups,
+    # M @ v, v @ M and the transposes, against NumPy.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        for n in (4, 5, 71, 130):
+            A.N = n
+            for st in ("symmetric", "antisymmetric", "hermitian", "skew_hermitian"):
+                X = A.build(st, dt, A.reference(st, dt, 2), 2)
+                x = np.asarray(X).astype(np.complex128)
+                rng = np.random.default_rng(n)
+                v = rng.random(n) + 1j * rng.random(n)
+                V = pc.vector(v.astype(np.asarray(X).dtype))
+                vv = np.asarray(V).astype(np.complex128)
+                tol = 1e-5 if dt == "complex_float32" else 1e-12
+                scale = np.max(np.abs(x)) * np.max(np.abs(vv)) * n
+                for got, want in ((X @ V, x @ vv), (V @ X, vv @ x), (X.T @ V, x.T @ vv), (X.H @ V, x.conj().T @ vv)):
+                    assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
+    finally:
+        A.N = old

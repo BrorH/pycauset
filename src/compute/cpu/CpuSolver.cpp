@@ -503,7 +503,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // only with reassociation (omp simd); one accumulator per row ran at the add latency
         // and two passes (BLAS dot, then scatter) read the storage twice (0.3x NumPy's gemv).
         bool fused = false;
-        if constexpr (!is_std_complex_v<W>) fused = gather && scatter && !scatter_diag && diag;
+        fused = gather && scatter && !scatter_diag && diag;
         if constexpr (!is_std_complex_v<W>) if (fused) {
             // 64 tasks (ParallelFor runs fewer than 32 inline) but only as many n-wide partial
             // buffers as threads: a task claims a free one (each is zeroed once and summed at the
@@ -570,6 +570,93 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                             acc[r] += a;
                         }
                     }
+                }
+                busy[k].store(false, std::memory_order_release);
+            });
+        }
+        // Complex symmetric family (symmetric, antisymmetric, Hermitian, skew-Hermitian; the
+        // Pauli-Jordan operator stored): the same fused four-row pass in real arithmetic on the
+        // interleaved parts, the scatter conjugated for the Hermitian kinds. Per row, a BLAS zdotu
+        // and a separate scatter loop ran at 0.62-0.73x NumPy's dense gemv at n = 4000 (session 11).
+        if constexpr (is_std_complex_v<W>) if (fused) {
+            using R = typename W::value_type;
+            const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
+            const uint64_t quads = (n + 3) / 4, qchunks = n * n < (uint64_t{1} << 18) ? 1 : std::min<uint64_t>(quads, 64);
+            const size_t nbuf = std::max<size_t>(1, ThreadPool::get_num_threads()) + 1;  // + the caller
+            part.assign(nbuf, {});
+            std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[nbuf]);
+            for (size_t k = 0; k < nbuf; ++k) busy[k] = false;
+            ParallelFor(0, qchunks, [&](size_t c) {
+                size_t k = 0;
+                for (;; k = (k + 1) % nbuf) {
+                    bool expected = false;
+                    if (busy[k].compare_exchange_weak(expected, true, std::memory_order_acquire)) break;
+                }
+                std::vector<W>& d = part[k];
+                if (d.empty()) d.assign(n, W(0));
+                auto mconj = [&](W v) { return W(v.real(), cs * v.imag()); };
+                for (uint64_t q = c; q < quads; q += qchunks) {
+                    const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
+                    for (uint64_t r = i0; r < i1; ++r) {  // the corner among the group's own columns
+                        const W* rr = row(r);
+                        for (uint64_t j = r; j < i1; ++j) {
+                            const W v = rr[j - r];
+                            acc[r] = W(acc[r].real() + v.real() * x[j].real() - v.imag() * x[j].imag(),
+                                       acc[r].imag() + v.real() * x[j].imag() + v.imag() * x[j].real());
+                            if (j > r) {
+                                const W m = mconj(v);
+                                d[j] = W(d[j].real() + m.real() * x[r].real() - m.imag() * x[r].imag(),
+                                         d[j].imag() + m.real() * x[r].imag() + m.imag() * x[r].real());
+                            }
+                        }
+                    }
+                    if (i1 >= n) continue;
+                    const uint64_t len = n - i1;
+                    const R* __restrict xs = reinterpret_cast<const R*>(x.data() + i1);
+                    R* __restrict ds = reinterpret_cast<R*>(d.data() + i1);
+                    // Four rows a pass, each matrix element read once for both halves (the
+                    // partial buffer is read and written once a pass: two rows a pass doubled it).
+                    const R* __restrict pr[4];
+                    R xr4[4], xi4[4];
+                    for (uint64_t q4 = 0; q4 < 4; ++q4) {
+                        const uint64_t r = std::min(i0 + q4, i1 - 1);
+                        const bool on = i0 + q4 < i1;
+                        pr[q4] = reinterpret_cast<const R*>(row(r) + (i1 - r));
+                        xr4[q4] = on ? x[r].real() : R(0);
+                        xi4[q4] = on ? x[r].imag() : R(0);
+                    }
+                    const R* __restrict p0 = pr[0];
+                    const R* __restrict p1 = pr[1];
+                    const R* __restrict p2 = pr[2];
+                    const R* __restrict p3 = pr[3];
+                    const R x0r = xr4[0], x0i = xi4[0], x1r = xr4[1], x1i = xi4[1];
+                    const R x2r = xr4[2], x2i = xi4[2], x3r = xr4[3], x3i = xi4[3];
+                    R a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, a3r = 0, a3i = 0;
+#pragma omp simd reduction(+ : a0r, a0i, a1r, a1i, a2r, a2i, a3r, a3i)
+                    for (uint64_t k2 = 0; k2 < len; ++k2) {
+                        const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];
+                        const R v0r = p0[2 * k2], v0i = p0[2 * k2 + 1], v1r = p1[2 * k2], v1i = p1[2 * k2 + 1];
+                        const R v2r = p2[2 * k2], v2i = p2[2 * k2 + 1], v3r = p3[2 * k2], v3i = p3[2 * k2 + 1];
+                        a0r += v0r * xr - v0i * xi;
+                        a0i += v0r * xi + v0i * xr;
+                        a1r += v1r * xr - v1i * xi;
+                        a1i += v1r * xi + v1i * xr;
+                        a2r += v2r * xr - v2i * xi;
+                        a2i += v2r * xi + v2i * xr;
+                        a3r += v3r * xr - v3i * xi;
+                        a3i += v3r * xi + v3i * xr;
+                        const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;
+                        ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +
+                                      ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));
+                        ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +
+                                          ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));
+                    }
+                    // (A short last group repeats its last row with x = 0: its scatter adds 0, its
+                    // gather is dropped.)
+                    acc[i0] += W(a0r, a0i);
+                    if (i0 + 1 < i1) acc[i0 + 1] += W(a1r, a1i);
+                    if (i0 + 2 < i1) acc[i0 + 2] += W(a2r, a2i);
+                    if (i0 + 3 < i1) acc[i0 + 3] += W(a3r, a3i);
                 }
                 busy[k].store(false, std::memory_order_release);
             });

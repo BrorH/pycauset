@@ -1544,4 +1544,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   upper rows'). They were read through the tile reader, which mirrors element by element:
   symmetric 0.42-0.58x -> ~0.8-1.1x NumPy, antisymmetric 0.29-0.4x -> ~0.4-0.7x at n = 1024
   (two passes and the transposes; noisy at 0.3 ms). `test_symmetric_family_scalar_comparisons_from_the_stored_rows`.
+- Complex symmetric-family matrix-vector products (session 11; the stored Pauli-Jordan
+  operator's kind): the fused four-row pass of the real case, on the interleaved real and
+  imaginary parts (each stored element read once for the gather and the conjugated or plain
+  scatter, the per-thread partial buffer read once a pass). It was a BLAS zdotu per row plus a
+  separate scatter loop: complex128 Hermitian / symmetric / antisymmetric / skew-Hermitian at
+  n = 4000 0.62-0.78x -> 1.04-1.43x NumPy's dense gemv (n = 1024: 0.1-0.3x -> 0.3-0.6x; there
+  NumPy's gemv is in cache). The lazy Pauli-Jordan closure 1j * 0.5 * (C - C.T) reads C's bits
+  and is 2.1x. `test_complex_symmetric_family_matvec_fused`.
 
