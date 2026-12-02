@@ -1618,3 +1618,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   its output's page faults dominate (n = 4000: 32 MB, 6-8 ms; NumPy's bool add writes 16 MB of
   bools, 2.1 ms). The lever is F1.4b (counting in int8), recorded in PLAN.
 
+- Conjugated dense complex operands of a product: zgemm / cgemm take BLAS's conj ops
+  (ConjNoTrans, ConjTrans; OpenBLAS's extension) and the result carries conj of the operand's
+  factor, instead of writing the conjugate out first. conj(A) @ conj(B) complex128 at n = 384:
+  8.0 -> 2.9 ms (NumPy 3.0). complex64 stays near 2x its plain product. A conjugated operand with
+  a transposed result is refused (a logic error: not reachable). `test_conjugated_dense_operands_go_to_gemm`.

@@ -396,10 +396,15 @@ namespace {
         }
         
         if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+            // A conjugated operand is BLAS's conj op (ConjNoTrans / ConjTrans) and contributes
+            // conj(its factor): conj(raw s) = conj(raw) conj(s). It was written out first (a
+            // conj(A) @ conj(B) at n = 384 2.5x NumPy's time; session 11).
+            const bool ca = a_dense->is_conjugated(), cb = b_dense->is_conjugated();
+            if ((ca || cb) && t_c) throw std::logic_error("complex matmul kernel: a conjugated operand needs a plain result");
             if (!t_c) {
                 const T one(1), zero(0);
-                const auto ta = t_a ? CblasTrans : CblasNoTrans;
-                const auto tb = t_b ? CblasTrans : CblasNoTrans;
+                const auto ta = t_a ? (ca ? CblasConjTrans : CblasTrans) : (ca ? CblasConjNoTrans : CblasNoTrans);
+                const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
                 if constexpr (std::is_same_v<T, std::complex<double>>) {
                     cblas_zgemm(CblasRowMajor, ta, tb, static_cast<int>(m), static_cast<int>(n), static_cast<int>(k),
                                 &one, a_data, static_cast<int>(lda), b_data, static_cast<int>(ldb), &zero, c_data,
@@ -409,7 +414,8 @@ namespace {
                                 &one, a_data, static_cast<int>(lda), b_data, static_cast<int>(ldb), &zero, c_data,
                                 static_cast<int>(ldc));
                 }
-                c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
+                auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
+                c_dense->set_scalar(compose_factors(factor(*a_dense), factor(*b_dense)));
                 return;
             }
         }
@@ -908,7 +914,8 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     auto viewed = [](const MatrixBase& m) {
         const DataType d = m.get_data_type();
         const bool cplx = is_complex_dtype(d);
-        return m.is_subview() || (m.is_conjugated() && cplx);
+        // (A dense complex operand may be conjugated: zgemm / cgemm take conj ops.)
+        return m.is_subview() || (m.is_conjugated() && cplx && m.get_structure() != Structure::DENSE);
     };
     if (viewed(a) || viewed(b) || result.is_subview()) {
         throw std::invalid_argument("CpuSolver::matmul: windows and conjugated operands are written out by "

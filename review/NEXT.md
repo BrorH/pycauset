@@ -55,7 +55,7 @@ tools/build.sh all                 # all targets: ctest needs the gtest binaries
 
 ## 4. The gates (all must pass before every commit)
 ```
-PYTHONPATH=python python3 -m pytest -q -p no:cacheprovider                       # ~6,063 passed
+PYTHONPATH=python python3 -m pytest -q -p no:cacheprovider                       # ~6,065 passed
 PYCAUSET_LAZY=0 PYTHONPATH=python python3 -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider   # ~6,057
 PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          # 45
 (cd build/cpp && ctest)                                                          # 4/4

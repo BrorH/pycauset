@@ -4714,3 +4714,25 @@ def test_symmetric_family_to_dense_in_one_pass(dt):
                 np.testing.assert_allclose(np.asarray(X @ pc.matrix(x)), x.astype(np.float64) @ x, rtol=1e-5, atol=1e-6)
     finally:
         A.N = old
+
+
+@pytest.mark.parametrize("dt", [np.complex64, np.complex128])
+def test_conjugated_dense_operands_go_to_gemm(dt):
+    # Session 11: a conjugated dense complex operand of a product was written out first (conj(A)
+    # @ conj(B) at n = 384 took 2.5x NumPy's time); zgemm / cgemm now take BLAS's conj op
+    # (ConjNoTrans, ConjTrans) and the result carries conj(factor). Shapes, transposes, factors,
+    # matrix-vector shapes, against NumPy.
+    rng = np.random.default_rng(16)
+    tol = 1e-4 if dt == np.complex64 else 1e-10
+    for (m, k, n) in ((40, 30, 20), (5, 7, 3), (7, 1, 9), (1, 50, 1), (50, 50, 1)):
+        a = (rng.random((m, k)) + 1j * rng.random((m, k))).astype(dt)
+        b = (rng.random((k, n)) + 1j * rng.random((k, n))).astype(dt)
+        A, B = pc.matrix(a), pc.matrix(b)
+        At, Bt = pc.matrix(a.T.copy()).T, pc.matrix(b.T.copy()).T
+        cases = ((A.conj(), B, a.conj(), b), (A, B.conj(), a, b.conj()),
+                 (A.conj(), B.conj(), a.conj(), b.conj()), (At.conj(), B, a.conj(), b),
+                 (A.conj() * (2 - 1j), Bt.conj() * 3, a.conj() * (2 - 1j), b.conj() * 3),
+                 (pc.matrix(a.conj().T.copy()).H, B, a, b))
+        for X, Y, x, y in cases:
+            want = x.astype(np.complex128) @ y.astype(np.complex128)
+            np.testing.assert_allclose(np.asarray(X @ Y), want, rtol=tol, atol=tol * k)

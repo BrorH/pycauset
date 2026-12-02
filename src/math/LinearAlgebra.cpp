@@ -1325,7 +1325,9 @@ bool mm_factor_ok(const MatrixBase& m) {
 
 // Dense kernel contract (CpuSolver::matmul): DenseMatrix<c>, no window, factor as above.
 bool mm_dense_ready(const MatrixBase& m, DataType c) {
-    return m.get_structure() == Structure::DENSE && m.get_data_type() == c && !m.is_subview() && mm_factor_ok(m);
+    // (A conjugated complex operand too: the dense kernel passes BLAS's conj op.)
+    const bool conj_ok = (c == DataType::COMPLEX_FLOAT64 || c == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
+    return m.get_structure() == Structure::DENSE && m.get_data_type() == c && !m.is_subview() && (mm_factor_ok(m) || conj_ok);
 }
 
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above.
