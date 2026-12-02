@@ -5841,3 +5841,38 @@ def test_bool_counts_in_int8_and_views_widen_lazily():
         v = rng.standard_normal(n)
         np.testing.assert_allclose(np.asarray((C * 300) @ pc.vector(v)), (300 * c) @ v, rtol=1e-12)
         np.testing.assert_allclose(np.asarray(((C - C.T) * -200) @ pc.vector(v)), (-200 * (c - c.T)) @ v, rtol=1e-12)
+
+
+def test_memory_pool_reuses_freed_storage_and_clears_when_asked():
+    # Maintainer decision (session 12): freed RAM storage blocks (>= 128 KiB) are kept for reuse,
+    # up to a configurable limit; a reused block is cleared wherever zeroed storage is asked for.
+    import gc
+
+    before = pc.set_memory_pool(64 * 1024**2)
+    try:
+        n = 300  # 720 KB of float64
+        a = pc.matrix(np.full((n, n), 7.0))
+        b = a + 1.0
+        del a, b
+        gc.collect()
+        assert pc.get_memory_pool()["held"] > 0
+        z = pc.zeros((n, n))  # zeroed storage: a reused block of 7s is cleared
+        assert float(np.abs(np.asarray(z)).max()) == 0.0
+        t = pc.TriangularMatrix(n, dtype="float64", has_diagonal=True)
+        assert float(np.abs(np.asarray(t)).max()) == 0.0
+        x = pc.matrix(np.arange(n * n, dtype=np.float64).reshape(n, n))
+        for _ in range(3):  # results through reused blocks: the values are the computed ones
+            np.testing.assert_array_equal(np.asarray(x * 2.0 + 1.0), np.arange(n * n).reshape(n, n) * 2.0 + 1.0)
+        assert pc.set_memory_pool(0) == 64 * 1024**2  # off: frees what it holds
+        assert pc.get_memory_pool() == {"limit": 0, "held": 0}
+        del x, z, t
+        gc.collect()
+        assert pc.get_memory_pool()["held"] == 0
+        with pytest.raises(ValueError):
+            pc.set_memory_pool(-1)
+        with pytest.raises(TypeError):
+            pc.set_memory_pool(1.5)
+    finally:
+        pc.set_memory_pool(before)
+    assert pc.set_memory_pool(None) == before  # None: the default
+    assert pc.get_memory_pool()["limit"] == 256 * 1024**2

@@ -21,6 +21,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -83,6 +84,13 @@ void bind_core_classes(py::module_& m) {
     m.def("_blas_threads", []() { return pycauset::blas_threads(); });
     m.def("_physical_cores", []() { return pycauset::physical_cores(); });
 
+    // The buffer pool (BufferPool.hpp): its limit in bytes (0 turns it off) and the bytes held.
+    m.def("_set_memory_pool", [](uint64_t bytes) {
+        const uint64_t before = pycauset::core::pool_limit();
+        pycauset::core::set_pool_limit(bytes);
+        return before;
+    }, py::arg("bytes"));
+    m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
     m.def("set_memory_threshold", &pycauset::set_memory_threshold, py::arg("bytes"));
     m.def("get_memory_threshold", &pycauset::get_memory_threshold);
     m.def("_set_thread_memory_threshold", &pycauset::set_thread_memory_threshold, py::arg("bytes"));

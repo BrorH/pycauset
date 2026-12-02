@@ -153,6 +153,7 @@ private:
     bool private_ = false;
     bool unlink_on_close_ = false;
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
+    size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 
     void open_file(bool create_new);
     void close_file();

@@ -110,10 +110,12 @@ from ._internal.api.io import (
 from ._internal.api.plots import plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.settings import (
     clear_io_traces,
+    get_memory_pool,
     get_memory_threshold,
     last_io_trace,
     set_backing_dir,
     set_io_trace,
+    set_memory_pool,
     set_memory_threshold,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
@@ -245,6 +247,8 @@ _extra_exports = [
     "last_io_trace",
     "clear_io_traces",
     "set_io_trace",
+    "set_memory_pool",
+    "get_memory_pool",
     "matrix",
     "vector",
     "zeros",

@@ -187,6 +187,7 @@ nav:
       - docs/functions/pycauset.eigvals_skew.md
       - docs/functions/pycauset.eigvalsh.md
       - docs/functions/pycauset.empty.md
+      - docs/functions/pycauset.get_memory_pool.md
       - docs/functions/pycauset.get_memory_threshold.md
       - docs/functions/pycauset.get_num_threads.md
       - docs/functions/pycauset.hermitian.md
@@ -219,6 +220,7 @@ nav:
       - docs/functions/pycauset.set_backing_dir.md
       - docs/functions/pycauset.set_export_max_bytes.md
       - docs/functions/pycauset.set_io_trace.md
+      - docs/functions/pycauset.set_memory_pool.md
       - docs/functions/pycauset.set_memory_threshold.md
       - docs/functions/pycauset.set_num_threads.md
       - docs/functions/pycauset.show.md

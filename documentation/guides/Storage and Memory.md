@@ -133,6 +133,34 @@ PyCauset protects you from accidental full materialization when converting to Nu
 
 Takeaway: only the size decides; a conversion that would not fit needs the explicit opt-in, wherever the object lives.
 
+## The memory pool
+
+A new result's storage is fresh memory, and the operating system sets up each 4 KB page on its
+first write (a page fault): for an 8 MB result that takes about as long as the arithmetic. The C
+library usually reuses freed memory for the next result, but it also hands memory back to the
+system now and then, and the next result pays the setup again, so the same call can vary 2-5x.
+
+PyCauset therefore keeps freed RAM storage blocks of at least 128 KiB in a pool and gives the most
+recent block of the right size to the next result. Repeated work (loops, iterative methods,
+parameter sweeps) then runs at a steady speed, large results most of all: blocks of 32 MiB
+and more are otherwise fresh memory every time (`A + B` of two 2048 x 2048 float64 matrices
+4-5 ms, 1.4-1.9 ms with the pool). The pool holds at most a set number of bytes, 256 MiB by
+default, dropping the oldest blocks first; a block larger than half the limit is not kept, so a
+very large matrix's memory goes back to the system when it is freed:
+
+```python
+import pycauset as pc
+
+before = pc.set_memory_pool(1024**3)   # keep up to 1 GiB of freed storage
+info = pc.get_memory_pool()           # {"limit": ..., "held": ...}
+pc.set_memory_pool(0)                 # off: frees what it holds
+pc.set_memory_pool(None)              # back to the default (256 MiB)
+```
+
+File-backed storage is not pooled. A reused block is cleared wherever zeroed storage is needed
+(`pc.zeros`, a structured matrix's empty part); results that overwrite every element skip it.
+See [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]].
+
 ## Out-of-core execution and IO traces
 
 Operations run directly on the storage: for file-backed matrices the operating system pages

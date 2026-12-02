@@ -207,6 +207,7 @@ message(STATUS "Spectra headers: ${SPECTRA_INCLUDE_DIR}")
 # --- Source Files ---
 set(PYCAUSET_SOURCES
     src/core/MemoryMapper.cpp
+    src/core/BufferPool.cpp
     src/core/MemoryGovernor.cpp
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp

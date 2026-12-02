@@ -125,6 +125,80 @@ def byte_count(limit: Any, what: str) -> int:
     return n
 
 
+_DEFAULT_MEMORY_POOL = 256 * 1024**2
+
+
+def set_memory_pool(limit: int | None) -> int:
+    """Set how many bytes of freed result storage PyCauset keeps for reuse (the memory pool).
+
+    A new result's storage costs the operating system a page fault per 4 KB on its first write;
+    for an 8 MB result that is about as long as the arithmetic. Freed blocks of at least 128 KiB
+    are kept, by size, and given to the next result of that size, whose pages are then already
+    set up: repeated work (loops, iterative methods, sweeps) runs at a steady speed, and large
+    results most of all (n = 2048 float64 `A + B` about 2.5x faster). The pool holds at most
+    `limit` bytes, dropping the oldest blocks first, and no block larger than half the limit
+    (one very large matrix's memory goes back to the system when it is freed); 0 turns it off
+    and frees what it holds. The default is 256 MiB.
+
+    Parameters
+    ----------
+    limit : int or None
+        Bytes the pool may hold (>= 0); `None` restores the default.
+
+    Returns
+    -------
+    int
+        The previous limit.
+
+    Raises
+    ------
+    TypeError
+        `limit` is not an integer or None.
+    ValueError
+        `limit` is negative or not below 2**64.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    before = pc.set_memory_pool(512 * 1024**2)  # keep up to 512 MiB
+    assert pc.get_memory_pool()["limit"] == 512 * 1024**2
+    pc.set_memory_pool(before)
+
+    See Also
+    --------
+    get_memory_pool : the limit and the bytes held
+    set_memory_threshold : when results go to files instead of RAM
+    """
+    target = _DEFAULT_MEMORY_POOL if limit is None else byte_count(limit, "set_memory_pool")
+    before = int(native._set_memory_pool(target))
+    debug(f"set_memory_pool -> {target} bytes")
+    return before
+
+
+def get_memory_pool() -> dict[str, int]:
+    """The memory pool's limit and the bytes of freed storage it holds now.
+
+    Returns
+    -------
+    dict
+        `limit` (bytes, 0 when off) and `held` (bytes).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    info = pc.get_memory_pool()
+    assert 0 <= info["held"] <= info["limit"] or info["limit"] == 0
+
+    See Also
+    --------
+    set_memory_pool : set the limit
+    """
+    limit, held = native._memory_pool()
+    return {"limit": int(limit), "held": int(held)}
+
+
 def set_memory_threshold(limit: int | None) -> int:
     """Set the memory threshold: new objects up to `limit` bytes live in RAM, larger ones in files.
 

@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
@@ -148,6 +149,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(private_, src.private_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
     std::swap(heap_, src.heap_);
+    std::swap(heap_bytes_, src.heap_bytes_);
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).
@@ -318,9 +320,11 @@ void MemoryMapper::open_file(bool create_new) {
     // first write (several ms for an 8 MB result).
     if (hFile_ == INVALID_HANDLE_VALUE) {
         // RAM objects from the C heap (see the POSIX branch).
-        base_ptr_ = pycauset::UninitializedStorage::active() ? std::malloc(map_size) : std::calloc(1, map_size);
+        // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one.
+        base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
         heap_ = true;
+        heap_bytes_ = map_size;
         hMapping_ = NULL;
         mapped_ptr_ = base_ptr_;
         return;
@@ -362,7 +366,7 @@ void MemoryMapper::open_file(bool create_new) {
 
 void MemoryMapper::close_file() {
     if (heap_) {
-        std::free(base_ptr_);
+        pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
         heap_ = false;
@@ -529,9 +533,12 @@ void MemoryMapper::open_file(bool create_new) {
     // 8 MB element-wise result spent ~0.8 ms in page faults, more than the arithmetic). calloc
     // skips the memset for memory it gets fresh from the kernel.
     if (anonymous) {
-        base_ptr_ = pycauset::UninitializedStorage::active() ? std::malloc(map_size) : std::calloc(1, map_size);
+        // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one,
+        // whose pages are already set up (a fresh one faults each page on first write).
+        base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
         heap_ = true;
+        heap_bytes_ = map_size;
         mapped_ptr_ = base_ptr_;
 #ifdef __linux__
         // Blocks of 32 MiB and more are a fresh mapping on every allocation (glibc's mmap ceiling;
@@ -576,7 +583,7 @@ void MemoryMapper::open_file(bool create_new) {
 
 void MemoryMapper::close_file() {
     if (heap_) {
-        std::free(base_ptr_);
+        pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
         heap_ = false;

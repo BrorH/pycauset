@@ -1891,3 +1891,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   traced function calls straight through). A 4 x 4 `pc.matmul` 5.5 -> 2.9 us, `pc.trace` 3.3 ->
   1.4 us; operators were never traced. Docs: the new function page, Storage and Memory, Out of
   Core. `test_trace_is_off_by_default_and_switchable`.
+- Memory pool (maintainer, session 12): freed RAM storage blocks of 128 KiB up to half the limit
+  are kept by size (64 KiB classes) and reused by the next result of the size
+  (`core/BufferPool`, from MemoryMapper's heap path; cleared only where zeroed storage is
+  asked for); `pc.set_memory_pool(bytes)` (default 256 MiB, 0 off, None default) and
+  `pc.get_memory_pool()`. Below 32 MiB glibc already reuses blocks (no measurable change);
+  above, every result was a fresh mapping: float64 A + B at n = 2048 3.9-5.0 -> 1.4-1.9 ms
+  (NumPy 7.6-8.6), n = 4000 16 -> 7.6-10 ms (NumPy 45-51). A block over half the limit is not
+  kept (a freed 200 MB matrix returns to the system: test_stress's release check).
+  `test_memory_pool_reuses_freed_storage_and_clears_when_asked`.
+- PyPI release guards ported from `archive/repo-assessment-2026-11` (maintainer, session 12):
+  publish.yml uploads only for a published, non-pre-release GitHub Release tagged vX.Y.Z (manual
+  runs and pre-releases build only), a preflight checks the tag and PyPI's quota before the
+  wheel builds, verify-dist refuses any other version or an upload over 450 MB
+  (`tools/check_pypi_release.py`); release.ps1 creates the Release; Release Process.md
+  rewritten with main's checklist. The sdist excludes the docs, the review workspace and the
+  demos (0.79 MB; built and listed).
