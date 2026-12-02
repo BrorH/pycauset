@@ -1862,3 +1862,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the guard). At n = 1024: int8 S + 3 0.71 -> 0.05 ms (NumPy 0.05), float32 S + 3 0.26 -> 0.13
   (NumPy 0.33), int8 3 - A.T 0.30 -> 0.15, T.T + 3 0.38 -> 0.13 (NumPy 0.05-0.07).
   `test_scalar_ops_flat_vectorized_and_transposed_in_storage_order`.
+- Atlas timing, full run (end of session 12): 3,768 of 14,321 cells below 0.9x (4,316 before;
+  5,554 at the start of the overnight run). 73.7% of cells at or above 0.9x, 66.9% faster than
+  NumPy, median 1.57x. Medians moved: eigvals 0.86 -> 2.98, trace 0.48 -> 0.87, matvec 0.84 ->
+  0.96, rsub_scalar 1.09 -> 1.46, radd_scalar 1.15 -> 1.63. Slowest left: diagonal (0.41, call
+  overhead against NumPy's view), the dense linear-algebra solvers at ~0.93 (the same LAPACK).
+- Handoff for a Windows session (NEXT §0): the SIMD copies are GCC / Clang only, so MSVC builds
+  run the baseline loops of tonight's F16C / AVX2 / POPCNT kernels; real-hardware timing, PLAN
+  6.4 and 5.4.

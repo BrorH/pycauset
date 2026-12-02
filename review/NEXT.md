@@ -1,8 +1,41 @@
-# NEXT: start here (handoff, kept current during session 10)
+# NEXT: start here (handoff, kept current through session 12)
 
 You are continuing the PyCauset review and overhaul. This file is the complete handoff: read
 it fully before doing anything, then the files it names. Nothing important lives only in a
 previous conversation.
+
+## 0. Session 13: on the maintainer's Windows machine (local)
+Sessions 10-12 ran on a 4-core Linux cloud VM (noisy timings, costly page faults); CI covers
+Windows and macOS for correctness only. Do these on the Windows machine, in this order, each
+measured before and after on that machine:
+1. **SIMD on MSVC.** Every runtime-dispatched fast copy is GCC / Clang only
+   (`__attribute__((target("avx2" | "avx2,f16c" | "avx2,fma,f16c" | "popcnt")))`, 16 places:
+   `grep -rn 'target("' src include`), and under MSVC `cpu_has_avx2_f16c()` / `cpu_has_popcnt()`
+   return false (CpuKernelsCommon.hpp). So Windows runs the baseline copies of: half-precision
+   span conversions (F16C), the complex32 / float16 matvec kernels (`half_row_dot_f16c`,
+   `half_row_dot_c_f16c`, `half_columns_f16c`), the packed matvec's AVX2 fused loop, POPCNT bit
+   counts (norm(C), sums of bits, bit x bit products), the AVX2 min / max spans. MSVC has no
+   per-function target: compile the AVX2 copies in their own .cpp units with `/arch:AVX2`
+   (set_source_files_properties), dispatch at run time (`__cpuid`), one templated definition
+   per kernel shared by both copies. A header compiled into units with different settings keeps
+   its functions static / in an anonymous namespace (CLAUDE.md). First measure the gap (the
+   complex32 and causal panels in LOG.md session 12 / PLAN 6.7 have Linux numbers).
+2. **Timing on real hardware:** a full `python -m tests.atlas.timing` (about 50 min; it rewrites
+   review/atlas/TIMING.md, which records the Linux run: keep the Windows results in a separate
+   file, e.g. by an output-path argument) and `benchmarks/parity.py`; the causal panel at n =
+   4000 / 8000. Compare with Linux; per-call overhead (Python layer, IO trace) included.
+3. **PLAN 6.4** (out-of-core benchmark on a real disk: the README's headline claim) and **5.4**
+   (README / BENCHMARKS claims re-measured: done on Linux only).
+4. **ONE_OPENBLAS.md "To do on Windows and macOS"** (the scipy-openblas64 wheel layout, delvewheel
+   for wheels), if still open.
+5. **MSVC build time and memory** per unit since the session-11 split (Build System.md has the
+   Linux numbers and the <= 2.5 GB per unit rule).
+Gates on Windows: the pytest commands in CLAUDE.md (engine, blockmatrix, lazy off, atlas), ruff,
+`gen_stub.py --check`; push to `main` and CI runs Linux / macOS / Windows and the sanitizers.
+Windows build: CLAUDE.md (vcvars64, `build\win_msvc`, copy the .pyd and .dll). Disk: the
+maintainer's checkout had ~8 GB of stale build folders (build_msvc, build_vs, build_mingw,
+build_cuda, build_asan, build_fresh) and third_party/ (unused: the engine links the pip
+scipy-openblas64): all git-ignored, safe to delete; only build\win_msvc is used.
 
 ## 1. The branch
 - **`main` has all the work** (session 11: the maintainer asked to consolidate; `main` was
@@ -190,7 +223,8 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   sums, widened scalar ops on triangles, scaled symmetric compare pairs, half scalar ops on
   views, and scalar ops that vectorize (apply_span's loop bound was aliased by int8 stores).
   Sanitizers: three int128 overflows fixed; a local UBSan build runs the suite clean, and CI's
-  ASan + UBSan passed on 12a14e5. Left: trace / diagonal (~1-2 us of Python layers over
+  ASan + UBSan passed on 12a14e5. Full timing at the end of session 12: 3,768 of 14,321 cells
+  below 0.9x (73.7% at or above; median 1.57x). Left: trace / diagonal (~1-2 us of Python layers over
   NumPy's view: the wrappers and the always-on IO trace), integer dot
   with unit vectors (the result dtype depends on n, so no proxy), unit-vector comparisons (a bit
   result: the proxy fill would write words), widening integer ops on triangles and the packed
