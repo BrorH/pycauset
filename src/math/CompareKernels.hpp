@@ -761,6 +761,64 @@ static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, co
     return res;
 }
 
+// Two row-readable operands of the result's shape, of any dtypes the typed row reader holds
+// (not uint64), finite factors: tiles of rows of each read in the wide type (int64, float64 or
+// complex128: the general kernel's values, ViewRead's element rules) and compared per tile. The
+// general kernel wrote both operands out whole first: complex32 triangle == triangle at n = 1024
+// 25 ms, NumPy's complex64 1.8 (session 11). Tiles of at most 4K elements (heap buffers).
+template <typename X, typename Y>
+static bool compare_wide_tiles_t(const MatrixBase& a, const MatrixBase& b, CompareOp op, DenseMatrix<bool>& out) {
+    const uint64_t rows = out.rows(), cols = out.cols();
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
+    std::atomic<bool> ok{true};
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
+            std::vector<X> xa(len);
+            std::vector<Y> xb(len);
+            if (!read_rows(a, r0, r1, xa.data()) || !read_rows(b, r0, r1, xb.data())) {
+                ok = false;
+                return;
+            }
+            for (uint64_t i = r0; i < r1; ++i) {
+                const X* x = xa.data() + (i - r0) * cols;
+                const Y* y = xb.data() + (i - r0) * cols;
+                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+            }
+        });
+        return 0;
+    });
+    return ok;
+}
+
+static bool compare_wide_tiles(const MatrixBase& a, const MatrixBase& b, CompareOp op, DenseMatrix<bool>& out) {
+    auto fits = [&](const MatrixBase& m) {
+        const std::complex<double> f = m.get_scalar();
+        return m.rows() == out.rows() && m.cols() == out.cols() && m.get_data_type() != DataType::UINT64 &&
+               std::isfinite(f.real()) && std::isfinite(f.imag()) && rows_readable(m);
+    };
+    if (!fits(a) || !fits(b)) return false;
+    auto kind = [](DataType d) {
+        const DataType w = wide_dtype(d);
+        return w == DataType::INT64 ? 0 : w == DataType::FLOAT64 ? 1 : 2;
+    };
+    using C = std::complex<double>;
+    switch (kind(a.get_data_type()) * 3 + kind(b.get_data_type())) {
+        case 0: return compare_wide_tiles_t<int64_t, int64_t>(a, b, op, out);
+        case 1: return compare_wide_tiles_t<int64_t, double>(a, b, op, out);
+        case 2: return compare_wide_tiles_t<int64_t, C>(a, b, op, out);
+        case 3: return compare_wide_tiles_t<double, int64_t>(a, b, op, out);
+        case 4: return compare_wide_tiles_t<double, double>(a, b, op, out);
+        case 5: return compare_wide_tiles_t<double, C>(a, b, op, out);
+        case 6: return compare_wide_tiles_t<C, int64_t>(a, b, op, out);
+        case 7: return compare_wide_tiles_t<C, double>(a, b, op, out);
+        default: return compare_wide_tiles_t<C, C>(a, b, op, out);
+    }
+}
+
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
@@ -901,6 +959,10 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
             debug_trace::set_last("cpu.compare.views");
             return out;
         }
+    }
+    if (compare_wide_tiles(a, b, op, *out)) {
+        debug_trace::set_last("cpu.compare.wide_tiles");
+        return out;
     }
     const MatrixBase* pa = nullptr;
     const MatrixBase* pb = nullptr;

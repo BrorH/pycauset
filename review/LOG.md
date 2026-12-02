@@ -1727,3 +1727,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   91 -> 54 ms, C @ C.T 95 -> 37 (NumPy's float32 175 / 157; the 64 MB int32 result's page faults
   are most of the rest). `test_bit_gram_products_and_word_ranges`.
 - Atlas timing, full run: 4,577 of 14,321 cells below 0.9x (4,738 before).
+- Comparisons of row-readable operands of one shape (structured classes, views; finite factors;
+  not uint64): tiles of rows read in the wide type (int64 / float64 / complex128, the general
+  kernel's element rules), compared per tile; the general kernel wrote both operands out whole
+  first. complex32 triangle == triangle at n = 1024 25 -> 6 ms, complex64 / complex128 ~2.7-5.5
+  ms (NumPy 1.8-2.4). `test_compare_wide_tiles_every_kind`.

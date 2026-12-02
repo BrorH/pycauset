@@ -5170,3 +5170,32 @@ def test_bit_gram_products_and_word_ranges(n):
         np.testing.assert_array_equal(np.asarray(R.T @ R), ri.T @ ri)
         S = pc.matrix(rng.random(shape[::-1]) < 0.4, dtype="bool")
         np.testing.assert_array_equal(np.asarray(R @ S), ri @ np.asarray(S).astype(np.int64))
+
+
+def test_compare_wide_tiles_every_kind():
+    # Session 11: two row-readable operands (structured classes, views; finite factors) compare
+    # over tiles of rows read in the wide type instead of writing both out whole (complex32
+    # triangle == triangle at n = 1024 25 -> 6 ms). Against NumPy, mixed kinds, every operator.
+    rng = np.random.default_rng(29)
+    n = 75
+    base = np.round(rng.standard_normal((n, n)) * 2)
+    def build(kind, dt):
+        if kind == "triangular":
+            m = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+            pc._native._debug_fill(m, np.triu(base).astype(np.complex128))
+            return m
+        if kind == "symmetric":
+            m = pc.SymmetricMatrix(n, dtype=dt)
+            pc._native._debug_fill(m, (np.triu(base) + np.triu(base, 1).T).astype(np.complex128))
+            return m
+        return pc.matrix(base.astype(np.complex128 if dt.startswith("complex") else np.float64).astype(
+            {"complex_float16": np.complex64}.get(dt, dt)), dtype=dt)
+    ops = (lambda x, y: x == y, lambda x, y: x != y, lambda x, y: x < y, lambda x, y: x >= y)
+    for da, db in (("complex_float16", "complex_float16"), ("complex64", "complex128"), ("int16", "float64"),
+                   ("complex128", "int32"), ("float32", "complex64")):
+        for ka, kb in (("triangular", "symmetric"), ("symmetric", "dense"), ("triangular", "triangular")):
+            X, Y = build(ka, da), build(kb, db)
+            for P, Q in ((X, Y), (X.T, Y), (X * 2, Y), (X, Y.conj() if db.startswith("complex") else Y.T)):
+                p, q = np.asarray(P), np.asarray(Q)
+                for f in ops:
+                    np.testing.assert_array_equal(np.asarray(f(P, Q)), f(p, q), err_msg=f"{da} {ka} {db} {kb}")
