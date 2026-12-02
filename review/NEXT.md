@@ -182,13 +182,20 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64); after
   the 4,577 run: compare by tiled wide reads, half storage in the row reader by F16C spans,
   tiled half scalar ops for every operand, unit vectors under element-wise ops and dot (one-hot
-  proxies); after it (session 12): trace / diagonal readers (bit words, diagonal storage,
-  bulk half rounding; the IO trace's bookkeeping in one native call). Left: trace / diagonal (~1-2 us of Python layers over
+  proxies); after it (session 12, LOG.md has each with numbers): trace / diagonal readers (bit
+  words, diagonal storage, bulk half rounding; the IO trace's bookkeeping in one native call),
+  complex32 matvec / vecmat kernels (interleaved F16C dot, column blocks), complex32 structured
+  element-wise results keep their structure, symmetric rows with per-call signs and widened
+  storage, grouped packed extremes, bool extremes by word scan, chunked complex / half vector
+  sums, widened scalar ops on triangles, scaled symmetric compare pairs, half scalar ops on
+  views, and scalar ops that vectorize (apply_span's loop bound was aliased by int8 stores).
+  Sanitizers: three int128 overflows fixed; a local UBSan build runs the suite clean, and CI's
+  ASan + UBSan passed on 12a14e5. Left: trace / diagonal (~1-2 us of Python layers over
   NumPy's view: the wrappers and the always-on IO trace), integer dot
   with unit vectors (the result dtype depends on n, so no proxy), unit-vector comparisons (a bit
-  result: the proxy fill would write words), widening integer ops on structured operands (the
-  packed kernel takes operands of the result's element type only: uint16 S - S into int32 2.7
-  ms vs 0.25), bool matvec (NumPy's bool @ bool is an OR with early exit, not a count: not
+  result: the proxy fill would write words), widening integer ops on triangles and the packed
+  element-wise kernel (symmetric rows widen since session 12), result allocation (a reused heap
+  block can still fault when glibc trims it: the same call varies 2-5x on this host), bool matvec (NumPy's bool @ bool is an OR with early exit, not a count: not
   comparable), complex32 matmul / matvec (at the conversion floor: ~2x NumPy's complex64),
   closures with dense float results (X / Y of two C + C^T: 6 ms vs 1.5; a 64 x 64 bit-block
   table kernel would do it) and sums / norms of float-scaled closures (a count formula would,
