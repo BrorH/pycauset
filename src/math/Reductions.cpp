@@ -445,6 +445,26 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         return out;
     }
 
+    // Float cast views k * C and shifts C + cI: by the value counts, as the closures (maintainer,
+    // session 12: not NumPy's summation order, the same value to rounding); it read every element
+    // (sum(2.5 * C) at n = 1024 1.07 ms, NumPy 0.32; atlas session 12). A non-finite factor took
+    // the row reader above.
+    if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&m);
+        v && !v->is_materialized() && !m.is_subview() && f.imag() == 0.0) {
+        const int128 n = static_cast<int128>(m.rows());
+        const auto& bits = v->bits();
+        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+        const int128 ones = cells > 0 ? count_ones(bits) : 0;
+        double acc = 0.0;
+        if (ones > 0) acc += static_cast<double>(ones) * view_value(v->one(), f, false).real();
+        if (cells > ones) acc += static_cast<double>(cells - ones) * view_value(v->zero(), f, false).real();
+        if (v->diag() && n > 0) acc += static_cast<double>(n) * view_value(*v->diag(), f, false).real();
+        out.kind = ReductionValue::Kind::Real;
+        out.r = acc;
+        debug_trace::set_last("sum.scaled_counts");
+        return out;
+    }
+
     // Bit storage: popcount when the storage is the plain full matrix.
     if (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0) && !m.is_subview() &&
         m.rows() * m.cols() == m.base_rows() * m.base_cols()) {

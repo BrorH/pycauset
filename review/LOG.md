@@ -2000,3 +2000,23 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
     from spinning workers competing with OpenBLAS).
   Tests: `test_narrow_integer_triangles_and_diagonals_widen_on_read`,
   `test_widening_scalar_ops_keep_packed_classes` (ParallelFor: the whole suite, the atlas).
+- Causal-matrix cells (PLAN 6.7) from the new timing, n = 1024:
+  * Integer closure times integer / bool vector (and v @ closure): k (C v +- C^T v) over C's bits
+    through the bit kernels (popcounts for a bool v), exact in int64, then the product rule's
+    dtype. It wrote the closure out as float64 for a dgemm: (C + C.T) @ v of bools 4.5 ->
+    0.11 ms (NumPy's int8 product 1.09; its bool product short-circuits, 0.009).
+  * Closure against a scalar: each result word is a word of C's or C^T's bits, its complement,
+    all or none (five comparisons decide), C and C^T as dense bits first. (C + C.T) * 2.5 >= 1
+    2.67 -> 0.33 ms (NumPy's bool 0.60, float64 1.01).
+  * Two cast views over causal bits (k * C op m * D, or with a bit triangle) stay views through
+    the normaliser and a bit-pair kernel picks each stored cell from a four-value table (an
+    index, not branches: random bits mispredicted half the time, 1.9 ms); both were packed to
+    float64 triangles first: (C * 2.5) + (D * 2.5) 3.8 -> 0.50 ms (NumPy 1.24).
+  * The closure-pair kernel (X + Y of two closures) unpacks its bits a block at a time and
+    indexes its table (a shift per element kept it scalar): 0.53 -> 0.26 ms (NumPy's bool
+    or 0.15, a 1-byte dense result).
+  * Sums of float cast views k * C by the value counts (as the closures, decision 5):
+    sum(2.5 * C) 1.07 -> 0.020 ms (NumPy 1.02).
+  Tests: `test_integer_closure_times_integer_vector_over_the_bits`,
+  `test_closure_against_a_scalar_by_bit_words`, `test_cast_views_over_causal_bits_pair_by_table`, the sum case of
+  `test_norm_of_cast_views_over_causal_bits_by_counts`.

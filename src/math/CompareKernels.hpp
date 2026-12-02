@@ -833,9 +833,88 @@ static bool compare_wide_tiles(const MatrixBase& a, const MatrixBase& b, Compare
     }
 }
 
+// A closure C +- C^T (unmaterialized, real cells and factor) against a scalar k: above the
+// diagonal every value is the view of `one` (C's bit set) or `zero`, below it their mirrors
+// (negated for C - C^T), on the diagonal `zero` (0 for C - C^T). So each result word is a word of
+// C's bits, of C^T's, their complement, all ones or none, as five comparisons decide: C and C^T
+// as dense bits (the bit conversions), then word operations. It compared n^2 viewed elements:
+// (C + C.T) * 2.5 >= 1 2.7 ms at n = 1024, NumPy's 0.3-0.7 (atlas session 12).
+static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if ((a.rows() == 1 && a.cols() == 1) || b.rows() != 1 || b.cols() != 1) return nullptr;
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
+    if (!cl || cl->is_materialized() || a.is_subview() || a.rows() == 0 || is_complex_dtype(a.get_data_type()))
+        return nullptr;
+    const std::complex<double> f0 = a.get_scalar();
+    if (f0.imag() != 0.0) return nullptr;
+    const bool anti = cl->sign() < 0;
+    const std::complex<double> f = (a.is_transposed() && anti) ? -f0 : f0;  // (as the closure pair kernel)
+    // The two stored values through the view (integer cells: exact in double below 2^53).
+    std::optional<std::pair<double, double>> vals;
+    auto take = [&](const auto* c) -> bool {
+        if (!c) return false;
+        vals = std::make_pair(view_value(c->one(), f, false).real(), view_value(c->zero(), f, false).real());
+        return true;
+    };
+    if (!with_int_cells<BitClosure>(a, take)) take(dynamic_cast<const BitClosure<double>*>(&a));
+    if (!vals) return nullptr;
+    const double v1 = vals->first, v0 = vals->second;
+    const double w1 = anti ? -v1 : v1, w0 = anti ? -v0 : v0, vd = anti ? 0.0 : v0;
+    const MatrixBase* pk = nullptr;
+    const auto hk = read_as(b, wide_dtype(b.get_data_type()), pk);
+    bool r1 = false, r0 = false, s1 = false, s0 = false, rd = false, ok = false;
+    with_wide(pk->get_data_type(), [&](auto kt) {
+        using K = decltype(kt);
+        if constexpr (!std::is_same_v<K, std::complex<double>>) {
+            const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
+            if constexpr (std::is_signed_v<K> && std::is_integral_v<K>) {
+                if (kv > (int64_t{1} << 53) || kv < -(int64_t{1} << 53)) return 0;  // inexact in double
+            } else if constexpr (std::is_integral_v<K>) {
+                if (kv > (uint64_t{1} << 53)) return 0;
+            }
+            with_op(op, [&](auto oc) {
+                constexpr CompareOp O = decltype(oc)::value;
+                r1 = cmp<O>(v1, kv), r0 = cmp<O>(v0, kv), s1 = cmp<O>(w1, kv), s0 = cmp<O>(w0, kv), rd = cmp<O>(vd, kv);
+                return 0;
+            });
+            ok = true;
+        }
+        return 0;
+    });
+    if (!ok) return nullptr;
+    const uint64_t n = a.rows();
+    const auto& bits = cl->bits();
+    auto U = convert(bits, DataType::BIT, Keep::Dense);                      // C
+    auto L = convert(*bits.transposed_clone(), DataType::BIT, Keep::Dense);  // C^T
+    const auto* ub = dynamic_cast<const DenseMatrix<bool>*>(U.get());
+    const auto* lb = dynamic_cast<const DenseMatrix<bool>*>(L.get());
+    if (!ub || !lb) return nullptr;
+    auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+    const uint64_t stride = out->stride_bytes() / 8;
+    if (ub->stride_bytes() / 8 != stride || lb->stride_bytes() / 8 != stride) return nullptr;
+    const uint64_t* uw = ub->data();
+    const uint64_t* lw = lb->data();
+    uint64_t* ow = out->data();
+    const uint64_t words = (n + 63) / 64;
+    auto sel = [](bool t1, bool t0, uint64_t x) -> uint64_t { return t1 ? (t0 ? ~uint64_t{0} : x) : (t0 ? ~x : 0); };
+    ParallelFor(0, n, [&](size_t i) {
+        for (uint64_t q = 0; q < words; ++q) {
+            const uint64_t c0 = 64 * q;
+            const uint64_t below = i >= c0 + 64 ? ~uint64_t{0} : (i <= c0 ? 0 : (uint64_t{1} << (i - c0)) - 1);  // columns < i
+            const uint64_t above = i + 1 >= c0 + 64 ? 0 : (i + 1 <= c0 ? ~uint64_t{0} : ~((uint64_t{1} << (i + 1 - c0)) - 1));
+            uint64_t w = (sel(r1, r0, uw[i * stride + q]) & above) | (sel(s1, s0, lw[i * stride + q]) & below);
+            if (rd && i >= c0 && i < c0 + 64) w |= uint64_t{1} << (i - c0);
+            if (q + 1 == words && n % 64) w &= (uint64_t{1} << (n % 64)) - 1;
+            ow[i * stride + q] = w;
+        }
+    });
+    debug_trace::set_last("cpu.compare.closure_scalar");
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
+    if (auto cs = closure_compare_scalar(a, b, op)) return cs;
     if (auto fast = compare_scalar(a, b, op)) return fast;
     if (auto sym = compare_symmetric_pair(a, b, op)) return sym;
     if (auto dg = compare_diagonal_pair(a, b, op)) return dg;

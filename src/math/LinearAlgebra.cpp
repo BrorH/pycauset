@@ -475,7 +475,16 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
         return c && !c->is_materialized();
     };
-    const bool closures = open_closure(a) && open_closure(b);
+    // Two views over causal bits (cast views k * C, or a bit triangle with one) stay views too:
+    // the bit-pair kernel reads both from the bits ((C * 2.5) + (D * 2.5) packed both to float64
+    // triangles first: 3.8 ms at n = 1024, NumPy 0.95; atlas session 12).
+    auto bit_side = [](const MatrixBase& m) {
+        if (dynamic_cast<const TriangularMatrix<bool>*>(&m)) return 1;
+        const auto* v = dynamic_cast<const BitView*>(&m);
+        return v && !v->is_materialized() && !dynamic_cast<const BitClosureMatrix*>(&m) ? 2 : 0;
+    };
+    const int sa = bit_side(a), sb = bit_side(b);
+    const bool closures = (open_closure(a) && open_closure(b)) || (sa && sb && (sa == 2 || sb == 2));
     const Operand oa = rows_operand(a, closures), ob = rows_operand(b, closures);
     const MatrixBase& xa = *oa;
     const MatrixBase& xb = *ob;
@@ -1316,6 +1325,39 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     return out;
 }
 
+// An integer closure C +- C^T (0 off C's bits, an exact integer factor) times an integer or bool
+// vector: k (C v +- C^T v) over C's bits (the bit kernels; popcounts for a bool v), exact in int64,
+// then the product rule's dtype. It went through the general integer product, the closure
+// written out as an n x n float64 matrix for a dgemm: C + C.T @ v of bools 4.5 ms at n = 1024,
+// NumPy's bool product 0.55 (atlas session 12). v @ (C +- C^T) comes here too (vecmat).
+static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const VectorBase& v) {
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
+    if (!cl || cl->is_materialized() || m.is_subview() || m.rows() == 0) return nullptr;
+    const DataType dm = m.get_data_type(), dv = v.get_data_type();
+    if (!is_int_dtype(dm) || !(is_int_dtype(dv) || dv == DataType::BIT)) return nullptr;
+    const std::optional<double> unit = cl->bit_unit();  // the set cells' value (cells 0 elsewhere)
+    if (!unit || std::trunc(*unit) != *unit || std::abs(*unit) > 2147483647.0) return nullptr;
+    const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
+    if (!is_int_dtype(r)) return nullptr;
+    const auto ra = int_range(m), rb = int_range(v);
+    if (!ra || !rb) return nullptr;
+    if (!bounded_int_dtype(range_scale(range_mul(*ra, *rb), m.cols()), DataType::INT64)) return nullptr;
+    const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
+    const uint64_t n = m.rows();
+    auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());
+    auto down = std::make_unique<DenseVector<int64_t>>(n, std::string());
+    auto* dev = ComputeContext::instance().get_device();
+    dev->matrix_vector_multiply(cl->bits(), v, *up);
+    dev->matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
+    const int64_t k = static_cast<int64_t>(*unit), sg = cl->sign();
+    int64_t* y = up->data();
+    const int64_t* z = down->data();
+    for (uint64_t i = 0; i < n; ++i) y[i] = k * (y[i] + sg * z[i]);  // within the bound: no overflow
+    debug_trace::set_last("cpu.matvec.int_closure");
+    if (target == DataType::INT64) return up;
+    return as_vector(convert(*as_row_matrix(*up), target), false);
+}
+
 // Structure rule: a dense float / complex matrix (any transpose, conjugation, factor; no window)
 // times a vector of its dtype is one ?gemv with the view in its arguments. It went through the
 // general product with an n x 1 right-hand side (cgemm: 0.29 ms vs NumPy's 0.04 at n = 1024) and
@@ -1390,6 +1432,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     }
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
+    if (auto out = closure_int_matvec(m, v)) return out;
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
         const std::optional<double> k = cl->bit_unit();

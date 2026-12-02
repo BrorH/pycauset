@@ -713,9 +713,15 @@ namespace {
                         const uint64_t len = ca->bits->row_bits(i);  // columns i + 1 .. n - 1
                         const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
                         const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
-                        for (uint64_t k = 0; k < len; ++k) {
-                            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
-                            z[k + 1] = tab[2 * x + y];
+                        // Bits unpacked a block at a time (a shift per element kept it scalar: X + Y
+                        // 0.53 ms at n = 1024, NumPy's bool or 0.12; atlas session 12).
+                        bool ua[256], ub[256];
+                        for (uint64_t k0 = 0; k0 < len; k0 += 256) {
+                            const uint64_t m = std::min<uint64_t>(256, len - k0);
+                            unpack_bits(wa, k0, m, ua);
+                            unpack_bits(wb, k0, m, ub);
+                            for (uint64_t k = 0; k < m; ++k)
+                                z[k0 + k + 1] = tab[(static_cast<unsigned>(ua[k]) << 1) | static_cast<unsigned>(ub[k])];
                         }
                     });
                     return;
@@ -844,6 +850,63 @@ namespace {
             }
         }
         
+        // Kernel: bit pair. Two views over causal bits of one layout (cast views k * C without a
+        // diagonal shift, or a bit triangle) into a triangle of T: each stored cell is one of four
+        // values op(a's one | zero, b's one | zero) picked by the two bits, the table's own values
+        // (exact for floats). The normaliser keeps both as views for this kernel.
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+            struct BitSide { T one, zero; const TriangularMatrix<bool>* bits; };
+            auto side_of = [&](const MatrixBase& m) -> std::optional<BitSide> {
+                if (m.is_subview() || m.is_transposed() || m.get_scalar().imag() != 0.0) return std::nullopt;
+                if (const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&m)) {
+                    if (m.get_scalar() != std::complex<double>(1.0, 0.0)) return std::nullopt;
+                    return BitSide{T(1), T(0), tb};
+                }
+                const std::complex<double> f = m.get_scalar();
+                auto from = [&](const auto* v) -> std::optional<BitSide> {
+                    if (!v || v->is_materialized() || v->diag()) return std::nullopt;
+                    const double o = view_value(v->one(), f, false).real(), z = view_value(v->zero(), f, false).real();
+                    if (!std::isfinite(o) || !std::isfinite(z)) return std::nullopt;
+                    return BitSide{static_cast<T>(o), static_cast<T>(z), &v->bits()};
+                };
+                if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
+                return with_int_cells<BitScaledMatrix>(m, from);
+            };
+            auto* tr = dynamic_cast<TriangularMatrix<T>*>(&result);
+            const bool views = dynamic_cast<const BitView*>(&a) || dynamic_cast<const BitView*>(&b);
+            if (tr && views && a_full && b_full && is_plain(result)) {
+                const auto pa = side_of(a), pb = side_of(b);
+                if (pa && pb && pa->bits->has_diagonal() == tr->has_diagonal() &&
+                    pb->bits->has_diagonal() == tr->has_diagonal() && static_cast<T>(op(T(0), T(0))) == T(0)) {
+                    const T tab[4] = {static_cast<T>(op(pa->zero, pb->zero)), static_cast<T>(op(pa->zero, pb->one)),
+                                      static_cast<T>(op(pa->one, pb->zero)), static_cast<T>(op(pa->one, pb->one))};
+                    tr->ensure_unique();  // first: it may move the storage
+                    auto* rb = static_cast<uint8_t*>(tr->require_mapper()->get_data());
+                    const auto* abytes = reinterpret_cast<const uint8_t*>(pa->bits->data());
+                    const auto* bbytes = reinterpret_cast<const uint8_t*>(pb->bits->data());
+                    const auto* ta = pa->bits;
+                    const auto* tb = pb->bits;
+                    debug_trace::set_last("cpu.elementwise.bit_pair");
+                    ParallelFor(0, rows, [&](size_t i) {
+                        const uint64_t len = ta->row_bits(i);
+                        const auto* wa = reinterpret_cast<const uint64_t*>(abytes + ta->get_row_offset(i));
+                        const auto* wb = reinterpret_cast<const uint64_t*>(bbytes + tb->get_row_offset(i));
+                        T* __restrict out = reinterpret_cast<T*>(rb + tr->get_row_offset(i));
+                        bool ua[256], ub[256];
+                        for (uint64_t k0 = 0; k0 < len; k0 += 256) {
+                            const uint64_t m = std::min<uint64_t>(256, len - k0);
+                            unpack_bits(wa, k0, m, ua);
+                            unpack_bits(wb, k0, m, ub);
+                            // An index, not branches (random bits mispredict half the time).
+                            for (uint64_t k = 0; k < m; ++k)
+                                out[k0 + k] = tab[(static_cast<unsigned>(ua[k]) << 1) | static_cast<unsigned>(ub[k])];
+                        }
+                    });
+                    return;
+                }
+            }
+        }
+
         // Kernel: packed narrow. Integer triangles or diagonals of one narrower element type U into
         // the value-bounds result T of the same layout (uint8 T - T2 is int16), all with the same
         // orientation and no other view: each stored row widened on read. Through the general

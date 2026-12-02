@@ -5975,6 +5975,7 @@ def test_norm_of_cast_views_over_causal_bits_by_counts():
         for X, x in ((2.5 * C, 2.5 * c), (C * -3, -3 * c), (C - 0.5 * pc.identity(n), c - 0.5 * np.eye(n)),
                      ((C * 1.5).T, 1.5 * c.T)):
             assert float(pc.norm(X)) == pytest.approx(float(np.linalg.norm(x)), rel=1e-13, abs=1e-300)
+            assert float(pc.sum(X)) == pytest.approx(float(x.sum()), rel=1e-13, abs=1e-12)
 
 
 def test_complex32_dot_in_blocks():
@@ -6066,3 +6067,60 @@ def test_widening_scalar_ops_keep_packed_classes():
         for X, x in cases:
             np.testing.assert_array_equal(np.asarray(X).astype(np.int64), x)
         assert type(-T).__name__ == "TriangularMatrix" and type(3 - S).__name__ == "SymmetricMatrix"
+
+
+def test_integer_closure_times_integer_vector_over_the_bits():
+    # Session 12: (C +- C^T) v and v (C +- C^T) for integer / bool v are k (C v +- C^T v) over C's
+    # bits (the closure was written out as an n x n float64 matrix for a dgemm: 0.13x NumPy).
+    rng = np.random.default_rng(64)
+    for n in (1, 2, 67, 300):
+        up = np.triu(rng.random((n, n)) < 0.4, 1)
+        C = pc.causal_matrix(up)
+        c = up.astype(np.int64)
+        xb = rng.random(n) < 0.5
+        xi = rng.integers(-50, 50, n).astype(np.int16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cases = [(C + C.T, c + c.T), (C - C.T, c - c.T), ((C + C.T) * 3, 3 * (c + c.T)),
+                     ((C - C.T) * -2, -2 * (c - c.T))]
+        for X, x in cases:
+            for v, vv in ((pc.vector(xb, dtype="bool"), xb.astype(np.int64)), (pc.vector(xi), xi.astype(np.int64))):
+                np.testing.assert_array_equal(np.asarray(X @ v).astype(np.int64), x @ vv)
+                np.testing.assert_array_equal(np.asarray(v @ X).astype(np.int64), vv @ x)
+
+
+def test_closure_against_a_scalar_by_bit_words():
+    # Session 12: C +- C^T (any cells, a real factor) compared with a scalar is computed from C's
+    # and C^T's bit words (each value is one of `one`, `zero`, their mirrors, the diagonal).
+    rng = np.random.default_rng(65)
+    for n in (1, 2, 63, 64, 65, 130):
+        up = np.triu(rng.random((n, n)) < 0.4, 1)
+        C = pc.causal_matrix(up)
+        c = up.astype(np.float64)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cases = [(C + C.T, c + c.T), (C - C.T, c - c.T), ((C + C.T) * 2.5, 2.5 * (c + c.T)),
+                     ((C - C.T) * -0.5, -0.5 * (c - c.T)), ((C + C.T) * 3, 3 * (c + c.T))]
+        for X, x in cases:
+            for k in (-1, 0, 0.5, 1, 2.5, 3):
+                for got, want in ((X >= k, x >= k), (X > k, x > k), (X == k, x == k), (X != k, x != k),
+                                  (X < k, x < k), (X <= k, x <= k)):
+                    np.testing.assert_array_equal(np.asarray(got), want)
+
+
+def test_cast_views_over_causal_bits_pair_by_table():
+    # Session 12: k * C op m * D (and with a bit triangle) picks each stored cell from a
+    # four-value table by the two bits (both were packed to float64 triangles first).
+    rng = np.random.default_rng(66)
+    for n in (1, 5, 70, 200):
+        a = np.triu(rng.random((n, n)) < 0.4, 1)
+        b = np.triu(rng.random((n, n)) < 0.4, 1)
+        C, D = pc.causal_matrix(a), pc.causal_matrix(b)
+        ca, cb = a.astype(np.float64), b.astype(np.float64)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cases = [((C * 2.5) + (D * 2.5), 2.5 * ca + 2.5 * cb), ((C * 0.1) - (D * 0.3), 0.1 * ca - 0.3 * cb),
+                     ((C * 2.5) * (D * -1.5), (2.5 * ca) * (-1.5 * cb)), ((C * 0.5) + D, 0.5 * ca + cb),
+                     ((C * 3) + (D * 5), 3 * ca + 5 * cb)]
+            for X, x in cases:
+                np.testing.assert_array_equal(np.asarray(X), x)
