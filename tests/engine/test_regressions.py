@@ -5132,3 +5132,18 @@ def test_bit_matvec_byte_tables(n):
                 np.testing.assert_array_equal(np.asarray(pc.vector(xi) @ M), xi @ mi)
                 np.testing.assert_allclose(np.asarray(M @ pc.vector(xf)), m.astype(float) @ xf, rtol=1e-12, atol=1e-9)
                 np.testing.assert_allclose(np.asarray(pc.vector(xf) @ M), xf @ m.astype(float), rtol=1e-12, atol=1e-9)
+
+
+def test_norm_of_bits_is_the_root_of_the_count():
+    # Session 11: the Frobenius norm of a bit matrix with factor 1 is sqrt(number of set bits),
+    # from sum's popcount (POPCNT where the CPU has it): norm(C) at n = 4000 8.2 -> 0.12 ms.
+    rng = np.random.default_rng(27)
+    for n in (1, 63, 64, 65, 700):
+        c = rng.random((n, n)) < 0.3
+        for strict in (True, False):
+            t = np.triu(c, 1 if strict else 0)
+            C = pc._native._pack_as(pc.matrix(t, dtype="bool"), "triangular", not strict)
+            for M, m in ((C, t), (C.T, t.T), (pc.matrix(c, dtype="bool"), c)):
+                assert pc.norm(M) == np.sqrt(m.sum())
+                assert pc.sum(M) == m.sum()
+            assert np.isclose(pc.norm(C * 2.5), np.linalg.norm(t * 2.5))

@@ -5,6 +5,7 @@
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
@@ -1279,6 +1280,19 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             }
         }
         const double af = std::abs(f);  // |f x| = |f| |x|: conjugation and the sign do not matter
+        // Bits with factor 1: the root of the count of set bits (sum's popcount; the same value as
+        // summing ones). The bulk path unpacked all n^2 bits: norm(C) at n = 4000 8.2 ms, NumPy's
+        // float32 2.3 (session 11).
+        if constexpr (std::is_same_v<T, bool>) {
+            if (af == 1.0 && !typed.is_subview() && rows == typed.base_rows() && cols == typed.base_cols() &&
+                (std::is_same_v<M, DenseMatrix<bool>> || std::is_same_v<M, TriangularMatrix<bool>>)) {
+                const ReductionValue s = pycauset::sum(m);
+                if (s.kind == ReductionValue::Kind::Int) {
+                    debug_trace::set_last("cpu.norm.bit_count");
+                    return std::sqrt(static_cast<double>(s.i));
+                }
+            }
+        }
         // The Frobenius norm is the same for A, A^T and conj(A): any dense matrix that is not
         // a window is its whole storage (a transposed view took the per-element path, 0.03x).
         const bool whole = !typed.is_subview() && rows * cols == typed.base_rows() * typed.base_cols();

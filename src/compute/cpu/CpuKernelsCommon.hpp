@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <complex>
 #include <cstdint>
 #include <cstring>
@@ -76,6 +77,10 @@ namespace pycauset::cpu_detail {
         static const bool v = __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vpopcntdq");
         return v;
     }
+    inline bool cpu_has_popcnt() {
+        static const bool v = __builtin_cpu_supports("popcnt");
+        return v;
+    }
     // AVX2 with FMA and F16C (vcvtph2ps: eight halves to floats; every AVX2 CPU has both).
     inline bool cpu_has_avx2_f16c() {
         static const bool v = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("f16c");
@@ -87,7 +92,26 @@ namespace pycauset::cpu_detail {
 #endif
 #if !(defined(__x86_64__) || defined(__i386__)) || defined(_MSC_VER)
     inline bool cpu_has_avx2_f16c() { return false; }  // the target("avx2") copies are GCC / Clang only
+    inline bool cpu_has_popcnt() { return false; }
 #endif
+
+    // Set bits in n words. The baseline build has no POPCNT (x86-64 v1): std::popcount is a libgcc
+    // call per word there; the target copy uses the instruction where the CPU has it.
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+    __attribute__((target("popcnt"))) inline uint64_t popcount_words_hw(const uint64_t* w, uint64_t n) {
+        uint64_t c = 0;
+        for (uint64_t k = 0; k < n; ++k) c += static_cast<uint64_t>(__builtin_popcountll(w[k]));
+        return c;
+    }
+#endif
+    inline uint64_t popcount_words(const uint64_t* w, uint64_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+        if (cpu_has_popcnt()) return popcount_words_hw(w, n);
+#endif
+        uint64_t c = 0;
+        for (uint64_t k = 0; k < n; ++k) c += static_cast<uint64_t>(std::popcount(w[k]));
+        return c;
+    }
 
     // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own,
     // review 3.4 C-15).

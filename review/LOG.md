@@ -1715,3 +1715,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   bucket into its columns. Fixed summation orders (deterministic). n = 8000, 10%: C @ v 7.1 ->
   1.8 ms, v @ C 9.0 -> 2.2 (NumPy's float32 gemv 3.8 / 3.6); n = 4000: at NumPy's level
   (0.5-0.9 ms; the call's fixed cost is 0.12 ms). `test_bit_matvec_byte_tables`.
+- norm of a bit matrix (factor 1) is sqrt(sum's popcount), the same value as summing ones: norm(C)
+  at n = 4000 8.2 -> 0.12 ms (NumPy's float32 3.0); it unpacked all n^2 bits. The bit counts use
+  POPCNT where the CPU has it (`popcount_words`, a target copy: the baseline x86-64 build makes
+  std::popcount a libgcc call per word). `test_norm_of_bits_is_the_root_of_the_count`.

@@ -61,8 +61,7 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
         if (len == 0) return 0;
         const uint64_t* w = reinterpret_cast<const uint64_t*>(base + c.get_row_offset(i));
         const uint64_t words = (len + 63) / 64;
-        uint64_t cnt = 0;
-        for (uint64_t k = 0; k + 1 < words; ++k) cnt += std::popcount(w[k]);
+        uint64_t cnt = cpu_detail::popcount_words(w, words - 1);
         const uint64_t tail = len % 64;
         cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
         return cnt;
@@ -75,11 +74,10 @@ int128 count_ones(const DenseMatrix<bool>& m) {
     return sum_rows<int128>(rows, [&](uint64_t i) -> int128 {
         const uint64_t* w = reinterpret_cast<const uint64_t*>(base + i * m.stride_bytes());
         const uint64_t words = (cols + 63) / 64;
-        uint64_t cnt = 0;
-        for (uint64_t k = 0; k < words; ++k) {
-            const uint64_t tail = (k + 1 == words) ? cols % 64 : 0;
-            cnt += std::popcount(tail ? (w[k] & ((1ULL << tail) - 1)) : w[k]);
-        }
+        if (words == 0) return 0;
+        uint64_t cnt = cpu_detail::popcount_words(w, words - 1);
+        const uint64_t tail = cols % 64;
+        cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
         return cnt;
     }, int128(0));
 }
