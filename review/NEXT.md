@@ -179,10 +179,15 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   regenerated from a full run late in session 11: 4,577 of 14,321 cells below 0.9x (4,738 and
   4,942 the runs before, 5,554 at the start of the overnight run). Fixed after that run: complex32 element-wise
   (plain, views, scalars: F16C spans, and tiles_and_spans ran 1024-row matrices on one thread),
-  identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64). Left:
-  trace / diagonal (O(n): call overhead against NumPy's view), dot with a unit vector (the
-  one-hot vector is written out; the integer result dtype depends on n, so no proxy), bool
-  matvec (NumPy's bool @ bool is an OR with early exit, not a count: not comparable). Causal
+  identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64); after
+  the 4,577 run: compare by tiled wide reads, half storage in the row reader by F16C spans,
+  tiled half scalar ops for every operand, unit vectors under element-wise ops and dot (one-hot
+  proxies). Left: trace / diagonal (O(n): call overhead against NumPy's view), integer dot
+  with unit vectors (the result dtype depends on n, so no proxy), unit-vector comparisons (a bit
+  result: the proxy fill would write words), widening integer ops on structured operands (the
+  packed kernel takes operands of the result's element type only: uint16 S - S into int32 2.7
+  ms vs 0.25), bool matvec (NumPy's bool @ bool is an OR with early exit, not a count: not
+  comparable), complex32 matmul / matvec (at the conversion floor: ~2x NumPy's complex64). Causal
   matvec: byte tables (late session 11), at NumPy's float32 gemv level at n = 4000 and ~1.8x
   past it at n = 8000; a SIMD table gather is the next step if it matters. Bit products: word-
   range overlaps and the symmetric M M^T (C.T @ C, C @ C.T 3-4x NumPy at n = 4000; the int32
