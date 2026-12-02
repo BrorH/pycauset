@@ -20,6 +20,8 @@
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <intrin.h>
 #include <immintrin.h>
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+#include <immintrin.h>  // the target("avx2,f16c") span conversions
 #endif
 
 namespace pycauset::cpu_detail {
@@ -104,6 +106,38 @@ namespace pycauset::cpu_detail {
 
     template <>
     inline constexpr bool is_std_complex_v<std::complex<double>> = true;
+
+    // Spans of IEEE halves (raw bits) to floats and back, round-to-nearest-even: F16C (eight per
+    // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
+    // which agree bit for bit except that the hardware quiets a signalling NaN (an arithmetic
+    // result never is one). The scalar ones cost ~1.5 ns per float -> half: complex32 X + Y ran
+    // at 8 ns an element on one thread (session 11).
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+    __attribute__((target("avx2,f16c"))) inline void halves_to_floats_f16c(const uint16_t* h, float* f, size_t n) {
+        size_t k = 0;
+        for (; k + 8 <= n; k += 8)
+            _mm256_storeu_ps(f + k, _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + k))));
+        for (; k < n; ++k) f[k] = pycauset::detail::half_bits_to_float(h[k]);
+    }
+    __attribute__((target("avx2,f16c"))) inline void floats_to_halves_f16c(const float* f, uint16_t* h, size_t n) {
+        size_t k = 0;
+        for (; k + 8 <= n; k += 8)
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(h + k), _mm256_cvtps_ph(_mm256_loadu_ps(f + k), _MM_FROUND_TO_NEAREST_INT));
+        for (; k < n; ++k) h[k] = pycauset::detail::float_to_half_bits(f[k]);
+    }
+#endif
+    inline void halves_to_floats(const uint16_t* h, float* f, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+        if (cpu_has_avx2_f16c()) return halves_to_floats_f16c(h, f, n);
+#endif
+        for (size_t k = 0; k < n; ++k) f[k] = pycauset::detail::half_bits_to_float(h[k]);
+    }
+    inline void floats_to_halves(const float* f, uint16_t* h, size_t n) {
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+        if (cpu_has_avx2_f16c()) return floats_to_halves_f16c(f, h, n);
+#endif
+        for (size_t k = 0; k < n; ++k) h[k] = pycauset::detail::float_to_half_bits(f[k]);
+    }
 
     inline bool is_broadcast_compatible_dim(uint64_t in_dim, uint64_t out_dim) {
         return (in_dim == out_dim) || (in_dim == 1);

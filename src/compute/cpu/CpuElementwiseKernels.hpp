@@ -327,12 +327,27 @@ namespace {
             if (da && db && !t_c && is_plain(a) && is_plain(b) && a.rows() == rows && a.cols() == cols &&
                 b.rows() == rows && b.cols() == cols && storage_cols == cols && a.base_cols() == cols &&
                 b.base_cols() == cols) {
-                const complex_half* pa = da->data();
-                const complex_half* pb = db->data();
+                // In chunks: halves to floats (F16C where present), the op in double as before,
+                // back to halves (per element through std::complex and the scalar conversions:
+                // 8-10 ns, X + Y at n = 1024 3.7 ms vs NumPy's complex64 1.4; session 11).
+                const auto* ha = reinterpret_cast<const uint16_t*>(da->data());
+                const auto* hb = reinterpret_cast<const uint16_t*>(db->data());
+                auto* hd = reinterpret_cast<uint16_t*>(dst);
                 ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                    for (size_t k = k0; k < k1; ++k)
-                        dst[k] = complex_half(op(static_cast<std::complex<double>>(pa[k]),
-                                                 static_cast<std::complex<double>>(pb[k])));
+                    constexpr size_t kC = 256;
+                    float fa[2 * kC], fb[2 * kC], fz[2 * kC];
+                    for (size_t c0 = k0; c0 < k1; c0 += kC) {
+                        const size_t len = std::min(kC, k1 - c0);
+                        halves_to_floats(ha + 2 * c0, fa, 2 * len);
+                        halves_to_floats(hb + 2 * c0, fb, 2 * len);
+                        for (size_t q = 0; q < len; ++q) {
+                            const std::complex<double> z = op(std::complex<double>(fa[2 * q], fa[2 * q + 1]),
+                                                              std::complex<double>(fb[2 * q], fb[2 * q + 1]));
+                            fz[2 * q] = static_cast<float>(z.real());
+                            fz[2 * q + 1] = static_cast<float>(z.imag());
+                        }
+                        floats_to_halves(fz, hd + 2 * c0, 2 * len);
+                    }
                 });
                 out.set_scalar(1.0);
                 return;

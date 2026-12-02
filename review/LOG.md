@@ -1669,3 +1669,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   6.6 ms, scaled 17 -> 6.5; every tiles_and_spans kernel with few row tiles gains). A.T op B.T
   and the lower-triangle rule take complex32 too (its dense class is the generic one since 4.1e):
   X.T + Y.T 21.6 -> 3.7 ms. `test_complex32_elementwise_views_and_transposed_pairs`.
+- Half-precision span conversions (`halves_to_floats` / `floats_to_halves`, CpuKernelsCommon):
+  F16C (eight per instruction, chosen at run time) or the branch-free scalar ones; bit for bit
+  the same except that the hardware quiets a signalling NaN. Two plain complex32 operands of an
+  element-wise op convert in 256-element spans and compute in double as before: X + Y at n =
+  1024 3.7 -> 0.47 ms (NumPy's complex64 1.4), X * Y 3.3 -> 1.45 (1.6), X / Y 6.0 -> 3.7 (10.6).
+  `test_complex32_plain_elementwise_is_bit_exact`.
