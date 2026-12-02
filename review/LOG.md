@@ -1580,4 +1580,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   buffers summed in task order (deterministic; up to 8 MB of buffers, column blocks beyond),
   dense words by 0 / 1 lanes: 1.79 -> 1.2 ms at 10% density (0.78x; the rest is the per-bit
   work against an AVX2 float gemv). `test_principal_windows_in_bulk_and_bit_scatter_by_rows`.
+- Per-call cost of diagonal reads (session 11, PLAN N.6): the typed diagonal reader called the
+  class's get() per element, which reaches the storage through a call each time; dense storage
+  is now a strided walk (windows, transposes, offsets as index arithmetic). trace of a
+  1024 x 1024 float64 matrix: native 6.1 -> 2.4 us (pc.trace 8.4 -> 5.5 us with the Python layer;
+  NumPy 1.5), pc.diagonal 5.5 -> 3.0 us (NumPy's diagonal copy 2.2; its view 0.7).
 
