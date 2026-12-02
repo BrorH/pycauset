@@ -59,6 +59,19 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
     });
 }
 
+// A reduction's proxy for a unit vector (math/VectorOps.hpp): the one-hot vector of length
+// min(n, 2), same dtype, factor and conjugation. Its sum, extremes and norm are the long one's
+// (the zeros are exact zeros under any view, as above, and more of them change none of these),
+// computed without writing n elements out (min / max / norm / sum of a 2^20 unit vector wrote
+// 8-16 MB first; session 11). Null: not a unit vector, or already that short.
+std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v) {
+    if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2) return nullptr;
+    auto out = std::make_unique<UnitVector>(2, 0, std::string(), v.get_data_type());
+    out->set_scalar(v.get_scalar());
+    out->set_conjugated(v.is_conjugated());
+    return out;
+}
+
 std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transposed) {
     const uint64_t n = m->rows() * m->cols();
     if (m->rows() != 1 && m->cols() != 1) throw std::logic_error("as_vector: result is not 1 x n");

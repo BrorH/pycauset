@@ -562,6 +562,7 @@ ReductionValue trace(const MatrixBase& m) {
 }
 
 ReductionValue sum(const VectorBase& v) {
+    if (auto p = unit_reduction_proxy(v)) return sum(*p);
     auto row = as_row_matrix(v);
     return sum(*row);
 }
@@ -1140,6 +1141,7 @@ std::optional<Extremes> kept_extremes(const MatrixBase& m) {
 }
 
 Extremes extremes(const VectorBase& v) {
+    if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);
     return extremes(*row);
 }

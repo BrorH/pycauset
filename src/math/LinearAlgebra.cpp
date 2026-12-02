@@ -887,6 +887,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
 }
 
 double norm(const VectorBase& v) {
+    if (auto p = unit_reduction_proxy(v)) return norm(*p);  // (VectorOps.hpp: the same value)
     return ComputeContext::instance().get_device()->l2_norm(v);
 }
 
@@ -1169,6 +1170,34 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     return out;
 }
 
+// Integer matrix-vector products (not bit x bit: the bit rules), exactly in float64 when every
+// partial sum is below 2^53 in magnitude (the bound: inner dimension x the corner products, the
+// same one that chooses the dtype): the blocked row reader and ?gemv, then the n results in the
+// dtype the product rule picks (product_int_dtype). The general product widened the whole
+// matrix first: int matvec at n = 1024 1.0-2.2 ms, a diagonal one 1.35, NumPy 0.5 (session 11).
+// Null: not this case (the general product's exact kernels decide).
+static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const VectorBase& v) {
+    const DataType dm = m.get_data_type(), dv = v.get_data_type();
+    auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
+    if (!int_like(dm) || !int_like(dv) || (dm == DataType::BIT && dv == DataType::BIT)) return nullptr;
+    if (m.rows() == 0 || m.cols() == 0 || !rows_readable(m) || dynamic_cast<const BitClosureMatrix*>(&m) ||
+        m.get_structure() == Structure::IDENTITY)  // (the product's identity rule: a scaling)
+        return nullptr;
+    const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, dm, dv).result_dtype;
+    if (!is_int_dtype(r)) return nullptr;
+    const auto ra = int_range(m), rb = int_range(v);
+    if (!ra || !rb) return nullptr;
+    const IntRange bound = range_scale(range_mul(*ra, *rb), m.cols());
+    const int128 lim = int128{1} << 53;
+    if (bound.lo < -lim || bound.hi > lim) return nullptr;
+    const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
+    auto wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
+    ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+    auto out = as_vector(convert(*as_row_matrix(*wide), target), false);  // exact: integers below 2^53
+    debug_trace::set_last("cpu.matvec.int_via_f64");
+    return out;
+}
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
     // A pending product (LAZY.md L3): (A @ B) x = A (B x), two matrix-vector products and no
@@ -1223,10 +1252,10 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             if (dynamic_cast<const SymmetricMatrix<W>*>(&m) == nullptr) return false;
             return !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed());
         };
-        const bool small = (rd == DataType::FLOAT32 && packed32(float{})) ||
+        const bool single = (rd == DataType::FLOAT32 && packed32(float{})) ||
                            (rd == DataType::COMPLEX_FLOAT32 && packed32(std::complex<float>{}));
         if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || small) &&
+            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
@@ -1252,6 +1281,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             return out;
         }
     }
+    if (auto out = int_matvec_rule(m, v)) return out;
     auto col = as_row_matrix(v);
     col->set_transposed(true);  // n x 1
     return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
@@ -1317,6 +1347,10 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             out->set_transposed(v.is_transposed());
             return out;
         }
+    }
+    if (auto out = int_matvec_rule(*m.transpose(), v)) {  // v @ M = (M^T v)^T
+        out->set_transposed(v.is_transposed());
+        return out;
     }
     auto row = as_row_matrix(v);  // 1 x n
     // NumPy's shapes: (k,) @ (k, n) is 1-D (n,); a transposed (1, k) vector gives the (1, n) row.

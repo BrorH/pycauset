@@ -5012,3 +5012,66 @@ def test_half_scalar_ops_in_spans_are_bit_exact(dt):
                     gh, wh = gp.astype(np.float16), wp.astype(np.float16)
                     assert (np.isnan(gh) == np.isnan(wh)).all()
                     np.testing.assert_array_equal(gh[~np.isnan(gh)].view(np.uint16), wh[~np.isnan(wh)].view(np.uint16))
+
+
+def test_unit_vector_reductions_by_proxy():
+    # Session 11: sum / min / max / norm of a unit vector are those of the length-2 one-hot vector
+    # with its dtype and view (no n-element write-out: 8-16 MB for 2^20 elements). Against NumPy on
+    # the exported values, views and special factors included.
+    n = 1000
+    for dt in ("bool", "int8", "uint16", "int64", "float32", "float64", "complex64", "complex128"):
+        views = [lambda u: u]
+        if dt not in ("bool",):
+            views.append(lambda u: u * 3)
+        if dt.startswith("float") or dt.startswith("complex"):
+            views += [lambda u: u * -0.0, lambda u: u * -2.5]
+        if dt.startswith("complex"):
+            views += [lambda u: u.conj(), lambda u: u * (1 - 2j)]
+        for k in (0, 517, n - 1):
+            for f in views:
+                U = f(pc.UnitVector(n, k, dtype=dt))
+                u = np.asarray(U)
+                assert pc.sum(U) == u.sum(), (dt, k)
+                assert np.isclose(pc.norm(U), np.linalg.norm(u.astype(np.complex128)), rtol=1e-6)
+                if not dt.startswith("complex"):
+                    assert pc.max(U) == u.max() and pc.min(U) == u.min(), (dt, k)
+    assert pc.sum(pc.UnitVector(1, 0, dtype="int32") * 5) == 5
+
+
+@pytest.mark.parametrize("dt", ["int8", "uint8", "int16", "int32", "int64", "uint64"])
+def test_integer_matvec_exact_in_float64(dt):
+    # Session 11: integer matrix-vector products whose partial sums stay below 2^53 run as one
+    # float64 gemv over the blocked row reader and convert to the product rule's dtype (they
+    # widened the whole matrix: 1.0-2.2 ms at n = 1024, NumPy 0.5). Values exact, dtypes as the
+    # general product (checked against the 2-D product of the same operands).
+    rng = np.random.default_rng(24)
+    n = 90
+    info = np.iinfo(dt)
+    hi = min(int(info.max), 100)
+    lo = max(int(info.min), -100)
+    a = rng.integers(lo, hi + 1, (n, n))
+    x = rng.integers(lo, hi + 1, n)
+    shapes = {"dense": a, "triangular": np.triu(a), "symmetric": np.triu(a) + np.triu(a, 1).T,
+              "diagonal": np.diag(np.diag(a))}
+    classes = {"triangular": lambda: pc.TriangularMatrix(n, dtype=dt, has_diagonal=True),
+               "symmetric": lambda: pc.SymmetricMatrix(n, dtype=dt), "diagonal": lambda: pc.DiagonalMatrix(n, dtype=dt)}
+    X = pc.vector(x.astype(dt))
+    for name, ref in shapes.items():
+        ref = np.clip(ref, lo, hi)
+        if name in classes:
+            M = classes[name]()
+            pc._native._debug_fill(M, ref.astype(np.complex128))
+        else:
+            M = pc.matrix(ref.astype(dt))
+        for V, r in ((M, ref), (M.T, ref.T), (M * 2, ref * 2)):
+            got, back = V @ X, X @ V
+            want = (V @ pc.matrix(x.astype(dt).reshape(n, 1)))  # the general 2-D product
+            assert got.dtype == want.dtype, (name, got.dtype, want.dtype)
+            np.testing.assert_array_equal(np.asarray(got).astype(object), (r.astype(object) @ x.astype(object)))
+            np.testing.assert_array_equal(np.asarray(back).astype(object), (x.astype(object) @ r.astype(object)))
+    # Non-square (the device's packed kernel assumed n x n and overran x for these).
+    w = rng.integers(lo, hi + 1, (37, 53))
+    W = pc.matrix(w.astype(dt))
+    for got, want in ((W @ pc.vector(x[:53].astype(dt)), w.astype(object) @ x[:53].astype(object)),
+                      (pc.vector(x[:37].astype(dt)) @ W, x[:37].astype(object) @ w.astype(object))):
+        np.testing.assert_array_equal(np.asarray(got).astype(object), want)

@@ -50,6 +50,7 @@ Branch: `windows-testing` (from `ccr-feb64628-umkvcy`; `9215f539` merged in).
 | clang-cl flags | `CMakeLists.txt` | `-fopenmp-simd` ignored (now `/clang:`), `/MP` warned per file. googletest 1.14 vs Clang 21+ `-Wcharacter-conversion` under `-Werror`. |
 | Windows wheels | `publish.yml`, `tools/repair_windows_wheel.py` (new) | No repair step: no `libscipy_openblas64_.dll` in the wheel. |
 | Lambdas nested in generic lambdas, typed by their aliases (session 11, found by CI) | `CompareKernels.hpp`, `ScalarOps.cpp` (`widened_dense_kernel`), `CpuSolver.cpp` | MSVC resolved the outer lambda's `T` / `using R = ...` from another instantiation: a compile error (C2664) in the scalar comparisons, and wrong values (int8 * 70000 into int32 computed through 16 bits) in the widened scalar ops. Rule (CLAUDE.md): `auto` parameters, or a function template. |
+| A variable named `small` (session 11, found by CI) | `Float16.hpp` (`float_to_half_bits`), `LinearAlgebra.cpp` | The Windows SDK's rpcndr.h defines `small` as `char` (and `near` / `far` as nothing): C2628 in every unit that includes it after Float16.hpp. Rule (CLAUDE.md): not as identifiers. |
 | Tests / docs | test_doc_snippets, test_regressions, test_derived_cache, test_typing, two docs pages | cp1252 reads; `np.longdouble` is float64 under MSVC; `resource` is POSIX-only; truncating a mapped file; `/dev/null`; a `D:\` example path. |
 
 ## 3. Not Windows-only, fixed here too

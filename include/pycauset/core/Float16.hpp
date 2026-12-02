@@ -37,9 +37,10 @@ inline uint16_t float_to_half_bits(float f) {
     const uint32_t sub = float_to_bits(bits_to_float(u) + bits_to_float(dm)) - dm;
     // Normal: rebias and round to nearest even (a carry into the exponent is correct, up to Inf).
     const uint32_t norm = (u + ((15u - 127u) << 23) + 0xfffu + ((u >> 13) & 1u)) >> 13;
-    const uint32_t big = 0u - uint32_t(u >= ((127u + 16u) << 23));
-    const uint32_t small = 0u - uint32_t(u < (113u << 23));
-    return static_cast<uint16_t>((special & big) | (sub & small & ~big) | (norm & ~small & ~big) | sign);
+    // (Not `small`: a macro for `char` in the Windows SDK, rpcndr.h.)
+    const uint32_t overflow = 0u - uint32_t(u >= ((127u + 16u) << 23));
+    const uint32_t subnormal = 0u - uint32_t(u < (113u << 23));
+    return static_cast<uint16_t>((special & overflow) | (sub & subnormal & ~overflow) | (norm & ~subnormal & ~overflow) | sign);
 }
 
 inline float half_bits_to_float(uint16_t h) {

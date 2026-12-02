@@ -160,8 +160,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   symmetric / diagonal paths; cast views read from bits; structured and symmetric-family scalar
   comparisons in their structure; complex symmetric-family matvec fused, the packed matvec one
   fused pass for every layout with an AVX2 copy; packed Frobenius norms; principal windows in
-  bulk; v @ C by rows; diagonal reads strided. Open from it: complex32 matvec (software
-  half-precision conversion: a bulk F16C converter would serve every half path), strided
+  bulk; v @ C by rows; diagonal reads strided. Open from it: complex32 matvec (done late:
+  rows converted and dotted in L1; the bulk F16C converter, `halves_to_floats` /
+  `floats_to_halves` in CpuKernelsCommon, now serves the element-wise, scalar and view paths
+  too; other half paths can adopt it), strided
   windows (done late: 6.3 ms), the Python IO-trace wrapper's ~3 us per
   traced call (F-100's contract: always on), dense bit kernels against AVX2 float gemv (v @ C
   0.78x at 10% density).
@@ -175,9 +177,13 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   (late session 11). Below NumPy in the panels: none. Eigensolvers on Pauli-Jordan operators: at
   parity (the same zheevd); beyond it needs a real skew-symmetric reduction (PLAN 6.7). TIMING.md
   regenerated from a full run late in session 11: 4,738 of 14,321 cells below 0.9x (4,942 the run
-  before, 5,554 at the start of the overnight run). Largest groups left: complex32 element-wise
-  with views (0.05x: a complex128 round trip per element), trace / diagonal (O(n): call overhead
-  against NumPy's view), dot with a unit vector (the one-hot vector is written out). Panel at n = 4000 below NumPy: v @ C only (0.78x at 10% density).
+  before, 5,554 at the start of the overnight run). Fixed after that run: complex32 element-wise
+  (plain, views, scalars: F16C spans, and tiles_and_spans ran 1024-row matrices on one thread),
+  identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64). Left:
+  trace / diagonal (O(n): call overhead against NumPy's view), dot with a unit vector (the
+  one-hot vector is written out; the integer result dtype depends on n, so no proxy), bool
+  matvec (NumPy's bool @ bool is an OR with early exit, not a count: not comparable). Panel at
+  n = 4000 below NumPy: v @ C only (0.78x at 10% density).
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`

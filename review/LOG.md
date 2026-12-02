@@ -1684,3 +1684,18 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   and the element-wise kernel rounds its results in spans (F16C helpers): X.conj() + Y.conj() at
   n = 1024 6.6 -> 1.6 ms (NumPy 2.4), X * 2 + Y * 2 6.5 -> 1.7. Same values (the bit-exact test
   covers the views).
+- Windows CI (48db657): a local variable named `small` in Float16.hpp, a macro for `char` in the
+  Windows SDK (rpcndr.h): renamed (and one in LinearAlgebra.cpp that compiled only because its
+  unit does not include the SDK); the rule is in CLAUDE.md and WINDOWS_RUN.md.
+- Unit vectors: sum / extremes (min, max) / norm through a length-2 one-hot proxy with the same
+  dtype and view (`unit_reduction_proxy`, VectorOps): the same values without writing n
+  elements out (sum of a 2^20 complex128 unit vector 0.002 ms, NumPy 0.92).
+  `test_unit_vector_reductions_by_proxy`.
+- Integer matrix-vector products (not bit x bit) exactly in float64 when the bound keeps every
+  partial sum below 2^53 (`int_matvec_rule`): the blocked row reader and ?gemv, then the product
+  rule's dtype (product_int_dtype). The blocked reader's blocks are at most 8K elements (heap
+  buffers, no fresh pages) and at least 32 (it ran 1024-row matrices on one thread). Dense int32
+  X @ v at n = 1024 1.0 -> 0.72 ms with the derived cache (NumPy 0.57; the bounds scans are the
+  rest when it is off), every v @ X faster than NumPy. The device's packed matvec assumed a
+  square operand: a dense 4 x 6 one (sum along an axis) overran its buffer; now guarded.
+  `test_integer_matvec_exact_in_float64`.

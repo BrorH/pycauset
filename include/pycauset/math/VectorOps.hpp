@@ -25,6 +25,9 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);
 
 // Vector over the storage of a 1 x n (or n x 1) result; views are written out first.
 std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transposed);
+// For sum / extremes / norm of a unit vector: the length-2 one-hot vector with its dtype and view
+// (same results, no n-element write-out); null otherwise.
+std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v);
 
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s);
 std::unique_ptr<VectorBase> negate(const VectorBase& v);

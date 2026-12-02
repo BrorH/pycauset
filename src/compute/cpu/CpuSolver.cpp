@@ -695,7 +695,11 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
         if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
-        constexpr uint64_t kRows = 64;
+        // Blocks of at most 8K elements: their buffers come back from the heap (a 32-row block of
+        // a 1024-column float64 matrix is 256 KB, past malloc's mmap threshold: fresh pages, 8 MB
+        // of page faults per product; session 11), and at least 32 of them where there are rows
+        // (ParallelFor runs fewer inline).
+        const uint64_t kRows = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, (uint64_t{1} << 13) / std::max<uint64_t>(cols, 1)), 1, 64);
         std::vector<W> probe(std::min<uint64_t>(rows, 1) * cols);
         if (rows > 0 && !read_rows(m, 0, 1, probe.data())) return false;  // readable at all?
         W* y = out->data();
@@ -732,6 +736,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         const bool cj = m.is_conjugated() && is_std_complex_v<W>;
         if (!out || m.is_subview() || (!is_std_complex_v<W> && sv.imag() != 0.0)) return false;
         const Structure st = m.get_structure();
+        // Square packed classes only (x is read n long below; dense operands come here for the
+        // blocked reader since session 11: a 4 x 6 one overran it).
+        if (st == Structure::DENSE || rows != m.cols()) return false;
         const uint64_t n = rows;
         // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
         // from operands float32 holds exactly: promotion widens anything else to 64 bits).
@@ -888,7 +895,10 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     };
     if (half_matvec<float16_t>(m, v, result) || half_matvec<complex_half>(m, v, result)) return;
     auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
-    if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type())) {
+    const bool int_m = is_int_dtype(m.get_data_type()) || m.get_data_type() == DataType::BIT;
+    if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type()) ||
+        (int_m && dynamic_cast<DenseVector<double>*>(&result))) {
+        // (Dense integer storage into float64 too: the entry's exact integer rule.)
         // (Dense operands of a half-precision result too: the entry's half rule. Half storage
         // took `half` above; other storage takes the blocked reader.)
         // float32 / complex64 results (the entry routes them here only for storage the packed
