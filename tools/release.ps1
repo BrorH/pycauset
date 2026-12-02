@@ -66,7 +66,7 @@ else {
 }
 
 # Confirm
-$confirmation = Read-Host "Create and push tag $newTag? (y/n)"
+$confirmation = Read-Host "Create tag $newTag and publish it to PyPI (~270 MB of the 10 GB quota)? (y/n)"
 if ($confirmation -ne 'y') {
     Write-Host "Aborted."
     exit 0
@@ -75,8 +75,18 @@ if ($confirmation -ne 'y') {
 # Execute
 Write-Host "Tagging $newTag..."
 Invoke-Git tag $newTag
-Write-Host "Pushing..."
+Write-Host "Pushing tag..."
 Invoke-Git push origin $newTag
 
-Write-Host "Tag $newTag pushed. A tag publishes nothing by itself; create the GitHub Release to run the publish workflow:"
-Write-Host "  gh release create $newTag --generate-notes"
+# Publishing a GitHub Release is what triggers the PyPI upload
+# (.github/workflows/publish.yml). A bare tag push uploads nothing.
+if (Get-Command gh -ErrorAction SilentlyContinue) {
+    Write-Host "Creating GitHub Release $newTag (this starts the PyPI upload)..."
+    gh release create $newTag --title $newTag --generate-notes
+    Write-Host "Done! Follow the 'Publish to PyPI.' run in the Actions tab."
+}
+else {
+    Write-Host "Tag pushed. To upload to PyPI, publish a GitHub Release for $newTag:"
+    Write-Host "  https://github.com/BrorH/pycauset/releases/new?tag=$newTag"
+    Write-Host "(Mark it as a pre-release instead if you only want to test the build.)"
+}

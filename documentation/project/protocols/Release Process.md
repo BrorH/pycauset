@@ -1,26 +1,79 @@
 # Release Process
 
-How a version reaches PyPI.
+This page describes how PyCauset is released to PyPI, and the rules that keep the
+PyPI project within its storage quota.
 
-## Versions
+## The rule: only real releases go to PyPI
 
-The version comes from the latest git tag (`vX.Y.Z`, read by `setuptools_scm` through
-scikit-build-core). Untagged commits build as `X.Y.(Z+1).devN`.
+PyPI caps the **total** size of a project at 10 GB. Every version ever uploaded counts
+toward that limit. Yanking a version does not free space; only deleting it does. One
+PyCauset release is a few hundred MB (wheels for Windows, macOS and Linux for every Python the
+package supports, `requires-python` (3.10+), plus the sdist), so the quota holds a few dozen
+real releases.
 
-## Steps
+In August 2026 the quota filled up because every push to `main` uploaded a new
+`0.6.2.devN` build. To make sure that never happens again:
 
-1. **Tag.** `./tools/release.ps1` (Windows; `-Type patch|minor|major`, default patch, or
-   `-SetVersion 0.7.0`) reads the latest tag, asks for confirmation, then creates and pushes
-   the next one. Without PowerShell: `git tag v0.7.0 && git push origin v0.7.0`.
-2. **Publish a GitHub Release** for that tag (the Releases page, or `gh release create
-   v0.7.0`). Pushing a tag alone publishes nothing.
-3. **The workflow** `.github/workflows/publish.yml` runs on the published release (or by
-   hand, `workflow_dispatch`): `cibuildwheel` builds 64-bit wheels for Linux, Windows and
-   macOS for every Python the package supports (`requires-python`), plus the sdist, and
-   uploads them to PyPI with Trusted Publishing (OIDC).
+| Action | What happens |
+| :-- | :-- |
+| Push to `main`, push a tag, open a PR | Nothing is built or uploaded for PyPI. |
+| Publish a GitHub **pre-release** | Wheels are built as downloadable artifacts. Nothing is uploaded. |
+| Click **Run workflow** on "Publish to PyPI." in the Actions tab | Same: build-only test run, nothing is uploaded. |
+| Publish a GitHub **Release** with tag `vX.Y.Z` | Wheels are built and version `X.Y.Z` is uploaded to PyPI. |
 
-## Before tagging
+The workflow (`.github/workflows/publish.yml`) enforces this with two checks from
+`tools/check_pypi_release.py`:
 
-- The gates are green on CI (`ci.yml`: the suites on Linux, Windows and macOS, the C++
-  tests), and the operation atlas has no wrong cells.
-- `CHANGELOG.md`'s Unreleased section becomes the version's section.
+- **Preflight**, before the ~25 minutes of wheel builds: the tag must look like `vX.Y.Z`
+  (no `dev`, `rc`, or other suffix), and PyPI must have room for one more release
+  below 95% of the quota. It also writes current PyPI usage to the run summary and
+  warns above 75%.
+- **Verify-dist**, right before upload: every file must be exactly version `X.Y.Z`, and
+  the whole upload must be under 450 MB.
+
+## How to release
+
+1. Make sure CI is green on `main` (`ci.yml`: the suites on Linux, Windows and macOS, the C++
+   tests; the sanitizers), the operation atlas has no wrong cells, and `CHANGELOG.md`'s
+   Unreleased section has become the new version's section.
+2. Optional: test the wheel build first. Click **Run workflow** on "Publish to PyPI." in
+   the Actions tab, then download the wheels from the run's artifacts.
+3. Create the release in one of these ways:
+    - **Helper script** (Windows, from the repo root, needs a clean working tree):
+      ```powershell
+      .\tools\release.ps1              # next patch version, e.g. 0.7.1 -> 0.7.2
+      .\tools\release.ps1 -Type minor  # 0.7.1 -> 0.8.0
+      .\tools\release.ps1 -SetVersion 1.0.0
+      ```
+      The script pushes the tag. If the GitHub CLI (`gh`) is installed it also creates the
+      GitHub Release; otherwise it prints the link to create it yourself.
+    - **By hand:** `git tag v0.7.2 && git push origin v0.7.2`, then on GitHub go to
+      *Releases → Draft a new release*, pick the tag, and click **Publish release**.
+4. Watch the "Publish to PyPI." run in the Actions tab, then check
+   `pip install --upgrade pycauset` in a fresh virtual environment.
+
+Versions come from the latest git tag (`vX.Y.Z`) through `setuptools_scm` in
+scikit-build-core, so there is no version number to edit in the source; untagged commits build
+as `X.Y.(Z+1).devN`. Wheels are built with `cibuildwheel` and uploaded with PyPI
+Trusted Publishing (OIDC), so no API token is stored in the repository.
+
+## Checking and freeing PyPI space
+
+See the current usage at any time:
+
+```bash
+python tools/check_pypi_release.py preflight
+```
+
+To free space, delete old versions you no longer need. Dev builds (`X.Y.Z.devN`) are the
+first candidates. On pypi.org, go to *Your projects → pycauset → Manage → Releases*, open a
+version, and choose **Delete**. Deleting cannot be undone, and a deleted version number can
+never be uploaded again. This can only be done in the web interface, not from CI.
+
+If the project genuinely needs more room, PyPI accepts quota increase requests:
+<https://docs.pypi.org/project-management/storage-limits#requesting-a-project-size-limit-increase>.
+
+## Reducing the size of each release
+
+Each wheel's size is mostly the engine and its OpenBLAS. The cheapest saving is building for
+fewer Python versions (`requires-python` in `pyproject.toml`, which `publish.yml` follows).
