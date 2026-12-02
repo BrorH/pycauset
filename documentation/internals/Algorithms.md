@@ -11,8 +11,17 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   every partial sum is an integer below 2^53 (F-055); otherwise integer loops parallelised
   with `ParallelFor`. Overflow of the result dtype raises.
 - **Bit matrices** (`bool`): each entry of `C @ C` is a popcount of `row_i AND column_j` over
-  64-bit words: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else
-  `std::popcount`. The result counts paths (int32), as NumPy's integer matmul does.
+  64-bit words: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else the
+  `POPCNT` instruction (a target copy; the baseline build would call libgcc per word). Each
+  dot product reads only the overlap of the two rows' set-word ranges (a causal triangle's
+  rows and columns are empty on one side of the diagonal), and `M @ M.T` / `M.T @ M` of one
+  stored bit matrix compute the symmetric half over one set of packed rows. The result counts
+  paths (int32), as NumPy's integer matmul does.
+- **Bit matrix times a vector:** above ~5% set bits, byte tables (the "four Russians" method):
+  `C @ x` looks up, per row byte, the sum of x over that byte's set bits (a 256-entry table
+  per 8 columns); `x @ C` adds x_i into the bucket of each row byte, per 64-column chunk, then
+  each bucket into its columns. Sparser matrices visit the set bits one by one. Integer vectors
+  sum exactly (int64, raising when the result dtype cannot hold it).
 - **Structured operands:** identity and diagonal products are O(N²) scalings; triangular
   products skip the zero triangle and keep the class when the result has it.
 

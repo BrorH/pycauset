@@ -184,7 +184,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   one-hot vector is written out; the integer result dtype depends on n, so no proxy), bool
   matvec (NumPy's bool @ bool is an OR with early exit, not a count: not comparable). Causal
   matvec: byte tables (late session 11), at NumPy's float32 gemv level at n = 4000 and ~1.8x
-  past it at n = 8000; a SIMD table gather is the next step if it matters.
+  past it at n = 8000; a SIMD table gather is the next step if it matters. Bit products: word-
+  range overlaps and the symmetric M M^T (C.T @ C, C @ C.T 3-4x NumPy at n = 4000; the int32
+  result's page faults are most of what is left); norm(C) from the popcount. Panel at n = 4000
+  below NumPy: np.asarray(C) 0.89x (an export, about at parity).
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`

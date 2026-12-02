@@ -79,7 +79,11 @@ file-backed matrices that do not fit in RAM.
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it.
 - **SIMD:** dense float32 / float64 `+ - * /` have AVX2 kernels, chosen at run time
   (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
-  `popcount`.
+  `popcount` (AVX-512 VPOPCNTDQ or POPCNT copies). Half-precision storage converts in spans
+  (`halves_to_floats` / `floats_to_halves` in `CpuKernelsCommon.hpp`: F16C where present,
+  else branch-free scalar conversions, bit for bit the same) and computes in float or double.
+  The baseline build is x86-64 v1 (SSE2): every newer instruction is a `target` copy chosen
+  at run time, compiled out under MSVC.
 
 ## Seeing what ran
 
