@@ -5941,3 +5941,21 @@ def test_float_and_complex_closure_sums_and_norms_by_value_counts():
     # pattern's set cells (0 * inf would be nan).
     E = pc._native._pack_as(pc.matrix(np.zeros((5, 5), bool)), "triangular", False)
     assert float(pc.sum((E + E.T) / 3)) == 0.0
+
+
+def test_bool_vector_times_bit_matrix_counts_by_popcount():
+    # Session 12: a bool vector against a bit matrix counts with the vectors' bits (popcount of
+    # row & x; bit-sliced column counters for x @ M), not through x as int64. Every orientation,
+    # dense and triangular (causal) storage, sizes off the 64-bit grid.
+    rng = np.random.default_rng(58)
+    for n in (1, 63, 64, 65, 200, 1100, 4200):  # (4200: the parallel paths)
+        b = rng.random((n, n)) < 0.4
+        up = np.triu(rng.random((n, n)) < 0.4, 1)
+        x = rng.random(n) < 0.5
+        X = pc.vector(x, dtype="bool")
+        B = pc.matrix(b, dtype="bool")
+        C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+        bi, ci, xi = b.astype(np.int64), up.astype(np.int64), x.astype(np.int64)
+        for M, m in ((B, bi), (B.T, bi.T), (C, ci), (C.T, ci.T)):
+            np.testing.assert_array_equal(np.asarray(M @ X), m @ xi)
+            np.testing.assert_array_equal(np.asarray(X @ M), xi @ m)

@@ -1926,3 +1926,28 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   relative in the test). n = 2048, cache off: sum of 0.5 (C - C^T) 0.056 ms (NumPy 1.66, 30x),
   its norm 0.064 ms (NumPy 0.42, 7x); 0.5j (C - C^T) sum 0.052 ms (NumPy 7.9, 152x), norm 0.050
   ms (NumPy 2.0, 40x). `test_float_and_complex_closure_sums_and_norms_by_value_counts`.
+- PLAN L4, derived-value algebra (maintainer decision 3, session 12): a view's whole-matrix
+  quantity from another view of the same storage when that one is cached, m = r * op(m0)
+  (`math/DerivedAlgebra.hpp`, a second lookup after the exact key; records keyed on the
+  storage, quantity, dtype class and structure): sum, trace, det, slogdet, norms, matrix_rank
+  (default tolerance), eigvals, eigvalsh, svdvals, and inv as an O(1) view of the cached
+  inverse. One or two roundings from computing (stored under the view's key afterwards, so it
+  stays the same bits); transposition alone exact. float64 / complex128 share; integer views
+  share by transposition, and join float64 for LAPACK-computed quantities where their values
+  are exactly k times a pattern (closures) or k = 1. det beyond double range keeps the exponent
+  apart. n = 1000: after eigvals(C - C^T) (506 ms), eigvals(0.5j (C - C^T)) 0.35 ms (NumPy 1,018
+  ms: 2,900x) and eigvals(0.5 (C - C^T)) 0.33 ms (NumPy 439 ms: 1,300x), within 1.3e-13; after
+  inv(A) / svdvals(A), inv(2.5 A) 0.07 ms (NumPy 57 ms: 810x), svdvals(2.5 A) 0.10 ms (NumPy
+  168 ms: 1,770x). Docs: Storage and Memory, Matrix Guide, DERIVED_CACHE.md.
+  `test_L4_*` (4 tests).
+- Bool vector times bit matrix by popcount (atlas: bool matvec / vecmat 0.02x, the worst
+  cells): M x counts popcount(row & x) per row (triangle rows read one of 64 pre-shifted
+  copies of x, n words in all; a POPCNT copy where the CPU has it, the baseline build's
+  std::popcount being a libgcc call per word); x M adds the selected rows' words into bit-sliced
+  column counters through a Harley-Seal carry-save tree (eight rows per tree; output-word blocks
+  in parallel without a merge). It read x as int64 into the byte tables before. n = 1024: B @ v
+  0.183 -> 0.019 ms, C @ v (causal) 0.016, v @ B 0.263 -> 0.026, v @ C 0.045 ms; n = 8000:
+  B @ v 3.4 -> 0.34 ms, C @ v 0.20, v @ B 4.7 -> 1.33 ms (NumPy's float32 gemv 4.8-5.1 ms;
+  NumPy's bool product is an any(), short-circuiting: 0.006 ms at 1024, a different
+  operation). Bool symmetric (packed to bits first) 0.41 -> 0.28 ms, the packing left.
+  `test_bool_vector_times_bit_matrix_counts_by_popcount`.
