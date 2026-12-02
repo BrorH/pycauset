@@ -1680,3 +1680,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the wide path wrote an n x n float64 / complex128 intermediate. complex32 X + 3 at n = 1024
   2.4 -> 0.61 ms (NumPy's complex64 0.98), float16 H + 3 0.30 ms (NumPy's float16 8.3).
   `test_half_scalar_ops_in_spans_are_bit_exact`.
+- complex32 operands with views: the strided reader converts contiguous rows a span at a time
+  and the element-wise kernel rounds its results in spans (F16C helpers): X.conj() + Y.conj() at
+  n = 1024 6.6 -> 1.6 ms (NumPy 2.4), X * 2 + Y * 2 6.5 -> 1.7. Same values (the bit-exact test
+  covers the views).

@@ -363,13 +363,18 @@ namespace {
                 constexpr uint64_t TILE = 64;
                 tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
                     std::complex<double> bufa[TILE], bufb[TILE];
+                    float fz[2 * TILE];
                     for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
                         const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
                         for (uint64_t i = i0; i < i1; ++i) {
                             ra.row(i, j0, j1, bufa);
                             rb.row(i, j0, j1, bufb);
-                            complex_half* o = dst + i * cols + j0;
-                            for (uint64_t k = 0; k < j1 - j0; ++k) o[k] = complex_half(op(bufa[k], bufb[k]));
+                            for (uint64_t k = 0; k < j1 - j0; ++k) {  // rounded as complex_half(z): float, then half
+                                const std::complex<double> z = op(bufa[k], bufb[k]);
+                                fz[2 * k] = static_cast<float>(z.real());
+                                fz[2 * k + 1] = static_cast<float>(z.imag());
+                            }
+                            floats_to_halves(fz, reinterpret_cast<uint16_t*>(dst + i * cols + j0), 2 * (j1 - j0));
                         }
                     }
                 });

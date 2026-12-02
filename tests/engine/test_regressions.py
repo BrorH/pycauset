@@ -4978,6 +4978,13 @@ def test_complex32_plain_elementwise_is_bit_exact():
         for g, w in zip((got.real.astype(np.float16), got.imag.astype(np.float16)), half_round(ref)):
             assert (np.isnan(g) == np.isnan(w)).all(), op
             np.testing.assert_array_equal(g[~np.isnan(g)].view(np.uint16), w[~np.isnan(w)].view(np.uint16), err_msg=op)
+    # Views (the strided reader: conj and factors in spans, results rounded in spans).
+    with np.errstate(all="ignore"):
+        for P, Q, p, q in ((X.conj(), Y.conj(), x.conj(), y.conj()), (X * 2, Y, x * 2, y), (X.T, Y, x.T, y)):
+            got = np.asarray(P + Q).astype(np.complex128)
+            for g, w in zip((got.real.astype(np.float16), got.imag.astype(np.float16)), half_round(p + q)):
+                assert (np.isnan(g) == np.isnan(w)).all()
+                np.testing.assert_array_equal(g[~np.isnan(g)].view(np.uint16), w[~np.isnan(w)].view(np.uint16))
 
 
 @pytest.mark.parametrize("dt", ["float16", "complex_float16"])

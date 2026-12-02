@@ -181,6 +181,23 @@ namespace pycauset::cpu_detail {
             // The shared view rule (math/ViewValue.hpp): conj(raw * s), not conj(raw) * s (F-086).
             const bool conj = r.conj;
             const std::complex<double> s = r.scaled ? r.scalar : std::complex<double>(1.0, 0.0);
+            if constexpr (std::is_same_v<U, pycauset::complex_half>) {
+                // Contiguous complex32: the halves converted a span at a time (F16C where present),
+                // then the view rule on the same values (a conversion per element was most of
+                // X.conj() + Y.conj(); session 11).
+                if (sj == 1) {
+                    constexpr uint64_t kChunk = 128;
+                    float f[2 * kChunk];
+                    const auto* h = reinterpret_cast<const uint16_t*>(src);
+                    for (uint64_t c0 = 0; c0 < n; c0 += kChunk) {
+                        const uint64_t len = std::min(kChunk, n - c0);
+                        halves_to_floats(h + 2 * c0, f, 2 * len);
+                        for (uint64_t q = 0; q < len; ++q)
+                            out[c0 + q] = static_cast<T>(pycauset::view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj));
+                    }
+                    return;
+                }
+            }
             for (uint64_t q = 0; q < n; ++q) {
                 out[q] = static_cast<T>(pycauset::view_value(src[static_cast<int64_t>(q) * sj], s, conj));
             }
