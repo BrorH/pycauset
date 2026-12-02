@@ -576,14 +576,22 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const Mat
 // is the upper's transpose, 64 x 64 bit blocks. Through the tile reader (which mirrors the lower
 // triangle element by element) X == Y of two packed C + C.T took 8.4 ms at n = 2000, NumPy 1.6
 // (session 11). Null outside that.
+// Float storage with real, finite factors too (2.5 S == 2.5 T): the viewed values, double(x) * f
+// (the view rule for real storage, ViewValue.hpp), compared in double as the tile reader compares
+// them (float32 at n = 1024 3.9 ms through the tiles, NumPy 0.35; session 12).
 static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const DataType dt = a.get_data_type();
+    const bool fl = dt == DataType::FLOAT32 || dt == DataType::FLOAT64;
     auto plain_sym = [&](const MatrixBase& m) {
-        return m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && !m.is_conjugated() &&
-               m.get_scalar() == std::complex<double>(1.0, 0.0) && m.get_data_type() == dt && m.rows() == a.rows() &&
-               m.cols() == a.cols() && m.rows() == m.cols();
+        const std::complex<double> f = m.get_scalar();
+        const bool factor_ok = f == std::complex<double>(1.0, 0.0) ||
+                               (fl && f.imag() == 0.0 && std::isfinite(f.real()));
+        return m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && !m.is_conjugated() && factor_ok &&
+               m.get_data_type() == dt && m.rows() == a.rows() && m.cols() == a.cols() && m.rows() == m.cols();
     };
     if (!plain_sym(a) || !plain_sym(b) || dt == DataType::FLOAT16 || is_complex_dtype(dt)) return nullptr;
+    const double fa = a.get_scalar().real(), fb = b.get_scalar().real();
+    const bool scaled = fa != 1.0 || fb != 1.0;
     std::unique_ptr<MatrixBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -603,7 +611,13 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
                 ParallelFor(0, n, [&](size_t i) {
                     const T* x = reinterpret_cast<const T*>(ab + sa->get_row_offset(i));  // x[j - i]: (i, j), j >= i
                     const T* y = reinterpret_cast<const T*>(bb + sb->get_row_offset(i));
-                    row_bits(words + i * stride, n, [&](uint64_t j) { return j >= i && cmp<O>(x[j - i], y[j - i]); });
+                    if (scaled) {
+                        row_bits(words + i * stride, n, [&](uint64_t j) {
+                            return j >= i && cmp<O>(static_cast<double>(x[j - i]) * fa, static_cast<double>(y[j - i]) * fb);
+                        });
+                    } else {
+                        row_bits(words + i * stride, n, [&](uint64_t j) { return j >= i && cmp<O>(x[j - i], y[j - i]); });
+                    }
                 });
                 return 0;
             });

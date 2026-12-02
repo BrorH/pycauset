@@ -1841,3 +1841,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles`.
 - A local UBSan build (`-fsanitize=undefined -fno-sanitize-recover`, each test file in its own
   process against it) runs the whole suite clean after the int128 fixes above.
+- Two float symmetric matrices with real finite factors (2.5 S == 2.5 T) compare on the
+  upper stored rows as double(x) * f, the bits mirrored (the symmetric-pair kernel took factor-1
+  operands only; the tile reader assembled each full row of both): float32 at n = 1024 3.9 ->
+  0.57 ms (NumPy 0.35). `test_compare_scaled_symmetric_pairs_on_the_upper_triangle`.

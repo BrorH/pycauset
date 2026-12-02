@@ -5697,3 +5697,28 @@ def test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles():
             for k in (300, -300, 7):
                 for got, want in ((k - X, k - x), (X + k, x + k), (X - k, x - k)):
                     np.testing.assert_array_equal(np.asarray(got).astype(np.int64), want)
+
+
+def test_compare_scaled_symmetric_pairs_on_the_upper_triangle():
+    # Two float symmetric matrices with real finite factors compare their upper stored rows as
+    # double(x) * f (the view rule) and mirror the bits; NaN and every operator against NumPy.
+    rng = np.random.default_rng(13)
+    n = 70
+    for dt, npdt in (("float32", np.float32), ("float64", np.float64)):
+        def sym():
+            m = pc.SymmetricMatrix(n, dtype=dt)
+            v = rng.integers(-3, 4, (n, n)).astype(np.float64)
+            v = np.triu(v) + np.triu(v, 1).T
+            v[3, 5] = v[5, 3] = np.nan
+            pc._native._debug_fill(m, v.astype(np.complex128))
+            return m
+
+        X, Y = sym(), sym()
+        x = np.asarray(X).astype(np.float64)
+        y = np.asarray(Y).astype(np.float64)
+        for fa, fb in ((2.5, 2.5), (2.5, -1.25), (1.0, 0.5)):
+            P, Q = X * fa, Y * fb
+            for name in ("__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"):
+                with np.errstate(invalid="ignore"):
+                    want = getattr(x * fa, name)(y * fb)
+                np.testing.assert_array_equal(np.asarray(getattr(P, name)(Q)), want)
