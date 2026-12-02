@@ -1776,3 +1776,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   value differing from a clear bit's) compare as their bit matrices (the mirrored operator when
   a set bit's value is the smaller): the causal kernels. (2.5 C) < (2.5 D) at n = 1024 3.0 ->
   0.012 ms, == 3.2 -> 0.13 (NumPy 0.64). `test_compare_cast_views_by_their_bits`.
+- A cast view over causal bits against a scalar: when the clear-bit and structural-zero cells
+  compare alike (strict triangles, no diagonal shift; an integer scalar below 2^53), the result
+  is the bits compared with 0 (!=, ==, >= or <) through the causal kernels: (2.5 C) >= 1 at n =
+  1024 1.15 -> 0.19 ms (NumPy 0.37). Classes as for a stored float triangle.
+  `test_compare_cast_view_with_a_scalar_by_its_bits`.

@@ -9,6 +9,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
 
 namespace pycauset {
 namespace detail {
@@ -73,6 +74,36 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
         const CompareOp bop = ca->one > ca->zero ? op : mirrored(op);
         if (a.is_transposed()) return compare(*ca->bits->transpose(), *cb->bits->transpose(), bop);
         return compare(*ca->bits, *cb->bits, bop);
+    }
+    // A cast view over causal bits against a scalar (1 x 1, real): each cell is a set bit's value,
+    // a clear bit's, the diagonal's or a structural 0 below it; when the last three compare alike
+    // (strict triangles: no diagonal shift), the result is the bits, their complement, or one value:
+    // the bits compared with 0 (C != 0, C == 0, C >= 0, C < 0) through the causal kernels. It was
+    // a packed float64 copy first ((2.5 C) >= 1 at n = 1024 1.15 ms, NumPy 0.34; session 11).
+    if (b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1) && !is_complex_dtype(b.get_data_type())) {
+        if (const auto ca = cast_cells(a); ca && !ca->bits->has_diagonal() && ca->diag == 0.0 &&
+                                           std::isfinite(ca->one) && std::isfinite(ca->zero)) {
+            const double k = b.get_element_as_double(0, 0);
+            const bool exact = !is_integer_or_bit(b.get_data_type()) || std::abs(k) < 9007199254740992.0;  // 2^53
+            auto test = [&](double x) {
+                switch (op) {
+                    case CompareOp::Eq: return x == k;
+                    case CompareOp::Ne: return x != k;
+                    case CompareOp::Lt: return x < k;
+                    case CompareOp::Le: return x <= k;
+                    case CompareOp::Gt: return x > k;
+                    default: return x >= k;
+                }
+            };
+            const bool t1 = test(ca->one), t0 = test(ca->zero), tz = test(0.0);
+            if (exact && t0 == tz) {
+                // The bits against 0: true where set (Ne), where clear (Eq), everywhere (Ge), nowhere (Lt).
+                const CompareOp bop = t1 == t0 ? (t1 ? CompareOp::Ge : CompareOp::Lt) : (t1 ? CompareOp::Ne : CompareOp::Eq);
+                const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT32, Structure::DENSE, std::string());
+                if (a.is_transposed()) return compare(*ca->bits->transpose(), *zero, bop);
+                return compare(*ca->bits, *zero, bop);
+            }
+        }
     }
     if (negated(a) && negated(b)) {
         const auto pa = a.multiply_scalar(int64_t{-1});

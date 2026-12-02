@@ -5412,3 +5412,23 @@ def test_compare_cast_views_by_their_bits():
             for op in (o.eq, o.ne, o.lt, o.le, o.gt, o.ge):
                 got = op(P, Q)
                 np.testing.assert_array_equal(np.asarray(got), op(p, q))
+
+
+def test_compare_cast_view_with_a_scalar_by_its_bits():
+    # Session 11: a cast view over causal bits against a scalar is its bits compared with 0 when
+    # the clear-bit and structural-zero cells compare alike ((2.5 C) >= 1 at n = 1024 1.15 ms).
+    # Values as NumPy's, classes as the same comparison of a stored float triangle.
+    import operator as o
+    rng = np.random.default_rng(36)
+    n = 130
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(c, dtype="bool"), "triangular", False)
+    for V in (C * 2.5, C * -3, C / 4, C * 2):
+        v = np.asarray(V)
+        stored = pc._native._pack_as(pc.matrix(v.astype(np.float64)), "triangular", False)
+        for P, p, S in ((V, v, stored), (V.T, v.T, stored.T)):
+            for k in (1, -1, 0, 2.5, -3, float("nan"), 10):
+                for op in (o.eq, o.ne, o.lt, o.le, o.gt, o.ge):
+                    got = op(P, k)
+                    np.testing.assert_array_equal(np.asarray(got), op(p, k))
+                    assert type(got) is type(op(S, k)), (k, op)
