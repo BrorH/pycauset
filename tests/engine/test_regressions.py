@@ -5478,3 +5478,19 @@ def test_scaled_symmetric_product_operands(dt):
     want = np.linalg.matrix_power(s * 2.5, 3)
     got = np.asarray(pc.matrix_power(S * 2.5, 3))
     np.testing.assert_allclose(got, want, rtol=tol * 10, atol=tol * 10 * np.abs(want).max())
+
+
+def test_checked_int64_elementwise_product_no_int128_overflow():
+    # The checked element-wise product multiplied two 64-bit values in int128 without a check:
+    # near 2^64 the product overflows int128 (UBSan, sanitizers since ab061e7). It now uses
+    # mul_overflow and raises OverflowError (integers never wrap).
+    big = np.array([[2**64 - 2, 3]], dtype=np.uint64)
+    with pytest.raises(OverflowError):
+        _ = pc.matrix(big) * pc.matrix(big)
+    ok = np.array([[2**32 - 1, 3]], dtype=np.uint64)
+    np.testing.assert_array_equal(np.asarray(pc.matrix(ok) * pc.matrix(ok)), ok * ok)
+    neg = np.array([[-(2**31), 3], [7, -(2**62)]], dtype=np.int64)
+    with pytest.raises(OverflowError):
+        _ = pc.matrix(neg) * pc.matrix(neg)
+    small_vals = np.array([[-(2**31), 3]], dtype=np.int64)
+    np.testing.assert_array_equal(np.asarray(pc.matrix(small_vals) * pc.matrix(small_vals)), small_vals * small_vals)

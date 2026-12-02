@@ -335,7 +335,12 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
         }
         for (uint64_t j = j0; j < j1; ++j) {
             const int128 p = val(x, ua, ra + j * sa), q = val(y, ub, rb + j * sb);
-            const int128 r = op == Ew::Add ? p + q : op == Ew::Sub ? p - q : p * q;  // |p|, |q| < 2^64: exact
+            // |p|, |q| < 2^64: a sum or difference is exact in 128 bits, a product may not be
+            // (two values near 2^64: past 2^127, signed overflow; UBSan, session 11).
+            int128 r;
+            if (op == Ew::Add) r = p + q;
+            else if (op == Ew::Sub) r = p - q;
+            else if (mul_overflow(p, q, &r)) { overflow = true; return; }
             if (r < lo || r > hi) { overflow = true; return; }
             o[j] = static_cast<uint64_t>(r);
         }

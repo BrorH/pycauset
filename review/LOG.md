@@ -1788,3 +1788,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   from its stored values (the one-pass rule) with the factor kept for the kernel to fold, as a
   dense operand's; one operand used twice (A @ A) is written out once. float32 (2.5 S) @ (2.5 S)
   at n = 384 1.1 -> ~0.5 ms (NumPy 0.23-0.33). `test_scaled_symmetric_product_operands`.
+- Sanitizers (ASan + UBSan) had been failing since ab061e7: the checked int64/uint64 element-wise
+  product multiplied two 64-bit values in int128 unchecked, which overflows int128 near 2^64
+  (undefined). It now uses `mul_overflow` and raises OverflowError as any other overflow (the
+  uint16 scalar-op promotion seen in ab061e7's run was already unsigned 64-bit).
+  `test_checked_int64_elementwise_product_no_int128_overflow`.
