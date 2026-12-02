@@ -85,7 +85,7 @@ Counts at the last commit: 7,097 / 7,043 / 48 / 5 (no xfails left; ctest has the
 - Commit with a message saying what changed and why (review item / F-id), then push. Use the
   commit trailer your session's instructions give you.
 
-## 6. State at handoff (session 10)
+## 6. State at handoff (sessions 10-11)
 - **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
   (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
   `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so
@@ -148,6 +148,18 @@ Counts at the last commit: 7,097 / 7,043 / 48 / 5 (no xfails left; ctest has the
   the float64 / complex64 `dot` gaps are mid-size only (n = 2^20: parity; n = 147,456: 48 vs 9
   us) and are the pool's wake-up latency (PLAN 6.2; session 11 retried letting `dot` hand its 18
   blocks to the pool: 48 -> 63 us, reverted).
+- **Late session 11 (overnight run; LOG.md has each item with numbers):** build time cut (the
+  four template-heavy units split: clean build 45 -> 11 min with `tools/build.sh`, every unit
+  <= 2.35 GB, CI builds in parallel again; the core stripped, 136 -> 68 MB); vectors parallel and
+  read in place; bounded integer widening without copies; real `conj()` sets no flag; bool
+  symmetric / diagonal paths; cast views read from bits; structured and symmetric-family scalar
+  comparisons in their structure; complex symmetric-family matvec fused, the packed matvec one
+  fused pass for every layout with an AVX2 copy; packed Frobenius norms; principal windows in
+  bulk; v @ C by rows; diagonal reads strided. Open from it: complex32 matvec (software
+  half-precision conversion: a bulk F16C converter would serve every half path), strided
+  windows (`C[::2, ::2]` gathers element by element), the Python IO-trace wrapper's ~3 us per
+  traced call (F-100's contract: always on), dense bit kernels against AVX2 float gemv (v @ C
+  0.78x at 10% density).
 - **Causal-set hot paths (PLAN 6.7, session 11; maintainer: the most-used causal-set operations
   go well beyond NumPy, rare combinations stay correct).** Three panels against NumPy at n = 4000
   / 2000 (scripts in the LOG entries' spirit: time pc vs the NumPy float32 / int32 / float64

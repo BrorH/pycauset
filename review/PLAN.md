@@ -244,7 +244,9 @@ several places; Python wraps engine calls in silent fallbacks. Cure, mechanism n
       Step 4 (reductions) done in session 11 except the int8 bool counting below: structured
       extremes from stored rows, closure and cast-view rules, complex vectors in flat parallel
       chunks through the view, conjugated complex dots on ?dotc.
-- [~] N.6 Per-call overhead (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
+- [~] N.6 Per-call overhead (session 11: diagonal reads strided, trace 6.1 -> 2.4 µs native; the
+      Python IO-trace wrapper still costs ~3 µs per traced call, which F-100's always-on contract
+      fixes; making it opt-in is the maintainer's call) (F-083 a; F-096: `a + b` 29 -> 1.9 µs, `a @ b` 49 -> 2.8 µs;
       remaining in `pc.matmul`'s Python layer and the operator wrappers). Original item:: 30-50 µs per `+` / `@` vs NumPy's 0.3-0.7 µs; profile
       the Python wrapper stack (monkeypatches, property patches, io traces) and cut it.
 - [x] N.7 Row readers for every class (the speed half of N.2). Done (F-094, F-095): typed
@@ -680,7 +682,10 @@ are engine-owned metadata on the storage).
       231); `compute_k` by one ?trtri (143 -> 55 ms). `C * 2 + 1`: 2.4x NumPy (session 11, the
       cast view read from its bits). Eigensolvers: at parity (the same LAPACK zheevd; eigvals_skew
       1.28 s vs NumPy 1.11 at n = 2000); beyond it needs a real skew-symmetric tridiagonal
-      reduction (blocked, Householder, then a bidiagonal SVD: ~2x), not started.
+      reduction (blocked, Householder, then a bidiagonal SVD: ~2x), not started. Matvec (late
+      session 11): the packed kernel is one fused four-row pass for every layout with an AVX2
+      copy (complex Hermitian / symmetric at n = 4000 1.0-1.6x NumPy's dense gemv, float64
+      symmetric parity); causal panel at n = 4000: everything above NumPy but v @ C (0.78x).
 - [ ] 6.4 Large-N out-of-core benchmark on a real disk (README's headline claim)
 - [x] 6.5 Causal-matrix kernels against NumPy's float32 BLAS route (benchmarks/scenario_benchmarks.py,
       review 3.15 C-15). Was, at n = 256: `C @ ones(int32)` 0.26 ms vs 0.004 ms, `C @ C` 0.39 vs
