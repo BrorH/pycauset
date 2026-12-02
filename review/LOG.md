@@ -1772,3 +1772,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   be); any inf / nan element still raises (an O(n^2) scan for float / complex dtypes). n = 384:
   1.3-16 ms -> 0.2-0.6 (NumPy's dense solve 0.8-9.3). The order is the diagonal's (?geev's
   differed for a lower triangle; NumPy promises none). `test_eigvals_of_triangular_and_diagonal_are_their_diagonal`.
+- Two cast views over causal bits with the same values (k * C, C + cI; finite, a set bit's
+  value differing from a clear bit's) compare as their bit matrices (the mirrored operator when
+  a set bit's value is the smaller): the causal kernels. (2.5 C) < (2.5 D) at n = 1024 3.0 ->
+  0.012 ms, == 3.2 -> 0.13 (NumPy 0.64). `test_compare_cast_views_by_their_bits`.

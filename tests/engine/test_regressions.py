@@ -5390,3 +5390,25 @@ def test_eigvals_of_triangular_and_diagonal_are_their_diagonal():
     pc._native._debug_fill(T, np.array([[1, np.inf, 0], [0, 2, 0], [0, 0, 3]], dtype=complex))
     with pytest.raises(np.linalg.LinAlgError):
         pc.eigvals(T)
+
+
+def test_compare_cast_views_by_their_bits():
+    # Session 11: two cast views over causal bits with the same values (k * C, C + cI) compare as
+    # their bit matrices do (the mirrored operator for a negative factor); each was written out
+    # as packed float64 first ((2.5 C) < (2.5 D) at n = 1024 3-3.8 ms, NumPy 0.64). Values and
+    # classes as the dense copies' comparison.
+    import operator as o
+    rng = np.random.default_rng(35)
+    n = 150
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    d = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(c, dtype="bool"), "triangular", False)
+    D = pc._native._pack_as(pc.matrix(d, dtype="bool"), "triangular", False)
+    I = pc.IdentityMatrix(n)
+    for f in (lambda m: m * 2.5, lambda m: m * -3, lambda m: m + I * 2, lambda m: m * 2):
+        X, Y = f(C), f(D)
+        for P, Q in ((X, Y), (X.T, Y.T)):
+            p, q = np.asarray(P), np.asarray(Q)
+            for op in (o.eq, o.ne, o.lt, o.le, o.gt, o.ge):
+                got = op(P, Q)
+                np.testing.assert_array_equal(np.asarray(got), op(p, q))
