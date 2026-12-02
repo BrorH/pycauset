@@ -1751,3 +1751,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   values); the n elements were written out first. 2^20 elements: U + W complex128 0.38 ms
   (NumPy 2.3), int32 0.16 (0.53). `test_unit_vector_elementwise_by_proxy` (a folded factor's
   signed zero, -(u * 3) complex, is the general path's: (0 + 0j) * -3 is -0 + 0j).
+- dot of two unit vectors with a float / complex result: the dot of length-3 one-hot proxies
+  (same products, the other terms exact zeros); both were written out first (2^20 complex128: 6
+  ms, NumPy 0.3). Integer results keep the general path (their dtype depends on the length).
+  `test_unit_vector_dot_by_proxy`.

@@ -836,6 +836,24 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
 
 std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     if (a.size() != b.size()) throw std::invalid_argument("dot: vector sizes differ");
+    // Two unit vectors with a float / complex result: the dot of one-hot proxies of length 3 (the
+    // same dtype and views: the same products; the other terms are exact zeros, which add
+    // nothing). Both were written out first (2^20 elements: 6 ms for complex128, NumPy 0.3;
+    // session 11). Integer results keep the general path: their dtype depends on the length.
+    if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR && a.size() > 3) {
+        const DataType r0 = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
+        if (is_real_float_dtype(r0) || is_complex_dtype(r0)) {
+            auto proxy = [](const VectorBase& u, uint64_t idx) {
+                auto p = std::make_unique<UnitVector>(3, idx, std::string(), u.get_data_type());
+                p->set_scalar(u.get_scalar());
+                p->set_conjugated(u.is_conjugated());
+                return p;
+            };
+            const uint64_t ka = static_cast<const UnitVector&>(a).get_active_index();
+            const uint64_t kb = static_cast<const UnitVector&>(b).get_active_index();
+            return dot(*proxy(a, 0), *proxy(b, ka == kb ? 0 : 1));
+        }
+    }
     // One rule with matmul (review 3.6 C-9: three implementations; the integer one in the
     // binding returned exact Python ints past int64 where matmul raises, and bool . bool was
     // computed apart): the result dtype is matmul's, and every dtype but float64 is the 1-D

@@ -5293,3 +5293,18 @@ def test_unit_vector_elementwise_by_proxy():
                     # (values: a folded factor's signed zeros, -(u * 3), are the general path's
                     # own; nan positions must match)
                     np.testing.assert_array_equal(np.asarray(got), np.asarray(want))
+
+
+def test_unit_vector_dot_by_proxy():
+    # Session 11: dot of two unit vectors with a float / complex result is the dot of length-3
+    # one-hot proxies (the same products, the rest exact zeros): 2^20 elements were written out
+    # first. Same values and dtypes as the dense copies; integer results keep the general path.
+    n = 5000
+    for dt in ("float32", "float64", "complex64", "complex128", "int16"):
+        for ka, kb in ((7, 7), (7, 4000)):
+            for fa, fb in ((lambda u: u, lambda u: u), (lambda u: u * 2.5, lambda u: u * -3)) + (
+                    ((lambda u: u.conj() * (1 + 2j), lambda u: u * 1j),) if dt.startswith("complex") else ()):
+                U, W = fa(pc.UnitVector(n, ka, dtype=dt)), fb(pc.UnitVector(n, kb, dtype=dt))
+                got = pc.dot(U, W)
+                want = pc.dot(pc.vector(np.asarray(U)), pc.vector(np.asarray(W)))
+                assert got == want and type(got) is type(want), (dt, ka, kb, got, want)
