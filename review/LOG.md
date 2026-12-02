@@ -1675,3 +1675,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   element-wise op convert in 256-element spans and compute in double as before: X + Y at n =
   1024 3.7 -> 0.47 ms (NumPy's complex64 1.4), X * Y 3.3 -> 1.45 (1.6), X / Y 6.0 -> 3.7 (10.6).
   `test_complex32_plain_elementwise_is_bit_exact`.
+- Half-precision scalar ops (float16 -> float16, complex32 -> complex32, plain dense): spans
+  converted with the F16C helpers, the op in double as the wide path computes it, rounded once;
+  the wide path wrote an n x n float64 / complex128 intermediate. complex32 X + 3 at n = 1024
+  2.4 -> 0.61 ms (NumPy's complex64 0.98), float16 H + 3 0.30 ms (NumPy's float16 8.3).
+  `test_half_scalar_ops_in_spans_are_bit_exact`.

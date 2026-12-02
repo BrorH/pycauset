@@ -4978,3 +4978,30 @@ def test_complex32_plain_elementwise_is_bit_exact():
         for g, w in zip((got.real.astype(np.float16), got.imag.astype(np.float16)), half_round(ref)):
             assert (np.isnan(g) == np.isnan(w)).all(), op
             np.testing.assert_array_equal(g[~np.isnan(g)].view(np.uint16), w[~np.isnan(w)].view(np.uint16), err_msg=op)
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_half_scalar_ops_in_spans_are_bit_exact(dt):
+    # Session 11: a plain half-precision operand with a result of its own dtype converts in spans
+    # (F16C where present) and computes in double as the wide path did (complex32 X + 3 at
+    # n = 1024 2.4 -> 0.61 ms). Bit-exact against double arithmetic rounded float -> half.
+    rng = np.random.default_rng(23)
+    cplx = dt == "complex_float16"
+    a = rng.standard_normal((200, 300)) * 300
+    if cplx:
+        a = a + 1j * rng.standard_normal((200, 300))
+    a = a.astype(np.complex64 if cplx else np.float32)
+    a.flat[:3] = [np.inf, np.nan, 6.5e4]
+    X = pc.matrix(a, dtype=dt)
+    x = np.asarray(X).astype(np.complex128 if cplx else np.float64)
+    ks = (3, -2.5, 1e-3) + ((1.5 - 2j),) * cplx
+    for k in ks:
+        with np.errstate(all="ignore"):
+            for got, want in ((X + k, x + k), (k - X, k - x), (X - k, x - k)):
+                assert got.dtype == dt
+                g = np.asarray(got)
+                w = want.astype(np.complex64 if cplx else np.float32)
+                for gp, wp in ((g.real, w.real), (g.imag, w.imag)) if cplx else ((g, w),):
+                    gh, wh = gp.astype(np.float16), wp.astype(np.float16)
+                    assert (np.isnan(gh) == np.isnan(wh)).all()
+                    np.testing.assert_array_equal(gh[~np.isnan(gh)].view(np.uint16), wh[~np.isnan(wh)].view(np.uint16))

@@ -8,6 +8,7 @@
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats / floats_to_halves
 
 #include <algorithm>
 #include <cmath>
@@ -444,6 +445,56 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
     return out;
 }
 
+// A plain dense half-precision operand with a result of its own dtype (float16 -> float16,
+// complex32 -> complex32): spans converted to float (F16C where present), the op in float64 /
+// complex128 as the wide path computes it, each result rounded once (double -> float -> half, as
+// convert). The wide path wrote an n x n float64 / complex128 intermediate first: complex32
+// X + 3 at n = 1024 2.4 ms, NumPy's complex64 0.6 (session 11). Null: not this case.
+template <typename In>
+std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, ScalarOpKind op, const ScalarArg& s) {
+    constexpr bool kC = std::is_same_v<In, complex_half>;
+    using W = std::conditional_t<kC, std::complex<double>, double>;
+    constexpr uint64_t per = kC ? 2 : 1;
+    const W sv = scalar_as<W>(s);
+    std::unique_ptr<DenseMatrix<In>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<In>>(src.rows(), src.cols(), std::string());
+    }
+    const auto* h = reinterpret_cast<const uint16_t*>(src.data());
+    auto* o = reinterpret_cast<uint16_t*>(out->data());
+    for_each_span(src.rows() * src.cols(), [&](uint64_t b, uint64_t e) {
+        constexpr uint64_t kChunk = 256;
+        float f[per * kChunk], z[per * kChunk];
+        for (uint64_t c0 = b; c0 < e; c0 += kChunk) {
+            const uint64_t len = std::min(kChunk, e - c0);
+            cpu_detail::halves_to_floats(h + per * c0, f, per * len);
+            for (uint64_t q = 0; q < len; ++q) {
+                if constexpr (kC) {
+                    const W r = apply<W>(op, W(f[2 * q], f[2 * q + 1]), sv);
+                    z[2 * q] = static_cast<float>(r.real());
+                    z[2 * q + 1] = static_cast<float>(r.imag());
+                } else {
+                    z[q] = static_cast<float>(apply<W>(op, static_cast<W>(f[q]), sv));
+                }
+            }
+            cpu_detail::floats_to_halves(z, o + per * c0, per * len);
+        }
+    });
+    return out;
+}
+
+std::unique_ptr<MatrixBase> half_scalar_dense(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
+    if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.get_data_type() != out || a.cols() != a.base_cols() ||
+        a.rows() * a.cols() == 0)
+        return nullptr;
+    std::unique_ptr<MatrixBase> r;
+    if (const auto* d = dynamic_cast<const DenseMatrix<float16_t>*>(&a)) r = half_scalar_dense_t(*d, op, s);
+    else if (const auto* c = dynamic_cast<const DenseMatrix<complex_half>*>(&a)) r = half_scalar_dense_t(*c, op, s);
+    if (r) debug_trace::set_last("scalar.half_dense");
+    return r;
+}
+
 // nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
 // computation, or the checked 64-bit one.
 std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
@@ -606,6 +657,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
     // Half-precision results: compute in float64 / complex128 (exact for these operands and
     // scalars' sums and products) and round once.
     if (out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16) {
+        if (auto r = half_scalar_dense(a, op, s, out)) return r;
         const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
         return convert(*run_exact(a, wide, op, s), out, Keep::Structure);
     }
