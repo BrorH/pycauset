@@ -187,7 +187,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   result: the proxy fill would write words), widening integer ops on structured operands (the
   packed kernel takes operands of the result's element type only: uint16 S - S into int32 2.7
   ms vs 0.25), bool matvec (NumPy's bool @ bool is an OR with early exit, not a count: not
-  comparable), complex32 matmul / matvec (at the conversion floor: ~2x NumPy's complex64). Causal
+  comparable), complex32 matmul / matvec (at the conversion floor: ~2x NumPy's complex64),
+  closures with dense float results (X / Y of two C + C^T: 6 ms vs 1.5; a 64 x 64 bit-block
+  table kernel would do it) and sums / norms of float-scaled closures (a count formula would,
+  with its own rounding: decide first). Causal
   matvec: byte tables (late session 11), at NumPy's float32 gemv level at n = 4000 and ~1.8x
   past it at n = 8000; a SIMD table gather is the next step if it matters. Bit products: word-
   range overlaps and the symmetric M M^T (C.T @ C, C @ C.T 3-4x NumPy at n = 4000; the int32
