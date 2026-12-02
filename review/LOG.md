@@ -1812,3 +1812,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   stored rows (accumulators in L1, no transposing copy). At n = 1024: A @ v 0.31-0.34 ->
   0.15 ms, v @ A 0.59 -> 0.31 ms (NumPy's complex64 0.06-0.14 on this noisy host; ~0.5x, the
   half-conversion floor in NEXT). `test_half_matvec_interleaved_and_column_kernels`.
+- complex32 structured element-wise: X + Y, X - Y, X * Y of two complex_float16 operands of
+  one packed layout (triangular with one triangle, diagonal, symmetric, antisymmetric,
+  Hermitian kinds; plain or a stored view) keep their structure (StructureResolver's complex32
+  rule) and run over the stored halves in F16C spans (`packed_complex16`, the counterpart of
+  the packed kernel). They were dense results through the general kernel: symmetric X + Y at
+  n = 1024 5.4 -> 0.6 ms (NumPy's complex64 1.0-1.4), diagonal 4.9 ms -> 3 us.
+  `test_complex32_structured_elementwise_keeps_structure`.

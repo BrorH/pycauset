@@ -108,7 +108,10 @@ For float32/float64, complex dtypes are first-class numeric types:
 
 Where applicable, BLAS-backed complex kernels are used.
 
-`complex_float16` is supported as a first-class dtype, stored as interleaved float16 pairs (real, imaginary: 4 bytes per element) in every structure.
+`complex_float16` is supported as a first-class dtype, stored as interleaved float16 pairs (real, imaginary: 4 bytes per element) in every structure. Element-wise `+ - *` of two `complex_float16` operands of one packed class (triangular,
+diagonal, the symmetric family; plain, or a view of a finite factor or conjugation that keeps
+the layout) keep that structure and run over the stored halves; other structured operands give
+a dense result.
 
 ### 4.3 Promotion with complex operands
 

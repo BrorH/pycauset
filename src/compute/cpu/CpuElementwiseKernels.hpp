@@ -519,6 +519,54 @@ namespace {
         else return static_cast<T>(z.real());
     }
 
+    // Kernel: packed complex32 (the complex_float16 counterpart of `packed` below; the structure
+    // resolver keeps a complex32 structure only for this case). Contract: a, b and result one
+    // packed class C of complex_half (triangular, diagonal or the symmetric family) with the same
+    // structure, triangle and storage size, each operand read as stored or a stored_view; the op
+    // in complex128 per stored element, rounded once (float, then half, as complex_half(z)), the
+    // halves converted a span at a time (F16C). False outside the contract.
+    template <typename C, typename Op>
+    bool packed_complex16(const MatrixBase& a, const MatrixBase& b, C* res, Op op) {
+        const auto* ca = dynamic_cast<const C*>(&a);
+        const auto* cb = dynamic_cast<const C*>(&b);
+        if (!res || !ca || !cb || !is_plain(*res)) return false;
+        if (a.get_structure() != res->get_structure() || b.get_structure() != res->get_structure()) return false;
+        if (a.rows() != res->rows() || b.rows() != res->rows()) return false;
+        if constexpr (requires { res->has_diagonal(); }) {
+            if (ca->has_diagonal() != res->has_diagonal() || cb->has_diagonal() != res->has_diagonal()) return false;
+        }
+        const bool pa = reads_as_stored(a), pb = reads_as_stored(b);
+        if (!(pa || stored_view(a)) || !(pb || stored_view(b))) return false;
+        const size_t bytes = res->require_mapper()->get_data_size();
+        if (ca->require_mapper()->get_data_size() != bytes || cb->require_mapper()->get_data_size() != bytes) return false;
+        const auto* xa = reinterpret_cast<const uint16_t*>(ca->data());
+        const auto* xb = reinterpret_cast<const uint16_t*>(cb->data());
+        auto* xz = reinterpret_cast<uint16_t*>(res->data());
+        const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
+        const bool ja = a.is_conjugated(), jb = b.is_conjugated();
+        debug_trace::set_last("cpu.elementwise.packed_c16");
+        ParallelForRange(0, bytes / sizeof(complex_half), [&](size_t k0, size_t k1) {
+            constexpr size_t kC = 256;
+            float fa[2 * kC], fb[2 * kC], fz[2 * kC];
+            for (size_t c0 = k0; c0 < k1; c0 += kC) {
+                const size_t len = std::min(kC, k1 - c0);
+                halves_to_floats(xa + 2 * c0, fa, 2 * len);
+                halves_to_floats(xb + 2 * c0, fb, 2 * len);
+                for (size_t q = 0; q < len; ++q) {
+                    const std::complex<float> ra(fa[2 * q], fa[2 * q + 1]), rb(fb[2 * q], fb[2 * q + 1]);
+                    const std::complex<double> va = pa ? std::complex<double>(ra) : pycauset::view_value(ra, sa, ja);
+                    const std::complex<double> vb = pb ? std::complex<double>(rb) : pycauset::view_value(rb, sb, jb);
+                    const std::complex<double> z = op(va, vb);
+                    fz[2 * q] = static_cast<float>(z.real());
+                    fz[2 * q + 1] = static_cast<float>(z.imag());
+                }
+                floats_to_halves(fz, xz + 2 * c0, 2 * len);
+            }
+        });
+        res->set_scalar(1.0);
+        return true;
+    }
+
     // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
     // each states its contract in its comment and declines (falls through) outside it:
     //   identity result   an IdentityMatrix result: one value, op(a(0, 0), b(0, 0));
@@ -1009,9 +1057,17 @@ void elementwise(const char* name, const MatrixBase& a, const MatrixBase& b, Mat
         if constexpr (kIntegerUnit) {
             throw std::logic_error("element-wise: dtype routed to the wrong unit");
         } else {
-            auto* out = dynamic_cast<DenseMatrix<complex_half>*>(&result);
-            if (!out) throw std::logic_error(std::string("CpuSolver::") + name + ": complex_float16 result type mismatch");
-            binary_op_complex16_impl(a, b, *out, f);
+            if (auto* out = dynamic_cast<DenseMatrix<complex_half>*>(&result)) {
+                binary_op_complex16_impl(a, b, *out, f);
+                return;
+            }
+            // A structured result (StructureResolver: operands of the same packed layout only).
+            const Structure rs = result.get_structure();
+            bool done = false;
+            if (rs == Structure::TRIANGULAR) done = packed_complex16(a, b, dynamic_cast<TriangularMatrix<complex_half>*>(&result), f);
+            else if (rs == Structure::DIAGONAL) done = packed_complex16(a, b, dynamic_cast<DiagonalMatrix<complex_half>*>(&result), f);
+            else done = packed_complex16(a, b, dynamic_cast<SymmetricMatrix<complex_half>*>(&result), f);
+            if (!done) throw std::logic_error(std::string("CpuSolver::") + name + ": complex_float16 structured result outside the packed kernel");
             return;
         }
     }

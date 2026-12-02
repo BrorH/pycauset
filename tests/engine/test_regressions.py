@@ -5560,3 +5560,52 @@ def test_half_matvec_interleaved_and_column_kernels():
         fx = pc.vector(a.real[:, 0].copy()).astype("float16")
         ref = np.asarray(fx).astype(np.float64) @ fr
         assert np.abs(np.asarray(fx @ F).astype(np.float64) - ref).max() <= 5e-3 * (np.abs(ref).max() + 1e-9) + 1e-3
+
+
+def test_complex32_structured_elementwise_keeps_structure():
+    # complex_float16 X op Y of one packed layout keeps the structure and runs over the stored
+    # halves (packed_complex16); it was a dense result through the general kernel. Views (a real
+    # or complex factor, conj; symmetric / diagonal transposes), every kind, values against NumPy.
+    rng = np.random.default_rng(3)
+    n = 37
+
+    def cz(shape):
+        return rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+
+    def filled(cls, ref, lo=0, **kw):
+        m = cls(n, dtype="complex_float16", **kw)
+        for i in range(n):
+            for j in range(i + lo, n):
+                if cls is pc.DiagonalMatrix and i != j:
+                    continue
+                m[i, j] = complex(ref[i, j])
+        return m
+
+    kinds = []
+    for _ in range(2):
+        z = cz((n, n))
+        kinds.append([
+            ("symmetric", filled(pc.SymmetricMatrix, z)),
+            ("hermitian", filled(pc.HermitianMatrix, z + z.conj().T)),
+            ("antisymmetric", filled(pc.AntiSymmetricMatrix, z, lo=1)),
+            ("skew_hermitian", filled(pc.SkewHermitianMatrix, z - z.conj().T)),
+            ("triangular", filled(pc.TriangularMatrix, z, has_diagonal=True)),
+            ("strict", filled(pc.TriangularMatrix, z, lo=1, has_diagonal=False)),
+            ("diagonal", filled(pc.DiagonalMatrix, z)),
+        ])
+    for (name, X), (_, Y) in zip(kinds[0], kinds[1]):
+        views = [(X, Y), (X * 2.5, Y), (X, Y.conj())]
+        if name in ("symmetric", "diagonal"):
+            views += [(X.T, Y * (1 - 2j))]
+        for P, Q in views:
+            p = np.asarray(P).astype(np.complex128)
+            q = np.asarray(Q).astype(np.complex128)
+            for opname, f in (("add", lambda u, v: u + v), ("sub", lambda u, v: u - v), ("mul", lambda u, v: u * v)):
+                got = f(P, Q)
+                assert got.dtype == "complex_float16"
+                want = f(p, q)
+                np.testing.assert_allclose(np.asarray(got).astype(np.complex128), want, rtol=3e-3,
+                                           atol=3e-3 * np.abs(want).max())
+                if opname != "mul" or name in ("symmetric", "hermitian", "triangular", "strict", "diagonal"):
+                    if name not in ("antisymmetric",) or P is X and Q is Y:
+                        assert type(got).__name__ != "DenseMatrix", (name, opname)

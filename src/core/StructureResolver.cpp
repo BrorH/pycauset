@@ -107,6 +107,42 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     // Diagonal(1) lost its off-diagonal values, review 3.3 C-1).
     if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return {};
 
+    // complex_float16: its only structured writer is the packed complex32 kernel
+    // (CpuElementwiseKernels' packed_complex16), so a structure is kept only when both operands
+    // are that structure in one packed layout (the same class and triangle; read as stored, or a
+    // view of a finite factor / conjugation, not transposed except symmetric / diagonal, not an
+    // antisymmetric view: the kernel's stored_view) and the rules below would keep it. X + Y of
+    // two complex32 symmetric matrices was dense, through the general kernel (5 ms at n = 1024,
+    // NumPy's complex64 1.0).
+    if (dt == DataType::COMPLEX_FLOAT16) {
+        const Structure t = a.get_structure();
+        if (b.get_structure() != t || a.get_data_type() != dt || b.get_data_type() != dt || !is_offered(t, dt)) return {};
+        auto stored = [&](const MatrixBase& m) {
+            if (is_plain(m)) return true;
+            const std::complex<double> f = m.get_scalar();
+            if (m.is_subview() || !std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
+            if (t == Structure::DIAGONAL || t == Structure::SYMMETRIC) return true;
+            return (t == Structure::TRIANGULAR || t == Structure::HERMITIAN || t == Structure::SKEW_HERMITIAN) &&
+                   !m.is_transposed();
+        };
+        if (!stored(a) || !stored(b)) return {};
+        bool diag = false;
+        if (t == Structure::TRIANGULAR) {
+            const auto* ta = dynamic_cast<const TriangularMatrixBase*>(&a);
+            const auto* tb = dynamic_cast<const TriangularMatrixBase*>(&b);
+            if (!ta || !tb || ta->has_diagonal() != tb->has_diagonal()) return {};
+            diag = ta->has_diagonal();
+        } else if (t != Structure::DIAGONAL && t != Structure::SYMMETRIC && t != Structure::ANTISYMMETRIC &&
+                   t != Structure::HERMITIAN && t != Structure::SKEW_HERMITIAN) {
+            return {};  // identity (no storage), dense
+        }
+        const bool keep = (op == BinaryOp::Add || op == BinaryOp::Subtract) ||
+                          (op == BinaryOp::ElementwiseMultiply &&
+                           (t == Structure::DIAGONAL || t == Structure::TRIANGULAR || t == Structure::SYMMETRIC ||
+                            t == Structure::HERMITIAN));
+        return keep ? ResultStructure{t, diag} : ResultStructure{};
+    }
+
     if (op == BinaryOp::Add || op == BinaryOp::Subtract) {
         // A + A^T / A - A^T (e.g. the comparability matrix C + C^T, Pauli-Jordan-like C - C^T).
         if (is_transpose_pair(a, b)) {
