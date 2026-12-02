@@ -1740,9 +1740,20 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             device->matmul(a, b, *res);
             return res;
         }
+        auto res = std::make_unique<DenseMatrix<int32_t>>(m, n, saveas);
+        // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
+        // operand its transposed view, so the kernel sees one storage (a symmetric product over
+        // one set of packed rows).
+        if (a.shared_mapper() && a.shared_mapper() == b.shared_mapper() && a.is_transposed() != b.is_transposed() &&
+            (sa != Structure::DENSE || sb != Structure::DENSE)) {
+            const MatrixBase& stored = a.is_transposed() ? b : a;  // the untransposed one
+            const auto d = write_out(stored);
+            const auto dt = d->transpose();
+            device->matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
+            return res;
+        }
         std::unique_ptr<MatrixBase> ha = sa == Structure::DENSE ? nullptr : write_out(a);
         std::unique_ptr<MatrixBase> hb = sb == Structure::DENSE ? nullptr : write_out(b);
-        auto res = std::make_unique<DenseMatrix<int32_t>>(m, n, saveas);
         device->matmul(ha ? *ha : a, hb ? *hb : b, *res);
         return res;
     }

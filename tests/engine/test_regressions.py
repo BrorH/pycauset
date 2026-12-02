@@ -5147,3 +5147,26 @@ def test_norm_of_bits_is_the_root_of_the_count():
                 assert pc.norm(M) == np.sqrt(m.sum())
                 assert pc.sum(M) == m.sum()
             assert np.isclose(pc.norm(C * 2.5), np.linalg.norm(t * 2.5))
+
+
+@pytest.mark.parametrize("n", [1, 63, 64, 65, 130, 517])
+def test_bit_gram_products_and_word_ranges(n):
+    # Session 11: M @ M.T and M.T @ M of one stored bit matrix compute the symmetric half over one
+    # set of packed rows (C @ C.T at n = 4000 95 -> 37 ms), and every bit x bit product reads only
+    # the overlap of the two rows' set-word ranges. Exact against NumPy, square and not.
+    rng = np.random.default_rng(28)
+    c = rng.random((n, n)) < 0.3
+    for strict in (True, False):
+        t = np.triu(c, 1 if strict else 0)
+        C = pc._native._pack_as(pc.matrix(t, dtype="bool"), "triangular", not strict)
+        ti = t.astype(np.int64)
+        np.testing.assert_array_equal(np.asarray(C.T @ C), ti.T @ ti)
+        np.testing.assert_array_equal(np.asarray(C @ C.T), ti @ ti.T)
+    for shape in ((n, n + 37), (n + 70, max(n - 1, 1))):
+        r = rng.random(shape) < 0.4
+        R = pc.matrix(r, dtype="bool")
+        ri = r.astype(np.int64)
+        np.testing.assert_array_equal(np.asarray(R @ R.T), ri @ ri.T)
+        np.testing.assert_array_equal(np.asarray(R.T @ R), ri.T @ ri)
+        S = pc.matrix(rng.random(shape[::-1]) < 0.4, dtype="bool")
+        np.testing.assert_array_equal(np.asarray(R @ S), ri @ np.asarray(S).astype(np.int64))

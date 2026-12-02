@@ -1719,3 +1719,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   at n = 4000 8.2 -> 0.12 ms (NumPy's float32 3.0); it unpacked all n^2 bits. The bit counts use
   POPCNT where the CPU has it (`popcount_words`, a target copy: the baseline x86-64 build makes
   std::popcount a libgcc call per word). `test_norm_of_bits_is_the_root_of_the_count`.
+- Bit x bit products: every dot product reads only the overlap of the two packed rows' set-word
+  ranges (a causal triangle's rows and columns are empty on one side of the diagonal), the scalar
+  popcount uses POPCNT where the CPU has it (a libgcc call per word without AVX-512), and M @ M.T
+  / M.T @ M of one stored bit matrix compute the symmetric half over one set of packed rows (the
+  entry writes a causal triangle out once for both operands). n = 4000 causal set: C.T @ C
+  91 -> 54 ms, C @ C.T 95 -> 37 (NumPy's float32 175 / 157; the 64 MB int32 result's page faults
+  are most of the rest). `test_bit_gram_products_and_word_ranges`.

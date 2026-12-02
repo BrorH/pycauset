@@ -109,25 +109,102 @@ namespace {
         return a + b;
     }
 
-    // Popcount-based dense bit x dense bit matmul producing int32. Both operands
-    // must be non-transposed with uniform dense column indexing.
-    inline void bit_popcount_matmul(const DenseMatrix<bool>& a, const DenseMatrix<bool>& b,
-                                    DenseMatrix<int32_t>& c) {
-        const uint64_t m = a.rows();
-        const uint64_t k = a.cols();
-        const uint64_t n = b.cols();
-        const uint64_t* a_data = a.data();
-        const uint64_t words_per_row = a.stride_bytes() / 8;
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+    // popcount(x & y) summed over n words with the POPCNT instruction (the baseline build makes
+    // std::popcount a libgcc call per word: the whole cost of a bit product without AVX-512).
+    __attribute__((target("popcnt"))) int64_t and_popcount_hw(const uint64_t* x, const uint64_t* y, uint64_t n) {
+        int64_t s = 0;
+        for (uint64_t w = 0; w < n; ++w) s += __builtin_popcountll(x[w] & y[w]);
+        return s;
+    }
+#endif
+    int64_t and_popcount_sw(const uint64_t* x, const uint64_t* y, uint64_t n) {
+        int64_t s = 0;
+        for (uint64_t w = 0; w < n; ++w) s += std::popcount(x[w] & y[w]);
+        return s;
+    }
+
+    // The words of each packed row that can hold set bits: [lo, hi) (lo == hi for an empty row).
+    // A dot product of two rows only reads the overlap: for C^T C or C C^T of a causal triangle
+    // (rows set only above, or columns only below, the diagonal) about a third of the words.
+    void word_ranges(const uint64_t* data, uint64_t rows, uint64_t wpr, uint64_t last_mask,
+                     std::vector<uint32_t>& lo, std::vector<uint32_t>& hi) {
+        lo.assign(rows, 0);
+        hi.assign(rows, 0);
+        ParallelFor(0, rows, [&](size_t r) {
+            const uint64_t* row = data + r * wpr;
+            auto word = [&](uint64_t w) { return w + 1 == wpr ? row[w] & last_mask : row[w]; };
+            uint64_t a = 0;
+            while (a < wpr && word(a) == 0) ++a;
+            if (a == wpr) return;
+            uint64_t z = wpr;
+            while (z > a && word(z - 1) == 0) --z;
+            lo[r] = static_cast<uint32_t>(a);
+            hi[r] = static_cast<uint32_t>(z);
+        });
+    }
+
+    // Popcount-based dense bit x dense bit matmul producing int32: c(i, j) = popcount(row i of A
+    // & row j of B^T), over the overlap of the two rows' word ranges. `same` (B^T is A: a product
+    // M M^T, e.g. C @ C.T or C.T @ C) computes j >= i only and mirrors it.
+    inline void bit_rows_product(const uint64_t* a_rows, const uint64_t* bt_rows, uint64_t m, uint64_t n,
+                                 uint64_t wpr, uint64_t k, bool same, DenseMatrix<int32_t>& c) {
         const uint64_t rem_bits = k % 64u;
         const uint64_t last_mask = (rem_bits == 0u) ? ~0ull : ((1ull << rem_bits) - 1ull);
+        std::vector<uint32_t> alo, ahi, blo, bhi;
+        word_ranges(a_rows, m, wpr, last_mask, alo, ahi);
+        if (same) { blo = alo; bhi = ahi; }
+        else word_ranges(bt_rows, n, wpr, last_mask, blo, bhi);
+        // One write gate for the whole result, then its buffer: c.set from every pool thread
+        // bumped the storage version (two contended atomics) per element.
+        c.ensure_unique();
+        int32_t* c_data = c.data();
+        const bool use_avx512 = has_avx512_vpopcntdq();
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+        const auto scalar = cpu_has_popcnt() ? and_popcount_hw : and_popcount_sw;
+#else
+        const auto scalar = and_popcount_sw;
+#endif
+        auto dot = [&](const uint64_t* x, const uint64_t* y, uint64_t lo, uint64_t hi) -> int64_t {
+            if (lo >= hi) return 0;
+            // The row's last word is masked (padding bits are not trusted), so the vector and the
+            // unmasked scalar parts stop before it.
+            const bool tail = hi == wpr && rem_bits != 0u;
+            const uint64_t body = tail ? hi - 1 : hi;
+            int64_t s = 0;
+            uint64_t w = lo;
+#if defined(__x86_64__) || defined(_M_X64)
+            if (use_avx512 && body > w + 8) {
+                const uint64_t cnt = (body - w) & ~7ULL;
+                s += dot_product_avx512(x + w, y + w, cnt);
+                w += cnt;
+            }
+#endif
+            if (body > w) s += scalar(x + w, y + w, body - w);
+            if (tail) s += std::popcount(x[hi - 1] & y[hi - 1] & last_mask);
+            return s;
+        };
+        ParallelFor(0, m, [&](size_t i) {
+            const uint64_t* a_row = a_rows + i * wpr;
+            for (uint64_t j = same ? i : 0; j < n; ++j) {
+                const int64_t d = dot(a_row, bt_rows + j * wpr, std::max(alo[i], blo[j]), std::min(ahi[i], bhi[j]));
+                if (d > static_cast<int64_t>((std::numeric_limits<int32_t>::max)()))
+                    throw std::overflow_error("Integer matmul overflow: bit×bit result does not fit in int32 output");
+                c_data[static_cast<uint64_t>(i) * n + j] = static_cast<int32_t>(d);
+                if (same) c_data[j * n + i] = static_cast<int32_t>(d);
+            }
+        });
+    }
 
-        auto b_transposed_mat = std::make_unique<DenseBitMatrix>(n, k, "");
-        uint64_t* b_transposed_data = b_transposed_mat->data();
-        if (b_transposed_mat->stride_bytes() / 8 != words_per_row) throw std::logic_error("bit matmul: row strides differ");
-
-        // B^T from B's packed words, set bits only, in parallel over blocks of 64 rows of B (each
-        // block writes its own word of every B^T row). It read every element through b.get(),
-        // serially (review 3.4 C-16). B is plain (the caller writes views out).
+    // B^T as packed rows (n x k bits, `wpr` words each) from B's packed words, set bits only, in
+    // parallel over blocks of 64 rows of B (each block writes its own word of every B^T row). B is
+    // plain (the caller writes views out). It read every element through b.get(), serially
+    // (review 3.4 C-16).
+    std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
+        const uint64_t k = b.rows(), n = b.cols();
+        auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
+        uint64_t* bt_data = bt->data();
+        const uint64_t wpr = bt->stride_bytes() / 8;  // k bits a row
         const uint64_t* b_data = b.data();
         const uint64_t b_words = b.stride_bytes() / 8;
         ParallelFor(0, (k + 63) / 64, [&](size_t blk) {
@@ -140,50 +217,22 @@ namespace {
                     if (w * 64 + 64 > n && n % 64 != 0) word &= (1ULL << (n % 64)) - 1ULL;  // padding
                     while (word) {
                         const uint64_t j = w * 64 + static_cast<uint64_t>(std::countr_zero(word));
-                        b_transposed_data[j * words_per_row + blk] |= bit;
+                        bt_data[j * wpr + blk] |= bit;
                         word &= word - 1;
                     }
                 }
             }
         });
-        // One write gate for the whole result, then its buffer: c.set from every pool thread
-        // bumped the storage version (two contended atomics) per element.
-        c.ensure_unique();
-        int32_t* c_data = c.data();
+        return bt;
+    }
 
-        const bool use_avx512 = has_avx512_vpopcntdq();
-
-        ParallelFor(0, m, [&](size_t i) {
-            const uint64_t* a_row = a_data + i * words_per_row;
-            for (uint64_t j = 0; j < n; ++j) {
-                const uint64_t* b_col = b_transposed_data + j * words_per_row;
-                int64_t dot_product = 0;
-                uint64_t w = 0;
-                if (use_avx512) {
-#if defined(__x86_64__) || defined(_M_X64)
-                    // Whole groups of 8 words. When words_per_row is a multiple of 8 the last
-                    // word is read unmasked: correct because the transposed B built above has
-                    // zero padding bits (and a & 0 is 0), as the scalar tail's mask would give.
-                    const uint64_t avx_limit = words_per_row & ~7ULL;
-                    dot_product = dot_product_avx512(a_row, b_col, avx_limit);
-                    w = avx_limit;
-#endif
-                }
-                for (; w < words_per_row; ++w) {
-                    uint64_t aw = a_row[w];
-                    uint64_t bw = b_col[w];
-                    if (w == words_per_row - 1 && rem_bits != 0u) {
-                        aw &= last_mask;
-                        bw &= last_mask;
-                    }
-                    dot_product = checked_add_int64(dot_product, static_cast<int64_t>(std::popcount(aw & bw)));
-                }
-                if (dot_product > static_cast<int64_t>((std::numeric_limits<int32_t>::max)())) {
-                    throw std::overflow_error("Integer matmul overflow: bit×bit result does not fit in int32 output");
-                }
-                c_data[static_cast<uint64_t>(i) * n + j] = static_cast<int32_t>(dot_product);
-            }
-        });
+    // Dense bit x dense bit, both plain (not transposed): A's rows and B^T's rows.
+    inline void bit_popcount_matmul(const DenseMatrix<bool>& a, const DenseMatrix<bool>& b,
+                                    DenseMatrix<int32_t>& c) {
+        const uint64_t wpr = a.stride_bytes() / 8;
+        const auto bt = bit_transpose_rows(b);
+        if (bt->stride_bytes() / 8 != wpr) throw std::logic_error("bit matmul: row strides differ");
+        bit_rows_product(a.data(), bt->data(), a.rows(), b.cols(), wpr, a.cols(), false, c);
     }
 
 }  // namespace
@@ -893,6 +942,24 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     auto* C = dynamic_cast<DenseMatrix<int32_t>*>(&result);
     if (!A || !B || !C) return false;
     debug_trace::set_last("cpu.matmul.bitbit_popcount");
+    // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal
+    // triangle out once for both). The product is symmetric and its rows are dot products of one
+    // set of packed rows: M's rows for M M^T (no copy at all), M's columns for M^T M (one bit
+    // transpose). Each operand was written out apart and B transposed again: C.T @ C at n = 4000
+    // 91 ms (session 11).
+    if (A->shared_mapper() && A->shared_mapper() == B->shared_mapper() && A->is_transposed() != B->is_transposed() &&
+        !A->is_subview() && !B->is_subview() && A->rows() == B->cols()) {
+        const DenseMatrix<bool>& plain = A->is_transposed() ? *B : *A;  // the stored orientation
+        debug_trace::set_last("cpu.matmul.bit_gram");
+        if (!A->is_transposed()) {  // A A^T: A's own rows
+            bit_rows_product(plain.data(), plain.data(), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
+        } else {                    // B^T B with B plain: B's columns, as rows
+            const auto t = bit_transpose_rows(plain);
+            bit_rows_product(t->data(), t->data(), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
+        }
+        C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
+        return true;
+    }
     // The popcount kernel reads rows of A and columns of B as packed words: a transposed
     // operand gets one typed O(n^2) plain copy (the per-element O(n^3) branch this replaced
     // took 104 ms vs NumPy 1.4 ms at n = 384, F-083).
