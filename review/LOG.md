@@ -1758,3 +1758,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - A unit vector compared with a scalar: a word fill plus the active bit, read off the length-2
   proxy's comparison (`unit_vector_compare`, VectorOps; the binding tries it before writing the
   vector out). 2^20 elements: u >= 0.5 0.01 ms (NumPy 0.36). `test_unit_vector_compare_with_a_scalar`.
+- Scalar ops keeping the triangle of a cast view over causal bits (k * C, C + cI; upper): the
+  view's bulk rows a block at a time, then the span loop (as for stored triangles); it went
+  through get / set per element. (C * 2.5) * 1j at n = 1024 37 -> 2.1 ms (NumPy 1.8).
+  `test_scalar_ops_on_causal_cast_views_by_rows`.

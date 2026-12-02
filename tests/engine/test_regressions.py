@@ -5328,3 +5328,20 @@ def test_unit_vector_compare_with_a_scalar():
                                 continue  # (complex order: lexicographic, compared elsewhere)
                             got = f(V, s)
                             np.testing.assert_array_equal(np.asarray(got), f(v, s), err_msg=f"{n} {dt} {k} {s}")
+
+
+def test_scalar_ops_on_causal_cast_views_by_rows():
+    # Session 11: a scalar op keeping the triangle of a cast view over causal bits (k * C,
+    # C + cI) reads the view's rows in bulk and runs the span loop ((C * 2.5) * 1j at n = 1024 37
+    # -> 2.1 ms; it went through get / set per element). Values against NumPy.
+    rng = np.random.default_rng(32)
+    n = 300
+    c = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(c, dtype="bool"), "triangular", False)
+    cf = c.astype(np.float64)
+    for V, v in ((C * 2.5, cf * 2.5), (C * -3, cf * -3), (C + pc.IdentityMatrix(n) * 2, cf + 2 * np.eye(n)),
+                 (C / 4, cf / 4)):
+        for k in (1j, 2.5 - 1j, -2, 0.5):
+            got, want = V * k, v * k
+            np.testing.assert_array_equal(np.asarray(got), want)
+            assert type(got).__name__ == "TriangularMatrix"

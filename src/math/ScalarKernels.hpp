@@ -296,6 +296,33 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             });
             return out;
         }
+        // A cast view over causal bits (k * C, C + cI: BitScaledMatrix), upper: its bulk reader's
+        // rows (the view's own values, before the factor), a block at a time, then the same span
+        // loop. Through get / set per element (C * 2.5) * 1j took 37 ms at n = 1024, NumPy's
+        // complex product 1.5 (session 11).
+        if constexpr (is_bit_scaled_v<Src> && !std::is_same_v<R, bool>) if (!a.is_subview() && !lower) {
+            const uint64_t n = rows;
+            const int64_t k = int_view_factor(a);
+            const double f = is_real_float_dtype(a.get_data_type()) ? a.get_scalar().real() : 1.0;
+            char* out_base = static_cast<char*>(out->require_mapper()->get_data());
+            const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(n / 32, 8192 / std::max<uint64_t>(n, 1)), 1, 64);
+            std::atomic<bool> ok{true};
+            ParallelFor(0, (n + tl - 1) / tl, [&](size_t t) {
+                const uint64_t r0 = t * tl, r1 = std::min(n, r0 + tl);
+                std::vector<In> buf((r1 - r0) * n);
+                if (!raw_rows<In>(src, r0, r1, buf.data())) {
+                    ok = false;
+                    return;
+                }
+                for (uint64_t i = r0; i < r1; ++i) {
+                    const uint64_t c0 = has_diag ? i : i + 1;
+                    if (c0 >= n) continue;
+                    apply_span<R, In>(op, buf.data() + (i - r0) * n + c0, reinterpret_cast<R*>(out_base + out->get_row_offset(i)),
+                                      n - c0, sv, k, f);
+                }
+            });
+            if (ok) return out;
+        }
         ParallelFor(0, rows, [&](size_t i) {
             const uint64_t j0 = lower ? 0 : (has_diag ? i : i + 1);
             const uint64_t j1 = lower ? (has_diag ? i + 1 : i) : cols;
