@@ -9,7 +9,8 @@ The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-is. LAPACK `?geev`. For symmetric or Hermitian input prefer `eigvalsh`.
+is. LAPACK `?geev`; a triangular, diagonal or identity matrix's eigenvalues are its diagonal
+entries (exact, no solve). For symmetric or Hermitian input prefer `eigvalsh`.
 
 ## Parameters
 
@@ -17,11 +18,11 @@ is. LAPACK `?geev`. For symmetric or Hermitian input prefer `eigvalsh`.
 
 ## Returns
 
-* **DenseVector**: Complex (complex64 or complex128), in LAPACK's order.
+* **DenseVector**: Complex (complex64 or complex128), in LAPACK's order (a triangular, diagonal or identity matrix: the diagonal's order; NumPy promises no order either).
 
 ## Raises
 
-* **numpy.linalg.LinAlgError**: Not square.
+* **numpy.linalg.LinAlgError**: Not square, or an element is inf or nan.
 
 ## Examples
 
