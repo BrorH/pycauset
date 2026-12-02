@@ -18,9 +18,10 @@ Writing a diagonal element with a non-zero imaginary part raises `ValueError`. `
 ## Results that stay Hermitian
 
 `H1 + H2`, `H1 - H2` and the element-wise product `H1 * H2` of two Hermitian matrices of one
-dtype are `HermitianMatrix` (computed over the stored triangle); so are `S1 ± S2` for two
-`SkewHermitianMatrix`. Mixed dtypes, views and other operands give a `DenseMatrix` with the
-same values.
+dtype are `HermitianMatrix` (computed over the stored triangle), also when an operand is a view
+that is still Hermitian (`H.T`, `H.conj()`, `2.5 * H`: a real, finite factor); so are `S1 ± S2`
+for two `SkewHermitianMatrix`. Mixed dtypes, windows and other operands give a `DenseMatrix`
+with the same values (`complex_float16` results are dense too).
 
 ## Methods
 
