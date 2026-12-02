@@ -265,6 +265,10 @@ inline Acc bit_add(Acc a, Acc b) {
 
 // Below ~2^20 bits one thread beats waking the pool.
 inline bool bit_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 20); }
+// bit_tables_pay's threshold: the byte tables win from about 3-5% set bits (n = 4000 and 8000,
+// four threads; session 11). At n = 8000 and 10%, C @ v 1.8 ms and v @ C 2.2 against NumPy's
+// float32 gemv 3.8 / 3.6; below the threshold the set bits are visited one by one.
+constexpr double kBitTableDensity = 0.05;
 
 // y_i = sum of x over the set bits of row i (y has b.rows entries): visits set bits only.
 template <bool Checked, typename Acc>
@@ -379,9 +383,150 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
     else for (uint64_t k = 0; k < blocks; ++k) one_block(k);
 }
 
+// Byte tables (the "four Russians" method) for unchecked sums. A row read as 64-bit chunks at
+// absolute columns 64 q .. 64 q + 63, zero outside its stored columns [first, first + nbits):
+// the row's header resolved once (its words, the shift of its first column within a chunk).
+struct ChunkReader {
+    const uint64_t* w;
+    uint64_t f, end, sw, q0, q1;  // chunks q0 .. q1 - 1 hold its bits
+    unsigned s;                   // f mod 64: chunk q starts at bit 64 (q - q0) - s of the row
+    ChunkReader(const BitRows& b, uint64_t i) {
+        f = b.first(i);
+        const uint64_t nb = b.nbits(i);
+        end = f + nb;
+        w = b.words(i);
+        sw = (nb + 63) / 64;
+        q0 = f / 64;
+        q1 = nb ? (end + 63) / 64 : q0;
+        s = static_cast<unsigned>(f % 64);
+    }
+    uint64_t at(uint64_t q) const {
+        // Row bits [64 (q - q0) - s, + 64): word k = q - q0 shifted, plus the word below it.
+        const uint64_t k = q - q0;
+        const uint64_t hi = k < sw ? w[k] : 0;
+        uint64_t v = s ? (hi << s) | (k > 0 && k - 1 < sw ? w[k - 1] >> (64 - s) : 0) : hi;
+        if (q * 64 + 64 > end) v &= (uint64_t{1} << (end - q * 64)) - 1;  // the row's end (padding is not trusted)
+        return v;
+    }
+};
+
+// y_i = sum of x over the set bits of row i, by byte: per 8-column group a table of the 256
+// subset sums of its x (each the sum without its lowest member plus that member), then one lookup
+// per byte of a row. A set bit at a time (a dependent add each) ran C @ v at 0.68x NumPy's float32
+// gemv at n = 4000, 10% density (session 11).
+template <typename Acc>
+void bit_gather_tables(const BitRows& b, const Acc* x, Acc* y) {
+    const uint64_t chunks = (b.cols + 63) / 64, groups = chunks * 8;
+    std::vector<Acc> t(groups * 256);
+    ParallelForRange(0, groups, [&](size_t g0, size_t g1) {
+        for (size_t g = g0; g < g1; ++g) {
+            Acc* tg = t.data() + g * 256;
+            const uint64_t lanes = 8 * g < b.cols ? std::min<uint64_t>(8, b.cols - 8 * g) : 0;
+            tg[0] = Acc(0);
+            for (unsigned v = 1; v < 256; ++v) {
+                const unsigned k = static_cast<unsigned>(std::countr_zero(v));
+                tg[v] = k < lanes ? tg[v & (v - 1)] + x[8 * g + k] : tg[v & (v - 1)];
+            }
+        }
+    }, 16);
+    // Blocks of 32 rows, chunk by chunk: a chunk's 8 tables (16 KB of double) stay in L1 while
+    // the block's rows use them (a row at a time swept the whole table, 1 MB at n = 4000).
+    constexpr uint64_t kRB = 32;
+    ParallelFor(0, (b.rows + kRB - 1) / kRB, [&](size_t blk) {
+        const uint64_t i0 = blk * kRB, i1 = std::min<uint64_t>(b.rows, i0 + kRB);
+        std::vector<ChunkReader> rows;
+        rows.reserve(i1 - i0);
+        uint64_t qa = ~uint64_t{0}, qb = 0;
+        for (uint64_t i = i0; i < i1; ++i) {
+            rows.emplace_back(b, i);
+            if (rows.back().q0 < rows.back().q1) {
+                qa = std::min(qa, rows.back().q0);
+                qb = std::max(qb, rows.back().q1);
+            }
+        }
+        Acc acc[kRB][8] = {};
+        for (uint64_t q = qa; q < qb; ++q) {
+            const Acc* tq = t.data() + q * 8 * 256;
+            for (uint64_t r = 0; r < i1 - i0; ++r) {
+                const ChunkReader& cr = rows[r];
+                if (q < cr.q0 || q >= cr.q1) continue;
+                const uint64_t v = cr.at(q);
+                for (unsigned k = 0; k < 8; ++k) acc[r][k] += tq[k * 256 + ((v >> (8 * k)) & 0xFF)];
+            }
+        }
+        // (Lanes summed in a fixed order: deterministic.)
+        for (uint64_t r = 0; r < i1 - i0; ++r)
+            y[i0 + r] = ((acc[r][0] + acc[r][1]) + (acc[r][2] + acc[r][3])) + ((acc[r][4] + acc[r][5]) + (acc[r][6] + acc[r][7]));
+    });
+}
+
+// y_j = sum_i bit(i, j) x_i by byte: each task owns one 64-column chunk; per 8-column group it
+// adds x_i into the bucket of row i's byte there (rows in order), then each bucket into the
+// columns of its set bits. No two tasks write one y_j. A set bit at a time ran v @ C at
+// 0.23-0.5x NumPy's float32 gemv at n = 4000 (session 11).
+template <typename Acc>
+void bit_scatter_tables(const BitRows& b, const Acc* x, Acc* y) {
+    const uint64_t chunks = (b.cols + 63) / 64;
+    std::vector<ChunkReader> rows;  // each row's header once, shared by the tasks
+    rows.reserve(b.rows);
+    for (uint64_t i = 0; i < b.rows; ++i) rows.emplace_back(b, i);
+    ParallelFor(0, chunks, [&](size_t q) {
+        std::vector<Acc> buckets(8 * 256, Acc(0));
+        for (uint64_t i = 0; i < b.rows; ++i) {
+            const ChunkReader& cr = rows[i];
+            if (b.tri && cr.f >= (q + 1) * 64) break;  // a triangle's rows start later and later
+            if (q < cr.q0 || q >= cr.q1) continue;
+            const Acc xi = x[i];
+            const uint64_t v = cr.at(q);
+            // Branch-free: a zero byte adds into bucket 0, which is never read (a branch on the
+            // byte mispredicted half the time at 10% density: 6 ms on one thread).
+            for (unsigned k = 0; k < 8; ++k) buckets[k * 256 + ((v >> (8 * k)) & 0xFF)] += xi;
+        }
+        const uint64_t c0 = q * 64, c1 = std::min<uint64_t>(b.cols, c0 + 64);
+        for (uint64_t c = c0; c < c1; ++c) y[c] = Acc(0);
+        for (unsigned k = 0; k < 8; ++k) {
+            for (unsigned byte = 1; byte < 256; ++byte) {
+                const Acc s = buckets[k * 256 + byte];
+                if (s == Acc(0)) continue;  // (adding +-0 to a sum that started at +0 changes nothing)
+                for (unsigned bits = byte; bits; bits &= bits - 1) {
+                    const uint64_t c = c0 + 8 * k + static_cast<unsigned>(std::countr_zero(bits));
+                    if (c < c1) y[c] += s;
+                }
+            }
+        }
+    });
+}
+
+// The set-bit fraction above which the byte tables win (one lookup per byte against one add
+// per set bit; measured at n = 4000).
+inline bool bit_tables_pay(const BitRows& b) {
+    if (!bit_parallel(b)) return false;
+    // Every 16th row's bits: an estimate; the choice is speed only (exact sums either way; a
+    // float sum's order differs, deterministically for the same data).
+    uint64_t set = 0, total = 0;
+    for (uint64_t i = 0; i < b.rows; i += 16) {
+        const uint64_t* w = b.words(i);
+        const uint64_t nb = b.nbits(i);
+        for (uint64_t q = 0; q * 64 < nb; ++q) {
+            uint64_t bits = w[q];
+            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
+            set += static_cast<uint64_t>(std::popcount(bits));
+        }
+        total += nb;
+    }
+    return total > 0 && double(set) >= kBitTableDensity * double(total);
+}
+
 // M x for a bit matrix in either orientation: the gather over its rows, or the scatter for M^T.
 template <bool Checked, typename Acc>
 void bit_times(const BitRows& b, bool transposed, const Acc* x, Acc* y) {
+    if constexpr (!Checked) {
+        if (bit_tables_pay(b)) {
+            if (transposed) bit_scatter_tables(b, x, y);
+            else bit_gather_tables(b, x, y);
+            return;
+        }
+    }
     if (transposed) bit_scatter<Checked>(b, x, y);
     else bit_gather<Checked>(b, x, y);
 }

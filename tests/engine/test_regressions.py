@@ -5110,3 +5110,25 @@ def test_packed_elementwise_with_views_matches_the_general_path():
                     got = f(P, Q)
                     want = f(pc.matrix(np.asarray(P)), pc.matrix(np.asarray(Q)))  # dense: the general kernel
                     np.testing.assert_array_equal(np.asarray(got), np.asarray(want), err_msg=f"{dt} {name}")
+
+
+@pytest.mark.parametrize("n", [70, 1100, 2051])
+def test_bit_matvec_byte_tables(n):
+    # Session 11: bit matrices (causal triangles, dense bool) times a vector and vector times
+    # them use byte tables above ~5% set bits (a 256-entry subset-sum table per 8 columns for
+    # C @ v; per-byte buckets per 64-column chunk for v @ C): C @ v and v @ C at n = 8000 about
+    # 1.8x NumPy's float32 gemv. Exact for integer vectors, every layout, sizes not multiples of 8.
+    rng = np.random.default_rng(26)
+    for dens in (0.02, 0.2, 0.7):
+        c = rng.random((n, n)) < dens
+        xi = rng.integers(-50, 50, n)
+        xf = rng.standard_normal(n)
+        for strict in (True, False):
+            t = np.triu(c, 1 if strict else 0)
+            C = pc._native._pack_as(pc.matrix(t, dtype="bool"), "triangular", not strict)
+            for M, m in ((C, t), (C.T, t.T), (pc.matrix(c, dtype="bool"), c)):
+                mi = m.astype(np.int64)
+                np.testing.assert_array_equal(np.asarray(M @ pc.vector(xi)), mi @ xi)
+                np.testing.assert_array_equal(np.asarray(pc.vector(xi) @ M), xi @ mi)
+                np.testing.assert_allclose(np.asarray(M @ pc.vector(xf)), m.astype(float) @ xf, rtol=1e-12, atol=1e-9)
+                np.testing.assert_allclose(np.asarray(pc.vector(xf) @ M), xf @ m.astype(float), rtol=1e-12, atol=1e-9)

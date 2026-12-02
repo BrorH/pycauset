@@ -1707,3 +1707,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   complex64 S * 2.5 + S * 2.5 at n = 1024 6.4 -> 1.3 ms (NumPy 1.2), Hermitian ~5 -> ~1 ms.
   Values bit for bit those of the dense general kernel.
   `test_packed_elementwise_with_views_matches_the_general_path`.
+- Causal matrix-vector products by byte tables (the "four Russians" method), above ~5% set bits
+  (estimated from every 16th row), unchecked sums (floats; integers whose bound fits int64):
+  C @ v takes, per 8-column group, the 256 subset sums of x and one lookup per row byte, rows in
+  blocks of 32 so a chunk's tables stay in L1, eight lane accumulators per row; v @ C gives each
+  task a 64-column chunk and adds x_i into the bucket of row i's byte (branch-free), then each
+  bucket into its columns. Fixed summation orders (deterministic). n = 8000, 10%: C @ v 7.1 ->
+  1.8 ms, v @ C 9.0 -> 2.2 (NumPy's float32 gemv 3.8 / 3.6); n = 4000: at NumPy's level
+  (0.5-0.9 ms; the call's fixed cost is 0.12 ms). `test_bit_matvec_byte_tables`.
