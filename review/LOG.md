@@ -1743,3 +1743,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   operands read rows in parallel tiles (rows summed in order, row sums in row order: the same
   values). complex32 at n = 1024: sum 3-5 -> 0.9-2.2 ms, triangle == triangle 6 -> 1.4 (NumPy's
   complex64 1.9), triangle + 3 2.6 -> 0.85. `test_half_rows_read_in_spans`.
+- The tiled half-precision scalar path takes every row-readable operand (the wide path's result
+  for a half dtype is always dense): the symmetric family too, complex32 S + 3 at n = 1024
+  3.7-9.4 -> 1.5-2.4 ms.

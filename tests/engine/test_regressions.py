@@ -5224,8 +5224,12 @@ def test_half_scalar_ops_from_any_operand_in_tiles(dt):
     # view; np.asarray of a scaled view would round them to the storage dtype first)
     views = [(T, t), (T.T, t.T), (T * 2.5, t * 2.5), (D, d), (D * -1.5, d * -1.5), (M.T, m.T), (M * 3, m * 3),
              (pc.IdentityMatrix(n, dtype=dt) * 2, np.eye(n) * 2)]
+    S = pc.SymmetricMatrix(n, dtype=dt)
+    pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
+    sv = np.asarray(S).astype(wide)
+    views += [(S, sv), (S.T, sv), (S * 2.5, sv * 2.5)]
     if cplx:
-        views += [(T.conj(), t.conj()), (M.conj(), m.conj()), (D.conj(), d.conj())]
+        views += [(T.conj(), t.conj()), (M.conj(), m.conj()), (D.conj(), d.conj()), (S.conj(), sv.conj())]
 
     def halves(z):
         z = np.asarray(z)

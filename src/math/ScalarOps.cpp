@@ -484,8 +484,8 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
     return out;
 }
 
-// The same for a half-precision result that is dense from any row-readable operand (a dense view,
-// a triangle or diagonal under an op that does not keep zeros; finite factors): tiles of rows
+// The same for a half-precision result from any row-readable operand (views, structured
+// classes; finite factors): tiles of rows
 // read in float64 / complex128 (the view rule), the op, rounded in spans. The wide path wrote an
 // n x n complex128 intermediate first: complex32 triangle + 3 at n = 1024 12.5 ms, NumPy's
 // complex64 0.6 (session 11). Tiles of at most 4K elements (heap buffers).
@@ -528,13 +528,11 @@ std::unique_ptr<MatrixBase> half_scalar_rows_t(const MatrixBase& a, ScalarOpKind
 }
 
 std::unique_ptr<MatrixBase> half_scalar_rows(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
-    const Structure st = a.get_structure();
+    // (Any structure: the wide path's result is dense too, `convert` to a half dtype being always
+    // dense; the O(1) factor views are taken before this.)
     const std::complex<double> f = a.get_scalar();
-    const bool dense_result = st == Structure::DENSE ||
-                              ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
-                               !preserves_zero(op, s));
-    if (!dense_result || a.rows() * a.cols() == 0 || !std::isfinite(f.real()) || !std::isfinite(f.imag()) ||
-        !rows_readable(a) || dynamic_cast<const BitView*>(&a) != nullptr)
+    if (a.rows() * a.cols() == 0 || !std::isfinite(f.real()) || !std::isfinite(f.imag()) || !rows_readable(a) ||
+        dynamic_cast<const BitView*>(&a) != nullptr)
         return nullptr;
     std::unique_ptr<MatrixBase> r = out == DataType::FLOAT16 ? half_scalar_rows_t<float16_t>(a, op, s)
                                                              : half_scalar_rows_t<complex_half>(a, op, s);
