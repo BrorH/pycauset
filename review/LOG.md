@@ -1557,4 +1557,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   OpenBLAS's gemv runs four): float64 symmetric at n = 4000 2.4 -> 1.85 ms (parity with NumPy's
   dense gemv, reading half its bytes), antisymmetric 1.12x, complex128 symmetric 4.4 -> 3.5 ms
   (1.6x). n = 1024 stays below (0.4-0.7x: NumPy's gemv runs from cache there).
+- The packed matrix-vector kernel is one fused pass for every stored layout (session 11): the
+  symmetric family gathers and scatters, an upper triangle gathers, a transposed one scatters
+  with its diagonal; four rows at a time, the inner loop templated on gather / scatter with its
+  AVX2 copy. Triangles took a BLAS dot per row and a separate scatter loop; the per-row path is
+  gone (one code path). Complex triangular M.T @ v at n = 1024 0.76-0.85 -> 0.28 ms, float64
+  0.26 -> 0.15; float64 triangular M @ v at n = 4000 2.18 -> 1.42 ms. CI's parallel build levels
+  raised with the split units (Linux / Windows 4, macOS 2, C++ tests 3, ASan 2).
+  `test_packed_matvec_one_fused_pass_for_every_layout`.
 

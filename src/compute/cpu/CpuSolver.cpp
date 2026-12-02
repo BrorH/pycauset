@@ -135,12 +135,15 @@ namespace {
     const W x0 = xq[0], x1 = xq[1], x2 = xq[2], x3 = xq[3];                                                    \
     _Pragma("omp simd reduction(+ : a0, a1, a2, a3)")                                                         \
     for (uint64_t k = 0; k < len; ++k) {                                                                       \
-        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k], xk = xs[k];                                    \
-        a0 += v0 * xk;                                                                                         \
-        a1 += v1 * xk;                                                                                         \
-        a2 += v2 * xk;                                                                                         \
-        a3 += v3 * xk;                                                                                         \
-        ds[k] += v0 * x0 + v1 * x1 + v2 * x2 + v3 * x3;                                                        \
+        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k];                                                \
+        if constexpr (G) {                                                                                     \
+            const W xk = xs[k];                                                                                \
+            a0 += v0 * xk;                                                                                     \
+            a1 += v1 * xk;                                                                                     \
+            a2 += v2 * xk;                                                                                     \
+            a3 += v3 * xk;                                                                                     \
+        }                                                                                                      \
+        if constexpr (S) ds[k] += v0 * x0 + v1 * x1 + v2 * x2 + v3 * x3;                                       \
     }                                                                                                          \
     a[0] += a0; a[1] += a1; a[2] += a2; a[3] += a3;
 #define PYCAUSET_FUSED4_COMPLEX_BODY                                                                           \
@@ -149,45 +152,53 @@ namespace {
     R a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, a3r = 0, a3i = 0;                                  \
     _Pragma("omp simd reduction(+ : a0r, a0i, a1r, a1i, a2r, a2i, a3r, a3i)")                                 \
     for (uint64_t k2 = 0; k2 < len; ++k2) {                                                                    \
-        const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];                                                          \
         const R v0r = p0[2 * k2], v0i = p0[2 * k2 + 1], v1r = p1[2 * k2], v1i = p1[2 * k2 + 1];                \
         const R v2r = p2[2 * k2], v2i = p2[2 * k2 + 1], v3r = p3[2 * k2], v3i = p3[2 * k2 + 1];                \
-        a0r += v0r * xr - v0i * xi;                                                                            \
-        a0i += v0r * xi + v0i * xr;                                                                            \
-        a1r += v1r * xr - v1i * xi;                                                                            \
-        a1i += v1r * xi + v1i * xr;                                                                            \
-        a2r += v2r * xr - v2i * xi;                                                                            \
-        a2i += v2r * xi + v2i * xr;                                                                            \
-        a3r += v3r * xr - v3i * xi;                                                                            \
-        a3i += v3r * xi + v3i * xr;                                                                            \
-        const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;                                \
-        ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +                                    \
-                      ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));                                     \
-        ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +                                \
-                          ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));                                 \
+        if constexpr (G) {                                                                                     \
+            const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];                                                      \
+            a0r += v0r * xr - v0i * xi;                                                                        \
+            a0i += v0r * xi + v0i * xr;                                                                        \
+            a1r += v1r * xr - v1i * xi;                                                                        \
+            a1i += v1r * xi + v1i * xr;                                                                        \
+            a2r += v2r * xr - v2i * xi;                                                                        \
+            a2i += v2r * xi + v2i * xr;                                                                        \
+            a3r += v3r * xr - v3i * xi;                                                                        \
+            a3i += v3r * xi + v3i * xr;                                                                        \
+        }                                                                                                      \
+        if constexpr (S) {                                                                                     \
+            const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;                            \
+            ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +                                \
+                          ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));                                 \
+            ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +                            \
+                              ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));                             \
+        }                                                                                                      \
     }                                                                                                          \
     ar[0] += a0r; ai[0] += a0i; ar[1] += a1r; ai[1] += a1i;                                                    \
     ar[2] += a2r; ai[2] += a2i; ar[3] += a3r; ai[3] += a3i;
 
-template <typename W>
+template <typename W> struct real_part_of { using type = W; };
+template <typename V> struct real_part_of<std::complex<V>> { using type = V; };
+
+// G: the gather (a[q] += row_q . x); S: the scatter (ds += sum_q m(row_q) x_q).
+template <typename W, bool G, bool S>
 void fused4_real(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2, const W* __restrict p3,
                  const W* __restrict xs, W* __restrict ds, uint64_t len, const W* xq, W* a) {
     PYCAUSET_FUSED4_REAL_BODY
 }
-template <typename R>
+template <typename R, bool G, bool S>
 void fused4_complex(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2, const R* __restrict p3,
                     const R* __restrict xs, R* __restrict ds, uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
     PYCAUSET_FUSED4_COMPLEX_BODY
 }
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
 #define PYCAUSET_HAS_AVX2_FUSED4 1
-template <typename W>
+template <typename W, bool G, bool S>
 __attribute__((target("avx2"))) void fused4_real_avx2(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2,
                                                       const W* __restrict p3, const W* __restrict xs, W* __restrict ds,
                                                       uint64_t len, const W* xq, W* a) {
     PYCAUSET_FUSED4_REAL_BODY
 }
-template <typename R>
+template <typename R, bool G, bool S>
 __attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2,
                                                          const R* __restrict p3, const R* __restrict xs, R* __restrict ds,
                                                          uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
@@ -196,19 +207,19 @@ __attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0,
 #endif
 #undef PYCAUSET_FUSED4_REAL_BODY
 #undef PYCAUSET_FUSED4_COMPLEX_BODY
-template <typename W>
-auto pick_fused4_real() -> decltype(&fused4_real<W>) {
+template <typename W, bool G, bool S>
+auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
 #ifdef PYCAUSET_HAS_AVX2_FUSED4
-    if (cpu_has_avx2()) return fused4_real_avx2<W>;
+    if (cpu_has_avx2()) return fused4_real_avx2<W, G, S>;
 #endif
-    return fused4_real<W>;
+    return fused4_real<W, G, S>;
 }
-template <typename R>
-auto pick_fused4_complex() -> decltype(&fused4_complex<R>) {
+template <typename R, bool G, bool S>
+auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 #ifdef PYCAUSET_HAS_AVX2_FUSED4
-    if (cpu_has_avx2()) return fused4_complex_avx2<R>;
+    if (cpu_has_avx2()) return fused4_complex_avx2<R, G, S>;
 #endif
-    return fused4_complex<R>;
+    return fused4_complex<R, G, S>;
 }
 
 // Packed bit rows of a DenseMatrix<bool> or TriangularMatrix<bool> in storage orientation: row
@@ -585,177 +596,88 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         std::vector<W> acc(n, W(0));
         const uint64_t chunks = std::min<uint64_t>(n, 64);
         std::vector<std::vector<W>> part(scatter ? chunks : 0);
-        // Real symmetric / antisymmetric (gather and scatter, rows from the diagonal): four rows
-        // at a time, each stored element read once for both halves. The reductions vectorize
-        // only with reassociation (omp simd); one accumulator per row ran at the add latency
-        // and two passes (BLAS dot, then scatter) read the storage twice (0.3x NumPy's gemv).
-        bool fused = false;
-        fused = gather && scatter && !scatter_diag && diag;
-        if constexpr (!is_std_complex_v<W>) if (fused) {
-            // 64 tasks (ParallelFor runs fewer than 32 inline) but only as many n-wide partial
-            // buffers as threads: a task claims a free one (each is zeroed once and summed at the
-            // end; 64 of them cost more than the products at n = 1024).
-            // Below ~2^19 stored elements one thread is faster than waking the pool (one chunk,
-            // which ParallelFor runs inline).
-            const uint64_t quads = (n + 3) / 4, qchunks = n * n < (uint64_t{1} << 19) ? 1 : std::min<uint64_t>(quads, 64);
-            const auto fused4r = pick_fused4_real<W>();
-            const size_t nbuf = std::max<size_t>(1, ThreadPool::get_num_threads()) + 1;  // + the caller
+        // One pass over the stored rows, four at a time (every packed layout: the symmetric family
+        // gathers and scatters, an upper triangle gathers, a transposed one scatters with its
+        // diagonal): each stored element read once for both halves, the reductions vectorized
+        // with reassociation (omp simd), the inner loop's AVX2 copy chosen at run time; complex
+        // in real arithmetic on the interleaved parts (std::complex's * is slow), the scatter
+        // conjugated for the Hermitian kinds. Before: a BLAS dot per row and a separate scatter
+        // (0.3x NumPy's gemv for real symmetric; complex Hermitian 0.62-0.73x at n = 4000).
+        // Tasks claim one of as many n-wide partial buffers as threads (each zeroed once, summed
+        // at the end); below 4 MB of storage one thread is faster than waking the pool.
+        auto fused_pass = [&](auto g_c, auto s_c) {
+            constexpr bool G = decltype(g_c)::value, S = decltype(s_c)::value;
+            const uint64_t quads = (n + 3) / 4;
+            const uint64_t qchunks = double(n) * double(n) * sizeof(W) < double(uint64_t{1} << 22) ? 1 : std::min<uint64_t>(quads, 64);
+            const size_t nbuf = S ? std::max<size_t>(1, ThreadPool::get_num_threads()) + 1 : 0;  // + the caller
             part.assign(nbuf, {});
-            std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[nbuf]);
+            std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[std::max<size_t>(nbuf, 1)]);
             for (size_t k = 0; k < nbuf; ++k) busy[k] = false;
-            ParallelFor(0, qchunks, [&](size_t c) {
-                size_t k = 0;
-                for (;; k = (k + 1) % nbuf) {
-                    bool expected = false;
-                    if (busy[k].compare_exchange_weak(expected, true, std::memory_order_acquire)) break;
-                }
-                std::vector<W>& d = part[k];
-                if (d.empty()) d.assign(n, W(0));
-                W* __restrict dq = d.data();
-                const W* __restrict xv = x.data();
-                for (uint64_t q = c; q < quads; q += qchunks) {
-                    const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
-                    // The corner among the group's own columns [i0, i1): row r stores columns
-                    // from r; gather includes the diagonal, scatter only j > r.
-                    for (uint64_t r = i0; r < i1; ++r) {
-                        const W* rr = row(r);
-                        for (uint64_t j = r; j < i1; ++j) {
-                            acc[r] += rr[j - r] * xv[j];
-                            if (j > r) dq[j] += rr[j - r] * xv[r];
-                        }
-                    }
-                    if (i1 >= n) continue;
-                    const uint64_t len = n - i1;
-                    const W* __restrict xs = xv + i1;
-                    W* __restrict ds = dq + i1;
-                    if (i1 - i0 == 4) {
-                        const W xq[4] = {xv[i0], xv[i0 + 1], xv[i0 + 2], xv[i0 + 3]};
-                        fused4r(row(i0) + 4, row(i0 + 1) + 3, row(i0 + 2) + 2, row(i0 + 3) + 1, xs, ds, len, xq, acc.data() + i0);
-                    } else {
-                        for (uint64_t r = i0; r < i1; ++r) {
-                            const W* __restrict pr = row(r) + (i1 - r);
-                            const W xr = xv[r];
-                            W a = 0;
-#pragma omp simd reduction(+ : a)
-                            for (uint64_t k = 0; k < len; ++k) {
-                                a += pr[k] * xs[k];
-                                ds[k] += pr[k] * xr;
-                            }
-                            acc[r] += a;
-                        }
-                    }
-                }
-                busy[k].store(false, std::memory_order_release);
-            });
-        }
-        // Complex symmetric family (symmetric, antisymmetric, Hermitian, skew-Hermitian; the
-        // Pauli-Jordan operator stored): the same fused four-row pass in real arithmetic on the
-        // interleaved parts, the scatter conjugated for the Hermitian kinds. Per row, a BLAS zdotu
-        // and a separate scatter loop ran at 0.62-0.73x NumPy's dense gemv at n = 4000 (session 11).
-        if constexpr (is_std_complex_v<W>) if (fused) {
-            using R = typename W::value_type;
+            using R = typename real_part_of<W>::type;
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
-            const auto fused4c = pick_fused4_complex<R>();
-            const uint64_t quads = (n + 3) / 4, qchunks = n * n < (uint64_t{1} << 18) ? 1 : std::min<uint64_t>(quads, 64);
-            const size_t nbuf = std::max<size_t>(1, ThreadPool::get_num_threads()) + 1;  // + the caller
-            part.assign(nbuf, {});
-            std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[nbuf]);
-            for (size_t k = 0; k < nbuf; ++k) busy[k] = false;
+            auto cmul = [](W a, W b) -> W {  // NumPy's plain product
+                if constexpr (is_std_complex_v<W>)
+                    return W(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
+                else return a * b;
+            };
+            auto mconj = [&](W v) -> W {
+                if constexpr (is_std_complex_v<W>) return W(v.real(), cs * v.imag());
+                else return v;
+            };
             ParallelFor(0, qchunks, [&](size_t c) {
                 size_t k = 0;
-                for (;; k = (k + 1) % nbuf) {
-                    bool expected = false;
-                    if (busy[k].compare_exchange_weak(expected, true, std::memory_order_acquire)) break;
+                W* dq = nullptr;
+                if constexpr (S) {
+                    for (;; k = (k + 1) % nbuf) {
+                        bool expected = false;
+                        if (busy[k].compare_exchange_weak(expected, true, std::memory_order_acquire)) break;
+                    }
+                    if (part[k].empty()) part[k].assign(n, W(0));
+                    dq = part[k].data();
                 }
-                std::vector<W>& d = part[k];
-                if (d.empty()) d.assign(n, W(0));
-                auto mconj = [&](W v) { return W(v.real(), cs * v.imag()); };
                 for (uint64_t q = c; q < quads; q += qchunks) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
-                    for (uint64_t r = i0; r < i1; ++r) {  // the corner among the group's own columns
+                    // The corner among the group's own columns [i0, i1).
+                    for (uint64_t r = i0; r < i1; ++r) {
+                        const uint64_t c0 = first(r);
                         const W* rr = row(r);
-                        for (uint64_t j = r; j < i1; ++j) {
-                            const W v = rr[j - r];
-                            acc[r] = W(acc[r].real() + v.real() * x[j].real() - v.imag() * x[j].imag(),
-                                       acc[r].imag() + v.real() * x[j].imag() + v.imag() * x[j].real());
-                            if (j > r) {
-                                const W m = mconj(v);
-                                d[j] = W(d[j].real() + m.real() * x[r].real() - m.imag() * x[r].imag(),
-                                         d[j].imag() + m.real() * x[r].imag() + m.imag() * x[r].real());
-                            }
+                        for (uint64_t j = c0; j < i1; ++j) {
+                            const W v = rr[j - c0];
+                            if constexpr (G) acc[r] += cmul(v, x[j]);
+                            if constexpr (S) if (j > r || (scatter_diag && j == r)) dq[j] += cmul(mconj(v), x[r]);
                         }
                     }
-                    if (i1 >= n) continue;
+                    if (i1 >= n) continue;  // (only the last group can be short)
                     const uint64_t len = n - i1;
-                    const R* __restrict xs = reinterpret_cast<const R*>(x.data() + i1);
-                    R* __restrict ds = reinterpret_cast<R*>(d.data() + i1);
-                    // Four rows a pass, each matrix element read once for both halves (the
-                    // partial buffer is read and written once a pass: two rows a pass doubled it).
-                    const R* pr[4];
-                    R xr4[4], xi4[4];
+                    const W* pr[4];
+                    W xq[4];
                     for (uint64_t q4 = 0; q4 < 4; ++q4) {
-                        const uint64_t r = std::min(i0 + q4, i1 - 1);
-                        const bool on = i0 + q4 < i1;
-                        pr[q4] = reinterpret_cast<const R*>(row(r) + (i1 - r));
-                        xr4[q4] = on ? x[r].real() : R(0);
-                        xi4[q4] = on ? x[r].imag() : R(0);
+                        const uint64_t r = i0 + q4;
+                        pr[q4] = row(r) + (i1 - first(r));  // its stored columns from i1 on
+                        xq[q4] = x[r];
                     }
-                    R ar[4] = {0, 0, 0, 0}, ai[4] = {0, 0, 0, 0};
-                    fused4c(pr[0], pr[1], pr[2], pr[3], xs, ds, len, xr4, xi4, cs, ar, ai);
-                    const R a0r = ar[0], a0i = ai[0], a1r = ar[1], a1i = ai[1], a2r = ar[2], a2i = ai[2], a3r = ar[3], a3i = ai[3];
-                    // (A short last group repeats its last row with x = 0: its scatter adds 0, its
-                    // gather is dropped.)
-                    acc[i0] += W(a0r, a0i);
-                    if (i0 + 1 < i1) acc[i0 + 1] += W(a1r, a1i);
-                    if (i0 + 2 < i1) acc[i0 + 2] += W(a2r, a2i);
-                    if (i0 + 3 < i1) acc[i0 + 3] += W(a3r, a3i);
-                }
-                busy[k].store(false, std::memory_order_release);
-            });
-        }
-        if (!fused) ParallelFor(0, chunks, [&](size_t c) {
-            std::vector<W>* d = scatter ? &part[c] : nullptr;
-            if (d) d->assign(n, W(0));
-            for (uint64_t i = c; i < n; i += chunks) {
-                const uint64_t c0 = first(i);
-                if (c0 >= n) continue;
-                const W* r = row(i);
-                if (gather) {
-                    const int len = static_cast<int>(n - c0);
-                    if constexpr (std::is_same_v<W, std::complex<double>>) {
-                        W dd;
-                        cblas_zdotu_sub(len, r, 1, x.data() + c0, 1, &dd);
-                        acc[i] = dd;
-                    } else if constexpr (std::is_same_v<W, std::complex<float>>) {
-                        W dd;
-                        cblas_cdotu_sub(len, r, 1, x.data() + c0, 1, &dd);
-                        acc[i] = dd;
-                    } else if constexpr (std::is_same_v<W, float>) {
-                        acc[i] = cblas_sdot(len, r, 1, x.data() + c0, 1);
-                    } else {
-                        acc[i] = cblas_ddot(len, r, 1, x.data() + c0, 1);
-                    }
-                }
-                if (d) {
-                    const uint64_t lo = scatter_diag ? c0 : std::max<uint64_t>(c0, i + 1);
-                    if (lo >= n) continue;
-                    const W* __restrict rr = r + (lo - c0);
-                    W* __restrict dq = d->data() + lo;
-                    const W xi = x[i];
-                    const uint64_t len = n - lo;
+                    W a[4] = {W(0), W(0), W(0), W(0)};
                     if constexpr (is_std_complex_v<W>) {
-                        const double xr = xi.real(), xm = xi.imag();
-                        const double cs = conj_scatter ? -1.0 : 1.0;  // conj(a) flips a's imaginary part
-                        for (uint64_t q = 0; q < len; ++q) {  // written out: std::complex's * is slow
-                            const double ar = rr[q].real(), ai = cs * rr[q].imag();
-                            dq[q] = W(dq[q].real() + ar * xr - ai * xm, dq[q].imag() + ar * xm + ai * xr);
-                        }
+                        static const auto f4 = pick_fused4_complex<R, G, S>();
+                        const R xr4[4] = {xq[0].real(), xq[1].real(), xq[2].real(), xq[3].real()};
+                        const R xi4[4] = {xq[0].imag(), xq[1].imag(), xq[2].imag(), xq[3].imag()};
+                        R ar[4] = {0, 0, 0, 0}, ai[4] = {0, 0, 0, 0};
+                        f4(reinterpret_cast<const R*>(pr[0]), reinterpret_cast<const R*>(pr[1]), reinterpret_cast<const R*>(pr[2]),
+                           reinterpret_cast<const R*>(pr[3]), reinterpret_cast<const R*>(x.data() + i1),
+                           S ? reinterpret_cast<R*>(dq + i1) : nullptr, len, xr4, xi4, cs, ar, ai);
+                        for (int q4 = 0; q4 < 4; ++q4) a[q4] = W(ar[q4], ai[q4]);
                     } else {
-                        for (uint64_t q = 0; q < len; ++q) dq[q] += rr[q] * xi;
+                        static const auto f4 = pick_fused4_real<W, G, S>();
+                        f4(pr[0], pr[1], pr[2], pr[3], x.data() + i1, S ? dq + i1 : nullptr, len, xq, a);
                     }
+                    if constexpr (G) for (uint64_t q4 = 0; q4 < 4; ++q4) acc[i0 + q4] += a[q4];
                 }
-            }
-        });
+                if constexpr (S) busy[k].store(false, std::memory_order_release);
+            });
+        };
+        if (gather && scatter) fused_pass(std::true_type{}, std::true_type{});
+        else if (gather) fused_pass(std::true_type{}, std::false_type{});
+        else fused_pass(std::false_type{}, std::true_type{});
         if (scatter) {
             for (const auto& d : part)  // a buffer no task claimed is empty
                 for (uint64_t j = 0; j < d.size(); ++j) acc[j] += static_cast<W>(sign) * d[j];

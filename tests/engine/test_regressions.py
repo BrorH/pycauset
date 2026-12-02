@@ -4563,3 +4563,33 @@ def test_complex_symmetric_family_matvec_fused(dt):
                     assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
     finally:
         A.N = old
+
+
+@pytest.mark.parametrize("dt", ["float32", "float64", "complex_float32", "complex_float64", "int32"])
+def test_packed_matvec_one_fused_pass_for_every_layout(dt):
+    # Session 11: the packed matrix-vector kernel has one pass for every stored layout (the
+    # symmetric family gathers and scatters, an upper triangle gathers, a transposed one scatters
+    # with its diagonal), four rows at a time with an AVX2 copy of the inner loop. Triangles took
+    # a BLAS dot per row and a separate scatter (complex M.T @ v 0.14x NumPy at n = 1024). Sizes
+    # at and off the four-row groups, strict and non-strict triangles, against NumPy.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        for n in (3, 4, 9, 66):
+            A.N = n
+            for st in ("triangular", "strict_triangular", "symmetric", "antisymmetric", "hermitian"):
+                try:
+                    X = A.build(st, dt, A.reference(st, dt, 3), 3)
+                except Exception:  # (hermitian: complex dtypes only)
+                    continue
+                x = np.asarray(X).astype(np.complex128)
+                v = np.random.default_rng(n).integers(-3, 4, n).astype(np.asarray(X).dtype)
+                V = pc.vector(v)
+                vv = v.astype(np.complex128)
+                tol = 1e-5 if dt in ("float32", "complex_float32") else 1e-12
+                scale = max(np.max(np.abs(x)) * np.max(np.abs(vv)) * n, 1.0)
+                for got, want in ((X @ V, x @ vv), (V @ X, vv @ x), (X.T @ V, x.T @ vv)):
+                    assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
+    finally:
+        A.N = old
