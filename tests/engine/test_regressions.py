@@ -5238,3 +5238,26 @@ def test_half_scalar_ops_from_any_operand_in_tiles(dt):
                 assert got.dtype == dt
                 for g, w in zip(halves(np.asarray(got).astype(np.complex128 if cplx else np.float64)), halves(want)):
                     np.testing.assert_array_equal(g.view(np.uint16), w.view(np.uint16))
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_half_rows_read_in_spans(dt):
+    # Session 11: the typed row reader converts half-precision storage a span at a time (F16C
+    # where present), then applies the view rule to the same values; sums read rows in parallel
+    # tiles (complex32 sum at n = 1024 4.5 -> 0.9 ms). Same values: a structured or viewed half
+    # matrix sums exactly as its dense copy does, and as NumPy within rounding.
+    rng = np.random.default_rng(31)
+    n = 300
+    cplx = dt == "complex_float16"
+    a = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if cplx else 0)
+    T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+    pc._native._debug_fill(T, np.triu(a).astype(np.complex128))
+    S = pc.SymmetricMatrix(n, dtype=dt)
+    pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
+    for V in (T, T.T, S, T * 2.5, S * -1.5) + ((T.conj(), S.conj()) if cplx else ()):
+        v = np.asarray(V)
+        dense = pc.matrix(v, dtype=dt) if not (V.scalar != 1) else None
+        if dense is not None:
+            assert pc.sum(V) == pc.sum(dense)
+        assert np.isclose(pc.sum(V), v.astype(np.complex128).sum(), rtol=1e-3, atol=1e-3 * n)  # (half sums round)
+        np.testing.assert_array_equal(np.asarray(V == V), np.ones((n, n), bool))

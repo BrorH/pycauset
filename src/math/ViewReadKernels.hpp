@@ -5,6 +5,7 @@
 #pragma once
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 
@@ -48,6 +49,30 @@ inline W logical_of(const In& raw, std::complex<double> s, bool conj) {
     }
 }
 
+// out[q] = logical_of<W>(src[q], s, conj) for q < len. Half-precision storage converts a span
+// at a time (F16C where present: halves_to_floats), then the view rule on the same values; one
+// element at a time it was most of a complex32 sum (4.5 ms at n = 1024, NumPy's complex64 0.44;
+// session 11).
+template <typename W, typename In>
+inline void logical_span(const In* __restrict src, W* __restrict out, uint64_t len, std::complex<double> s, bool conj) {
+    if constexpr (std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>) {
+        constexpr bool kC = std::is_same_v<In, complex_half>;
+        constexpr uint64_t per = kC ? 2 : 1, kChunk = 256;
+        float f[per * kChunk];
+        const auto* h = reinterpret_cast<const uint16_t*>(src);
+        for (uint64_t c0 = 0; c0 < len; c0 += kChunk) {
+            const uint64_t n = std::min(kChunk, len - c0);
+            cpu_detail::halves_to_floats(h + per * c0, f, per * n);
+            for (uint64_t q = 0; q < n; ++q) {
+                if constexpr (kC) out[c0 + q] = logical_of<W>(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj);
+                else out[c0 + q] = logical_of<W>(static_cast<double>(f[q]), s, conj);
+            }
+        }
+    } else {
+        for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
+    }
+}
+
 template <typename W, typename Src>
 inline W logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, bool conj, bool anti) {
     if (anti && i == j) return W(0);
@@ -78,8 +103,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
                     const uint64_t i = i0 + t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
                     W* out = dst + (i - i0) * cols;
                     if (!tr) {
-                        const In* __restrict r = base + i * bc;
-                        for (uint64_t j = j0; j < j1; ++j) out[j] = logical_of<W>(r[j], s, conj);
+                        logical_span<W>(base + i * bc + j0, out + j0, j1 - j0, s, conj);
                     } else {
                         for (uint64_t j = j0; j < j1; ++j) out[j] = logical_of<W>(base[j * bc + i], s, conj);
                     }
@@ -90,9 +114,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
             std::unique_ptr<In[]> raw(new In[len]);
             if (raw_rows<In>(m, i0, i1, raw.get())) {
                 const In* __restrict rr = raw.get();
-                ParallelForRange(0, len, [&](size_t q0, size_t q1) {
-                    for (size_t q = q0; q < q1; ++q) dst[q] = logical_of<W>(rr[q], s, conj);
-                });
+                ParallelForRange(0, len, [&](size_t q0, size_t q1) { logical_span<W>(rr + q0, dst + q0, q1 - q0, s, conj); });
                 if (anti)
                     for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = W(0);
                 return;
@@ -109,7 +131,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
             W* out = dst + (r0 - i0) * cols;
             const In* __restrict rr = raw.get();
             const uint64_t len = (r1 - r0) * cols;
-            for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(rr[q], s, conj);
+            logical_span<W>(rr, out, len, s, conj);
             if (anti)
                 for (uint64_t i = r0; i < r1 && i < cols; ++i) out[(i - r0) * cols + i] = W(0);
         });

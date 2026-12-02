@@ -1738,3 +1738,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   triangle + 3 at n = 1024 12.5 -> 2.6 ms, views of dense 3.2-4.4 (NumPy's complex64 0.6-1.1).
   `test_half_scalar_ops_from_any_operand_in_tiles` (a scaled half view's values are the stored
   values times the factor in double, as before: not rounded to half first).
+- Half-precision storage in the typed row reader: spans converted with the F16C helpers, then
+  the view rule on the same values (`logical_span`, ViewReadKernels); sums of row-readable
+  operands read rows in parallel tiles (rows summed in order, row sums in row order: the same
+  values). complex32 at n = 1024: sum 3-5 -> 0.9-2.2 ms, triangle == triangle 6 -> 1.4 (NumPy's
+  complex64 1.9), triangle + 3 2.6 -> 0.85. `test_half_rows_read_in_spans`.

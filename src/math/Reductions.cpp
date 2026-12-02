@@ -199,6 +199,33 @@ W sum_values(const MatrixBase& m) {
             for (const W& x : d) acc += x;
             return acc;
         }
+    } else if (rows >= 32 && rows_readable(m)) {
+        // Tiles of at most 4K elements in parallel (heap buffers), each row summed in order and
+        // the row sums added in row order: the values of the serial loop below, which read
+        // 2^18-element blocks into one buffer on one thread (complex32 sum at n = 1024 4.5 ms,
+        // NumPy's complex64 0.44; session 11).
+        const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
+        std::vector<W> row_sum(rows);
+        std::atomic<bool> ok{true};
+        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+            const uint64_t i0 = t * tl, i1 = std::min(rows, i0 + tl);
+            std::vector<W> buf((i1 - i0) * cols);
+            if (!read_rows(m, i0, i1, buf.data())) {
+                ok = false;
+                return;
+            }
+            for (uint64_t i = i0; i < i1; ++i) {
+                W acc{};
+                const W* row = buf.data() + (i - i0) * cols;
+                for (uint64_t j = 0; j < cols; ++j) acc += row[j];
+                row_sum[i] = acc;
+            }
+        });
+        if (ok) {
+            W total{};
+            for (const W& r : row_sum) total += r;
+            return total;
+        }
     } else {
         const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
         std::vector<W> buf(std::min(block, rows) * cols);
