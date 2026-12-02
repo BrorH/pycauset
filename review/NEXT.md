@@ -182,7 +182,9 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64); after
   the 4,577 run: compare by tiled wide reads, half storage in the row reader by F16C spans,
   tiled half scalar ops for every operand, unit vectors under element-wise ops and dot (one-hot
-  proxies). Left: trace / diagonal (O(n): call overhead against NumPy's view), integer dot
+  proxies); after it (session 12): trace / diagonal readers (bit words, diagonal storage,
+  bulk half rounding; the IO trace's bookkeeping in one native call). Left: trace / diagonal (~1-2 us of Python layers over
+  NumPy's view: the wrappers and the always-on IO trace), integer dot
   with unit vectors (the result dtype depends on n, so no proxy), unit-vector comparisons (a bit
   result: the proxy fill would write words), widening integer ops on structured operands (the
   packed kernel takes operands of the result's element type only: uint16 S - S into int32 2.7

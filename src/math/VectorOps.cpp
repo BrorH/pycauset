@@ -19,6 +19,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"  // floats_to_halves
 #include <algorithm>
 #include <initializer_list>
 
@@ -247,10 +248,26 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         std::vector<W> buf(n);
         if (n) read(buf.data());
         if constexpr (std::is_same_v<T, bool>) {
-            auto& r = static_cast<DenseMatrix<bool>&>(*row);
-            for (uint64_t j = 0; j < n; ++j) r.set(0, j, buf[j] != 0);
+            // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
+            uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();
+            for (uint64_t j0 = 0; j0 < n; j0 += 64) {
+                uint64_t word = 0;
+                const uint64_t e = std::min<uint64_t>(64, n - j0);
+                for (uint64_t b = 0; b < e; ++b) word |= static_cast<uint64_t>(buf[j0 + b] != 0) << b;
+                w[j0 / 64] = word;
+            }
         } else {
             T* p = static_cast<DenseMatrix<T>&>(*row).data();
+            if constexpr (std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>) {
+                // Rounded as T(double) does (to float, then to half), the halves in bulk (F16C
+                // where present; the per-element conversion was most of a complex32 diagonal).
+                constexpr uint64_t kW = std::is_same_v<T, complex_half> ? 2 : 1;
+                std::vector<float> f(n * kW);
+                const double* src = reinterpret_cast<const double*>(buf.data());
+                for (uint64_t k = 0; k < n * kW; ++k) f[k] = static_cast<float>(src[k]);
+                cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n * kW);
+                return;
+            }
             for (uint64_t j = 0; j < n; ++j) {
                 if constexpr (std::is_integral_v<T>) p[j] = static_cast<T>(buf[j]);  // a's own values
                 else if constexpr (is_complex_storage_v<T>) p[j] = T(buf[j]);

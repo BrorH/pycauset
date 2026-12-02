@@ -19,6 +19,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -181,6 +182,17 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
+        if constexpr (std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>) {
+            // Gathered, then converted in bulk (one complex32 element at a time was ~40
+            // instructions: a 1024 diagonal 10 us, NumPy's complex64 1.7).
+            std::vector<In> raw(n);
+            for (uint64_t i = 0; i < n; ++i) {
+                const uint64_t r = r0 + i, c = c0 + i;
+                raw[i] = base[tr ? c * bc + r : r * bc + c];
+            }
+            logical_span<W>(raw.data(), dst, n, s, conj);
+            return;
+        }
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t r = r0 + i, c = c0 + i;
             dst[i] = value(base[tr ? c * bc + r : r * bc + c]);
@@ -199,7 +211,69 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
             const char* base = reinterpret_cast<const char*>(typed.data());
+            if constexpr (std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>) {
+                std::vector<In> raw(n);  // gathered, converted in bulk (as dense, above)
+                for (uint64_t i = 0; i < n; ++i) raw[i] = *reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i));
+                logical_span<W>(raw.data(), dst, n, s, conj);
+                return;
+            }
             for (uint64_t i = 0; i < n; ++i) dst[i] = value(*reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
+        }
+    } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+        // Stored values on the main diagonal, structural zeros (by the view rule) off it (get()
+        // is virtual: a float16 diagonal's trace was 11 us at n = 1024, NumPy 4.8).
+        if (r0 == c0) {
+            const In* d = typed.data() + r0;
+            for (uint64_t i = 0; i < n; ++i) dst[i] = value(d[i]);
+        } else {
+            const W z = logical_of<W>(In{}, s, conj);
+            for (uint64_t i = 0; i < n; ++i) dst[i] = z;
+        }
+    } else if constexpr (std::is_same_v<Src, BitScaledMatrix<In>>) {
+        // A cast view of causal bits (k C, C + cI): each cell from its bit's word, as cell() (the
+        // bits' get() per cell: diagonal of 2.5 C at n = 1024 15 us, NumPy 1.7).
+        if (typed.is_materialized()) {
+            for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
+            return;
+        }
+        const TriangularMatrix<bool>& b = typed.bits();
+        const char* base = reinterpret_cast<const char*>(b.data());
+        const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
+        const W vz = logical_of<W>(In(0), s, conj), v1 = logical_of<W>(typed.one(), s, conj),
+                v0 = logical_of<W>(typed.zero(), s, conj);
+        const auto dg = typed.diag();
+        const W vd = dg ? logical_of<W>(*dg, s, conj) : vz;
+        for (uint64_t i = 0; i < n; ++i) {
+            uint64_t r = r0 + i, c = c0 + i;
+            if (tr) std::swap(r, c);
+            if (hd ? r > c : r >= c) { dst[i] = vz; continue; }  // outside the stored region
+            if (r == c && dg) { dst[i] = vd; continue; }
+            const uint64_t bit = c - b.first_col(r);
+            const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r))[bit >> 6];
+            dst[i] = ((w >> (bit & 63)) & 1u) ? v1 : v0;
+        }
+    } else if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
+        // Bit storage: each bit read from its word (get() per bit, out of line and bounds-checked,
+        // was ~15 ns each: diagonal of a 1024 bool matrix 30 us, NumPy 2.8). Not subviews
+        // (typed_readable); a transpose swaps the stored index.
+        const char* base = reinterpret_cast<const char*>(typed.data());
+        const bool tr = typed.is_transposed();
+        const W one = logical_of<W>(true, s, conj), zero = logical_of<W>(false, s, conj);
+        for (uint64_t i = 0; i < n; ++i) {
+            uint64_t r = r0 + i, c = c0 + i;
+            if (tr) std::swap(r, c);
+            uint64_t row, bit;
+            if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
+                row = r * typed.stride_bytes();
+                bit = c;
+            } else {
+                const uint64_t f = typed.first_col(r);
+                if (c < f) { dst[i] = zero; continue; }
+                row = typed.get_row_offset(r);
+                bit = c - f;
+            }
+            const uint64_t w = reinterpret_cast<const uint64_t*>(base + row)[bit >> 6];
+            dst[i] = ((w >> (bit & 63)) & 1u) ? one : zero;
         }
     } else {
         for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);

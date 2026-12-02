@@ -534,7 +534,7 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         // Signed / narrow storage: the typed diagonal reader (exact: integer storage times an
         // integer factor wraps in the storage type, as below) and a plain sum. Per-element get()
         // took 8 us at n = 1024 (NumPy 2.2; session 11). uint64 values do not fit its int64.
-        if (int_like && dt != DataType::UINT64) {
+        if ((int_like && dt != DataType::UINT64) || dt == DataType::BIT) {  // bits: 0 / 1
             std::vector<int64_t> d(n);
             if (read_diagonal(m, d.data())) {
                 const bool narrow = dt != DataType::INT64 && n < (uint64_t{1} << 31);  // no int64 overflow
@@ -571,7 +571,12 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         std::vector<W> d(n);
         W acc = zero;
         if (read_diagonal(m, d.data())) {
-            for (const W& x : d) acc += x;
+            // Four accumulators (one serialised on the add's latency: ~1.5 us of a 1024 trace).
+            W a1 = zero, a2 = zero, a3 = zero;
+            uint64_t i = 0;
+            for (; i + 4 <= n; i += 4) { acc += d[i]; a1 += d[i + 1]; a2 += d[i + 2]; a3 += d[i + 3]; }
+            for (; i < n; ++i) acc += d[i];
+            acc = (acc + a1) + (a2 + a3);
         } else {
             for (uint64_t i = 0; i < n; ++i) acc += virt(i);
         }

@@ -1793,3 +1793,22 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (undefined). It now uses `mul_overflow` and raises OverflowError as any other overflow (the
   uint16 scalar-op promotion seen in ab061e7's run was already unsigned 64-bit).
   `test_checked_int64_elementwise_product_no_int128_overflow`.
+- diagonal / trace overhead (atlas medians 0.36x / 0.48x, NEXT §6): the bool diagonal result is
+  packed a word at a time (set() per bit); the diagonal reader reads dense bits, bit triangles
+  and cast views of causal bits (`k C`, `C + cI`) from their words, and a DiagonalMatrix from its
+  stored values (get() per element, out of line or virtual, 11-15 ns each); float16 /
+  complex32 diagonal results round in bulk (F16C); the half conversions are forced inline (GCC
+  called them through the PLT); bool traces take the typed reader; real / complex traces sum
+  with four accumulators; complex32 / float16 diagonals of dense and packed storage are
+  gathered, then converted in bulk (one complex32 element at a time was ~40 instructions). At
+  n = 1024: bool diagonal 30 -> ~4.5 us (NumPy 1.6-2.8), 2.5 C diagonal 15 -> 4.9, float16
+  DiagonalMatrix trace 15 -> 3.6 us (NumPy 4.7), bool trace 13 -> 4.2 (NumPy 3.1), complex32
+  dense diagonal / trace 11 -> 5.7 (NumPy 2). The IO trace's per-call bookkeeping (nesting depth, operand facts, the
+  kernel log) is one native call, `_trace_open` / `_trace_close`: ~2.6 -> ~1.6 us per traced
+  call (F-100's always-on contract kept). `test_diagonal_and_trace_fast_readers`.
+- complex32 / float16 matvec: a plain dense matrix is dotted in place (no tile copy), complex32
+  rows by an interleaved F16C kernel (x duplicated per part once per call: two FMAs per 8
+  floats, no per-step de-interleaving), and v @ A of a plain dense A by column blocks of the
+  stored rows (accumulators in L1, no transposing copy). At n = 1024: A @ v 0.31-0.34 ->
+  0.15 ms, v @ A 0.59 -> 0.31 ms (NumPy's complex64 0.06-0.14 on this noisy host; ~0.5x, the
+  half-conversion floor in NEXT). `test_half_matvec_interleaved_and_column_kernels`.

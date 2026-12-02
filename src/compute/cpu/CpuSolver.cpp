@@ -681,6 +681,76 @@ __attribute__((target("avx2,fma,f16c"))) void half_row_dot_f16c(const uint16_t* 
     out[0] = sr;
     out[1] = si;
 }
+// complex32 row times x with the halves left interleaved: xrr / xii hold each x_k's real /
+// imaginary part twice (re, re), so one product per 8 floats per stream, no de-interleaving
+// (the planar loop above permuted every step: 0.45 ns an element on one thread). With
+// A = sum h * xrr = (ar br, ai br, ...) and B = sum h * xii = (ar bi, ai bi, ...): the real part
+// is A's even lanes minus B's odd lanes, the imaginary part A's odd plus B's even.
+__attribute__((target("avx2,fma,f16c"))) void half_row_dot_c_f16c(const uint16_t* h, uint64_t cols, const float* xrr,
+                                                                    const float* xii, float* out) {
+    const uint64_t n = 2 * cols;
+    __m256 a1 = _mm256_setzero_ps(), a2 = a1, b1 = a1, b2 = a1;
+    uint64_t k = 0;
+    for (; k + 16 <= n; k += 16) {
+        const __m256 h0 = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + k)));
+        const __m256 h1 = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + k + 8)));
+        a1 = _mm256_fmadd_ps(h0, _mm256_loadu_ps(xrr + k), a1);
+        b1 = _mm256_fmadd_ps(h0, _mm256_loadu_ps(xii + k), b1);
+        a2 = _mm256_fmadd_ps(h1, _mm256_loadu_ps(xrr + k + 8), a2);
+        b2 = _mm256_fmadd_ps(h1, _mm256_loadu_ps(xii + k + 8), b2);
+    }
+    alignas(32) float A[8], B[8];
+    _mm256_store_ps(A, _mm256_add_ps(a1, a2));
+    _mm256_store_ps(B, _mm256_add_ps(b1, b2));
+    float sr = 0.0f, si = 0.0f;
+    for (int q = 0; q < 8; q += 2) {
+        sr += A[q] - B[q + 1];
+        si += A[q + 1] + B[q];
+    }
+    for (; k < n; k += 2) {
+        const float ar = detail::half_bits_to_float(h[k]), ai = detail::half_bits_to_float(h[k + 1]);
+        sr += ar * xrr[k] - ai * xii[k];
+        si += ar * xii[k] + ai * xrr[k];
+    }
+    out[0] = sr;
+    out[1] = si;
+}
+// y[j] = sum_i S[i][j] x_i over stored rows i in [0, srows) and columns [j0, j1) of a dense
+// half-precision storage S (row stride scols elements), accumulated in float into y (kW floats
+// per element, complex interleaved). The transposed product (v @ A of a plain dense A) by
+// column blocks: each block's accumulator stays in L1, every stored row is read once over the
+// blocks, and no reduction across tasks (it gathered columns through a transposing copy: v @ A
+// of complex32 at n = 1024 0.59 ms, NumPy's complex64 0.10). x: planar xr / xi.
+template <bool kC>
+__attribute__((target("avx2,fma,f16c"))) void half_columns_f16c(const uint16_t* S, uint64_t srows, uint64_t scols,
+                                                                 uint64_t j0, uint64_t j1, const float* xr,
+                                                                 const float* xi, float* y) {
+    constexpr uint64_t kW = kC ? 2 : 1;
+    const uint64_t n = (j1 - j0) * kW;
+    for (uint64_t k = 0; k < n; ++k) y[k] = 0.0f;
+    for (uint64_t i = 0; i < srows; ++i) {
+        const uint16_t* h = S + (i * scols + j0) * kW;
+        const __m256 vr = _mm256_set1_ps(xr[i]);
+        const __m256 vi = kC ? _mm256_setr_ps(-xi[i], xi[i], -xi[i], xi[i], -xi[i], xi[i], -xi[i], xi[i]) : vr;
+        uint64_t k = 0;
+        for (; k + 8 <= n; k += 8) {
+            const __m256 a = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + k)));
+            __m256 acc = _mm256_fmadd_ps(a, vr, _mm256_loadu_ps(y + k));
+            if constexpr (kC) acc = _mm256_fmadd_ps(_mm256_permute_ps(a, 0xB1), vi, acc);  // (ai, ar) * (-bi, bi)
+            _mm256_storeu_ps(y + k, acc);
+        }
+        for (; k < n; k += kW) {
+            const float ar = detail::half_bits_to_float(h[k]);
+            if constexpr (kC) {
+                const float ai = detail::half_bits_to_float(h[k + 1]);
+                y[k] += ar * xr[i] - ai * xi[i];
+                y[k + 1] += ai * xr[i] + ar * xi[i];
+            } else {
+                y[k] += ar * xr[i];
+            }
+        }
+    }
+}
 #endif
 template <bool kC>
 auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, const float*, float*) {
@@ -702,21 +772,70 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                       const std::vector<float>& xi, std::complex<double> sv, bool cj,
                       std::conditional_t<std::is_same_v<In, complex_half>, std::complex<double>, double>* y) {
     constexpr bool kC = std::is_same_v<In, complex_half>;
-    const auto dot = pick_half_row_dot<kC>();
+    auto dot = pick_half_row_dot<kC>();
+    // complex32 on F16C: the interleaved kernel over x duplicated per part (above).
+    std::vector<float> xrr, xii;
+#ifdef PYCAUSET_HAS_F16C_ROWS
+    if (kC && cpu_has_avx2_f16c()) {
+        xrr.resize(2 * cols);
+        xii.resize(2 * cols);
+        for (uint64_t k = 0; k < cols; ++k) {
+            xrr[2 * k] = xrr[2 * k + 1] = xr[k];
+            xii[2 * k] = xii[2 * k + 1] = xi[k];
+        }
+        dot = half_row_dot_c_f16c;
+    }
+#endif
+    const float* dx = xrr.empty() ? xr.data() : xrr.data();
+    const float* dy = xii.empty() ? xi.data() : xii.data();
     const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
     const uint64_t blocks = (rows + tr - 1) / tr;
     std::atomic<bool> ok{true};
+    // A plain dense matrix (no window: the entry's rule) is dotted in place, row by row; other
+    // classes copy a tile of stored rows first (raw_rows applies transposition and mirrors).
+    const In* in_place = nullptr;
+    if constexpr (std::is_same_v<M, DenseMatrix<In>>) {
+        if (!typed.is_transposed()) in_place = typed.data();
+#ifdef PYCAUSET_HAS_F16C_ROWS
+        // Transposed (v @ A): the stored rows scaled into column blocks (half_columns_f16c), at
+        // least 32 blocks (ParallelFor runs fewer inline) of whole AVX vectors where it can.
+        if (typed.is_transposed() && cpu_has_avx2_f16c()) {
+            constexpr uint64_t kW = kC ? 2 : 1;
+            const auto* S = reinterpret_cast<const uint16_t*>(typed.data());
+            const uint64_t w = std::max<uint64_t>(8, ((rows + 31) / 32 + 7) / 8 * 8);
+            ParallelForRange(0, rows, [&](size_t j0, size_t j1) {
+                std::vector<float> acc((j1 - j0) * kW);
+                half_columns_f16c<kC>(S, cols, rows, j0, j1, xr.data(), kC ? xi.data() : xr.data(), acc.data());
+                for (uint64_t j = j0; j < j1; ++j) {
+                    if constexpr (kC) {
+                        const std::complex<double> raw_y(acc[2 * (j - j0)], acc[2 * (j - j0) + 1]);
+                        y[j] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
+                    } else {
+                        y[j] = sv.real() * static_cast<double>(acc[j - j0]);
+                    }
+                }
+            }, w);
+            return true;
+        }
+#endif
+    }
     ParallelFor(0, blocks, [&](size_t blk) {
         const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
-        std::unique_ptr<In[]> raw(new In[(i1 - i0) * cols]);
-        if (!raw_rows<In>(typed, i0, i1, raw.get())) {
-            ok = false;
-            return;
+        std::unique_ptr<In[]> raw;
+        const uint16_t* hb;
+        if (in_place) {
+            hb = reinterpret_cast<const uint16_t*>(in_place + i0 * cols);
+        } else {
+            raw.reset(new In[(i1 - i0) * cols]);
+            if (!raw_rows<In>(typed, i0, i1, raw.get())) {
+                ok = false;
+                return;
+            }
+            hb = reinterpret_cast<const uint16_t*>(raw.get());
         }
-        const auto* hb = reinterpret_cast<const uint16_t*>(raw.get());
         for (uint64_t i = i0; i < i1; ++i) {
             float d[2];
-            dot(hb + (i - i0) * cols * (kC ? 2 : 1), cols, xr.data(), xi.data(), d);
+            dot(hb + (i - i0) * cols * (kC ? 2 : 1), cols, dx, dy, d);
             if constexpr (kC) {
                 const std::complex<double> raw_y(d[0], d[1]);
                 y[i] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;

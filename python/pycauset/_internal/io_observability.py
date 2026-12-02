@@ -52,10 +52,9 @@ class IOObservability:
         self._native = native
         # op -> (op, operand facts, kernels, timestamp); the record dict is built by last()
         self._last: dict[str, tuple[str, list[Any], list[str], float]] = {}
-        # Per thread: a traced op calling another traced op logs only the outer one, and the
-        # engine's kernel log is per thread too. One counter for the process dropped every
-        # other thread's traces while one call ran (review 3.8 C-12).
-        self._local = threading.local()
+        # Per thread (in the engine, `_trace_open`): a traced op calling another traced op logs
+        # only the outer one, and the engine's kernel log is per thread too. One counter for the
+        # process dropped every other thread's traces while one call ran (review 3.8 C-12).
         self._lock = threading.Lock()
 
     def clear(self) -> None:
@@ -73,37 +72,36 @@ class IOObservability:
             "timestamp": stamp,
         }
 
-    def trace(self, op: str, operands: list[Any]) -> _Trace:
+    def trace(self, op: str, operands: tuple[Any, ...]) -> _Trace:
         """Context manager recording `op`'s operands and the kernels the engine ran. A class,
         not a generator: it wraps every traced call (per-call overhead, F-096)."""
         return _Trace(self, op, operands)
 
 
 class _Trace:
-    __slots__ = ("obs", "op", "operands", "facts", "stamp", "outer")
+    __slots__ = ("obs", "op", "operands", "facts", "stamp")
 
-    def __init__(self, obs: IOObservability, op: str, operands: list[Any]) -> None:
+    def __init__(self, obs: IOObservability, op: str, operands: tuple[Any, ...]) -> None:
         self.obs, self.op, self.operands = obs, op, operands
-        self.outer = False
+        self.facts = None
 
     def __enter__(self) -> None:
-        local = self.obs._local
-        if getattr(local, "depth", 0):  # nested in a traced op of this thread: the outer logs
+        # One native call: None when nested in a traced op of this thread (the outer logs);
+        # otherwise the kernel log is started and each PyCauset operand's facts come back.
+        facts = self.obs._native._trace_open(self.operands)
+        if facts is None:
             return None
-        self.outer = True
-        self.facts = [_facts(o) for o in self.operands]
+        if None in facts:  # NumPy arrays, lists, block matrices: described here
+            facts = [f if f is not None else _facts(o) for f, o in zip(facts, self.operands)]
+        self.facts = facts
         self.stamp = time.time()
-        local.depth = 1
-        self.obs._native._debug_kernel_log_start()
         return None
 
     def __exit__(self, *exc: Any) -> bool:
-        if not self.outer:
+        if self.facts is None:
             return False
         obs = self.obs
-        kernels = obs._native._debug_kernel_log_stop()
-        obs._local.depth = 0
-        raw = (self.op, self.facts, kernels, self.stamp)
+        raw = (self.op, self.facts, obs._native._trace_close(), self.stamp)
         with obs._lock:  # "the last trace" is of any thread
             obs._last[self.op] = raw
             obs._last["__latest__"] = raw

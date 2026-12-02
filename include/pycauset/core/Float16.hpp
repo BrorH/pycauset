@@ -9,6 +9,14 @@ namespace pycauset {
 
 namespace detail {
 
+// The conversions are small and run per element in loops: forced inline (GCC left them as
+// out-of-line calls through the PLT: a complex32 diagonal of 1024 spent ~10 us in them).
+#if defined(_MSC_VER)
+#define PYCAUSET_HALF_INLINE __forceinline
+#else
+#define PYCAUSET_HALF_INLINE inline __attribute__((always_inline))
+#endif
+
 inline uint32_t float_to_bits(float v) {
     uint32_t out;
     std::memcpy(&out, &v, sizeof(out));
@@ -25,7 +33,7 @@ inline float bits_to_float(uint32_t v) {
 // so a loop of them would not vectorize). Bit-exact with IEEE binary16 round-to-nearest-even
 // (checked over every float and every half, session 11); a NaN keeps its payload's top bits
 // (at least one).
-inline uint16_t float_to_half_bits(float f) {
+PYCAUSET_HALF_INLINE uint16_t float_to_half_bits(float f) {
     uint32_t u = float_to_bits(f);
     const uint32_t sign = (u >> 16) & 0x8000u;
     u &= 0x7fffffffu;
@@ -43,7 +51,7 @@ inline uint16_t float_to_half_bits(float f) {
     return static_cast<uint16_t>((special & overflow) | (sub & subnormal & ~overflow) | (norm & ~subnormal & ~overflow) | sign);
 }
 
-inline float half_bits_to_float(uint16_t h) {
+PYCAUSET_HALF_INLINE float half_bits_to_float(uint16_t h) {
     const uint32_t o0 = static_cast<uint32_t>(h & 0x7fffu) << 13;
     const uint32_t e = o0 & (0x7c00u << 13);
     uint32_t o = o0 + ((127u - 15u) << 23);

@@ -36,7 +36,7 @@ def _traced(op: str, n_operands: int = 1):
             observer = deps.io_observer
             if observer is None:
                 return fn(*args, deps=deps, **kwargs)
-            with observer.trace(op, list(args[:n_operands])):
+            with observer.trace(op, args[:n_operands]):
                 return fn(*args, deps=deps, **kwargs)
         return inner
     return wrap

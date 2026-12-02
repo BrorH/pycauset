@@ -422,6 +422,38 @@ void bind_core_classes(py::module_& m) {
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });
     m.def("_debug_kernel_log_start", []() { pycauset::debug_trace::start_log(); });
     m.def("_debug_kernel_log_stop", []() { return pycauset::debug_trace::stop_log(); });
+    // The IO trace's per-call work in one call (F-100 is always on; in Python it cost ~2.6 us per
+    // traced call): on this thread's outermost traced call, start the kernel log and return each
+    // operand's facts (shape, dtype name, backing file or ":pending:"; None for a non-PyCauset
+    // operand, which Python describes); a nested call returns None and logs nothing.
+    static thread_local int trace_depth = 0;
+    m.def("_trace_open", [](const py::sequence& operands) -> py::object {
+        if (trace_depth) return py::none();
+        py::list facts(operands.size());
+        for (size_t i = 0; i < operands.size(); ++i) {
+            const py::handle o = operands[i];
+            if (py::isinstance<pycauset::MatrixBase>(o)) {
+                const auto& m = o.cast<const pycauset::MatrixBase&>();
+                const auto mp = m.shared_mapper();
+                facts[i] = py::make_tuple(py::make_tuple(m.rows(), m.cols()),
+                                          pycauset::dtype_name(m.get_data_type()),
+                                          (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
+            } else if (py::isinstance<pycauset::VectorBase>(o)) {
+                const auto& v = o.cast<const pycauset::VectorBase&>();
+                facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
+                                          pycauset::dtype_name(v.get_data_type()), v.get_backing_file());
+            } else {
+                facts[i] = py::none();
+            }
+        }
+        trace_depth = 1;
+        pycauset::debug_trace::start_log();
+        return facts;
+    }, py::arg("operands"));
+    m.def("_trace_close", []() {
+        trace_depth = 0;
+        return pycauset::debug_trace::stop_log();
+    });
     // Virtual per-element accessor counter (operation atlas): start resets and enables,
     // stop disables and returns the count since start.
     m.def("_debug_access_count_start", []() {

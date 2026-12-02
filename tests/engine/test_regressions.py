@@ -5494,3 +5494,69 @@ def test_checked_int64_elementwise_product_no_int128_overflow():
         _ = pc.matrix(neg) * pc.matrix(neg)
     small_vals = np.array([[-(2**31), 3]], dtype=np.int64)
     np.testing.assert_array_equal(np.asarray(pc.matrix(small_vals) * pc.matrix(small_vals)), small_vals * small_vals)
+
+
+def test_diagonal_and_trace_fast_readers():
+    # Diagonals and traces read bit words (dense bits, bit triangles, cast views of causal bits),
+    # a DiagonalMatrix's stored values, and round float16 / complex32 results in bulk; the trace
+    # sums with four accumulators. Every offset, transposes and factors against NumPy.
+    rng = np.random.default_rng(7)
+    n = 70
+    C = pc.causal_matrix(n)
+    for i in range(n):
+        for j in range(i + 1, n):
+            if rng.random() < 0.4:
+                C[i, j] = True
+    B = pc.matrix(rng.random((n, 67)) > 0.5)
+    T = pc.TriangularMatrix(n, dtype="bool", has_diagonal=True)
+    for i in range(n):
+        for j in range(i, n):
+            if rng.random() < 0.5:
+                T[i, j] = True
+    D16 = pc.DiagonalMatrix(n, dtype="float16")
+    for i in range(n):
+        D16[i, i] = rng.standard_normal()
+    Z = pc.matrix((rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)).astype(
+        "complex_float16")
+    views = []
+    for M in (C, B, T, D16, Z):
+        views += [M, M.T, M * 2.5, M.T * -3]
+    views += [C + pc.identity(n), (C - 2 * pc.identity(n)).T, C * 2]
+    for X in views:
+        a = np.asarray(X)
+        tol = 2e-3 if X.dtype in ("float16", "complex_float16") else 1e-12
+        for k in (-3, -1, 0, 1, 2, 5):
+            got = np.asarray(pc.diagonal(X, k))
+            np.testing.assert_allclose(got, np.diagonal(a, k), rtol=tol, atol=tol)
+        np.testing.assert_allclose(complex(pc.trace(X)), complex(np.trace(a)), rtol=tol, atol=tol * n)
+    assert pc.diagonal(B, 1).dtype == "bool"
+    assert int(pc.trace(B)) == int(np.trace(np.asarray(B)))
+
+
+
+def test_half_matvec_interleaved_and_column_kernels():
+    # complex32 / float16 A @ v reads a plain dense A in place (the interleaved complex kernel),
+    # v @ A of one by column blocks of the stored rows; views (factor, conj, transpose) and sizes
+    # off the vector width against NumPy in complex128.
+    rng = np.random.default_rng(1)
+    for n, m in ((1, 1), (5, 3), (37, 70), (300, 129), (260, 1024)):
+        a = (rng.standard_normal((n, m)) + 1j * rng.standard_normal((n, m))).astype(np.complex64)
+        A = pc.matrix(a).astype("complex_float16")
+        ar = np.asarray(A).astype(np.complex128)
+        X = pc.vector((rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64))
+        X = X.astype("complex_float16")
+        xr = np.asarray(X).astype(np.complex128)
+        Y = pc.vector((rng.standard_normal(m) + 1j * rng.standard_normal(m)).astype(np.complex64))
+        Y = Y.astype("complex_float16")
+        yr = np.asarray(Y).astype(np.complex128)
+        cases = [(X @ A, xr @ ar), (A @ Y, ar @ yr), ((A.T * 2.5) @ X, (ar.T * 2.5) @ xr),
+                 (A.conj().T @ X, ar.conj().T @ xr), (X @ A.conj(), xr @ ar.conj())]
+        for got, ref in cases:
+            assert got.dtype == "complex_float16"
+            g = np.asarray(got).astype(np.complex128)
+            assert np.abs(g - ref).max() <= 5e-3 * (np.abs(ref).max() + 1e-9)
+        F = pc.matrix(a.real).astype("float16")
+        fr = np.asarray(F).astype(np.float64)
+        fx = pc.vector(a.real[:, 0].copy()).astype("float16")
+        ref = np.asarray(fx).astype(np.float64) @ fr
+        assert np.abs(np.asarray(fx @ F).astype(np.float64) - ref).max() <= 5e-3 * (np.abs(ref).max() + 1e-9) + 1e-3
