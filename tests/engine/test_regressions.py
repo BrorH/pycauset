@@ -4692,3 +4692,25 @@ def test_grid_selections_read_rows_in_bulk(dt):
                     assert got.shape == want.shape and np.array_equal(got, want, equal_nan=True), (st, key)
     finally:
         A.N = old
+
+
+@pytest.mark.parametrize("dt", ["float32", "float64"])
+def test_symmetric_family_to_dense_in_one_pass(dt):
+    # Session 11: a symmetric / antisymmetric float matrix written out dense (a product's operand)
+    # went through a wide copy and a narrowing one; now its stored rows in one pass when it has
+    # no view. Values (the antisymmetric diagonal +0, F-078) and products against NumPy.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        for n in (1, 5, 70):
+            A.N = n
+            for st in ("symmetric", "antisymmetric"):
+                X = A.build(st, dt, A.reference(st, dt, 6), 6)
+                x = np.asarray(X)
+                d = np.asarray(X.copy())
+                assert np.array_equal(d, x) and not np.signbit(np.diag(d)).any() if st == "antisymmetric" else True
+                np.testing.assert_allclose(np.asarray(X @ X), x.astype(np.float64) @ x, rtol=1e-5, atol=1e-6)
+                np.testing.assert_allclose(np.asarray(X @ pc.matrix(x)), x.astype(np.float64) @ x, rtol=1e-5, atol=1e-6)
+    finally:
+        A.N = old

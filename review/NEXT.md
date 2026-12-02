@@ -62,7 +62,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 7,104 / 7,050 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `tools/build.sh` (all cores; it rebuilds sources edited during the build, so editing
@@ -169,8 +169,8 @@ Counts at the last commit: 7,104 / 7,050 / 48 / 5 (no xfails left; ctest has the
   inverse (?trtri), `compute_k` (one ?trtri), K_R end to end 2x NumPy, `C * 2 + 1` 2.4x
   (late session 11). Below NumPy in the panels: none. Eigensolvers on Pauli-Jordan operators: at
   parity (the same zheevd); beyond it needs a real skew-symmetric reduction (PLAN 6.7). TIMING.md
-  regenerated from a full run late in session 11 (4,942 of 14,321 below 0.9x; 5,554 earlier that night, after: vectors,
-  bool symmetric / diagonal paths, bounded widening without copies.
+  regenerated from a full run late in session 11: 4,942 of 14,321 cells below 0.9x (5,554 at the
+  start of the overnight run). Panel at n = 4000 below NumPy: v @ C only (0.78x at 10% density).
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has
   everything. Rules for new code from it: use `pycauset::int128` / `uint128` and `add_overflow`

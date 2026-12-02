@@ -659,6 +659,18 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
             if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a); m && plain)
                 return run<R, float>(*m, a, op, s, false, false, keep_structure);
         }
+        // A dense result from a symmetric / antisymmetric source without any view (the
+        // antisymmetric diagonal is then the +0 the stored-rows reader gives, as the generic
+        // reader's): the stored rows in bulk, one pass. The generic route copied it twice (a wide
+        // copy, then the narrowing one): S @ S of float64 symmetric at n = 384 spent as long in
+        // the conversions as in dgemm (0.4x NumPy; session 11).
+        if (!keep_structure && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
+            !a.is_transposed() && !a.is_subview()) {
+            if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a))
+                return run<R, double>(*m, a, op, s, false, false, false);
+            if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a))
+                return run<R, float>(*m, a, op, s, false, false, false);
+        }
     }
 #undef PYCAUSET_TRY_DENSE
 #undef PYCAUSET_TRY_TRI

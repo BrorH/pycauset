@@ -1608,4 +1608,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   with steps, or a slice with an index array) read each selected row once through the typed
   reader into the result's storage: C[::2, ::2] at n = 4000 60 -> 6.3 ms.
   `test_grid_selections_read_rows_in_bulk`.
+- Symmetric-family float matrices written out dense without a view (a product's operand): the
+  typed kernel from the stored rows in one pass (the generic route made a wide copy, then the
+  narrowing one). S @ S float64 at n = 384: 1.3 -> 1.0 ms (NumPy 0.5-0.6: the rest is the dense
+  dgemm both run); antisymmetric 0.4 -> 1.3x. `test_symmetric_family_to_dense_in_one_pass`.
 
