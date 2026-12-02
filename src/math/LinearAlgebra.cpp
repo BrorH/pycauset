@@ -714,6 +714,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     constexpr uint64_t kBlock = uint64_t{1} << 14;
     const uint64_t blocks = (n + kBlock - 1) / kBlock;
     std::vector<int128> part(std::max<uint64_t>(blocks, 1), int128{0});
+    std::atomic<bool> wide_overflow{false};  // a product or sum past 128 bits: past any dtype
     auto run = [&](auto xp, auto yp) {  // element readers: i -> int128
         ParallelFor(0, blocks, [&](size_t blk) {
             const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
@@ -722,8 +723,14 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
                 for (uint64_t i = i0; i < i1; ++i) acc += static_cast<int64_t>(xp(i)) * static_cast<int64_t>(yp(i));
                 part[blk] = int128{acc};
             } else {
-                int128 acc{0};
-                for (uint64_t i = i0; i < i1; ++i) acc += xp(i) * yp(i);
+                // uint64 products reach 2^128: checked (unchecked was undefined, UBSan session 12).
+                int128 acc{0}, p;
+                for (uint64_t i = i0; i < i1; ++i) {
+                    if (mul_overflow(xp(i), yp(i), &p) || add_overflow(acc, p, &acc)) {
+                        wide_overflow = true;
+                        return;
+                    }
+                }
                 part[blk] = acc;
             }
         });
@@ -754,7 +761,9 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
         run(rd(x, ua), rd(y, ub));
     }
     int128 total{0};
-    for (const auto& p : part) total += p;  // block order: deterministic
+    for (const auto& p : part)  // block order: deterministic
+        if (add_overflow(total, p, &total)) wide_overflow = true;
+    if (wide_overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     IntRange tr{total, total};
     if (bounded_int_dtype(tr, target) != target)
         throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
@@ -1846,9 +1855,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                                         : static_cast<int128>(hi_d);
                 std::vector<int128> p(m);
                 for (uint64_t i = 0; i < m; ++i) {
-                    p[i] = u64 ? static_cast<int128>(static_cast<uint64_t>(x[i])) * static_cast<uint64_t>(y[i])
-                               : static_cast<int128>(x[i]) * y[i];
-                    if (p[i] < lo || p[i] > hi) {
+                    // (uint64 products reach 2^128: checked, as in int_dot.)
+                    const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(x[i])),
+                                                         static_cast<int128>(static_cast<uint64_t>(y[i])), &p[i])
+                                          : mul_overflow(static_cast<int128>(x[i]), static_cast<int128>(y[i]), &p[i]);
+                    if (wide || p[i] < lo || p[i] > hi) {
                         throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                     }
                 }
@@ -1916,9 +1927,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                                     const W t = rows[(i - i0) * n + j];
                                     const W f = d_tri ? d[i] : d[j];
                                     if constexpr (std::is_same_v<W, int64_t>) {
-                                        const int128 v = u64 ? static_cast<int128>(static_cast<uint64_t>(f)) * static_cast<uint64_t>(t)
-                                                               : static_cast<int128>(f) * t;
-                                        if (v < lo || v > hi)
+                                        int128 v;
+                                        const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(f)),
+                                                                             static_cast<int128>(static_cast<uint64_t>(t)), &v)
+                                                              : mul_overflow(static_cast<int128>(f), static_cast<int128>(t), &v);
+                                        if (wide || v < lo || v > hi)
                                             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                                         typed.set(i, j, diag_elem_from_int<E>(v));
                                     } else {

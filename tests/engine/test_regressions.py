@@ -5609,3 +5609,52 @@ def test_complex32_structured_elementwise_keeps_structure():
                 if opname != "mul" or name in ("symmetric", "hermitian", "triangular", "strict", "diagonal"):
                     if name not in ("antisymmetric",) or P is X and Q is Y:
                         assert type(got).__name__ != "DenseMatrix", (name, opname)
+
+
+def test_symmetric_rows_signs_widening_and_grouped_extremes():
+    # The symmetric-rows kernel fixes each operand's sign per call (a factor -1, an antisymmetric
+    # transpose), reads narrower integer storage into a wider bounds dtype (uint16 S - S is
+    # int32), and packed extremes scan row groups (in parallel past ~2M stored elements).
+    rng = np.random.default_rng(5)
+
+    def sym(n, dtype, anti=False, lo=-100, hi=100):
+        cls = pc.AntiSymmetricMatrix if anti else pc.SymmetricMatrix
+        m = cls(n, dtype=dtype)
+        vals = rng.integers(lo, hi, (n, n))
+        pc._native._debug_fill(m, np.asarray((vals - vals.T) if anti else (vals + vals.T) // 2, dtype=np.complex128))
+        return m
+
+    n = 67
+    S1, S2 = sym(n, "int8"), sym(n, "int8")
+    K1, K2 = sym(n, "int16", anti=True), sym(n, "int16", anti=True)
+    U1, U2 = sym(n, "uint16", lo=0, hi=60000), sym(n, "uint16", lo=0, hi=60000)
+    pairs = ((S1, S2), (S1.T, S2), (S1 * -1, S2.T), (K1.T, K2), (K1 * -1, K2.T), (K1.T, K2.T), (U1, U2), (U1.T, U2))
+    for P, Q in pairs:
+        p = np.asarray(P).astype(np.int64)
+        q = np.asarray(Q).astype(np.int64)
+        for f in (lambda u, v: u + v, lambda u, v: u - v, lambda u, v: u * v):
+            got = f(P, Q)
+            np.testing.assert_array_equal(np.asarray(got).astype(np.int64), f(p, q))
+    assert (U1 - U2).dtype == "int32" and type(U1 - U2).__name__ == "SymmetricMatrix"
+    big = 2100  # n (n + 1) / 2 >= 2^21: grouped in parallel
+    for M in (sym(big, "int8"), sym(big, "int16", anti=True)):
+        a = np.asarray(M)
+        assert int(pc.max(M)) == int(a.max()) and int(pc.min(M)) == int(a.min())
+    T = pc.TriangularMatrix(big, dtype="float32", has_diagonal=False)
+    pc._native._debug_fill(T, np.triu(rng.standard_normal((big, big)) + 3, 1).astype(np.complex128))
+    t = np.asarray(T)
+    assert float(pc.max(T)) == float(t.max()) and float(pc.min(T)) == float(t.min())
+
+
+def test_uint64_products_past_128_bits_raise():
+    # uint64 dot / diagonal products of values near 2^64 reach 2^128, past int128: they were
+    # computed unchecked (undefined, UBSan) and now raise OverflowError like any other overflow.
+    big = np.array([2**64 - 1, 2**64 - 2], dtype=np.uint64)
+    v = pc.vector(big)
+    with pytest.raises(OverflowError):
+        _ = v @ v
+    D = pc.diag(big)
+    with pytest.raises(OverflowError):
+        _ = D @ D
+    small = np.array([2**32 - 1, 3], dtype=np.uint64)
+    assert int(pc.vector(small) @ pc.vector(small)) == int(small.astype(object) @ small.astype(object))

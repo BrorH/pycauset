@@ -858,18 +858,29 @@ std::optional<Extremes> packed_extremes(const MatrixBase& m, const M& p) {
     }
     const auto* base = static_cast<const uint8_t*>(p.require_mapper()->get_data());
     struct Part { T lo, hi; bool nan, any; };
-    std::vector<Part> part(n);
     const auto span = pick_minmax_span<T>();
-    ParallelFor(0, n, [&](size_t i) {
+    // Groups of whole rows of about equal element counts (row i holds n - i values): 64 groups
+    // in parallel above ~2M stored elements, else one pass. A task per row (results in adjacent
+    // slots) took int8 max of a 1024 symmetric matrix 28 -> 64 us on 4 threads (session 12).
+    const uint64_t total = n * (n + 1) / 2;
+    const uint64_t groups = total >= (uint64_t{1} << 21) ? std::min<uint64_t>(64, n) : 1;
+    std::vector<uint64_t> start(groups + 1, n);
+    start[0] = 0;
+    for (uint64_t g = 1, i = 0, acc = 0; g < groups; ++g) {
+        while (i < n && acc < g * (total / groups)) acc += n - i++;
+        start[g] = i;
+    }
+    std::vector<Part> part(groups);
+    ParallelFor(0, groups, [&](size_t g) {
         Part q{T(0), T(0), false, false};
-        const uint64_t first = i + skip + (anti ? 1 : 0);  // an antisymmetric diagonal reads as 0
-        if (first < n) {
+        for (uint64_t i = start[g]; i < start[g + 1]; ++i) {
+            const uint64_t first = i + skip + (anti ? 1 : 0);  // an antisymmetric diagonal reads as 0
+            if (first >= n) continue;
             const T* r = reinterpret_cast<const T*>(base + p.get_row_offset(i)) + (anti ? 1 : 0);
-            q.lo = q.hi = r[0];
+            if (!q.any) q.lo = q.hi = r[0], q.any = true;
             span(r, n - first, q.lo, q.hi, q.nan);
-            q.any = true;
         }
-        part[i] = q;
+        part[g] = q;
     });
     bool any = false, nan = false;
     T lo{}, hi{};

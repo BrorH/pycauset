@@ -1819,3 +1819,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the packed kernel). They were dense results through the general kernel: symmetric X + Y at
   n = 1024 5.4 -> 0.6 ms (NumPy's complex64 1.0-1.4), diagonal 4.9 ms -> 3 us.
   `test_complex32_structured_elementwise_keeps_structure`.
+- Symmetric-family element-wise (the symmetric-rows kernel): each operand's sign (a factor -1,
+  an antisymmetric transpose) is fixed per call, so the row loop has no per-element branch and
+  vectorizes; narrower integer storage is read into a wider bounds dtype (uint16 S - S is int32)
+  instead of the general kernel. Packed extremes scan row groups of equal size (one pass below
+  ~2M stored elements; a task per row was slower on 4 threads than one). At n = 1024: int8
+  S + S 0.66 -> 0.16 ms (NumPy 0.11; ~0.14 of it the two operands' extremes with the cache
+  off), uint16 S - S 2.9 -> 0.5 ms (NumPy 0.24), int8 max of a symmetric matrix 64 -> 26 us.
+  `test_symmetric_rows_signs_widening_and_grouped_extremes`.
+- UBSan (Sanitizers since ab061e7, a second report after the first fix): int_dot and the
+  diagonal product rules multiplied uint64 values in int128 unchecked (2^128 past int128); now
+  mul_overflow / add_overflow, an OverflowError past 128 bits. `test_uint64_products_past_128_bits_raise`.

@@ -519,6 +519,26 @@ namespace {
         else return static_cast<T>(z.real());
     }
 
+    // One stored row of the symmetric-rows kernel past its diagonal (k = 1 .. len - 1): z = op(+-x,
+    // +-y), the signs fixed per call (a factor -1, an antisymmetric transpose) so the loop has no
+    // per-element branch and vectorizes (with one, int8 S + S ran at 0.18x NumPy, n = 1024).
+    // Integer negation wraps, as the view rule's (ViewValue.hpp).
+    template <bool NA, bool NB, typename UA, typename UB, typename T, typename Op>
+    void sym_row(const UA* __restrict x, const UB* __restrict y, T* __restrict z, uint64_t len, Op op) {
+        auto neg = [](T v) -> T {
+            if constexpr (std::is_integral_v<T>)
+                return static_cast<T>(std::make_unsigned_t<T>(0) - static_cast<std::make_unsigned_t<T>>(v));
+            else return -v;
+        };
+        for (uint64_t k = 1; k < len; ++k) {
+            T u = static_cast<T>(x[k]);
+            T v = static_cast<T>(y[k]);
+            if constexpr (NA) u = neg(u);
+            if constexpr (NB) v = neg(v);
+            z[k] = static_cast<T>(op(u, v));
+        }
+    }
+
     // Kernel: packed complex32 (the complex_float16 counterpart of `packed` below; the structure
     // resolver keeps a complex32 structure only for this case). Contract: a, b and result one
     // packed class C of complex_half (triangular, diagonal or the symmetric family) with the same
@@ -721,18 +741,32 @@ namespace {
                         if (fa && !sa->is_antisymmetric()) dx = neg(dx);
                         if (fb && !sb->is_antisymmetric()) dy = neg(dy);
                         z[0] = anti_out ? T(0) : static_cast<T>(op(dx, dy));
-                        for (uint64_t k = 1; k < len; ++k) {
-                            T u = static_cast<T>(ma ? sa->mirror(x[k]) : x[k]);
-                            T v = static_cast<T>(mb ? sb->mirror(y[k]) : y[k]);
-                            if (fa) u = neg(u);
-                            if (fb) v = neg(v);
-                            z[k] = static_cast<T>(op(u, v));
-                        }
+                        // Real storage: the mirror is the identity or (antisymmetric) a negation,
+                        // so each operand is +-stored off the diagonal.
+                        const bool na = fa != (ma && sa->is_antisymmetric()), nb = fb != (mb && sb->is_antisymmetric());
+                        if (na && nb) sym_row<true, true>(x, y, z, len, op);
+                        else if (na) sym_row<true, false>(x, y, z, len, op);
+                        else if (nb) sym_row<false, true>(x, y, z, len, op);
+                        else sym_row<false, false>(x, y, z, len, op);
                     });
                     return true;
                 };
+                // Narrower integer storage into a wider integer result (the value-bounds dtype:
+                // uint16 S - S is int32, exact in it): the same rows, widened on read. Through the
+                // general kernel uint16 S - S took 2.9 ms at n = 1024, NumPy 0.24.
+                auto narrow = [&](auto* tag) -> bool {
+                    using U = std::remove_pointer_t<decltype(tag)>;
+                    if constexpr (std::is_integral_v<T> && sizeof(U) < sizeof(T)) {
+                        return run_sym(dynamic_cast<const SymmetricMatrix<U>*>(&a), dynamic_cast<const SymmetricMatrix<U>*>(&b));
+                    } else {
+                        return false;
+                    }
+                };
                 if (run_sym(dynamic_cast<const SymmetricMatrix<T>*>(&a), dynamic_cast<const SymmetricMatrix<T>*>(&b)) ||
-                    run_sym(dynamic_cast<const SymmetricMatrix<bool>*>(&a), dynamic_cast<const SymmetricMatrix<bool>*>(&b)))
+                    run_sym(dynamic_cast<const SymmetricMatrix<bool>*>(&a), dynamic_cast<const SymmetricMatrix<bool>*>(&b)) ||
+                    narrow(static_cast<int8_t*>(nullptr)) || narrow(static_cast<uint8_t*>(nullptr)) ||
+                    narrow(static_cast<int16_t*>(nullptr)) || narrow(static_cast<uint16_t*>(nullptr)) ||
+                    narrow(static_cast<int32_t*>(nullptr)) || narrow(static_cast<uint32_t*>(nullptr)))
                     return;
             }
         }
