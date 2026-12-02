@@ -159,9 +159,14 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
         std::atomic<bool> ok{true};
         ParallelFor(0, part.size(), [&](size_t t) {
             const uint64_t r0 = t * tile, r1 = std::min(rows, r0 + tile);
-            std::unique_ptr<T[]> raw(new T[(r1 - r0) * cols]);
-            if (!raw_rows<T>(typed, r0, r1, raw.get())) { ok = false; return; }
-            part[t] = chunk(raw.get(), (r1 - r0) * cols);
+            // A per-thread buffer kept between calls (this function's own: nothing nested shares
+            // it): a fresh 256 KB tile each time came back as fresh pages, whose faults were most
+            // of a float sum of a structured matrix (sum(2.5 C) 1.0 ms at n = 1024, NumPy 0.36;
+            // session 11). Same tiles, same chunks: the same values.
+            thread_local std::vector<T> raw;
+            if (raw.size() < (r1 - r0) * cols) raw.resize((r1 - r0) * cols);
+            if (!raw_rows<T>(typed, r0, r1, raw.data())) { ok = false; return; }
+            part[t] = chunk(raw.data(), (r1 - r0) * cols);
         });
         if (!ok) return std::nullopt;
         Acc acc{};

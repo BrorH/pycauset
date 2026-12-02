@@ -5432,3 +5432,23 @@ def test_compare_cast_view_with_a_scalar_by_its_bits():
                     got = op(P, k)
                     np.testing.assert_array_equal(np.asarray(got), op(p, k))
                     assert type(got) is type(op(S, k)), (k, op)
+
+
+def test_bulk_sum_reuses_its_tile_buffers():
+    # Session 11: bulk sums of structured matrices keep a per-thread tile buffer between calls
+    # (fresh 256 KB tiles paid their page faults each time); the tiles and chunks are unchanged,
+    # so repeated sums of matrices of different sizes give identical values.
+    rng = np.random.default_rng(37)
+    mats = []
+    for n in (50, 700, 90):
+        a = rng.standard_normal((n, n))
+        T = pc.TriangularMatrix(n, dtype="float64", has_diagonal=True)
+        pc._native._debug_fill(T, np.triu(a).astype(np.complex128))
+        S = pc.SymmetricMatrix(n, dtype="float32")
+        pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
+        mats += [(T, np.triu(a)), (S * 2.5, (np.triu(a) + np.triu(a, 1).T).astype(np.float32) * 2.5)]
+    first = [pc.sum(M) for M, _ in mats]
+    for _ in range(3):
+        assert [pc.sum(M) for M, _ in mats] == first
+    for (M, ref), s in zip(mats, first):
+        assert np.isclose(s, ref.astype(np.float64).sum(), rtol=1e-5, atol=1e-3)

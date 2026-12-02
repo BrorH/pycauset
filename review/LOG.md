@@ -1781,3 +1781,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   is the bits compared with 0 (!=, ==, >= or <) through the causal kernels: (2.5 C) >= 1 at n =
   1024 1.15 -> 0.19 ms (NumPy 0.37). Classes as for a stored float triangle.
   `test_compare_cast_view_with_a_scalar_by_its_bits`.
+- Bulk sums of structured matrices keep a per-thread tile buffer between calls (a fresh 256 KB
+  tile came back as fresh pages each time): the same tiles and chunks, the same values;
+  triangular float64 sum at n = 1024 ~0.25 ms (NumPy 0.31). `test_bulk_sum_reuses_its_tile_buffers`.
