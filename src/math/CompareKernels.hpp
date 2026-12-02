@@ -335,6 +335,60 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
             visit_dtype(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
                 if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                    // A plain symmetric / antisymmetric matrix: its stored upper rows hold every
+                    // value. The upper triangle's bits from them, the lower one by 64 x 64 bit
+                    // transposes (antisymmetric: the mirrored values' bits first, transposed down,
+                    // then the upper rows'). Through the tile reader, which mirrors element by
+                    // element: 0.4-0.58x NumPy at n = 1024 (session 11).
+                    if (const auto* sym = dynamic_cast<const SymmetricMatrix<T>*>(&m);
+                        sym && is_plain(m) && rows == cols &&
+                        (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC)) {
+                        // The integer k the dtype holds compares in the dtype (as below: it vectorizes).
+                        auto with_k = [&](auto kk) {
+                            const bool anti = sym->kind() == Structure::ANTISYMMETRIC;
+                            const auto* base = static_cast<const char*>(sym->require_mapper()->get_data());
+                            // Row i's bits from column i on, the bits below column i kept. (Inner
+                            // lambdas take `auto`: MSVC mis-resolves T in lambdas nested in generic ones.)
+                            auto upper_row = [&](size_t i, auto value) {
+                                const T* r = reinterpret_cast<const T*>(base + sym->get_row_offset(i));  // columns i ..
+                                uint64_t* w = words + i * stride;
+                                const uint64_t w0 = i / 64, e0 = std::min<uint64_t>(cols, (w0 + 1) * 64);
+                                uint64_t word = w[w0] & ((uint64_t{1} << (i % 64)) - 1);
+                                for (uint64_t j = i; j < e0; ++j) word |= static_cast<uint64_t>(cmp<O>(value(r[j - i], j == i), kk)) << (j % 64);
+                                w[w0] = word;
+                                if (e0 < cols) row_bits(w + w0 + 1, cols - e0, [&](uint64_t q) { return cmp<O>(value(r[e0 + q - i], false), kk); });
+                            };
+                            auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
+                            if (anti) {
+                                // The lower triangle: element (j, i) = mirror(stored(i, j)), j > i.
+                                ParallelFor(0, rows, [&](size_t i) {
+                                    // (the antisymmetric mirror, as SymmetricMatrix::mirror; hoisted out of its switch)
+                                    upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return on_diag ? V(0) : static_cast<V>(-v); });
+                                });
+                                // Only the strict upper part is moved down: the diagonal is the upper pass's.
+                                for (uint64_t i = 0; i < rows; ++i) words[i * stride + i / 64] &= ~(uint64_t{1} << (i % 64));
+                                mirror_upper_bits(words, stride, rows, par);
+                                for (uint64_t i = 0; i < rows; ++i) {  // the upper bits are rewritten below
+                                    uint64_t* w = words + i * stride;
+                                    const uint64_t w0 = i / 64;
+                                    w[w0] &= (uint64_t{1} << (i % 64)) - 1;
+                                    for (uint64_t q = w0 + 1; q < (cols + 63) / 64; ++q) w[q] = 0;
+                                }
+                            }
+                            // The antisymmetric diagonal is +0 whatever is stored (F-078).
+                            ParallelFor(0, rows, [&](size_t i) {
+                                upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return anti && on_diag ? V(0) : v; });
+                            });
+                            if (!anti) mirror_upper_bits(words, stride, rows, par);
+                        };
+                        bool done_k = false;
+                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                            if (std::in_range<T>(k)) { with_k(static_cast<T>(k)); done_k = true; }
+                        }
+                        if (!done_k) with_k(k);
+                        debug_trace::set_last("cpu.compare.scalar_symmetric");
+                        return 0;
+                    }
                     std::unique_ptr<MatrixBase> h;
                     const T* x = nullptr;
                     const bool few_long = rows < 32 && cols >= (uint64_t{1} << 15);

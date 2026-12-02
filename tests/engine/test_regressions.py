@@ -4509,3 +4509,29 @@ def test_structured_scalar_comparisons_in_their_structure(dt):
             for got, want in ((X > k, x > k), (X >= k, x >= k), (X < k, x < k), (X != k, x != k), (X == k, x == k)):
                 assert np.array_equal(np.asarray(got), want), (dt, type(X).__name__, k)
         assert type(X > 3) is type(X) and type(X == 3) is type(X)  # False on the zeros: the structure kept
+
+
+@pytest.mark.parametrize("dt", ["int8", "int16", "int32", "uint8", "float32", "float64"])
+def test_symmetric_family_scalar_comparisons_from_the_stored_rows(dt):
+    # Session 11: a symmetric / antisymmetric matrix against a scalar was read through the tile
+    # reader (mirroring element by element: 0.3-0.58x NumPy); now the upper rows' bits from the
+    # stored values and the lower triangle by 64 x 64 bit transposes (antisymmetric: the mirrored
+    # values' bits first). Against the matrix's own export (the class's mirror rule: the int8
+    # minimum's mirror wraps), sizes around the 64-bit blocks.
+    rng = np.random.default_rng(13)
+    for n in (5, 64, 70, 130):
+        for kind in ("symmetric", "antisymmetric"):
+            if kind == "antisymmetric" and dt.startswith("uint"):
+                continue
+            M = pc.SymmetricMatrix(n, dtype=dt) if kind == "symmetric" else pc.AntiSymmetricMatrix(n, dtype=dt)
+            lo = -128 if dt == "int8" else (0 if dt.startswith("uint") else -50)
+            for i in range(n):
+                for j in range(i if kind == "symmetric" else i + 1, n):
+                    v = rng.integers(lo, 50).item()
+                    M[i, j] = float(v) if dt.startswith("float") else v
+            if dt.startswith("float") and n > 5:
+                M[0, 3] = float("nan")
+            x = np.asarray(M)
+            for k in (0, 3, -2, 2.5, float("nan")):
+                for got, want in ((M > k, x > k), (M >= k, x >= k), (M < k, x < k), (M == k, x == k), (M != k, x != k)):
+                    assert np.array_equal(np.asarray(got), want), (kind, n, k)

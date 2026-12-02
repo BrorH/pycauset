@@ -1538,4 +1538,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   0.86 ms (NumPy 2.58); a 1024 x 1024 identity >= 3: 1.7 -> 0.02 ms; triangles 1.3-1.9x NumPy.
   F1.2 imports: measuring extremes while copying cost more than the later scan it saves (PLAN).
   `test_structured_scalar_comparisons_in_their_structure`.
+- Symmetric / antisymmetric matrices against a scalar (session 11): the upper rows' bits from the
+  stored values (an integer k the dtype holds compared in the dtype), the lower triangle by 64 x 64
+  bit transposes (antisymmetric: the mirrored values' bits first, transposed down, then the
+  upper rows'). They were read through the tile reader, which mirrors element by element:
+  symmetric 0.42-0.58x -> ~0.8-1.1x NumPy, antisymmetric 0.29-0.4x -> ~0.4-0.7x at n = 1024
+  (two passes and the transposes; noisy at 0.3 ms). `test_symmetric_family_scalar_comparisons_from_the_stored_rows`.
 
