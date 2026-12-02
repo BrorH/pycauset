@@ -519,23 +519,40 @@ static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
             std::vector<Acc> part(std::max<uint64_t>(blocks, 1), Acc(0));
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+                // 256 viewed values of each operand into small buffers, then a reduction the
+                // compiler vectorizes with several accumulators (omp simd): one accumulator per
+                // product ran at the add latency (a scaled complex128 dot 2.1 ms at 2^20, NumPy
+                // 0.35; session 11).
+                constexpr uint64_t kChunk = 256;
                 if constexpr (kComplexAcc) {
+                    double pr[kChunk], pi[kChunk], qr[kChunk], qi[kChunk];
                     double sr = 0.0, si = 0.0;
-                    for (uint64_t i = i0; i < i1; ++i) {
-                        const std::complex<double> p = view_value(x[i], sa, ca), q = view_value(y[i], sb, cb);
-                        sr += p.real() * q.real() - p.imag() * q.imag();  // NumPy's plain product
-                        si += p.real() * q.imag() + p.imag() * q.real();
+                    for (uint64_t c0 = i0; c0 < i1; c0 += kChunk) {
+                        const uint64_t len = std::min(kChunk, i1 - c0);
+                        for (uint64_t k = 0; k < len; ++k) {
+                            const std::complex<double> p = view_value(x[c0 + k], sa, ca), q = view_value(y[c0 + k], sb, cb);
+                            pr[k] = p.real(); pi[k] = p.imag(); qr[k] = q.real(); qi[k] = q.imag();
+                        }
+#pragma omp simd reduction(+ : sr, si)
+                        for (uint64_t k = 0; k < len; ++k) {
+                            sr += pr[k] * qr[k] - pi[k] * qi[k];  // NumPy's plain product
+                            si += pr[k] * qi[k] + pi[k] * qr[k];
+                        }
                     }
                     part[blk] = Acc(sr, si);
                 } else {
-                    double s0 = 0.0, s1 = 0.0;
-                    uint64_t i = i0;
-                    for (; i + 2 <= i1; i += 2) {
-                        s0 += view_value(x[i], sa, ca).real() * view_value(y[i], sb, cb).real();
-                        s1 += view_value(x[i + 1], sa, ca).real() * view_value(y[i + 1], sb, cb).real();
+                    double pv[kChunk], qv[kChunk];
+                    double s0 = 0.0;
+                    for (uint64_t c0 = i0; c0 < i1; c0 += kChunk) {
+                        const uint64_t len = std::min(kChunk, i1 - c0);
+                        for (uint64_t k = 0; k < len; ++k) {
+                            pv[k] = view_value(x[c0 + k], sa, ca).real();
+                            qv[k] = view_value(y[c0 + k], sb, cb).real();
+                        }
+#pragma omp simd reduction(+ : s0)
+                        for (uint64_t k = 0; k < len; ++k) s0 += pv[k] * qv[k];
                     }
-                    for (; i < i1; ++i) s0 += view_value(x[i], sa, ca).real() * view_value(y[i], sb, cb).real();
-                    part[blk] = s0 + s1;
+                    part[blk] = s0;
                 }
             });
             Acc acc(0);

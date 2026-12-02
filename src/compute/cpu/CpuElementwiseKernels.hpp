@@ -416,6 +416,33 @@ namespace {
     template <typename T, typename Op, typename Range, typename Write>
     bool rows_binary(const MatrixBase& a, const MatrixBase& b, uint64_t rows, uint64_t cols, Op op, Range range,
                      Write write) {
+        // Many rows: tiles of about 16K elements, each loaded and computed by one task in its own
+        // cache-sized buffers. One pair of block buffers of 2^18 elements, fresh each call, cost
+        // their page faults (more than the arithmetic: X / X of a 1024 x 1024 float64 triangle
+        // 2.1 ms, NumPy's dense 0.7; session 11).
+        if (rows >= 64) {
+            const T* pa = in_place_rows<T>(a, rows, cols);
+            const T* pb = in_place_rows<T>(b, rows, cols);
+            const uint64_t tile = std::max<uint64_t>(1, (uint64_t{1} << 14) / std::max<uint64_t>(cols, 1));
+            std::atomic<bool> ok{true};
+            ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
+                const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
+                std::vector<T> la, lb;
+                if ((!pa && !load_rows<T>(a, i0, i1, cols, la)) || (!pb && !load_rows<T>(b, i0, i1, cols, lb))) {
+                    ok = false;
+                    return;
+                }
+                const T* xa = pa ? pa + i0 * cols : la.data();
+                const T* xb = pb ? pb + i0 * cols : lb.data();
+                for (uint64_t i = i0; i < i1; ++i) {
+                    const T* x = xa + (i - i0) * cols;
+                    const T* y = xb + (i - i0) * cols;
+                    const auto [lo, hi] = range(i);
+                    for (uint64_t j = lo; j < hi; ++j) write(i, j, static_cast<T>(op(x[j], y[j])));
+                }
+            });
+            return ok;
+        }
         const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
         std::vector<T> ba, bb;
         for (uint64_t i0 = 0; i0 < rows; i0 += block) {

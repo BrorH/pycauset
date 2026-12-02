@@ -1591,4 +1591,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   3 - x of a uint8 vector (into int16) 0.72 -> 0.19 ms at 2^20 with the derived cache off (the
   bounds scan included), -x 0.40 -> 0.2. Structured, viewed and bit operands keep the widening.
   `test_widened_scalar_ops_in_one_pass`.
+- The element-wise rows kernel (structured and mixed-dtype operands): with 64 rows or more, each
+  task loads its own tile of about 16K elements into small buffers (one pair of 2^18-element
+  block buffers, fresh each call, paid their page faults): X / X of a 1024 x 1024 float64 triangle
+  2.1 -> 0.78 ms (parity), symmetric / antisymmetric / identity 0.25-0.5x -> 0.45-0.83x (the
+  mirror of the lower half remains). Dots of scaled views: the viewed values into small buffers,
+  then a vectorized reduction (complex128 at 2^20: 2.1 -> 1.4 ms). The container restarted
+  during a full timing run (lost; rerun).
 
