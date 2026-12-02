@@ -1726,3 +1726,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   entry writes a causal triangle out once for both operands). n = 4000 causal set: C.T @ C
   91 -> 54 ms, C @ C.T 95 -> 37 (NumPy's float32 175 / 157; the 64 MB int32 result's page faults
   are most of the rest). `test_bit_gram_products_and_word_ranges`.
+- Atlas timing, full run: 4,577 of 14,321 cells below 0.9x (4,738 before).
