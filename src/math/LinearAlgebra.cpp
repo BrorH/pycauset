@@ -185,8 +185,9 @@ static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const M
 
 // Normaliser rule: A^T op B^T for dense A, B of one shape is (A op B)^T. The kernel then reads
 // both operands contiguously and the result is returned viewed transposed, as NumPy keeps
-// column order (strided reads made dense.T + dense.T 0.27x NumPy). Bit and complex32 storage
-// are their own classes and go the general way.
+// column order (strided reads made dense.T + dense.T 0.27x NumPy; complex32 too since its dense
+// class is the generic one: X.T + Y.T 19 -> ~3 ms at n = 1024, session 11). Bit storage is its
+// own class and goes the general way.
 template <typename Op>
 static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const MatrixBase& b,
                                                    const std::string& result_file, Op op) {
@@ -195,7 +196,7 @@ static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const Ma
     if (!a.is_transposed() || !b.is_transposed() || a.is_subview() || b.is_subview()) return nullptr;
     if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
     for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
-        if (dt == DataType::BIT || dt == DataType::COMPLEX_FLOAT16) return nullptr;
+        if (dt == DataType::BIT) return nullptr;
     }
     const auto at = a.transpose();
     const auto bt = b.transpose();
@@ -220,9 +221,6 @@ static std::unique_ptr<MatrixBase> lower_pair(const MatrixBase& a, const MatrixB
     if (!(lower(a) || lower(b)) || upper(a) || upper(b)) return nullptr;
     // + and -: the other operand must have no upper part either (lower or diagonal).
     if (!multiply && !((lower(a) || diag(a)) && (lower(b) || diag(b)))) return nullptr;
-    for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
-        if (dt == DataType::COMPLEX_FLOAT16) return nullptr;
-    }
     const auto at = a.transpose();
     const auto bt = b.transpose();
     return op(*at, *bt)->transpose();

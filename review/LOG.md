@@ -1663,3 +1663,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   ms, NumPy 0.065) and ~ (1.06 -> 0.075); norm(I * s) is |s| sqrt(n), O(1) (0.45 ms); the
   half-precision matvec rule leaves identities to the product's scaling rule (complex32 I @ v
   5.5 -> 0.11 ms). `test_identity_and_diagonal_fill_paths`.
+- tiles_and_spans: large work in fewer than 32 row tiles (a 1024 x 1024 matrix in 64-row tiles
+  is 16) is split into column spans for 32 tasks, ParallelFor's floor below which it runs inline:
+  complex32 element-wise with views ran on one thread (X.conj() + Y.conj() at n = 1024 15.8 ->
+  6.6 ms, scaled 17 -> 6.5; every tiles_and_spans kernel with few row tiles gains). A.T op B.T
+  and the lower-triangle rule take complex32 too (its dense class is the generic one since 4.1e):
+  X.T + Y.T 21.6 -> 3.7 ms. `test_complex32_elementwise_views_and_transposed_pairs`.

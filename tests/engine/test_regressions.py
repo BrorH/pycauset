@@ -4926,3 +4926,27 @@ def test_identity_and_diagonal_fill_paths():
         got = M @ v
         assert got.dtype == "complex_float16"
         np.testing.assert_allclose(np.asarray(got), np.asarray(v) * s, rtol=1e-3)
+
+
+def test_complex32_elementwise_views_and_transposed_pairs():
+    # Session 11: complex32 element-wise with views ran on one thread (16 tasks of 64-row tiles
+    # for n = 1024, below ParallelFor's floor of 32: tiles_and_spans now splits columns), and
+    # A.T op B.T / lower triangles excluded complex32 from the transposed rules (its dense class
+    # is the generic one now). Values against NumPy on the complex32 grid, rounded once.
+    rng = np.random.default_rng(21)
+    n = 600
+    a = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)
+    b = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)
+    X, Y = pc.matrix(a, dtype="complex_float16"), pc.matrix(b, dtype="complex_float16")
+    x, y = np.asarray(X).astype(np.complex128), np.asarray(Y).astype(np.complex128)
+    for P, Q, p, q in ((X.T, Y.T, x.T, y.T), (X.conj(), Y.conj(), x.conj(), y.conj()), (X * 2, Y * 2, x * 2, y * 2),
+                       (X.T, Y, x.T, y)):
+        for f in (lambda u, v: u + v, lambda u, v: u - v, lambda u, v: u * v):
+            got = f(P, Q)
+            assert got.dtype == "complex_float16"
+            np.testing.assert_allclose(np.asarray(got), f(p, q), rtol=2e-3, atol=2e-3)
+    T = pc.TriangularMatrix(n, dtype="complex_float16", has_diagonal=True)
+    pc._native._debug_fill(T, np.triu(x))
+    L = T.T
+    got = L + L
+    np.testing.assert_allclose(np.asarray(got), np.tril(x.T) * 2, rtol=2e-3, atol=2e-3)  # (dense: StructureResolver)

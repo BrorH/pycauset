@@ -235,7 +235,14 @@ namespace pycauset::cpu_detail {
     // (fn may take a fifth argument, the task's index below tiles_and_spans_tasks(...).)
     inline uint64_t tiles_and_spans_count(uint64_t rows, uint64_t cols, uint64_t tile) {
         const uint64_t row_tiles = (rows + tile - 1) / tile;
-        return row_tiles >= 32 ? 1 : std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
+        if (row_tiles >= 32) return 1;
+        uint64_t spans = std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
+        // Large work in few row tiles (a 1024 x 1024 matrix in 64-row tiles is 16): enough spans
+        // for 32 tasks, ParallelFor's floor below which it runs inline (16 tasks ran complex32
+        // views on one thread, 15 ms; session 11). Spans of at least 256 columns.
+        if (rows * cols >= (uint64_t{1} << 18))
+            spans = std::max(spans, std::min((32 + row_tiles - 1) / row_tiles, std::max<uint64_t>(cols / 256, 1)));
+        return spans;
     }
     inline uint64_t tiles_and_spans_tasks(uint64_t rows, uint64_t cols, uint64_t tile) {
         return (rows + tile - 1) / tile * tiles_and_spans_count(rows, cols, tile);
