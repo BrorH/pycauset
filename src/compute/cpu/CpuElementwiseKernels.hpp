@@ -664,14 +664,25 @@ namespace {
                     auto* rb = static_cast<uint8_t*>(tr->require_mapper()->get_data());
                     const auto* abytes = reinterpret_cast<const uint8_t*>(ta->data());
                     const auto* bbytes = reinterpret_cast<const uint8_t*>(tb->data());
+                    // The table as t0 + x c1 + y c2 + x y c3 (exact: its values are op of 0 / 1, small
+                    // integers), over bits unpacked a byte at a time: vectorizes (a bit pair at a time
+                    // ran C + D at 0.3x NumPy's bool add, n = 1024; session 11).
+                    using A = std::conditional_t<std::is_integral_v<T>, int64_t, T>;
+                    const A t0 = A(tab[0]), c1 = A(tab[2]) - t0, c2 = A(tab[1]) - t0, c3 = A(tab[3]) - A(tab[2]) - A(tab[1]) + t0;
                     ParallelFor(0, rows, [&](size_t i) {
                         const uint64_t len = ta->row_bits(i);
                         const auto* wa = reinterpret_cast<const uint64_t*>(abytes + ta->get_row_offset(i));
                         const auto* wb = reinterpret_cast<const uint64_t*>(bbytes + tb->get_row_offset(i));
                         T* __restrict out = reinterpret_cast<T*>(rb + tr->get_row_offset(i));
-                        for (uint64_t k = 0; k < len; ++k) {
-                            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
-                            out[k] = tab[2 * x + y];
+                        bool ua[256], ub[256];
+                        for (uint64_t k0 = 0; k0 < len; k0 += 256) {
+                            const uint64_t m = std::min<uint64_t>(256, len - k0);
+                            unpack_bits(wa, k0, m, ua);
+                            unpack_bits(wb, k0, m, ub);
+                            for (uint64_t k = 0; k < m; ++k) {
+                                const A x = A(ua[k]), y = A(ub[k]);
+                                out[k0 + k] = static_cast<T>(t0 + x * c1 + y * c2 + x * y * c3);
+                            }
                         }
                     });
                     return;

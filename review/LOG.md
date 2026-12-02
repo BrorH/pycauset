@@ -1612,4 +1612,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   typed kernel from the stored rows in one pass (the generic route made a wide copy, then the
   narrowing one). S @ S float64 at n = 384: 1.3 -> 1.0 ms (NumPy 0.5-0.6: the rest is the dense
   dgemm both run); antisymmetric 0.4 -> 1.3x. `test_symmetric_family_to_dense_in_one_pass`.
+- Two causal matrices + - *: the bit-triangles kernel takes its 4-value table as t0 + x c1 + y c2
+  + x y c3 (exact: small integers) over bits unpacked eight at a time (it extracted a bit pair at
+  a time). No measurable gain: C + D is an int32 triangle (bit arithmetic counts in int32), and
+  its output's page faults dominate (n = 4000: 32 MB, 6-8 ms; NumPy's bool add writes 16 MB of
+  bools, 2.1 ms). The lever is F1.4b (counting in int8), recorded in PLAN.
 
