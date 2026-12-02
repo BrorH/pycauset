@@ -358,7 +358,9 @@ By default, `pycauset` manages backing files automatically. Files are stored in 
 Whole-matrix results (determinant, trace, norms, eigenvalues, and, while at most 64 MiB, the
 inverse, eigenvectors and factorizations) are cached on the matrix and saved with it: a loaded
 matrix answers them without recomputing. They are restored only by the same PyCauset build and
-only for the exact bytes they were computed from; any write to the matrix drops them.
+only for the exact bytes they were computed from; any write to the matrix drops them. A scaled,
+transposed or conjugated view of the same storage is answered from them where the quantity
+follows (`det(2 * A)` from `det(A)`, `inv(A.T)` as a view of `inv(A)`; [[guides/Storage and Memory|Storage and Memory]]).
 
 
 # Matrix Hierarchy

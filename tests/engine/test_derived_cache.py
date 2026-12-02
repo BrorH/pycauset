@@ -347,3 +347,121 @@ def test_D4_saved_sections_are_never_served_stale(tmp_path):
     assert _hits() == before
     np.testing.assert_allclose(np.sort_complex(_to_np(pc.eigvals(tampered))), np.sort_complex(np.linalg.eigvals(a)))
     assert _hits() == before + 1  # the eigenvalue section is still trusted
+
+
+def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
+    # PLAN L4 (maintainer, session 12): a view's quantity comes from another view's cached one
+    # (m = r * op(m0)), within a few roundings of computing it; transposition alone is exact.
+    rng = np.random.default_rng(31)
+    a = rng.standard_normal((40, 40)) + 4 * np.eye(40)
+    A = pc.matrix(a)
+    det = complex(pc.determinant(A))
+    sl = pc.slogdet(A)
+    pc.trace(A), pc.sum(A), pc.norm(A, 1), pc.norm(A, "fro"), pc.matrix_rank(A)
+    ev = np.asarray(pc.eigvals(A))
+    sv = np.asarray(pc.svdvals(A))
+    inv = np.asarray(pc.inv(A))
+    before = _hits()
+    # Transposition: the same answers, bit for bit (det(A.T) = det(A), norm_1(A.T) = norm_inf(A)).
+    assert complex(pc.determinant(A.T)) == det
+    assert float(pc.norm(A.T, np.inf)) == float(pc.norm(A, 1))
+    np.testing.assert_array_equal(np.asarray(pc.eigvals(A.T)), ev)
+    np.testing.assert_array_equal(np.asarray(pc.inv(A.T)), inv.T)
+    assert _hits() >= before + 4
+    # Complex factors on complex storage (a real matrix times a complex number is new storage).
+    z = a + 0.5j * rng.standard_normal((40, 40))
+    Z = pc.matrix(z)
+    for f in (pc.determinant, pc.slogdet, pc.trace, pc.sum, pc.matrix_rank, pc.eigvals, pc.svdvals, pc.inv):
+        f(Z)
+    pc.norm(Z, 1), pc.norm(Z, np.inf)  # (the transposed views' 1-norm is Z's inf-norm)
+    for X, x in ((A * 2.5, a * 2.5), (A * -0.75, a * -0.75), (Z * 1.5j, z * 1.5j), (Z * (-2 + 1j), z * (-2 + 1j)),
+                 (Z.conj() * 0.5, z.conj() * 0.5), (Z.conj().T, z.conj().T)):
+        before = _hits()
+        assert complex(pc.determinant(X)) == pytest.approx(np.linalg.det(x), rel=1e-12)
+        s, l = pc.slogdet(X)
+        ws, wl = np.linalg.slogdet(x)
+        assert complex(s) == pytest.approx(complex(ws), abs=1e-12) and float(l) == pytest.approx(wl, rel=1e-13)
+        assert complex(pc.trace(X)) == pytest.approx(np.trace(x), rel=1e-13)
+        assert complex(pc.sum(X)) == pytest.approx(np.sum(x), rel=1e-12, abs=1e-12)
+        assert float(pc.norm(X, 1)) == pytest.approx(np.linalg.norm(x, 1), rel=1e-14)
+        assert float(pc.norm(X.T, np.inf)) == pytest.approx(np.linalg.norm(x, 1), rel=1e-14)
+        assert int(pc.matrix_rank(X)) == 40
+        np.testing.assert_allclose(np.sort_complex(np.asarray(pc.eigvals(X))), np.sort_complex(np.linalg.eigvals(x)),
+                                   rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(np.asarray(pc.svdvals(X)), np.linalg.svd(x, compute_uv=False), rtol=1e-12)
+        np.testing.assert_allclose(np.asarray(pc.inv(X)), np.linalg.inv(x), rtol=1e-12, atol=1e-14)
+        assert _hits() >= before + 10  # every one derived, none computed
+        assert complex(pc.determinant(X)) == complex(pc.determinant(X))  # cached: the same bits again
+    _ = sl, sv
+    # A write drops the records with every other entry.
+    A[0, 0] = 100.0
+    a[0, 0] = 100.0
+    assert complex(pc.determinant(A * 2.0)) == pytest.approx(np.linalg.det(2 * a), rel=1e-12)
+
+
+def test_L4_closures_share_answers_across_scalings_and_dtypes():
+    # Pauli-Jordan conventions: i/2 (C - C^T), (C - C^T), 0.5 (C - C^T) are one pattern times a
+    # factor (float64 and complex128 share answers).
+    rng = np.random.default_rng(32)
+    n = 60
+    up = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+    c = up.astype(float)
+    iD = 0.5j * (C - C.T)
+    w = np.asarray(pc.eigvals(iD))
+    np.testing.assert_allclose(np.sort(w.real), np.sort(np.linalg.eigvals(0.5j * (c - c.T)).real), atol=1e-10)
+    before = _hits()
+    for k, X in ((0.5, 0.5 * (C - C.T)), (-1j, -1j * (C - C.T)), (0.25j, 0.25j * (C - C.T))):
+        x = k * (c - c.T)
+        np.testing.assert_allclose(np.sort_complex(np.round(np.asarray(pc.eigvals(X)), 8)),
+                                   np.sort_complex(np.round(np.linalg.eigvals(x), 8)),
+                                   atol=1e-10)
+        np.testing.assert_allclose(np.asarray(pc.svdvals(X)), np.linalg.svd(x, compute_uv=False), atol=1e-10)
+    assert _hits() >= before + 3 or not native._get_lazy()  # (eager closures are separate storage)
+
+
+def test_L4_eigvalsh_reverses_for_negative_factors_and_integers_only_transpose():
+    rng = np.random.default_rng(33)
+    h = rng.standard_normal((30, 30))
+    h = h + h.T
+    H = pc.matrix(h)
+    pc.eigvalsh(H)
+    before = _hits()
+    np.testing.assert_allclose(np.asarray(pc.eigvalsh(H * -3.0)), np.linalg.eigvalsh(-3 * h), rtol=1e-12, atol=1e-12)
+    assert _hits() == before + 1
+    # A dense matrix that is not symmetric: eigvalsh reads one triangle, so A.T is computed.
+    g = rng.standard_normal((30, 30))
+    G = pc.matrix(g)
+    pc.eigvalsh(G)
+    np.testing.assert_allclose(np.asarray(pc.eigvalsh(G.T)), np.linalg.eigvalsh(g.T), rtol=1e-12, atol=1e-12)
+    # Integer views: only a transposition (an integer factor wraps as NumPy's).
+    k = rng.integers(-5, 5, (8, 8)).astype(np.int32)
+    K = pc.matrix(k)
+    pc.trace(K), pc.sum(K)
+    before = _hits()
+    assert int(pc.trace(K.T)) == int(np.trace(k)) and int(pc.sum(K.T)) == int(k.sum())
+    assert _hits() == before + 2
+    assert int(pc.trace(K * 3)) == int(np.trace(3 * k))
+
+
+def test_L4_integer_closures_join_float64_and_det_beyond_double_range():
+    # C - C^T (int8) is computed in float64 for eigenvalues, so its answers serve its float and
+    # complex scalings; det(k A) with k^n outside double range keeps the exponent apart.
+    rng = np.random.default_rng(34)
+    n = 50
+    up = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+    c = up.astype(float)
+    pc.eigvals(C - C.T), pc.svdvals(C - C.T)
+    before = _hits()
+    X, x = 0.5j * (C - C.T), 0.5j * (c - c.T)
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvals(X)).real), np.sort(np.linalg.eigvals(x).real), atol=1e-10)
+    np.testing.assert_allclose(np.asarray(pc.svdvals(X)), np.linalg.svd(x, compute_uv=False), atol=1e-10)
+    assert _hits() == before + 2 or not native._get_lazy()
+    assert int(pc.sum(C - C.T)) == 0  # integer sums stay exact (computed)
+    a = rng.standard_normal((200, 200))
+    A = pc.matrix(a)
+    pc.determinant(A)
+    before = _hits()
+    assert complex(pc.determinant(A * 0.01)) == pytest.approx(np.linalg.det(0.01 * a), rel=1e-12)  # 0.01**200 = 0
+    assert _hits() == before + 1

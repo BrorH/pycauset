@@ -198,6 +198,20 @@ stored value at once. Any write to the matrix (`A[i, j] = x`, a slice assignment
 `set_identity`) discards every stored value before the data changes, so an answer is always
 the one a fresh computation would give. Slices (`A[1:4, 2:6]`) are not cached.
 
+A scaled, transposed or conjugated view of the same storage is answered from a stored value
+without recomputing, where the quantity follows from it: with `det(A)` stored,
+`det(2.5 * A)` is `2.5**n * det(A)`, `pc.eigvals(-1j * A)` is `-1j * eigvals(A)` (in the
+same order), `pc.inv(A.T)` is a transposed view of the stored inverse and `pc.norm(A.T, 1)` is
+`pc.norm(A, np.inf)`. This covers `determinant`, `slogdet`, `trace`, `sum`, matrix norms,
+`matrix_rank` (default tolerance), `eigvals`, `eigvalsh` (real factors; reversed for a negative
+one; a transposition only for symmetric, Hermitian, diagonal and identity matrices),
+`svdvals` and `inv`, and the closures of a causal matrix (`0.5j * (C - C.T)`,
+`C - C.T`, `0.5 * (C - C.T)` are one pattern times a factor). float64 and complex128 views
+share values; integer and bool views share only through a transposition. A derived answer can
+differ from a fresh computation in the last digits (one or two roundings: `2.5**n` and the
+product), as NumPy's own results for `A` and `2.5 * A` do; a transposition alone gives the same
+bits. The derived answer is then stored for that view, so asking again returns the same value.
+
 `pc.save` writes the stored values (not the eigenvalue vectors) into the file, and `pc.load`
 brings them back: a determinant that took an hour is there again after loading. A write to the
 loaded matrix discards them as usual (the file itself never changes). They are only brought

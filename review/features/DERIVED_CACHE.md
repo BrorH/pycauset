@@ -10,6 +10,22 @@ Deviation from the design below, deliberately: entries are keyed on the exact vi
 derived through the view rules, so a hit is bit-identical to recomputation. D.4 (matrix-valued
 results) and D.5 (closures as expression nodes) are open.
 
+**L4, derived-value algebra (session 12, maintainer decision 3: allowed, within a few roundings,
+whenever deriving is cheaper):** the view rules of the table below are back, as a second
+lookup after the exact key misses (`include/pycauset/math/DerivedAlgebra.hpp`). Each computed
+answer also leaves a record under a key that names the storage, the quantity and its
+parameters as seen by the storage (ord 1 / inf swapped for a transposed view), the dtype class
+and the structure; any view of the storage, m = r * op(m0), then derives its answer from the
+record: sum / trace, det, slogdet, norms, matrix_rank (default tolerance), eigvals, eigvalsh
+(real r; a transposition only for symmetric / Hermitian / diagonal / identity classes),
+svdvals and inv (an O(1) view of the cached inverse). The derived answer is stored under the
+view's own key, so the view answers the same bits from then on; a transposition alone is exact.
+float64 and complex128 share records; integer and bool views share by transposition only,
+except for the quantities LAPACK computes in float64 (all but sums and inv) when the view's
+values are exactly k times a 0 / +-1 pattern (closures, cast views) or k = 1: eigvals(C - C^T)
+answers eigvals(0.5j * (C - C^T)). Records are not saved with files. det(k A) with k^n beyond
+double range keeps the exponent apart. Tests: `test_L4_*` in tests/engine/test_derived_cache.py.
+
 Replaces the removed Python cache (F-081: invalidated on `.set()` only, so `M[0,0] = 100`
 left `sum` and `det` stale; propagated values through `+` without computing them). The
 rule in CLAUDE.md becomes: no result caching outside this mechanism.

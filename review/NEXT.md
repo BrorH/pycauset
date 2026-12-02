@@ -290,7 +290,7 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
-- **Decided (maintainer, session 12; 1, 2, 4, 5, 6 done, 3 in progress; see LOG.md):**
+- **Decided (maintainer, session 12; all six done, see LOG.md):**
   1. Structural zeros under an infinite / nan view are 0 everywhere (export, `M[i, j]`,
      comparisons too, as the structured results already are): 0 times anything is 0 for a
      structural zero. A documented deviation from NumPy (it keeps the classes and dtypes small).

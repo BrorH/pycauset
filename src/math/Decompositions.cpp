@@ -1,6 +1,7 @@
 // Factorisations, solvers, eigen problems, matrix norms and rank, pinv and compute_k: the LAPACK
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
+#include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"
@@ -141,7 +142,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
     const MatrixBase& a, bool full_matrices, bool compute_uv)
 {
     if (!compute_uv) {
-        auto s = cached_vector(a, "svdvals", [&] { return std::get<1>(svd_compute(a, full_matrices, false)); });
+        auto s = derived_algebra::vector(a, derived_algebra::Rule::Svdvals, "svdvals", [&] { return std::get<1>(svd_compute(a, full_matrices, false)); });
         const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
         auto u = ObjectFactory::create_matrix(a.rows(), 0, dt, Structure::DENSE, "");
         auto vt = ObjectFactory::create_matrix(0, a.cols(), dt, Structure::DENSE, "");
@@ -246,7 +247,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
-    return cached_matrix(a, "inv", [&] { return inverse_compute(a); });  // PLAN D.4
+    return derived_algebra::inverse(a, "inv", [&] { return inverse_compute(a); });  // PLAN D.4, L4
 }
 
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
@@ -485,7 +486,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
 }
 
 double matrix_norm(const MatrixBase& a, const std::string& ord) {
-    return cached<double>(a, "norm", ord, [&] { return matrix_norm_compute(a, ord); });
+    return derived_algebra::scalar<double>(a, derived_algebra::Rule::Norm, "norm", ord, [&] { return matrix_norm_compute(a, ord); });
 }
 
 // NumPy's vector norms: p = inf (max |x|), -inf (min |x|), 0 (count of non-zeros), otherwise
@@ -521,7 +522,7 @@ static int64_t matrix_rank_compute(const MatrixBase& a, double tol) {
 int64_t matrix_rank(const MatrixBase& a, double tol) {
     char p[32];
     std::snprintf(p, sizeof p, "%a", tol);
-    return cached<int64_t>(a, "rank", p, [&] { return matrix_rank_compute(a, tol); });
+    return derived_algebra::scalar<int64_t>(a, derived_algebra::Rule::Rank, "rank", p, [&] { return matrix_rank_compute(a, tol); });
 }
 
 // Eigen decompositions, NumPy's eig / eigvals / eigh / eigvalsh: any dtype, structure and view
@@ -595,7 +596,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
 }
 
 std::unique_ptr<VectorBase> eigvals(const MatrixBase& in) {
-    return cached_vector(in, "eigvals", [&] { return eigvals_compute(in); });
+    return derived_algebra::vector(in, derived_algebra::Rule::Eigvals, "eigvals", [&] { return eigvals_compute(in); });
 }
 
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in);
@@ -623,7 +624,7 @@ static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
 }
 
 std::unique_ptr<VectorBase> eigvalsh(const MatrixBase& in) {
-    return cached_vector(in, "eigvalsh", [&] { return eigvalsh_compute(in); });
+    return derived_algebra::vector(in, derived_algebra::Rule::Eigvalsh, "eigvalsh", [&] { return eigvalsh_compute(in); });
 }
 
 // Moore-Penrose pseudoinverse, NumPy's pinv: A = U S V^H, A+ = V S+ U^H, singular values at or

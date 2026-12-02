@@ -1,3 +1,4 @@
+#include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Eigen.hpp"
 
@@ -54,7 +55,8 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
 }
 
 std::complex<double> determinant(const MatrixBase& matrix) {
-    return cached<std::complex<double>>(matrix, "det", "", [&] { return determinant_compute(matrix); });
+    return derived_algebra::scalar<std::complex<double>>(matrix, derived_algebra::Rule::Det, "det", "",
+                                                       [&] { return determinant_compute(matrix); });
 }
 
 static std::pair<std::complex<double>, double> slogdet_compute(const MatrixBase& matrix) {
@@ -78,7 +80,8 @@ static std::pair<std::complex<double>, double> slogdet_compute(const MatrixBase&
 }
 
 std::pair<std::complex<double>, double> slogdet(const MatrixBase& matrix) {
-    return cached<std::pair<std::complex<double>, double>>(matrix, "slogdet", "", [&] { return slogdet_compute(matrix); });
+    return derived_algebra::scalar<std::pair<std::complex<double>, double>>(matrix, derived_algebra::Rule::Slogdet, "slogdet", "",
+                                                                          [&] { return slogdet_compute(matrix); });
 }
 
 } // namespace pycauset

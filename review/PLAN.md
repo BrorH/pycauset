@@ -487,7 +487,9 @@ then L1 → L2 → F1 → L3 → L4 → L5 (only if measured worthwhile) → L6.
       ordered as it is built. Closed; `diagonal(A @ B)` (O(n^2)) is left as a possible
       consumer. Was next: L3.2
       `inv(A)` as a solve, L3.3 `matrix_power(C, k) @ v`, L3.4 sums `aA + bB` for matvec, `diagonal`.
-- [ ] L4 Property propagation through views and nodes (needs C++-owned properties)
+- [ ] L4 Property propagation through views and nodes (needs C++-owned properties). Its
+  derived-value half (a view's quantities from another view's cached ones) is built (session 12,
+  maintainer decision 3; DERIVED_CACHE.md "L4"); properties of expression nodes remain.
 - [ ] L5 Element-wise fusion via sum nodes (only after F-012; benchmark gate)
 - [ ] L6 Constant matrices, slice views
 

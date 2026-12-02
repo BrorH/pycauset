@@ -1,3 +1,4 @@
+#include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 
@@ -554,7 +555,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
 }
 
 ReductionValue sum(const MatrixBase& m) {
-    return cached<ReductionValue>(m, "sum", "", [&] { return sum_compute(m); });
+    return derived_algebra::scalar<ReductionValue>(m, derived_algebra::Rule::Linear, "sum", "", [&] { return sum_compute(m); });
 }
 
 static ReductionValue trace_eager(const MatrixBase& m);
@@ -654,7 +655,7 @@ static ReductionValue trace_eager(const MatrixBase& m) {
 }
 
 ReductionValue trace(const MatrixBase& m) {
-    return cached<ReductionValue>(m, "trace", "", [&] { return trace_compute(m); });
+    return derived_algebra::scalar<ReductionValue>(m, derived_algebra::Rule::Linear, "trace", "", [&] { return trace_compute(m); });
 }
 
 namespace {
