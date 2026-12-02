@@ -4593,3 +4593,32 @@ def test_packed_matvec_one_fused_pass_for_every_layout(dt):
                     assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
     finally:
         A.N = old
+
+
+@pytest.mark.parametrize("dt", ["int32", "float32", "float64", "complex_float32", "complex_float64"])
+def test_frobenius_norm_of_packed_storage(dt):
+    # Session 11: the norm of a triangle, a symmetric-family matrix or a diagonal read all n^2
+    # logical elements (0.14-0.6x NumPy for float / complex at n = 1024); now their stored
+    # values, the symmetric family's off-diagonal ones twice (a diagonal: O(n)). Against NumPy,
+    # with factor views.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        for n in (1, 7, 66):
+            A.N = n
+            for st in ("triangular", "strict_triangular", "symmetric", "antisymmetric", "hermitian", "skew_hermitian",
+                       "diagonal"):
+                try:
+                    X = A.build(st, dt, A.reference(st, dt, 4), 4)
+                except Exception:  # (the Hermitian kinds: complex dtypes only)
+                    continue
+                x = np.asarray(X).astype(np.complex128)
+                tol = 1e-5 if dt in ("float32", "complex_float32") else 1e-12
+                views = [(X, x), (X * 2.0, x * 2)] if dt != "int32" else [(X, x)]
+                if dt.startswith("complex"):
+                    views.append((X * (1 - 2j), x * (1 - 2j)))
+                for V, v in views:
+                    np.testing.assert_allclose(pc.norm(V), np.linalg.norm(v), rtol=tol, err_msg=f"{st} {n}")
+    finally:
+        A.N = old

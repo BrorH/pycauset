@@ -895,6 +895,13 @@ double block_sum_squares(const T* p, uint64_t len, double k) {
     }
     return sum_squares<T>(p, len, k);
 }
+// Any length: kDotBlock pieces in order (each BLAS call one thread, so the same for any thread count).
+template <typename T>
+double span_sum_squares(const T* p, uint64_t len, double k) {
+    double s = 0.0;
+    for (uint64_t o = 0; o < len; o += kDotBlock) s += block_sum_squares<T>(p + o, std::min<uint64_t>(kDotBlock, len - o), k);
+    return s;
+}
 }  // namespace
 
 double CpuSolver::frobenius_norm(const MatrixBase& m) {
@@ -934,6 +941,39 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
                 double sum = 0.0;
                 for (double q : part) sum += q;
                 return std::sqrt(sum);
+            }
+        }
+        // Packed storage (a triangle, the symmetric family, a diagonal; not a window): the stored
+        // values' squares, the symmetric family's off-diagonal ones twice (each stands for two
+        // elements; mirrors, signs and conjugation do not change a square). It read all n^2
+        // logical elements: 0.14-0.6x NumPy for float / complex at n = 1024 (session 11).
+        if constexpr (!std::is_same_v<T, bool> && !std::is_same_v<T, pycauset::float16_t> &&
+                      !std::is_same_v<T, pycauset::complex_half>) {
+            constexpr bool tri = std::is_same_v<M, TriangularMatrix<T>>, sym = std::is_same_v<M, SymmetricMatrix<T>>;
+            if constexpr (std::is_same_v<M, DiagonalMatrix<T>>) {
+                if (!typed.is_subview() && m.get_structure() == Structure::DIAGONAL) {
+                    debug_trace::set_last("cpu.norm.packed");
+                    return std::sqrt(span_sum_squares<T>(typed.data(), std::min(rows, cols), af));
+                }
+            } else if constexpr (tri || sym) {
+                if (!typed.is_subview() && rows == cols) {
+                    const auto* base = static_cast<const char*>(typed.require_mapper()->get_data());
+                    std::vector<double> part(rows, 0.0);
+                    ParallelFor(0, rows, [&](size_t i) {
+                        const uint64_t c0 = tri ? (typed.has_diagonal() ? i : i + 1) : i;
+                        if (c0 >= cols) return;
+                        const T* r = reinterpret_cast<const T*>(base + typed.get_row_offset(i));
+                        if constexpr (sym) {
+                            part[i] = span_sum_squares<T>(r, 1, af) + 2.0 * span_sum_squares<T>(r + 1, cols - c0 - 1, af);
+                        } else {
+                            part[i] = span_sum_squares<T>(r, cols - c0, af);
+                        }
+                    });
+                    debug_trace::set_last("cpu.norm.packed");
+                    double sum = 0.0;
+                    for (double q : part) sum += q;
+                    return std::sqrt(sum);
+                }
             }
         }
         // Structured, transposed-window and bit storage: stored values in bulk, a tile of rows

@@ -1565,4 +1565,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   0.26 -> 0.15; float64 triangular M @ v at n = 4000 2.18 -> 1.42 ms. CI's parallel build levels
   raised with the split units (Linux / Windows 4, macOS 2, C++ tests 3, ASan 2).
   `test_packed_matvec_one_fused_pass_for_every_layout`.
+- Frobenius norms of packed storage (session 11): a triangle's, a symmetric-family matrix's and a
+  diagonal's stored values (off-diagonal symmetric-family values twice: each stands for two
+  elements; squares ignore mirrors' signs and conjugation), in BLAS dot pieces of at most 8,192
+  (one thread each: the same result for any thread count). They read all n^2 logical elements:
+  float / complex at n = 1024 0.14-0.6x -> 0.5-2.6x NumPy; a diagonal O(n).
+  `test_frobenius_norm_of_packed_storage`.
 
