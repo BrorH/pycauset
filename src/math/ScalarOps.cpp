@@ -379,6 +379,24 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
 // The loop for one (In, R) pair: a function template, not a lambda nested in the dtype visits
 // (MSVC resolved R and its unsigned type from another instantiation there: int8 * 70000 into
 // int32 was computed through 16 bits on Windows; session 11).
+// z[q] = x[q] op c for q in [b, e), in uint64_t reduced to R's unsigned twin (exact mod 2^bits;
+// no promotion to int, which a uint16 product overflows). The op a template argument, so the loop
+// has no branch and vectorizes. (A function template, not a lambda: CLAUDE.md's MSVC rule.)
+template <ScalarOpKind O, typename R, typename In>
+void widened_loop(const In* __restrict x, R* __restrict z, uint64_t b, uint64_t e, std::make_unsigned_t<R> c) {
+    using U = std::make_unsigned_t<R>;
+    const uint64_t cc = c;
+    for (uint64_t q = b; q < e; ++q) {
+        const uint64_t v = static_cast<U>(static_cast<R>(x[q]));
+        uint64_t r;
+        if constexpr (O == ScalarOpKind::Add) r = v + cc;
+        else if constexpr (O == ScalarOpKind::Sub) r = v - cc;
+        else if constexpr (O == ScalarOpKind::RSub) r = cc - v;
+        else r = v * cc;
+        z[q] = static_cast<R>(static_cast<U>(r));
+    }
+}
+
 template <typename R, typename In>
 std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, ScalarOpKind op, int128 k) {
     using U = std::make_unsigned_t<R>;
@@ -393,19 +411,14 @@ std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, Sca
     const U uk = static_cast<U>(static_cast<uint64_t>(k));  // k mod 2^bits
     // (U operands promote to int when narrower than int: the products are taken in uint64_t, then
     // reduced, so no signed overflow.)
+    // The op chosen outside the loop (a switch per element kept it scalar: uint8 x + 3 into
+    // uint16 at 0.39x NumPy, session 12); in U, the result type's unsigned twin (exact mod 2^bits).
     for_each_span(n, [&](uint64_t b, uint64_t e) {
-        const In* __restrict xs = x;
-        R* __restrict zs = z;
-        for (uint64_t q = b; q < e; ++q) {
-            const uint64_t v = static_cast<U>(static_cast<R>(xs[q]));
-            uint64_t r;
-            switch (op) {
-                case ScalarOpKind::Add: r = v + uk; break;
-                case ScalarOpKind::Sub: r = v - uk; break;
-                case ScalarOpKind::RSub: r = uk - v; break;
-                default: r = v * uk; break;
-            }
-            zs[q] = static_cast<R>(static_cast<U>(r));
+        switch (op) {
+            case ScalarOpKind::Add: widened_loop<ScalarOpKind::Add, R, In>(x, z, b, e, uk); break;
+            case ScalarOpKind::Sub: widened_loop<ScalarOpKind::Sub, R, In>(x, z, b, e, uk); break;
+            case ScalarOpKind::RSub: widened_loop<ScalarOpKind::RSub, R, In>(x, z, b, e, uk); break;
+            default: widened_loop<ScalarOpKind::Mul, R, In>(x, z, b, e, uk); break;
         }
     });
     return res;
@@ -434,7 +447,7 @@ std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& 
         }
         return static_cast<R>(static_cast<U>(r));
     };
-    const R zero_val = f(0);
+    const R zero_val = f(0);  // (one value: the stored rows below take widened_loop)
     const auto* base = reinterpret_cast<const uint8_t*>(src.data());
     R* z = res->data();
     ParallelFor(0, n, [&](size_t i) {
@@ -442,7 +455,14 @@ std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& 
         R* __restrict zr = z + i * n;
         const In* __restrict x = reinterpret_cast<const In*>(base + src.get_row_offset(i));
         for (uint64_t j = 0; j < std::min(first, n); ++j) zr[j] = zero_val;
-        for (uint64_t j = first; j < n; ++j) zr[j] = f(static_cast<uint64_t>(static_cast<U>(static_cast<R>(x[j - first]))));
+        if (first >= n) return;
+        R* zs = zr + first;
+        const uint64_t len = n - first;
+        switch (op) {
+            case ScalarOpKind::Add: widened_loop<ScalarOpKind::Add, R, In>(x, zs, 0, len, uk); break;
+            case ScalarOpKind::Sub: widened_loop<ScalarOpKind::Sub, R, In>(x, zs, 0, len, uk); break;
+            default: widened_loop<ScalarOpKind::RSub, R, In>(x, zs, 0, len, uk); break;
+        }
     });
     return res;
 }

@@ -1851,3 +1851,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   its diagonal. A vector's view went through one row tile on one thread, an identity's through
   n^2 row reads: complex32 v * 2.5 + 3 of 2^20 elements 3.5 -> 1.4 ms (NumPy's complex64 0.7),
   I.T + 3 at n = 1024 3 -> 0.22 ms (NumPy 0.83). `test_half_scalar_ops_on_views_and_diagonal_classes`.
+- Scalar ops over storage, int8 / uint8 especially: apply_span's loop bound was a captured
+  reference, which an int8 / uint8 / bool store may alias, so it was reloaded every iteration
+  and the loop did not vectorize (1.4 ns an element); now a local. The flat symmetric path uses
+  apply_span (the op chosen outside the loop), skips zeroing a result it writes whole, and
+  runs on one thread below 1 MB; a narrower integer storage widens there too; the widened
+  dense / triangle kernels choose the op outside the loop; a transposed dense or triangular
+  source is computed in its storage's orientation and viewed transposed (not for conversions:
+  convert materializes, and svd of a transposed view recursed on the transposed result before
+  the guard). At n = 1024: int8 S + 3 0.71 -> 0.05 ms (NumPy 0.05), float32 S + 3 0.26 -> 0.13
+  (NumPy 0.33), int8 3 - A.T 0.30 -> 0.15, T.T + 3 0.38 -> 0.13 (NumPy 0.05-0.07).
+  `test_scalar_ops_flat_vectorized_and_transposed_in_storage_order`.

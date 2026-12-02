@@ -230,7 +230,11 @@ void apply_span(ScalarOpKind op, const In* __restrict src, R* __restrict out, ui
         const R s_local = sv;
         const int64_t k_local = k;
         const double f_local = f;
-        for (uint64_t q = 0; q < len; ++q) {
+        // The bound a local too: captured by reference, an int8 / uint8 / bool store may alias it,
+        // so it was reloaded every iteration and the loop did not vectorize (int8 S + 3 at 1.4 ns
+        // an element; ParallelUtils.hpp's note on char-typed stores).
+        const uint64_t n_local = len;
+        for (uint64_t q = 0; q < n_local; ++q) {
             In v = x[q];
             if constexpr (decltype(scaled_c)::value) {
                 if constexpr (std::is_same_v<In, bool>) {
@@ -359,21 +363,36 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                                                                   a.get_structure() == Structure::ANTISYMMETRIC)) {
         const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
         if (!anti || preserves_zero(op, s)) {
-            auto out = std::make_unique<SymmetricMatrix<R>>(rows, std::string(), anti ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
             // Same element type and no view (a transposed antisymmetric matrix is negated):
-            // the op over the packed storage, one element each (it went through get / set).
+            // the op over the packed storage, one element each (it went through get / set). It
+            // writes every byte (row padding included), so the result is not zeroed first (a
+            // reused 2 MB block's memset was ~40% of float32 S + 3 at n = 1024; session 12).
+            bool flat = false;
+            if constexpr (std::is_same_v<R, In> && !std::is_same_v<In, bool>)
+                flat = !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
+                       !(anti && a.is_transposed());
+            std::unique_ptr<SymmetricMatrix<R>> out;
+            {
+                std::optional<UninitializedStorage> u;
+                if (flat) u.emplace();
+                out = std::make_unique<SymmetricMatrix<R>>(rows, std::string(), anti ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
+            }
             if constexpr (std::is_same_v<R, In> && !std::is_same_v<In, bool>) {
                 const size_t bytes = out->require_mapper()->get_data_size();
-                if (!a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
-                    !(anti && a.is_transposed()) && src.require_mapper()->get_data_size() == bytes) {
+                if (flat && src.require_mapper()->get_data_size() == bytes) {
                     const In* x = src.data();
                     R* z = out->data();
-                    ParallelForRange(0, bytes / sizeof(R), [&](size_t k0, size_t k1) {
-                        const In* __restrict xr = x;
-                        R* __restrict zr = z;
-                        const R s_local = sv;
-                        for (size_t k = k0; k < k1; ++k) zr[k] = apply<R>(op, convert_in<R>(xr[k]), s_local);
-                    });
+                    // (apply_span: the op dispatched outside the loop, which vectorizes; the switch
+                    // per element did not: int8 S + 3 at 1.4 ns an element on one thread.)
+                    // Below 1 MB on one thread: the pool's wake-up cost more than the work (int8
+                    // S + 3 at n = 1024: 51 us on one thread, 99 on four).
+                    if (bytes < (size_t{1} << 20)) {
+                        apply_span<R, In>(op, x, z, bytes / sizeof(R), sv, 1, 1.0);
+                    } else {
+                        ParallelForRange(0, bytes / sizeof(R), [&](size_t k0, size_t k1) {
+                            apply_span<R, In>(op, x + k0, z + k0, k1 - k0, sv, 1, 1.0);
+                        });
+                    }
                     return out;
                 }
             }
@@ -381,8 +400,11 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             // the stored rows in parallel, each converted and mapped (serial get / set: 39 ms for an
             // n = 2000 antisymmetric float64, NumPy's 1j * A 26; session 11). An antisymmetric
             // result keeps a +0 diagonal (F-078).
+            // (Integer storage into a wider integer result too: the value-bounds dtype, exact in
+            // it; uint8 S - 3 into int16 read each element through the view, 0.64 ms at n = 1024.)
             if constexpr (!std::is_same_v<R, In> && !std::is_same_v<In, bool> &&
-                          (std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>)) {
+                          (std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>> ||
+                           (std::is_integral_v<R> && std::is_integral_v<In> && sizeof(R) > sizeof(In)))) {
                 if (!a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
                     !(anti && a.is_transposed())) {
                     const auto* in_base = static_cast<const char*>(src.require_mapper()->get_data());
@@ -392,7 +414,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                         const In* __restrict xr = reinterpret_cast<const In*>(in_base + src.get_row_offset(i));
                         R* __restrict zr = reinterpret_cast<R*>(out_base + out->get_row_offset(i));
                         const uint64_t len = cols - i;
-                        for (uint64_t k = 0; k < len; ++k) zr[k] = apply<R>(op, convert_in<R>(xr[k]), s_local);
+                        apply_span<R, In>(op, xr, zr, len, s_local, 1, 1.0);
                         if (anti) zr[0] = R(0);
                     });
                     return out;
@@ -453,6 +475,51 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                 apply_span<R, In>(op, p + begin, dst + begin, end - begin, sv, read.k, read.f);
             });
             return out;
+        }
+    }
+
+    // A transposed dense or triangular source (no window), dense result: computed in the storage's
+    // orientation and returned viewed transposed (A^T op k = (A op k)^T). The row tiles gathered
+    // the transpose element by element: int8 3 - A.T at n = 1024 0.3 ms, T.T + 3 0.38 ms, NumPy
+    // 0.05 (session 12). A triangle's empty part is the op of the logical zero (read once).
+    if constexpr ((std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, TriangularMatrix<In>>) && fast_pair &&
+                  !std::is_same_v<In, bool>) {
+        constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>>;
+        // Not for a conversion (convert multiplies by the integer 1: it materializes, and its
+        // callers need the logical orientation stored: svd of a transposed view recursed on the
+        // transposed result). A real `* 1` never gets here (an O(1) view before the kernels).
+        const bool conversion = op == ScalarOpKind::Mul && s.kind == ScalarArg::Kind::Int && !s.negative && s.u == 1;
+        if (!conversion && a.is_transposed() && !a.is_subview() && rows * cols > 1 && (!kTri || rows == cols)) {
+            const uint64_t sr = cols, sc = rows;  // the storage's shape
+            std::unique_ptr<DenseMatrix<R>> t;
+            {
+                UninitializedStorage u;  // every element is written below
+                t = std::make_unique<DenseMatrix<R>>(sr, sc, std::string());
+            }
+            R* td = t->data();
+            bool done = false;
+            if constexpr (!kTri) {
+                if (src.base_cols() == sc && src.base_rows() == sr) {
+                    const In* p = src.data();
+                    for_each_span(sr * sc, [&](uint64_t begin, uint64_t end) {
+                        apply_span<R, In>(op, p + begin, td + begin, end - begin, sv, read.k, read.f);
+                    });
+                    done = true;
+                }
+            } else {
+                const R z = apply<R>(op, convert_in<R>(read(0, 1)), sv);  // (0, 1) of a lower triangle: empty
+                const auto* base = reinterpret_cast<const uint8_t*>(src.data());
+                ParallelFor(0, sr, [&](size_t i) {
+                    const uint64_t first = std::min<uint64_t>(src.has_diagonal() ? i : i + 1, sc);
+                    R* zr = td + i * sc;
+                    std::fill(zr, zr + first, z);
+                    if (first < sc)
+                        apply_span<R, In>(op, reinterpret_cast<const In*>(base + src.get_row_offset(i)), zr + first,
+                                          sc - first, sv, read.k, read.f);
+                });
+                done = true;
+            }
+            if (done) return t->transpose();
         }
     }
 

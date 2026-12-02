@@ -5758,3 +5758,37 @@ def test_half_scalar_ops_on_views_and_diagonal_classes():
     neg = pc.IdentityMatrix(4, dtype="float16") * -2.0
     r = np.asarray(neg * 1.0)
     assert np.signbit(r[0, 1]) == np.signbit(np.float16(-2.0) * np.float16(0.0))
+
+
+def test_scalar_ops_flat_vectorized_and_transposed_in_storage_order():
+    # Scalar ops over packed / dense storage dispatch the op outside the loop (apply_span's bound
+    # a local: int8 stores no longer alias it), the widened kernels too, and a transposed dense or
+    # triangular source is computed in its storage's orientation then viewed transposed.
+    rng = np.random.default_rng(23)
+    n = 67
+    for dt, npdt in (("int8", np.int8), ("uint8", np.uint8), ("int16", np.int16), ("float32", np.float32)):
+        info = np.iinfo(npdt) if np.issubdtype(npdt, np.integer) else None
+        lo, hi = (info.min, info.max) if info else (-50, 50)
+        vals = rng.integers(lo, hi, (n, n), endpoint=True).astype(np.float64)
+        D = pc.matrix(vals.astype(npdt))
+        S = pc.SymmetricMatrix(n, dtype=dt)
+        pc._native._debug_fill(S, (np.triu(vals) + np.triu(vals, 1).T).astype(np.complex128))
+        T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=False)
+        pc._native._debug_fill(T, np.triu(vals, 1).astype(np.complex128))
+        for M in (D, S, T):
+            for X in (M, M.T, M * 2, M.T * 3):
+                x = np.asarray(X).astype(np.float64)
+                for f in (lambda u: u + 3, lambda u: u - 3, lambda u: 3 - u, lambda u: u * 2, lambda u: 300 - u):
+                    got = f(X)
+                    want = f(x)
+                    g = np.asarray(got).astype(np.float64)
+                    if info:
+                        np.testing.assert_array_equal(g, want)
+                    else:
+                        np.testing.assert_allclose(g, want, rtol=1e-6)
+    # A conversion (multiply by the integer 1) materializes in the logical orientation: svd of a
+    # transposed view recursed on a transposed result (session 12).
+    a = rng.standard_normal((5, 3))
+    np.testing.assert_allclose(np.asarray(pc.svdvals(pc.matrix(a).T)), np.linalg.svd(a.T, compute_uv=False))
+    t = np.triu(rng.standard_normal((4, 4))) + 4 * np.eye(4)
+    np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(t).T)), np.linalg.inv(t.T), rtol=1e-12, atol=1e-12)
