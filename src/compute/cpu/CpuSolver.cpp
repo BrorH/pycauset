@@ -544,6 +544,80 @@ auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, co
     return half_row_dot<kC>;
 }
 
+// Half-precision storage (float16 / complex32; the entry's half rule), any class the bulk
+// reader reads: tiles of stored rows (transposition and mirror applied: raw_rows), each row
+// converted and dotted with x in L1 (half_row_dot), then the view. An element is conj(raw * s)
+// when conjugated, else raw * s (ViewValue.hpp): y = conj(s) conj(R conj(x)), or s (R x). Tiles
+// of at most 8K elements: their buffers come back from the heap, not fresh pages. The blocked
+// complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08; session 11).
+// (Function templates, not lambdas nested in generic lambdas: CLAUDE.md's MSVC rule.)
+template <typename In, typename M>
+bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::vector<float>& xr,
+                      const std::vector<float>& xi, std::complex<double> sv, bool cj,
+                      std::conditional_t<std::is_same_v<In, complex_half>, std::complex<double>, double>* y) {
+    constexpr bool kC = std::is_same_v<In, complex_half>;
+    const auto dot = pick_half_row_dot<kC>();
+    const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
+    const uint64_t blocks = (rows + tr - 1) / tr;
+    std::atomic<bool> ok{true};
+    ParallelFor(0, blocks, [&](size_t blk) {
+        const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
+        std::unique_ptr<In[]> raw(new In[(i1 - i0) * cols]);
+        if (!raw_rows<In>(typed, i0, i1, raw.get())) {
+            ok = false;
+            return;
+        }
+        const auto* hb = reinterpret_cast<const uint16_t*>(raw.get());
+        for (uint64_t i = i0; i < i1; ++i) {
+            float d[2];
+            dot(hb + (i - i0) * cols * (kC ? 2 : 1), cols, xr.data(), xi.data(), d);
+            if constexpr (kC) {
+                const std::complex<double> raw_y(d[0], d[1]);
+                y[i] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
+            } else {
+                y[i] = sv.real() * static_cast<double>(d[0]);
+            }
+        }
+    });
+    return ok;
+}
+
+template <typename In>
+bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+    constexpr bool kC = std::is_same_v<In, complex_half>;
+    using Wd = std::conditional_t<kC, std::complex<double>, double>;
+    auto* out = dynamic_cast<DenseVector<Wd>*>(&result);
+    if (!out || m.is_subview() || m.get_data_type() != (kC ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16)) return false;
+    const std::complex<double> sv = m.get_scalar();
+    const bool cj = kC && m.is_conjugated();
+    if (!kC && sv.imag() != 0.0) return false;
+    const uint64_t rows = m.rows(), cols = m.cols();
+    std::vector<Wd> xw(cols);
+    if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return false;
+    std::vector<float> xr(cols), xi(kC ? cols : 0);
+    for (uint64_t k = 0; k < cols; ++k) {
+        if constexpr (kC) {
+            const std::complex<float> z(cj ? std::conj(xw[k]) : xw[k]);
+            xr[k] = z.real();
+            xi[k] = z.imag();
+        } else {
+            xr[k] = static_cast<float>(xw[k]);
+        }
+    }
+    bool readable = false, ok = true;
+    visit_matrix(m, [&](const auto& typed) {
+        if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
+            readable = true;
+            ok = half_matvec_rows<In>(typed, rows, cols, xr, xi, sv, cj, out->data());
+        }
+    });
+    if (!readable) return false;
+    if (!ok) throw std::logic_error("matrix_vector_multiply: half storage the bulk reader reads, not a tile");
+    out->set_scalar(1.0);
+    debug_trace::set_last(kC ? "cpu.matvec.half_c32" : "cpu.matvec.half_f16");
+    return true;
+}
+
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
@@ -812,70 +886,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                               : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
         return true;
     };
-    // Half-precision storage (float16 / complex32; the entry's half rule), any class the bulk
-    // reader reads: tiles of stored rows (transposition and mirror applied: raw_rows), each row
-    // converted and dotted with x in L1 (half_row_dot), then the view. An element is conj(raw * s) when
-    // conjugated, else raw * s (ViewValue.hpp): y = conj(s) conj(R conj(x)), or s (R x). Tiles of
-    // at most 8K elements: their buffers come back from the heap, not fresh pages. The blocked
-    // complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08; session 11).
-    auto half = [&](auto in_tag) -> bool {
-        using In = decltype(in_tag);
-        constexpr bool kC = std::is_same_v<In, complex_half>;
-        using Wd = std::conditional_t<kC, std::complex<double>, double>;
-        auto* out = dynamic_cast<DenseVector<Wd>*>(&result);
-        if (!out || m.is_subview() || m.get_data_type() != (kC ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16)) return false;
-        const std::complex<double> sv = m.get_scalar();
-        const bool cj = kC && m.is_conjugated();
-        if (!kC && sv.imag() != 0.0) return false;
-        const uint64_t cols = m.cols();
-        bool done = false;
-        visit_matrix(m, [&](const auto& typed) {
-            using M = std::decay_t<decltype(typed)>;
-            if constexpr (has_raw_rows_v<In, M>) {
-                std::vector<Wd> xw(cols);
-                if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return;
-                std::vector<float> xr(cols), xi(kC ? cols : 0);
-                for (uint64_t k = 0; k < cols; ++k) {
-                    if constexpr (kC) {
-                        const std::complex<float> z(cj ? std::conj(xw[k]) : xw[k]);
-                        xr[k] = z.real();
-                        xi[k] = z.imag();
-                    } else {
-                        xr[k] = static_cast<float>(xw[k]);
-                    }
-                }
-                const auto dot = pick_half_row_dot<kC>();
-                const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
-                const uint64_t blocks = (rows + tr - 1) / tr;
-                Wd* y = out->data();
-                std::atomic<bool> ok{true};
-                ParallelFor(0, blocks, [&](size_t blk) {
-                    const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
-                    std::unique_ptr<In[]> raw(new In[(i1 - i0) * cols]);
-                    if (!raw_rows<In>(typed, i0, i1, raw.get())) { ok = false; return; }
-                    const auto* hb = reinterpret_cast<const uint16_t*>(raw.get());
-                    for (uint64_t i = i0; i < i1; ++i) {
-                        float d[2];
-                        dot(hb + (i - i0) * cols * (kC ? 2 : 1), cols, xr.data(), xi.data(), d);
-                        if constexpr (kC) {
-                            const Wd raw_y(d[0], d[1]);
-                            y[i] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
-                        } else {
-                            y[i] = sv.real() * static_cast<double>(d[0]);
-                        }
-                    }
-                });
-                if (!ok) throw std::logic_error("matrix_vector_multiply: half storage the bulk reader reads, not a tile");
-                done = true;
-            }
-        });
-        if (done) {
-            out->set_scalar(1.0);
-            debug_trace::set_last(kC ? "cpu.matvec.half_c32" : "cpu.matvec.half_f16");
-        }
-        return done;
-    };
-    if (half(float16_t{}) || half(complex_half{})) return;
+    if (half_matvec<float16_t>(m, v, result) || half_matvec<complex_half>(m, v, result)) return;
     auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
     if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type())) {
         // (Dense operands of a half-precision result too: the entry's half rule. Half storage

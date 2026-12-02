@@ -693,6 +693,43 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
 // Not uint64 (no typed reader holds its values), and finite factors only: the row reader reads a
 // structural zero of an infinite view as 0 (User Guide: structural zeros), the general kernel's
 // conversion as 0 * inf = nan (review NEXT §6: the two disagree; this rule does not decide it).
+// (A function template per wide-type pair, not lambdas nested in the dtype visits: MSVC and
+// Clang resolved the inner one's types from another instantiation; CLAUDE.md. Static, as every
+// function here: each unit compiles its own operator, and one shared instantiation would serve
+// every unit's calls with the operator of whichever unit the linker kept.)
+template <typename X, typename Y>
+static std::unique_ptr<MatrixBase> diagonal_pair_t(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    const uint64_t n = a.rows();
+    std::vector<X> xd(n), xr(n);
+    std::vector<Y> yd(n), yr(n);
+    if (!read_diagonal(a, xd.data()) || !read_diagonal(b, yd.data()) || !read_rows(a, 0, 1, xr.data()) ||
+        !read_rows(b, 0, 1, yr.data()))
+        return nullptr;
+    auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+    uint64_t* words = out->data();
+    const uint64_t stride = out->stride_bytes() / 8, nw = (n + 63) / 64;
+    const uint64_t tail = n % 64 ? (uint64_t{1} << (n % 64)) - 1 : ~uint64_t{0};
+    uint64_t fill = 0;
+    std::vector<uint8_t> on(n);
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        fill = cmp<O>(xr[1], yr[1]) ? ~uint64_t{0} : 0;  // (0, 1): off the diagonal
+        for (uint64_t i = 0; i < n; ++i) on[i] = cmp<O>(xd[i], yd[i]) ? 1 : 0;
+        return 0;
+    });
+    ParallelFor(0, n, [&](size_t i) {
+        uint64_t* w = words + i * stride;
+        if (fill) {
+            for (uint64_t q = 0; q + 1 < nw; ++q) w[q] = fill;
+            w[nw - 1] = fill & tail;
+        }
+        const uint64_t bit = uint64_t{1} << (i % 64);
+        if (on[i]) w[i / 64] |= bit;
+        else w[i / 64] &= ~bit;
+    });
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     auto diag = [](const MatrixBase& m) {
         const Structure st = m.get_structure();
@@ -702,43 +739,24 @@ static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, co
                m.get_data_type() != DataType::UINT64 && m.rows() == m.cols();
     };
     if (!diag(a) || !diag(b) || a.rows() != b.rows() || a.rows() < 2) return nullptr;
-    const uint64_t n = a.rows();
+    // The wide types (wide_dtype): int64, float64 or complex128 (uint64 excluded above).
+    auto kind = [](DataType d) {
+        const DataType w = wide_dtype(d);
+        return w == DataType::INT64 ? 0 : w == DataType::FLOAT64 ? 1 : 2;
+    };
+    using C = std::complex<double>;
     std::unique_ptr<MatrixBase> res;
-    with_wide(wide_dtype(a.get_data_type()), [&](auto xt) {
-        using X = decltype(xt);
-        with_wide(wide_dtype(b.get_data_type()), [&](auto yt) {
-            using Y = decltype(yt);
-            if constexpr (!std::is_same_v<X, uint64_t> && !std::is_same_v<Y, uint64_t>) {
-                std::vector<X> xd(n), xr(n);
-                std::vector<Y> yd(n), yr(n);
-                if (!read_diagonal(a, xd.data()) || !read_diagonal(b, yd.data()) || !read_rows(a, 0, 1, xr.data()) ||
-                    !read_rows(b, 0, 1, yr.data()))
-                    return 0;
-                auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
-                uint64_t* words = out->data();
-                const uint64_t stride = out->stride_bytes() / 8, nw = (n + 63) / 64;
-                const uint64_t tail = n % 64 ? (uint64_t{1} << (n % 64)) - 1 : ~uint64_t{0};
-                with_op(op, [&](auto oc) {
-                    constexpr CompareOp O = decltype(oc)::value;
-                    const uint64_t fill = cmp<O>(xr[1], yr[1]) ? ~uint64_t{0} : 0;  // (0, 1): off the diagonal
-                    ParallelFor(0, n, [&](size_t i) {
-                        uint64_t* w = words + i * stride;
-                        if (fill) {
-                            for (uint64_t q = 0; q + 1 < nw; ++q) w[q] = fill;
-                            w[nw - 1] = fill & tail;
-                        }
-                        const uint64_t bit = uint64_t{1} << (i % 64);
-                        if (cmp<O>(xd[i], yd[i])) w[i / 64] |= bit;
-                        else w[i / 64] &= ~bit;
-                    });
-                    return 0;
-                });
-                res = std::move(out);
-            }
-            return 0;
-        });
-        return 0;
-    });
+    switch (kind(a.get_data_type()) * 3 + kind(b.get_data_type())) {
+        case 0: res = diagonal_pair_t<int64_t, int64_t>(a, b, op); break;
+        case 1: res = diagonal_pair_t<int64_t, double>(a, b, op); break;
+        case 2: res = diagonal_pair_t<int64_t, C>(a, b, op); break;
+        case 3: res = diagonal_pair_t<double, int64_t>(a, b, op); break;
+        case 4: res = diagonal_pair_t<double, double>(a, b, op); break;
+        case 5: res = diagonal_pair_t<double, C>(a, b, op); break;
+        case 6: res = diagonal_pair_t<C, int64_t>(a, b, op); break;
+        case 7: res = diagonal_pair_t<C, double>(a, b, op); break;
+        default: res = diagonal_pair_t<C, C>(a, b, op); break;
+    }
     if (res) debug_trace::set_last("cpu.compare.diagonal_pair");
     return res;
 }

@@ -411,6 +411,15 @@ std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, Sca
 }
 
 std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
+    // A transposed dense operand (no other view): A^T op k = (A op k)^T, computed over the storage
+    // in order and returned viewed transposed (NumPy keeps the column order too). It took the
+    // widened copy: -A.T of uint8 at n = 1024 2.6 ms, NumPy 0.05 (session 11).
+    if (a.get_structure() == Structure::DENSE && a.is_transposed() && !a.is_subview() &&
+        a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+        const auto at = a.transpose();
+        if (auto r = widened_scalar_dense(*at, op, k, dt)) return r->transpose();
+        return nullptr;
+    }
     if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.is_subview() || !is_int_dtype(a.get_data_type()) ||
         !is_int_dtype(dt) || a.rows() * a.cols() == 0)
         return nullptr;

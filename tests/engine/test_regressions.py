@@ -4877,3 +4877,22 @@ def test_diagonal_pair_compares_fill_and_diagonal():
             x, y = np.asarray(X), np.asarray(Y)
             for f in ops:
                 np.testing.assert_array_equal(np.asarray(f(X, Y)), f(x, y))
+
+
+@pytest.mark.parametrize("dt", ["uint8", "int8", "uint16", "uint32"])
+def test_widened_scalar_ops_of_a_transposed_operand(dt):
+    # Session 11: A.T op k (and -A.T) widening to a larger integer dtype is (A op k).T, computed
+    # over the storage in order and returned transposed (it took the widened copy: -A.T of uint8
+    # at n = 1024 2.6 ms, NumPy 0.05). Values and dtypes against the exact integers.
+    rng = np.random.default_rng(20)
+    info = np.iinfo(dt)
+    a = rng.integers(info.min, int(info.max) + 1, (37, 23), dtype=np.int64)
+    A = pc.matrix(a.astype(dt))
+    at = a.T
+    for got, want in ((-A.T, -at), (3 - A.T, 3 - at), (A.T + 300, at + 300), (A.T - 300, at - 300),
+                      (A.T * 1000, at * 1000)):
+        g = np.asarray(got)
+        assert g.shape == want.shape
+        np.testing.assert_array_equal(g.astype(np.int64), want)
+        lo, hi = np.iinfo(g.dtype).min, np.iinfo(g.dtype).max
+        assert lo <= want.min() and want.max() <= hi  # no wrapping

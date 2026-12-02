@@ -1648,3 +1648,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - tools/build.sh: a failed build still touches the files edited while it ran (the next build
   kept an object compiled from the old text: a rebuilt library without the edit, session 11);
   run one build at a time (two in one build directory raced, an error with no message).
+- CI (178f444) failed to build on macOS and Windows: the diagonal-pair compare used a generic
+  lambda's dtype aliases inside a nested lambda (Clang and MSVC alike). Now a function template
+  per wide-type pair, which must be static: each compare unit compiles its own operator into it,
+  and an external template instantiation was shared by all six units (every operator but one hit
+  "routed to the wrong unit"; Linux had linked one per unit by chance... it failed here only
+  after the refactor). The half-precision matvec moved into function templates too (same rule).
+- Integer scalar ops widening a transposed dense operand: A^T op k = (A op k)^T over the storage
+  in order (-A.T of uint8 at n = 1024 2.6 -> 0.37 ms, NumPy's wrapping 0.05; the bounds scan is
+  the rest). `test_widened_scalar_ops_of_a_transposed_operand`.
+- Atlas timing, full run: 4,738 of 14,321 cells below 0.9x (4,942 before).
