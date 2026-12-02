@@ -1732,3 +1732,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   kernel's element rules), compared per tile; the general kernel wrote both operands out whole
   first. complex32 triangle == triangle at n = 1024 25 -> 6 ms, complex64 / complex128 ~2.7-5.5
   ms (NumPy 1.8-2.4). `test_compare_wide_tiles_every_kind`.
+- Half-precision scalar ops with a dense result from a view, or from a triangle / diagonal under
+  an op that does not keep zeros (finite factors): tiles of rows read in float64 / complex128,
+  the op, rounded in spans; the wide path wrote an n x n complex128 intermediate first. complex32
+  triangle + 3 at n = 1024 12.5 -> 2.6 ms, views of dense 3.2-4.4 (NumPy's complex64 0.6-1.1).
+  `test_half_scalar_ops_from_any_operand_in_tiles` (a scaled half view's values are the stored
+  values times the factor in double, as before: not rounded to half first).

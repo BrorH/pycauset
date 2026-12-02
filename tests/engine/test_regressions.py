@@ -5199,3 +5199,42 @@ def test_compare_wide_tiles_every_kind():
                 p, q = np.asarray(P), np.asarray(Q)
                 for f in ops:
                     np.testing.assert_array_equal(np.asarray(f(P, Q)), f(p, q), err_msg=f"{da} {ka} {db} {kb}")
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_half_scalar_ops_from_any_operand_in_tiles(dt):
+    # Session 11: a dense half-precision result from a view or a triangle / diagonal under an op
+    # that does not keep zeros reads tiles of rows in float64 / complex128 and rounds in spans
+    # (it wrote an n x n complex128 intermediate: complex32 triangle + 3 at n = 1024 12.5 -> 2.6
+    # ms). Bit-exact against the rule: the double result rounded to float, then to half.
+    rng = np.random.default_rng(30)
+    n = 90
+    cplx = dt == "complex_float16"
+    a = rng.standard_normal((n, n)) * 50
+    if cplx:
+        a = a + 1j * rng.standard_normal((n, n)) * 50
+    T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+    pc._native._debug_fill(T, np.triu(a).astype(np.complex128))
+    D = pc.DiagonalMatrix(n, dtype=dt)
+    pc._native._debug_fill(D, np.diag(np.diag(a)).astype(np.complex128))
+    M = pc.matrix(a.astype(np.complex64 if cplx else np.float32), dtype=dt)
+    wide = np.complex128 if cplx else np.float64
+    t, d, m = (np.asarray(X).astype(wide) for X in (T, D, M))
+    # (view, its values: the stored values through the factor in double, as the engine reads a
+    # view; np.asarray of a scaled view would round them to the storage dtype first)
+    views = [(T, t), (T.T, t.T), (T * 2.5, t * 2.5), (D, d), (D * -1.5, d * -1.5), (M.T, m.T), (M * 3, m * 3),
+             (pc.IdentityMatrix(n, dtype=dt) * 2, np.eye(n) * 2)]
+    if cplx:
+        views += [(T.conj(), t.conj()), (M.conj(), m.conj()), (D.conj(), d.conj())]
+
+    def halves(z):
+        z = np.asarray(z)
+        parts = (z.real, z.imag) if cplx else (z,)
+        return [p.astype(np.float32).astype(np.float16) for p in parts]
+
+    for V, v in views:
+        for k in (3, -1.25) + (((2 - 1j),) if cplx else ()):
+            for got, want in ((V + k, v + k), (k - V, k - v)):
+                assert got.dtype == dt
+                for g, w in zip(halves(np.asarray(got).astype(np.complex128 if cplx else np.float64)), halves(want)):
+                    np.testing.assert_array_equal(g.view(np.uint16), w.view(np.uint16))

@@ -484,6 +484,64 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
     return out;
 }
 
+// The same for a half-precision result that is dense from any row-readable operand (a dense view,
+// a triangle or diagonal under an op that does not keep zeros; finite factors): tiles of rows
+// read in float64 / complex128 (the view rule), the op, rounded in spans. The wide path wrote an
+// n x n complex128 intermediate first: complex32 triangle + 3 at n = 1024 12.5 ms, NumPy's
+// complex64 0.6 (session 11). Tiles of at most 4K elements (heap buffers).
+template <typename Out>
+std::unique_ptr<MatrixBase> half_scalar_rows_t(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    constexpr bool kC = std::is_same_v<Out, complex_half>;
+    using W = std::conditional_t<kC, std::complex<double>, double>;
+    constexpr uint64_t per = kC ? 2 : 1;
+    const W sv = scalar_as<W>(s);
+    const uint64_t rows = a.rows(), cols = a.cols();
+    std::unique_ptr<DenseMatrix<Out>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<Out>>(rows, cols, std::string());
+    }
+    auto* o = reinterpret_cast<uint16_t*>(out->data());
+    const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
+    std::atomic<bool> ok{true};
+    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
+        std::vector<W> buf(len);
+        if (!read_rows(a, r0, r1, buf.data())) {
+            ok = false;
+            return;
+        }
+        std::vector<float> z(per * len);
+        for (uint64_t k = 0; k < len; ++k) {
+            const W r = apply<W>(op, buf[k], sv);
+            if constexpr (kC) {
+                z[2 * k] = static_cast<float>(r.real());
+                z[2 * k + 1] = static_cast<float>(r.imag());
+            } else {
+                z[k] = static_cast<float>(r);
+            }
+        }
+        cpu_detail::floats_to_halves(z.data(), o + per * r0 * cols, per * len);
+    });
+    if (!ok) return nullptr;
+    return out;
+}
+
+std::unique_ptr<MatrixBase> half_scalar_rows(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
+    const Structure st = a.get_structure();
+    const std::complex<double> f = a.get_scalar();
+    const bool dense_result = st == Structure::DENSE ||
+                              ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
+                               !preserves_zero(op, s));
+    if (!dense_result || a.rows() * a.cols() == 0 || !std::isfinite(f.real()) || !std::isfinite(f.imag()) ||
+        !rows_readable(a) || dynamic_cast<const BitView*>(&a) != nullptr)
+        return nullptr;
+    std::unique_ptr<MatrixBase> r = out == DataType::FLOAT16 ? half_scalar_rows_t<float16_t>(a, op, s)
+                                                             : half_scalar_rows_t<complex_half>(a, op, s);
+    if (r) debug_trace::set_last("scalar.half_rows");
+    return r;
+}
+
 std::unique_ptr<MatrixBase> half_scalar_dense(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
     if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.get_data_type() != out || a.cols() != a.base_cols() ||
         a.rows() * a.cols() == 0)
@@ -658,6 +716,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
     // scalars' sums and products) and round once.
     if (out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16) {
         if (auto r = half_scalar_dense(a, op, s, out)) return r;
+        if (auto r = half_scalar_rows(a, op, s, out)) return r;
         const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
         return convert(*run_exact(a, wide, op, s), out, Keep::Structure);
     }
