@@ -1699,3 +1699,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   rest when it is off), every v @ X faster than NumPy. The device's packed matvec assumed a
   square operand: a dense 4 x 6 one (sum along an axis) overran its buffer; now guarded.
   `test_integer_matvec_exact_in_float64`.
+- Packed element-wise with views: float / complex packed operands with a finite factor or
+  conjugation (no window, not a transposed layout other than symmetric / diagonal, not
+  antisymmetric, whose diagonal reads +0) run the packed kernel, each stored element through the
+  view rule; the structure rules keep a Hermitian kind for such views (H * 2.5 + H * 2.5 and
+  conj(H) + conj(H) were dense; the same conditions in StructureResolver's `packed_operand`).
+  complex64 S * 2.5 + S * 2.5 at n = 1024 6.4 -> 1.3 ms (NumPy 1.2), Hermitian ~5 -> ~1 ms.
+  Values bit for bit those of the dense general kernel.
+  `test_packed_elementwise_with_views_matches_the_general_path`.

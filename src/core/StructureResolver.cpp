@@ -81,10 +81,20 @@ ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; 
 // element-wise kernel computes the result over the stored elements. That is the only way a
 // complex structured result is written (the per-element structured paths are real-only), so
 // the Hermitian rules below require it.
+// Since session 11 the packed kernel also reads views of float / complex storage element by
+// element (a finite factor, conjugation; no window, not transposed: CpuElementwiseKernels'
+// `stored_view`, the same conditions): a Hermitian kind times a real factor, or conjugated, is
+// still that kind (its class carries real factors only). H * 2.5 + H * 2.5 was dense.
+bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
+    if (m.get_structure() != t || m.get_data_type() != dt) return false;
+    if (is_plain(m)) return true;
+    const std::complex<double> f = m.get_scalar();
+    return !m.is_subview() && !m.is_transposed() && !is_integer_or_bit(dt) && std::isfinite(f.real()) &&
+           std::isfinite(f.imag());
+}
 bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
     return dt != DataType::COMPLEX_FLOAT16 &&  // its element-wise kernel writes dense results only
-           a.get_structure() == t && b.get_structure() == t && a.get_data_type() == dt &&
-           b.get_data_type() == dt && is_plain(a) && is_plain(b) && is_offered(t, dt);
+           packed_operand(a, t, dt) && packed_operand(b, t, dt) && is_offered(t, dt);
 }
 
 }  // namespace

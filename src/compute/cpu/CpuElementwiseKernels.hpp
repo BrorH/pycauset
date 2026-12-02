@@ -496,6 +496,29 @@ namespace {
                m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated();
     }
 
+    // A float / complex packed operand whose logical stored elements are its stored values through
+    // the view rule, element by element (a factor, conjugation; no window, not a transposed layout
+    // other than a symmetric or diagonal one). Finite factors only (a structural zero times inf),
+    // and not antisymmetric (its diagonal reads +0 whatever the factor, F-078).
+    bool stored_view(const MatrixBase& m) {
+        if (m.is_subview() || is_integer_or_bit(m.get_data_type())) return false;
+        const std::complex<double> f = m.get_scalar();
+        if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
+        const Structure s = m.get_structure();
+        if (s == Structure::DIAGONAL || s == Structure::SYMMETRIC) return true;
+        return (s == Structure::TRIANGULAR || s == Structure::HERMITIAN || s == Structure::SKEW_HERMITIAN) &&
+               !m.is_transposed();
+    }
+
+    // The view rule's value of a stored element as T, as the general kernel reads it (the wide
+    // logical value, then cast).
+    template <typename T, typename In>
+    inline T viewed_as(const In& raw, std::complex<double> s, bool conj) {
+        const std::complex<double> z = pycauset::view_value(raw, s, conj);
+        if constexpr (is_std_complex_v<T>) return static_cast<T>(z);
+        else return static_cast<T>(z.real());
+    }
+
     // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
     // each states its contract in its comment and declines (falls through) outside it:
     //   identity result   an IdentityMatrix result: one value, op(a(0, 0), b(0, 0));
@@ -714,7 +737,8 @@ namespace {
         // element type, same triangle / symmetry kind, no view): the op runs over the stored
         // elements directly, contiguous and O(stored). Diagonal + diagonal read n^2 logical
         // elements for an O(n) result before (0.1x NumPy for every structured operand).
-        if (a_full && b_full && reads_as_stored(a) && reads_as_stored(b) && is_plain(result)) {
+        const bool sa_plain = reads_as_stored(a), sb_plain = reads_as_stored(b);
+        if (a_full && b_full && (sa_plain || stored_view(a)) && (sb_plain || stored_view(b)) && is_plain(result)) {
             auto packed = [&](auto* res_c) -> bool {
                 using C = std::remove_pointer_t<decltype(res_c)>;
                 if constexpr (std::is_same_v<T, bool>) {
@@ -736,13 +760,28 @@ namespace {
                 const T* y = cb->data();
                 T* z = res_c->data();
                 debug_trace::set_last("cpu.elementwise.packed");
-                ParallelForRange(0, bytes / sizeof(T), [&](size_t k0, size_t k1) {
-                    const T* __restrict xr = x;
-                    const T* __restrict yr = y;
-                    T* __restrict zr = z;
-                    for (size_t k = k0; k < k1; ++k) zr[k] = static_cast<T>(op(xr[k], yr[k]));
-                });
-                return true;
+                if (sa_plain && sb_plain) {
+                    ParallelForRange(0, bytes / sizeof(T), [&](size_t k0, size_t k1) {
+                        const T* __restrict xr = x;
+                        const T* __restrict yr = y;
+                        T* __restrict zr = z;
+                        for (size_t k = k0; k < k1; ++k) zr[k] = static_cast<T>(op(xr[k], yr[k]));
+                    });
+                    return true;
+                }
+                // Views (stored_view): each stored element through the view rule, then the op.
+                // They read every logical element through the wide row reader (complex64
+                // S * 2.5 + S * 2.5 at n = 1024 6.4 ms, NumPy 1.4; session 11).
+                if constexpr (std::is_floating_point_v<T> || is_std_complex_v<T>) {
+                    const std::complex<double> fa = a.get_scalar(), fb = b.get_scalar();
+                    const bool ca = a.is_conjugated(), cb = b.is_conjugated();
+                    ParallelForRange(0, bytes / sizeof(T), [&](size_t k0, size_t k1) {
+                        for (size_t k = k0; k < k1; ++k)
+                            z[k] = static_cast<T>(op(viewed_as<T>(x[k], fa, ca), viewed_as<T>(y[k], fb, cb)));
+                    });
+                    return true;
+                }
+                return false;
                 }
             };
             if (result.get_structure() == Structure::TRIANGULAR) {

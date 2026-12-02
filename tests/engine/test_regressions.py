@@ -5075,3 +5075,38 @@ def test_integer_matvec_exact_in_float64(dt):
     for got, want in ((W @ pc.vector(x[:53].astype(dt)), w.astype(object) @ x[:53].astype(object)),
                       (pc.vector(x[:37].astype(dt)) @ W, x[:37].astype(object) @ w.astype(object))):
         np.testing.assert_array_equal(np.asarray(got).astype(object), want)
+
+
+def test_packed_elementwise_with_views_matches_the_general_path():
+    # Session 11: packed float / complex operands with a factor or conjugation (finite, not a
+    # transposed layout other than symmetric / diagonal, not antisymmetric) run the packed kernel,
+    # each stored element through the view rule (complex64 S * 2.5 + S * 2.5 at n = 1024 6.4 ms,
+    # NumPy 1.4). Bit for bit the values of the same op on the operands written out dense.
+    rng = np.random.default_rng(25)
+    n = 50
+    a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    b = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    for dt in ("float32", "float64", "complex64", "complex128"):
+        cplx = dt.startswith("complex")
+        x, y = (a, b) if cplx else (a.real, b.real)
+        builds = {"symmetric": (pc.SymmetricMatrix, np.triu(x) + np.triu(x, 1).T, np.triu(y) + np.triu(y, 1).T),
+                  "triangular": (lambda k, dtype: pc.TriangularMatrix(k, dtype=dtype, has_diagonal=True),
+                                 np.triu(x), np.triu(y)),
+                  "diagonal": (pc.DiagonalMatrix, np.diag(np.diag(x)), np.diag(np.diag(y)))}
+        if cplx:
+            h = lambda z: np.triu(z, 1) + np.triu(z, 1).conj().T + np.diag(np.diag(z).real)  # noqa: E731
+            builds["hermitian"] = (pc.HermitianMatrix, h(x), h(y))
+        for name, (cls, rx, ry) in builds.items():
+            X, Y = cls(n, dtype=dt), cls(n, dtype=dt)
+            pc._native._debug_fill(X, rx.astype(np.complex128))
+            pc._native._debug_fill(Y, ry.astype(np.complex128))
+            views = [(X * 2.5, Y * -1.25), (X * 2.5, Y)]
+            if cplx:
+                views += [(X.conj(), Y.conj()), (X.conj() * 3, Y)]
+            if name in ("symmetric", "diagonal"):
+                views.append((X.T * 2, Y))
+            for P, Q in views:
+                for f in (lambda u, v: u + v, lambda u, v: u - v, lambda u, v: u * v):
+                    got = f(P, Q)
+                    want = f(pc.matrix(np.asarray(P)), pc.matrix(np.asarray(Q)))  # dense: the general kernel
+                    np.testing.assert_array_equal(np.asarray(got), np.asarray(want), err_msg=f"{dt} {name}")
