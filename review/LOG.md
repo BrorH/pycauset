@@ -1767,3 +1767,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the packed result; both closures were packed first. n = 1024: X & Y 3.9 -> 0.46 ms, ~X 2.0 ->
   1.1. `test_bitwise_on_causal_closure_pairs`.
 - Atlas timing, full run: 4,316 of 14,321 cells below 0.9x (4,577 before; 5,554 at the start of the overnight run).
+- eigvals of triangular (either orientation), diagonal and identity matrices: their diagonal
+  entries, exactly, in ?geev's result dtype (single precision rounded as the LAPACK input would
+  be); any inf / nan element still raises (an O(n^2) scan for float / complex dtypes). n = 384:
+  1.3-16 ms -> 0.2-0.6 (NumPy's dense solve 0.8-9.3). The order is the diagonal's (?geev's
+  differed for a lower triangle; NumPy promises none). `test_eigvals_of_triangular_and_diagonal_are_their_diagonal`.

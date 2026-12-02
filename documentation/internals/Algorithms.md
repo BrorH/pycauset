@@ -35,6 +35,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   answers); problems too small for the Krylov parameters use the dense solver.
 - **Skew matrices:** `eigvals_skew` / `eig_skew` use the real-antisymmetric structure
   (purely imaginary pairs).
+- **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
+  order; an inf or nan element still raises, as NumPy).
 
 ## Inverse and solves
 

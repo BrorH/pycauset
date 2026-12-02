@@ -5363,3 +5363,30 @@ def test_bitwise_on_causal_closure_pairs():
         for got, want in ((X & Y, x & y), (X | Y, x | y), (X ^ Y, x ^ y), (~X, ~x), (X.T & Y, x.T & y)):
             np.testing.assert_array_equal(np.asarray(got), want)
             assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "int32"
+
+
+def test_eigvals_of_triangular_and_diagonal_are_their_diagonal():
+    # Session 11: eigenvalues of triangular (either orientation), diagonal and identity matrices
+    # are their diagonal entries, exactly, in ?geev's result dtype (the dense solve took 1.3-16 ms
+    # at n = 384). Any inf / nan element still raises, as NumPy.
+    rng = np.random.default_rng(34)
+    n = 40
+    a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    for dt, rdt in (("float64", "complex_float64"), ("float32", "complex_float32"), ("complex64", "complex_float32"),
+                    ("complex128", "complex_float64"), ("int16", "complex_float64"), ("bool", "complex_float64")):
+        src = a if dt.startswith("complex") else (np.abs(a.real) > 1 if dt == "bool" else np.round(a.real * 5))
+        T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+        pc._native._debug_fill(T, np.triu(src).astype(np.complex128))
+        D = pc.DiagonalMatrix(n, dtype=dt)
+        pc._native._debug_fill(D, np.diag(np.diag(src)).astype(np.complex128))
+        views = [T, T.T, D, pc.IdentityMatrix(n, dtype=dt)] + ([T * 2.5] if dt != "bool" else [])
+        for V in views:
+            got = pc.eigvals(V)
+            assert got.dtype == rdt, (dt, got.dtype)
+            want = np.linalg.eigvals(np.asarray(V).astype(np.complex128))
+            np.testing.assert_allclose(np.sort_complex(np.asarray(got).astype(np.complex128)), np.sort_complex(want),
+                                       rtol=1e-5, atol=1e-5)
+    T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
+    pc._native._debug_fill(T, np.array([[1, np.inf, 0], [0, 2, 0], [0, 0, 3]], dtype=complex))
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.eigvals(T)

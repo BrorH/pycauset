@@ -545,6 +545,48 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
 
 static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
     require_square(in, "eigvals");
+    // Structure rule: a triangular (either orientation), diagonal or identity matrix's
+    // eigenvalues are its diagonal entries, exactly (?geev returns them rounded, in its own order
+    // for a lower triangle; NumPy does not order them either), in ?geev's result dtype: single
+    // precision rounds them as the LAPACK input conversion would. The dense solve took 1.3-16 ms
+    // at n = 384 (NumPy's 0.8-3; session 11).
+    {
+        const Structure st = in.get_structure();
+        const std::complex<double> f = in.get_scalar();
+        // (Any inf / nan element raises, as NumPy and the dense solve: an O(n^2) scan of the
+        // logical elements for float and complex dtypes, which is still far below O(n^3).)
+        auto all_finite = [&]() {
+            if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
+            if (is_integer_or_bit(in.get_data_type())) return true;
+            const uint64_t rows = in.rows(), cols = in.cols();
+            std::vector<std::complex<double>> buf(cols);
+            for (uint64_t i = 0; i < rows; ++i) {
+                if (!read_rows(in, i, i + 1, buf.data())) return false;
+                for (const auto& z : buf)
+                    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return false;
+            }
+            return true;
+        };
+        if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) && !in.is_subview() &&
+            all_finite()) {
+            const uint64_t n = in.rows();
+            std::vector<std::complex<double>> d(n);
+            if (n == 0 || read_diagonal(in, d.data())) {
+                const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
+                auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
+                if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) {
+                    std::copy(d.begin(), d.end(), wd->data());
+                    debug_trace::set_last("eigvals.diagonal");
+                    return w;
+                }
+                if (auto* wf = dynamic_cast<DenseVector<std::complex<float>>*>(w.get())) {
+                    for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(d[i]);
+                    debug_trace::set_last("eigvals.diagonal");
+                    return w;
+                }
+            }
+        }
+    }
     DataType dt;
     auto h = lapack_input(in, dt);
     auto w = ObjectFactory::create_vector(in.rows(), complex_dtype(dt), Structure::VECTOR, "");
