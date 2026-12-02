@@ -1755,3 +1755,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (same products, the other terms exact zeros); both were written out first (2^20 complex128: 6
   ms, NumPy 0.3). Integer results keep the general path (their dtype depends on the length).
   `test_unit_vector_dot_by_proxy`.
+- A unit vector compared with a scalar: a word fill plus the active bit, read off the length-2
+  proxy's comparison (`unit_vector_compare`, VectorOps; the binding tries it before writing the
+  vector out). 2^20 elements: u >= 0.5 0.01 ms (NumPy 0.36). `test_unit_vector_compare_with_a_scalar`.

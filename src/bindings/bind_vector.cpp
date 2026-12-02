@@ -331,6 +331,21 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
+    // A unit vector against a scalar: a fill plus the active bit (no n-element write-out). Python
+    // ints past int64 keep huge_int_compare's route.
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
+        bool fits = true;
+        if (py::isinstance<py::int_>(other) && !py::isinstance<py::bool_>(other)) {
+            int overflow = 0;
+            (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
+            fits = overflow == 0;
+        }
+        if (fits) {
+            if (const auto b = compare_operand(other)) {
+                if (auto u = pycauset::unit_vector_compare(v, *b, op)) return py::cast(std::shared_ptr<VectorBase>(u.release()));
+            }
+        }
+    }
     auto row = pycauset::as_row_matrix(v);
     std::unique_ptr<MatrixBase> out = huge_int_compare(*row, other, op);
     if (!out) {

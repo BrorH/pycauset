@@ -14,6 +14,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -168,6 +169,30 @@ std::unique_ptr<VectorBase> negate(const VectorBase& v) {
     }
     auto row = as_row_matrix(v);
     return as_vector(negate(*row), v.is_transposed());
+}
+
+std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op) {
+    // A unit vector against a scalar (1 x 1): the comparison of the length-2 proxy gives the
+    // active element's bit and every other one's; the result is a word fill (zero padding past n)
+    // with the active bit set or cleared. The n elements were written out first (2^20 elements:
+    // u >= k 0.37x NumPy; session 11).
+    if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2 || other.rows() != 1 || other.cols() != 1)
+        return nullptr;
+    const auto pr = compare(*as_row_matrix(*unit_proxy_of(v, 2, 0)), other, op);
+    if (pr->rows() != 1 || pr->cols() != 2 || pr->get_data_type() != DataType::BIT) return nullptr;
+    const bool on_active = pr->get_element_as_double(0, 0) != 0.0;
+    const bool on_rest = pr->get_element_as_double(0, 1) != 0.0;
+    const uint64_t n = v.size(), words = (n + 63) / 64, k = active_of(v);
+    auto out = std::make_unique<DenseVector<bool>>(n, std::string());
+    uint64_t* w = out->data();
+    const uint64_t fill = on_rest ? ~uint64_t{0} : 0;
+    ParallelForRange(0, words, [&](size_t b, size_t e) { std::fill(w + b, w + e, fill); });
+    if (n % 64) w[words - 1] &= (uint64_t{1} << (n % 64)) - 1;  // padding stays zero
+    if (on_active) w[k / 64] |= uint64_t{1} << (k % 64);
+    else w[k / 64] &= ~(uint64_t{1} << (k % 64));
+    out->set_transposed(v.is_transposed());
+    debug_trace::set_last("vector.unit_compare");
+    return out;
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {

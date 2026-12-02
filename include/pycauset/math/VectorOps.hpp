@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/math/Compare.hpp"
 // Vector arithmetic through the matrix machinery.
 //
 // A dense vector of length n has the same memory layout as a 1 x n dense matrix of the same
@@ -28,6 +30,9 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
 // For sum / extremes / norm of a unit vector: the length-2 one-hot vector with its dtype and view
 // (same results, no n-element write-out); null otherwise.
 std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v);
+// v op k for a unit vector v (longer than 2) and a 1 x 1 operand: a word fill plus the active
+// bit, read off the comparison of the length-2 proxy; null otherwise.
+std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op);
 
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s);
 std::unique_ptr<VectorBase> negate(const VectorBase& v);
