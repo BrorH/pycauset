@@ -6021,3 +6021,48 @@ def test_structured_lower_reads_of_small_elements():
                 anti = np.triu(a, 1) - np.triu(a, 1).T
                 A = pc._native._pack_as(pc.matrix(anti), "antisymmetric", False)
                 np.testing.assert_array_equal(np.asarray(A + 1), anti + dt(1))
+
+
+def test_narrow_integer_triangles_and_diagonals_widen_on_read():
+    # Session 12: uint8 T - T2 is int16 (value bounds); triangles and diagonals of one narrower
+    # integer type are widened row by row in their packed layout (the general kernel: 0.05x NumPy).
+    rng = np.random.default_rng(62)
+    for n in (1, 9, 70):
+        for dt in (np.uint8, np.int8, np.uint16):
+            a = rng.integers(0, 120, (n, n)).astype(dt)
+            b = rng.integers(0, 120, (n, n)).astype(dt)
+            for diag in (True, False):
+                ua, ub = (np.triu(a), np.triu(b)) if diag else (np.triu(a, 1), np.triu(b, 1))
+                A = pc._native._pack_as(pc.matrix(ua), "triangular", diag)
+                B = pc._native._pack_as(pc.matrix(ub), "triangular", diag)
+                wa, wb = ua.astype(np.int64), ub.astype(np.int64)
+                for X, x in ((A - B, wa - wb), (A + B, wa + wb), (A * B, wa * wb), (A.T - B.T, (wa - wb).T)):
+                    np.testing.assert_array_equal(np.asarray(X).astype(np.int64), x)
+            D, E = pc.diag(pc.vector(a[0])), pc.diag(pc.vector(b[0]))
+            np.testing.assert_array_equal(np.asarray(D - E).astype(np.int64),
+                                          np.diag(a[0].astype(np.int64) - b[0].astype(np.int64)))
+
+
+def test_widening_scalar_ops_keep_packed_classes():
+    # Session 12: -T, k * T of a narrow integer triangle, S +- k / k * S of a symmetric one, -A /
+    # k * A of an antisymmetric one and -D / k * D of a diagonal widen in one pass over the
+    # packed rows into the same class of the bounds dtype (a widened copy, then the op, before).
+    rng = np.random.default_rng(63)
+    for n in (1, 13, 80):
+        u = rng.integers(0, 250, (n, n)).astype(np.uint8)
+        T = pc._native._pack_as(pc.matrix(np.triu(u)), "triangular", True)
+        Ts = pc._native._pack_as(pc.matrix(np.triu(u, 1)), "triangular", False)
+        s = np.triu(u) + np.triu(u, 1).T
+        S = pc._native._pack_as(pc.matrix(s), "symmetric", False)
+        i8 = rng.integers(-100, 100, (n, n)).astype(np.int8)
+        an = (np.triu(i8, 1) - np.triu(i8, 1).T).astype(np.int8)
+        A = pc._native._pack_as(pc.matrix(an), "antisymmetric", False)
+        D = pc.diag(pc.vector(u[0]))
+        w = lambda x: x.astype(np.int64)  # noqa: E731
+        cases = [(-T, -w(np.triu(u))), (T * 300, 300 * w(np.triu(u))), (-Ts, -w(np.triu(u, 1))),
+                 (-T.T, -w(np.triu(u)).T),
+                 (3 - S, 3 - w(s)), (S + 300, w(s) + 300), (S * -2, -2 * w(s)), (-A, -w(an)), (A * 3, 3 * w(an)),
+                 (-D, -w(np.diag(u[0]))), (D * 1000, 1000 * w(np.diag(u[0])))]
+        for X, x in cases:
+            np.testing.assert_array_equal(np.asarray(X).astype(np.int64), x)
+        assert type(-T).__name__ == "TriangularMatrix" and type(3 - S).__name__ == "SymmetricMatrix"

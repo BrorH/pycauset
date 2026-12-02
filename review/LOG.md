@@ -1983,3 +1983,20 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Tests: `test_norm_of_cast_views_over_causal_bits_by_counts`, the symmetric case in
   `test_bool_vector_times_bit_matrix_counts_by_popcount`, `test_complex32_dot_in_blocks`,
   `test_bool_diagonal_extremes_from_the_diagonal`, `test_structured_lower_reads_of_small_elements`.
+- More worst cells (session 12, late), n = 1024:
+  * Narrow integer triangles / diagonals into the bounds dtype (uint8 T - T2 is int16): a
+    "packed narrow" elementwise kernel, each stored row widened on read (the general kernel
+    before): 0.95 -> 0.15 ms, the same as int16 operands (NumPy's wrapping uint8 0.05).
+  * Structure-preserving integer scalar ops into a wider dtype keep the packed class in one pass
+    (`widened_scalar_packed`: -T and k * T of triangles, S +- k / k * S of symmetric, -A / k * A
+    of antisymmetric, -D / k * D of diagonals): 3 - S of uint8 0.25 -> 0.16 ms, -T 0.17 -> 0.16.
+    (A widened copy then the op before.)
+  * ParallelFor: the calling thread takes chunks too and waits only for chunks in flight, not for
+    every worker's future (a worker wakes ~25-35 us after the hand-off; a late one finds every
+    chunk claimed and leaves without calling the loop body, F-005 kept; exceptions recorded and
+    rethrown once nothing is in flight). A * 2.5 + 1 0.337 -> 0.262 ms, dot of 2^18 0.062 ->
+    0.052, A + B 0.40 -> 0.37, A == B 0.25 -> 0.235; matmul at n = 1024 at parity (10.2 ms,
+    NumPy 10.9), C @ C at n = 2000 10.9 ms (no spinning: PLAN 6.2's session-9 regression came
+    from spinning workers competing with OpenBLAS).
+  Tests: `test_narrow_integer_triangles_and_diagonals_widen_on_read`,
+  `test_widening_scalar_ops_keep_packed_classes` (ParallelFor: the whole suite, the atlas).

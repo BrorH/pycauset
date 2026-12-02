@@ -414,6 +414,33 @@ namespace {
 }  // namespace
 
 namespace {
+    // Kernel: packed narrow (below): rows of two triangles of a narrower integer U into a triangle
+    // of T, widened on read. A function template, not a lambda nested in the generic one
+    // (CLAUDE.md's MSVC rule on the enclosing aliases).
+    template <typename T, typename U, typename Op>
+    void narrow_triangle_rows(const TriangularMatrix<U>& ta, const TriangularMatrix<U>& tb, TriangularMatrix<T>& tr,
+                              Op op) {
+        tr.ensure_unique();  // first: it may move the storage
+        auto* zb = static_cast<uint8_t*>(tr.require_mapper()->get_data());
+        const auto* xb = static_cast<const uint8_t*>(ta.require_mapper()->get_data());
+        const auto* yb = static_cast<const uint8_t*>(tb.require_mapper()->get_data());
+        const uint64_t n = tr.base_rows();
+        const bool diag = tr.has_diagonal();
+        ParallelFor(0, n, [&](size_t i) {
+            const uint64_t first = diag ? i : i + 1;
+            if (first >= n) return;
+            const U* __restrict x = reinterpret_cast<const U*>(xb + ta.get_row_offset(i));
+            const U* __restrict y = reinterpret_cast<const U*>(yb + tb.get_row_offset(i));
+            T* __restrict z = reinterpret_cast<T*>(zb + tr.get_row_offset(i));
+            const uint64_t len = n - first;
+            for (uint64_t k = 0; k < len; ++k) z[k] = static_cast<T>(op(static_cast<T>(x[k]), static_cast<T>(y[k])));
+        });
+    }
+    template <typename T, typename U, typename Op>
+    void narrow_span(const U* x, const U* y, T* z, uint64_t n, Op op) {
+        for (uint64_t k = 0; k < n; ++k) z[k] = static_cast<T>(op(static_cast<T>(x[k]), static_cast<T>(y[k])));
+    }
+
     // The storage of a plain, full, unbroadcast DenseMatrix<T> (its rows are the logical rows),
     // else nullptr.
     template <typename T>
@@ -817,6 +844,48 @@ namespace {
             }
         }
         
+        // Kernel: packed narrow. Integer triangles or diagonals of one narrower element type U into
+        // the value-bounds result T of the same layout (uint8 T - T2 is int16), all with the same
+        // orientation and no other view: each stored row widened on read. Through the general
+        // kernel uint8 T - T2 took 0.95 ms at n = 1024, NumPy 0.05; int16 operands 0.19
+        // (atlas session 12).
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            auto as_stored = [&](const MatrixBase& m) {
+                return !m.is_subview() && m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated() &&
+                       m.is_transposed() == result.is_transposed();
+            };
+            if (a_full && b_full && as_stored(a) && as_stored(b) && as_stored(result)) {
+                auto narrow_packed = [&](auto* tag) -> bool {
+                    using U = std::remove_pointer_t<decltype(tag)>;
+                    if constexpr (sizeof(U) < sizeof(T)) {
+                        const auto* ta = dynamic_cast<const TriangularMatrix<U>*>(&a);
+                        const auto* tb = dynamic_cast<const TriangularMatrix<U>*>(&b);
+                        auto* tr = dynamic_cast<TriangularMatrix<T>*>(&result);
+                        if (ta && tb && tr && ta->has_diagonal() == tr->has_diagonal() &&
+                            tb->has_diagonal() == tr->has_diagonal()) {
+                            debug_trace::set_last("cpu.elementwise.packed_narrow");
+                            narrow_triangle_rows<T, U>(*ta, *tb, *tr, op);
+                            return true;
+                        }
+                        const auto* da = dynamic_cast<const DiagonalMatrix<U>*>(&a);
+                        const auto* db = dynamic_cast<const DiagonalMatrix<U>*>(&b);
+                        auto* dr = dynamic_cast<DiagonalMatrix<T>*>(&result);
+                        if (da && db && dr && a.get_structure() == Structure::DIAGONAL &&
+                            b.get_structure() == Structure::DIAGONAL && result.get_structure() == Structure::DIAGONAL) {
+                            debug_trace::set_last("cpu.elementwise.packed_narrow");
+                            narrow_span<T, U>(da->data(), db->data(), dr->data(), std::min(result.rows(), result.cols()), op);
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (narrow_packed(static_cast<int8_t*>(nullptr)) || narrow_packed(static_cast<uint8_t*>(nullptr)) ||
+                    narrow_packed(static_cast<int16_t*>(nullptr)) || narrow_packed(static_cast<uint16_t*>(nullptr)) ||
+                    narrow_packed(static_cast<int32_t*>(nullptr)) || narrow_packed(static_cast<uint32_t*>(nullptr)))
+                    return;
+            }
+        }
+
         // Kernel: packed. Both operands and the result share one packed layout (same class and
         // element type, same triangle / symmetry kind, no view): the op runs over the stored
         // elements directly, contiguous and O(stored). Diagonal + diagonal read n^2 logical

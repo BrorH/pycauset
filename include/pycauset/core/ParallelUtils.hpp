@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <exception>
 
 namespace pycauset {
 
@@ -134,60 +135,60 @@ void ParallelFor(size_t start, size_t end, Func func) {
         return;
     }
 
-    // Dynamic Scheduling (Work Stealing approximation)
-    // We use an atomic counter to hand out chunks to threads.
-    // This prevents stalls if one thread hits a page fault.
-    
-    // Heuristic: Create ~4 chunks per thread to allow load balancing
-    // but avoid excessive atomic contention.
-    size_t grain_size = std::max(size_t(1), range / (num_threads * 4));
-    
-    // Shared atomic counter for the next index to process; `failed` stops other
-    // workers from claiming new chunks once any chunk has thrown.
-    auto next_idx = std::make_shared<std::atomic<size_t>>(start);
-    auto failed = std::make_shared<std::atomic<bool>>(false);
-    
-    std::vector<std::future<void>> futures;
-    
-    for (size_t i = 0; i < num_threads; ++i) {
-        futures.emplace_back(ThreadPool::instance().enqueue([=]() {
+    // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
+    // does not stall the rest), ~4 per thread. The calling thread takes chunks too and waits
+    // only for chunks in flight, not for every worker's future: a worker wakes ~25-35 us after
+    // the hand-off (PLAN 6.2), and waiting for all of them put that latency on every parallel
+    // loop (an n = 1024 element-wise op is 50-150 us). A worker that wakes once every chunk is
+    // claimed leaves without calling `func`, so nothing touches the caller's stack after this
+    // returns (F-005: `func` usually captures it by reference).
+    const size_t grain_size = std::max(size_t(1), range / (num_threads * 4));
+    struct Shared {
+        std::atomic<size_t> next;
+        std::atomic<size_t> in_flight{0};  // workers between a claim attempt and its chunk's end
+        std::atomic<bool> failed{false};
+        std::mutex error_mutex;
+        std::exception_ptr error;
+    };
+    auto shared = std::make_shared<Shared>();
+    shared->next.store(start);
+    // One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
+    // after the caller saw no worker in flight also sees every chunk claimed, or `failed`.
+    auto run_chunks = [shared, grain_size, end](const Func& f) {
+        Shared& st = *shared;
+        for (;;) {
+            st.in_flight.fetch_add(1);
+            if (st.failed.load()) {
+                st.in_flight.fetch_sub(1);
+                return;
+            }
+            const size_t chunk_start = st.next.fetch_add(grain_size);
+            if (chunk_start >= end) {
+                st.in_flight.fetch_sub(1);
+                return;
+            }
+            const size_t chunk_end = std::min(end, chunk_start + grain_size);
             try {
-                while (!failed->load(std::memory_order_relaxed)) {
-                    // Claim a chunk
-                    size_t chunk_start = next_idx->fetch_add(grain_size);
-
-                    if (chunk_start >= end) {
-                        break;
-                    }
-
-                    size_t chunk_end = std::min(end, chunk_start + grain_size);
-
-                    for (size_t j = chunk_start; j < chunk_end; ++j) {
-                        func(j);
-                    }
-                }
+                for (size_t j = chunk_start; j < chunk_end; ++j) f(j);
             } catch (...) {
-                failed->store(true, std::memory_order_relaxed);
-                throw;
+                {
+                    std::lock_guard<std::mutex> lock(st.error_mutex);
+                    if (!st.error) st.error = std::current_exception();
+                }
+                st.failed.store(true);
             }
-        }));
-    }
-
-    // Wait for ALL tasks before returning or rethrowing: `func` usually captures the
-    // caller's stack by reference, so no task may still be running when we unwind
-    // (F-005). Rethrow the first exception afterwards.
-    std::exception_ptr first_error;
-    for (auto& fut : futures) {
-        try {
-            fut.get();
-        } catch (...) {
-            if (!first_error) {
-                first_error = std::current_exception();
-            }
+            st.in_flight.fetch_sub(1);
         }
+    };
+    for (size_t i = 0; i + 1 < num_threads; ++i) {
+        ThreadPool::instance().enqueue([run_chunks, func]() { run_chunks(func); });  // (its future is not waited for)
     }
-    if (first_error) {
-        std::rethrow_exception(first_error);
+    run_chunks(func);
+    // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere.
+    while (shared->in_flight.load() != 0) std::this_thread::yield();
+    if (shared->failed.load()) {
+        std::lock_guard<std::mutex> lock(shared->error_mutex);
+        std::rethrow_exception(shared->error);
     }
 }
 

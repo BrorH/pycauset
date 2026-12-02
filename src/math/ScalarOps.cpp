@@ -499,6 +499,90 @@ std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& 
     return res;
 }
 
+// The same for a structure-preserving op on a packed integer class into its class of the wider
+// dtype R: a triangle or diagonal under -A (k - A with k = 0) or k * A, a symmetric matrix under
+// any of + - * with k, an antisymmetric one under -A or k * A. Each stored row once through
+// widened_loop. Through a widened copy then the op: -T of a uint8 triangle into int16 0.17 ms,
+// 3 - S of a uint8 symmetric 0.25, NumPy's wrapping 0.05 (atlas session 12).
+template <typename R, typename In, typename S, typename D>
+void widened_packed_rows(const S& src, D& dst, uint64_t n, uint64_t shift, ScalarOpKind op, int128 k) {
+    using U = std::make_unsigned_t<R>;
+    const U uk = static_cast<U>(static_cast<uint64_t>(k));
+    const auto* xb = static_cast<const uint8_t*>(src.require_mapper()->get_data());
+    auto* zb = static_cast<uint8_t*>(dst.require_mapper()->get_data());
+    ParallelFor(0, n, [&](size_t i) {
+        const uint64_t first = i + shift;  // row i stores columns [first, n)
+        if (first >= n) return;
+        const In* x = reinterpret_cast<const In*>(xb + src.get_row_offset(i));
+        R* z = reinterpret_cast<R*>(zb + dst.get_row_offset(i));
+        const uint64_t len = n - first;
+        switch (op) {
+            case ScalarOpKind::Add: widened_loop<ScalarOpKind::Add, R, In>(x, z, 0, len, uk); break;
+            case ScalarOpKind::Sub: widened_loop<ScalarOpKind::Sub, R, In>(x, z, 0, len, uk); break;
+            case ScalarOpKind::RSub: widened_loop<ScalarOpKind::RSub, R, In>(x, z, 0, len, uk); break;
+            default: widened_loop<ScalarOpKind::Mul, R, In>(x, z, 0, len, uk); break;
+        }
+    });
+}
+
+template <typename R, typename In>
+std::unique_ptr<MatrixBase> widened_packed_kernel(const MatrixBase& a, ScalarOpKind op, int128 k) {
+    const uint64_t n = a.rows();
+    const bool zero_kept = op == ScalarOpKind::Mul || (op == ScalarOpKind::RSub && k == 0);
+    if (const auto* t = dynamic_cast<const TriangularMatrix<In>*>(&a)) {
+        if (!zero_kept) return nullptr;
+        auto res = std::make_unique<TriangularMatrix<R>>(n, std::string(), t->has_diagonal());
+        widened_packed_rows<R, In>(*t, *res, n, t->has_diagonal() ? 0 : 1, op, k);
+        res->set_transposed(a.is_transposed());
+        return res;
+    }
+    if (const auto* sm = dynamic_cast<const SymmetricMatrix<In>*>(&a)) {
+        const Structure kind = sm->kind();
+        if (a.is_transposed() || !(kind == Structure::SYMMETRIC || (kind == Structure::ANTISYMMETRIC && zero_kept)))
+            return nullptr;
+        auto res = std::make_unique<SymmetricMatrix<R>>(n, std::string(), kind);
+        widened_packed_rows<R, In>(*sm, *res, n, 0, op, k);
+        return res;
+    }
+    if (const auto* d = dynamic_cast<const DiagonalMatrix<In>*>(&a); d && a.get_structure() == Structure::DIAGONAL && zero_kept) {
+        using U = std::make_unsigned_t<R>;
+        const U uk = static_cast<U>(static_cast<uint64_t>(k));
+        auto res = std::make_unique<DiagonalMatrix<R>>(n, std::string());
+        const In* x = d->data();
+        R* z = res->data();
+        if (op == ScalarOpKind::Mul) widened_loop<ScalarOpKind::Mul, R, In>(x, z, 0, n, uk);
+        else widened_loop<ScalarOpKind::RSub, R, In>(x, z, 0, n, uk);
+        return res;
+    }
+    return nullptr;
+}
+
+std::unique_ptr<MatrixBase> widened_scalar_packed(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
+    const Structure st = a.get_structure();
+    if ((st != Structure::TRIANGULAR && st != Structure::SYMMETRIC && st != Structure::ANTISYMMETRIC &&
+         st != Structure::DIAGONAL) ||
+        a.is_subview() || a.get_scalar() != std::complex<double>(1.0, 0.0) || !is_int_dtype(dt) || a.rows() == 0 ||
+        a.rows() != a.cols())
+        return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(a.get_data_type(), [&](auto itag) {
+        using In = typename decltype(itag)::type;
+        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+            switch (dt) {
+                case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_packed_kernel<int16_t, In>(a, op, k); break;
+                case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_packed_kernel<uint16_t, In>(a, op, k); break;
+                case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_packed_kernel<int32_t, In>(a, op, k); break;
+                case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_packed_kernel<uint32_t, In>(a, op, k); break;
+                case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_packed_kernel<int64_t, In>(a, op, k); break;
+                case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_packed_kernel<uint64_t, In>(a, op, k); break;
+                default: break;
+            }
+        }
+    });
+    if (out) debug_trace::set_last("scalar.widened_packed");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
     // An integer triangle (no window or factor; a transpose: (T op k)^T) with a dense result.
     if (a.get_structure() == Structure::TRIANGULAR && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
@@ -741,6 +825,8 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     if (dt && a.get_data_type() == DataType::BIT)
         if (auto v = bit_scale_view(a, op, s, *dt)) return v;
     if (dt)
+        if (auto r = widened_scalar_packed(a, op, rk->lo, *dt)) return r;
+    if (dt)
         if (auto r = widened_scalar_dense(a, op, rk->lo, *dt)) return r;
     if (dt) return scalar_op(*widen(a, *dt), op, s);
     return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out), r);
@@ -923,7 +1009,8 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
             if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
             if (*dt != a.get_data_type()) {
-                if (auto r = widened_scalar_dense(a, ScalarOpKind::RSub, 0, *dt)) return r;  // -x = 0 - x
+                if (auto r = widened_scalar_packed(a, ScalarOpKind::RSub, 0, *dt)) return r;  // -x = 0 - x
+                if (auto r = widened_scalar_dense(a, ScalarOpKind::RSub, 0, *dt)) return r;
                 return negate(*widen(a, *dt));
             }
         }

@@ -651,6 +651,8 @@ are engine-owned metadata on the storage).
         per pool dispatch); 2,048-element blocks made a 10^5 dot slower for that reason. A fix
         needs one thread budget shared with OpenBLAS (6.0, one OpenBLAS per process), not a
         second spinning pool.
+      - Session 12: the caller takes chunks and waits only for chunks in flight (no spinning,
+        no wait for idle workers' futures): 5-22% off mid-size ops at n = 1024, matmul unchanged.
 - [x] 6.3 Out-of-core paths for eigh/svd/rank (F-011) or document them as in-RAM only
       (documented, session 9)
 - [ ] 6.7 **Causal-set hot paths first (maintainer, session 11).** Not every dtype x structure x
