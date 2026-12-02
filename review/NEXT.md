@@ -176,8 +176,8 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   inverse (?trtri), `compute_k` (one ?trtri), K_R end to end 2x NumPy, `C * 2 + 1` 2.4x
   (late session 11). Below NumPy in the panels: none. Eigensolvers on Pauli-Jordan operators: at
   parity (the same zheevd); beyond it needs a real skew-symmetric reduction (PLAN 6.7). TIMING.md
-  regenerated from a full run late in session 11: 4,577 of 14,321 cells below 0.9x (4,738 and
-  4,942 the runs before, 5,554 at the start of the overnight run). Fixed after that run: complex32 element-wise
+  regenerated from a full run late in session 11: 4,316 of 14,321 cells below 0.9x (4,577,
+  4,738 and 4,942 the runs before, 5,554 at the start of the overnight run). Fixed after that run: complex32 element-wise
   (plain, views, scalars: F16C spans, and tiles_and_spans ran 1024-row matrices on one thread),
   identity / diagonal fills, unit-vector reductions, integer matvec (exact in float64); after
   the 4,577 run: compare by tiled wide reads, half storage in the row reader by F16C spans,

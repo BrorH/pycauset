@@ -1766,3 +1766,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   symmetric int32 result) and ~ of one: a cell table indexed by the bit pattern, written into
   the packed result; both closures were packed first. n = 1024: X & Y 3.9 -> 0.46 ms, ~X 2.0 ->
   1.1. `test_bitwise_on_causal_closure_pairs`.
+- Atlas timing, full run: 4,316 of 14,321 cells below 0.9x (4,577 before; 5,554 at the start of the overnight run).
