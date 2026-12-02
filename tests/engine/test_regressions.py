@@ -5722,3 +5722,39 @@ def test_compare_scaled_symmetric_pairs_on_the_upper_triangle():
                 with np.errstate(invalid="ignore"):
                     want = getattr(x * fa, name)(y * fb)
                 np.testing.assert_array_equal(np.asarray(getattr(P, name)(Q)), want)
+
+
+def test_half_scalar_ops_on_views_and_diagonal_classes():
+    # float16 / complex32 scalar ops read a dense operand's view (factor, conj, transpose) from
+    # its storage in spans, and a diagonal / identity operand is a fill plus its diagonal (the
+    # structural zero's viewed value read by the row reader, signed zero included).
+    rng = np.random.default_rng(21)
+    n = 37
+    z = (rng.standard_normal((n, n + 2)) + 1j * rng.standard_normal((n, n + 2))).astype(np.complex64)
+    A = pc.matrix(z).astype("complex_float16")
+    F = pc.matrix(z.real.copy()).astype("float16")
+    v = pc.vector(z[0]).astype("complex_float16")
+    D = pc.DiagonalMatrix(n, dtype="complex_float16")
+    for i in range(n):
+        D[i, i] = complex(z[i, i])
+    Df = pc.DiagonalMatrix(n, dtype="float16")
+    for i in range(n):
+        Df[i, i] = float(z[i, i].real)
+    Id = pc.IdentityMatrix(n, dtype="complex_float16")
+    ops = (lambda X: X + 3, lambda X: X - (1 - 2j), lambda X: (2 + 1j) - X, lambda X: X * (0.5 - 1j))
+    real_ops = (lambda X: X + 3, lambda X: X - 1.5, lambda X: 2 - X, lambda X: X * -0.5)
+    for M, opset in ((A, ops), (v, ops), (D, ops), (Id, ops), (F, real_ops), (Df, real_ops)):
+        views = [M, M * 2.5, M.T, M.T * -1.5]
+        if M.dtype == "complex_float16":
+            views += [M.conj(), M.conj() * (1 + 1j)]
+        for X in views:
+            x = np.asarray(X).astype(np.complex128)
+            for f in opset:
+                got = f(X)
+                assert got.dtype == X.dtype
+                want = f(x)
+                np.testing.assert_allclose(np.asarray(got).astype(np.complex128), want, rtol=2e-3,
+                                           atol=2e-3 * (np.abs(want).max() + 1))
+    neg = pc.IdentityMatrix(4, dtype="float16") * -2.0
+    r = np.asarray(neg * 1.0)
+    assert np.signbit(r[0, 1]) == np.signbit(np.float16(-2.0) * np.float16(0.0))

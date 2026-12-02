@@ -1845,3 +1845,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   upper stored rows as double(x) * f, the bits mirrored (the symmetric-pair kernel took factor-1
   operands only; the tile reader assembled each full row of both): float32 at n = 1024 3.9 ->
   0.57 ms (NumPy 0.35). `test_compare_scaled_symmetric_pairs_on_the_upper_triangle`.
+- Half-precision scalar ops: a dense operand's view (finite factor, conjugation, transpose) is
+  read from its storage in F16C spans (the view rule on each value; a transpose computed in the
+  storage's order, returned viewed transposed), and a diagonal / identity operand is a fill plus
+  its diagonal. A vector's view went through one row tile on one thread, an identity's through
+  n^2 row reads: complex32 v * 2.5 + 3 of 2^20 elements 3.5 -> 1.4 ms (NumPy's complex64 0.7),
+  I.T + 3 at n = 1024 3 -> 0.22 ms (NumPy 0.83). `test_half_scalar_ops_on_views_and_diagonal_classes`.

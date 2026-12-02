@@ -519,10 +519,14 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
     using W = std::conditional_t<kC, std::complex<double>, double>;
     constexpr uint64_t per = kC ? 2 : 1;
     const W sv = scalar_as<W>(s);
+    // The operand's view (a factor, conjugation; ViewValue.hpp) on each stored value first.
+    const std::complex<double> sf = src.get_scalar();
+    const bool cj = kC && src.is_conjugated(), plain = sf == std::complex<double>(1.0, 0.0) && !cj;
     std::unique_ptr<DenseMatrix<In>> out;
     {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseMatrix<In>>(src.rows(), src.cols(), std::string());
+        UninitializedStorage u;  // every element is written below; in the storage's shape
+        const bool tr = src.is_transposed();
+        out = std::make_unique<DenseMatrix<In>>(tr ? src.cols() : src.rows(), tr ? src.rows() : src.cols(), std::string());
     }
     const auto* h = reinterpret_cast<const uint16_t*>(src.data());
     auto* o = reinterpret_cast<uint16_t*>(out->data());
@@ -534,11 +538,14 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
             cpu_detail::halves_to_floats(h + per * c0, f, per * len);
             for (uint64_t q = 0; q < len; ++q) {
                 if constexpr (kC) {
-                    const W r = apply<W>(op, W(f[2 * q], f[2 * q + 1]), sv);
+                    const W x = plain ? W(f[2 * q], f[2 * q + 1])
+                                      : view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), sf, cj);
+                    const W r = apply<W>(op, x, sv);
                     z[2 * q] = static_cast<float>(r.real());
                     z[2 * q + 1] = static_cast<float>(r.imag());
                 } else {
-                    z[q] = static_cast<float>(apply<W>(op, static_cast<W>(f[q]), sv));
+                    const W x = plain ? static_cast<W>(f[q]) : view_value(f[q], sf, false).real();
+                    z[q] = static_cast<float>(apply<W>(op, x, sv));
                 }
             }
             cpu_detail::floats_to_halves(z, o + per * c0, per * len);
@@ -590,7 +597,47 @@ std::unique_ptr<MatrixBase> half_scalar_rows_t(const MatrixBase& a, ScalarOpKind
     return out;
 }
 
+// A diagonal or identity operand (any view) with a dense half result: op(z) everywhere but the
+// diagonal, z the structural zero's viewed value (read from row 0 by the row reader: a factor's
+// signed zero included), and op(d_i) on it. The row tiles read and computed n^2 values: complex32
+// I.T + 3 at n = 1024 3 ms, NumPy's complex64 0.6 (session 12).
+template <typename Out>
+std::unique_ptr<MatrixBase> half_scalar_diag_t(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    constexpr bool kC = std::is_same_v<Out, complex_half>;
+    using W = std::conditional_t<kC, std::complex<double>, double>;
+    const uint64_t n = a.rows();
+    std::vector<W> d(n), row0(n);
+    if (!read_diagonal(a, d.data()) || !read_rows(a, 0, 1, row0.data())) return nullptr;
+    const W sv = scalar_as<W>(s);
+    auto round = [](const W& r) -> Out {
+        if constexpr (kC) return Out(std::complex<double>(static_cast<float>(r.real()), static_cast<float>(r.imag())));
+        else return Out(static_cast<double>(static_cast<float>(r)));
+    };
+    const Out fill = round(apply<W>(op, row0[1], sv));
+    std::unique_ptr<DenseMatrix<Out>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<Out>>(n, n, std::string());
+    }
+    Out* o = out->data();
+    for_each_span(n * n, [&](uint64_t b, uint64_t e) { std::fill(o + b, o + e, fill); });
+    for (uint64_t i = 0; i < n; ++i) o[i * n + i] = round(apply<W>(op, d[i], sv));
+    return out;
+}
+
 std::unique_ptr<MatrixBase> half_scalar_rows(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
+    if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
+        a.rows() == a.cols() && a.rows() >= 2) {
+        const std::complex<double> f = a.get_scalar();
+        if (std::isfinite(f.real()) && std::isfinite(f.imag())) {
+            std::unique_ptr<MatrixBase> r = out == DataType::FLOAT16 ? half_scalar_diag_t<float16_t>(a, op, s)
+                                                                     : half_scalar_diag_t<complex_half>(a, op, s);
+            if (r) {
+                debug_trace::set_last("scalar.half_diag");
+                return r;
+            }
+        }
+    }
     // (Any structure: the wide path's result is dense too, `convert` to a half dtype being always
     // dense; the O(1) factor views are taken before this.)
     const std::complex<double> f = a.get_scalar();
@@ -603,15 +650,22 @@ std::unique_ptr<MatrixBase> half_scalar_rows(const MatrixBase& a, ScalarOpKind o
     return r;
 }
 
+// (Views too, session 12: a finite factor, conjugation and a transpose, the last computed over
+// the storage in order and returned viewed transposed. A vector's view, a 1 x n row, went
+// through one row tile on one thread: complex32 v * 2.5 + 3 of 2^20 elements 3.5 ms, NumPy's
+// complex64 0.62.)
 std::unique_ptr<MatrixBase> half_scalar_dense(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
-    if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.get_data_type() != out || a.cols() != a.base_cols() ||
-        a.rows() * a.cols() == 0)
+    const std::complex<double> f = a.get_scalar();
+    if (a.get_structure() != Structure::DENSE || a.is_subview() || a.get_data_type() != out ||
+        a.rows() * a.cols() == 0 || !std::isfinite(f.real()) || !std::isfinite(f.imag()) ||
+        (out == DataType::FLOAT16 && f.imag() != 0.0))
         return nullptr;
     std::unique_ptr<MatrixBase> r;
     if (const auto* d = dynamic_cast<const DenseMatrix<float16_t>*>(&a)) r = half_scalar_dense_t(*d, op, s);
     else if (const auto* c = dynamic_cast<const DenseMatrix<complex_half>*>(&a)) r = half_scalar_dense_t(*c, op, s);
-    if (r) debug_trace::set_last("scalar.half_dense");
-    return r;
+    if (!r) return nullptr;
+    debug_trace::set_last("scalar.half_dense");
+    return a.is_transposed() ? r->transpose() : std::move(r);  // (computed in the storage's shape)
 }
 
 // nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
