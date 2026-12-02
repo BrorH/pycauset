@@ -62,7 +62,7 @@ PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
 ```
-Counts at the last commit: 7,097 / 7,043 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
+Counts at the last commit: 7,104 / 7,050 / 48 / 5 (no xfails left; ctest has the int128 test). A drop in a count is a failure to explain.
 
 ## 5. Working rules learned the hard way
 - Build with `tools/build.sh` (all cores; it rebuilds sources edited during the build, so editing
@@ -157,7 +157,7 @@ Counts at the last commit: 7,097 / 7,043 / 48 / 5 (no xfails left; ctest has the
   fused pass for every layout with an AVX2 copy; packed Frobenius norms; principal windows in
   bulk; v @ C by rows; diagonal reads strided. Open from it: complex32 matvec (software
   half-precision conversion: a bulk F16C converter would serve every half path), strided
-  windows (`C[::2, ::2]` gathers element by element), the Python IO-trace wrapper's ~3 us per
+  windows (done late: 6.3 ms), the Python IO-trace wrapper's ~3 us per
   traced call (F-100's contract: always on), dense bit kernels against AVX2 float gemv (v @ C
   0.78x at 10% density).
 - **Causal-set hot paths (PLAN 6.7, session 11; maintainer: the most-used causal-set operations
@@ -169,7 +169,7 @@ Counts at the last commit: 7,097 / 7,043 / 48 / 5 (no xfails left; ctest has the
   inverse (?trtri), `compute_k` (one ?trtri), K_R end to end 2x NumPy, `C * 2 + 1` 2.4x
   (late session 11). Below NumPy in the panels: none. Eigensolvers on Pauli-Jordan operators: at
   parity (the same zheevd); beyond it needs a real skew-symmetric reduction (PLAN 6.7). TIMING.md
-  regenerated from a full run late in session 11 (5,554 of 14,321 below 0.9x), since then: vectors,
+  regenerated from a full run late in session 11 (4,942 of 14,321 below 0.9x; 5,554 earlier that night, after: vectors,
   bool symmetric / diagonal paths, bounded widening without copies.
 - **Windows run (done; `windows-testing` merged into this branch in session 11):**
   MSVC builds and the suites pass on it (6,845 / 6,743, 0 failed); `review/WINDOWS_RUN.md` has

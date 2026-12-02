@@ -375,6 +375,41 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
 // uint8 vector into int16 took 0.7 ms at 2^20, NumPy's wrapping 0.04; session 11). The result
 // fits dt (the bounds are exact), so arithmetic modulo 2^bits in the unsigned type is exact (and
 // k need not fit dt itself). Null: not a plain dense integer matrix.
+// The loop for one (In, R) pair: a function template, not a lambda nested in the dtype visits
+// (MSVC resolved R and its unsigned type from another instantiation there: int8 * 70000 into
+// int32 was computed through 16 bits on Windows; session 11).
+template <typename R, typename In>
+std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, ScalarOpKind op, int128 k) {
+    using U = std::make_unsigned_t<R>;
+    const uint64_t n = src.rows() * src.cols();
+    std::unique_ptr<DenseMatrix<R>> res;
+    {
+        UninitializedStorage u;  // every element is written below
+        res = std::make_unique<DenseMatrix<R>>(src.rows(), src.cols(), std::string());
+    }
+    const In* x = src.data();
+    R* z = res->data();
+    const U uk = static_cast<U>(static_cast<uint64_t>(k));  // k mod 2^bits
+    // (U operands promote to int when narrower than int: the products are taken in uint64_t, then
+    // reduced, so no signed overflow.)
+    for_each_span(n, [&](uint64_t b, uint64_t e) {
+        const In* __restrict xs = x;
+        R* __restrict zs = z;
+        for (uint64_t q = b; q < e; ++q) {
+            const uint64_t v = static_cast<U>(static_cast<R>(xs[q]));
+            uint64_t r;
+            switch (op) {
+                case ScalarOpKind::Add: r = v + uk; break;
+                case ScalarOpKind::Sub: r = v - uk; break;
+                case ScalarOpKind::RSub: r = uk - v; break;
+                default: r = v * uk; break;
+            }
+            zs[q] = static_cast<R>(static_cast<U>(r));
+        }
+    });
+    return res;
+}
+
 std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
     if (a.get_structure() != Structure::DENSE || !is_plain(a) || a.is_subview() || !is_int_dtype(a.get_data_type()) ||
         !is_int_dtype(dt) || a.rows() * a.cols() == 0)
@@ -385,37 +420,18 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
         if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
             const auto* src = dynamic_cast<const DenseMatrix<In>*>(&a);
             if (!src) return;
-            visit_dtype(dt, [&](auto otag) {
-                using R = typename decltype(otag)::type;
-                if constexpr (std::is_integral_v<R> && !std::is_same_v<R, bool> && sizeof(R) > sizeof(In)) {
-                    using U = std::make_unsigned_t<R>;
-                    std::unique_ptr<DenseMatrix<R>> res;
-                    {
-                        UninitializedStorage u;  // every element is written below
-                        res = std::make_unique<DenseMatrix<R>>(a.rows(), a.cols(), std::string());
-                    }
-                    const In* x = src->data();
-                    R* z = res->data();
-                    const U uk = static_cast<U>(static_cast<uint64_t>(k));  // k mod 2^bits
-                    auto loop = [&](auto f) {
-                        for_each_span(a.rows() * a.cols(), [&](uint64_t b, uint64_t e) {
-                            const In* __restrict xs = x;
-                            R* __restrict zs = z;
-                            for (uint64_t q = b; q < e; ++q) zs[q] = static_cast<R>(f(static_cast<U>(static_cast<R>(xs[q]))));
-                        });
-                    };
-                    switch (op) {
-                        case ScalarOpKind::Add: loop([uk](U v) { return static_cast<U>(v + uk); }); break;
-                        case ScalarOpKind::Sub: loop([uk](U v) { return static_cast<U>(v - uk); }); break;
-                        case ScalarOpKind::RSub: loop([uk](U v) { return static_cast<U>(uk - v); }); break;
-                        default: loop([uk](U v) { return static_cast<U>(v * uk); }); break;
-                    }
-                    debug_trace::set_last("scalar.widened_dense");
-                    out = std::move(res);
-                }
-            });
+            switch (dt) {
+                case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_dense_kernel<int16_t, In>(*src, op, k); break;
+                case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_dense_kernel<uint16_t, In>(*src, op, k); break;
+                case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_dense_kernel<int32_t, In>(*src, op, k); break;
+                case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_dense_kernel<uint32_t, In>(*src, op, k); break;
+                case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_dense_kernel<int64_t, In>(*src, op, k); break;
+                case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_dense_kernel<uint64_t, In>(*src, op, k); break;
+                default: break;
+            }
         }
     });
+    if (out) debug_trace::set_last("scalar.widened_dense");
     return out;
 }
 

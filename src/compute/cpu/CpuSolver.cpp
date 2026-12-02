@@ -668,13 +668,17 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             for (size_t k = 0; k < nbuf; ++k) busy[k] = false;
             using R = typename real_part_of<W>::type;
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
-            auto cmul = [](W a, W b) -> W {  // NumPy's plain product
-                if constexpr (is_std_complex_v<W>)
-                    return W(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
+            // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
+            // nested ones; session 11.)
+            auto cmul = [](auto a, auto b) {  // NumPy's plain product
+                using V = decltype(a);
+                if constexpr (is_std_complex_v<V>)
+                    return V(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
                 else return a * b;
             };
-            auto mconj = [&](W v) -> W {
-                if constexpr (is_std_complex_v<W>) return W(v.real(), cs * v.imag());
+            auto mconj = [&](auto v) {
+                using V = decltype(v);
+                if constexpr (is_std_complex_v<V>) return V(v.real(), cs * v.imag());
                 else return v;
             };
             ParallelFor(0, qchunks, [&](size_t c) {

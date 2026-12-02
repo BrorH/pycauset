@@ -6,6 +6,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
+#include <atomic>
 #include <tuple>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -40,6 +41,7 @@
 
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/ViewRead.hpp"
 
 
 #include <cstdint>
@@ -944,6 +946,43 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
     });
 }
 
+// A grid selection (row and column positions, not paired) of a matrix the typed row reader reads,
+// into the dense `out` of its dtype: each selected source row read once (in parallel, the view
+// applied by the reader), its selected columns written straight into the output's storage.
+// Element by element through the accessor and set(): C[::2, ::2] of a 4000 causal matrix took
+// 60 ms (session 11). False: the reader cannot read `mat` (the element path then).
+inline bool gather_grid(const MatrixBase& mat, const Selection& sel, MatrixBase& out) {
+    if (sel.paired || sel.one_d || !pycauset::rows_readable(mat)) return false;
+    const uint64_t nr = sel.rows.size(), nc = sel.cols.size(), src_cols = mat.cols();
+    std::atomic<bool> good{true};
+    pycauset::visit_dtype(mat.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using W = std::conditional_t<pycauset::is_complex_storage_v<T>, std::complex<double>,
+                                     std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
+        auto* o = dynamic_cast<typename pycauset::DenseMatrixOf<T>::type*>(&out);
+        if (!o) { good = false; return; }
+        py::gil_scoped_release release;
+        pycauset::ParallelFor(0, nr, [&](size_t r) {
+            std::vector<W> buf(src_cols);
+            if (!pycauset::read_rows(mat, sel.rows[r], sel.rows[r] + 1, buf.data())) { good = false; return; }
+            if constexpr (std::is_same_v<T, bool>) {
+                uint64_t* w = o->data() + r * (o->stride_bytes() / 8);  // new storage: zero
+                for (uint64_t c = 0; c < nc; ++c)
+                    if (buf[sel.cols[c]] != 0) w[c / 64] |= uint64_t{1} << (c % 64);
+            } else {
+                T* dst = o->data() + r * nc;
+                for (uint64_t c = 0; c < nc; ++c) {
+                    const W v = buf[sel.cols[c]];
+                    if constexpr (std::is_same_v<T, pycauset::float16_t>) dst[c] = pycauset::float16_t(v);
+                    else if constexpr (std::is_same_v<T, pycauset::complex_half>) dst[c] = pycauset::complex_half(v);
+                    else dst[c] = static_cast<T>(v);
+                }
+            }
+        });
+    });
+    return good;
+}
+
 // The elements `sel` picks, in a new dense matrix or vector of the source dtype, view folded
 // in. For every class without a view-returning slice (structured, complex_float16): it reads
 // only the selected elements (a row of a causal matrix is O(n), a window O(window)), in chunks.
@@ -954,6 +993,7 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
     std::shared_ptr<VectorBase> out_v;
     if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
     else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
+    if (out_m && sel.rows.size() * sel.cols.size() >= 4096 && gather_grid(mat, sel, *out_m)) return py::cast(out_m);
     constexpr uint64_t kChunk = uint64_t{1} << 16;
     ValueChunk chunk;
     for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {

@@ -1598,4 +1598,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   mirror of the lower half remains). Dots of scaled views: the viewed values into small buffers,
   then a vectorized reduction (complex128 at 2^20: 2.1 -> 1.4 ms). The container restarted
   during a full timing run (lost; rerun).
+- Atlas timing, full run (late session 11): 4,942 of 14,321 cells below 0.9x (5,554 at the start
+  of the overnight run, 5,739 before; medians: div 0.55 -> 1.18, ge_scalar 0.67 -> 1.28, matvec
+  0.53 -> 0.68, vecmat 0.64 -> 0.85, eq 0.68 -> 0.77). Windows CI found a wrong value: the widened
+  scalar ops' loop, a lambda nested in the dtype visits, had R and its unsigned type resolved by
+  MSVC from another instantiation (int8 * 70000 into int32 through 16 bits); now a function
+  template (the second MSVC fault of the kind tonight: the rule is in CLAUDE.md and
+  WINDOWS_RUN.md; the packed matvec's nested lambdas take `auto` too). Grid selections (slices
+  with steps, or a slice with an index array) read each selected row once through the typed
+  reader into the result's storage: C[::2, ::2] at n = 4000 60 -> 6.3 ms.
+  `test_grid_selections_read_rows_in_bulk`.
 

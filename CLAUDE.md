@@ -47,4 +47,7 @@ copy build\win_msvc\_pycauset.pyd and build\win_msvc\pycauset_core.dll into pyth
 ```
 Windows rules (review/WINDOWS_RUN.md): `pycauset::int128` (core/Int128.hpp), never `__int128`;
 no process-wide state in inline header functions (one copy per DLL: define it in a .cpp); DLL
-data needs `PYCAUSET_CORE_DATA`; `target("avx2")` loops are compiled out under MSVC.
+data needs `PYCAUSET_CORE_DATA`; `target("avx2")` loops are compiled out under MSVC. A lambda
+nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
+or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
+session 11). Take `auto` parameters, or move the work into a function template.

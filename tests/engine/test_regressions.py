@@ -4665,3 +4665,30 @@ def test_widened_scalar_ops_in_one_pass(dt):
                       (X * 70000, ea * 70000), (100000 - X, 100000 - ea)):
         g = np.asarray(got)
         assert np.array_equal(g.astype(object), want) and g.min() == min(want) and g.max() == max(want)
+
+
+@pytest.mark.parametrize("dt", ["bool", "int8", "uint64", "float16", "float64", "complex_float16", "complex128"])
+def test_grid_selections_read_rows_in_bulk(dt):
+    # Session 11: a grid selection (slices with steps, or a slice with an index array) was read
+    # element by element through the accessor (C[::2, ::2] of a 4000 causal matrix: 60 ms); now
+    # each selected row once through the typed reader (views applied), its columns written
+    # straight into the result. Against NumPy, every class the atlas builds, views included.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        A.N = 70
+        for st in ("dense", "triangular", "causal", "symmetric", "antisymmetric", "diagonal", "identity"):
+            try:
+                X = A.build(st, dt, A.reference(st, dt, 5), 5)
+            except Exception:  # (not every class has every dtype)
+                continue
+            for V in (X, X.T) + ((X * 2,) if dt != "bool" else ()):
+                v = np.asarray(V)
+                for key in ((slice(None, None, 2), slice(1, None, 3)), (slice(3, 68), slice(None, None, -2)),
+                            (slice(0, 70, 5), [3, 1, 4, 1, 59])):
+                    got = np.asarray(V[key])
+                    want = v[key]
+                    assert got.shape == want.shape and np.array_equal(got, want, equal_nan=True), (st, key)
+    finally:
+        A.N = old
