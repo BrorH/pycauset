@@ -124,6 +124,93 @@ double CpuSolver::l2_norm(const VectorBase& v) {
 }
 
 namespace {
+// The packed matrix-vector kernel's inner loop (matrix_vector_multiply's `packed`): four stored
+// rows at once, each element read once for the gather (a[q] += row_q . x) and the scatter
+// (ds += sum_q m(row_q) x_q). Complex: on the interleaved parts, m conjugates when cs = -1. The
+// baseline build is SSE2; the AVX2 copy is the same body compiled for AVX2 (GCC / Clang
+// `target`, chosen at run time): the SSE2 loop read the packed storage at half NumPy's gemv rate
+// (session 11).
+#define PYCAUSET_FUSED4_REAL_BODY                                                                              \
+    W a0 = 0, a1 = 0, a2 = 0, a3 = 0;                                                                          \
+    const W x0 = xq[0], x1 = xq[1], x2 = xq[2], x3 = xq[3];                                                    \
+    _Pragma("omp simd reduction(+ : a0, a1, a2, a3)")                                                         \
+    for (uint64_t k = 0; k < len; ++k) {                                                                       \
+        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k], xk = xs[k];                                    \
+        a0 += v0 * xk;                                                                                         \
+        a1 += v1 * xk;                                                                                         \
+        a2 += v2 * xk;                                                                                         \
+        a3 += v3 * xk;                                                                                         \
+        ds[k] += v0 * x0 + v1 * x1 + v2 * x2 + v3 * x3;                                                        \
+    }                                                                                                          \
+    a[0] += a0; a[1] += a1; a[2] += a2; a[3] += a3;
+#define PYCAUSET_FUSED4_COMPLEX_BODY                                                                           \
+    const R x0r = xr4[0], x0i = xi4[0], x1r = xr4[1], x1i = xi4[1];                                            \
+    const R x2r = xr4[2], x2i = xi4[2], x3r = xr4[3], x3i = xi4[3];                                            \
+    R a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, a3r = 0, a3i = 0;                                  \
+    _Pragma("omp simd reduction(+ : a0r, a0i, a1r, a1i, a2r, a2i, a3r, a3i)")                                 \
+    for (uint64_t k2 = 0; k2 < len; ++k2) {                                                                    \
+        const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];                                                          \
+        const R v0r = p0[2 * k2], v0i = p0[2 * k2 + 1], v1r = p1[2 * k2], v1i = p1[2 * k2 + 1];                \
+        const R v2r = p2[2 * k2], v2i = p2[2 * k2 + 1], v3r = p3[2 * k2], v3i = p3[2 * k2 + 1];                \
+        a0r += v0r * xr - v0i * xi;                                                                            \
+        a0i += v0r * xi + v0i * xr;                                                                            \
+        a1r += v1r * xr - v1i * xi;                                                                            \
+        a1i += v1r * xi + v1i * xr;                                                                            \
+        a2r += v2r * xr - v2i * xi;                                                                            \
+        a2i += v2r * xi + v2i * xr;                                                                            \
+        a3r += v3r * xr - v3i * xi;                                                                            \
+        a3i += v3r * xi + v3i * xr;                                                                            \
+        const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;                                \
+        ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +                                    \
+                      ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));                                     \
+        ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +                                \
+                          ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));                                 \
+    }                                                                                                          \
+    ar[0] += a0r; ai[0] += a0i; ar[1] += a1r; ai[1] += a1i;                                                    \
+    ar[2] += a2r; ai[2] += a2i; ar[3] += a3r; ai[3] += a3i;
+
+template <typename W>
+void fused4_real(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2, const W* __restrict p3,
+                 const W* __restrict xs, W* __restrict ds, uint64_t len, const W* xq, W* a) {
+    PYCAUSET_FUSED4_REAL_BODY
+}
+template <typename R>
+void fused4_complex(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2, const R* __restrict p3,
+                    const R* __restrict xs, R* __restrict ds, uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
+    PYCAUSET_FUSED4_COMPLEX_BODY
+}
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+#define PYCAUSET_HAS_AVX2_FUSED4 1
+template <typename W>
+__attribute__((target("avx2"))) void fused4_real_avx2(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2,
+                                                      const W* __restrict p3, const W* __restrict xs, W* __restrict ds,
+                                                      uint64_t len, const W* xq, W* a) {
+    PYCAUSET_FUSED4_REAL_BODY
+}
+template <typename R>
+__attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2,
+                                                         const R* __restrict p3, const R* __restrict xs, R* __restrict ds,
+                                                         uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
+    PYCAUSET_FUSED4_COMPLEX_BODY
+}
+#endif
+#undef PYCAUSET_FUSED4_REAL_BODY
+#undef PYCAUSET_FUSED4_COMPLEX_BODY
+template <typename W>
+auto pick_fused4_real() -> decltype(&fused4_real<W>) {
+#ifdef PYCAUSET_HAS_AVX2_FUSED4
+    if (cpu_has_avx2()) return fused4_real_avx2<W>;
+#endif
+    return fused4_real<W>;
+}
+template <typename R>
+auto pick_fused4_complex() -> decltype(&fused4_complex<R>) {
+#ifdef PYCAUSET_HAS_AVX2_FUSED4
+    if (cpu_has_avx2()) return fused4_complex_avx2<R>;
+#endif
+    return fused4_complex<R>;
+}
+
 // Packed bit rows of a DenseMatrix<bool> or TriangularMatrix<bool> in storage orientation: row
 // i holds the bits of columns first(i) .. first(i) + nbits(i) - 1, in 64-bit words (padding
 // bits are masked, not trusted).
@@ -511,6 +598,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             // Below ~2^19 stored elements one thread is faster than waking the pool (one chunk,
             // which ParallelFor runs inline).
             const uint64_t quads = (n + 3) / 4, qchunks = n * n < (uint64_t{1} << 19) ? 1 : std::min<uint64_t>(quads, 64);
+            const auto fused4r = pick_fused4_real<W>();
             const size_t nbuf = std::max<size_t>(1, ThreadPool::get_num_threads()) + 1;  // + the caller
             part.assign(nbuf, {});
             std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[nbuf]);
@@ -541,22 +629,8 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                     const W* __restrict xs = xv + i1;
                     W* __restrict ds = dq + i1;
                     if (i1 - i0 == 4) {
-                        const W* __restrict p0 = row(i0) + (i1 - i0);
-                        const W* __restrict p1 = row(i0 + 1) + (i1 - i0 - 1);
-                        const W* __restrict p2 = row(i0 + 2) + (i1 - i0 - 2);
-                        const W* __restrict p3 = row(i0 + 3) + (i1 - i0 - 3);
-                        const W x0 = xv[i0], x1 = xv[i0 + 1], x2 = xv[i0 + 2], x3 = xv[i0 + 3];
-                        W a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-#pragma omp simd reduction(+ : a0, a1, a2, a3)
-                        for (uint64_t k = 0; k < len; ++k) {
-                            const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k], xk = xs[k];
-                            a0 += v0 * xk;
-                            a1 += v1 * xk;
-                            a2 += v2 * xk;
-                            a3 += v3 * xk;
-                            ds[k] += v0 * x0 + v1 * x1 + v2 * x2 + v3 * x3;
-                        }
-                        acc[i0] += a0; acc[i0 + 1] += a1; acc[i0 + 2] += a2; acc[i0 + 3] += a3;
+                        const W xq[4] = {xv[i0], xv[i0 + 1], xv[i0 + 2], xv[i0 + 3]};
+                        fused4r(row(i0) + 4, row(i0 + 1) + 3, row(i0 + 2) + 2, row(i0 + 3) + 1, xs, ds, len, xq, acc.data() + i0);
                     } else {
                         for (uint64_t r = i0; r < i1; ++r) {
                             const W* __restrict pr = row(r) + (i1 - r);
@@ -581,6 +655,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if constexpr (is_std_complex_v<W>) if (fused) {
             using R = typename W::value_type;
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
+            const auto fused4c = pick_fused4_complex<R>();
             const uint64_t quads = (n + 3) / 4, qchunks = n * n < (uint64_t{1} << 18) ? 1 : std::min<uint64_t>(quads, 64);
             const size_t nbuf = std::max<size_t>(1, ThreadPool::get_num_threads()) + 1;  // + the caller
             part.assign(nbuf, {});
@@ -616,7 +691,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                     R* __restrict ds = reinterpret_cast<R*>(d.data() + i1);
                     // Four rows a pass, each matrix element read once for both halves (the
                     // partial buffer is read and written once a pass: two rows a pass doubled it).
-                    const R* __restrict pr[4];
+                    const R* pr[4];
                     R xr4[4], xi4[4];
                     for (uint64_t q4 = 0; q4 < 4; ++q4) {
                         const uint64_t r = std::min(i0 + q4, i1 - 1);
@@ -625,32 +700,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                         xr4[q4] = on ? x[r].real() : R(0);
                         xi4[q4] = on ? x[r].imag() : R(0);
                     }
-                    const R* __restrict p0 = pr[0];
-                    const R* __restrict p1 = pr[1];
-                    const R* __restrict p2 = pr[2];
-                    const R* __restrict p3 = pr[3];
-                    const R x0r = xr4[0], x0i = xi4[0], x1r = xr4[1], x1i = xi4[1];
-                    const R x2r = xr4[2], x2i = xi4[2], x3r = xr4[3], x3i = xi4[3];
-                    R a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, a3r = 0, a3i = 0;
-#pragma omp simd reduction(+ : a0r, a0i, a1r, a1i, a2r, a2i, a3r, a3i)
-                    for (uint64_t k2 = 0; k2 < len; ++k2) {
-                        const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];
-                        const R v0r = p0[2 * k2], v0i = p0[2 * k2 + 1], v1r = p1[2 * k2], v1i = p1[2 * k2 + 1];
-                        const R v2r = p2[2 * k2], v2i = p2[2 * k2 + 1], v3r = p3[2 * k2], v3i = p3[2 * k2 + 1];
-                        a0r += v0r * xr - v0i * xi;
-                        a0i += v0r * xi + v0i * xr;
-                        a1r += v1r * xr - v1i * xi;
-                        a1i += v1r * xi + v1i * xr;
-                        a2r += v2r * xr - v2i * xi;
-                        a2i += v2r * xi + v2i * xr;
-                        a3r += v3r * xr - v3i * xi;
-                        a3i += v3r * xi + v3i * xr;
-                        const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;
-                        ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +
-                                      ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));
-                        ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +
-                                          ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));
-                    }
+                    R ar[4] = {0, 0, 0, 0}, ai[4] = {0, 0, 0, 0};
+                    fused4c(pr[0], pr[1], pr[2], pr[3], xs, ds, len, xr4, xi4, cs, ar, ai);
+                    const R a0r = ar[0], a0i = ai[0], a1r = ar[1], a1i = ai[1], a2r = ar[2], a2i = ai[2], a3r = ar[3], a3i = ai[3];
                     // (A short last group repeats its last row with x = 0: its scatter adds 0, its
                     // gather is dropped.)
                     acc[i0] += W(a0r, a0i);

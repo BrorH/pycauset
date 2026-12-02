@@ -1552,4 +1552,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   n = 4000 0.62-0.78x -> 1.04-1.43x NumPy's dense gemv (n = 1024: 0.1-0.3x -> 0.3-0.6x; there
   NumPy's gemv is in cache). The lazy Pauli-Jordan closure 1j * 0.5 * (C - C.T) reads C's bits
   and is 2.1x. `test_complex_symmetric_family_matvec_fused`.
+- The packed matrix-vector kernel's fused four-row loop (real and complex) has an AVX2 copy
+  chosen at run time (the baseline build is SSE2, so the loop ran two doubles a vector while
+  OpenBLAS's gemv runs four): float64 symmetric at n = 4000 2.4 -> 1.85 ms (parity with NumPy's
+  dense gemv, reading half its bytes), antisymmetric 1.12x, complex128 symmetric 4.4 -> 3.5 ms
+  (1.6x). n = 1024 stays below (0.4-0.7x: NumPy's gemv runs from cache there).
 
