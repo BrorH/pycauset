@@ -1762,3 +1762,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   view's bulk rows a block at a time, then the span loop (as for stored triangles); it went
   through get / set per element. (C * 2.5) * 1j at n = 1024 37 -> 2.1 ms (NumPy 1.8).
   `test_scalar_ops_on_causal_cast_views_by_rows`.
+- & | ^ of two C + C^T closures (int32 cells, exact integer factors; the structure rule's
+  symmetric int32 result) and ~ of one: a cell table indexed by the bit pattern, written into
+  the packed result; both closures were packed first. n = 1024: X & Y 3.9 -> 0.46 ms, ~X 2.0 ->
+  1.1. `test_bitwise_on_causal_closure_pairs`.

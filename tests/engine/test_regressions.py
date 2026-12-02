@@ -5345,3 +5345,21 @@ def test_scalar_ops_on_causal_cast_views_by_rows():
             got, want = V * k, v * k
             np.testing.assert_array_equal(np.asarray(got), want)
             assert type(got).__name__ == "TriangularMatrix"
+
+
+def test_bitwise_on_causal_closure_pairs():
+    # Session 11: & | ^ of two C + C.T closures and ~ of one are computed from the bits (a cell
+    # table by the bit pattern) into the symmetric int32 result; both closures were packed first
+    # (X & Y at n = 1024 3.9 ms). Values and class against the materialized operands.
+    rng = np.random.default_rng(33)
+    n = 200
+    for k1, k2 in ((1, 1), (3, -2)):
+        c = np.triu(rng.random((n, n)) < 0.3, 1)
+        d = np.triu(rng.random((n, n)) < 0.4, 1)
+        C = pc._native._pack_as(pc.matrix(c, dtype="bool"), "triangular", False)
+        D = pc._native._pack_as(pc.matrix(d, dtype="bool"), "triangular", False)
+        X, Y = (C + C.T) * k1, (D + D.T) * k2
+        x, y = np.asarray(X), np.asarray(Y)
+        for got, want in ((X & Y, x & y), (X | Y, x | y), (X ^ Y, x ^ y), (~X, ~x), (X.T & Y, x.T & y)):
+            np.testing.assert_array_equal(np.asarray(got), want)
+            assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "int32"

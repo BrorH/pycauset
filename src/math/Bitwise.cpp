@@ -26,6 +26,8 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/StructureResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/TileRead.hpp"
@@ -328,7 +330,53 @@ static std::unique_ptr<MatrixBase> bitwise_packed(const MatrixBase& a, const Mat
     });
 }
 
+// An unmaterialized C + C^T closure with int32 cells and an exact integer factor: its two cell
+// values (a set bit's, a clear bit's, the latter also the diagonal), wrapped as an int32 view
+// wraps, and its bits. Null otherwise (C - C^T: its lower cells are the negation).
+struct ClosureCells { int32_t one, zero; const TriangularMatrix<bool>* bits; };
+static std::optional<ClosureCells> closure_cells(const MatrixBase& m) {
+    const auto* c = dynamic_cast<const BitClosure<int32_t>*>(&m);
+    if (!c || c->is_materialized() || m.is_subview() || c->sign() < 0 || !scalar::is_exact_int_factor(m.get_scalar()))
+        return std::nullopt;
+    const int64_t k = static_cast<int64_t>(m.get_scalar().real());
+    return ClosureCells{scalar::wrap_scale<int32_t>(c->one(), k), scalar::wrap_scale<int32_t>(c->zero(), k), &c->bits()};
+}
+
+// Two C + C^T closures under & | ^ with a symmetric int32 result (the structure rule's): each
+// stored cell above the diagonal is op of the two cells the two bits pick, the diagonal
+// op(zero, zero). Both closures were packed first: X & Y at n = 1024 3.9 ms (session 11).
+static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    const auto ca = closure_cells(a), cb = closure_cells(b);
+    if (!ca || !cb || a.rows() != b.rows() || a.rows() != a.cols() || ca->bits->rows() != cb->bits->rows() ||
+        ca->bits->has_diagonal() || cb->bits->has_diagonal())
+        return nullptr;
+    const DataType r = promotion::resolve(promotion::BinaryOp::Add, a.get_data_type(), b.get_data_type()).result_dtype;
+    const auto rs = bitwise_structure(a, b, op, r);
+    if (r != DataType::INT32 || rs.structure != Structure::SYMMETRIC) return nullptr;
+    const uint64_t n = a.rows();
+    auto out = std::make_unique<SymmetricMatrix<int32_t>>(n, std::string(), Structure::SYMMETRIC);
+    const int32_t tab[4] = {apply_op(op, ca->zero, cb->zero), apply_op(op, ca->zero, cb->one),
+                            apply_op(op, ca->one, cb->zero), apply_op(op, ca->one, cb->one)};
+    auto* zb = static_cast<uint8_t*>(out->require_mapper()->get_data());
+    const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
+    const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
+    ParallelFor(0, n, [&](size_t i) {
+        int32_t* z = reinterpret_cast<int32_t*>(zb + out->get_row_offset(i));
+        z[0] = tab[0];  // the diagonal: op(zero, zero)
+        const uint64_t len = ca->bits->row_bits(i);  // columns i + 1 .. n - 1
+        const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
+        const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
+        for (uint64_t k = 0; k < len; ++k) {
+            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = (wb[k / 64] >> (k % 64)) & 1u;
+            z[k + 1] = tab[2 * x + y];
+        }
+    });
+    debug_trace::set_last("cpu.bitwise.closure_pair");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    if (auto p = bitwise_closure_pair(a, b, op)) return p;
     if (auto p = bitwise_packed(a, b, op)) return p;
     auto out = bitwise_dense(a, b, op);
     if (out->get_structure() != Structure::DENSE) return out;  // the bit-triangle kernel
@@ -453,6 +501,26 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            // ~ of a C + C^T closure (int32 cells): ~one where a bit is set, ~zero elsewhere and
+            // on the diagonal, from the bits (it was packed first: 2.1 ms at n = 1024).
+            if constexpr (std::is_same_v<T, int32_t>) {
+                if (const auto cc = closure_cells(a); cc && !cc->bits->has_diagonal()) {
+                    const uint64_t n = a.rows();
+                    auto res = std::make_unique<SymmetricMatrix<int32_t>>(n, std::string(), Structure::SYMMETRIC);
+                    const int32_t t0 = static_cast<int32_t>(~cc->zero), t1 = static_cast<int32_t>(~cc->one);
+                    auto* zb = static_cast<uint8_t*>(res->require_mapper()->get_data());
+                    const auto* ab = reinterpret_cast<const uint8_t*>(cc->bits->data());
+                    ParallelFor(0, n, [&](size_t i) {
+                        int32_t* z = reinterpret_cast<int32_t*>(zb + res->get_row_offset(i));
+                        z[0] = t0;
+                        const uint64_t len = cc->bits->row_bits(i);
+                        const auto* wa = reinterpret_cast<const uint64_t*>(ab + cc->bits->get_row_offset(i));
+                        for (uint64_t k = 0; k < len; ++k) z[k + 1] = ((wa[k / 64] >> (k % 64)) & 1u) ? t1 : t0;
+                    });
+                    debug_trace::set_last("cpu.bitwise.not_closure");
+                    return res;
+                }
+            }
             // ~ of a symmetric matrix is symmetric (as S | k): over the stored elements.
             if (a.get_structure() == Structure::SYMMETRIC) {
                 auto res = std::make_unique<SymmetricMatrix<T>>(a.rows(), std::string());
