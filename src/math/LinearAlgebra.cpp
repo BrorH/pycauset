@@ -1243,6 +1243,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // general product wrote the matrix out widened first (n x n float32 / complex64):
         // complex32 at n = 1024 3.5-6 ms, 0.01-0.02x NumPy's complex64 (session 11).
         if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 && rows_readable(m) &&
+            st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             std::unique_ptr<VectorBase> wide;
             if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());

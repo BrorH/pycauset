@@ -472,6 +472,28 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
                     return res;
                 }
             }
+            // A diagonal-class operand: ~0 off the diagonal (an integer view keeps a zero zero),
+            // ~d on it. It was written out dense first, then inverted: ~I of int8 at n = 1024
+            // 1.3 ms, NumPy 0.05 (session 11). Not uint64 (the int64 diagonal reader).
+            const Structure st = a.get_structure();
+            if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview() && d != DataType::UINT64 &&
+                a.rows() > 0 && a.cols() > 0) {
+                const uint64_t rows = a.rows(), cols = a.cols(), n = std::min(rows, cols);
+                std::vector<int64_t> dg(n);
+                if (read_diagonal(a, dg.data())) {
+                    std::unique_ptr<DenseMatrix<T>> out;
+                    {
+                        UninitializedStorage u;  // every element is written below
+                        out = std::make_unique<DenseMatrix<T>>(rows, cols, std::string());
+                    }
+                    T* z = out->data();
+                    const T off = static_cast<T>(~T(0));
+                    ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) { std::fill(z + k0, z + k1, off); });
+                    for (uint64_t i = 0; i < n; ++i) z[i * cols + i] = static_cast<T>(~static_cast<T>(dg[i]));
+                    debug_trace::set_last("cpu.bitwise.not_diagonal");
+                    return out;
+                }
+            }
             const bool p = plain_dense<T>(a), tiled = !p && bulk_readable<T>(a);
             std::unique_ptr<MatrixBase> h = (p || tiled) ? nullptr : convert(a, d);
             const T* x = tiled ? nullptr : static_cast<const DenseMatrix<T>&>(h ? *h : a).data();

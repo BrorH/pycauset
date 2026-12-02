@@ -400,6 +400,19 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     }
     R* dst = out->data();
 
+    // Diagonal-class source, dense result (I + 3, k - D): every cell off the diagonal is the op of
+    // the same logical zero (read once, through the same reader), the diagonal n values. The
+    // general loop below read every element: I + 3 of int8 at n = 1024 1 ms, NumPy 0.05 (session 11).
+    if constexpr (is_diagonal_src_v<Src> && !std::is_same_v<R, bool>) {
+        if (rows * cols > 1) {
+            const R z = apply<R>(op, convert_in<R>(cols > 1 ? read(0, 1) : read(1, 0)), sv);
+            for_each_span(rows * cols, [&](uint64_t b, uint64_t e) { std::fill(dst + b, dst + e, z); });
+            const uint64_t n = std::min(rows, cols);
+            for (uint64_t i = 0; i < n; ++i) dst[i * cols + i] = apply<R>(op, convert_in<R>(read(i, i)), sv);
+            return out;
+        }
+    }
+
     // Contiguous source, same result dtype (the common case: v + 1, 3 * v, -v): raw pointer,
     // op fixed at compile time. Same arithmetic as the general loop below. Limited to R == In
     // (plus the two common promotions) to keep the instantiation count (and compile memory) small.

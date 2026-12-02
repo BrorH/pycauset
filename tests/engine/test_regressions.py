@@ -4896,3 +4896,33 @@ def test_widened_scalar_ops_of_a_transposed_operand(dt):
         np.testing.assert_array_equal(g.astype(np.int64), want)
         lo, hi = np.iinfo(g.dtype).min, np.iinfo(g.dtype).max
         assert lo <= want.min() and want.max() <= hi  # no wrapping
+
+
+def test_identity_and_diagonal_fill_paths():
+    # Session 11: diagonal-class operands with a dense result are one fill plus the diagonal
+    # (I + 3, k - D, ~I: 1-1.3 ms at n = 1024 for int8, NumPy 0.05); norm(I * s) is O(1); a
+    # complex32 identity matvec is the product's scaling rule. Against NumPy, views included.
+    n = 37
+    d = np.arange(n) % 7 - 3
+    for dt in ("int8", "uint8", "int32", "float32", "complex128"):
+        I = pc.IdentityMatrix(n, dtype=dt)
+        D = pc.diag(np.abs(d).astype(dt) if dt == "uint8" else d.astype(dt))
+        for M in (I, I.T, D, D.T, D * 2):
+            m = np.asarray(M)
+            with np.errstate(over="ignore"):
+                for f in (lambda x: x + 3, lambda x: 3 - x, lambda x: x - 1, lambda x: x * 2 + 1):
+                    got, want = np.asarray(f(M)), f(m.astype(np.complex128 if dt == "complex128" else np.int64
+                                                       if dt != "float32" else np.float64))
+                    np.testing.assert_allclose(got.astype(want.dtype), want, rtol=1e-6)
+            if dt in ("int8", "uint8", "int32"):
+                np.testing.assert_array_equal(np.asarray(~M), ~m)
+        assert np.isclose(pc.norm(I * 3), np.linalg.norm(np.asarray(I * 3)))
+    R = pc.IdentityMatrix(5, 3, dtype="int16")
+    np.testing.assert_array_equal(np.asarray(R + 2), np.eye(5, 3, dtype=np.int16) + 2)
+    np.testing.assert_array_equal(np.asarray(~R), ~np.eye(5, 3, dtype=np.int16))
+    v = pc.vector((np.arange(n) + 1j).astype(np.complex64), dtype="complex_float16")
+    I16 = pc.IdentityMatrix(n, dtype="complex_float16")
+    for M, s in ((I16, 1), (I16 * 2, 2)):
+        got = M @ v
+        assert got.dtype == "complex_float16"
+        np.testing.assert_allclose(np.asarray(got), np.asarray(v) * s, rtol=1e-3)

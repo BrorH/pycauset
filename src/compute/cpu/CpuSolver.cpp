@@ -1151,7 +1151,14 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
         if constexpr (!std::is_same_v<T, bool> && !std::is_same_v<T, pycauset::float16_t> &&
                       !std::is_same_v<T, pycauset::complex_half>) {
             constexpr bool tri = std::is_same_v<M, TriangularMatrix<T>>, sym = std::is_same_v<M, SymmetricMatrix<T>>;
-            if constexpr (std::is_same_v<M, DiagonalMatrix<T>>) {
+            if constexpr (std::is_same_v<M, IdentityMatrix<T>>) {
+                // min(rows, cols) ones times the factor (as the diagonal's packed rule): O(1). It
+                // read all n^2 elements: 0.45 ms at n = 1024, NumPy 0.044 (session 11).
+                if (!typed.is_subview()) {
+                    debug_trace::set_last("cpu.norm.identity");
+                    return af * std::sqrt(static_cast<double>(std::min(rows, cols)));
+                }
+            } else if constexpr (std::is_same_v<M, DiagonalMatrix<T>>) {
                 if (!typed.is_subview() && m.get_structure() == Structure::DIAGONAL) {
                     debug_trace::set_last("cpu.norm.packed");
                     return std::sqrt(span_sum_squares<T>(typed.data(), std::min(rows, cols), af));

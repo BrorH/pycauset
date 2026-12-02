@@ -1651,10 +1651,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - CI (178f444) failed to build on macOS and Windows: the diagonal-pair compare used a generic
   lambda's dtype aliases inside a nested lambda (Clang and MSVC alike). Now a function template
   per wide-type pair, which must be static: each compare unit compiles its own operator into it,
-  and an external template instantiation was shared by all six units (every operator but one hit
-  "routed to the wrong unit"; Linux had linked one per unit by chance... it failed here only
-  after the refactor). The half-precision matvec moved into function templates too (same rule).
+  and the refactor's first version (external linkage) shared one instantiation across the six
+  units, so every operator but one hit "routed to the wrong unit" (the local gates caught it).
+  The half-precision matvec moved into function templates too (same rule).
 - Integer scalar ops widening a transposed dense operand: A^T op k = (A op k)^T over the storage
   in order (-A.T of uint8 at n = 1024 2.6 -> 0.37 ms, NumPy's wrapping 0.05; the bounds scan is
   the rest). `test_widened_scalar_ops_of_a_transposed_operand`.
 - Atlas timing, full run: 4,738 of 14,321 cells below 0.9x (4,942 before).
+- Diagonal-class operands (identity, diagonal) with a dense result: a fill of the one
+  off-diagonal value plus the diagonal, for scalar ops (I + 3 of int8 at n = 1024 0.93 -> 0.074
+  ms, NumPy 0.065) and ~ (1.06 -> 0.075); norm(I * s) is |s| sqrt(n), O(1) (0.45 ms); the
+  half-precision matvec rule leaves identities to the product's scaling rule (complex32 I @ v
+  5.5 -> 0.11 ms). `test_identity_and_diagonal_fill_paths`.
