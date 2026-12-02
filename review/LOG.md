@@ -1784,3 +1784,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Bulk sums of structured matrices keep a per-thread tile buffer between calls (a fresh 256 KB
   tile came back as fresh pages each time): the same tiles and chunks, the same values;
   triangular float64 sum at n = 1024 ~0.25 ms (NumPy 0.31). `test_bulk_sum_reuses_its_tile_buffers`.
+- Product operands: a symmetric-family float operand with a real, finite factor is written out
+  from its stored values (the one-pass rule) with the factor kept for the kernel to fold, as a
+  dense operand's; one operand used twice (A @ A) is written out once. float32 (2.5 S) @ (2.5 S)
+  at n = 384 1.1 -> ~0.5 ms (NumPy 0.23-0.33). `test_scaled_symmetric_product_operands`.

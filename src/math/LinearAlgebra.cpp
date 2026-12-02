@@ -1940,10 +1940,36 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
                      : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
                      : r;
-    std::unique_ptr<MatrixBase> ha = mm_dense_ready(a, c) ? nullptr : convert(a, c);
-    std::unique_ptr<MatrixBase> hb = mm_dense_ready(b, c) ? nullptr : convert(b, c);
+    // Operands as DenseMatrix<c>. A symmetric-family operand of dtype c with a real, finite factor
+    // is written out from its stored values (the one-pass rule) and keeps the factor as the dense
+    // view's, folded by the kernel as a dense operand's is; applying it element by element took
+    // the generic route (float32 (2.5 S) @ (2.5 S) at n = 384 1.1 ms, NumPy 0.32; session 11).
+    // One operand used twice (A @ A) is written out once.
+    auto ready = [&](const MatrixBase& x) -> std::unique_ptr<MatrixBase> {
+        if (mm_dense_ready(x, c)) return nullptr;
+        const Structure st = x.get_structure();
+        const std::complex<double> f = x.get_scalar();
+        if ((st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC) && x.get_data_type() == c &&
+            (c == DataType::FLOAT32 || c == DataType::FLOAT64) && !x.is_subview() && f.imag() == 0.0 &&
+            std::isfinite(f.real()) && f.real() != 1.0) {
+            auto cl = x.clone();
+            std::unique_ptr<MatrixBase> raw(static_cast<MatrixBase*>(cl.release()));
+            raw->set_scalar(1.0);
+            auto d = convert(*raw, c);
+            if (d->get_structure() == Structure::DENSE && d->get_scalar() == std::complex<double>(1.0, 0.0)) {
+                d->set_scalar(f.real());
+                if (mm_dense_ready(*d, c)) return d;
+            }
+        }
+        return convert(x, c);
+    };
+    const bool same = &a == &b;
+    std::unique_ptr<MatrixBase> ha = ready(a);
+    std::unique_ptr<MatrixBase> hb = same ? nullptr : ready(b);
+    const MatrixBase& A = ha ? *ha : a;
+    const MatrixBase& B = same ? A : (hb ? *hb : b);
     auto res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE, c == r ? saveas : std::string());
-    device->matmul(ha ? *ha : a, hb ? *hb : b, *res);
+    device->matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }

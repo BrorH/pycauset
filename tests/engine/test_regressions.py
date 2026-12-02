@@ -5452,3 +5452,29 @@ def test_bulk_sum_reuses_its_tile_buffers():
         assert [pc.sum(M) for M, _ in mats] == first
     for (M, ref), s in zip(mats, first):
         assert np.isclose(s, ref.astype(np.float64).sum(), rtol=1e-5, atol=1e-3)
+
+
+@pytest.mark.parametrize("dt", ["float32", "float64"])
+def test_scaled_symmetric_product_operands(dt):
+    # Session 11: a symmetric-family product operand with a real factor is written out from its
+    # stored values with the factor kept for the kernel to fold (as a dense operand's); one
+    # operand used twice is written out once ((2.5 S) @ (2.5 S) float32 at n = 384 1.1 ms).
+    rng = np.random.default_rng(38)
+    n = 120
+    a = rng.standard_normal((n, n))
+    s = np.triu(a) + np.triu(a, 1).T
+    k = np.triu(a, 1) - np.triu(a, 1).T
+    S = pc.SymmetricMatrix(n, dtype=dt)
+    pc._native._debug_fill(S, s.astype(np.complex128))
+    K = pc.AntiSymmetricMatrix(n, dtype=dt)
+    pc._native._debug_fill(K, k.astype(np.complex128))
+    M = pc.matrix(a.astype(dt))
+    tol = 1e-4 if dt == "float32" else 1e-10
+    for X, x in ((S * 2.5, s * 2.5), (K * -1.5, k * -1.5), (K.T * 3, k.T * 3)):
+        for P, Q, p, q in ((X, X, x, x), (X, M, x, a), (M, X, a, x)):
+            got = P @ Q
+            np.testing.assert_allclose(np.asarray(got), p @ q, rtol=tol, atol=tol * n)
+            assert got.dtype == dt
+    want = np.linalg.matrix_power(s * 2.5, 3)
+    got = np.asarray(pc.matrix_power(S * 2.5, 3))
+    np.testing.assert_allclose(got, want, rtol=tol * 10, atol=tol * 10 * np.abs(want).max())
