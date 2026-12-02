@@ -41,11 +41,17 @@ int128 checked_add(int128 a, int128 b) {
     return out;
 }
 
-// Sum of per-row partials, rows in parallel, combined in row order (deterministic).
+// Sum of per-row partials, rows in parallel, combined in row order (deterministic). row_cost:
+// the work of a row in words; below ~32K words in all the rows run on this thread (the pool's
+// wake-up cost more than a popcount of C at n = 1024: 54 us against ~5; session 12).
 template <typename Acc, typename RowFn>
-Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero) {
+Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero, uint64_t row_cost = uint64_t{1} << 20) {
     std::vector<Acc> partial(rows, zero);
-    ParallelFor(0, rows, [&](size_t i) { partial[i] = row_sum(static_cast<uint64_t>(i)); });
+    if (rows * row_cost < (uint64_t{1} << 15)) {
+        for (uint64_t i = 0; i < rows; ++i) partial[i] = row_sum(i);
+    } else {
+        ParallelFor(0, rows, [&](size_t i) { partial[i] = row_sum(static_cast<uint64_t>(i)); });
+    }
     Acc total = zero;
     for (const Acc& p : partial) {
         if constexpr (std::is_same_v<Acc, int128>) total = checked_add(total, p);
@@ -67,7 +73,7 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
         const uint64_t tail = len % 64;
         cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
         return cnt;
-    }, int128(0));
+    }, int128(0), (n + 63) / 64 / 2 + 1);
 }
 
 int128 count_ones(const DenseMatrix<bool>& m) {
@@ -81,7 +87,7 @@ int128 count_ones(const DenseMatrix<bool>& m) {
         const uint64_t tail = cols % 64;
         cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
         return cnt;
-    }, int128(0));
+    }, int128(0), (cols + 63) / 64 + 1);
 }
 
 // Sum of len stored integers, each scaled by k with NumPy's wrap. Small types with k == 1
@@ -1247,6 +1253,18 @@ Extremes extremes_compute(const MatrixBase& m) {
                 return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
             }
         }
+        // A bool diagonal or identity: its diagonal bits and, past 1 x 1, the zeros off it, O(n)
+        // (through the sum: 57 us at n = 1024; atlas session 12).
+        if ((m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY) && !m.is_subview() &&
+            m.rows() > 0 && m.cols() > 0 && m.get_scalar() == std::complex<double>(1.0, 0.0)) {
+            std::vector<int64_t> d(std::min(m.rows(), m.cols()));
+            if (read_diagonal(m, d.data())) {
+                bool one = false, zero = m.rows() * m.cols() > d.size();
+                for (const int64_t v : d) (v != 0 ? one : zero) = true;
+                debug_trace::set_last("extremes.bit_diagonal");
+                return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
+            }
+        }
         const ReductionValue ones = sum(m);
         const int128 cells = static_cast<int128>(m.rows()) * m.cols();
         return {int_value(ones.i == cells ? 1 : 0), int_value(ones.i > 0 ? 1 : 0)};
@@ -1352,7 +1370,36 @@ Extremes extremes(const VectorBase& v) {
 // The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (maintainer,
 // session 12): the root of the sum of count * |value|^2; nullopt for anything else.
 std::optional<double> closure_frobenius_norm(const MatrixBase& m) {
-    if (m.is_subview() || dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) return std::nullopt;
+    if (m.is_subview()) return std::nullopt;
+    // A cast view k * C or shift C + cI (BitScaledMatrix): `one` at the set bits, `zero` at the
+    // clear stored cells, the shift's diagonal, and the empty triangle's structural zero; its
+    // norm read every element (2.5 * C at n = 1024: 1.0 ms, NumPy 0.06; atlas session 12).
+    auto scaled_norm = [&](const auto* v) -> std::optional<double> {
+        if (!v || v->is_materialized()) return std::nullopt;
+        using T = std::decay_t<decltype(v->one())>;
+        const auto& bits = v->bits();
+        const int128 n = static_cast<int128>(m.rows());
+        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+        const int128 ones = cells > 0 ? count_ones(bits) : 0;
+        const int128 empty = n * n - cells - (v->diag() ? n : 0);
+        const std::complex<double> s = m.get_scalar();
+        const bool cj = m.is_conjugated();
+        double acc = 0.0;
+        auto add = [&](std::complex<double> value, int128 count) {
+            if (count > 0) acc += static_cast<double>(count) * std::norm(value);
+        };
+        add(view_value(v->one(), s, cj), ones);
+        add(view_value(v->zero(), s, cj), cells - ones);
+        if (v->diag()) add(view_value(*v->diag(), s, cj), n);
+        add(structural_zero<T>(s, cj), empty);
+        debug_trace::set_last("norm.scaled_counts");
+        return std::sqrt(acc);
+    };
+    if (dynamic_cast<const BitView*>(&m) && !dynamic_cast<const BitClosureMatrix*>(&m)) {
+        if (auto r = scaled_norm(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
+        return with_int_cells<BitScaledMatrix>(m, scaled_norm);
+    }
+    if (dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) return std::nullopt;
     auto norm_of = [](const auto* c) -> std::optional<double> {
         if (!c || c->is_materialized()) return std::nullopt;
         double acc = 0.0;

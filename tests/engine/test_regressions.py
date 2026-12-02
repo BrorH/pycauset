@@ -5956,6 +5956,68 @@ def test_bool_vector_times_bit_matrix_counts_by_popcount():
         B = pc.matrix(b, dtype="bool")
         C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
         bi, ci, xi = b.astype(np.int64), up.astype(np.int64), x.astype(np.int64)
-        for M, m in ((B, bi), (B.T, bi.T), (C, ci), (C.T, ci.T)):
+        bs = b | b.T
+        S = pc._native._pack_as(pc.matrix(bs, dtype="bool"), "symmetric", False)
+        si = bs.astype(np.int64)
+        for M, m in ((B, bi), (B.T, bi.T), (C, ci), (C.T, ci.T), (S, si), (S.T, si)):
             np.testing.assert_array_equal(np.asarray(M @ X), m @ xi)
             np.testing.assert_array_equal(np.asarray(X @ M), xi @ m)
+
+
+def test_norm_of_cast_views_over_causal_bits_by_counts():
+    # Session 12: the Frobenius norm of k * C and C + cI (cast views over causal bits) from C's
+    # popcount (it read every element: 0.06x NumPy).
+    rng = np.random.default_rng(59)
+    for n in (1, 5, 130):
+        up = np.triu(rng.random((n, n)) < 0.3, 1)
+        C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+        c = up.astype(np.float64)
+        for X, x in ((2.5 * C, 2.5 * c), (C * -3, -3 * c), (C - 0.5 * pc.identity(n), c - 0.5 * np.eye(n)),
+                     ((C * 1.5).T, 1.5 * c.T)):
+            assert float(pc.norm(X)) == pytest.approx(float(np.linalg.norm(x)), rel=1e-13, abs=1e-300)
+
+
+def test_complex32_dot_in_blocks():
+    # Session 12: complex32 . complex32 widens blocks of halves to floats and sums in double (it
+    # took the general 1 x n @ n x 1 product: 0.05x NumPy's complex64 dot). Conjugated operands
+    # follow ?dotc's rule; the result is complex32, rounded once.
+    rng = np.random.default_rng(60)
+    for n in (1, 7, 5000, 70000):
+        z = (rng.random(n) - 0.5 + 1j * (rng.random(n) - 0.5)).astype(np.complex64)
+        w = (rng.random(n) - 0.5 + 1j * (rng.random(n) - 0.5)).astype(np.complex64)
+        Z, W = pc.vector(z, dtype="complex_float16"), pc.vector(w, dtype="complex_float16")
+        zz, ww = np.asarray(Z).astype(np.complex128), np.asarray(W).astype(np.complex128)
+        for got, want in ((pc.dot(Z, W), zz @ ww), (pc.dot(Z.conj(), W), zz.conj() @ ww),
+                          (pc.dot(Z, W.conj()), zz @ ww.conj()), (pc.dot(Z.conj(), W.conj()), np.conj(zz @ ww))):
+            assert abs(complex(got) - want) <= 2e-3 * max(1.0, abs(want))
+
+
+def test_bool_diagonal_extremes_from_the_diagonal():
+    # Session 12: max / min of a bool diagonal or identity from its n diagonal bits (and the
+    # zeros off it), not a sum over n^2.
+    for d in ([True], [False], [True, True], [False, True, False], [True] * 70):
+        D = pc.diag(pc.vector(np.array(d), dtype="bool"))
+        full = np.diag(np.array(d))
+        assert bool(pc.max(D)) == bool(full.max()) and bool(pc.min(D)) == bool(full.min())
+    for n in (1, 3):
+        I = pc.identity(n, dtype="bool")
+        assert bool(pc.max(I)) and bool(pc.min(I)) == (n == 1)
+
+
+def test_structured_lower_reads_of_small_elements():
+    # Session 12: the row reader's lower triangle of symmetric-family and transposed triangular
+    # storage, for 1- and 2-byte elements, is transposed 16 x 16 / 8 x 8 in registers (SSE2).
+    # Every size around the tile edges, every mirror (antisymmetric negates).
+    rng = np.random.default_rng(61)
+    for n in (1, 15, 16, 17, 40, 100):
+        for dt in (np.int8, np.uint8, np.int16, np.float16):
+            a = rng.integers(0, 100, (n, n)).astype(dt)
+            sym = np.triu(a) + np.triu(a, 1).T
+            S = pc._native._pack_as(pc.matrix(sym), "symmetric", False)
+            np.testing.assert_array_equal(np.asarray(S + 1), sym + dt(1))
+            T = pc._native._pack_as(pc.matrix(np.triu(a)), "triangular", True)
+            np.testing.assert_array_equal(np.asarray(T.T + 1), np.triu(a).T + dt(1))
+            if dt != np.uint8:
+                anti = np.triu(a, 1) - np.triu(a, 1).T
+                A = pc._native._pack_as(pc.matrix(anti), "antisymmetric", False)
+                np.testing.assert_array_equal(np.asarray(A + 1), anti + dt(1))

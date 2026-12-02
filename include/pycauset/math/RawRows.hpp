@@ -1,4 +1,8 @@
 #pragma once
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+#include <type_traits>
 
 // Bulk reads of stored values: rows [i0, i1) of m.get(i, j) (the class's typed accessor:
 // transposition applied, view factor and conjugation NOT applied) into a row-major buffer,
@@ -129,6 +133,50 @@ void gather_dense_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_
     }
 }
 
+#if defined(__SSE2__) || defined(_M_X64)
+// SSE2 transposes of 16-byte rows (in[q] -> out[r] = element r of every in[q]): 16 x 16 bytes
+// and 8 x 8 int16 by unpack stages. static: this header is compiled into many units (CLAUDE.md).
+static inline void transpose_16x16_bytes(const __m128i in[16], __m128i out[16]) {
+    __m128i a[16], b[16];
+    for (int k = 0; k < 8; ++k) {
+        a[2 * k] = _mm_unpacklo_epi8(in[2 * k], in[2 * k + 1]);
+        a[2 * k + 1] = _mm_unpackhi_epi8(in[2 * k], in[2 * k + 1]);
+    }
+    for (int k = 0; k < 4; ++k) {
+        b[4 * k + 0] = _mm_unpacklo_epi16(a[4 * k + 0], a[4 * k + 2]);
+        b[4 * k + 1] = _mm_unpackhi_epi16(a[4 * k + 0], a[4 * k + 2]);
+        b[4 * k + 2] = _mm_unpacklo_epi16(a[4 * k + 1], a[4 * k + 3]);
+        b[4 * k + 3] = _mm_unpackhi_epi16(a[4 * k + 1], a[4 * k + 3]);
+    }
+    for (int k = 0; k < 2; ++k)
+        for (int t = 0; t < 4; ++t) {
+            a[8 * k + 2 * t] = _mm_unpacklo_epi32(b[8 * k + t], b[8 * k + 4 + t]);
+            a[8 * k + 2 * t + 1] = _mm_unpackhi_epi32(b[8 * k + t], b[8 * k + 4 + t]);
+        }
+    for (int t = 0; t < 8; ++t) {
+        out[2 * t] = _mm_unpacklo_epi64(a[t], a[8 + t]);
+        out[2 * t + 1] = _mm_unpackhi_epi64(a[t], a[8 + t]);
+    }
+}
+static inline void transpose_8x8_words(const __m128i in[8], __m128i out[8]) {
+    __m128i a[8], b[8];
+    for (int k = 0; k < 4; ++k) {
+        a[2 * k] = _mm_unpacklo_epi16(in[2 * k], in[2 * k + 1]);
+        a[2 * k + 1] = _mm_unpackhi_epi16(in[2 * k], in[2 * k + 1]);
+    }
+    for (int k = 0; k < 2; ++k) {
+        b[4 * k + 0] = _mm_unpacklo_epi32(a[4 * k + 0], a[4 * k + 2]);
+        b[4 * k + 1] = _mm_unpackhi_epi32(a[4 * k + 0], a[4 * k + 2]);
+        b[4 * k + 2] = _mm_unpacklo_epi32(a[4 * k + 1], a[4 * k + 3]);
+        b[4 * k + 3] = _mm_unpackhi_epi32(a[4 * k + 1], a[4 * k + 3]);
+    }
+    for (int t = 0; t < 4; ++t) {
+        out[2 * t] = _mm_unpacklo_epi64(b[t], b[4 + t]);
+        out[2 * t + 1] = _mm_unpackhi_epi64(b[t], b[4 + t]);
+    }
+}
+#endif
+
 template <typename T, typename Col, typename First, typename Start, typename F>
 void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, uint64_t jn, Col col, First first,
                     Start start, F f) {
@@ -137,14 +185,47 @@ void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, 
     uint64_t lo[B], f0[B];
     for (uint64_t jb = 0; jb < jn; jb += B) {
         const uint64_t w = std::min(B, jn - jb);
-        uint64_t lo_min = i1;
+        uint64_t lo_min = i1, lo_max = i0;
         for (uint64_t q = 0; q < w; ++q) {
             p[q] = col(jb + q);
             f0[q] = first(jb + q);
             lo[q] = std::max(i0, start(jb + q));
             lo_min = std::min(lo_min, lo[q]);
+            lo_max = std::max(lo_max, lo[q]);
         }
-        for (uint64_t i = lo_min; i < i1; ++i) {
+        uint64_t i = lo_min;
+#if defined(__SSE2__) || defined(_M_X64)
+        // 1- and 2-byte elements of a full block, past the rows where a column starts: K x K tiles
+        // transposed in registers, then f over the written rows (element by element, int8 ran at
+        // a third of this; session 12). 4 / 8-byte elements gained nothing from it (measured).
+        constexpr uint64_t S = sizeof(T);
+        if constexpr ((S == 1 || S == 2) && std::is_trivially_copyable_v<T>) {
+            constexpr uint64_t K = 16 / S;
+            if (w == B) {
+                for (; i < lo_max && i < i1; ++i) {
+                    T* __restrict out = dst + (i - i0) * cols + jb;
+                    for (uint64_t q = 0; q < w; ++q)
+                        if (i >= lo[q]) out[q] = f(p[q][i - f0[q]]);
+                }
+                for (; i + K <= i1; i += K) {
+                    for (uint64_t qb = 0; qb < B; qb += K) {
+                        __m128i in[K], o[K];
+                        for (uint64_t q = 0; q < K; ++q)
+                            in[q] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p[qb + q] + (i - f0[qb + q])));
+                        if constexpr (S == 1) transpose_16x16_bytes(in, o);
+                        else transpose_8x8_words(in, o);
+                        for (uint64_t r = 0; r < K; ++r)
+                            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (i + r - i0) * cols + jb + qb), o[r]);
+                    }
+                    for (uint64_t r = 0; r < K; ++r) {
+                        T* __restrict out = dst + (i + r - i0) * cols + jb;
+                        for (uint64_t q = 0; q < B; ++q) out[q] = f(out[q]);
+                    }
+                }
+            }
+        }
+#endif
+        for (; i < i1; ++i) {
             T* __restrict out = dst + (i - i0) * cols + jb;
             for (uint64_t q = 0; q < w; ++q)
                 if (i >= lo[q]) out[q] = f(p[q][i - f0[q]]);

@@ -1957,3 +1957,29 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (0.05x), bool min / max of diagonals and closures (0.06x, ~40 us), norms of float-scaled
   causal triangles (0.06x), uint8 / int8 neg, outer and scalar ops on structured classes
   (~0.1x: the widened dtype's packed write).
+- Worst atlas cells after the full run (session 12, late), each measured at n = 1024 against
+  NumPy:
+  * Norms of cast views k * C, C + cI from C's popcount (`closure_frobenius_norm` covers
+    BitScaledMatrix): 2.5 * C 1.0 ms -> 0.015 ms (NumPy 0.16). Popcounts of small bit
+    matrices on one thread (`sum_rows` takes a row cost; the pool's wake-up cost more than the
+    work): sum(C) 54 -> 16 us (NumPy 416).
+  * Bool symmetric matvec: the stored upper triangle packed to bits, S x = U x + U^T x - diag x
+    through the popcount kernels (no mirror into dense bits): 0.20 -> 0.14 ms (NumPy's float32
+    gemv 0.35; its bool product short-circuits, 0.006).
+  * complex32 dot: blocks of halves widened by F16C, summed in double with four chains, rounded
+    once (the general 1 x n @ n x 1 product before): 2^20 elements 8.7 -> 0.81 ms (NumPy's
+    complex64 dot 0.33). Results unchanged bit for bit.
+  * Bool diagonal / identity max / min from the n diagonal bits: 57 -> 3.7 us.
+  * The row reader's lower triangle (symmetric family, transposed triangles) for 1- and 2-byte
+    elements: 16 x 16 / 8 x 8 SSE2 register transposes in `gather_columns` (MSVC x64 too;
+    4- and 8-byte elements measured no gain). int8 antisymmetric A + 3 (dense result) 0.227 ->
+    0.127 ms (NumPy 0.056), int16 0.255 -> 0.189 (NumPy 0.162); uint8 T.T + 1 0.086 (NumPy 1.1).
+    (A per-element-test split of the old loop measured slower and was reverted.)
+  * outer: integer products in the bounds-chosen dtype by a plain multiply (it called the
+    wrapping functor), and the result created uninitialized (every element is written; the
+    zeroing of a reused pool block was half the time): uint8 0.26 -> 0.091 ms (NumPy 0.067,
+    whose result is uint8 and wraps), int16 0.26 -> 0.090 (NumPy 0.17), int32 0.53 -> 0.15
+    (NumPy 0.55), float64 0.82 -> 0.25 (NumPy 1.31).
+  Tests: `test_norm_of_cast_views_over_causal_bits_by_counts`, the symmetric case in
+  `test_bool_vector_times_bit_matrix_counts_by_popcount`, `test_complex32_dot_in_blocks`,
+  `test_bool_diagonal_extremes_from_the_diagonal`, `test_structured_lower_reads_of_small_elements`.

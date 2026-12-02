@@ -32,6 +32,7 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/ComputeContext.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include <stdexcept>
 #include <bit>
 #include <vector>
@@ -802,6 +803,54 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
 // written out first: 0.05x NumPy at n = 2^20 (session 11).
 static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const VectorBase& b, DataType r) {
     if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
+    // complex32: blocks of halves widened to floats (F16C where the CPU has it), summed in double
+    // and rounded once to the half type (as the half matvec). It took the general 1 x n @ n x 1
+    // product: 8.7 ms at n = 2^20, NumPy's complex64 dot 0.36 (atlas session 12, 0.05x).
+    if (r == DataType::COMPLEX_FLOAT16) {
+        const auto* da = dynamic_cast<const DenseVector<complex_half>*>(&a);
+        const auto* db = dynamic_cast<const DenseVector<complex_half>*>(&b);
+        const auto one = std::complex<double>(1.0, 0.0);
+        if (!da || !db || a.get_scalar() != one || b.get_scalar() != one) return nullptr;
+        const bool ca = a.is_conjugated(), cb = b.is_conjugated();
+        const bool one_conj = ca != cb, both_conj = ca && cb;
+        const auto* x = reinterpret_cast<const uint16_t*>((cb && !ca) ? db->data() : da->data());
+        const auto* y = reinterpret_cast<const uint16_t*>((cb && !ca) ? da->data() : db->data());
+        const uint64_t n = a.size();
+        constexpr uint64_t kBlock = 4096;
+        const uint64_t blocks = (n + kBlock - 1) / kBlock;
+        std::vector<double> re(std::max<uint64_t>(blocks, 1), 0.0), im(std::max<uint64_t>(blocks, 1), 0.0);
+        ParallelFor(0, blocks, [&](size_t blk) {
+            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock), len = i1 - i0;
+            float fx[2 * kBlock], fy[2 * kBlock];
+            cpu_detail::halves_to_floats(x + 2 * i0, fx, 2 * len);
+            cpu_detail::halves_to_floats(y + 2 * i0, fy, 2 * len);
+            const double cx = one_conj ? -1.0 : 1.0;
+            // Four independent sums (a single chain of double additions ran at 1.1 ms for 2^20).
+            double sr[4] = {0.0, 0.0, 0.0, 0.0}, si[4] = {0.0, 0.0, 0.0, 0.0};
+            uint64_t k = 0;
+            for (; k + 4 <= len; k += 4)
+                for (int l = 0; l < 4; ++l) {
+                    const uint64_t e = 2 * (k + l);
+                    const double xr = fx[e], xi = cx * fx[e + 1], yr = fy[e], yi = fy[e + 1];
+                    sr[l] += xr * yr - xi * yi;
+                    si[l] += xr * yi + xi * yr;
+                }
+            for (; k < len; ++k) {
+                const double xr = fx[2 * k], xi = cx * fx[2 * k + 1], yr = fy[2 * k], yi = fy[2 * k + 1];
+                sr[0] += xr * yr - xi * yi;
+                si[0] += xr * yi + xi * yr;
+            }
+            re[blk] = (sr[0] + sr[1]) + (sr[2] + sr[3]);
+            im[blk] = (si[0] + si[1]) + (si[2] + si[3]);
+        });
+        double sr = 0.0, si = 0.0;
+        for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
+        if (both_conj) si = -si;
+        auto res = std::make_unique<DenseMatrix<complex_half>>(1, 1, std::string());
+        res->data()[0] = complex_half(std::complex<double>(sr, si));
+        debug_trace::set_last("cpu.dot.complex32");
+        return res;
+    }
     // Conjugated operands too (review session 11: x.conj() @ y went to the generic product,
     // 25x NumPy's time): conj is exact, so conj(x) . y is ?dotc's sum, x . conj(y) the same with
     // the operands swapped, and conj(x) . conj(y) = conj(x . y). With a factor other than 1 each
@@ -930,7 +979,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     }
     if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
         if (auto out = int_dot(a, b, r)) return out;
-    if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32)
+    if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32 || r == DataType::COMPLEX_FLOAT16)
         if (auto out = complex_dot(a, b, r)) return out;
     auto row = as_row_matrix(a);
     auto col = as_row_matrix(b);
@@ -1098,7 +1147,13 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
     auto row = [c](const VectorBase& v) { return convert(*as_row_matrix(v), c); };
     auto ra = row(a);
     auto rb = row(b);
-    auto out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE, c == r ? result_file : std::string());
+    std::unique_ptr<MatrixBase> out;
+    {
+        // Every element is written below (bool: only the rows where a[i] is set; zeroed there).
+        std::optional<UninitializedStorage> u;
+        if (c != DataType::BIT) u.emplace();
+        out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE, c == r ? result_file : std::string());
+    }
     debug_trace::set_last("cpu.outer");
     if (c == DataType::BIT) {
         auto& o = static_cast<DenseMatrix<bool>&>(*out);
@@ -1120,11 +1175,13 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
                 const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
                 const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
                 T* z = static_cast<DenseMatrix<T>&>(*out).data();
+                // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
+                // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
+                // outer at n = 1024 0.26 ms, NumPy 0.07; atlas session 12).
                 ParallelFor(0, n, [&](size_t i) {
-                    for (uint64_t j = 0; j < m; ++j) {
-                        if constexpr (std::is_integral_v<T>) z[i * m + j] = static_cast<T>(scalar::WrapMultiplies{}(x[i], y[j]));
-                        else z[i * m + j] = x[i] * y[j];
-                    }
+                    const T xi = x[i];
+                    T* __restrict zi = z + i * m;
+                    for (uint64_t j = 0; j < m; ++j) zi[j] = static_cast<T>(xi * y[j]);
                 });
                 return;
             }
@@ -1141,7 +1198,64 @@ namespace {
 // float64 is summed over the packed bits (CpuSolver's bit kernel). It converted the n x n
 // bits to the result dtype first (0.27 ms at n = 256; NumPy's float32 gemv 0.004 ms, review
 // 3.15 C-15 / PLAN 6.5). nullptr when the rule does not apply.
+// S x for a bool symmetric S (one 0 / 1 byte per stored upper element) and a bool x: the upper
+// triangle U (diagonal included) packed into bits, then S x = U x + U^T x - diag(S) x through the
+// bit kernels' popcounts (no mirror into a dense bit matrix: 0.20 ms at n = 1024, the packing and
+// its 64 x 64 transposes; atlas session 12, 0.03x NumPy's short-circuiting bool product).
+static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
+                                                         DataType rd) {
+    const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
+    if (!xb || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    const uint64_t n = sb.rows();
+    auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
+    {
+        auto* ub = reinterpret_cast<char*>(U->data());
+        const auto* base = static_cast<const uint8_t*>(sb.require_mapper()->get_data());
+        ParallelFor(0, n, [&](size_t i) {
+            const uint8_t* r = base + sb.get_row_offset(i);  // columns i .., one 0 / 1 byte each
+            auto* w = reinterpret_cast<uint64_t*>(ub + U->get_row_offset(i));
+            const uint64_t len = n - i;
+            uint64_t k = 0, q = 0;
+            for (; k + 64 <= len; k += 64, ++q) {  // 8 bytes to 8 bits by one multiply (Conversions.cpp)
+                uint64_t word = 0;
+                for (uint64_t b = 0; b < 8; ++b) {
+                    uint64_t x;
+                    std::memcpy(&x, r + k + 8 * b, 8);
+                    word |= ((x * 0x0102040810204080ULL) >> 56) << (8 * b);
+                }
+                w[q] = word;
+            }
+            if (k < len) {
+                uint64_t word = 0;
+                for (uint64_t b = 0; k + b < len; ++b) word |= static_cast<uint64_t>(r[k + b] != 0) << b;
+                w[q] = word;
+            }
+        });
+    }
+    auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());
+    auto down = std::make_unique<DenseVector<int64_t>>(n, std::string());
+    auto* dev = ComputeContext::instance().get_device();
+    dev->matrix_vector_multiply(*U, v, *up);
+    dev->matrix_vector_multiply(*U->transposed_clone(), v, *down);
+    int64_t* y = up->data();
+    const int64_t* z = down->data();
+    const uint64_t* x = xb->data();
+    const auto* ub = reinterpret_cast<const char*>(U->data());
+    for (uint64_t i = 0; i < n; ++i) {
+        const uint64_t diag = *reinterpret_cast<const uint64_t*>(ub + U->get_row_offset(i)) & 1;  // bit 0: (i, i)
+        y[i] += z[i] - static_cast<int64_t>(diag & (x[i / 64] >> (i % 64)));
+    }
+    debug_trace::set_last("cpu.matvec.bool_symmetric");
+    if (rd == DataType::INT64) return up;
+    return as_vector(convert(*as_row_matrix(*up), rd), false);
+}
+
 std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd) {
+    if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m0);
+        sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
+        m0.rows() > 0) {
+        if (auto out = bool_symmetric_counts(*sb, v, rd)) return out;
+    }
     // A bool symmetric matrix (C | C.T, one byte per stored element) is packed into dense bits
     // first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006; session 11).
     std::unique_ptr<MatrixBase> packed;
