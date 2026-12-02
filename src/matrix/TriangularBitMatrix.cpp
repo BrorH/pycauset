@@ -99,6 +99,10 @@ bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
 }
 
 double TriangularMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
+    if (i < rows() && j < cols()) {  // the empty triangle: a structural zero (ViewValue.hpp)
+        const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
+        if (c < first_col(r)) return pycauset::structural_zero<bool>(scalar_, false).real();
+    }
     return pycauset::view_value(get(i, j), scalar_, false).real();
 }
 

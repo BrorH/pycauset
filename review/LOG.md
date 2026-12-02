@@ -1907,3 +1907,22 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (`tools/check_pypi_release.py`); release.ps1 creates the Release; Release Process.md
   rewritten with main's checklist. The sdist excludes the docs, the review workspace and the
   demos (0.79 MB; built and listed).
+- Structural zeros are 0 under infinite and nan views everywhere (maintainer decision 1,
+  session 12; a documented deviation from NumPy, whose 0 * inf is nan): a diagonal matrix's
+  off-diagonal, a triangle's empty part and an identity's zeros read 0 (signed as the view
+  rule's finite case: -inf gives -0.0) through export, `M[i, j]`, comparisons, the row reader,
+  diagonals and sums. One definition, `structural_zero<T>(s, conj)` in ViewValue.hpp (a
+  non-finite factor part counts as +-1); the classes' `element_as_complex`, the bit triangle's
+  `element_as_double`, the row reader (`patch_structural` after `fill_rows`), the diagonal
+  readers (`patch_structural_diagonal`), the scalar kernels' export (`run_for_result`: such a
+  view is not a plain copy) and `sum` (the generic reader for a non-finite factor) use it.
+  Before, export / `M[i, j]` / compare gave nan and the row reader / `+ 0` / structured results
+  0 (NEXT §6's open item). Docs: User Guide, TriangularMatrix, DiagonalMatrix.
+  `test_structural_zeros_are_zero_under_infinite_and_nan_views`.
+- Sums and Frobenius norms of closures C +- C^T of every cell type and factor by value counts
+  (maintainer decision 5, session 12): each logical value times how often it appears (C's
+  popcount), O(n^2 / 64) instead of n^2 reads (`closure_count_sum`, `closure_frobenius_norm`,
+  called by `pc.norm` first); differs from NumPy's summation order only in rounding (1e-12
+  relative in the test). n = 2048, cache off: sum of 0.5 (C - C^T) 0.056 ms (NumPy 1.66, 30x),
+  its norm 0.064 ms (NumPy 0.42, 7x); 0.5j (C - C^T) sum 0.052 ms (NumPy 7.9, 152x), norm 0.050
+  ms (NumPy 2.0, 40x). `test_float_and_complex_closure_sums_and_norms_by_value_counts`.

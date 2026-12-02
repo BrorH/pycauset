@@ -162,6 +162,10 @@ public:
     }
 
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+        if (i < rows() && j < cols()) {  // the empty triangle: a structural zero (ViewValue.hpp)
+            const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
+            if (has_diagonal_ ? r > c : r >= c) return structural_zero<T>(scalar_, is_conjugated());
+        }
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 

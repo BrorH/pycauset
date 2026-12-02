@@ -119,11 +119,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   commit trailer your session's instructions give you.
 
 ## 6. State at handoff (sessions 10-11)
-- **Open (maintainer, session 11): structural zeros under an infinite view.** `I * inf` (and
-  `D * inf`) reads `nan` off the diagonal through export, `M[i, j]` and the compare kernels'
-  conversion (0 * inf, NumPy's value), but 0 through the typed row reader, `+ 0` and every
-  structured result (the User Guide's documented structural-zero rule). One of the two should
-  go; until then the diagonal-pair compare rule applies to finite factors only.
+- **Done (session 12, maintainer decision 1): structural zeros under an infinite view** are 0
+  everywhere (export, `M[i, j]`, compare, row reader, diagonals, sums; `structural_zero` in
+  ViewValue.hpp), a documented deviation from NumPy. The diagonal-pair compare rule now holds
+  for every factor.
 - **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
   (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
   `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so
@@ -291,7 +290,7 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
    (ONE_OPENBLAS.md's to-do; the Linux source-install fix mirrors to macOS untested).
 
 ## 8. For the maintainer, not the agent
-- **Decided (maintainer, session 12; being implemented, see LOG.md):**
+- **Decided (maintainer, session 12; 1, 2, 4, 5, 6 done, 3 in progress; see LOG.md):**
   1. Structural zeros under an infinite / nan view are 0 everywhere (export, `M[i, j]`,
      comparisons too, as the structured results already are): 0 times anything is 0 for a
      structural zero. A documented deviation from NumPy (it keeps the classes and dtypes small).

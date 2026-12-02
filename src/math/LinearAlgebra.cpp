@@ -944,6 +944,8 @@ double norm(const VectorBase& v) {
 }
 
 double norm(const MatrixBase& m) {
+    // A closure C +- C^T: from its value counts (Reductions.cpp), not all n^2 elements.
+    if (const auto r = closure_frobenius_norm(m)) return *r;
     return ComputeContext::instance().get_device()->frobenius_norm(m);
 }
 

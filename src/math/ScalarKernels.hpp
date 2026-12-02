@@ -682,7 +682,16 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     const DataType dt = a.get_data_type();
     // (Conjugation is a no-op on integer values: an integer view with the flag is still plain;
     // -(D.conj() * -1) of an int diagonal came out dense lazily, diagonal eagerly; session 10.)
-    const bool plain = sc == std::complex<double>(1.0, 0.0) ? (!a.is_conjugated() || !is_complex_dtype(dt))
+    // A non-finite factor on a class with structural zeros (I * inf, T * nan) and a dense result:
+    // the generic reader (ViewRead's rows_as), which gives them 0 (ViewValue.hpp's
+    // structural_zero; maintainer, session 12). The typed readers multiply the stored zero by the
+    // factor (nan). A kept structure keeps its empty part 0 anyway.
+    const Structure st = a.get_structure();
+    const bool structural = st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY;
+    const bool nonfinite = !std::isfinite(sc.real()) || !std::isfinite(sc.imag());
+    const bool dense_out = !(keep_structure && preserves_zero(op, s));
+    const bool plain = (structural && nonfinite && dense_out) ? false
+                     : sc == std::complex<double>(1.0, 0.0) ? (!a.is_conjugated() || !is_complex_dtype(dt))
                      : is_int_dtype(dt) ? scalar::is_exact_int_factor(sc)
                      : (is_real_float_dtype(dt) && sc.imag() == 0.0);
 #define PYCAUSET_TRY_DENSE(T)                                                              \

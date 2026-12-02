@@ -92,6 +92,7 @@ public:
     }
 
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+        if (i != j && i < rows() && j < cols()) return structural_zero<T>(scalar_, is_conjugated());  // (ViewValue.hpp)
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 

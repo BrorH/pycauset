@@ -31,6 +31,16 @@
 namespace pycauset {
 namespace {
 
+// A structural zero's logical value as W (ViewValue.hpp's structural_zero; the integer and
+// float conversions as logical_of's).
+template <typename W, typename In>
+inline W structural_of(std::complex<double> s, bool conj) {
+    const std::complex<double> z = structural_zero<In>(s, conj);
+    if constexpr (std::is_same_v<W, std::complex<double>>) return z;
+    else if constexpr (std::is_same_v<W, double>) return z.real();
+    else return static_cast<W>(z.real());
+}
+
 // Logical value of a stored value `raw` (the class's typed `get`: raw storage, transposition
 // applied) as W, by the view rule.
 template <typename W, typename In>
@@ -154,10 +164,43 @@ inline bool typed_readable(const MatrixBase& a) {
     return true;  // lazy closures read through their own typed get (and in bulk, RawRows.hpp)
 }
 
+// Structural zeros under a non-finite factor: the view rule gave the stored zero times inf / nan
+// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero; maintainer, session 12). A
+// finite factor gives the same value either way, so only a non-finite one is patched.
+template <typename W, typename Src>
+void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+    const std::complex<double> s = a.get_scalar();
+    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
+    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+    if constexpr (kTri || kDiag) {
+        const W z = structural_of<W, In>(s, a.is_conjugated());
+        const uint64_t cols = a.cols();
+        const bool tr = a.is_transposed();
+        for (uint64_t i = i0; i < i1; ++i) {
+            W* row = dst + (i - i0) * cols;
+            for (uint64_t j = 0; j < cols; ++j) {
+                bool structural;
+                if constexpr (kDiag) {
+                    structural = i != j;
+                } else {
+                    const uint64_t r = tr ? j : i, c = tr ? i : j;
+                    structural = m.has_diagonal() ? r > c : r >= c;
+                }
+                if (structural) row[j] = z;
+            }
+        }
+    }
+}
+
 template <typename W>
 bool rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
     if (!typed_readable(a)) return false;
-    visit_matrix(a, [&](const auto& typed) { fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst); });
+    visit_matrix(a, [&](const auto& typed) {
+        fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
+        patch_structural<W>(typed, a, i0, i1, dst);
+    });
     return true;
 }
 
@@ -207,7 +250,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         if (r0 != c0 || n == 0) {
             for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
         } else if (none) {
-            const W z = anti ? W(0) : logical_of<W>(In{}, s, conj);
+            const W z = anti ? W(0) : structural_of<W, In>(s, conj);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
             const char* base = reinterpret_cast<const char*>(typed.data());
@@ -226,7 +269,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const In* d = typed.data() + r0;
             for (uint64_t i = 0; i < n; ++i) dst[i] = value(d[i]);
         } else {
-            const W z = logical_of<W>(In{}, s, conj);
+            const W z = structural_of<W, In>(s, conj);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         }
     } else if constexpr (std::is_same_v<Src, BitScaledMatrix<In>>) {
@@ -239,7 +282,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const TriangularMatrix<bool>& b = typed.bits();
         const char* base = reinterpret_cast<const char*>(b.data());
         const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
-        const W vz = logical_of<W>(In(0), s, conj), v1 = logical_of<W>(typed.one(), s, conj),
+        const W vz = structural_of<W, In>(s, conj), v1 = logical_of<W>(typed.one(), s, conj),
                 v0 = logical_of<W>(typed.zero(), s, conj);
         const auto dg = typed.diag();
         const W vd = dg ? logical_of<W>(*dg, s, conj) : vz;
@@ -280,11 +323,36 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     }
 }
 
+// The structural zeros among elements (r0 + i, c0 + i) under a non-finite factor: 0, as
+// patch_structural does for rows (ViewValue.hpp's structural_zero).
+template <typename W, typename Src>
+void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
+    const std::complex<double> s = a.get_scalar();
+    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
+    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+    if constexpr (kTri || kDiag) {
+        const W z = structural_of<W, In>(s, a.is_conjugated());
+        const bool tr = a.is_transposed();
+        for (uint64_t i = 0; i < n; ++i) {
+            const uint64_t r = tr ? c0 + i : r0 + i, c = tr ? r0 + i : c0 + i;
+            bool structural;
+            if constexpr (kDiag) structural = r != c;
+            else structural = m.has_diagonal() ? r > c : r >= c;
+            if (structural) dst[i] = z;
+        }
+    }
+}
+
 template <typename W>
 bool diagonal_as(const MatrixBase& a, W* dst) {
     if (!typed_readable(a)) return false;
     const uint64_t n = std::min(a.rows(), a.cols());
-    visit_matrix(a, [&](const auto& typed) { diagonal_values<W>(typed, a, 0, 0, n, dst); });
+    visit_matrix(a, [&](const auto& typed) {
+        diagonal_values<W>(typed, a, 0, 0, n, dst);
+        patch_structural_diagonal<W>(typed, a, 0, 0, n, dst);
+    });
     return true;
 }
 
@@ -293,7 +361,10 @@ bool diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
     if (!typed_readable(a)) return false;
     const uint64_t n = diagonal_length(a.rows(), a.cols(), k);
     const uint64_t r0 = k < 0 ? static_cast<uint64_t>(-k) : 0, c0 = k > 0 ? static_cast<uint64_t>(k) : 0;
-    visit_matrix(a, [&](const auto& typed) { diagonal_values<W>(typed, a, r0, c0, n, dst); });
+    visit_matrix(a, [&](const auto& typed) {
+        diagonal_values<W>(typed, a, r0, c0, n, dst);
+        patch_structural_diagonal<W>(typed, a, r0, c0, n, dst);
+    });
     return true;
 }
 

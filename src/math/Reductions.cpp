@@ -2,6 +2,7 @@
 #include "pycauset/math/Reductions.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <cmath>
 #include <atomic>
@@ -267,6 +268,48 @@ ReductionValue sum_generic(const MatrixBase& m) {
     return out;
 }
 
+// The distinct logical values of an unmaterialized closure C +- C^T with how many elements hold
+// each (C's popcount): a set bit's upper cell and its mirror, a clear bit's and its mirror, the
+// diagonal (`zero`, or +0 for C - C^T). The view rule on each (ViewValue.hpp); a count of 0
+// contributes nothing (0 * inf would be nan).
+template <typename T>
+std::array<std::pair<std::complex<double>, int128>, 5> closure_value_counts(const BitClosure<T>& c) {
+    const int128 n = static_cast<int128>(c.rows());
+    const int128 pairs = n * (n - 1) / 2;
+    const int128 ones = n >= 2 ? count_ones(c.bits()) : 0;
+    const std::complex<double> s = c.get_scalar();
+    const bool cj = c.is_conjugated(), anti = c.sign() < 0;
+    auto v = [&](T raw) { return view_value(raw, s, cj); };
+    auto mirror = [&](T x) -> T { return anti ? static_cast<T>(-x) : x; };  // as base_get
+    return {{{v(c.one()), ones},
+             {v(mirror(c.one())), ones},
+             {v(c.zero()), pairs - ones},
+             {v(mirror(c.zero())), pairs - ones},
+             {anti ? std::complex<double>(0.0, 0.0) : v(c.zero()), n}}};
+}
+
+// sum by the counts for float / complex closures (0.5 * (C - C.T), the Pauli-Jordan operator):
+// each value times its count, the five terms added (maintainer, session 12: allowed, not NumPy's
+// summation order; it read all n^2 elements). Integer closures: the exact popcount path.
+template <typename T>
+std::optional<ReductionValue> closure_count_sum(const MatrixBase& m) {
+    const auto* c = dynamic_cast<const BitClosure<T>*>(&m);
+    if (!c || c->is_materialized() || m.is_subview()) return std::nullopt;
+    std::complex<double> acc(0.0, 0.0);
+    for (const auto& [value, count] : closure_value_counts(*c))
+        if (count > 0) acc += static_cast<double>(count) * value;
+    ReductionValue out;
+    if constexpr (std::is_same_v<T, double>) {
+        out.kind = ReductionValue::Kind::Real;
+        out.r = acc.real();
+    } else {
+        out.kind = ReductionValue::Kind::Complex;
+        out.c = acc;
+    }
+    debug_trace::set_last("sum.closure_counts");
+    return out;
+}
+
 }  // namespace
 
 // Reductions of a pending product (LAZY.md L3) that never compute it. The kinds are the eager
@@ -361,6 +404,17 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         out.i = *r;
         return out;
     }
+
+    if (auto r = closure_count_sum<double>(m)) return *r;
+    if (auto r = closure_count_sum<std::complex<double>>(m)) return *r;
+
+    // A non-finite factor on a class with structural zeros (T * inf): the row reader, which gives
+    // them 0 (ViewValue.hpp's structural_zero; maintainer, session 12). The bulk sums multiply each
+    // raw value, the empty part's zeros included, by the factor (nan).
+    if ((!std::isfinite(f.real()) || !std::isfinite(f.imag())) &&
+        (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DIAGONAL ||
+         m.get_structure() == Structure::IDENTITY) && !is_int_dtype(dt) && dt != DataType::BIT)
+        return sum_generic(m);
 
     // Integer cast views k * C and shifts C + cI over causal bits (LAZY.md L1 / L2): the set bits
     // hold `one`, the clear stored cells `zero`, the shift's diagonal `diag` (each through the
@@ -1292,6 +1346,22 @@ Extremes extremes(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);
     return extremes(*row);
+}
+
+// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (maintainer,
+// session 12): the root of the sum of count * |value|^2; nullopt for anything else.
+std::optional<double> closure_frobenius_norm(const MatrixBase& m) {
+    if (m.is_subview() || dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) return std::nullopt;
+    auto norm_of = [](const auto* c) -> std::optional<double> {
+        if (!c || c->is_materialized()) return std::nullopt;
+        double acc = 0.0;
+        for (const auto& [value, count] : closure_value_counts(*c))
+            if (count > 0) acc += static_cast<double>(count) * std::norm(value);
+        return std::sqrt(acc);
+    };
+    if (auto r = with_int_cells<BitClosure>(m, norm_of)) return r;
+    if (auto r = norm_of(dynamic_cast<const BitClosure<double>*>(&m))) return r;
+    return norm_of(dynamic_cast<const BitClosure<std::complex<double>>*>(&m));
 }
 
 }  // namespace pycauset

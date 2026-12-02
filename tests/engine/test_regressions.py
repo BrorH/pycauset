@@ -5876,3 +5876,68 @@ def test_memory_pool_reuses_freed_storage_and_clears_when_asked():
         pc.set_memory_pool(before)
     assert pc.set_memory_pool(None) == before  # None: the default
     assert pc.get_memory_pool()["limit"] == 256 * 1024**2
+
+
+def test_structural_zeros_are_zero_under_infinite_and_nan_views():
+    # Maintainer decision (session 12): 0 times anything is 0 for a structural zero (an unstored
+    # element). Export, M[i, j], comparisons, the row reader, sums and diagonals agreed only for
+    # finite factors (export / M[i, j] / compare gave nan for 0 * inf, the row reader 0).
+    n = 4
+    D = pc.DiagonalMatrix(n, dtype="float64")
+    for i in range(n):
+        D[i, i] = i + 1.0
+    T = pc.TriangularMatrix(n, dtype="float64", has_diagonal=True)
+    S = pc.TriangularMatrix(n, dtype="float64", has_diagonal=False)
+    for i in range(n):
+        for j in range(i, n):
+            T[i, j] = 1.0
+            if j > i:
+                S[i, j] = -2.0
+    I = pc.IdentityMatrix(n, dtype="float64")
+    lower = np.tril(np.ones((n, n), bool), -1)
+    off = ~np.eye(n, dtype=bool)
+    not_strict_upper = ~np.triu(np.ones((n, n), bool), 1)
+    cases = ((D, off), (I, off), (T, lower), (S, not_strict_upper), (T.T, lower.T), (S.T, not_strict_upper.T))
+    for M, structural in cases:
+        stored = np.asarray(M)
+        for f in (np.inf, -np.inf, np.nan):
+            X = M * f
+            exp = np.asarray(X)
+            with np.errstate(invalid="ignore"):
+                want = np.where(structural, 0.0, stored * f)
+            np.testing.assert_array_equal(exp, want)
+            np.testing.assert_array_equal([X[1, 0], X[0, 1]], [want[1, 0], want[0, 1]])
+            np.testing.assert_array_equal(np.asarray(X == 0), want == 0)
+            np.testing.assert_array_equal(np.asarray(X + 0), want)
+            np.testing.assert_array_equal(np.asarray(pc.diagonal(X, 1)), np.diagonal(want, 1))
+            np.testing.assert_array_equal(np.asarray(pc.diagonal(X, -1)), np.diagonal(want, -1))
+            s, ws = float(pc.sum(X)), float(np.sum(want))
+            assert s == ws or (np.isnan(s) and np.isnan(ws))
+    # Finite factors: unchanged, signed zeros included (the view rule's 0 * -2.5 = -0.0).
+    X = D * -2.5
+    assert np.signbit(np.asarray(X)[0, 1])
+
+
+def test_float_and_complex_closure_sums_and_norms_by_value_counts():
+    # Maintainer decision (session 12): sums and Frobenius norms of closures C +- C^T (any cell
+    # type, any factor) come from each logical value times how often it appears (C's popcount),
+    # not from all n^2 elements; NumPy's summation order differs only in rounding.
+    rng = np.random.default_rng(57)
+    n = 90
+    up = np.triu(rng.random((n, n)) < 0.3, 1)
+    C = pc._native._pack_as(pc.matrix(up, dtype="bool"), "triangular", False)
+    c = up.astype(np.float64)
+    cases = [
+        (0.5 * (C - C.T), 0.5 * (c - c.T)), ((C + C.T) / 3, (c + c.T) / 3), (C + C.T, c + c.T),
+        (0.5j * (C - C.T), 0.5j * (c - c.T)), (((C - C.T) * 2.5).T, ((c - c.T) * 2.5).T),
+        ((C + C.T) * -7, -7 * (c + c.T)),
+    ]
+    for X, x in cases:
+        assert X.is_lazy or not pc._native._get_lazy()
+        s = complex(pc.sum(X))
+        assert abs(s - complex(x.sum())) <= 1e-12 * max(1.0, np.abs(x).sum())
+        assert float(pc.norm(X)) == pytest.approx(float(np.linalg.norm(x)), rel=1e-13)
+    # Empty counts contribute nothing: a closure with no set bits times inf is 0 off the
+    # pattern's set cells (0 * inf would be nan).
+    E = pc._native._pack_as(pc.matrix(np.zeros((5, 5), bool)), "triangular", False)
+    assert float(pc.sum((E + E.T) / 3)) == 0.0

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <complex>
 #include <cstdint>
 #include <type_traits>
@@ -48,6 +49,18 @@ inline std::complex<double> view_value(const T& raw, std::complex<double> s, boo
         else if (s != std::complex<double>(1.0, 0.0)) z = scalar::multiply(z, s);
     }
     return conj ? std::conj(z) : z;
+}
+
+// The logical value of a structural zero: an element a class does not store (a diagonal
+// matrix's off-diagonal, a triangle's empty part, an identity's zeros) under the view (s, conj).
+// 0 times anything is 0 for a structural zero (maintainer, session 12; NumPy gives nan for
+// 0 * inf and 0 * nan): a finite factor gives the view rule's value (its signed zero), a
+// non-finite part of the factor counts as +-1 of its sign. Every reader uses this one value:
+// export, M[i, j], the row readers and the structured results agreed only for finite factors.
+template <typename T>
+inline std::complex<double> structural_zero(std::complex<double> s, bool conj) {
+    auto finite = [](double x) { return std::isfinite(x) ? x : std::copysign(1.0, x); };
+    return view_value(T(0), std::complex<double>(finite(s.real()), finite(s.imag())), conj);
 }
 
 // Two view factors combined (A * s1 then * s2, the factors of a product's operands). Real

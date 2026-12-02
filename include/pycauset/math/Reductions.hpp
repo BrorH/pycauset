@@ -29,6 +29,8 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
+// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
+std::optional<double> closure_frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds
 ReductionValue sum(const VectorBase& v);
 
