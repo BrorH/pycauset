@@ -501,6 +501,25 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
         const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;
+        // Signed / narrow storage: the typed diagonal reader (exact: integer storage times an
+        // integer factor wraps in the storage type, as below) and a plain sum. Per-element get()
+        // took 8 us at n = 1024 (NumPy 2.2; session 11). uint64 values do not fit its int64.
+        if (int_like && dt != DataType::UINT64) {
+            std::vector<int64_t> d(n);
+            if (read_diagonal(m, d.data())) {
+                const bool narrow = dt != DataType::INT64 && n < (uint64_t{1} << 31);  // no int64 overflow
+                if (narrow) {
+                    int64_t acc = 0;
+                    for (const int64_t x : d) acc += x;
+                    out.i = acc;
+                } else {
+                    int128 acc = 0;  // n values below 2^63 in magnitude: no int128 overflow
+                    for (const int64_t x : d) acc += x;
+                    out.i = acc;
+                }
+                return out;
+            }
+        }
         out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (!std::is_integral_v<T>) {

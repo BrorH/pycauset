@@ -16,10 +16,17 @@ TARGET=${1:-_pycauset}
 [ "$TARGET" = all ] && target_args=() || target_args=(--target "$TARGET")
 stamp=$(mktemp)
 trap 'rm -f "$stamp"' EXIT
+edited() { find src include -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' -o -name '*.def' \) -newer "$stamp"; }
 while :; do
     touch "$stamp"
-    cmake --build "$BUILD" "${target_args[@]}" -j "$JOBS"
-    mapfile -t changed < <(find src include -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' -o -name '*.def' \) -newer "$stamp")
+    if ! cmake --build "$BUILD" "${target_args[@]}" -j "$JOBS"; then
+        # A failed build still marks what was edited while it ran: an object compiled from the
+        # old text is newer than its source, and the next build would keep it.
+        mapfile -t changed < <(edited)
+        [ ${#changed[@]} -gt 0 ] && touch "${changed[@]}"
+        exit 1
+    fi
+    mapfile -t changed < <(edited)
     [ ${#changed[@]} -eq 0 ] && break
     echo "build.sh: edited during the build, building again: ${changed[*]}"
     touch "${changed[@]}"

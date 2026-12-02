@@ -146,13 +146,38 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     const std::complex<double> s = a.get_scalar();
     const bool conj = a.is_conjugated(), anti = a.get_structure() == Structure::ANTISYMMETRIC;
     using In = std::decay_t<decltype(typed.get(0, 0))>;
+    // A plain view of real storage is the value itself (the view rule's complex product per
+    // element was most of a trace's time).
+    const bool plain = s == std::complex<double>(1.0, 0.0) && !conj;
+    auto value = [&](const In& raw) -> W {
+        if constexpr (std::is_arithmetic_v<In> && !std::is_same_v<In, bool>) {
+            if (plain) return static_cast<W>(raw);
+        }
+        return logical_of<W>(raw, s, conj);
+    };
     if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t r = r0 + i, c = c0 + i;
-            dst[i] = logical_of<W>(base[tr ? c * bc + r : r * bc + c], s, conj);
+            dst[i] = value(base[tr ? c * bc + r : r * bc + c]);
+        }
+    } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, SymmetricMatrix<In>>) &&
+                         !std::is_same_v<In, bool>) {
+        // Packed rows start at their diagonal element (a strict triangle stores none): the main
+        // diagonal is each row's first stored value, read by offset (get() bounds-checked and
+        // located each one: trace of a 1024 triangle 9.6 us, NumPy 1.4; session 11).
+        bool none = anti;
+        if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) none = !typed.has_diagonal();
+        if (r0 != c0 || n == 0) {
+            for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
+        } else if (none) {
+            const W z = anti ? W(0) : logical_of<W>(In{}, s, conj);
+            for (uint64_t i = 0; i < n; ++i) dst[i] = z;
+        } else {
+            const char* base = reinterpret_cast<const char*>(typed.data());
+            for (uint64_t i = 0; i < n; ++i) dst[i] = value(*reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
         }
     } else {
         for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);

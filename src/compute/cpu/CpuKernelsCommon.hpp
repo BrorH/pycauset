@@ -74,9 +74,17 @@ namespace pycauset::cpu_detail {
         static const bool v = __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vpopcntdq");
         return v;
     }
+    // AVX2 with FMA and F16C (vcvtph2ps: eight halves to floats; every AVX2 CPU has both).
+    inline bool cpu_has_avx2_f16c() {
+        static const bool v = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("f16c");
+        return v;
+    }
 #else
     inline bool cpu_has_avx2() { return false; }
     inline bool cpu_has_avx512_vpopcntdq() { return false; }
+#endif
+#if !(defined(__x86_64__) || defined(__i386__)) || defined(_MSC_VER)
+    inline bool cpu_has_avx2_f16c() { return false; }  // the target("avx2") copies are GCC / Clang only
 #endif
 
     // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own,

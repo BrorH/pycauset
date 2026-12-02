@@ -686,11 +686,69 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
     return out;
 }
 
+// Two diagonal-class operands (diagonal, identity) of one square shape: every cell off the
+// diagonal is op(zero_a, zero_b) of the two logical zeros, the diagonal elementwise; both read
+// through the typed readers (the general kernel's element rules). The general kernel wrote both
+// out as n x n 64-bit matrices: I == I uint8 at n = 1024 1.9 ms, NumPy 0.11 (session 11).
+// Not uint64 (no typed reader holds its values), and finite factors only: the row reader reads a
+// structural zero of an infinite view as 0 (User Guide: structural zeros), the general kernel's
+// conversion as 0 * inf = nan (review NEXT §6: the two disagree; this rule does not decide it).
+static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    auto diag = [](const MatrixBase& m) {
+        const Structure st = m.get_structure();
+        const std::complex<double> f = m.get_scalar();
+        return (st == Structure::DIAGONAL || st == Structure::IDENTITY) && !m.is_subview() &&
+               std::isfinite(f.real()) && std::isfinite(f.imag()) &&
+               m.get_data_type() != DataType::UINT64 && m.rows() == m.cols();
+    };
+    if (!diag(a) || !diag(b) || a.rows() != b.rows() || a.rows() < 2) return nullptr;
+    const uint64_t n = a.rows();
+    std::unique_ptr<MatrixBase> res;
+    with_wide(wide_dtype(a.get_data_type()), [&](auto xt) {
+        using X = decltype(xt);
+        with_wide(wide_dtype(b.get_data_type()), [&](auto yt) {
+            using Y = decltype(yt);
+            if constexpr (!std::is_same_v<X, uint64_t> && !std::is_same_v<Y, uint64_t>) {
+                std::vector<X> xd(n), xr(n);
+                std::vector<Y> yd(n), yr(n);
+                if (!read_diagonal(a, xd.data()) || !read_diagonal(b, yd.data()) || !read_rows(a, 0, 1, xr.data()) ||
+                    !read_rows(b, 0, 1, yr.data()))
+                    return 0;
+                auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+                uint64_t* words = out->data();
+                const uint64_t stride = out->stride_bytes() / 8, nw = (n + 63) / 64;
+                const uint64_t tail = n % 64 ? (uint64_t{1} << (n % 64)) - 1 : ~uint64_t{0};
+                with_op(op, [&](auto oc) {
+                    constexpr CompareOp O = decltype(oc)::value;
+                    const uint64_t fill = cmp<O>(xr[1], yr[1]) ? ~uint64_t{0} : 0;  // (0, 1): off the diagonal
+                    ParallelFor(0, n, [&](size_t i) {
+                        uint64_t* w = words + i * stride;
+                        if (fill) {
+                            for (uint64_t q = 0; q + 1 < nw; ++q) w[q] = fill;
+                            w[nw - 1] = fill & tail;
+                        }
+                        const uint64_t bit = uint64_t{1} << (i % 64);
+                        if (cmp<O>(xd[i], yd[i])) w[i / 64] |= bit;
+                        else w[i / 64] &= ~bit;
+                    });
+                    return 0;
+                });
+                res = std::move(out);
+            }
+            return 0;
+        });
+        return 0;
+    });
+    if (res) debug_trace::set_last("cpu.compare.diagonal_pair");
+    return res;
+}
+
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
     if (auto fast = compare_scalar(a, b, op)) return fast;
     if (auto sym = compare_symmetric_pair(a, b, op)) return sym;
+    if (auto dg = compare_diagonal_pair(a, b, op)) return dg;
     auto whole_plain = [](const MatrixBase& m) {
         return m.get_structure() == Structure::DENSE && is_plain(m) && m.rows() == m.base_rows() &&
                m.cols() == m.base_cols();

@@ -55,9 +55,9 @@ tools/build.sh all                 # all targets: ctest needs the gtest binaries
 
 ## 4. The gates (all must pass before every commit)
 ```
-PYTHONPATH=python python3 -m pytest -q -p no:cacheprovider                       # ~6,065 passed
-PYCAUSET_LAZY=0 PYTHONPATH=python python3 -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider   # ~6,057
-PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          # 45
+PYTHONPATH=python python3 -m pytest -q -p no:cacheprovider                       # ~7,120 passed
+PYCAUSET_LAZY=0 PYTHONPATH=python python3 -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider   # ~7,070
+PYTHONPATH=python python3 -m pytest tests/atlas -q -p no:cacheprovider          # 48
 (cd build/cpp && ctest)                                                          # 4/4
 ruff check python tests benchmarks tools                   # E, F, I (pycauset before NumPy), UP
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict   # never -q: it hides the warnings, so strict passes
@@ -86,6 +86,11 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   commit trailer your session's instructions give you.
 
 ## 6. State at handoff (sessions 10-11)
+- **Open (maintainer, session 11): structural zeros under an infinite view.** `I * inf` (and
+  `D * inf`) reads `nan` off the diagonal through export, `M[i, j]` and the compare kernels'
+  conversion (0 * inf, NumPy's value), but 0 through the typed row reader, `+ 0` and every
+  structured result (the User Guide's documented structural-zero rule). One of the two should
+  go; until then the diagonal-pair compare rule applies to finite factors only.
 - **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
   (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
   `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so

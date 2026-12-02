@@ -61,7 +61,9 @@ PYTHONPATH=python python -m pytest -q -p no:cacheprovider
 
 Sources may be edited while it runs: make rebuilds an object only when its source is newer, so
 a file edited while it was compiling would keep the old object; `build.sh` touches every source
-and header changed after the build started and builds again before copying.
+and header changed after the build started and builds again before copying (a failed build
+touches them too, so the next one does not keep an object compiled from the old text). Run one
+build at a time: two `make`s in one build directory race on the same objects.
 
 ### Compile time and memory
 

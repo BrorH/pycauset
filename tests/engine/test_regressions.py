@@ -4736,3 +4736,144 @@ def test_conjugated_dense_operands_go_to_gemm(dt):
         for X, Y, x, y in cases:
             want = x.astype(np.complex128) @ y.astype(np.complex128)
             np.testing.assert_allclose(np.asarray(X @ Y), want, rtol=tol, atol=tol * k)
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_half_precision_matvec_reads_rows(dt):
+    # Session 11: a float16 / complex32 matrix-vector product wrote the matrix out widened (n x n
+    # float32 / complex64) through the general product (complex32 at n = 1024 0.01-0.02x NumPy's
+    # complex64); it reads blocks of rows in float64 / complex128 and rounds the n results once.
+    # Every structure, plain / T / scaled / conj, matvec and vecmat, against NumPy in 64 bits.
+    rng = np.random.default_rng(17)
+    n = 70
+    cplx = dt == "complex_float16"
+    npdt = np.complex64 if cplx else np.float32
+
+    def rnd(*shape):
+        x = rng.standard_normal(shape)
+        return x + 1j * rng.standard_normal(shape) if cplx else x
+
+    def half(x):  # the values half storage holds
+        x = np.asarray(x)
+        r = x.real.astype(np.float16).astype(np.float64)
+        return r + 1j * x.imag.astype(np.float16).astype(np.float64) if cplx else r
+
+    a = rnd(n, n)
+    shapes = {"dense": a, "triangular": np.triu(a), "strict_triangular": np.triu(a, 1), "diagonal": np.diag(np.diag(a)),
+              "symmetric": np.triu(a) + np.triu(a, 1).T, "antisymmetric": np.triu(a, 1) - np.triu(a, 1).T}
+    classes = {"triangular": lambda: pc.TriangularMatrix(n, dtype=dt, has_diagonal=True),
+               "strict_triangular": lambda: pc.TriangularMatrix(n, dtype=dt, has_diagonal=False),
+               "diagonal": lambda: pc.DiagonalMatrix(n, dtype=dt),
+               "symmetric": lambda: pc.SymmetricMatrix(n, dtype=dt),
+               "antisymmetric": lambda: pc.AntiSymmetricMatrix(n, dtype=dt)}
+    if cplx:
+        shapes["hermitian"] = np.triu(a) + np.triu(a, 1).conj().T
+        np.fill_diagonal(shapes["hermitian"], np.diag(a).real)
+        classes["hermitian"] = lambda: pc.HermitianMatrix(n, dtype=dt)
+    x = rnd(n)
+    xv = pc.vector(x.astype(npdt), dtype=dt)
+    xh = half(x)
+    for name, ref in shapes.items():
+        ref = half(ref)
+        if name in classes:
+            m = classes[name]()
+            pc._native._debug_fill(m, np.asarray(ref, dtype=np.complex128))
+        else:
+            m = pc.matrix(ref.astype(npdt), dtype=dt)
+        views = [(m, ref), (m.T, ref.T), (m * 2, ref * 2)]
+        if cplx:
+            views.append((m.conj(), ref.conj()))
+        for M, r in views:
+            for got, want in ((M @ xv, r @ xh), (xv @ M, xh @ r)):
+                assert got.dtype == dt, (name, got.dtype)
+                g = np.asarray(got).astype(np.complex128)
+                assert np.allclose(g, want, rtol=2e-3, atol=2e-3 * np.abs(want).max()), name
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "int64", "uint64", "float32", "float64", "complex128"])
+def test_trace_and_diagonal_read_packed_row_starts(dt):
+    # Session 11: the main diagonal of a packed triangle / symmetric-family matrix is each stored
+    # row's first value (none when strictly triangular or antisymmetric), read by offset; integer
+    # traces sum the typed diagonal reader's values (get() per element: 8-10 us at n = 1024,
+    # NumPy 1.4-2.2). Values against NumPy for every view.
+    rng = np.random.default_rng(18)
+    n = 9
+    a = rng.integers(-40, 40, (n, n)).astype(np.float64)
+    if dt == "complex128":
+        a = a + 1j * rng.integers(-40, 40, (n, n))
+    if dt == "uint64":
+        a = np.abs(a)
+    shapes = {"triangular": (np.triu(a), lambda: pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)),
+              "strict_triangular": (np.triu(a, 1), lambda: pc.TriangularMatrix(n, dtype=dt, has_diagonal=False)),
+              "symmetric": (np.triu(a) + np.triu(a, 1).T, lambda: pc.SymmetricMatrix(n, dtype=dt))}
+    if dt != "uint64":
+        shapes["antisymmetric"] = (np.triu(a, 1) - np.triu(a, 1).T, lambda: pc.AntiSymmetricMatrix(n, dtype=dt))
+    if dt == "complex128":
+        h = np.triu(a) + np.triu(a, 1).conj().T
+        np.fill_diagonal(h, np.diag(a).real)
+        shapes["hermitian"] = (h, lambda: pc.HermitianMatrix(n, dtype=dt))
+    shapes["dense"] = (a, None)
+    for name, (ref, make) in shapes.items():
+        if make is None:
+            m = pc.matrix(ref.astype(dt))
+        else:
+            m = make()
+            pc._native._debug_fill(m, np.asarray(ref, dtype=np.complex128))
+        ref = ref.astype(dt)
+        views = [(m, ref), (m.T, ref.T), (m * 3, ref * np.asarray(3, dtype=ref.dtype))]
+        if dt == "complex128":
+            views += [(m.conj(), ref.conj()), (m * (2 - 1j), ref * (2 - 1j))]
+        for M, r in views:
+            want = np.trace(r)
+            got = M.trace()
+            assert got == want, (name, got, want)
+            np.testing.assert_array_equal(np.asarray(M.diagonal()), np.diagonal(r))
+
+
+@pytest.mark.parametrize("dt", ["int8", "int16", "uint8", "float32", "float64"])
+def test_negated_operands_compare_stored_values(dt):
+    # Session 11: -x op -y is x mirror(op) y; two negated real operands (an antisymmetric A^T is
+    # the view -A) compare their stored values in the bulk kernels (A.T < B.T int8 at n = 1024
+    # took the general path, 5 ms vs NumPy 0.11). Values against NumPy, NaN and -128 included.
+    rng = np.random.default_rng(19)
+    n = 70
+    a = rng.integers(-3, 4, (n, n)).astype(np.float64)
+    b = rng.integers(-3, 4, (n, n)).astype(np.float64)
+    if dt.startswith("float"):
+        a[0, 1] = np.nan
+        b[2, 3] = np.nan
+    pairs = []
+    if not dt.startswith("uint"):
+        au, bu = np.triu(a, 1), np.triu(b, 1)
+        A, B = pc.AntiSymmetricMatrix(n, dtype=dt), pc.AntiSymmetricMatrix(n, dtype=dt)
+        pc._native._debug_fill(A, (au - au.T).astype(np.complex128))
+        pc._native._debug_fill(B, (bu - bu.T).astype(np.complex128))
+        pairs.append((A.T, B.T, -(au - au.T), -(bu - bu.T)))
+    if dt == "int8":
+        a[5, 5] = -128
+    X, Y = pc.matrix(a.astype(dt)), pc.matrix(b.astype(dt))
+    pairs.append((-X, -Y, -a.astype(dt).astype(np.float64), -b.astype(dt).astype(np.float64)))
+    for P, Q, p, q in pairs:
+        for f in (lambda x, y: x < y, lambda x, y: x <= y, lambda x, y: x > y, lambda x, y: x >= y,
+                  lambda x, y: x == y, lambda x, y: x != y):
+            with np.errstate(invalid="ignore"):
+                np.testing.assert_array_equal(np.asarray(f(P, Q)), f(p, q))
+
+
+def test_diagonal_pair_compares_fill_and_diagonal():
+    # Session 11: two diagonal / identity operands compare as op(zero_a, zero_b) off the diagonal
+    # and elementwise on it (I == I uint8 at n = 1024 wrote both out as 64-bit matrices: 1.9 ms,
+    # NumPy 0.11). Every operator, mixed dtypes, views.
+    n = 67
+    d = np.arange(n) % 5 - 2.0
+    ops = (lambda x, y: x < y, lambda x, y: x <= y, lambda x, y: x > y, lambda x, y: x >= y,
+           lambda x, y: x == y, lambda x, y: x != y)
+    D = pc.diag(d)
+    cases = [(pc.IdentityMatrix(n, dtype="uint8"), pc.IdentityMatrix(n, dtype="uint8")),
+             (pc.IdentityMatrix(n, dtype="int8"), D), (D, D.T * 2), (D * -1.5, pc.IdentityMatrix(n, dtype="float32")),
+             (pc.diag(d.astype(np.complex128) * 1j), D)]  # (inf factors: NEXT §6, open)
+    for X, Y in cases:
+        with np.errstate(invalid="ignore"):
+            x, y = np.asarray(X), np.asarray(Y)
+            for f in ops:
+                np.testing.assert_array_equal(np.asarray(f(X, Y)), f(x, y))

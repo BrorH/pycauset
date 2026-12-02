@@ -1238,6 +1238,20 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
             return out;
         }
+        // Half-precision results (float16 / complex32), any structure: the same blocked row
+        // reader in float64 / complex128, then the n results rounded once to the half type. The
+        // general product wrote the matrix out widened first (n x n float32 / complex64):
+        // complex32 at n = 1024 3.5-6 ms, 0.01-0.02x NumPy's complex64 (session 11).
+        if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 && rows_readable(m) &&
+            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            std::unique_ptr<VectorBase> wide;
+            if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
+            else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
+            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+            auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
+            debug_trace::set_last("cpu.matvec.rows_half");
+            return out;
+        }
     }
     auto col = as_row_matrix(v);
     col->set_transposed(true);  // n x 1
@@ -1293,9 +1307,12 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         }
         // (float32 / complex64 results too: the packed single-precision kernel; v @ S of a float32
         // symmetric S took 1.1 ms at n = 1024 through the general product, NumPy 0.02; session 11.)
-        if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
+        // (Half-precision results too, dense included: matrix_vector_multiply's half rule.)
+        const bool half = rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16;
+        if (((st != Structure::DENSE && st != Structure::IDENTITY) || (half && st == Structure::DENSE)) &&
+            m.rows() > 0 &&
             (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || rd == DataType::FLOAT32 ||
-             rd == DataType::COMPLEX_FLOAT32) &&
+             rd == DataType::COMPLEX_FLOAT32 || half) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             auto out = matrix_vector_multiply(*m.transpose(), v);
             out->set_transposed(v.is_transposed());

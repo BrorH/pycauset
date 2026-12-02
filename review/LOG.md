@@ -1623,3 +1623,28 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   factor, instead of writing the conjugate out first. conj(A) @ conj(B) complex128 at n = 384:
   8.0 -> 2.9 ms (NumPy 3.0). complex64 stays near 2x its plain product. A conjugated operand with
   a transposed result is refused (a logic error: not reachable). `test_conjugated_dense_operands_go_to_gemm`.
+- Half precision (float16 / complex32): the scalar conversions are branch-free (masks, so loops
+  of them vectorize; bit-exact with the old ones over every half and every float, checked
+  exhaustively), and negation / conj flip the sign bit (exact; the antisymmetric and Hermitian
+  mirrors converted through float per element). Matrix-vector products with a half-precision
+  result read tiles of stored rows (raw_rows) and convert and dot each row in L1
+  (`half_row_dot`, an AVX2 + F16C copy chosen at run time), then apply the view; they wrote the
+  matrix out widened to float32 / complex64 first. complex32 dense matvec at n = 1024
+  3.5-4.3 -> 0.47 ms (NumPy's complex64 0.08-0.17: below parity, the conversion is the floor),
+  triangular 3.4 -> 0.43, Hermitian 3.0 -> 0.79, skew-Hermitian 5.9 -> 0.65; float16 every
+  structure 5-40x faster than NumPy's float16.
+  `test_half_precision_matvec_reads_rows`.
+- trace / diagonal of packed triangles and the symmetric family read each row's first stored
+  value by offset (get() per element), a plain view without the complex view product; integer
+  traces sum the typed diagonal reader's values. Trace at n = 1024: triangular float64 9.6 ->
+  3.1 us (NumPy 1.5), int32 8.6 -> 1.5 (NumPy 2.3). `test_trace_and_diagonal_read_packed_row_starts`.
+- Comparisons: -x op -y is x mirror(op) y, so two negated operands (an antisymmetric A^T is the
+  view -A) compare their stored values in the bulk kernels: A.T < B.T int8 at n = 1024 5 ms ->
+  the tiles kernel. Two diagonal-class operands (finite factors) compare as one fill off the
+  diagonal plus the diagonal: I == I uint8 1.9 ms -> O(n) plus the n^2 bits.
+  `test_negated_operands_compare_stored_values`, `test_diagonal_pair_compares_fill_and_diagonal`.
+  Found: structural zeros of an infinite view read nan through export and 0 through the row
+  reader and structured results (NEXT §6, open for the maintainer).
+- tools/build.sh: a failed build still touches the files edited while it ran (the next build
+  kept an object compiled from the old text: a rebuilt library without the edit, session 11);
+  run one build at a time (two in one build directory raced, an error with no message).

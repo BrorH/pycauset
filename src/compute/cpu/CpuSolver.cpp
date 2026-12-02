@@ -479,6 +479,71 @@ bool CpuSolver::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase&
            gemv_t<std::complex<float>>(m, v, out);
 }
 
+// One stored row of half precision values (float16, or complex32 as re / im pairs) times x
+// (planar xr / xi; xi unused when real): the row converted 256 elements at a time into an L1
+// buffer and dotted at once, accumulated in float (the float32 / complex64 gemv this replaced,
+// over a converted copy). The AVX2 copy converts with F16C (vcvtph2ps), chosen at run time.
+template <bool kC>
+void half_row_dot(const uint16_t* h, uint64_t cols, const float* xr, const float* xi, float* out) {
+    constexpr uint64_t kW = kC ? 2 : 1, kChunk = 256;
+    float buf[kChunk * kW];
+    float sr = 0.0f, si = 0.0f;
+    for (uint64_t j0 = 0; j0 < cols; j0 += kChunk) {
+        const uint64_t len = std::min(kChunk, cols - j0);
+        for (uint64_t k = 0; k < len * kW; ++k) buf[k] = detail::half_bits_to_float(h[j0 * kW + k]);
+        if constexpr (kC) {
+#pragma omp simd reduction(+ : sr, si)
+            for (uint64_t k = 0; k < len; ++k) {
+                const float ar = buf[2 * k], ai = buf[2 * k + 1], br = xr[j0 + k], bi = xi[j0 + k];
+                sr += ar * br - ai * bi;
+                si += ar * bi + ai * br;
+            }
+        } else {
+#pragma omp simd reduction(+ : sr)
+            for (uint64_t k = 0; k < len; ++k) sr += buf[k] * xr[j0 + k];
+        }
+    }
+    out[0] = sr;
+    out[1] = si;
+}
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+#define PYCAUSET_HAS_F16C_ROWS 1
+template <bool kC>
+__attribute__((target("avx2,fma,f16c"))) void half_row_dot_f16c(const uint16_t* h, uint64_t cols, const float* xr,
+                                                                  const float* xi, float* out) {
+    constexpr uint64_t kW = kC ? 2 : 1, kChunk = 256;
+    alignas(32) float buf[kChunk * kW];
+    float sr = 0.0f, si = 0.0f;
+    for (uint64_t j0 = 0; j0 < cols; j0 += kChunk) {
+        const uint64_t len = std::min(kChunk, cols - j0), n = len * kW;
+        uint64_t k = 0;
+        for (; k + 8 <= n; k += 8)
+            _mm256_store_ps(buf + k, _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + j0 * kW + k))));
+        for (; k < n; ++k) buf[k] = detail::half_bits_to_float(h[j0 * kW + k]);
+        if constexpr (kC) {
+#pragma omp simd reduction(+ : sr, si)
+            for (uint64_t q = 0; q < len; ++q) {
+                const float ar = buf[2 * q], ai = buf[2 * q + 1], br = xr[j0 + q], bi = xi[j0 + q];
+                sr += ar * br - ai * bi;
+                si += ar * bi + ai * br;
+            }
+        } else {
+#pragma omp simd reduction(+ : sr)
+            for (uint64_t q = 0; q < len; ++q) sr += buf[q] * xr[j0 + q];
+        }
+    }
+    out[0] = sr;
+    out[1] = si;
+}
+#endif
+template <bool kC>
+auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, const float*, float*) {
+#ifdef PYCAUSET_HAS_F16C_ROWS
+    if (cpu_has_avx2_f16c()) return half_row_dot_f16c<kC>;
+#endif
+    return half_row_dot<kC>;
+}
+
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
@@ -747,14 +812,82 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                               : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
         return true;
     };
-    if (m.get_structure() != Structure::DENSE) {
+    // Half-precision storage (float16 / complex32; the entry's half rule), any class the bulk
+    // reader reads: tiles of stored rows (transposition and mirror applied: raw_rows), each row
+    // converted and dotted with x in L1 (half_row_dot), then the view. An element is conj(raw * s) when
+    // conjugated, else raw * s (ViewValue.hpp): y = conj(s) conj(R conj(x)), or s (R x). Tiles of
+    // at most 8K elements: their buffers come back from the heap, not fresh pages. The blocked
+    // complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08; session 11).
+    auto half = [&](auto in_tag) -> bool {
+        using In = decltype(in_tag);
+        constexpr bool kC = std::is_same_v<In, complex_half>;
+        using Wd = std::conditional_t<kC, std::complex<double>, double>;
+        auto* out = dynamic_cast<DenseVector<Wd>*>(&result);
+        if (!out || m.is_subview() || m.get_data_type() != (kC ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16)) return false;
+        const std::complex<double> sv = m.get_scalar();
+        const bool cj = kC && m.is_conjugated();
+        if (!kC && sv.imag() != 0.0) return false;
+        const uint64_t cols = m.cols();
+        bool done = false;
+        visit_matrix(m, [&](const auto& typed) {
+            using M = std::decay_t<decltype(typed)>;
+            if constexpr (has_raw_rows_v<In, M>) {
+                std::vector<Wd> xw(cols);
+                if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return;
+                std::vector<float> xr(cols), xi(kC ? cols : 0);
+                for (uint64_t k = 0; k < cols; ++k) {
+                    if constexpr (kC) {
+                        const std::complex<float> z(cj ? std::conj(xw[k]) : xw[k]);
+                        xr[k] = z.real();
+                        xi[k] = z.imag();
+                    } else {
+                        xr[k] = static_cast<float>(xw[k]);
+                    }
+                }
+                const auto dot = pick_half_row_dot<kC>();
+                const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
+                const uint64_t blocks = (rows + tr - 1) / tr;
+                Wd* y = out->data();
+                std::atomic<bool> ok{true};
+                ParallelFor(0, blocks, [&](size_t blk) {
+                    const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
+                    std::unique_ptr<In[]> raw(new In[(i1 - i0) * cols]);
+                    if (!raw_rows<In>(typed, i0, i1, raw.get())) { ok = false; return; }
+                    const auto* hb = reinterpret_cast<const uint16_t*>(raw.get());
+                    for (uint64_t i = i0; i < i1; ++i) {
+                        float d[2];
+                        dot(hb + (i - i0) * cols * (kC ? 2 : 1), cols, xr.data(), xi.data(), d);
+                        if constexpr (kC) {
+                            const Wd raw_y(d[0], d[1]);
+                            y[i] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
+                        } else {
+                            y[i] = sv.real() * static_cast<double>(d[0]);
+                        }
+                    }
+                });
+                if (!ok) throw std::logic_error("matrix_vector_multiply: half storage the bulk reader reads, not a tile");
+                done = true;
+            }
+        });
+        if (done) {
+            out->set_scalar(1.0);
+            debug_trace::set_last(kC ? "cpu.matvec.half_c32" : "cpu.matvec.half_f16");
+        }
+        return done;
+    };
+    if (half(float16_t{}) || half(complex_half{})) return;
+    auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
+    if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type())) {
+        // (Dense operands of a half-precision result too: the entry's half rule. Half storage
+        // took `half` above; other storage takes the blocked reader.)
         // float32 / complex64 results (the entry routes them here only for storage the packed
         // kernel reads: session 11; they were written out to an n x n dense matrix first).
         if (packed(0.0f) || packed(std::complex<float>(0.0f, 0.0f))) return;
         if (packed(0.0) || packed(std::complex<double>(0.0, 0.0))) return;
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0))) return;
     }
-    throw std::invalid_argument("CpuSolver::matrix_vector_multiply: kernel contract is a bit closure, a bit matrix or a structured matrix");
+    throw std::invalid_argument("CpuSolver::matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "
+                                "structured matrix or half-precision storage");
 }
 
 std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
