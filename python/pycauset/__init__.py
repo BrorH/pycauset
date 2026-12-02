@@ -113,6 +113,7 @@ from ._internal.api.settings import (
     get_memory_threshold,
     last_io_trace,
     set_backing_dir,
+    set_io_trace,
     set_memory_threshold,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
@@ -243,6 +244,7 @@ _extra_exports = [
     "set_memory_threshold",
     "last_io_trace",
     "clear_io_traces",
+    "set_io_trace",
     "matrix",
     "vector",
     "zeros",

@@ -218,6 +218,7 @@ nav:
       - docs/functions/pycauset.save_npz.md
       - docs/functions/pycauset.set_backing_dir.md
       - docs/functions/pycauset.set_export_max_bytes.md
+      - docs/functions/pycauset.set_io_trace.md
       - docs/functions/pycauset.set_memory_threshold.md
       - docs/functions/pycauset.set_num_threads.md
       - docs/functions/pycauset.show.md

@@ -15,9 +15,36 @@ native = pc._native
 
 @pytest.fixture(autouse=True)
 def _clean():
+    before = pc.set_io_trace(True)  # off by default (session 12)
     pc.clear_io_traces()
     yield
     pc.clear_io_traces()
+    pc.set_io_trace(before)
+
+
+def test_trace_is_off_by_default_and_switchable():
+    # Maintainer (session 12): the trace is a record of the last named call and cost about half
+    # of a small call, so it is off by default; set_io_trace / PYCAUSET_IO_TRACE=1 turn it on.
+    import os
+    import subprocess
+    import sys
+
+    code = "import pycauset as pc; pc.trace(pc.matrix([[1.0]])); print(pc.last_io_trace())"
+    env = {k: v for k, v in os.environ.items() if k != "PYCAUSET_IO_TRACE"}
+    pkg_parent = os.path.dirname(os.path.dirname(pc.__file__))  # (pytest puts it on sys.path, not in the env)
+    env["PYTHONPATH"] = pkg_parent + os.pathsep + env.get("PYTHONPATH", "")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True)
+    assert out.stdout.strip() == "None"
+    env["PYCAUSET_IO_TRACE"] = "1"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=True)
+    assert "'op': 'trace'" in out.stdout
+    assert pc.set_io_trace(False) is True  # the fixture turned it on
+    pc.clear_io_traces()
+    pc.trace(pc.matrix([[2.0]]))
+    assert pc.last_io_trace() is None
+    assert pc.set_io_trace(True) is False
+    pc.trace(pc.matrix([[2.0]]))
+    assert pc.last_io_trace("trace")["op"] == "trace"
 
 
 def test_trace_records_operands_and_kernels():

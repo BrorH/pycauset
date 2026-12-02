@@ -141,9 +141,11 @@ data in and out, and results that do not fit in RAM go to files
 exception: they copy the matrix into RAM
 ([[guides/Linear Algebra Operations|Linear Algebra Operations]], "Size limits").
 
+With `pc.set_io_trace(True)` (off by default: it costs about 2 µs per named call),
 `pc.last_io_trace(op)` reports what a call read and how it ran: each operand's shape, dtype
 and storage (`"memory"`, `"file"`, `"temp"`) and the kernels the engine ran
-([[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]).
+([[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]],
+[[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]).
 
 ## Snapshots vs working copies
 

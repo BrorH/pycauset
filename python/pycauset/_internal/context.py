@@ -42,5 +42,7 @@ OPS_DEPS = _ops.OpsDeps(
     np_module=np,
     Matrix=_matrix_api.Matrix,
     warnings_module=warnings,
-    io_observer=IO_OBS,
+    # The IO trace is off by default (maintainer, session 12: it is a record of the last named
+    # call, about half of a small call's time); `set_io_trace(True)` or PYCAUSET_IO_TRACE=1.
+    io_observer=IO_OBS if os.environ.get("PYCAUSET_IO_TRACE", "").strip() in ("1", "true", "yes", "on") else None,
 )

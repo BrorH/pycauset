@@ -1886,3 +1886,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   of two causal matrices and B + B write a quarter of the bytes (int8). Docs: DType System 2.5 /
   5.1 / 9, Value Bounds, Lazy Evaluation, Vector Guide, Warnings, Architecture.
   `test_bool_counts_in_int8_and_views_widen_lazily`.
+- The IO trace is off by default (maintainer, session 12): `pc.set_io_trace(True)` or
+  PYCAUSET_IO_TRACE=1 turns it on (the observer is set on the ops' dependency bundle; off, a
+  traced function calls straight through). A 4 x 4 `pc.matmul` 5.5 -> 2.9 us, `pc.trace` 3.3 ->
+  1.4 us; operators were never traced. Docs: the new function page, Storage and Memory, Out of
+  Core. `test_trace_is_off_by_default_and_switchable`.

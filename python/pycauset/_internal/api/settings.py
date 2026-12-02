@@ -8,7 +8,7 @@ from typing import Any
 
 from ..._storage import cleanup_storage
 from .. import runtime as _runtime_mod
-from ..context import IO_OBS, native
+from ..context import IO_OBS, OPS_DEPS, native
 from ..debug import debug
 from ..warnings import PyCausetStorageWarning
 
@@ -167,10 +167,47 @@ def set_memory_threshold(limit: int | None) -> int:
     return int(native.get_memory_threshold())
 
 
+def set_io_trace(enabled: bool) -> bool:
+    """Turn the IO trace (`last_io_trace`) on or off; it is off by default.
+
+    When on, each traced call records its operands and the kernels the engine ran, which costs
+    about 2 microseconds per call: about half of a small call (a 4 x 4 `trace` or `matmul`), nothing
+    measurable on large ones. Off (the default) the calls run without it. The environment variable
+    `PYCAUSET_IO_TRACE=1` turns it on at import.
+
+    Parameters
+    ----------
+    enabled : bool
+        True to record traces, False to stop.
+
+    Returns
+    -------
+    bool
+        Whether it was on before the call.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    before = pc.set_io_trace(True)
+    pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]))
+    assert pc.last_io_trace("trace")["op"] == "trace"
+    pc.set_io_trace(before)
+
+    See Also
+    --------
+    last_io_trace : the most recent record
+    """
+    was = OPS_DEPS.io_observer is not None
+    OPS_DEPS.io_observer = IO_OBS if enabled else None
+    return was
+
+
 def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     """The record of the most recent traced call, or of the most recent call of one operation.
 
-    Traced calls are the `pycauset.<op>(...)` functions (`matmul`, `inv`, `solve`, the
+    Records are kept only while the trace is on (`set_io_trace(True)`; off by default). Traced
+    calls are the `pycauset.<op>(...)` functions (`matmul`, `inv`, `solve`, the
     decompositions and norms, `trace`, `determinant`, the bitwise functions, ...); operators such
     as `a @ b` are not traced. A traced call that calls another one records only the outer call.
 
@@ -203,12 +240,15 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     import pycauset as pc
 
     A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    before = pc.set_io_trace(True)
     pc.matmul(A, A)
     t = pc.last_io_trace("matmul")
     assert t["op"] == "matmul" and t["operands"][0]["storage"] == "memory"
+    pc.set_io_trace(before)
 
     See Also
     --------
+    set_io_trace : turn the trace on or off
     clear_io_traces : forget the records
     """
     return IO_OBS.last(op)

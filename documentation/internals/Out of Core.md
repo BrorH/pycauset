@@ -35,6 +35,6 @@ block-matrix layer prefetches and drops leaves. The engine's kernels issue no hi
 
 ## Observing it
 
-`pc.last_io_trace(op)` lists each operand's storage (`"memory"`, `"file"`, `"temp"`) and the
+With `pc.set_io_trace(True)` (off by default), `pc.last_io_trace(op)` lists each operand's storage (`"memory"`, `"file"`, `"temp"`) and the
 kernels that ran. To exercise the out-of-core placement in tests, a huge safety margin makes
 the governor see no free RAM (`tests/engine/test_out_of_core.py`).
