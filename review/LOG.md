@@ -1951,3 +1951,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   NumPy's bool product is an any(), short-circuiting: 0.006 ms at 1024, a different
   operation). Bool symmetric (packed to bits first) 0.41 -> 0.28 ms, the packing left.
   `test_bool_vector_times_bit_matrix_counts_by_popcount`.
+- TIMING.md from a full run (session 12, late): 3,505 of 14,321 cells below 0.9x NumPy (3,768
+  at the session's previous full run, 5,649 at session 11's); 75.5% at or above 0.9x, median
+  1.63x. Worst now: bool symmetric matvec / vecmat (0.03x, the packing), complex_float16 dot
+  (0.05x), bool min / max of diagonals and closures (0.06x, ~40 us), norms of float-scaled
+  causal triangles (0.06x), uint8 / int8 neg, outer and scalar ops on structured classes
+  (~0.1x: the widened dtype's packed write).

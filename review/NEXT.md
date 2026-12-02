@@ -17,7 +17,10 @@ measured before and after on that machine:
    counts (norm(C), sums of bits, bit x bit products), the AVX2 min / max spans. MSVC has no
    per-function target: compile the AVX2 copies in their own .cpp units with `/arch:AVX2`
    (set_source_files_properties), dispatch at run time (`__cpuid`), one templated definition
-   per kernel shared by both copies. A header compiled into units with different settings keeps
+   per kernel shared by both copies. Late session 12 added two more POPCNT copies
+   (`and_count_hw`, the bool-vector bit matvec in CpuSolver.cpp) and the memory pool
+   (core/BufferPool.cpp: measure `A + B` at n = 2048 / 4000 with and without it, Windows'
+   allocator returns memory differently). A header compiled into units with different settings keeps
    its functions static / in an anonymous namespace (CLAUDE.md). First measure the gap (the
    complex32 and causal panels in LOG.md session 12 / PLAN 6.7 have Linux numbers).
 2. **Timing on real hardware:** a full `python -m tests.atlas.timing` (about 50 min; it rewrites
@@ -278,9 +281,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
    once the maintainer answered RESTRUCTURE §3.2 C (PLAN's feature order is L1 -> L2 -> F1 -> L3;
    the leftovers are optional). Done: F1.1, F1.4 (but `C + C.T` below int32), F1.6, most of F1.3
    and F1.5, F1.2 (session 11: + - * of two arrays measure their extremes while writing, so a chain
-   scans its inputs once). **Next:** close F1: what is left is optional (`C + C.T` below int32
-   needs an int8 closure; an explicit `dtype=` for NumPy's wrapping (dropped for R1); products / imports recording
-   their extremes). Then item 10.
+   scans its inputs once). Session 12: `C + C.T` and bool counts in int8 (F1.4b, int8 / int16 /
+   int32 closures and cast views). **Next:** close F1: what is left is optional (an explicit
+   `dtype=` for NumPy's wrapping, dropped for R1; products / imports recording their extremes).
+   Then item 10.
 10. Then, in PLAN order: the L1 / L2 leftovers (session 11: complex closures done, the Pauli-Jordan
    operator over C's bits; the shifts of other matrices and the cast views of dense integer matrices
    deferred, low payoff, PLAN Phase L); ~~Phase 4 cleanup~~ (4.1, 4.2, 4.4 done, session 11); ~~L3~~ (lazy products, session 11; L3.2 / L3.4
