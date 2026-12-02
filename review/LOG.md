@@ -1571,4 +1571,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (one thread each: the same result for any thread count). They read all n^2 logical elements:
   float / complex at n = 1024 0.14-0.6x -> 0.5-2.6x NumPy; a diagonal O(n).
   `test_frobenius_norm_of_packed_storage`.
+- A causal-set panel at n = 4000 (session 11, NumPy on its usual routes: float32 products, bool
+  ops): sum(C @ C) 104x, intervals (C @ C) * C 5.2x, links C & ~(C @ C > 0) 9.9x, C & C.T 3.8x,
+  C == C.T 4.0x, causal_matrix(c) 10.6x, row sums 8.5x, C @ v 1.8x. Two below, fixed: a principal
+  window C[:2000, :2000] (a causal matrix) was gathered element by element: 62 -> 0.43 ms through
+  the bulk window copy (a strided one, C[::2, ::2], still gathers: 60 ms); v @ C (0.42x): the
+  scatter's column blocks each scanned every row; now 32 tasks scatter whole rows into private
+  buffers summed in task order (deterministic; up to 8 MB of buffers, column blocks beyond),
+  dense words by 0 / 1 lanes: 1.79 -> 1.2 ms at 10% density (0.78x; the rest is the per-bit
+  work against an AVX2 float gemv). `test_principal_windows_in_bulk_and_bit_scatter_by_rows`.
 

@@ -4622,3 +4622,28 @@ def test_frobenius_norm_of_packed_storage(dt):
                     np.testing.assert_allclose(pc.norm(V), np.linalg.norm(v), rtol=tol, err_msg=f"{st} {n}")
     finally:
         A.N = old
+
+
+def test_principal_windows_in_bulk_and_bit_scatter_by_rows():
+    # Session 11 (a causal-set panel at n = 4000): C[:2000, :2000] (a principal window, so a
+    # causal matrix) was gathered element by element (62 ms; now the bulk window copy, 0.4 ms), and
+    # v @ C scattered each set bit from column blocks that scanned every row (0.42x NumPy; now
+    # whole rows into per-task buffers summed in order, dense words by lanes). Exact values.
+    rng = np.random.default_rng(14)
+    for n, p in ((300, 0.1), (900, 0.45), (130, 0.02)):
+        c = np.triu(rng.random((n, n)) < p, 1)
+        C = pc.causal_matrix(c)
+        for sl in (slice(0, n // 2), slice(n // 3, n), slice(5, n - 7), slice(0, n, 3)):
+            W = C[sl, sl]
+            assert type(W) is pc.TriangularMatrix and np.array_equal(np.asarray(W), c[sl, sl])
+        v = rng.integers(-4, 5, n).astype(np.int32)
+        x = rng.random(n)
+        x[3] = 0.0
+        assert np.array_equal(np.asarray(pc.vector(v) @ C), v.astype(np.int64) @ c)
+        np.testing.assert_allclose(np.asarray(pc.vector(x) @ C), x @ c, rtol=1e-12)
+        y = x.copy()
+        y[1] = np.inf
+        # The bit kernels sum over set bits (a zero of C adds nothing, as before; NumPy's dense
+        # product makes inf * 0 nan): the lane path keeps that for a non-finite x.
+        want = np.where(c, y[:, None], 0.0).sum(axis=0)
+        np.testing.assert_array_equal(np.asarray(pc.vector(y) @ C), want)

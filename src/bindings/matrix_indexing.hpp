@@ -1007,6 +1007,17 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
         default:
             return std::nullopt;
     }
+    // Contiguous (step 1): the rows in bulk (window_copy), then packed; the element-wise gather
+    // took 62 ms for C[:2000, :2000] of a 4000 causal matrix (an off-diagonal window: 0.28 ms;
+    // session 11).
+    if (r.step == 1) {
+        std::vector<uint64_t> rows(r.length);
+        for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+        if (auto w = pycauset::window_copy(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
+            auto packed = pycauset::pack_as(*w, st, has_diagonal);
+            return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
+        }
+    }
     const py::object dense = gather(mat, select(p));
     auto packed = pycauset::pack_as(dense.cast<const MatrixBase&>(), st, has_diagonal);
     return py::cast(std::shared_ptr<MatrixBase>(packed.release()));

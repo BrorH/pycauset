@@ -33,6 +33,7 @@
 #include <bit>
 #include <filesystem>
 #include <vector>
+#include <array>
 #include <cstring>
 #include <atomic>
 #include <optional>
@@ -288,6 +289,19 @@ void bit_gather(const BitRows& b, const Acc* x, Acc* y) {
     else for (uint64_t i = 0; i < b.rows; ++i) one_row(i);
 }
 
+// The 8 bits of each byte value as 0 / 1 of Acc (bit k of b is lanes[b][k]): a vectorizable
+// expansion of a bit word (SSE2 has no 64-bit integer to double conversion).
+template <typename Acc>
+const std::array<std::array<Acc, 8>, 256>& bit_lanes() {
+    static const auto table = [] {
+        std::array<std::array<Acc, 8>, 256> t{};
+        for (int b = 0; b < 256; ++b)
+            for (int k = 0; k < 8; ++k) t[b][k] = static_cast<Acc>((b >> k) & 1);
+        return t;
+    }();
+    return table;
+}
+
 // y_j = sum_i bit(i, j) x_i (y has b.cols entries): a scatter, parallel over disjoint column
 // blocks so no two tasks write the same y_j.
 template <bool Checked, typename Acc>
@@ -297,9 +311,9 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
     // aligned; each block scans the rows that reach it (a triangle's rows start later and later).
     const bool par = bit_parallel(b);
     const uint64_t kBlock = par ? std::max<uint64_t>(64, (b.cols / 64 + 63) / 64 * 64) : b.cols + 1;
-    auto one_block = [&](size_t blk) {
-        const uint64_t c0 = blk * kBlock, c1 = std::min<uint64_t>(b.cols, c0 + kBlock);
-        for (uint64_t i = 0; i < b.rows; ++i) {
+    // Rows i0, i0 + step, ... scattered into yout's columns [c0, c1).
+    auto scatter_rows = [&](Acc* yout, uint64_t c0, uint64_t c1, uint64_t i0, uint64_t step) {
+        for (uint64_t i = i0; i < b.rows; i += step) {
             const uint64_t f = b.first(i), nb = b.nbits(i);
             if (b.tri && f >= c1) break;
             const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
@@ -307,12 +321,30 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
             const uint64_t* w = b.words(i);
             const Acc xi = x[i];
             const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // bit range [b_lo, b_hi)
+            // A word with many set bits (a dense causal set): all 64 lanes y += x * bit, which
+            // vectorizes (one dependent add per set bit ran v @ C at 0.42x NumPy's float32 gemv,
+            // n = 4000 at 10% density; session 11). Only whole words inside this task's columns
+            // (the zero lanes write too) and a finite x (inf * 0 would be nan); exact for floats
+            // and unchecked integers alike.
+            bool finite = true;
+            if constexpr (std::is_floating_point_v<Acc>) finite = std::isfinite(xi);
             for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
                 uint64_t bits = w[q];
                 const uint64_t q0 = q * 64;
                 if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
                 if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-                Acc* yq = y + f + q0;
+                Acc* yq = yout + f + q0;
+                if constexpr (!Checked) {
+                    if (finite && f + q0 >= c0 && f + q0 + 64 <= c1 && std::popcount(bits) >= 12) {
+                        static const auto& lanes = bit_lanes<Acc>();  // byte -> its 8 bits as 0 / 1
+                        for (int byte = 0; byte < 8; ++byte) {
+                            const Acc* __restrict l = lanes[(bits >> (8 * byte)) & 0xFF].data();
+                            Acc* __restrict yb = yq + 8 * byte;
+                            for (int k = 0; k < 8; ++k) yb[k] += xi * l[k];
+                        }
+                        continue;
+                    }
+                }
                 while (bits) {
                     const int t = std::countr_zero(bits);
                     yq[t] = bit_add<Checked>(yq[t], xi);
@@ -321,7 +353,28 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
             }
         }
     };
+    // Parallel: 32 tasks, each scattering every 32nd row's whole bit rows into a private buffer,
+    // summed in task order (deterministic) while the buffers stay small (<= 8 MB). Column blocks
+    // (each scanning every row's header for its few words) ran v @ C at 0.42x NumPy's float32
+    // gemv (n = 4000; session 11). Larger: the column blocks (no scratch).
+    constexpr uint64_t kTasks = 32;
+    if (par && double(b.cols) * kTasks * sizeof(Acc) <= double(uint64_t{8} << 20)) {
+        std::vector<Acc> buf(kTasks * b.cols, Acc(0));
+        ParallelFor(0, kTasks, [&](size_t t) { scatter_rows(buf.data() + t * b.cols, 0, b.cols, t, kTasks); });
+        ParallelForRange(0, b.cols, [&](size_t j0, size_t j1) {
+            for (size_t j = j0; j < j1; ++j) {
+                Acc acc = Acc(0);
+                for (uint64_t t = 0; t < kTasks; ++t) acc = bit_add<Checked>(acc, buf[t * b.cols + j]);
+                y[j] = acc;
+            }
+        }, 1024);
+        return;
+    }
     const uint64_t blocks = (b.cols + kBlock - 1) / kBlock;
+    auto one_block = [&](size_t blk) {
+        const uint64_t c0 = blk * kBlock, c1 = std::min<uint64_t>(b.cols, c0 + kBlock);
+        scatter_rows(y, c0, c1, 0, 1);
+    };
     if (par) ParallelFor(0, blocks, one_block);
     else for (uint64_t k = 0; k < blocks; ++k) one_block(k);
 }
