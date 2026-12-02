@@ -5658,3 +5658,42 @@ def test_uint64_products_past_128_bits_raise():
         _ = D @ D
     small = np.array([2**32 - 1, 3], dtype=np.uint64)
     assert int(pc.vector(small) @ pc.vector(small)) == int(small.astype(object) @ small.astype(object))
+
+
+def test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles():
+    # bool max / min stop at the first set and clear bits (dense bits, bit triangles); dense
+    # complex / half vectors sum in parallel chunks through the view rule; k - T, T + k, T - k of
+    # an integer triangle into a wider dtype are one pass into the dense result.
+    rng = np.random.default_rng(9)
+    for n in (1, 2, 63, 64, 65, 130):
+        for fill in (0.0, 1.0, 0.5):
+            a = rng.random((n, n + 3)) < fill
+            for M, ref in ((pc.matrix(a), a), (pc.matrix(a).T, a.T)):
+                assert bool(pc.max(M)) == bool(ref.max()) and bool(pc.min(M)) == bool(ref.min())
+        for diag in (True, False):
+            T = pc.TriangularMatrix(n, dtype="bool", has_diagonal=diag)
+            lo = 0 if diag else 1
+            for i in range(n):
+                for j in range(i + lo, n):
+                    T[i, j] = True
+            t = np.asarray(T)
+            assert bool(pc.max(T)) == bool(t.max()) and bool(pc.min(T)) == bool(t.min())
+    for dt, npdt in (("complex_float16", np.complex64), ("complex_float32", np.complex64),
+                     ("complex_float64", np.complex128), ("float16", np.float32)):
+        for n in (1, 4095, 4097, 20000):
+            x = rng.standard_normal(n) + (1j * rng.standard_normal(n) if dt.startswith("complex") else 0)
+            v = pc.vector(x.astype(npdt)).astype(dt)
+            ref = np.asarray(v).astype(np.complex128)
+            tol = 2e-3 if "16" in dt else 1e-9
+            for V, r in ((v, ref.sum()), (v * 2.5, 2.5 * ref.sum()), (v.conj(), np.conj(ref).sum())):
+                assert abs(complex(pc.sum(V)) - r) <= tol * (np.abs(ref).sum() + 1)
+    for dt, npdt in (("uint8", np.uint8), ("int8", np.int8), ("int16", np.int16)):
+        n = 70
+        T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
+        vals = rng.integers(np.iinfo(npdt).min, np.iinfo(npdt).max, (n, n), endpoint=True)
+        pc._native._debug_fill(T, np.triu(vals).astype(np.complex128))
+        t = np.asarray(T).astype(np.int64)
+        for X, x in ((T, t), (T.T, t.T)):
+            for k in (300, -300, 7):
+                for got, want in ((k - X, k - x), (X + k, x + k), (X - k, x - k)):
+                    np.testing.assert_array_equal(np.asarray(got).astype(np.int64), want)

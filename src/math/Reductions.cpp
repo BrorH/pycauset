@@ -596,8 +596,71 @@ ReductionValue trace(const MatrixBase& m) {
     return cached<ReductionValue>(m, "trace", "", [&] { return trace_compute(m); });
 }
 
+namespace {
+// Sum of a dense complex or half-precision vector (any factor, conjugation): chunks
+// of 4K elements in parallel, each through the view rule (ViewValue.hpp) in complex128 / double
+// (half storage converted a span at a time, F16C), the chunk sums added in chunk order. As a
+// 1 x n row it was one n-element complex128 buffer on one thread (complex32 sum of 2^20
+// elements 1.9 ms, NumPy's complex64 0.47; session 12).
+template <typename T>
+std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
+    const auto* d = dynamic_cast<const DenseVector<T>*>(&v);
+    if (!d) return std::nullopt;  // (a vector window is a DenseVector over its own range: data()[i] is element i)
+    constexpr bool kC = is_complex_storage_v<T>;
+    using W = std::conditional_t<kC, std::complex<double>, double>;
+    const uint64_t n = v.size();
+    const std::complex<double> s = v.get_scalar();
+    const bool cj = v.is_conjugated();
+    if constexpr (!kC) {
+        if (s.imag() != 0.0) return std::nullopt;  // a real vector with a complex factor: the general path
+    }
+    constexpr uint64_t kChunk = 4096;
+    const uint64_t chunks = (n + kChunk - 1) / kChunk;
+    std::vector<W> part(chunks);
+    const T* x = d->data();
+    ParallelFor(0, chunks, [&](size_t c) {
+        const uint64_t k0 = c * kChunk, len = std::min(kChunk, n - k0);
+        W acc{};
+        if constexpr (std::is_same_v<T, complex_half> || std::is_same_v<T, float16_t>) {
+            constexpr uint64_t kW = kC ? 2 : 1;
+            float f[kChunk * kW];
+            cpu_detail::halves_to_floats(reinterpret_cast<const uint16_t*>(x + k0), f, len * kW);
+            for (uint64_t q = 0; q < len; ++q) {
+                if constexpr (kC) acc += view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), s, cj);
+                else acc += view_value(f[q], s, false).real();
+            }
+        } else {
+            for (uint64_t q = 0; q < len; ++q) {
+                if constexpr (kC) acc += view_value(x[k0 + q], s, cj);
+                else acc += view_value(x[k0 + q], s, false).real();
+            }
+        }
+        part[c] = acc;
+    });
+    W total{};
+    for (const W& p : part) total += p;
+    ReductionValue out;
+    if constexpr (kC) {
+        out.kind = ReductionValue::Kind::Complex;
+        out.c = total;
+    } else {
+        out.kind = ReductionValue::Kind::Real;
+        out.r = total;
+    }
+    debug_trace::set_last("sum.vector_chunks");
+    return out;
+}
+}  // namespace
+
 ReductionValue sum(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return sum(*p);
+    switch (v.get_data_type()) {
+        case DataType::COMPLEX_FLOAT16: if (auto r = dense_vector_sum<complex_half>(v)) return *r; break;
+        case DataType::COMPLEX_FLOAT32: if (auto r = dense_vector_sum<std::complex<float>>(v)) return *r; break;
+        case DataType::COMPLEX_FLOAT64: if (auto r = dense_vector_sum<std::complex<double>>(v)) return *r; break;
+        case DataType::FLOAT16: if (auto r = dense_vector_sum<float16_t>(v)) return *r; break;
+        default: break;
+    }
     auto row = as_row_matrix(v);
     return sum(*row);
 }
@@ -1089,6 +1152,32 @@ Extremes extremes_compute(const MatrixBase& m) {
                 zero = zero || std::find(r, r + len, uint8_t{0}) != r + len;
             }
             return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
+        }
+        // Dense bits and bit triangles: a word scan that stops once a set and a clear bit are
+        // both seen, as NumPy's any / all stop (the popcount sum read every word: 31 us at
+        // n = 1024, NumPy 2). A triangle's empty part is a clear bit (n >= 2 or strict).
+        if (!m.is_subview() && m.rows() > 0 && m.cols() > 0) {
+            const auto* db = dynamic_cast<const DenseMatrix<bool>*>(&m);
+            const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&m);
+            if (db || tb) {
+                const uint64_t srows = db ? (m.is_transposed() ? m.cols() : m.rows()) : m.rows();
+                const uint64_t scols = db ? (m.is_transposed() ? m.rows() : m.cols()) : 0;
+                const char* base = reinterpret_cast<const char*>(db ? db->data() : tb->data());
+                bool one = false, zero = tb && (m.rows() >= 2 || !tb->has_diagonal());
+                for (uint64_t i = 0; i < srows && !(one && zero); ++i) {
+                    const uint64_t len = db ? scols : tb->row_bits(i);
+                    const auto* w = reinterpret_cast<const uint64_t*>(base + (db ? i * db->stride_bytes() : tb->get_row_offset(i)));
+                    for (uint64_t k = 0; k * 64 < len && !(one && zero); ++k) {
+                        const uint64_t bits = std::min<uint64_t>(64, len - k * 64);
+                        const uint64_t mask = bits == 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
+                        const uint64_t v = w[k] & mask;
+                        one = one || v != 0;
+                        zero = zero || v != mask;
+                    }
+                }
+                debug_trace::set_last("extremes.bits");
+                return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
+            }
         }
         const ReductionValue ones = sum(m);
         const int128 cells = static_cast<int128>(m.rows()) * m.cols();

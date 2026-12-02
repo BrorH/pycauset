@@ -1830,3 +1830,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - UBSan (Sanitizers since ab061e7, a second report after the first fix): int_dot and the
   diagonal product rules multiplied uint64 values in int128 unchecked (2^128 past int128); now
   mul_overflow / add_overflow, an OverflowError past 128 bits. `test_uint64_products_past_128_bits_raise`.
+- bool max / min of dense bits and bit triangles stop at the first set and clear bits (a word
+  scan, as NumPy's any / all stop): 31 -> 2 us at n = 1024 (NumPy 2). Dense complex and float16
+  vectors sum in parallel 4K chunks through the view rule (half storage in F16C spans; as a
+  1 x n row it was one n-element complex128 buffer on one thread): complex32 sum of 2^20
+  elements 1.9 -> 0.52 ms (NumPy's complex64 0.48). k - T, T + k, T - k (k != 0) of an integer
+  triangle into a wider bounds dtype are one pass from the packed rows into the dense result
+  (it widened the triangle first): uint8 at n = 1024 0.78 -> 0.24 ms (NumPy's wrapping uint8
+  0.05; the int16 result is twice its bytes).
+  `test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles`.
+- A local UBSan build (`-fsanitize=undefined -fno-sanitize-recover`, each test file in its own
+  process against it) runs the whole suite clean after the int128 fixes above.

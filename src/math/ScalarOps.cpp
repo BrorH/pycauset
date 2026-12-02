@@ -411,7 +411,70 @@ std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, Sca
     return res;
 }
 
+// The same for an integer triangle with a dense result (A + k, A - k, k - A with k != 0: the
+// empty part is op(0, k)): one pass over the packed rows into the dense R result, stored values
+// from their row, the rest the constant. Through a widened triangle then the scalar op: k - T of
+// a uint8 triangle into int16 at n = 1024 0.78 ms, NumPy's wrapping 0.05 (session 12).
+template <typename R, typename In>
+std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& src, ScalarOpKind op, int128 k) {
+    using U = std::make_unsigned_t<R>;
+    const uint64_t n = src.rows();
+    std::unique_ptr<DenseMatrix<R>> res;
+    {
+        UninitializedStorage u;  // every element is written below
+        res = std::make_unique<DenseMatrix<R>>(n, n, std::string());
+    }
+    const U uk = static_cast<U>(static_cast<uint64_t>(k));
+    auto f = [op, uk](uint64_t v) -> R {  // v: the value mod 2^64; exact mod 2^bits, the result fits R
+        uint64_t r;
+        switch (op) {
+            case ScalarOpKind::Add: r = v + uk; break;
+            case ScalarOpKind::Sub: r = v - uk; break;
+            default: r = uk - v; break;  // RSub
+        }
+        return static_cast<R>(static_cast<U>(r));
+    };
+    const R zero_val = f(0);
+    const auto* base = reinterpret_cast<const uint8_t*>(src.data());
+    R* z = res->data();
+    ParallelFor(0, n, [&](size_t i) {
+        const uint64_t first = src.has_diagonal() ? i : i + 1;
+        R* __restrict zr = z + i * n;
+        const In* __restrict x = reinterpret_cast<const In*>(base + src.get_row_offset(i));
+        for (uint64_t j = 0; j < std::min(first, n); ++j) zr[j] = zero_val;
+        for (uint64_t j = first; j < n; ++j) zr[j] = f(static_cast<uint64_t>(static_cast<U>(static_cast<R>(x[j - first]))));
+    });
+    return res;
+}
+
 std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt) {
+    // An integer triangle (no window or factor; a transpose: (T op k)^T) with a dense result.
+    if (a.get_structure() == Structure::TRIANGULAR && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
+        k != 0 && (op == ScalarOpKind::Add || op == ScalarOpKind::Sub || op == ScalarOpKind::RSub) && is_int_dtype(dt) &&
+        a.rows() > 0) {
+        std::unique_ptr<MatrixBase> out;
+        visit_dtype(a.get_data_type(), [&](auto itag) {
+            using In = typename decltype(itag)::type;
+            if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+                const auto* src = dynamic_cast<const TriangularMatrix<In>*>(&a);
+                if (!src) return;
+                switch (dt) {
+                    case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_triangle_kernel<int16_t, In>(*src, op, k); break;
+                    case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_triangle_kernel<uint16_t, In>(*src, op, k); break;
+                    case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_triangle_kernel<int32_t, In>(*src, op, k); break;
+                    case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_triangle_kernel<uint32_t, In>(*src, op, k); break;
+                    case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_triangle_kernel<int64_t, In>(*src, op, k); break;
+                    case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_triangle_kernel<uint64_t, In>(*src, op, k); break;
+                    default: break;
+                }
+            }
+        });
+        if (out) {
+            debug_trace::set_last("scalar.widened_triangle");
+            return a.is_transposed() ? out->transpose() : std::move(out);
+        }
+        return nullptr;
+    }
     // A transposed dense operand (no other view): A^T op k = (A op k)^T, computed over the storage
     // in order and returned viewed transposed (NumPy keeps the column order too). It took the
     // widened copy: -A.T of uint8 at n = 1024 2.6 ms, NumPy 0.05 (session 11).
