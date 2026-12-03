@@ -111,3 +111,37 @@ def test_mixed_dtypes_out_of_core(op, dtypes, no_ram, rng):
         result = eval(f"x {op} y", {}, {"x": x, "y": y})
     expected = eval(f"a {op} b", {}, {"a": a.astype(np.complex128), "b": b.astype(np.complex128)})
     np.testing.assert_allclose(to_np(result).astype(np.complex128), expected, rtol=1e-5, atol=1e-5)
+
+
+def test_memory_reserve_is_the_placement_margin_and_restores():
+    """pc.set_memory_reserve sets the RAM left for the rest of the machine (the placement margin
+    and the write-behind limit); None restores the default (10% of RAM, at most 2 GiB)."""
+    default = pc.get_memory_reserve()
+    assert 0 < default <= 2 * 1024**3
+    try:
+        assert pc.set_memory_reserve(3 * 1024**3) == 3 * 1024**3
+        assert native._get_ram_safety_margin() == 3 * 1024**3
+        assert pc.set_memory_reserve(0) == 0
+    finally:
+        assert pc.set_memory_reserve(None) == default
+    with pytest.raises(ValueError):
+        pc.set_memory_reserve(-1)
+    with pytest.raises(TypeError):
+        pc.set_memory_reserve(1.5)
+
+
+def test_write_behind_keeps_file_backed_values(no_ram, rng):
+    """A write-behind pass writes a file-backed result's pages to disk and releases them from the
+    process (core/WriteBehind.hpp): the values read back unchanged, before and after more writes."""
+    a = rng.standard_normal((300, 200))
+    with no_ram:
+        m = pc.matrix(a) * 2.0
+        r = m + 1.0
+    assert _file_backed(r)
+    before = native._write_behind_passes()
+    native._write_behind_flush_now()
+    assert native._write_behind_passes() > before
+    np.testing.assert_array_equal(to_np(r), a * 2.0 + 1.0)
+    r[3, 4] = 7.5
+    native._write_behind_flush_now()
+    assert to_np(r)[3, 4] == 7.5

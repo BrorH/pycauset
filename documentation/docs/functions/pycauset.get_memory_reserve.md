@@ -1,0 +1,24 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
+# pycauset.get_memory_reserve
+
+```python
+pycauset.get_memory_reserve()
+```
+
+The memory reserve: bytes of RAM PyCauset leaves free for the rest of the machine.
+
+## Returns
+
+* **int**: The reserve in bytes (10% of RAM, at most 2 GiB, unless set).
+
+## Examples
+
+```python
+import pycauset as pc
+
+assert pc.get_memory_reserve() > 0
+```
+
+## See also
+
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: change it

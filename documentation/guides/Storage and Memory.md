@@ -107,10 +107,17 @@ To keep a matrix, save it (`pc.save`).
 ## RAM or file: decided when an object is made
 
 Each new matrix or vector is placed once, when it is created: in RAM if it is below the
-memory threshold and fits the free RAM (minus a safety margin), otherwise in a temporary
+memory threshold and fits the free RAM (minus the memory reserve), otherwise in a temporary
 memory-mapped `.pycauset-tmp` file in the backing directory. It stays where it was placed: PyCauset
 does not move existing objects to disk to make room (an operation in progress reads their
 memory directly), so under memory pressure it is the new results that go to files.
+
+The **memory reserve** is RAM PyCauset leaves free for the rest of the machine (10% of RAM, at
+most 2 GiB; `pc.set_memory_reserve(bytes)`, `0` to use everything). While a result larger than
+RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
+memory falls to the reserve: the machine slows to the disk's speed but stays usable. An
+operation interrupted by a shutdown or power loss starts again from the beginning (saved
+`.pycauset` files are safe: a save replaces the old file in one step).
 
 - A `.pycauset-tmp` file holds the **payload bytes only**; the live Python object keeps its metadata.
 - It is not a `.pycauset` snapshot: to keep the data, call `save()`.

@@ -1,0 +1,41 @@
+<!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
+# pycauset.set_memory_reserve
+
+```python
+pycauset.set_memory_reserve(limit)
+```
+
+Set the memory reserve: RAM that PyCauset leaves free for the rest of the machine.
+
+New objects go to files when RAM minus the reserve cannot hold them. While a result larger
+than RAM is written, PyCauset writes its pages to disk and pauses its kernels when the free
+memory falls to the reserve, so the machine slows to the disk's speed instead of freezing.
+Results never depend on it.
+
+## Parameters
+
+* **limit** (*int or None*): The reserve in bytes; 0 uses everything; `None` restores the default (10% of RAM, at most 2 GiB).
+
+## Returns
+
+* **int**: The reserve now in effect.
+
+## Raises
+
+* **TypeError**: `limit` is not an integer or None.
+* **ValueError**: `limit` is negative or not below 2**64.
+
+## Examples
+
+```python
+import pycauset as pc
+
+pc.set_memory_reserve(4 * 1024**3)   # keep 4 GiB free
+assert pc.get_memory_reserve() == 4 * 1024**3
+pc.set_memory_reserve(None)
+```
+
+## See also
+
+* [[docs/functions/pycauset.get_memory_reserve.md|pycauset.get_memory_reserve]]: the current reserve
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: the size above which objects live in files

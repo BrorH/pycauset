@@ -20,6 +20,7 @@
 #include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -425,6 +426,13 @@ void bind_core_classes(py::module_& m) {
         "_set_ram_safety_margin",
         [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_safety_margin(bytes); },
         py::arg("bytes"));
+    // Write-behind (core/WriteBehind.hpp): passes so far, a pass now, the throttle flag (tests).
+    m.def("_write_behind_passes", []() { return pycauset::core::write_behind_passes(); });
+    m.def("_write_behind_flush_now", []() {
+        py::gil_scoped_release nogil;
+        pycauset::core::write_behind_flush_now();
+    });
+    m.def("_write_behind_throttled", []() { return pycauset::core::write_behind_throttled(); });
 
     m.def("_debug_last_kernel_trace", []() { return pycauset::debug_trace::get_last(); });
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });

@@ -28,7 +28,24 @@ memory.
 operands and result did not fit in RAM. It was slower than paging in every case measured
 and allocated about 1.6x the free RAM, so it is gone; review 3.5.)
 
-## Hints
+## Keeping the machine responsive: write-behind
+
+Pages a kernel writes into a mapped result stay in the process until the OS evicts them, and
+evicting a written page means writing it to disk first. A kernel writing faster than that
+fills the free memory, and then every program waits for the disk: `C @ C` at n = 200,000 (a
+77 GB result on a 32 GB Windows machine) froze the machine for minutes. Measured at n = 140,000
+(a 39 GB result): the available memory fell at the write rate, ~170 MB/s, from 26.7 GB to the
+1.2 GB floor in 163 s, with the process's private memory flat at 0.8 GB.
+
+`core/WriteBehind.hpp` keeps the **memory reserve** free (`pycauset.set_memory_reserve`; the
+placement margin, 10% of RAM, at most 2 GiB): while the mapped files could fill the memory left
+above the reserve, a background thread writes their dirty pages to disk every half second and
+releases them from the process (they stay in the system's file cache, reusable without a disk
+wait); below the reserve, kernels also pause between chunks, at most a second at a time (other
+programs may hold that memory). With it the same run kept at least 14.5 GB available throughout
+and finished in 258 s. Values never depend on it.
+
+
 
 Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
 block-matrix layer prefetches and drops leaves. The engine's kernels issue no hints.

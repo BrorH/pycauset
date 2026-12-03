@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -361,7 +362,10 @@ void MemoryMapper::open_file(bool create_new) {
     }
     
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
-    
+    // A shared file mapping: written pages go back to the file (write-behind keeps them from
+    // filling the free memory; core/WriteBehind.hpp). Copy-on-write mappings write to the
+    // page file instead.
+    if (!private_) pycauset::core::write_behind_register(base_ptr_, map_size);
 }
 
 void MemoryMapper::close_file() {
@@ -373,6 +377,7 @@ void MemoryMapper::close_file() {
         return;
     }
     if (base_ptr_) {
+        pycauset::core::write_behind_unregister(base_ptr_);
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
@@ -579,6 +584,7 @@ void MemoryMapper::open_file(bool create_new) {
     }
 
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
+    if (!anonymous && !private_) pycauset::core::write_behind_register(base_ptr_, map_size);  // (see the Windows branch)
 }
 
 void MemoryMapper::close_file() {
@@ -592,6 +598,7 @@ void MemoryMapper::close_file() {
     if (base_ptr_) {
         const size_t granularity = get_granularity();
         const size_t adjustment = offset_ - (offset_ / granularity) * granularity;
+        pycauset::core::write_behind_unregister(base_ptr_);
         munmap(base_ptr_, data_size_ + adjustment);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;

@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/core/WriteBehind.hpp"
 
 #include <vector>
 #include <queue>
@@ -157,6 +158,9 @@ void ParallelFor(size_t start, size_t end, Func func) {
     auto run_chunks = [shared, grain_size, end](const Func& f) {
         Shared& st = *shared;
         for (;;) {
+            // Below the memory reserve, wait for the write-behind before taking more work
+            // (core/WriteBehind.hpp: the machine stays responsive under results larger than RAM).
+            if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
             st.in_flight.fetch_add(1);
             if (st.failed.load()) {
                 st.in_flight.fetch_sub(1);

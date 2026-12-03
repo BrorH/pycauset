@@ -211,6 +211,7 @@ set(PYCAUSET_SOURCES
     src/core/MemoryGovernor.cpp
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp
+    src/core/WriteBehind.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp

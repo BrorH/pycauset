@@ -1,0 +1,163 @@
+// Write-behind for file-mapped storage: see include/pycauset/core/WriteBehind.hpp.
+#include "pycauset/core/WriteBehind.hpp"
+
+#include "pycauset/core/MemoryGovernor.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
+
+namespace pycauset::core {
+
+namespace {
+
+struct View {
+    void* p;
+    size_t n;
+};
+
+// Allocated once and never freed: the background thread is detached and may still run while
+// the library unloads at process exit, so the state must not be destroyed under it.
+struct State {
+    std::mutex m;  // the view list, and held for a whole pass (unregister waits for it)
+    std::vector<View> views;
+    std::condition_variable wake;
+    bool started = false;
+    std::mutex throttle_m;
+    std::condition_variable throttle_cv;
+    std::atomic<bool> throttled{false};
+    std::atomic<uint64_t> passes{0};
+};
+
+State& state() {
+    static State* s = new State();
+    return *s;
+}
+
+// Writes the view's dirty pages to the file and releases its pages from the process: clean
+// pages go to the system's file cache (standby), counted as available again.
+void flush_view(const View& v) {
+#ifdef _WIN32
+    FlushViewOfFile(v.p, v.n);
+    // VirtualUnlock on pages that are not locked removes them from the working set (and fails
+    // with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
+    VirtualUnlock(v.p, v.n);
+#else
+    msync(v.p, v.n, MS_SYNC);
+    posix_madvise(v.p, v.n, POSIX_MADV_DONTNEED);
+#endif
+}
+
+// One pass over every registered view, holding the list lock.
+void pass_locked(State& s) {
+    for (const View& v : s.views) flush_view(v);
+    s.passes.fetch_add(1, std::memory_order_relaxed);
+}
+
+void set_throttled(State& s, bool on) {
+    if (s.throttled.exchange(on) && !on) {
+        std::lock_guard<std::mutex> lk(s.throttle_m);
+        s.throttle_cv.notify_all();
+    }
+}
+
+void run(State& s) {
+    auto& gov = MemoryGovernor::instance();
+    std::unique_lock<std::mutex> lk(s.m);
+    bool armed = true;
+    std::chrono::steady_clock::time_point since{};
+    uint64_t best = 0;
+    for (;;) {
+        if (s.views.empty()) {
+            set_throttled(s, false);
+            s.wake.wait(lk, [&] { return !s.views.empty(); });
+        }
+        const uint64_t reserve = gov.get_safety_margin();
+        uint64_t avail = gov.get_available_system_ram();
+        // Passes run while the mapped files could fill the memory left above the reserve (a
+        // result larger than that): early and often, so each pass has at most half a second of
+        // writing to do. Started late, the first pass had ~20 GB of dirty pages to write (C @ C
+        // at n = 140,000: tens of seconds) and the memory ran out during it. Smaller file-backed
+        // work never triggers them. A pass costs in proportion to the resident pages, which the
+        // passes keep small (a 3.2 GB view: 6.7 s with every page dirty, 0.07 s after).
+        uint64_t mapped = 0;
+        for (const View& v : s.views) mapped += v.n;
+        const bool pressure = mapped + reserve > avail || avail < 2 * reserve;
+        if (pressure) {
+            pass_locked(s);
+            avail = gov.get_available_system_ram();
+        }
+        // Below the reserve: kernels pause, for at most a second without improvement (other
+        // programs may hold the memory, which no write-behind frees); re-armed once the
+        // available memory has come back above the headroom.
+        const auto now = std::chrono::steady_clock::now();
+        if (avail < reserve) {
+            if (!s.throttled.load() && armed) {
+                set_throttled(s, true);
+                since = now;
+                best = avail;
+            } else if (s.throttled.load()) {
+                if (avail > best) { best = avail; since = now; }
+                if (now - since > std::chrono::seconds(1)) { set_throttled(s, false); armed = false; }
+            }
+        } else {
+            set_throttled(s, false);
+            if (avail >= 2 * reserve) armed = true;
+        }
+        s.wake.wait_for(lk, std::chrono::milliseconds(pressure ? 500 : 200));
+    }
+}
+
+}  // namespace
+
+void write_behind_register(void* view, size_t bytes) {
+    if (view == nullptr || bytes == 0) return;
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    s.views.push_back(View{view, bytes});
+    if (!s.started) {
+        s.started = true;
+        std::thread([&s] { run(s); }).detach();
+    }
+    s.wake.notify_all();
+}
+
+void write_behind_unregister(void* view) {
+    if (view == nullptr) return;
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
+                  s.views.end());
+}
+
+bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
+
+void write_behind_wait() {
+    State& s = state();
+    std::unique_lock<std::mutex> lk(s.throttle_m);
+    // Re-checked every 200 ms: a missed notification costs at most that.
+    while (s.throttled.load()) s.throttle_cv.wait_for(lk, std::chrono::milliseconds(200));
+}
+
+uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
+
+void write_behind_flush_now() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    pass_locked(s);
+}
+
+}  // namespace pycauset::core

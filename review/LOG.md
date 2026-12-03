@@ -2190,3 +2190,20 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   session's ninja log; per-unit times in a 20-job build are noisy), 3.7 min wall (4.1), core DLL
   72.9 MB (105). By family: Compare* 1,405 s, ScalarKernels* 745, CpuElementwise* 472, ViewRead*
   308. Tiers paused; the comparison units' per-operator compilation is the next build lever.
+- **R1 item 4, out of core, first runs** (`benchmarks/out_of_core.py`, C: NVMe, maintainer's
+  choice): n = 100,000: sprinkle 0.96 s, dimension 4.008, chains / layers / row sums ~0.1 s, links
+  4.9 s, `C @ C` into an 18.6 GB file 74 s (1.3 GB private), top-10 Pauli-Jordan 5.1 s.
+  n = 200,000 (the causal matrix file-backed, 2.3 GB): links 27 s, `C @ C` 76.8 GB file 1,023 s
+  (0.85 GB private; overlapped a disk scan and froze the machine for minutes), top-10 19 s.
+- **The freeze, diagnosed and fixed.** Windows counters (typeperf) with a watchdog: `C @ C` at
+  n = 140,000 into 39 GB took the available memory from 26.7 to 1.2 GB in 163 s at the write
+  rate (~170 MB/s), with the private memory and the modified list flat: the written pages stay
+  in the process's working set until eviction, which waits on the disk. `core/WriteBehind.hpp`:
+  registered shared file mappings (MemoryMapper) are flushed (FlushViewOfFile / msync) and
+  released (VirtualUnlock / POSIX_MADV_DONTNEED) every 0.5 s while the mapped files could fill
+  the memory above the reserve; kernels pause in ParallelFor below the reserve (episodes of at
+  most 1 s). A first version passed only below twice the reserve: its first pass had ~20 GB to
+  write and the memory still ran out. Final: the same run kept >= 14.5 GB available and took
+  258 s (unthrottled estimate ~205 s from n = 100,000). One forced pass on a 3.2 GB dirty view:
+  6.7 s, working set 6.0 -> 0.04 GB; a clean pass 0.07 s. The reserve is the governor's safety
+  margin, now public: `pc.set_memory_reserve` / `get_memory_reserve`.
