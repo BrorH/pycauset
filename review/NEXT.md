@@ -126,6 +126,21 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   commit trailer your session's instructions give you.
 
 ## 6. State at handoff (sessions 10-11)
+- **Session 12 (Linux, late): what changed and what is open.** The maintainer's six decisions
+  are done (§8). Speed work after the full timing run (TIMING.md, LOG.md for every number): the
+  bool-vector bit kernels (popcounts, Harley-Seal), L4 derived algebra, cast-view norms / sums
+  by counts, the SSE2 lower-triangle gather (1- / 2-byte elements), packed narrow-integer
+  kernels, widened packed scalar ops, ParallelFor's caller share, closure x vector over the bits,
+  closure vs scalar by bit words, cast-view pairs by a four-value table, transposed bit triangles
+  compared in stored orientation. Open leads, measured: (1) closure @ closure of float closures
+  (n = 384 1.6 ms, NumPy 0.49): k_x k_y (P P' +- P Q' +- Q P' + Q Q') with P = C, Q = C^T as four
+  bit products, about 2x; (2) closure / closure into a dense float result (6.6 ms at n = 1024,
+  NumPy 1.4): C and C^T as dense bits, then a four-value table per row; (3) packed int16 / int8
+  results carry ~0.1 ms of fixed cost at n = 1024 (zeroing a pooled block, the pool dispatch):
+  creating packed results uninitialized needs every kernel to write every stored element and
+  the row padding zeroed; (4) `diagonal` (median 0.43x) is a copy against NumPy's O(1) view.
+  Tried and not kept: splitting `gather_columns`' checked rows from the rest (slower); SIMD
+  transposes for 4 / 8-byte elements (no gain).
 - **Done (session 12, maintainer decision 1): structural zeros under an infinite view** are 0
   everywhere (export, `M[i, j]`, compare, row reader, diagonals, sums; `structural_zero` in
   ViewValue.hpp), a documented deviation from NumPy. The diagonal-pair compare rule now holds
