@@ -472,7 +472,10 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     // bits is packed first (read through the view, X + X for X = C + C.T took 7.7 ms at n = 1024,
     // NumPy 0.15; session 11), except when both operands are closures (the closure-pair kernel
     // reads both from the bits); a window of a structured class is written out.
+    // (Structure first: a view over bits is never dense, and a failing dynamic_cast compares type
+    // names across the shared libraries; session 12.)
     auto open_closure = [](const MatrixBase& m) {
+        if (m.get_structure() == Structure::DENSE) return false;
         const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
         return c && !c->is_materialized();
     };
@@ -480,6 +483,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     // the bit-pair kernel reads both from the bits ((C * 2.5) + (D * 2.5) packed both to float64
     // triangles first: 3.8 ms at n = 1024, NumPy 0.95; atlas session 12).
     auto bit_side = [](const MatrixBase& m) {
+        if (m.get_structure() == Structure::DENSE) return 0;
         if (dynamic_cast<const TriangularMatrix<bool>*>(&m)) return 1;
         const auto* v = dynamic_cast<const BitView*>(&m);
         return v && !v->is_materialized() && !dynamic_cast<const BitClosureMatrix*>(&m) ? 2 : 0;

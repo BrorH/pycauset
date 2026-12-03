@@ -2040,3 +2040,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   sign: found by the test). The symmetric-rows kernel widens integer storage into a float that
   holds it. X / Y of two closures C + C^T 5.6 -> 0.44 ms (NumPy 1.2). Docs: SymmetricMatrix.
   `test_symmetric_division_stays_symmetric`.
+- Per-call cost of small element-wise ops: three dense operands skip the structured and
+  bit-view kernels outright, and the entry / normaliser test the structure before a
+  dynamic_cast (a failing cast compares type names with strcmp across the shared libraries:
+  21% of a 2 x 2 A + B's instructions, now 6%). 2 x 2 A + B 1.20 -> 1.02 us, A * B 1.15 ->
+  0.94, vector + vector 1.38 -> 1.21 (NumPy 0.3; the rest is mostly pybind's argument and
+  result type lookups). The closure cell-table writes go a word at a time (`spread_bits`).

@@ -662,6 +662,13 @@ namespace {
             return;
         }
 
+        // Every kernel up to the dense ones below reads a structured class or a view over bits:
+        // skipped outright for three dense matrices (their failing dynamic_casts, each a type-name
+        // strcmp across the shared libraries, were a quarter of a 2 x 2 A + B: 1.3 us, NumPy 0.3;
+        // session 12).
+        const bool all_dense = a.get_structure() == Structure::DENSE && b.get_structure() == Structure::DENSE &&
+                               result.get_structure() == Structure::DENSE;
+        if (!all_dense) {
         // Kernel: closure pair. Two C +- C^T closures (unmaterialized, int32 / float64 cells, a real factor) into a
         // symmetric-family result: above the diagonal each operand's cell is one of two values
         // (its `one` where its bit is set, `zero` where not, through its factor), so each stored
@@ -1025,6 +1032,8 @@ namespace {
                 if (packed(dynamic_cast<SymmetricMatrix<T>*>(&result))) return;
             }
         }
+
+        }  // !all_dense
 
         // 1. DenseMatrix Result
         if (auto* res_dense = dynamic_cast<DenseMatrix<T>*>(&result)) {

@@ -361,9 +361,18 @@ static std::unique_ptr<MatrixBase> closure_table(uint64_t n, const TriangularMat
         const uint64_t len = ba.row_bits(i);  // columns i + 1 .. n - 1
         const auto* wa = reinterpret_cast<const uint64_t*>(ab + ba.get_row_offset(i));
         const auto* wb = bb ? reinterpret_cast<const uint64_t*>(bbw + bb->get_row_offset(i)) : nullptr;
-        for (uint64_t k = 0; k < len; ++k) {
-            const unsigned x = (wa[k / 64] >> (k % 64)) & 1u, y = wb ? (wb[k / 64] >> (k % 64)) & 1u : 0u;
-            z[k + 1] = tab[2 * x + y];
+        // A word at a time, the table indexed (a shift by k and a branch on the second operand per
+        // element: ~X at n = 1024 0.22 ms, NumPy's bool not 0.05; session 12).
+        if (!wb) {
+            const R t2[2] = {tab[0], tab[2]};
+            spread_bits(wa, len, t2, z + 1);
+            return;
+        }
+        for (uint64_t q = 0; q * 64 < len; ++q) {
+            const uint64_t x = wa[q], y = wb[q];
+            const uint64_t lim = std::min<uint64_t>(64, len - q * 64);
+            R* d = z + 1 + q * 64;
+            for (uint64_t k = 0; k < lim; ++k) d[k] = tab[(((x >> k) & 1u) << 1) | ((y >> k) & 1u)];
         }
     });
     return out;
