@@ -52,6 +52,29 @@ complex64 solve is no faster than its complex128 one, which makes the complex64 
 better than the routine is.) A real skew-symmetric solver (iD is i times a real
 antisymmetric matrix) is the planned step past it (review/R1.md).
 
+## Bigger than RAM (R1)
+
+`python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain layers topk`
+on the machine above (32 GB RAM, 24 GB available at the start; files on the internal Samsung
+970 EVO NVMe, rated 3.4 GB/s sequential read), 2026-12-03. A 4D Minkowski diamond of
+n = 1,000,000: the causal matrix is a 58.2 GiB file, about twice the RAM. "Private" is the
+process's own peak memory; the matrix lives in the file and the system's file cache.
+
+| operation | seconds | private GB | result |
+|---|---|---|---|
+| sprinkle (writes the causal matrix) | 223 | 0.85 | 58.2 GiB file |
+| relation count (Myrheim-Meyer dimension 4.001) | 36 | 0.83 | number |
+| future sizes (row sums) | 31 | 0.84 | vector, RAM |
+| longest chain (height 69) | 34 | 0.83 | indices |
+| layers | 34 | 0.83 | index lists |
+| top 10 Pauli-Jordan eigenvalues (Krylov on the bits) | 1,137 | 1.51 | values |
+
+Every operation after the sprinkle reads the whole file once per pass at ~2.0 GB/s (~31 s);
+the eigenvalues take 36 such passes (one product of iD with a vector each). The disk is the
+limit: in RAM the same product kernel processes ~7 GB of bits per second, so the CPU idles about
+two thirds of the time. Ways to fewer bytes per result, in review/R1.md: keeping part of the
+matrix resident in RAM (R1), and a block eigensolver (several vectors per pass, after R1).
+
 ## Current numbers
 
 4-vCPU Linux container, system OpenBLAS 0.3.26 (NumPy 2.x with its bundled OpenBLAS
