@@ -2257,3 +2257,21 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Old engine: chain ranks 240 s, longest chain 246 s, layers 481 s. Write-behind on vs off
   (`_set_io_hints`, kept for measurements): on was not slower; the "release only when memory
   is low" idea was dropped unmeasured.
+- **The n = 10^6 benchmark on the current engine** (BENCHMARKS.md "Bigger than RAM"): sprinkle
+  223 s, relation count 36 s, row sums 31 s, longest chain 34 s, layers 34 s, top-10
+  Pauli-Jordan 1,137 s (36 products of ~31.5 s, every one), peak private memory 1.51 GB.
+- **R1 scope (maintainer, late 2026-12-03):** item 4 gains (b) the disk's ceiling, (c) the
+  eigensolver's subspace size, (d) RAM residency (2 days); the block eigensolver and the real
+  skew-symmetric Pauli-Jordan solver go after R1 (R1.md section 7 also lists two rejected ideas).
+- **The disk's ceiling, item 4(b) measured** (Samsung 970 EVO 1 TB, rated 3.4 GB/s; plain
+  ReadFile of the saved 62.5 GB causal matrix, scratch script, 20 GB per run): unbuffered, 1
+  request in flight 16 MB blocks 3.05 GB/s; 4 in flight 3.48 GB/s; 8 x 4 MB 3.44 GB/s; 16 x 1 MB
+  1.85 GB/s. Buffered (cache manager) single reader 2.24 GB/s over the whole file. The mapped
+  scans run at ~2.0 GB/s, so the device has ~1.7x more for large requests with several in
+  flight: the read-ahead (one 64 MB PrefetchVirtualMemory renewed at half the window) is the
+  knob to try first (several windows in flight / split requests), not a new read path. (A
+  buffered 8-reader run gave 4.09 GB/s only because the previous run had left the file's end
+  in the cache.)
+- **Handover (end of session 13):** gates on the current Windows engine: engine + blockmatrix
+  7,219 passed / 7 skipped, lazy off 7,091 / 62, atlas 48, ruff / stub / strict mkdocs clean.
+  NEXT.md rewritten: which R1 items need the Windows machine and which run in the cloud.
