@@ -34,7 +34,9 @@ the claim will state exactly which operations were measured at which sizes.
 
 Still to do before the release (the checklist is `review/R1.md`): the fast tier at NumPy
 speed, a causal-set benchmark, the two-tier build (smaller and faster to compile), the
-out-of-core measurements, readable code comments, and docs whose claims are re-measured.
+out-of-core measurements and memory strategy (the disk read at its rated speed, part of a large
+matrix kept resident in RAM, fewer passes for the eigensolver), readable code comments, and docs
+whose claims are re-measured.
 Nothing new is added to R1.
 
 ## Release 2: physics on causal sets (parked)
@@ -47,6 +49,8 @@ package after Release 1.
 
 ## Later
 
+- Out-of-core eigenvalues with several vectors per pass over the matrix (a block Krylov
+  solver), and a real skew-symmetric solver for the Pauli-Jordan matrix (half the memory).
 - A release about visualization.
 - GPU (CUDA) acceleration: the device code is parked in `experimental/cuda/`; before it
   returns, GPU failures must raise instead of printing and falling back (review F-116).
