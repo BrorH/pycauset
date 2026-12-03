@@ -226,6 +226,7 @@ set(PYCAUSET_SOURCES
     src/vector/DenseVector.cpp
     src/compute/ComputeContext.cpp
     src/compute/cpu/CpuSolver.cpp
+    src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/CpuElementwise.cpp
     src/compute/cpu/CpuElementwiseAddInt.cpp

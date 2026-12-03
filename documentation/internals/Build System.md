@@ -112,8 +112,9 @@ on the unit compiled out by `if constexpr`). Measured: integer element-wise 1.9 
 result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / complex result types in
 two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
 structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
-source's structure): 2.1 GB, 1.2 / 2.6 GB. Still above the rule: `CpuSolver.cpp` (3.3 GB; the
-matrix-vector and bit kernels, a split for later).
+source's structure): 2.1 GB, 1.2 / 2.6 GB. `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
+products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. Every unit is now at most
+2.64 GB.
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and
