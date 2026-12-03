@@ -45,7 +45,18 @@ wait); below the reserve, kernels also pause between chunks, at most a second at
 programs may hold that memory). With it the same run kept at least 14.5 GB available throughout
 and finished in 258 s. Values never depend on it.
 
+## Ctrl-C and progress
 
+`core/LongRun.hpp`: after each chunk it processes, ParallelFor's calling thread calls
+`long_run_tick` (at most every 100 ms for the process): the poll function the bindings register
+checks Python's signals (taking the GIL only for that), and a pending interrupt throws
+`pycauset::interrupted` through ParallelFor's error path (the other chunks stop; the binding
+raises `KeyboardInterrupt`); loops running longer than 5 s report their fraction of items done
+and the time left to the progress function (one stderr line; `pycauset.set_progress`). Chunks
+are ~16 per thread, so a chunk bounds both latencies. Work outside ParallelFor (a LAPACK call,
+a serial loop) is not interruptible.
+
+## Hints
 
 Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
 block-matrix layer prefetches and drops leaves. The engine's kernels issue no hints.
