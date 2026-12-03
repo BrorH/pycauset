@@ -1,6 +1,5 @@
 // The comparison kernels (CompareKernels.hpp) for the operator Lt, two matrices; a matrix against
-// a 1 x 1 operand is the CompareLtScalar[Int].cpp units (split for compile memory: one unit took 3.7 GB,
-// session 12).
+// a 1 x 1 operand is the CompareLtScalar[Int].cpp units (split for compile memory: one unit took 3.7 GB).
 #include "pycauset/math/Compare.hpp"
 
 namespace pycauset {

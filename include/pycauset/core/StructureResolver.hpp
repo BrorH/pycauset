@@ -9,9 +9,9 @@ class MatrixBase;
 
 namespace pycauset::structure {
 
-// Result structure for an element-wise binary op on concrete operands (F-039): it knows
+// Result structure for an element-wise binary op on concrete operands: it knows
 // orientation (a transposed triangle is a LOWER triangle), strictness (diagonal included or
-// not) and which structured classes exist for `result_dtype` (F-032), and gives DENSE
+// not) and which structured classes exist for `result_dtype`, and gives DENSE
 // whenever it cannot prove the structure holds (unequal shapes included: a 1 x 1 operand
 // broadcasts). Used by the add / subtract / elementwise_multiply entry functions.
 struct ResultStructure {

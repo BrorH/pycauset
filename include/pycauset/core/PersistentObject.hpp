@@ -13,7 +13,7 @@ class PersistentObject {
 public:
     // The storage; throws std::invalid_argument (ValueError) after close(). Every reader goes
     // through this: the NumPy export dereferenced the mapper directly and segfaulted on a
-    // closed matrix (review 3.7 C-1).
+    // closed matrix.
     MemoryMapper* require_mapper();
     const MemoryMapper* require_mapper() const;
 
@@ -45,7 +45,7 @@ public:
     // The storage itself (shared, copy-on-write). Lets another object view the same bytes
     // with a different shape, e.g. a dense vector as a 1 x n matrix (math/VectorOps.hpp).
     // By value: a caller that releases the GIL keeps the storage alive across a close() from
-    // another thread (a reference kept nothing alive, review 3.7 C-4).
+    // another thread (a reference kept nothing alive).
     std::shared_ptr<MemoryMapper> shared_mapper() const { return mapper_; }
 
     // --- Metadata Accessors ---
@@ -59,7 +59,7 @@ public:
     // Which evaluation a lazy-only view comes from (0: none). Two lazy views of one source share
     // its storage where the two eager results are separate storages: `(2 * A) + (2 * A).T` is
     // two matrices, `K + K.T` one, and the transpose-pair rule must tell them apart (the lazy
-    // contract, LAZY.md section 2; review session 10). A view gets a fresh one when it is made
+    // contract, LAZY.md section 2). A view gets a fresh one when it is made
     // (integer scale views, cast views k * C); every clone (transposes, factor views) keeps it.
     uint64_t view_origin() const { return view_origin_; }
     void set_view_origin(uint64_t origin) { view_origin_ = origin; }

@@ -178,7 +178,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
             "Scalars/0D are not supported."
         )
 
-    # NumPy arrays first: the common case (2.9 us per call when checked last, F-096).
+    # NumPy arrays first: the common case (2.9 us per call when checked last).
     if isinstance(source, _np.ndarray):
         if source.ndim == 2:
             if dtype is None:
@@ -619,7 +619,7 @@ def identity(x: Any, dtype: Any = "float64") -> Any:
 
 def _input_array(data: Any) -> Any:
     """`data` as a NumPy array for the structured constructors. Python values follow the
-    matrix rules (Python ints are int32, F-103; np.asarray made them int64, review 3.8 C-11)."""
+    matrix rules (Python ints are int32; np.asarray made them int64)."""
     if isinstance(data, (list, tuple)):
         flat: list[Any] = []
 
@@ -638,7 +638,7 @@ def _input_array(data: Any) -> Any:
 
 def _square_source(data: Any, *, name: str) -> Any:
     """The input of a structured constructor as an engine matrix: a PyCauset matrix as it is
-    (no NumPy export, review 3.8 C-4), array-likes imported once (Python ints are int32)."""
+    (no NumPy export), array-likes imported once (Python ints are int32)."""
     if isinstance(data, _native.MatrixBase):
         m = data
     elif isinstance(data, _native.VectorBase):

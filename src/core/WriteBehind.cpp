@@ -49,16 +49,25 @@ State& state() {
 
 // Writes the view's dirty pages to the file and releases its pages from the process: clean
 // pages go to the system's file cache (standby), counted as available again.
+// Slice by slice, each written and then released at once: a page written to between the two
+// steps is released dirty, onto the system's modified list, which drains only at the disk's
+// pace. Whole-view passes (a 62.5 GB causal matrix being sprinkled at ~600 MB/s) released
+// gigabytes so: the modified list reached 19 GB and the available memory 0.46 GB.
 void flush_view(const View& v) {
+    constexpr size_t kSlice = size_t{256} << 20;
+    auto* base = static_cast<char*>(v.p);
+    for (size_t off = 0; off < v.n; off += kSlice) {
+        const size_t len = std::min(kSlice, v.n - off);
 #ifdef _WIN32
-    FlushViewOfFile(v.p, v.n);
-    // VirtualUnlock on pages that are not locked removes them from the working set (and fails
-    // with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
-    VirtualUnlock(v.p, v.n);
+        FlushViewOfFile(base + off, len);
+        // VirtualUnlock on pages that are not locked removes them from the working set (and
+        // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
+        VirtualUnlock(base + off, len);
 #else
-    msync(v.p, v.n, MS_SYNC);
-    posix_madvise(v.p, v.n, POSIX_MADV_DONTNEED);
+        msync(base + off, len, MS_SYNC);
+        posix_madvise(base + off, len, POSIX_MADV_DONTNEED);
 #endif
+    }
 }
 
 // One pass over every registered view, holding the list lock.
@@ -78,7 +87,7 @@ void run(State& s) {
     auto& gov = MemoryGovernor::instance();
     std::unique_lock<std::mutex> lk(s.m);
     bool armed = true;
-    std::chrono::steady_clock::time_point since{};
+    std::chrono::steady_clock::time_point since{}, started{};
     uint64_t best = 0;
     for (;;) {
         if (s.views.empty()) {
@@ -103,15 +112,23 @@ void run(State& s) {
         // Below the reserve: kernels pause, for at most a second without improvement (other
         // programs may hold the memory, which no write-behind frees); re-armed once the
         // available memory has come back above the headroom.
+        // A pause ends after a second without real improvement (64 MB) and after 5 seconds in
+        // any case: extending it on any uptick let the jitter of the free-memory figure renew it
+        // forever (macOS CI hung so, with a test's reserve of 2^62). No pauses at all for a
+        // reserve above half the RAM (a test setting or a mistake: no write-behind can meet it).
         const auto now = std::chrono::steady_clock::now();
-        if (avail < reserve) {
+        const bool can_pause = reserve <= gov.get_total_system_ram() / 2;
+        if (avail < reserve && can_pause) {
             if (!s.throttled.load() && armed) {
                 set_throttled(s, true);
-                since = now;
+                since = started = now;
                 best = avail;
             } else if (s.throttled.load()) {
-                if (avail > best) { best = avail; since = now; }
-                if (now - since > std::chrono::seconds(1)) { set_throttled(s, false); armed = false; }
+                if (avail > best + (uint64_t{64} << 20)) { best = avail; since = now; }
+                if (now - since > std::chrono::seconds(1) || now - started > std::chrono::seconds(5)) {
+                    set_throttled(s, false);
+                    armed = false;
+                }
             }
         } else {
             set_throttled(s, false);

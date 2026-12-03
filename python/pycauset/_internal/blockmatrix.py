@@ -25,14 +25,14 @@ def _leaf_operand(x: Any) -> Any:
     """A leaf as an operand of the engine.
 
     - A thunk (the result of an earlier block operation) is evaluated: `(L @ R) @ R` raised
-      TypeError, ThunkBlock has no operators (review 3.10 C-1).
+      TypeError, ThunkBlock has no operators.
     - A cut tile (`SubmatrixView`) of an engine leaf is the engine's slice: a zero-copy window of
       a dense leaf, a dense copy of just the tile of a structured one (3.7 C-13; the whole leaf
       was written out first). The tile went through NumPy (export ceiling, two RAM copies), and
       raised for structured leaves and for every element-wise op but `view + engine` (3.10
       C-2, C-3). A tile of a nested grid is its sub-grid (`BlockMatrix[r0:r1, c0:c1]`).
     - A tile of anything else (a duck-typed matrix-like) has no engine form: TypeError. (It was
-      copied element by element into a Python list-of-lists matrix, review 3.10 C-12.)
+      copied element by element into a Python list-of-lists matrix.)
     """
     if isinstance(x, ThunkBlock):
         return x.materialize()
@@ -64,7 +64,7 @@ def _is_scalar(x: Any) -> bool:
 
 
 _SCALAR_OPS = {"add": operator.add, "sub": operator.sub, "mul": operator.mul, "div": operator.truediv}
-# Comparisons: element-wise, a bool result, as NumPy (review 3.10 C-8: `bm == bm` was identity).
+# Comparisons: element-wise, a bool result, as NumPy (`bm == bm` was an identity check).
 _COMPARE_OPS = {"eq": operator.eq, "ne": operator.ne, "lt": operator.lt, "le": operator.le, "gt": operator.gt,
                 "ge": operator.ge}
 
@@ -81,7 +81,7 @@ def _cast_leaf(x: Any, dtype: str | None) -> Any:
     """An engine leaf converted to the operation's result dtype, in the engine (cast_to). Every
     tile computes in the grid's result dtype, so a block result equals the same operation on the
     assembled matrices; tiles promoted on their own (an int8 tile wrapped at 200 where the grid is
-    float32, review 3.10 C-4). Nested grids cast their own leaves."""
+    float32). Nested grids cast their own leaves."""
     pc = _get_pycauset()
     if dtype is None or not isinstance(x, pc.MatrixBase) or x.dtype == dtype:
         return x
@@ -101,7 +101,7 @@ def _leaf_matmul(a: Any, b: Any, dtype: str | None = None) -> Any:
 
 
 def _leaf_elementwise(a: Any, b: Any, op: str, dtype: str | None = None) -> Any:
-    """Element-wise op of two leaf blocks: the operators (one engine path, F-086)."""
+    """Element-wise op of two leaf blocks: the operators (one engine path)."""
     a, b = _cast_leaf(_leaf_operand(a), dtype), _cast_leaf(_leaf_operand(b), dtype)
     if op == "add":
         return a + b
@@ -158,7 +158,7 @@ def _extend_staleness_sources(out: list[Any], blk: Any) -> None:
     cut tile, and every leaf of a nested grid (recursively). A write to any of them, before or
     after the first evaluation, makes the thunk stale. A nested grid's leaves were not pinned,
     so `[[[[a]]]] @ [[b]]` computed with a value written after creation where the flat grid
-    raised (review 3.10 C-5). Only the leaves a tile uses are expanded, not whole operand grids."""
+    raised. Only the leaves a tile uses are expanded, not whole operand grids."""
     out.append(blk)
     if isinstance(blk, SubmatrixView):
         _extend_staleness_sources(out, blk.source)
@@ -178,12 +178,12 @@ class BlockMatrix:
     """
 
     # NumPy defers to the block operators (`ndarray @ bm` exported the grid and computed in
-    # NumPy, review 3.10 C-7), as for the engine classes.
+    # NumPy), as for the engine classes.
     __array_ufunc__ = None
     __array_priority__ = 1e6
 
     def __init__(self, blocks: Iterable[Iterable[Any]]):
-        # NumPy leaves are imported (an ndarray leaf could not be saved or cut, review 3.10 C-9).
+        # NumPy leaves are imported (an ndarray leaf could not be saved or cut).
         np = _np()
         grid = [[_get_pycauset().matrix(b) if isinstance(b, np.ndarray) else b for b in row] for row in blocks]
         if not grid:
@@ -255,7 +255,7 @@ class BlockMatrix:
     @property
     def dtype(self) -> str:
         """One dtype for the grid: the engine's promotion over its leaves (as for the operands of
-        an addition). It was "mixed", and every tile promoted on its own (review 3.10 C-4)."""
+        an addition). It was "mixed", and every tile promoted on its own."""
         out: str | None = None
         for row in self._blocks:
             for blk in row:
@@ -283,7 +283,7 @@ class BlockMatrix:
         return BlockMatrix._as_blockmatrix(other)
 
     def _binary(self, other: Any, op: str, reflected: bool) -> BlockMatrix:
-        if _is_scalar(other):  # mapped over the leaves, in the grid's dtype (review 3.10 C-8)
+        if _is_scalar(other):  # mapped over the leaves, in the grid's dtype
             f = _SCALAR_OPS[op]
             fn = (lambda x: f(other, x)) if reflected else (lambda x: f(x, other))
             return _block_map(self, fn, _scalar_dtype(self.dtype, fn))
@@ -324,7 +324,7 @@ class BlockMatrix:
         fn = lambda x: -x  # noqa: E731
         return _block_map(self, fn, _scalar_dtype(self.dtype, fn))
 
-    # --- comparisons: element-wise, a bool BlockMatrix (NumPy; review 3.10 C-8) ---
+    # --- comparisons: element-wise, a bool BlockMatrix (NumPy) ---
 
     def _compare(self, other: Any, op: str) -> BlockMatrix:
         f = _COMPARE_OPS[op]
@@ -359,7 +359,7 @@ class BlockMatrix:
                              "Use a.any() or a.all()")
         return bool(self.get(0, 0))
 
-    # --- transposes: the grid transposed, each leaf an engine view (review 3.10 C-8) ---
+    # --- transposes: the grid transposed, each leaf an engine view ---
 
     @property
     def T(self) -> BlockMatrix:
@@ -482,7 +482,7 @@ class BlockMatrix:
         if not isinstance(target, (list, tuple)) or any(isinstance(x, bool) for x in target):
             raise TypeError(f"{axis}_partitions must be a list of integers")
         try:
-            target = [operator.index(x) for x in target]  # NumPy integers too (review 3.10 C-8)
+            target = [operator.index(x) for x in target]  # NumPy integers too
         except TypeError:
             raise TypeError(f"{axis}_partitions must be a list of integers") from None
         if len(target) < 2:
@@ -504,7 +504,7 @@ class BlockMatrix:
 
     def _find_block_index(self, i: int, j: int) -> tuple[int, int, int, int]:
         # NumPy's integers (operator.index: np.int64 works, a float does not) and negative
-        # indices from the end (review 3.10 C-8).
+        # indices from the end.
         if isinstance(i, bool) or isinstance(j, bool):
             raise IndexError("boolean scalar indices are not supported")
         i, j = operator.index(i), operator.index(j)
@@ -531,7 +531,7 @@ class BlockMatrix:
 
     def __getitem__(self, key: Any) -> Any:
         """`bm[i, j]` an element; `bm[r0:r1, c0:c1]` (step 1) the sub-grid, its leaves the tiles
-        of a refinement at the slice bounds (no copy; review 3.10 C-8). Other keys raise."""
+        of a refinement at the slice bounds (no copy). Other keys raise."""
         if not (isinstance(key, tuple) and len(key) == 2):
             raise TypeError("BlockMatrix indices are [row, col] or [r0:r1, c0:c1]")
         i, j = key
@@ -612,7 +612,7 @@ class BlockMatrix:
 
     def _numpy_dtype(self) -> str:
         """The grid's dtype as NumPy's (np.block promotes by NumPy's rules; the grid's dtype is the
-        engine's, which keeps float32 with float64, review 3.10 C-4)."""
+        engine's, which keeps float32 with float64)."""
         from .matrix_api import _NUMPY_DTYPE
 
         return _NUMPY_DTYPE.get(self.dtype, "complex64")
@@ -671,7 +671,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
                     if prod is not acc:  # on the first term the accumulator is the product
                         _try_io_discard(prod)
                     # The inputs are not discarded: every other output block of this row /
-                    # column reads them again (review 3.10 C-11).
+                    # column reads them again.
                 if acc is None:
                     raise RuntimeError("internal error: empty inner dimension")
                 return acc
@@ -694,7 +694,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
 def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
     """`left op right` element-wise ("add", "sub", "mul", "div"): a BlockMatrix of
     lazy ThunkBlocks over the union of both grids' boundaries (each tile a leaf pair). One
-    orchestrator for the four operations (they were four copies, review 3.10 C-12)."""
+    orchestrator for the four operations (they were four copies)."""
     if left.shape != right.shape:
         raise ValueError(f"{op} dimension mismatch: {left.rows()}x{left.cols()} and {right.rows()}x{right.cols()}")
     rdtype = "bool" if op in _COMPARE_OPS else _promote(op, left.dtype, right.dtype)
@@ -727,7 +727,7 @@ def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockM
 def _block_map(grid: BlockMatrix, fn: Any, dtype: str | None, *, transpose: bool = False) -> BlockMatrix:
     """A BlockMatrix of lazy ThunkBlocks `fn(leaf)` over every leaf (as an engine operand of the
     grid's dtype), the grid transposed when `transpose`. Scalars, negation and transposes of a
-    grid (review 3.10 C-8: they raised)."""
+    grid (they raised)."""
     out_blocks: list[list[Any]] = []
     rows = [[grid.get_block(i, j) for j in range(grid.block_cols)] for i in range(grid.block_rows)]
     if transpose:

@@ -206,7 +206,7 @@ def _array_to_pycauset(arr: Any) -> Any:
 
 def load_npy(path: str | Path) -> Any:
     # Memory-mapped: the import reads from the page cache and goes to a file when the array
-    # does not fit (it read the whole file into RAM first, then copied it, review 3.9 C-12).
+    # does not fit (it read the whole file into RAM first, then copied it).
     """Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
     The file is memory-mapped while it is read, so it need not fit in RAM twice.
@@ -446,7 +446,7 @@ def convert_file(
     src_fmt = _infer_format(src, None, "source")
     dst_fmt = _infer_format(dst, dst_format, "destination")
     if dst_fmt == "pycauset" and dtype is not None:
-        # It was ignored silently (review 3.8 C-15): a .pycauset file keeps the source's dtype.
+        # It was ignored silently: a .pycauset file keeps the source's dtype.
         raise TypeError("convert_file: dtype applies to .npy / .npz destinations only; cast first, "
                         "e.g. pc.save(pc.asarray(pc.load(src), dtype=...), dst)")
 

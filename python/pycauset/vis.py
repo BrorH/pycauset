@@ -17,14 +17,14 @@ from .causet import CausalSet
 _PACKAGE_DIR = _os.path.dirname(_os.path.abspath(__file__))
 
 # Relation lines are drawn among at most this many points: the pairs come from a dense export
-# of their causal sub-matrix (n^2 bytes; 2.5 GB at 50,000 points, review 3.12 C-2).
+# of their causal sub-matrix (n^2 bytes; 2.5 GB at 50,000 points).
 _MAX_RELATION_POINTS = 5000
 
 
 def _warn(message: str, category: type) -> None:
     """A warning attributed to the user's line, the first frame outside pycauset (the plots are
     reached through pc.plot_*, CausalSet.plot_* or vis.plot_*: a fixed stacklevel pointed into
-    the library; review 3.12 C-6)."""
+    the library)."""
     import sys
 
     level, frame = 2, sys._getframe(1)  # stacklevel 2 is _warn's caller
@@ -156,7 +156,7 @@ def plot_embedding(
     indices, note = _subset(n, max_points, force, "plot_embedding")
 
     st = _spacetime_of(causet)
-    # (force: "render everything" raised above 100,000 elements, review 3.12 C-3.)
+    # (force: "render everything" raised above 100,000 elements.)
     coords = np.asarray(causet.coordinates(indices=indices, force=indices is None), dtype=float)
     dim = full_dim = coords.shape[1]
     labels = _axis_labels(st, dim)

@@ -14,13 +14,13 @@ namespace core {
  *
  * A new object is placed in RAM when it is under the memory threshold and fits, otherwise
  * in a memory-mapped file. Objects are never moved to disk later: kernels hold raw pointers
- * into their operands' storage (F-120). No registry: the OS's available-RAM figure already
+ * into their operands' storage. No registry: the OS's available-RAM figure already
  * counts what PyCauset holds.
  */
 // Linux cgroup memory limit of this process: the tightest (limit, usage) pair over its cgroup
 // and the cgroups above it, v2 (memory.max / memory.current) or v1 (memory.limit_in_bytes /
 // memory.usage_in_bytes). None when there is no limit. Containers, Kubernetes and Slurm limit
-// memory this way while /proc/meminfo shows the host (review 3.1 C-11). The roots are
+// memory this way while /proc/meminfo shows the host. The roots are
 // parameters for tests.
 struct CgroupMemory {
     uint64_t limit;

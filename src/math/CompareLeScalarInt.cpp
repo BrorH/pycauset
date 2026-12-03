@@ -1,5 +1,5 @@
 // The comparison kernels (CompareKernels.hpp) for the operator Le, a matrix against an integer or bool 1 x 1 operand
-// (CompareLe.cpp forwards these here; split for compile memory, session 12).
+// (CompareLe.cpp forwards these here; split for compile memory).
 #include "pycauset/math/Compare.hpp"
 
 #include <stdexcept>

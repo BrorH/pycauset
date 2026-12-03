@@ -118,8 +118,7 @@ class SubmatrixView:
         return self.get(int(i), int(j))
 
     # (Operators: a view tile is an operand of the block layer, which reads it as an engine
-    # window, `blockmatrix._leaf_operand`. The element-by-element Python fallbacks are gone,
-    # review 3.10 C-12.)
+    # window, `blockmatrix._leaf_operand`. The element-by-element Python fallbacks are gone.)
 
     # --- printing (structure-only; must not access elements) ---
 

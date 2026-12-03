@@ -2215,3 +2215,22 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   before). Demo: 2D `C @ C` at n = 60,000 (~2 min; 2D orders are dense, n = 20,000 3.4 s):
   "7% after 9 s, about 2 min 12 s left" ... "46% after 55 s, about 1 min 04 s left".
   `tests/engine/test_long_runs.py`.
+- **Code comments without history** (R1 item 7): every session number, review id (F-NNN,
+  review 3.x C-y) and PLAN section removed from src/, include/ and python/ (~420), each
+  comment's explanation kept; scripted passes plus ~60 hand rewordings (the scripts mangled a
+  dozen wrapped comments, fixed). Pointers to design specs (LAZY.md, TIERS.md, NORMALISER.md)
+  stay until those specs move out of review/.
+- **Write-behind, two fixes from the n = 10^6 sprinkle:** whole-view passes released pages
+  written during the pass dirty, onto the modified list (19 GB; available 0.46 GB for about a
+  minute): passes now flush and release 256 MB slices one at a time. And a pause was renewed by
+  any uptick of the free-memory figure, which hung macOS CI (a test's reserve of 2^62): pauses
+  end after 1 s without a 64 MB improvement and after 5 s in any case, and never happen for a
+  reserve above half the RAM.
+- **README:** the NumPy pitch lists the deliberate differences (each verified), "Fast" states
+  the measured causal-set numbers, the atlas count corrected (~70,000 combinations computed and
+  compared; the Roadmap said 96,000, the README 88,000).
+- **Timing gate:** `tests/atlas/timing.py` reports the R1 gate first (fast-tier medians per
+  operation, cells below 0.5x, GATE_EXCEPTIONS with reasons) and takes `--tag` for another
+  machine's run.
+- Leads found: `v @ C` is 4.6x slower than `C @ v` at n = 200,000 (2,970 vs 640 ms); an
+  out-of-core Pauli-Jordan product at n = 10^6 seems to read the 62.5 GB matrix several times.

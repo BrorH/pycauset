@@ -40,7 +40,7 @@ enum class DataType : uint32_t {
     UINT64 = 15
 };
 
-// Kind predicates: the one definition (review 3.3 C-12; six files had their own copies).
+// Kind predicates: the one definition (six files had their own copies).
 constexpr bool is_complex_dtype(DataType d) {
     return d == DataType::COMPLEX_FLOAT16 || d == DataType::COMPLEX_FLOAT32 || d == DataType::COMPLEX_FLOAT64;
 }

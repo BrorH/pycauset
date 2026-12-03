@@ -64,13 +64,12 @@ def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dt
 
 def _reduce(self: Any) -> Any:
     """Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-    export ceiling does not apply) and the structure class (review 3.8 C-19)."""
+    export ceiling does not apply) and the structure class."""
     structure = _native._structure_of(self)
     hd = getattr(self, "has_diagonal", False)
     has_diagonal = bool(hd() if callable(hd) else hd)
     # A lower (transposed) triangle is pickled as its upper storage and transposed back: its
-    # logical values packed as "triangular" kept the empty upper part and lost every value
-    # (session 10, pickling the new views).
+    # logical values packed as "triangular" kept the empty upper part and lost every value.
     transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
     arr = to_numpy(self.T if transposed else self, allow_huge=True)
     return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
@@ -189,7 +188,7 @@ def install() -> None:
     matrix_base, vector_base = _native.MatrixBase, _native.VectorBase
     # The native __setitem__ takes every key and value itself (NumPy scalars included; cast
     # errors are TypeErrors through the translator). A Python wrapper re-dispatched each write
-    # and tripled its cost (review 3.8 C-14).
+    # and tripled its cost.
     for cls in (matrix_base, vector_base, *MATRIX_CLASSES, *VECTOR_CLASSES):
         _install_array_export_hook(cls)
         cls.__reduce__ = _reduce

@@ -68,7 +68,7 @@ bool lazy_float(DataType d) {
         const uint64_t bc = b.cols();
         if (ar == br && ac == bc) return {ar, ac};
         // NumPy's 2D broadcasting: equal axes, or one of them 1 (then the other, 0 included). A
-        // flag, not 0, marks failure: (0, 3) + (1, 3) is (0, 3) (review 3.6 C-7).
+        // flag, not 0, marks failure: (0, 3) + (1, 3) is (0, 3).
         bool ok = true;
         auto dim = [&ok](uint64_t x, uint64_t y) -> uint64_t {
             if (x == y || y == 1) return x;
@@ -101,7 +101,7 @@ static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const Matr
                                           const char* name, const std::string& result_file) {
     if (!is_identity(a) || !is_identity(b)) return nullptr;
     // Unequal shapes broadcast (a 1 x 1 identity) or raise: the general path decides (it threw
-    // where NumPy broadcasts, review 3.3 C-1).
+    // where NumPy broadcasts).
     if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
     (void)name;
     const DataType dt = a.get_data_type();
@@ -135,7 +135,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     if (a.is_subview() || b.is_subview()) return nullptr;
     // The closure reads the bits of a strictly upper C (C ± C^T); a diagonal goes the dense way.
     if (static_cast<const TriangularMatrixBase&>(a).has_diagonal()) return nullptr;
-    // The cells in the bit +- bit result dtype (int8 since session 12: 0 / 1 sums, PLAN F1.4b).
+    // The cells in the bit +- bit result dtype (int8: 0 / 1 sums).
     const DataType r = promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
                                           DataType::BIT, DataType::BIT).result_dtype;
     std::unique_ptr<BitClosureMatrix> out;
@@ -146,7 +146,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     return out;
 }
 
-// K - K^T (or K^T - K) for a cast view K = k * C (LAZY.md L2; K_R - K_A, the Pauli-Jordan
+// K - K^T (or K^T - K) for a cast view K = k * C (K_R - K_A, the Pauli-Jordan
 // function of a causal set from its retarded propagator 0.5 * C): a closure over C's bits. Its
 // cells are the eager antisymmetric result's, A(i, j) - B(i, j) above the diagonal, where an
 // operand reads its cell value through its factor when it is the untransposed one and its
@@ -179,7 +179,7 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
     } else {
         // Integer cells: the exact differences, and their negations (the lower triangle), must
         // fit T, the operands' dtype; otherwise the value bounds widen the eager result (int8
-        // -128 * C: the mirrored cell is 128; session 12). Integers never wrap.
+        // -128 * C: the mirrored cell is 128). Integers never wrap.
         const int64_t one = int64_t{at(a, ka->one())} - int64_t{at(b, ka->one())};
         const int64_t zero = int64_t{at(a, ka->zero())} - int64_t{at(b, ka->zero())};
         auto fits = [](int64_t v) {
@@ -203,7 +203,7 @@ static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const M
 // Normaliser rule: A^T op B^T for dense A, B of one shape is (A op B)^T. The kernel then reads
 // both operands contiguously and the result is returned viewed transposed, as NumPy keeps
 // column order (strided reads made dense.T + dense.T 0.27x NumPy; complex32 too since its dense
-// class is the generic one: X.T + Y.T 19 -> ~3 ms at n = 1024, session 11). Bit storage is its
+// class is the generic one: X.T + Y.T 19 -> ~3 ms at n = 1024). Bit storage is its
 // own class and goes the general way.
 template <typename Op>
 static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const MatrixBase& b,
@@ -223,7 +223,7 @@ static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const Ma
 // Normaliser rule: an operand lower triangular (a transposed triangle: T.T, C.T * 2) and none
 // upper: A op B = (A^T op B^T)^T, so the structure rules (which know the upper triangle) keep
 // the lower one: lower + diagonal, lower + lower and lower * anything are lower triangular.
-// They came out dense (review session 10, area 3.6 item 13). Division keeps no structure.
+// They came out dense. Division keeps no structure.
 template <typename Op>
 static std::unique_ptr<MatrixBase> lower_pair(const MatrixBase& a, const MatrixBase& b, bool multiply,
                                               const std::string& result_file, Op op) {
@@ -297,12 +297,12 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
 namespace {
 enum class Ew { Add, Sub, Mul, Div };
 
-// The one entry of the four element-wise operations (review 3.6 C-16: four copies of this body).
+// The one entry of the four element-wise operations (four copies of this body).
 // Shortcuts by structure first (a transposed pair, an identity operand, a causal closure
 // C +- C^T, bool counts / AND on the packed words); then the result's dtype and structure from
 // the resolvers, and the kernel. Division is not structure-preserving (0 / 0 off a triangle):
 // its result is dense.
-// Value bounds (PLAN F1.4a, maintainer decision: integer arithmetic never wraps silently). For
+// Value bounds (maintainer decision: integer arithmetic never wraps silently). For
 // integer operands the result's exact range (the operands' extremes, interval arithmetic)
 // chooses the dtype: NumPy's when it holds the range (the usual path, nullptr here), otherwise
 // the smallest wider one (ValueBounds.hpp), the operands converted to it first (their extremes
@@ -314,7 +314,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 // `range` is the result's exact range (the operands' extremes): when the target holds all of it,
 // no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
 // 128-bit arithmetic and no check, and they vectorize (uint64 - uint64 into int64: 12 ms at 2^20,
-// NumPy's wrapping 1.0; session 11). Rows x column spans: a vector is one row.
+// NumPy's wrapping 1.0). Rows x column spans: a vector is one row.
 static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed,
                                                              const std::pair<uint64_t, uint64_t>& shape, const IntRange& range) {
     const auto [rows, cols] = shape;
@@ -357,7 +357,7 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
         for (uint64_t j = j0; j < j1; ++j) {
             const int128 p = val(x, ua, ra + j * sa), q = val(y, ub, rb + j * sb);
             // |p|, |q| < 2^64: a sum or difference is exact in 128 bits, a product may not be
-            // (two values near 2^64: past 2^127, signed overflow; UBSan, session 11).
+            // (two values near 2^64: past 2^127, signed overflow; UBSan).
             int128 r;
             if (op == Ew::Add) r = p + q;
             else if (op == Ew::Sub) r = p - q;
@@ -375,7 +375,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const bool ia = is_int_dtype(da), ib = is_int_dtype(db);
     if (!(ia || ib) || !(ia || da == DataType::BIT) || !(ib || db == DataType::BIT)) return nullptr;
-    // uint64 with a signed integer (F-035b): no integer dtype holds both ranges, so NumPy computes
+    // uint64 with a signed integer: no integer dtype holds both ranges, so NumPy computes
     // in float64 (inexact) and PyCauset raised. The exact result's range picks int64 or uint64.
     if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
         const auto ra = int_range(a), rb = int_range(b);
@@ -396,8 +396,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     if (dt && *dt == floor) return nullptr;
     // The kernels compute in the wider dtype from the operands as they are (the strided and row
     // readers convert while reading): widening copies of both operands first cost two passes and
-    // two operand-sized allocations (uint8 - uint8 into int16 at 2^20: 1.3 ms, NumPy's wrapping
-    // 0.12; session 11).
+    // two operand-sized allocations (uint8 - uint8 into int16 at 2^20: 1.3 ms, NumPy's wrapping).
     // (Identities and bit operands keep the widening: their structure rules, O(1) or on the bits,
     // read the operands in the result's dtype.)
     auto plain_kind = [](const MatrixBase& m) {
@@ -492,17 +491,17 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 
     std::unique_ptr<MatrixBase> result;
     {
-        // A dense result is written completely by the kernel: no zeroing (F-096).
+        // A dense result is written completely by the kernel: no zeroing.
         std::optional<UninitializedStorage> u;
         if (res_mtype == Structure::DENSE && res_dtype != DataType::BIT && result_file.empty()) u.emplace();
         result = ObjectFactory::create_matrix(out_rows, out_cols, res_dtype, res_mtype, result_file, MatrixOptions{has_diagonal});
     }
     // The normaliser (N.1b): each operand in a form the kernels read in bulk. A view over causal
     // bits is packed first (read through the view, X + X for X = C + C.T took 7.7 ms at n = 1024,
-    // NumPy 0.15; session 11), except when both operands are closures (the closure-pair kernel
+    // NumPy 0.15), except when both operands are closures (the closure-pair kernel
     // reads both from the bits); a window of a structured class is written out.
     // (Structure first: a view over bits is never dense, and a failing dynamic_cast compares type
-    // names across the shared libraries; session 12.)
+    // names across the shared libraries.)
     auto open_closure = [](const MatrixBase& m) {
         if (m.get_structure() == Structure::DENSE) return false;
         const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
@@ -510,7 +509,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     };
     // Two views over causal bits (cast views k * C, or a bit triangle with one) stay views too:
     // the bit-pair kernel reads both from the bits ((C * 2.5) + (D * 2.5) packed both to float64
-    // triangles first: 3.8 ms at n = 1024, NumPy 0.95; atlas session 12).
+    // triangles first: 3.8 ms at n = 1024, NumPy 0.95).
     auto bit_side = [](const MatrixBase& m) {
         if (m.get_structure() == Structure::DENSE) return 0;
         if (dynamic_cast<const TriangularMatrix<bool>*>(&m)) return 1;
@@ -559,7 +558,7 @@ std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const Matrix
 // scales each element first too; this keeps the scaled values in double (complex64 times a
 // factor: not rounded to complex64 first). The typed reader copied both vectors whole: an
 // operand-sized buffer costs its page faults (8 MB: ~3 ms), a scaled float64 dot took 8.1 ms
-// (NumPy 0.17) and a scaled complex128 one 3.9 (NumPy 0.37; session 11). Null: not this case.
+// (NumPy 0.17) and a scaled complex128 one 3.9 (NumPy 0.37). Null: not this case.
 template <typename Acc>
 static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
     constexpr bool kComplexAcc = std::is_same_v<Acc, std::complex<double>>;
@@ -588,8 +587,7 @@ static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
                 const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
                 // 256 viewed values of each operand into small buffers, then a reduction the
                 // compiler vectorizes with several accumulators (omp simd): one accumulator per
-                // product ran at the add latency (a scaled complex128 dot 2.1 ms at 2^20, NumPy
-                // 0.35; session 11).
+                // product ran at the add latency (a scaled complex128 dot 2.1 ms at 2^20, NumPy).
                 constexpr uint64_t kChunk = 256;
                 if constexpr (kComplexAcc) {
                     double pr[kChunk], pi[kChunk], qr[kChunk], qi[kChunk];
@@ -726,7 +724,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     }
     // Every other dtype and view: the typed row reader over the 1 x n bridge, summed in fixed
     // blocks in parallel, added in block order (one thread summed 2^20 products: a scaled
-    // float64 dot 8.1 ms, NumPy 0.17; session 11).
+    // float64 dot 8.1 ms, NumPy 0.17).
     std::vector<double> x(a.size()), y(b.size());
     if (read_rows(*as_row_matrix(a), 0, 1, x.data()) && read_rows(*as_row_matrix(b), 0, 1, y.data())) {
         debug_trace::set_last("cpu.dot.typed");
@@ -753,7 +751,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     throw std::logic_error("dot: the typed reader could not read a real vector");
 }
 
-// The value-bounds dtype of an integer product with inner dimension k (PLAN F1.4c): NumPy's r
+// The value-bounds dtype of an integer product with inner dimension k: NumPy's r
 // when k x the corner products fit it, the smallest wider integer dtype otherwise, past 64 bits
 // int64 / uint64 (where the exact accumulation raises on an actual overflow). One rule for
 // matmul and dot.
@@ -767,7 +765,7 @@ static DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64
 // parallel, read in place for two plain dense vectors of one dtype and through the typed reader
 // otherwise; int64 accumulation where the bound fits int64, 128 bits elsewhere. As a 1 x n @
 // n x 1 product it wrote the transposed column out and ran the general integer kernel: 0.04x
-// NumPy at n = 2^20 (session 11).
+// NumPy at n = 2^20.
 static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase& b, DataType r) {
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
@@ -787,7 +785,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
                 for (uint64_t i = i0; i < i1; ++i) acc += static_cast<int64_t>(xp(i)) * static_cast<int64_t>(yp(i));
                 part[blk] = int128{acc};
             } else {
-                // uint64 products reach 2^128: checked (unchecked was undefined, UBSan session 12).
+                // uint64 products reach 2^128: checked (unchecked was undefined, UBSan).
                 int128 acc{0}, p;
                 for (uint64_t i = i0; i < i1; ++i) {
                     if (mul_overflow(xp(i), yp(i), &p) || add_overflow(acc, p, &acc)) {
@@ -843,12 +841,12 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
 // Complex dot of two plain dense vectors of one complex dtype (complex64 / complex128; no factor,
 // no conjugation): fixed blocks summed in double in block order (deterministic, as the real
 // dot), each product NumPy's plain formula. Through the 1 x n @ n x 1 product the column was
-// written out first: 0.05x NumPy at n = 2^20 (session 11).
+// written out first: 0.05x NumPy at n = 2^20.
 static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const VectorBase& b, DataType r) {
     if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
     // complex32: blocks of halves widened to floats (F16C where the CPU has it), summed in double
     // and rounded once to the half type (as the half matvec). It took the general 1 x n @ n x 1
-    // product: 8.7 ms at n = 2^20, NumPy's complex64 dot 0.36 (atlas session 12, 0.05x).
+    // product: 8.7 ms at n = 2^20, NumPy's complex64 dot 0.36.
     if (r == DataType::COMPLEX_FLOAT16) {
         const auto* da = dynamic_cast<const DenseVector<complex_half>*>(&a);
         const auto* db = dynamic_cast<const DenseVector<complex_half>*>(&b);
@@ -894,7 +892,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         debug_trace::set_last("cpu.dot.complex32");
         return res;
     }
-    // Conjugated operands too (review session 11: x.conj() @ y went to the generic product,
+    // Conjugated operands too (x.conj() @ y went to the generic product,
     // 25x NumPy's time): conj is exact, so conj(x) . y is ?dotc's sum, x . conj(y) the same with
     // the operands swapped, and conj(x) . conj(y) = conj(x . y). With a factor other than 1 each
     // element goes through the view rule first, as NumPy scales each element (dot_views).
@@ -964,8 +962,8 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     if (a.size() != b.size()) throw std::invalid_argument("dot: vector sizes differ");
     // Two unit vectors with a float / complex result: the dot of one-hot proxies of length 3 (the
     // same dtype and views: the same products; the other terms are exact zeros, which add
-    // nothing). Both were written out first (2^20 elements: 6 ms for complex128, NumPy 0.3;
-    // session 11). Integer results keep the general path: their dtype depends on the length.
+    // nothing). Both were written out first (2^20 elements: 6 ms for complex128, NumPy 0.3).
+    // Integer results keep the general path: their dtype depends on the length.
     if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR && a.size() > 3) {
         const DataType r0 = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
         if (is_real_float_dtype(r0) || is_complex_dtype(r0)) {
@@ -980,7 +978,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
             return dot(*proxy(a, 0), *proxy(b, ka == kb ? 0 : 1));
         }
     }
-    // One rule with matmul (review 3.6 C-9: three implementations; the integer one in the
+    // One rule with matmul (three implementations; the integer one in the
     // binding returned exact Python ints past int64 where matmul raises, and bool . bool was
     // computed apart): the result dtype is matmul's, and every dtype but float64 is the 1-D
     // case of matmul, 1 x n @ n x 1.
@@ -993,7 +991,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     // Two bool vectors (packed bits, no factor): the count of common set bits, popcount(a & b)
     // over the words in parallel blocks; matmul's int32 (the general 1 x n @ n x 1 bit product
-    // transposed the column first: 11.7 ms at n = 2^20; session 11).
+    // transposed the column first: 11.7 ms at n = 2^20).
     if (da == DataType::BIT && db == DataType::BIT && r == DataType::INT32) {
         const auto* va = dynamic_cast<const DenseVector<bool>*>(&a);
         const auto* vb = dynamic_cast<const DenseVector<bool>*>(&b);
@@ -1046,9 +1044,9 @@ double norm(const MatrixBase& m) {
 // Cross product of two 3-vectors, NumPy's cross: NumPy's multiply dtype (bool raises, as
 // NumPy's subtract does); integers wrap. float16 / complex32: each product is rounded to the
 // dtype, then the difference (NumPy computes every step in the dtype).
-// Value bounds for integer outer and cross products (PLAN F1.3): the result interval chooses the
+// Value bounds for integer outer and cross products: the result interval chooses the
 // dtype (NumPy's when it holds it, else the smallest wider one; uint64 with a signed integer:
-// int64 / uint64 by the values, F-035b). `exact` when the operands can be converted to that dtype
+// int64 / uint64 by the values). `exact` when the operands can be converted to that dtype
 // without wrapping and the result cannot overflow it (the fast kernels are then exact);
 // otherwise the caller computes each element in 128 bits and raises past the dtype.
 struct IntPlan {
@@ -1170,7 +1168,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
     DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
-    // Value bounds (PLAN F1.3): the interval of a[i] * b[j] chooses an integer result's dtype; the
+    // Value bounds: the interval of a[i] * b[j] chooses an integer result's dtype; the
     // kernel below is exact when the operands convert to it without wrapping, otherwise each
     // element is computed in 128 bits and checked (it wrapped: int8 100 * 100 was 16).
     if (const auto plan = n && m ? int_plan(a, b, r, range_mul) : std::nullopt) {
@@ -1220,7 +1218,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
                 T* z = static_cast<DenseMatrix<T>&>(*out).data();
                 // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
                 // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
-                // outer at n = 1024 0.26 ms, NumPy 0.07; atlas session 12).
+                // outer at n = 1024 0.26 ms, NumPy 0.07).
                 ParallelFor(0, n, [&](size_t i) {
                     const T xi = x[i];
                     T* __restrict zi = z + i * m;
@@ -1239,12 +1237,12 @@ namespace {
 // Structure rule for matrix-vector products: a bit matrix (dense or causal triangular, not a
 // window, no scale) times a real vector whose result is int8..int64, uint8..uint32, float32 or
 // float64 is summed over the packed bits (CpuSolver's bit kernel). It converted the n x n
-// bits to the result dtype first (0.27 ms at n = 256; NumPy's float32 gemv 0.004 ms, review
-// 3.15 C-15 / PLAN 6.5). nullptr when the rule does not apply.
+// bits to the result dtype first (0.27 ms at n = 256; NumPy's float32 gemv 0.004
+// ms). nullptr when the rule does not apply.
 // S x for a bool symmetric S (one 0 / 1 byte per stored upper element) and a bool x: the upper
 // triangle U (diagonal included) packed into bits, then S x = U x + U^T x - diag(S) x through the
 // bit kernels' popcounts (no mirror into a dense bit matrix: 0.20 ms at n = 1024, the packing and
-// its 64 x 64 transposes; atlas session 12, 0.03x NumPy's short-circuiting bool product).
+// its 64 x 64 transposes; 0.03x NumPy's short-circuiting bool product).
 static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
                                                          DataType rd) {
     const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
@@ -1300,7 +1298,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
         if (auto out = bool_symmetric_counts(*sb, v, rd)) return out;
     }
     // A bool symmetric matrix (C | C.T, one byte per stored element) is packed into dense bits
-    // first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006; session 11).
+    // first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006).
     std::unique_ptr<MatrixBase> packed;
     const MatrixBase* mp = &m0;
     const bool rd_ok = rd == DataType::INT8 || rd == DataType::INT16 || rd == DataType::INT32 || rd == DataType::INT64 ||
@@ -1324,13 +1322,13 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
 // Matrix-vector products, NumPy's matmul with a 1-D operand: one path with matmul. The vector
 // is an n x 1 column (M @ v) or a 1 x n row (v @ M) over its own storage (as_row_matrix, its
 // view kept), so every structure, dtype, view and matmul rule (identity, bit-packed,
-// triangular, diagonal, dense; integer overflow raises, F-055) applies. Structure rule: a lazy
+// triangular, diagonal, dense; integer overflow raises) applies. Structure rule: a lazy
 // closure C +- C^T over causal bits keeps its two-pass bit kernel (no materialisation) when
 // the result is float64. Replaces ~900 lines of hand-written per-dtype matvec / vecmat kernels
 // whose structured and complex paths read every element through the virtual accessor.
 // A complex128 closure L (C +- C^T) with zero cells (the Pauli-Jordan operator) times x: L times
-// the real unit closure's bit matvec of x, the real and imaginary parts of x a pass each (PLAN L2,
-// session 11). The closure is never materialized (16 n^2 / 2 bytes). Null: not this case.
+// the real unit closure's bit matvec of x, the real and imaginary parts of x a pass each.
+// The closure is never materialized (16 n^2 / 2 bytes). Null: not this case.
 static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, const VectorBase& v) {
     using Z = std::complex<double>;
     const auto* cc = dynamic_cast<const BitClosure<Z>*>(&m);
@@ -1363,7 +1361,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
 // vector: k (C v +- C^T v) over C's bits (the bit kernels; popcounts for a bool v), exact in int64,
 // then the product rule's dtype. It went through the general integer product, the closure
 // written out as an n x n float64 matrix for a dgemm: C + C.T @ v of bools 4.5 ms at n = 1024,
-// NumPy's bool product 0.55 (atlas session 12). v @ (C +- C^T) comes here too (vecmat).
+// NumPy's bool product 0.55. v @ (C +- C^T) comes here too (vecmat).
 static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const VectorBase& v) {
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     if (!cl || cl->is_materialized() || m.is_subview() || m.rows() == 0) return nullptr;
@@ -1395,7 +1393,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
 // Structure rule: a dense float / complex matrix (any transpose, conjugation, factor; no window)
 // times a vector of its dtype is one ?gemv with the view in its arguments. It went through the
 // general product with an n x 1 right-hand side (cgemm: 0.29 ms vs NumPy's 0.04 at n = 1024) and
-// wrote a conjugated view out first (5 ms; session 11).
+// wrote a conjugated view out first (5 ms).
 static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dt = m.get_data_type();
     if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE || m.is_subview() ||
@@ -1418,7 +1416,7 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
 // partial sum is below 2^53 in magnitude (the bound: inner dimension x the corner products, the
 // same one that chooses the dtype): the blocked row reader and ?gemv, then the n results in the
 // dtype the product rule picks (product_int_dtype). The general product widened the whole
-// matrix first: int matvec at n = 1024 1.0-2.2 ms, a diagonal one 1.35, NumPy 0.5 (session 11).
+// matrix first: int matvec at n = 1024 1.0-2.2 ms, a diagonal one 1.35, NumPy 0.5.
 // Null: not this case (the general product's exact kernels decide).
 static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
@@ -1444,7 +1442,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
 
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
-    // A pending product (LAZY.md L3): (A @ B) x = A (B x), two matrix-vector products and no
+    // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
     // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
     if (const auto p = pending_product_view(m)) {
@@ -1489,7 +1487,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // float32 / complex64 results: the packed kernel in that type, for the storage it reads (a
         // triangle, the symmetric family, a diagonal of the result dtype; not a window, not a
         // transposed Hermitian kind). They were written out to an n x n dense matrix first (a
-        // float32 symmetric matvec 0.67 ms at n = 1024, NumPy 0.013; session 11).
+        // float32 symmetric matvec 0.67 ms at n = 1024, NumPy 0.013).
         auto packed32 = [&](auto tag) {
             using W = decltype(tag);
             if (m.is_subview() || m.get_data_type() != rd) return false;
@@ -1513,7 +1511,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // Half-precision results (float16 / complex32), any structure: the same blocked row
         // reader in float64 / complex128, then the n results rounded once to the half type. The
         // general product wrote the matrix out widened first (n x n float32 / complex64):
-        // complex32 at n = 1024 3.5-6 ms, 0.01-0.02x NumPy's complex64 (session 11).
+        // complex32 at n = 1024 3.5-6 ms, 0.01-0.02x NumPy's complex64.
         if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 && rows_readable(m) &&
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
@@ -1563,7 +1561,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     }
     // A closure C +- C^T is its own transpose up to sign (M^T = M, or -M for C - C^T, whatever
     // its view flags): v @ M = +-(M v), the closure's bit kernel. It was written out as an
-    // n x n float64 matrix (review 3.6 C-17).
+    // n x n float64 matrix.
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         std::unique_ptr<VectorBase> out = matrix_vector_multiply(m, v);
         if (m.get_structure() == Structure::ANTISYMMETRIC) out = negate(*out);
@@ -1580,7 +1578,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             return out;
         }
         // (float32 / complex64 results too: the packed single-precision kernel; v @ S of a float32
-        // symmetric S took 1.1 ms at n = 1024 through the general product, NumPy 0.02; session 11.)
+        // symmetric S took 1.1 ms at n = 1024 through the general product, NumPy 0.02.)
         // (Half-precision results too, dense included: matrix_vector_multiply's half rule.)
         const bool half = rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16;
         if (((st != Structure::DENSE && st != Structure::IDENTITY) || (half && st == Structure::DENSE)) &&
@@ -1599,7 +1597,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     }
     auto row = as_row_matrix(v);  // 1 x n
     // NumPy's shapes: (k,) @ (k, n) is 1-D (n,); a transposed (1, k) vector gives the (1, n) row.
-    // It was always the row, while ndarray @ M and pc.dot gave (n,) (review 3.6 C-8).
+    // It was always the row, while ndarray @ M and pc.dot gave (n,).
     return as_vector(dispatch_matmul(*row, m), v.is_transposed());
 }
 
@@ -1650,7 +1648,7 @@ std::pair<double, double> mm_int_range(DataType r) {
     }
 }
 
-// The triangular kernels' result: TriangularMatrix<r> from the catalogue (review 3.3 C-12: a
+// The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
 // per-dtype switch repeated it).
 std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std::string& saveas, bool diag) {
     return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, saveas, MatrixOptions{diag});
@@ -1671,7 +1669,7 @@ bool mm_path_count_pair(const MatrixBase& a, const MatrixBase& b) {
            !mm_has_diagonal(a) && !mm_has_diagonal(b);
 }
 
-// Value bounds (PLAN F1.4b): a path count of strict n x n triangles is at most n - 2 (the
+// Value bounds: a path count of strict n x n triangles is at most n - 2 (the
 // elements strictly between i and j), so C @ C is int8 / int16 / int32 by n: half the memory of
 // int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
 DataType path_count_dtype(uint64_t n) {
@@ -1718,12 +1716,12 @@ static E diag_elem_from_int(int128 v) {
     else return diag_elem<E>(std::complex<double>(static_cast<double>(v), 0.0));
 }
 
-// Value bounds (PLAN F1.4c): an integer product's entries lie in k x the operands' corner
+// Value bounds: an integer product's entries lie in k x the operands' corner
 // products (k the inner dimension). When NumPy's dtype cannot hold that range, the integer
 // operands are widened to the bounds-chosen dtype (bool operands stay packed bits: their
 // kernels take any integer result), and past 64 bits to int64 / uint64, where the kernels'
 // exact accumulation raises OverflowError on an actual overflow (it raised for any result
-// outside NumPy's dtype, F-055: int8 @ int8 with entries past 127). bool @ bool keeps its int32
+// outside NumPy's dtype: int8 @ int8 with entries past 127). bool @ bool keeps its int32
 // count (F1.4b).
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas);
 
@@ -1745,7 +1743,7 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     return dispatch_matmul(*wa, *wb, saveas);
 }
 
-// ---- Lazy products (LAZY.md L3, "deferred storage"; PLAN L3.1)
+// ---- Lazy products (LAZY.md L3, "deferred storage")
 // A product the planner takes is returned at once as the eager result's class with pending
 // storage: the first read of its elements computes them by matmul_now (the eager path), once.
 // Matrix-vector products, sum, trace and diagonal read the recipe instead (A (B x), ...).
@@ -1930,7 +1928,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     }
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
-        // F-035b (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
+        // uint64 with a signed integer (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
         // bound is non-negative, else int64, where the exact accumulation raises past 64 bits.
         // Only when both operands' values fit the chosen type (a conversion must not wrap them);
         // otherwise the TypeError below (NumPy computes in float64).
@@ -1951,7 +1949,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
 
     // R1 identity.
     // I(m, k) @ I(k, n) is I(m, n) only when k >= min(m, n); with a narrower k the product has
-    // k ones (IdentityMatrix(3, 2) @ IdentityMatrix(2, 3) is diag(1, 1, 0); review 3.6 C-3).
+    // k ones (IdentityMatrix(3, 2) @ IdentityMatrix(2, 3) is diag(1, 1, 0)).
     if (sa == Structure::IDENTITY && sb == Structure::IDENTITY && a.cols() >= std::min(m, n)) {
         // An identity entry's value is conj?(1 * s) (math/ViewValue.hpp).
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::IDENTITY, saveas);
@@ -1962,11 +1960,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     auto identity_times = [&](const MatrixBase& id, const MatrixBase& other) {
         const std::complex<double> s = view_value(1.0, id.get_scalar(), id.is_conjugated());
         // An integer result multiplies by an exact integer: a Python float 1.0 promoted int64 /
-        // uint64 to float64 and back, rounding above 2^53 (review 3.3 C-2).
+        // uint64 to float64 and back, rounding above 2^53.
         const bool int_factor = is_integer_or_bit(r) && scalar::is_exact_int_factor(s);
         const ScalarArg arg = int_factor ? ScalarArg::from_int64(static_cast<int64_t>(s.real()))
                             : s.imag() == 0.0 ? ScalarArg::from_double(s.real()) : ScalarArg::from_complex(s);
-        auto out = scalar_op(other, ScalarOpKind::Mul, arg);  // integer-safe (F-001), promotes
+        auto out = scalar_op(other, ScalarOpKind::Mul, arg);  // integer-safe, promotes
         if (out->get_data_type() != r) out = convert(*out, r, Keep::Structure);
         return out;
     };
@@ -2040,7 +2038,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     }
 
     // R4 diagonal: the typed diagonal reader (any dtype); integer products are exact (128 bits)
-    // and raise when they leave the result dtype (F-055).
+    // and raise when they leave the result dtype.
     if (sa == Structure::DIAGONAL && sb == Structure::DIAGONAL && m == n && r != DataType::BIT &&
         !a.is_subview() && !b.is_subview()) {
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DIAGONAL, saveas);
@@ -2060,7 +2058,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 const bool u64 = r == DataType::UINT64;
                 const auto [lo_d, hi_d] = mm_int_range(r);
                 // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
-                // wrapped (review 3.6 C-1). The range ends are exact integers in double, except
+                // wrapped. The range ends are exact integers in double, except
                 // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
                 const int128 lo = static_cast<int128>(lo_d);
                 const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
@@ -2099,7 +2097,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
 
     // R4b diagonal x triangular: D @ T scales row i of T by d_i, T @ D column j by d_j, so the
     // result is a triangle of T's orientation and diagonal flag (it was a dense n x n product).
-    // Integer products are exact (128 bits) and raise when they leave the result dtype (F-055);
+    // Integer products are exact (128 bits) and raise when they leave the result dtype;
     // as in R4, structural zeros are skipped (0 * inf would have been nan).
     {
         const bool d_tri = sa == Structure::DIAGONAL && sb == Structure::TRIANGULAR;
@@ -2174,7 +2172,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // Operands as DenseMatrix<c>. A symmetric-family operand of dtype c with a real, finite factor
     // is written out from its stored values (the one-pass rule) and keeps the factor as the dense
     // view's, folded by the kernel as a dense operand's is; applying it element by element took
-    // the generic route (float32 (2.5 S) @ (2.5 S) at n = 384 1.1 ms, NumPy 0.32; session 11).
+    // the generic route (float32 (2.5 S) @ (2.5 S) at n = 384 1.1 ms, NumPy 0.32).
     // One operand used twice (A @ A) is written out once.
     auto ready = [&](const MatrixBase& x) -> std::unique_ptr<MatrixBase> {
         if (mm_dense_ready(x, c)) return nullptr;

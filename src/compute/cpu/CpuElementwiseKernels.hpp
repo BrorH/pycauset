@@ -1,11 +1,11 @@
-// CpuSolver: element-wise add / subtract / multiply / divide (split from CpuSolver.cpp, review 4.2):
+// CpuSolver: element-wise add / subtract / multiply / divide (split from CpuSolver.cpp):
 // the kernels, internal to src/compute/cpu. Compiled per operator and per kind of result dtype
 // (CpuElementwise{Add,Subtract,Multiply}{Int,Float}.cpp, CpuElementwiseDivide.cpp; the entry
 // points, routing by result dtype, in CpuElementwise.cpp). Each unit defines `kIntegerUnit` and
 // `kIntegerWidth` (integer units: 1 for 8 / 16-bit results, 2 for 32 / 64-bit, the *IntWide.cpp
 // units; 0 for float units) before including this file and instantiates only its own dtypes: one
 // file for all four operators and twelve dtypes took 6 minutes and 7.1 GB to compile (session
-// 11), one integer unit for every width 3.6 GB (session 12).
+// 11), one integer unit for every width 3.6 GB.
 #pragma once
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -14,7 +14,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -61,7 +61,7 @@ namespace {
     // out[k] = tab[2 ua[k] + ub[k]] for unpacked bits (0 / 1 bytes): masks on the cells' bit
     // patterns (all ones where a bit is set), which vectorize; an index into tab is a gather per
     // element, and `?:` on floats became branches (random bits: X / Y of two closures 0.77 ->
-    // 2.2 ms at n = 1024; session 12). Exact for every T (no arithmetic on the values).
+    // 2.2 ms at n = 1024). Exact for every T (no arithmetic on the values).
     template <typename T>
     void pick4(const bool* __restrict ua, const bool* __restrict ub, uint64_t m, const T* tab, T* __restrict out) {
         static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
@@ -82,7 +82,7 @@ namespace {
 
     // pick4 over two bit rows of `len` bits from bit 0 of each. 1-byte cells: eight at a time by
     // masks from one byte of each row (kSpreadByte * 0xff: 0xff where the bit is set), no
-    // unpacking (int8 X + Y of two closures 0.37 -> 0.1 ms of row work at n = 1024; session 12).
+    // unpacking (int8 X + Y of two closures 0.37 -> 0.1 ms of row work at n = 1024).
     template <typename T>
     void pick4_bits(const uint64_t* wa, const uint64_t* wb, uint64_t len, const T* tab, T* __restrict out) {
         uint64_t k = 0;
@@ -133,7 +133,7 @@ namespace {
 
     // The AVX2 variant: the same loop, compiled for AVX2 (GCC / Clang `target`; the compiler
     // vectorises it) and chosen at run time by has_avx2(). It replaces eight hand-written
-    // intrinsic copies of `+ - * /` (review 3.4 C-15). Under MSVC the attribute is empty and this
+    // intrinsic copies of `+ - * /`. Under MSVC the attribute is empty and this
     // is the plain loop.
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
     #define PYCAUSET_AVX2_TARGET __attribute__((target("avx2")))
@@ -165,7 +165,7 @@ namespace {
     template<> inline SimdKernel<double> get_div_kernel<double>() { return has_avx2() ? avx2_binary<double, std::divides<>> : scalar_div<double>; }
 #endif
 
-    // Value bounds, measured while writing (PLAN F1.2): an integer result's exact extremes, one
+    // Value bounds, measured while writing: an integer result's exact extremes, one
 // min / max per written block while it is in cache, kept with the result (derived-value cache) so
 // the next integer operation needs no scan. Only when the cache is on (nothing would keep them).
 template <typename T>
@@ -296,7 +296,7 @@ namespace {
                 } else if constexpr (std::is_same_v<In, bool> && !std::is_same_v<T, bool> && has_raw_rows_v<bool, M> &&
                                      (std::is_arithmetic_v<T> || is_std_complex_v<T>)) {
                     // Bits counted in T (C / C, B + 1.5): unpacked to bytes, then cast (through
-                    // the double rows: 7.8 ms for a 1024 x 1024 B / B, NumPy 0.9; session 11).
+                    // the double rows: 7.8 ms for a 1024 x 1024 B / B, NumPy 0.9).
                     dst.resize((i1 - i0) * cols);
                     const uint64_t n = r1 - r0, tile = std::clamp<uint64_t>(n / 32, 1, 32);
                     if constexpr (std::is_same_v<M, DenseMatrix<bool>>) {
@@ -413,7 +413,7 @@ namespace {
         // Many rows: tiles of about 16K elements, each loaded and computed by one task in its own
         // cache-sized buffers. One pair of block buffers of 2^18 elements, fresh each call, cost
         // their page faults (more than the arithmetic: X / X of a 1024 x 1024 float64 triangle
-        // 2.1 ms, NumPy's dense 0.7; session 11).
+        // 2.1 ms, NumPy's dense 0.7).
         if (rows >= 64) {
             const T* pa = in_place_rows<T>(a, rows, cols);
             const T* pb = in_place_rows<T>(b, rows, cols);
@@ -473,7 +473,7 @@ namespace {
     // A float / complex packed operand whose logical stored elements are its stored values through
     // the view rule, element by element (a factor, conjugation; no window, not a transposed layout
     // other than a symmetric or diagonal one). Finite factors only (a structural zero times inf),
-    // and not antisymmetric (its diagonal reads +0 whatever the factor, F-078).
+    // and not antisymmetric (its diagonal reads +0 whatever the factor).
     bool stored_view(const MatrixBase& m) {
         if (m.is_subview() || is_integer_or_bit(m.get_data_type())) return false;
         const std::complex<double> f = m.get_scalar();
@@ -564,8 +564,7 @@ namespace {
 
         // Every kernel up to the dense ones below reads a structured class or a view over bits:
         // skipped outright for three dense matrices (their failing dynamic_casts, each a type-name
-        // strcmp across the shared libraries, were a quarter of a 2 x 2 A + B: 1.3 us, NumPy 0.3;
-        // session 12).
+        // strcmp across the shared libraries, were a quarter of a 2 x 2 A + B: 1.3 us, NumPy 0.3).
         const bool all_dense = a.get_structure() == Structure::DENSE && b.get_structure() == Structure::DENSE &&
                                result.get_structure() == Structure::DENSE;
         if (!all_dense) {
@@ -573,7 +572,7 @@ namespace {
         // symmetric-family result: above the diagonal each operand's cell is one of two values
         // (its `one` where its bit is set, `zero` where not, through its factor), so each stored
         // result cell is one of four, picked by the two bits; the diagonal is op(diagonals).
-        // Packing both operands first cost two n^2 passes (X + Y 3.2 ms at n = 1024; session 11).
+        // Packing both operands first cost two n^2 passes (X + Y 3.2 ms at n = 1024).
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
             // (lone / lzero: the cells below the diagonal, the mirror: negated for C - C^T.)
             struct Cells { T one, zero, diag, lone, lzero; const TriangularMatrix<bool>* bits; };
@@ -585,7 +584,7 @@ namespace {
                     // A transposed C - C^T is its negative (C + C^T its own transpose).
                     const std::complex<double> f = (m.is_transposed() && c->sign() < 0) ? -f0 : f0;
                     // (The cell type from the parameter, not the enclosing generic lambda's alias:
-                    // CLAUDE.md's MSVC rule, three integer instantiations since session 12.)
+                    // CLAUDE.md's MSVC rule, three integer instantiations.)
                     auto logical = [&](auto raw) -> T {
                         using U = decltype(raw);
                         T v = static_cast<T>(view_value(raw, f, false).real());
@@ -625,7 +624,7 @@ namespace {
                         const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
                         const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
                         // By bytes or unpacked blocks (a shift per element kept it scalar: X + Y
-                        // 0.53 ms at n = 1024, NumPy's bool or 0.12; atlas session 12).
+                        // 0.53 ms at n = 1024, NumPy's bool or 0.12).
                         pick4_bits(wa, wb, len, tab, z + 1);
                     });
                     return;
@@ -634,7 +633,7 @@ namespace {
             // A dense result (a symmetric and an antisymmetric closure: X + Y has no structure):
             // above the diagonal as above, below it the same four values of the mirrored cells,
             // picked by C^T's bits (one bit transpose per operand), op(diagonals) between. It went
-            // through the row reader: X + Y 4.7 ms at n = 1024, NumPy 0.12 (session 12).
+            // through the row reader: X + Y 4.7 ms at n = 1024, NumPy 0.12.
             auto* rd = dynamic_cast<DenseMatrix<T>*>(&result);
             if (rd && a_full && b_full && rows == cols && rows > 0 && is_plain(result) &&
                 result.get_structure() == Structure::DENSE && rd->base_cols() == cols) {
@@ -675,9 +674,9 @@ namespace {
         // Kernel: symmetric rows. Symmetric-family operands and result (symmetric / antisymmetric storage, of T or bits,
         // no window, factor or conjugation): the stored upper triangles row by row. A transposed
         // antisymmetric operand reads its stored values mirrored (K.T = -K) off the diagonal; a
-        // transposed symmetric one as stored; an antisymmetric result keeps a +0 diagonal (F-078).
+        // transposed symmetric one as stored; an antisymmetric result keeps a +0 diagonal.
         // K.T + K.T, K.T * K and S + S for a bool S ran per element: 10-15 ms at n = 1024,
-        // NumPy 0.1-1.0 (session 11).
+        // NumPy 0.1-1.0.
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
             auto sym_kind = [](Structure st) { return st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC; };
             auto* rs = dynamic_cast<SymmetricMatrix<T>*>(&result);
@@ -713,7 +712,7 @@ namespace {
                         const UB* y = reinterpret_cast<const UB*>(bb + sb->get_row_offset(i));
                         T* z = reinterpret_cast<T*>(zb + rs->get_row_offset(i));
                         const uint64_t len = rows - i;
-                        // An antisymmetric operand's diagonal is +0 whatever is stored (F-078).
+                        // An antisymmetric operand's diagonal is +0 whatever is stored.
                         T dx = sa->is_antisymmetric() ? T(0) : static_cast<T>(x[0]);
                         T dy = sb->is_antisymmetric() ? T(0) : static_cast<T>(y[0]);
                         if (fa && !sa->is_antisymmetric()) dx = neg(dx);
@@ -754,7 +753,7 @@ namespace {
         // Kernel: bit triangles. Two causal matrices (bit triangles of one layout) into a triangle of T (C + D, C - D,
         // C * D counted in an integer or float dtype): each stored row's two bits pick one of
         // the four values op(0 | 1, 0 | 1). Through int64 rows and a per-element write: C + D at
-        // n = 4000 took 100 ms, NumPy's int32 sum 20 (session 11).
+        // n = 4000 took 100 ms, NumPy's int32 sum 20.
         if constexpr (std::is_arithmetic_v<T> || is_std_complex_v<T>) {
             const auto* ta = dynamic_cast<const TriangularMatrix<bool>*>(&a);
             const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&b);
@@ -771,7 +770,7 @@ namespace {
                     const auto* bbytes = reinterpret_cast<const uint8_t*>(tb->data());
                     // The table as t0 + x c1 + y c2 + x y c3 (exact: its values are op of 0 / 1, small
                     // integers), over bits unpacked a byte at a time: vectorizes (a bit pair at a time
-                    // ran C + D at 0.3x NumPy's bool add, n = 1024; session 11).
+                    // ran C + D at 0.3x NumPy's bool add, n = 1024).
                     using A = std::conditional_t<std::is_integral_v<T>, int64_t, T>;
                     const A t0 = A(tab[0]), c1 = A(tab[2]) - t0, c2 = A(tab[1]) - t0, c3 = A(tab[3]) - A(tab[2]) - A(tab[1]) + t0;
                     ParallelFor(0, rows, [&](size_t i) {
@@ -861,8 +860,7 @@ namespace {
         // Kernel: packed narrow. Integer triangles or diagonals of one narrower element type U into
         // the value-bounds result T of the same layout (uint8 T - T2 is int16), all with the same
         // orientation and no other view: each stored row widened on read. Through the general
-        // kernel uint8 T - T2 took 0.95 ms at n = 1024, NumPy 0.05; int16 operands 0.19
-        // (atlas session 12).
+        // kernel uint8 T - T2 took 0.95 ms at n = 1024, NumPy 0.05; int16 operands 0.19.
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             auto as_stored = [&](const MatrixBase& m) {
                 return !m.is_subview() && m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated() &&
@@ -938,7 +936,7 @@ namespace {
                 }
                 // Views (stored_view): each stored element through the view rule, then the op.
                 // They read every logical element through the wide row reader (complex64
-                // S * 2.5 + S * 2.5 at n = 1024 6.4 ms, NumPy 1.4; session 11).
+                // S * 2.5 + S * 2.5 at n = 1024 6.4 ms, NumPy 1.4).
                 if constexpr (std::is_floating_point_v<T> || is_std_complex_v<T>) {
                     const std::complex<double> fa = a.get_scalar(), fb = b.get_scalar();
                     const bool ca = a.is_conjugated(), cb = b.is_conjugated();
@@ -996,7 +994,7 @@ namespace {
                 return;
             }
             
-            // Kernel: dense strided (F-043, F-049): each operand is read straight from storage,
+            // Kernel: dense strided: each operand is read straight from storage,
             // with transpose / offsets / broadcasting as index arithmetic and the scale factor and
             // conjugation applied in the inner loop. Exact for integers (no detour through
             // double), as fast as the plain path, tiled so transposed reads stay in cache.
@@ -1009,7 +1007,7 @@ namespace {
             if (res_plain && make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
                 T* res_data = res_dense->data();
                 constexpr uint64_t TILE = 64;
-                // The result's extremes measured while written (integers; PLAN F1.2), a block per task.
+                // The result's extremes measured while written (integers), a block per task.
                 BlockExtremes<T> ext(tiles_and_spans_tasks(rows, cols, TILE));
                 // Row tiles x column spans: a vector (one row) ran on one thread.
                 tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je, size_t task) {
@@ -1051,7 +1049,7 @@ namespace {
         }
 
         {
-            // Kernel: rows, structured results (every element type, complex included since session 10): the
+            // Kernel: rows, structured results (every element type, complex included): the
             // typed row reader over the stored positions; the virtual accessor only for operands
             // the reader cannot read.
             if (rows == cols) {
@@ -1092,8 +1090,7 @@ namespace {
                     auto* res_diag = dynamic_cast<DiagonalMatrix<T>*>(&result);
                     // Kernel: diagonals. Operands of the result's shape: each one's diagonal (the
                     // typed diagonal reader, any class and view), O(n). The rows kernel read all
-                    // n^2 elements for the n stored (bool D + D at n = 1024: 6.6 ms, NumPy's dense
-                    // 0.11; session 11).
+                    // n^2 elements for the n stored (bool D + D at n = 1024: 6.6 ms, NumPy's dense).
                     if (res_diag && a_full && b_full && rows == cols) {
                         using W = wide_of_t<T>;
                         std::vector<W> da(rows), db(rows);
@@ -1145,8 +1142,8 @@ const char* dtype_tag(DataType d) {
 }
 
 // The contiguous fast path (try_fast_simd) for the types that had it (the AVX2 kernels are
-// float / double; the rest are the auto-vectorized loops). Kept as it was; review 3.4 C-15 asks
-// whether the hand-written kernels are needed at all (timing pass).
+// float / double; the rest are the auto-vectorized loops). Kept as it was; whether the
+// hand-written kernels are needed at all is open (a timing question).
 template <typename T>
 constexpr bool has_fast_path(EwOp op) {
     if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) return true;
@@ -1167,7 +1164,7 @@ SimdKernel<T> fast_kernel(EwOp op) {
 }
 
 // One templated element-wise kernel for every result dtype and the four operators: the four
-// per-dtype if-ladders it replaces were 65 lines each (review 3.4 C-15). The result dtype
+// per-dtype if-ladders it replaces were 65 lines each. The result dtype
 // selects the element type; the operands are read through binary_op_impl's typed readers.
 template <EwOp op, typename F>
 void elementwise(const char* name, const MatrixBase& a, const MatrixBase& b, MatrixBase& result, F f) {

@@ -1,4 +1,4 @@
-// Comparisons for every dtype, structure and view (review F-128; protocol: Adding Operations):
+// Comparisons for every dtype, structure and view (protocol: Adding Operations):
 // the entry. The kernels are in CompareKernels.hpp (its header comment has the design), compiled
 // once per operator (for build time); each call goes to its operator's unit.
 #include "pycauset/math/Compare.hpp"
@@ -77,7 +77,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // Normaliser rule: -x op -y is x mirror(op) y (negation is exact and reverses the order; a
     // NaN compares the same either way). Two negated real operands (an antisymmetric A^T is the
     // view -A, as is -X) compare their stored values, which the bulk kernels read without a
-    // view: A.T < B.T int8 at n = 1024 went the general way, 5 ms, NumPy 0.11 (session 11).
+    // view: A.T < B.T int8 at n = 1024 went the general way, 5 ms, NumPy 0.11.
     auto negated = [](const MatrixBase& m) {
         const DataType d = m.get_data_type();
         return m.get_scalar() == std::complex<double>(-1.0, 0.0) && !m.is_conjugated() && !is_complex_dtype(d) &&
@@ -87,7 +87,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // bit's differing from a clear bit's), in one orientation: their values order as their bits
     // do (the same operator when a set bit's value is the larger, the mirrored one otherwise),
     // so the bit matrices themselves compare (the causal kernels). (2.5 C) < (2.5 D) went through
-    // a packed float64 copy of each: 3-3.8 ms at n = 1024, NumPy 0.64 (session 11).
+    // a packed float64 copy of each: 3-3.8 ms at n = 1024, NumPy 0.64.
     if (const auto ca = cast_cells(a), cb = cast_cells(b); ca && cb && a.rows() == b.rows() && a.cols() == b.cols() &&
         a.is_transposed() == b.is_transposed() && ca->one == cb->one && ca->zero == cb->zero && ca->diag == cb->diag &&
         std::isfinite(ca->one) && std::isfinite(ca->zero) && std::isfinite(ca->diag) && ca->one != ca->zero &&
@@ -100,7 +100,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // a clear bit's, the diagonal's or a structural 0 below it; when the last three compare alike
     // (strict triangles: no diagonal shift), the result is the bits, their complement, or one value:
     // the bits compared with 0 (C != 0, C == 0, C >= 0, C < 0) through the causal kernels. It was
-    // a packed float64 copy first ((2.5 C) >= 1 at n = 1024 1.15 ms, NumPy 0.34; session 11).
+    // a packed float64 copy first ((2.5 C) >= 1 at n = 1024 1.15 ms, NumPy 0.34).
     if (b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1) && !is_complex_dtype(b.get_data_type())) {
         if (const auto ca = cast_cells(a); ca && !ca->bits->has_diagonal() && ca->diag == 0.0 &&
                                            std::isfinite(ca->one) && std::isfinite(ca->zero)) {

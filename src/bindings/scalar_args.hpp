@@ -19,7 +19,7 @@ inline bool is_numpy_scalar(const py::handle& obj) {
     return py::isinstance(obj, PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("generic")));
 }
 
-// --- Scalar arguments (F-001/F-002) -------------------------------------------------
+// --- Scalar arguments -------------------------------------------------
 // Converts a Python int: exactly in [INT64_MIN, UINT64_MAX]; beyond, a float marked
 // `beyond_64_bits` (scalar_op raises OverflowError for integer matrices, as NumPy 2; with a
 // float matrix it is a float, so float64 M + 2**64 works; it raised before the dtype was known).
@@ -45,7 +45,7 @@ inline pycauset::ScalarArg scalar_arg_from_pyint(const py::handle& obj) {
 // True if `obj` is a Python bool/int/float/complex or a NumPy scalar; fills `out`.
 inline bool to_scalar_arg(const py::handle& obj, pycauset::ScalarArg& out) {
     PyObject* p = obj.ptr();
-    // A bool is a bool operand (review 3.6 C-13): B * True is bool, as B * B; it was an int, so
+    // A bool is a bool operand: B * True is bool, as B * B; it was an int, so
     // B * True was int32.
     if (PyBool_Check(p)) {
         out = pycauset::ScalarArg::from_int64(p == Py_True ? 1 : 0);
@@ -56,7 +56,7 @@ inline bool to_scalar_arg(const py::handle& obj, pycauset::ScalarArg& out) {
     if (PyLong_Check(p)) { out = scalar_arg_from_pyint(obj); return true; }
     // NumPy scalars before Python float / complex: np.float64 and np.complex128 are subclasses
     // of those and were taken as weak Python scalars (float32 matrix + np.float64(1) stayed
-    // float32; NumPy gives float64, review 3.3 C-4).
+    // float32; NumPy gives float64).
     if (!PyFloat_CheckExact(p) && !PyComplex_CheckExact(p) && is_numpy_scalar(obj)) {
         const pycauset::DataType dt = pycauset_bindings::dtype_from_numpy(obj.attr("dtype").cast<py::dtype>());
         if (dt == pycauset::DataType::UNKNOWN) return false;

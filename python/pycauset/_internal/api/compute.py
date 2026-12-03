@@ -203,7 +203,7 @@ def matmul(a: Any, b: Any) -> Any:
     matrix_power : repeated products
     [[guides/Lazy Evaluation.md|Lazy Evaluation]]
     """
-    # The one debug line for a product (the `@` operator has no Python layer; review 3.8 C-21:
+    # The one debug line for a product (the `@` operator has no Python layer:
     # a wrapper on `@` and this function both logged it).
     if _debug_enabled():
         _debug(f"matmul {_matrix_desc(a)} @ {_matrix_desc(b)}")

@@ -169,7 +169,7 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
     }
     // A closure C +- C^T or a cast view k * C over causal bits (unmaterialized, an integer factor):
     // the same bits with its cell values (the factor applied, exact: they are values of the
-    // narrower dtype) in dt, still a view (session 12, PLAN F1.4b: int8 closures widen, X * 300).
+    // narrower dtype) in dt, still a view (int8 closures widen, X * 300).
     // The conversion wrote the packed matrix out.
     if (auto v = widen_bit_view(m, dt)) return v;
     auto w = convert(m, dt, Keep::Structure);

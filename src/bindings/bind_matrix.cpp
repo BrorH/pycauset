@@ -151,8 +151,8 @@ py::object export_numpy(const MatrixBase& mat) {
                        rows == mat.base_rows() && cols == mat.base_cols() &&
                        dynamic_cast<const pycauset::BitClosureMatrix*>(&mat) == nullptr;
     std::unique_ptr<MatrixBase> h;
-    // Pin the storage across the GIL release: another thread's close() frees it otherwise
-    // (review 3.7 C-4). The reads go through the pinned mapper's memory.
+    // Pin the storage across the GIL release: another thread's close() frees it otherwise.
+    // The reads go through the pinned mapper's memory.
     (void)mat.require_mapper();  // closed: ValueError
     const std::shared_ptr<MemoryMapper> keep = mat.shared_mapper();
     // A causal matrix: its rows unpacked straight from the triangle (zeros before each row's
@@ -190,7 +190,7 @@ py::object export_numpy(const MatrixBase& mat) {
     if (dt == DataType::COMPLEX_FLOAT16) {
         py::array_t<std::complex<float>> out(shape);
         std::complex<float>* dst = out.mutable_data();
-        // NumPy has no complex32: complex64, exactly (review RESTRUCTURE 3.1 item 10).
+        // NumPy has no complex32: complex64, exactly.
         const pycauset::complex_half* p = static_cast<const pycauset::DenseMatrix<pycauset::complex_half>&>(src).data();
         maybe_without_gil(rows * cols, {}, [&] {
             pycauset::ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
@@ -207,11 +207,11 @@ py::object export_numpy(const MatrixBase& mat) {
     return out;
 }
 
-// Matrix arithmetic, the single operator path (PLAN 4.3): `a op other` (`other op a` when
+// Matrix arithmetic, the single operator path: `a op other` (`other op a` when
 // reflected) for another matrix, any Python/NumPy scalar, or a NumPy array. Scalars go to
 // scalar_op (NumPy result dtypes, exact integers, O(1) float views); matrices to the
 // element-wise ops. Anything else returns NotImplemented (e.g. BlockMatrix handles it).
-// One matmul binding path (review 4.3): `@`, `.matmul`, `pycauset._native.matmul` and NumPy
+// One matmul binding path: `@`, `.matmul`, `pycauset._native.matmul` and NumPy
 // operands all come here. The warnings are advisory and never change the result.
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
@@ -238,7 +238,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     } else if (pycauset::ScalarArg s; to_scalar_arg(other, s)) {
         // A NumPy scalar of another float width (float64 M * np.float32(0.5) is float32): the same
         // notice as for two matrices (DType System §9). It fired only for a scalar wider than the
-        // matrix (review 3.7 C-10).
+        // matrix.
         if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
         auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
         if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == pycauset::ScalarArg::Kind::Int, out->get_data_type());
@@ -246,7 +246,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     } else if (py::isinstance<py::array>(other)) {
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
     } else if (py::isinstance<VectorBase>(other)) {
-        // A 1-D operand broadcasts as a row, as in NumPy (F-102): the vector's 1 x n view.
+        // A 1-D operand broadcasts as a row, as in NumPy: the vector's 1 x n view.
         b = std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
     } else {
         return py::reinterpret_borrow<py::object>(Py_NotImplemented);
@@ -286,7 +286,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly("is_temporary", &MatrixBase::is_temporary)
         .def("close", &MatrixBase::close)
         // Read-ahead / drop hints for the whole storage. The accelerator is looked up per call:
-        // a handle kept in Python dangled after the next storage swap (review 3.1 C-16).
+        // a handle kept in Python dangled after the next storage swap.
         .def("_io_prefetch", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->prefetch(0, SIZE_MAX);
         })
@@ -295,7 +295,7 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def("hint", &MatrixBase::hint, py::arg("hint"))
         .def_property_readonly("seed", &MatrixBase::get_seed)
-        // The view flags are read-only (review 3.7 C-8: set_scalar(0.5) on an int32 matrix gave five
+        // The view flags are read-only (set_scalar(0.5) on an int32 matrix gave five
         // readers five answers); persistence restores conjugation through `_restore_conjugated`
         // (the factor and transpose come with the storage, `_open_storage`).
         .def_property_readonly("scalar", &MatrixBase::get_scalar)
@@ -334,7 +334,7 @@ void bind_matrix_classes(py::module_& m) {
                     throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
                 }
                 // Conjugating real values changes nothing: no flag (it sent every kernel down its
-                // view path: a bool vector's conj / itself 13.5 ms, plain 4.8; session 11).
+                // view path: a bool vector's conj / itself 13.5 ms, plain 4.8).
                 m->set_conjugated(is_complex_dtype(mat.get_data_type()) && !mat.is_conjugated());
                 return std::shared_ptr<MatrixBase>(static_cast<MatrixBase*>(out.release()));
             })
@@ -343,7 +343,7 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def_property_readonly("size", &MatrixBase::size, "Number of elements (rows * cols), as NumPy's ndarray.size.")
         .def_property_readonly("ndim", [](const MatrixBase&) { return 2; }, "Number of dimensions (2), as NumPy's ndarray.ndim.")
-        .def("__len__", [](const MatrixBase& m) { return m.rows(); })  // NumPy: len is shape[0] (review 3.8 C-19)
+        .def("__len__", [](const MatrixBase& m) { return m.rows(); })  // NumPy: len is shape[0]
         .def("rows", &MatrixBase::rows)
         .def("cols", &MatrixBase::cols)
         .def("_to_numpy_fast", [](const MatrixBase& mat, bool allow_huge) -> py::object {
@@ -354,7 +354,7 @@ void bind_matrix_classes(py::module_& m) {
         }, py::arg("allow_huge") = false)
         .def("trace", [](const MatrixBase& mat) { return pycauset_bindings::reduction_to_py(pycauset::trace(mat)); })
         .def("_determinant", [](const MatrixBase& mat) -> py::object {  // pc.det
-            // NumPy kinds: complex for complex matrices, float otherwise (F-059).
+            // NumPy kinds: complex for complex matrices, float otherwise.
             const std::complex<double> d = without_gil({&mat}, [&] { return pycauset::determinant(mat); });
             const DataType dt = mat.get_data_type();
             const bool cplx = is_complex_dtype(dt) || mat.get_scalar().imag() != 0.0;
@@ -414,7 +414,7 @@ void bind_matrix_classes(py::module_& m) {
         .def(
             "__neg__",
             [](const MatrixBase& a) {
-                // F-002: unary minus (wraps for unsigned ints like NumPy; bit/bool raises).
+                // unary minus (wraps for unsigned ints like NumPy; bit/bool raises).
                 return std::shared_ptr<MatrixBase>(pycauset::negate(a).release());
             },
             py::is_operator())
@@ -444,7 +444,7 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("limit"));
 
     // ------------------------------------------------------------------------------------
-    // One Python class per structure; the dtype is an attribute (RESTRUCTURE 3.1 item 4).
+    // One Python class per structure; the dtype is an attribute.
     // Every method is generic over dtype through pycauset::visit_matrix (DTypeDispatch.hpp);
     // the polymorphic type hook in bindings_common.hpp maps each object to its class.
     // ------------------------------------------------------------------------------------
@@ -475,7 +475,7 @@ void bind_matrix_classes(py::module_& m) {
                 }
             });
         }, py::arg("value"))
-        // Comparisons: element-wise, a bool matrix (review F-128: `M == M2` was Python's identity
+        // Comparisons: element-wise, a bool matrix (`M == M2` was Python's identity
         // test). Defining __eq__ makes the class unhashable, as NumPy's arrays.
         // NumPy's truth value: one element is its value; more (or none) is ambiguous. It was
         // always True, so `if A == B:` passed for unequal matrices.
@@ -511,8 +511,7 @@ void bind_matrix_classes(py::module_& m) {
             const auto mp = mat.shared_mapper();
             return mp && mp->is_pending();
         }, "Internal: the storage is a lazy product not computed yet (asking for its file computes it).");
-        // (matmul / eig / eigvals / eigh / eigvalsh methods duplicated the module functions: gone,
-        // review 3.7 C-14.)
+        // (matmul / eig / eigvals / eigh / eigvalsh methods duplicated the module functions: gone.)
 
     // --- DenseMatrix ---------------------------------------------------------------------
     py::class_<pycauset::DenseMatrixBase, MatrixBase, std::shared_ptr<pycauset::DenseMatrixBase>>(
@@ -638,7 +637,7 @@ void bind_matrix_classes(py::module_& m) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
         }
         // A window's file must hold the window, not the whole storage it looks into (the view
-        // record has no offsets): saving A[1:4, 1:4] stored all of A (F-072).
+        // record has no offsets): saving A[1:4, 1:4] stored all of A.
         if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::write_out(*mat).release());
         return mat;
     }, py::arg("matrix"));
@@ -720,7 +719,7 @@ void bind_matrix_classes(py::module_& m) {
     }, py::arg("obj"), "Internal: the storage structure name ('dense', 'triangular', ...).");
 
     // The native NumPy importer (internal: pycauset.asarray is the facade, which also takes lists
-    // and pycauset objects, review 3.7 C-14).
+    // and pycauset objects).
     m.def("_asarray", [](const py::array& array) -> py::object {
         if (array.ndim() == 1) return py::cast(vector_from_numpy(array));
         if (array.ndim() == 2) return py::cast(matrix_from_numpy(array));
@@ -807,7 +806,7 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("k"));
 
     // The matrix inverse (pycauset.inv). NumPy's `invert` is bitwise NOT, so there is no
-    // .invert() / .inverse() method (review 3.8 C-7).
+    // .invert() / .inverse() method.
     m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
           py::arg("a"));  // one entry (LinearAlgebra.cpp)
 

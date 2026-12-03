@@ -1,5 +1,5 @@
 #pragma once
-// Derived-value algebra (PLAN L4; maintainer decision, session 12): a whole-matrix quantity of a
+// Derived-value algebra: a whole-matrix quantity of a
 // view answered from the same quantity of another view of the same storage, when one is
 // cached, instead of computing it. Two views of one storage S are m = k * op(S) and
 // m0 = k0 * op0(S) (op: conjugation and transposition flags; k the factor, for a closure or

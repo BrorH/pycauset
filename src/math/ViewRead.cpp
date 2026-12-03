@@ -1,4 +1,4 @@
-// Typed readers for every matrix class with the view applied once (review PLAN N.2): the
+// Typed readers for every matrix class with the view applied once: the
 // shared entry points. The readers themselves (templates over the wide type) are in
 // ViewReadKernels.hpp, compiled once per wide type in ViewRead{Int64,Float64,Complex128}.cpp.
 #include "pycauset/math/ViewRead.hpp"

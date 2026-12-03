@@ -1,10 +1,10 @@
-// CpuSolver: matmul kernels and gemm (split from CpuSolver.cpp, review 4.2).
+// CpuSolver: matmul kernels and gemm (split from CpuSolver.cpp).
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -55,8 +55,8 @@ void set_num_threads(size_t n) {
 }
 
 void init_thread_budget() {
-    // One count for every BLAS call, set here and by set_num_threads only (review PLAN 6.2,
-    // F-014): the budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may
+    // One count for every BLAS call, set here and by set_num_threads only:
+    // the budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may
     // use), as NumPy's OpenBLAS uses. GEMMs used to raise the count around each call and LAPACK
     // to default to 8: a process-wide setting changed while other Python threads (the GIL is
     // released) were inside OpenBLAS, which OpenBLAS does not support.
@@ -198,8 +198,7 @@ namespace {
 
     // B^T as packed rows (n x k bits, `wpr` words each) from B's packed words, set bits only, in
     // parallel over blocks of 64 rows of B (each block writes its own word of every B^T row). B is
-    // plain (the caller writes views out). It read every element through b.get(), serially
-    // (review 3.4 C-16).
+    // plain (the caller writes views out). It read every element through b.get(), serially.
     std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
         const uint64_t k = b.rows(), n = b.cols();
         auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
@@ -247,7 +246,7 @@ namespace {
         // Only supported for Float/Double where we have BLAS
         if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
             // BLAS on the operands' storage, mapped or not (out of core the OS pages; a RAM
-            // check here chose between this and the same dgemm further down, review 3.5 C-6).
+            // check here chose between this and the same dgemm further down).
             // No pinning (VirtualLock): it cost ~1-2 ms per call at n = 1024 for nothing on CPU.
             {
                 const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
@@ -360,7 +359,7 @@ namespace {
         // Policy: never silently wrap, never silently widen output storage. A product of two
         // 64-bit values always fits in 128 bits; the sum is checked; the result must fit T.
         // (An int64 accumulator multiplied unchecked: [[2**31]] @ [[2**32]] wrapped to -2**63,
-        // and uint64 values >= 2**63 were read as negative; review 3.6 C-1.)
+        // and uint64 values >= 2**63 were read as negative.)
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             size_t block_size = 64;
             const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
@@ -399,7 +398,7 @@ namespace {
             });
 
             // The entry writes integer operands out (the 128-bit sums read raw storage): a view
-            // factor here would be dropped, so it is a contract violation (review 3.4 C-18).
+            // factor here would be dropped, so it is a contract violation.
             if (a_dense->get_scalar() != std::complex<double>(1.0, 0.0) || b_dense->get_scalar() != std::complex<double>(1.0, 0.0))
                 throw std::logic_error("integer matmul kernel: operands must carry no view factor");
             c_dense->set_scalar(1.0);
@@ -447,7 +446,7 @@ namespace {
         if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
             // A conjugated operand is BLAS's conj op (ConjNoTrans / ConjTrans) and contributes
             // conj(its factor): conj(raw s) = conj(raw) conj(s). It was written out first (a
-            // conj(A) @ conj(B) at n = 384 2.5x NumPy's time; session 11).
+            // conj(A) @ conj(B) at n = 384 2.5x NumPy's time).
             const bool ca = a_dense->is_conjugated(), cb = b_dense->is_conjugated();
             if ((ca || cb) && t_c) throw std::logic_error("complex matmul kernel: a conjugated operand needs a plain result");
             if (!t_c) {
@@ -504,7 +503,7 @@ namespace {
 }  // namespace
 
 namespace {
-// Exact integer matmul through float64 BLAS (F-055). If every |a| <= A, |b| <= B and
+// Exact integer matmul through float64 BLAS. If every |a| <= A, |b| <= B and
 // k * A * B < 2^53, every product and partial sum is an integer that double represents
 // exactly, so dgemm returns the exact result in any summation order. The bound is MEASURED
 // on the operands (an O(n^2) pass next to the O(n^3) product), never estimated. Returns
@@ -519,7 +518,7 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     StridedReader<double> ra, rb;
     if (!make_strided_reader(a, m, k, ra) || !make_strided_reader(b, k, n, rb)) return false;
     // Work buffers are storage, placed like any new object (protocol §7: no operand-size heap
-    // copies; review 3.4 C-16). Each is written in full before it is read.
+    // copies). Each is written in full before it is read.
     std::unique_ptr<DenseMatrix<double>> Abuf, Bbuf, Cbuf;
     {
         UninitializedStorage u;
@@ -625,7 +624,7 @@ auto pick_row_axpy() -> void (*)(Acc*, Acc, const T*, uint64_t) {
 // float / double triangles through BLAS ?trmm: B unpacked dense (zeros below its triangle) and
 // multiplied in place by A's upper triangle (A's diagonal zero when strictly triangular), the
 // product's upper part packed into C. Twice the minimum flops, at BLAS speed: n = 2000 float64
-// 121 -> ~20 ms (NumPy's dense product 54; session 11). Not for small n (the row kernel wins)
+// 121 -> ~20 ms (NumPy's dense product 54). Not for small n (the row kernel wins)
 // or when the dense scratch (two n x n) would pass 2 GiB (large, file-backed operands keep the
 // packed row kernel).
 template <typename T>
@@ -700,9 +699,9 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     char* c_base = reinterpret_cast<char*>(C->data());
     // Row i sums a_ik * (row k of B) over k >= i into acc, then checks and stores it. Integers:
     // Checked = false sums in plain int32 / int64 when no partial sum can leave it (max|a|
-    // max|b| n below 2^31 / 2^63, checked once up front); otherwise 128 bits with a checked add
-    // (review 3.6 C-1). The checked add ran for every product (10x NumPy's float32 route on
-    // causal powers, PLAN 6.5).
+    // max|b| n below 2^31 / 2^63, checked once up front); otherwise 128 bits with a checked add.
+    // The checked add ran for every product (10x NumPy's float32 route on
+    // causal powers).
     auto run = [&]<typename Acc, bool Checked>() {
         auto* axpy = pick_row_axpy<Acc, T>();
         ParallelFor(0, n, [&](size_t i) {
@@ -777,7 +776,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     if (!A || !B || !C) return false;
     if (C->is_transposed()) throw std::invalid_argument("CpuSolver::matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
-    using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact (review 3.6 C-1)
+    using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact
     const uint64_t m = A->rows(), k = A->cols(), n = B->cols();
     const bool a_packed = !A->is_transposed();
     const bool b_rows = !B->is_transposed();
@@ -873,11 +872,11 @@ void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
 
 // Path counts: strictly upper TriangularMatrix<bool> x strictly upper TriangularMatrix<bool> ->
 // strictly upper TriangularMatrix<O>, O the value-bounds dtype dispatch_matmul chose (a count is
-// at most n - 2: int8 / int16 / int32; PLAN F1.4b). Row i of the product, stored as columns
+// at most n - 2: int8 / int16 / int32). Row i of the product, stored as columns
 // i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
 // (in place in C's row for int32, in a row buffer narrowed on the way out otherwise). It was a
 // method of the bit class that walked every set bit of every added row and stored each count
-// through set() (2.8x NumPy's float32 route at n = 256, PLAN 6.5).
+// through set() (2.8x NumPy's float32 route at n = 256).
 template <typename O>
 bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = dynamic_cast<const TriangularMatrix<bool>*>(&a);
@@ -946,7 +945,7 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     // triangle out once for both). The product is symmetric and its rows are dot products of one
     // set of packed rows: M's rows for M M^T (no copy at all), M's columns for M^T M (one bit
     // transpose). Each operand was written out apart and B transposed again: C.T @ C at n = 4000
-    // 91 ms (session 11).
+    // 91 ms.
     if (A->shared_mapper() && A->shared_mapper() == B->shared_mapper() && A->is_transposed() != B->is_transposed() &&
         !A->is_subview() && !B->is_subview() && A->rows() == B->cols()) {
         const DenseMatrix<bool>& plain = A->is_transposed() ? *B : *A;  // the stored orientation
@@ -962,7 +961,7 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     }
     // The popcount kernel reads rows of A and columns of B as packed words: a transposed
     // operand gets one typed O(n^2) plain copy (the per-element O(n^3) branch this replaced
-    // took 104 ms vs NumPy 1.4 ms at n = 384, F-083).
+    // took 104 ms vs NumPy 1.4 ms at n = 384).
     // (write_out: the typed row reader, a block of rows at a time; it was get / set per element.)
     std::unique_ptr<MatrixBase> ha = A->is_transposed() ? write_out(*A) : nullptr;
     std::unique_ptr<MatrixBase> hb = B->is_transposed() ? write_out(*B) : nullptr;

@@ -41,7 +41,7 @@ inline T from_double(double v) {
 
 
 // ---------------------------------------------------------------------------
-// Wrapping arithmetic (F-006). Integer + - * use two's-complement wraparound,
+// Wrapping arithmetic. Integer + - * use two's-complement wraparound,
 // matching NumPy and the documented PyCauset policy, but WITHOUT signed-overflow
 // undefined behaviour: the operation is carried out in the unsigned type of the
 // (promoted) result, where wraparound is defined, then converted back (well
@@ -114,7 +114,7 @@ struct WrapMultiplies {
     }
 };
 
-// --- Integer scale factors on views (LAZY.md L1, F-042) ---------------------------------
+// --- Integer scale factors on views ---------------------------------
 // An integer view stores its factor k in the object's complex<double> scalar slot. It is
 // only ever an integer with |k| <= 2^53, so the double is exact.
 inline constexpr double kMaxExactIntFactor = 9007199254740992.0;  // 2^53

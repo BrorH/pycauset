@@ -1,7 +1,7 @@
 // Internal to src/math: the typed readers for every matrix class with the view applied once
-// (review PLAN N.2), as templates over the wide type W. Compiled once per W, in
+//, as templates over the wide type W. Compiled once per W, in
 // ViewReadInt64.cpp / ViewReadFloat64.cpp / ViewReadComplex128.cpp (one file for all three took
-// 225 s and 5 GB to compile; session 11, build-time work).
+// 225 s and 5 GB to compile).
 #pragma once
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -62,8 +62,7 @@ inline W logical_of(const In& raw, std::complex<double> s, bool conj) {
 
 // out[q] = logical_of<W>(src[q], s, conj) for q < len. Half-precision storage converts a span
 // at a time (F16C where present: halves_to_floats), then the view rule on the same values; one
-// element at a time it was most of a complex32 sum (4.5 ms at n = 1024, NumPy's complex64 0.44;
-// session 11).
+// element at a time it was most of a complex32 sum (4.5 ms at n = 1024, NumPy's complex64 0.44).
 template <typename W, typename In>
 inline void logical_span(const In* __restrict src, W* __restrict out, uint64_t len, std::complex<double> s, bool conj) {
     if constexpr (std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>) {
@@ -101,7 +100,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     if constexpr (has_raw_rows_v<In, Src>) {
         // A few long rows (a vector is one row, Adding Operations §7): the stored values in one
         // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
-        // vector on one thread (a scaled float64 vector read 1.8 ms; session 11).
+        // vector on one thread (a scaled float64 vector read 1.8 ms).
         if (i1 - i0 < 32 && (i1 - i0) * cols >= (uint64_t{1} << 19)) {
             if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
                 // Dense storage (windows, transposes): straight from it, no copy of the rows (an
@@ -165,7 +164,7 @@ inline bool typed_readable(const MatrixBase& a) {
 }
 
 // Structural zeros under a non-finite factor: the view rule gave the stored zero times inf / nan
-// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero; maintainer, session 12). A
+// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero). A
 // finite factor gives the same value either way, so only a non-finite one is patched.
 template <typename W, typename Src>
 void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
@@ -206,7 +205,7 @@ bool rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
 
 // Elements (r0 + i, c0 + i), i < n: dense storage by a strided walk (windows and transposes as
 // index arithmetic; the typed get() per element reached the storage through a call each time:
-// trace of a 1024 x 1024 float64 matrix 6 us, NumPy 1.4; session 11), other classes by get().
+// trace of a 1024 x 1024 float64 matrix 6 us, NumPy 1.4), other classes by get().
 template <typename W, typename Src>
 void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
     const std::complex<double> s = a.get_scalar();
@@ -244,7 +243,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                          !std::is_same_v<In, bool>) {
         // Packed rows start at their diagonal element (a strict triangle stores none): the main
         // diagonal is each row's first stored value, read by offset (get() bounds-checked and
-        // located each one: trace of a 1024 triangle 9.6 us, NumPy 1.4; session 11).
+        // located each one: trace of a 1024 triangle 9.6 us, NumPy 1.4).
         bool none = anti;
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) none = !typed.has_diagonal();
         if (r0 != c0 || n == 0) {

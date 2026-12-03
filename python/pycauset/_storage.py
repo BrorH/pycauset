@@ -11,7 +11,7 @@ def _normalize(path: Path) -> Path:
 # The engine names its temporary backing files <prefix>_<pid>_<n>.pycauset-tmp
 # (StorageUtils.cpp). The sweep deletes only names of exactly that form, directly in the storage
 # root: it used to delete every *.tmp / *.raw_tmp file below the root, recursively, whoever made
-# it (review 3.8 C-1).
+# it.
 TEMP_SUFFIX = ".pycauset-tmp"
 _TEMP_NAME = re.compile(r"^[A-Za-z0-9_]*?_(\d+)_\d+" + re.escape(TEMP_SUFFIX) + "$")
 

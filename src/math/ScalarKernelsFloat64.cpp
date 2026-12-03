@@ -1,4 +1,4 @@
-// The scalar-op kernels (ScalarKernels.hpp) for the result type double, dense sources (split for compile memory, session 12).
+// The scalar-op kernels (ScalarKernels.hpp) for the result type double, dense sources (split for compile memory).
 #include "ScalarKernels.hpp"
 
 namespace pycauset::detail {

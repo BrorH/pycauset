@@ -166,7 +166,7 @@ decltype(auto) call_as(Base& obj, F&& f) {
 
 // ------------------------------------------------------------------ the catalogue
 // Which (structure, element type) pairs exist, and which class holds each. This is the ONLY
-// place that decides (review N.5.1): ObjectFactory, visit_matrix, loading (open_matrix) and
+// place that decides: ObjectFactory, visit_matrix, loading (open_matrix) and
 // the constructor bindings all go through it. To offer a new pair, change `offered` (and make
 // the class template work for the element type); see protocols/Adding Types.md.
 template <Structure S, typename T>
@@ -179,7 +179,7 @@ constexpr bool offered() {
                          S == Structure::SYMMETRIC) {
         return true;
     } else if constexpr (S == Structure::ANTISYMMETRIC) {
-        return signed_like;  // A(j,i) = -A(i,j) needs negation (F-065)
+        return signed_like;  // A(j,i) = -A(i,j) needs negation
     } else if constexpr (S == Structure::HERMITIAN || S == Structure::SKEW_HERMITIAN) {
         return cplx;  // for real dtypes these are symmetric / antisymmetric
     } else {
@@ -226,7 +226,7 @@ inline bool is_offered(Structure s, DataType dt) {
 }
 
 // Structure-specific construction options (one struct, so nothing is dropped on the way:
-// a lost has_diagonal read shifted values, F-064 / F-076).
+// a lost has_diagonal read shifted values).
 struct MatrixOptions {
     bool has_diagonal = false;  // TRIANGULAR only
 };
@@ -328,7 +328,7 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     const Structure s = m.get_structure();
     const DataType dt = m.get_data_type();
     // Closure views (LAZY.md L2b) are symmetric/antisymmetric int8 / int16 / int32, float64 or
-    // complex128 with bit storage. Cast views k * C (LAZY.md L1) are triangular int8 / int16 /
+    // complex128 with bit storage. Cast views k * C are triangular int8 / int16 /
     // int32 or float64 with bit storage.
     if (s == Structure::TRIANGULAR) {
         if (dt == DataType::INT8) {

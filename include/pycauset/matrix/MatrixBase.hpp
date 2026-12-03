@@ -71,7 +71,7 @@ public:
 
     // A window into larger storage: offset, or fewer rows/cols than the storage. Kernels that
     // read storage directly must treat a subview as non-plain (a [0:3, 0:3] window has no
-    // offset but a different row stride: F-062).
+    // offset but a different row stride).
     bool is_subview() const {
         return row_offset_ != 0 || col_offset_ != 0 || logical_rows_ != get_rows() || logical_cols_ != get_cols();
     }
@@ -112,7 +112,7 @@ public:
 
     // O(1) scaled view sharing storage: clone() keeps every view flag (transpose, conjugation,
     // window), then the factor is scaled. value = conj?(raw * s), so scaling the value by f
-    // scales s by conj(f) under a pending conjugation (F-071). Structured classes use this
+    // scales s by conj(f) under a pending conjugation. Structured classes use this
     // instead of hand-built copies, which dropped the conjugation flag (A.conj() * 0.5).
     std::unique_ptr<MatrixBase> scaled_clone(double f) const {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
@@ -122,7 +122,7 @@ public:
     // O(1) views sharing this object's storage, with its whole view state (window, offsets,
     // transposition, conjugation, factor) kept: one implementation for every
     // class (hand-built copies passed the transposed shape as the storage shape and dropped
-    // windows, F-097).
+    // windows).
     std::unique_ptr<MatrixBase> scaled_clone(std::complex<double> f) const {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
         out->set_scalar(compose_factors(get_scalar(), is_conjugated() ? std::conj(f) : f));
@@ -137,7 +137,7 @@ public:
     virtual std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const = 0;
 
 protected:
-    // No in-object result caches (F-081); the planned derived-value cache lives on the storage
+    // No in-object result caches; the planned derived-value cache lives on the storage
     // (review/features/DERIVED_CACHE.md).
 
     void set_view(uint64_t logical_rows, uint64_t logical_cols, uint64_t row_offset, uint64_t col_offset) {

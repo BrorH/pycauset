@@ -59,7 +59,7 @@ def ensure_export_allowed(obj: Any, *, allow_huge: bool, ceiling_bytes: int | No
     if allow_huge:
         return
 
-    # By size only (F-016), as the engine's guard (numpy_export_guard.hpp): RAM or file backing
+    # By size only, as the engine's guard (numpy_export_guard.hpp): RAM or file backing
     # does not matter. With a ceiling, above it raises; without one, not fitting in free RAM.
     est = estimate_materialized_bytes(obj)
     if est is None:
@@ -68,7 +68,7 @@ def ensure_export_allowed(obj: Any, *, allow_huge: bool, ceiling_bytes: int | No
 
 
 def _check_size(est: int, ceiling_bytes: int | None) -> None:
-    # MemoryError, NumPy's class for an array it cannot allocate (review 3.7 C-6), as the engine's guard.
+    # MemoryError, NumPy's class for an array it cannot allocate, as the engine's guard.
     hint = "; pass allow_huge=True via pycauset.to_numpy(...) to override."
     if ceiling_bytes is not None:
         if est > ceiling_bytes:
@@ -104,20 +104,20 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
     engine error is the answer. The Python classes (BlockMatrix, ThunkBlock, SubmatrixView)
     give their values through `_export_numpy()` after one size check for the whole object;
     their `__array__` comes here, so `allow_huge`, `copy` and `dtype` mean the same for every
-    object (review 3.10 C-6: `to_numpy(product, allow_huge=True)` still raised, `copy=False`
+    object (`to_numpy(product, allow_huge=True)` still raised, `copy=False`
     returned a copy, `dtype=` was not counted)."""
     global export_count
     export_count += 1
     import numpy as np  # type: ignore
 
     if copy is False:
-        # As np.asarray(..., copy=False): every export is a new array (review 3.9 C-6; it
+        # As np.asarray(..., copy=False): every export is a new array (it
         # returned a writable copy silently, or NumPy's error with dtype=).
         raise ValueError("a PyCauset object cannot be exported without a copy; use copy=True")
     target = None
     if dtype is not None:
         # The constructors' parser, then the export map: to_numpy(dtype="int") was int64 while
-        # zeros(dtype="int") is int32, and "complex16" raised (review 3.8 C-17).
+        # zeros(dtype="int") is int32, and "complex16" raised.
         name = _dtypes.normalize_dtype(dtype, np_module=np)
         if name is None:
             raise TypeError(f"unsupported dtype: {dtype!r}")

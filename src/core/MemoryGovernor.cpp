@@ -104,8 +104,8 @@ MemoryGovernor::~MemoryGovernor() {
 
 void MemoryGovernor::refresh_system_stats() const {
     // At most every 20 ms: reading /proc/meminfo (or the OS equivalent) on every allocation
-    // and every kernel's direct-path check cost ~6 us each, most of a small operation
-    // (review N.6, F-096). Storage placement is a heuristic, never a result.
+    // and every kernel's direct-path check cost ~6 us each, most of a small operation.
+    // Storage placement is a heuristic, never a result.
     {
         using clock = std::chrono::steady_clock;
         static std::atomic<int64_t> last_ns{0};

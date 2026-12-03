@@ -118,7 +118,7 @@ PYCAUSET_FORCE_INLINE R apply(ScalarOpKind op, R x, R s) {
             case ScalarOpKind::Sub: return x - s;
             case ScalarOpKind::RSub: return s - x;
             // x * 1 is x. Not computed: complex (inf + 0j) * (1 + 0j) is inf + nan j, and
-            // convert / dtype conversions are "multiply by 1" (F-113).
+            // convert / dtype conversions are "multiply by 1".
             case ScalarOpKind::Mul: return s == R(1) ? x : scalar::multiply(x, s);
             case ScalarOpKind::TrueDiv: return scalar::true_divide(x, s);
             case ScalarOpKind::RTrueDiv: return scalar::true_divide(s, x);
@@ -197,7 +197,7 @@ inline constexpr bool is_diagonal_src_v<IdentityMatrix<T>> = true;  // read as t
 template <typename In, typename Src>
 struct TypedReader {
     const Src& m;
-    int64_t k = 1;     // integer view factor (F-042), applied with NumPy's wrapping
+    int64_t k = 1;     // integer view factor, applied with NumPy's wrapping
     double f = 1.0;    // real float view factor (O(1) views of float32/float64 inputs)
     In operator()(uint64_t i, uint64_t j) const { return scale(m.get(i, j)); }
     // A stored value through the factor (the logical value of an untransposed stored element).
@@ -216,7 +216,7 @@ struct TypedReader {
 // A real source times a complex scalar (A * 1j of a float matrix): NumPy's product of (x + 0j)
 // and s, its two zero products hoisted (the same bits as scalar::multiply, nan and signed zeros
 // included), so the loop has no complex multiply or branch per element: float32 A * 1.5j at
-// n = 1024 1.9 ms, NumPy 0.78 (atlas session 12). A function template, not code in apply_span's
+// n = 1024 1.9 ms, NumPy 0.78. A function template, not code in apply_span's
 // generic lambda: R::value_type there is checked for every R (clang and MSVC; CLAUDE.md).
 template <typename R, typename In, bool Scaled>
 void complex_times_real_span(const In* __restrict x, R* __restrict z, uint64_t n, R s, int64_t k, double f) {
@@ -298,7 +298,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     TypedReader<In, Src> read{src, int_view_factor(a), is_real_float_dtype(a.get_data_type()) ? a.get_scalar().real() : 1.0};
 
     // Triangular results for every element type (each has a Python class since the structure
-    // classes, F-032; complex since session 10: they became dense, e.g. 1j * C).
+    // classes; complex: they became dense, e.g. 1j * C).
     constexpr bool tri_capable = true;
     if constexpr (tri_capable) if (keep_structure && triangular_in && preserves_zero(op, s)) {
         auto out = std::make_unique<TriangularMatrix<R>>(rows, std::string(), has_diag);
@@ -307,7 +307,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
         // The result stores the same triangle as the input (a transposed input gives a
         // transposed result): stored row i in, stored row i out, through the typed span loop.
         // Element by element through get / set it was 80 ns per element (a 2000 x 2000 causal
-        // matrix cast to int32 took 165 ms, 9x the product it fed; PLAN 6.5).
+        // matrix cast to int32 took 165 ms, 9x the product it fed).
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<R, bool>) if (!a.is_subview()) {
             const uint64_t n = src.base_rows();
             const int64_t k = int_view_factor(a);
@@ -333,7 +333,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
         // A cast view over causal bits (k * C, C + cI: BitScaledMatrix), upper: its bulk reader's
         // rows (the view's own values, before the factor), a block at a time, then the same span
         // loop. Through get / set per element (C * 2.5) * 1j took 37 ms at n = 1024, NumPy's
-        // complex product 1.5 (session 11).
+        // complex product 1.5.
         if constexpr (is_bit_scaled_v<Src> && !std::is_same_v<R, bool>) if (!a.is_subview() && !lower) {
             const uint64_t n = rows;
             const int64_t k = int_view_factor(a);
@@ -369,7 +369,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
 
     // Diagonal input: a zero-preserving op (k * D, -D, D / k) keeps the diagonal, as the lazy
     // integer view does; it went dense (the eager class must be the lazy one, LAZY.md section 2;
-    // found by the lazy / eager class sweep, session 10).
+    // found by the lazy / eager class sweep).
     if constexpr (is_diagonal_src_v<Src>) if (keep_structure && preserves_zero(op, s)) {
         auto out = std::make_unique<DiagonalMatrix<R>>(rows, std::string());
         const uint64_t n = std::min(rows, cols);
@@ -382,9 +382,9 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // lazy view (LAZY.md section 2; found by the PYCAUSET_LAZY=0 oracle run).
     // (A complex result keeps the structure only from a real source: a scalar multiple of a real
     // symmetric / antisymmetric matrix is complex symmetric / antisymmetric, 1j * (C - C.T) included;
-    // a complex Hermitian source times a complex factor is not Hermitian, review 3.2 C-4.)
+    // a complex Hermitian source times a complex factor is not Hermitian.)
     // A complex symmetric or antisymmetric source keeps its kind under any scalar too (k A^T = (k A)^T);
-    // only the Hermitian kinds do not (review session 11: complex antisymmetric / 3 went dense, while
+    // only the Hermitian kinds do not (complex antisymmetric / 3 went dense, while
     // the lazy closure i (C - C^T) / 3 stays antisymmetric).
     constexpr bool real_case = !(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
                                !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
@@ -396,7 +396,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             // Same element type and no view (a transposed antisymmetric matrix is negated):
             // the op over the packed storage, one element each (it went through get / set). It
             // writes every byte (row padding included), so the result is not zeroed first (a
-            // reused 2 MB block's memset was ~40% of float32 S + 3 at n = 1024; session 12).
+            // reused 2 MB block's memset was ~40% of float32 S + 3 at n = 1024).
             bool flat = false;
             if constexpr (std::is_same_v<R, In> && !std::is_same_v<In, bool>)
                 flat = !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
@@ -428,8 +428,8 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             }
             // A widening (real to float64 / complex128: 1j * (K - K.T), the Pauli-Jordan operator):
             // the stored rows in parallel, each converted and mapped (serial get / set: 39 ms for an
-            // n = 2000 antisymmetric float64, NumPy's 1j * A 26; session 11). An antisymmetric
-            // result keeps a +0 diagonal (F-078).
+            // n = 2000 antisymmetric float64, NumPy's 1j * A 26). An antisymmetric
+            // result keeps a +0 diagonal.
             // (Integer storage into a wider integer result too: the value-bounds dtype, exact in
             // it; uint8 S - 3 into int16 read each element through the view, 0.64 ms at n = 1024.)
             if constexpr (!std::is_same_v<R, In> && !std::is_same_v<In, bool> &&
@@ -452,7 +452,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             }
             // Any other view (a factor, a transposed antisymmetric one, a widening): the same
             // reads, rows in parallel, written straight into the packed rows (one thread through
-            // set(): 7 ms for a 1024 x 1024 float64 symmetric with a factor, NumPy 0.5; session 11).
+            // set(): 7 ms for a 1024 x 1024 float64 symmetric with a factor, NumPy 0.5).
             // The antisymmetric diagonal stays the +0 of the new storage.
             {
                 auto* out_base = static_cast<char*>(out->require_mapper()->get_data());
@@ -481,7 +481,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
 
     // Diagonal-class source, dense result (I + 3, k - D): every cell off the diagonal is the op of
     // the same logical zero (read once, through the same reader), the diagonal n values. The
-    // general loop below read every element: I + 3 of int8 at n = 1024 1 ms, NumPy 0.05 (session 11).
+    // general loop below read every element: I + 3 of int8 at n = 1024 1 ms, NumPy 0.05.
     if constexpr (is_diagonal_src_v<Src> && !std::is_same_v<R, bool>) {
         if (rows * cols > 1) {
             const R z = apply<R>(op, convert_in<R>(cols > 1 ? read(0, 1) : read(1, 0)), sv);
@@ -497,7 +497,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // (plus the two common promotions) to keep the instantiation count (and compile memory) small.
     // Also for the two common promotions (to float64 and to complex128: int -> float, real ->
     // complex), which used the per-element general loop (3x NumPy's time for v * 2j), and
-    // float32 -> complex64 (float32 A * 1.5j: 2.45 ms at n = 1024, NumPy 0.67; session 12).
+    // float32 -> complex64 (float32 A * 1.5j: 2.45 ms at n = 1024, NumPy 0.67).
     constexpr bool fast_pair = std::is_same_v<R, In> || std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>> ||
                                (std::is_same_v<R, std::complex<float>> && std::is_same_v<In, float>);
     if constexpr (std::is_same_v<Src, DenseMatrix<In>> && fast_pair && !std::is_same_v<In, bool>) {
@@ -512,8 +512,8 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
 
     // A transposed dense or triangular source (no window), dense result: computed in the storage's
     // orientation and returned viewed transposed (A^T op k = (A op k)^T). The row tiles gathered
-    // the transpose element by element: int8 3 - A.T at n = 1024 0.3 ms, T.T + 3 0.38 ms, NumPy
-    // 0.05 (session 12). A triangle's empty part is the op of the logical zero (read once).
+    // the transpose element by element: int8 3 - A.T at n = 1024 0.3 ms, T.T + 3 0.38 ms, NumPy.
+    // A triangle's empty part is the op of the logical zero (read once).
     if constexpr ((std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, TriangularMatrix<In>>) && fast_pair &&
                   !std::is_same_v<In, bool>) {
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>>;
@@ -564,7 +564,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     if constexpr (has_raw_rows_v<In, Src> &&
                   (fast_pair || std::is_same_v<In, bool> || std::is_same_v<In, complex_half>)) {
         // A few long rows (a vector is one): read whole, then the arithmetic over spans in parallel
-        // (by rows, a 1 x 2^20 bool vector * 2.5 ran on one thread: 5 ms, NumPy 0.6; session 11).
+        // (by rows, a 1 x 2^20 bool vector * 2.5 ran on one thread: 5 ms, NumPy 0.6).
         if (rows < 32 && rows * cols >= (uint64_t{1} << 16)) {
             // The buffer is operand-sized: a temporary matrix, placed like one (Adding Operations
             // §7); bits unpack to bytes.
@@ -605,7 +605,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
 // transposed, not a window): each element through the view rule straight from storage, a
 // 1024-element span at a time, then the span loop of the plain case. It went through the wide
 // reader, a complex128 copy of the whole operand (x.conj() + 3 on 2^20 complex128: 14.5 ms, NumPy
-// 1.3; the copy's page faults alone ~6 ms; session 11). Same values: the wide path rounds the
+// 1.3; the copy's page faults alone ~6 ms). Same values: the wide path rounds the
 // same viewed value to R once.
 template <typename R, typename In>
 std::unique_ptr<MatrixBase> run_complex_view(const DenseMatrix<In>& m, ScalarOpKind op, const ScalarArg& s) {
@@ -735,10 +735,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     const std::complex<double> sc = a.get_scalar();
     const DataType dt = a.get_data_type();
     // (Conjugation is a no-op on integer values: an integer view with the flag is still plain;
-    // -(D.conj() * -1) of an int diagonal came out dense lazily, diagonal eagerly; session 10.)
+    // -(D.conj() * -1) of an int diagonal came out dense lazily, diagonal eagerly.)
     // A non-finite factor on a class with structural zeros (I * inf, T * nan) and a dense result:
     // the generic reader (ViewRead's rows_as), which gives them 0 (ViewValue.hpp's
-    // structural_zero; maintainer, session 12). The typed readers multiply the stored zero by the
+    // structural_zero). The typed readers multiply the stored zero by the
     // factor (nan). A kept structure keeps its empty part 0 anyway.
     const Structure st = a.get_structure();
     const bool structural = st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY;
@@ -809,7 +809,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
 #undef PYCAUSET_TRY_DIAG
     // An identity under a zero-preserving op that is not a factor view (an integer identity
     // * 0.5 or / 2, float64; I + 0): the diagonal of n values. It was a dense n x n result
-    // (review session 10: `pc.identity(n, dtype="int32") * 2` was 4 n^2 bytes).
+    // (`pc.identity(n, dtype="int32") * 2` was 4 n^2 bytes).
 #define PYCAUSET_TRY_IDENT(T)                                                              \
     if (auto* m = dynamic_cast<const IdentityMatrix<T>*>(&a); m && plain && !a.is_subview())  \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
@@ -824,14 +824,13 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_SYM)
 #undef PYCAUSET_TRY_SYM
     // A bool symmetric matrix (C | C.T) under any scalar op: symmetric, from its stored rows (it
-    // went through the wide reader into a dense result: S * 2.5 was dense, 10 ms at n = 1024;
-    // session 11).
+    // went through the wide reader into a dense result: S * 2.5 was dense, 10 ms at n = 1024).
     if (auto* m = dynamic_cast<const SymmetricMatrix<bool>*>(&a); m && plain)
         return run<R, bool>(*m, a, op, s, false, false, keep_structure);
     // Real float symmetric / antisymmetric storage, real result: the packed result too (a float64
-    // antisymmetric matrix / 3 was dense; review session 10, found by the float closures).
+    // antisymmetric matrix / 3 was dense).
     // Only where the result is packed: run's dense fallback reads the antisymmetric diagonal as
-    // stored 0 times the factor (-0.0 for a transposed one), the generic reader as +0.0 (F-078).
+    // stored 0 times the factor (-0.0 for a transposed one), the generic reader as +0.0.
     if constexpr (!(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>)) {
         if (keep_structure && (a.get_structure() == Structure::SYMMETRIC || preserves_zero(op, s))) {
             if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a); m && plain)
@@ -843,7 +842,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         // antisymmetric diagonal is then the +0 the stored-rows reader gives, as the generic
         // reader's): the stored rows in bulk, one pass. The generic route copied it twice (a wide
         // copy, then the narrowing one): S @ S of float64 symmetric at n = 384 spent as long in
-        // the conversions as in dgemm (0.4x NumPy; session 11).
+        // the conversions as in dgemm (0.4x NumPy).
         if (!keep_structure && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
             !a.is_transposed() && !a.is_subview()) {
             if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a))

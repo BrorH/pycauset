@@ -75,7 +75,7 @@ public:
     uint64_t get_active_index() const { return active_index_; }
 
     // The generic VectorBase::clone rebuilds through the factory, which read the active index
-    // before setting it: u.conj() moved the 1 to index 0 (F-077).
+    // before setting it: u.conj() moved the 1 to index 0.
     std::unique_ptr<PersistentObject> clone() const override {
         auto out = std::make_unique<UnitVector>(n_, mapper_, data_type_);
         out->active_index_ = active_index_;

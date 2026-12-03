@@ -7,7 +7,7 @@ namespace pycauset::debug_trace {
 thread_local std::string g_last;
 thread_local std::string g_last_io;
 thread_local std::vector<std::string> g_log;
-// Logs nest (the atlas logs around an operation that writes its own IO trace, F-100): each
+// Logs nest (the atlas logs around an operation that writes its own IO trace): each
 // start_log() marks where its entries begin; stop_log() returns them and leaves the outer
 // log's entries in place.
 thread_local std::vector<size_t> g_marks;

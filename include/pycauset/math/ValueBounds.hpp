@@ -1,7 +1,7 @@
 #pragma once
-// Value bounds (review PLAN F1, features/VALUE_BOUNDS.md): the exact range of an integer
-// result chooses its dtype, so integer arithmetic never wraps silently (maintainer decision,
-// session 10). An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
+// Value bounds (review/features/VALUE_BOUNDS.md): the exact range of an integer
+// result chooses its dtype, so integer arithmetic never wraps silently (maintainer decision).
+// An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
 // until a write); a result's range follows by interval arithmetic. The dtype is the smallest
 // integer type holding the range that is no narrower than NumPy's result dtype (`floor`); a
 // result that needs a sign gets a signed type that also holds the floor's whole range. Past

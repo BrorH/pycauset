@@ -1,4 +1,4 @@
-"""IO traces: what an operation read and how the engine ran it (review F-100).
+"""IO traces: what an operation read and how the engine ran it.
 
 One trace is written around each traced ``pycauset.<op>(...)`` call. It holds facts only:
 
@@ -21,7 +21,7 @@ from pycauset import _storage
 
 def _facts(obj: Any) -> tuple[Any, Any, Any]:
     """What a trace keeps of an operand at call time: shape, dtype and backing file, raw.
-    Formatting them waits for `last()` (each traced call paid ~1 us for it, F-096)."""
+    Formatting them waits for `last()` (each traced call paid ~1 us for it)."""
     try:
         # A lazy product's storage does not exist yet: asking for its file would compute it.
         if getattr(obj, "_pending", False):
@@ -54,7 +54,7 @@ class IOObservability:
         self._last: dict[str, tuple[str, list[Any], list[str], float]] = {}
         # Per thread (in the engine, `_trace_open`): a traced op calling another traced op logs
         # only the outer one, and the engine's kernel log is per thread too. One counter for the
-        # process dropped every other thread's traces while one call ran (review 3.8 C-12).
+        # process dropped every other thread's traces while one call ran.
         self._lock = threading.Lock()
 
     def clear(self) -> None:
@@ -74,7 +74,7 @@ class IOObservability:
 
     def trace(self, op: str, operands: tuple[Any, ...]) -> _Trace:
         """Context manager recording `op`'s operands and the kernels the engine ran. A class,
-        not a generator: it wraps every traced call (per-call overhead, F-096)."""
+        not a generator: it wraps every traced call (per-call overhead)."""
         return _Trace(self, op, operands)
 
 

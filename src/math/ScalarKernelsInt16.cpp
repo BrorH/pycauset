@@ -1,4 +1,4 @@
-// The scalar-op kernels (ScalarKernels.hpp) for the result type int16_t (split for compile memory, session 12).
+// The scalar-op kernels (ScalarKernels.hpp) for the result type int16_t (split for compile memory).
 #include "ScalarKernels.hpp"
 
 namespace pycauset::detail {

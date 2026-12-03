@@ -1,5 +1,5 @@
 #pragma once
-// The one table between engine dtypes and NumPy's (review 3.7 C-12: the importer, the scalar
+// The one table between engine dtypes and NumPy's (the importer, the scalar
 // reader, the exporter and the export guard each had their own). Internal to src/bindings.
 
 #include <pybind11/numpy.h>

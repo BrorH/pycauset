@@ -46,7 +46,7 @@ public:
 
     // True on threads owned by the pool. Parallel helpers called from a worker run
     // inline instead of enqueueing: a worker blocking on tasks queued behind it can
-    // deadlock a fixed-size pool (nested ParallelFor, F-004).
+    // deadlock a fixed-size pool (nested ParallelFor).
     static bool on_worker_thread();
 
 private:
@@ -68,7 +68,7 @@ private:
     static std::atomic<size_t> global_num_threads;
 };
 
-// One thread budget (review 3.4 C-6): pycauset.set_num_threads caps the pool and OpenBLAS
+// One thread budget: pycauset.set_num_threads caps the pool and OpenBLAS
 // (products, every LAPACK kernel). Defined with the BLAS kernels (CpuMatmul.cpp).
 void set_num_threads(size_t n);
 // Called once when the extension loads: OpenBLAS gets blas_threads() (one count for every call).
@@ -128,7 +128,7 @@ void ParallelFor(size_t start, size_t end, Func func) {
     // Run sequentially if the range is small, one thread was requested, or we are
     // already inside a pool worker (nested parallelism would deadlock the pool). "Small":
     // fewer than 32 items; handing a 4-row loop to the pool cost more (futures, a mutex, a
-    // wake-up per worker: ~10-20 us) than the work (review N.6). Callers that loop over
+    // wake-up per worker: ~10-20 us) than the work. Callers that loop over
     // heavy items in small numbers block them coarser (rows, not elements).
     constexpr size_t kMinParallelRange = 32;
     if (range < std::max(num_threads, kMinParallelRange) || num_threads == 1 || ThreadPool::on_worker_thread()) {
@@ -141,10 +141,10 @@ void ParallelFor(size_t start, size_t end, Func func) {
     // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
     // does not stall the rest), ~4 per thread. The calling thread takes chunks too and waits
     // only for chunks in flight, not for every worker's future: a worker wakes ~25-35 us after
-    // the hand-off (PLAN 6.2), and waiting for all of them put that latency on every parallel
+    // the hand-off, and waiting for all of them put that latency on every parallel
     // loop (an n = 1024 element-wise op is 50-150 us). A worker that wakes once every chunk is
     // claimed leaves without calling `func`, so nothing touches the caller's stack after this
-    // returns (F-005: `func` usually captures it by reference).
+    // returns (`func` usually captures it by reference).
     // ~16 chunks per thread: the calling thread checks for Ctrl-C and reports progress after
     // each of its chunks (core/LongRun.hpp), so a chunk is the latency of both (4 per thread
     // made a chunk ~13 s in C @ C at n = 200,000). A claim is one atomic add.

@@ -68,8 +68,7 @@ PYBIND11_MODULE(_pycauset, m) {
 
     // pycauset::dtype_error is a TypeError, pycauset::linalg_error NumPy's LinAlgError
     // (core/Errors.hpp).
-    // Local to _pycauset: a global translator applied to every pybind11 module of this ABI
-    // (review 3.7 C-16).
+    // Local to _pycauset: a global translator applied to every pybind11 module of this ABI.
     py::register_local_exception_translator([](std::exception_ptr p) {
         try {
             if (p) std::rethrow_exception(p);
@@ -81,7 +80,7 @@ PYBIND11_MODULE(_pycauset, m) {
             PyErr_SetString(PyExc_TypeError, e.what());
         } catch (const py::cast_error& e) {
             // A value of the wrong type reached a pybind11 cast: TypeError, as NumPy raises
-            // (it surfaced as RuntimeError "Unable to cast", review 3.7 C-6).
+            // (it surfaced as RuntimeError "Unable to cast").
             PyErr_SetString(PyExc_TypeError, e.what());
         } catch (const pycauset::linalg_error& e) {
             // NumPy's own class, so `except np.linalg.LinAlgError` works as with NumPy.
@@ -93,7 +92,7 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::init_thread_budget();  // the OpenBLAS default (core/ParallelUtils.hpp)
 
     // The base class shells first, so every signature names them: functions bound before a class
-    // showed its C++ name (`-> pycauset::VectorBase`, review 3.7 C-14). The bind_* files add
+    // showed its C++ name (`-> pycauset::VectorBase`). The bind_* files add
     // the methods to these.
     py::class_<pycauset::MatrixBase, std::shared_ptr<pycauset::MatrixBase>>(m, "MatrixBase");
     py::class_<pycauset::VectorBase, std::shared_ptr<pycauset::VectorBase>>(m, "VectorBase");

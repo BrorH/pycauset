@@ -145,7 +145,7 @@ std::mutex g_pool_mu;
 ThreadPool& ThreadPool::instance() {
     // One pool per process. A forked child (multiprocessing's fork start method) inherits the
     // pool object but not its worker threads: tasks queued there never ran and the first
-    // parallel kernel waited forever (review 3.4 C-2). The pool records the pid that built it;
+    // parallel kernel waited forever. The pool records the pid that built it;
     // in a child a new pool is built, and the parent's is abandoned (its std::thread objects
     // cannot be joined or destroyed there). The pool is never destroyed: at exit its idle
     // workers end with the process.

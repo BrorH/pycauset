@@ -50,7 +50,7 @@ bool diagonal_is_finite(const MatrixBase& a) {
 // Can an element-wise result keep structure t in dtype dt? The pair must exist (the catalogue,
 // DTypeDispatch.hpp) and the element-wise kernels must be able to write it: every dtype but bit
 // (the word kernels, math/Bitwise.cpp) and complex_float16 (its kernel writes dense results).
-// Complex32 / complex64 structured results since session 10 (they were dense, review N.7): the
+// Complex32 / complex64 structured results (they were dense): the
 // zero-pattern and symmetry rules hold for complex values (Hermitian has its own rules below).
 bool can_make(Structure t, DataType dt) {
     if (t == Structure::DENSE) return true;
@@ -81,7 +81,7 @@ ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; 
 // element-wise kernel computes the result over the stored elements. That is the only way a
 // complex structured result is written (the per-element structured paths are real-only), so
 // the Hermitian rules below require it.
-// Since session 11 the packed kernel also reads views of float / complex storage element by
+// The packed kernel also reads views of float / complex storage element by
 // element (a finite factor, conjugation; no window, not transposed: CpuElementwiseKernels'
 // `stored_view`, the same conditions): a Hermitian kind times a real factor, or conjugated, is
 // still that kind (its class carries real factors only). H * 2.5 + H * 2.5 was dense.
@@ -104,7 +104,7 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     using promotion::BinaryOp;
     // Structured results only for equal square shapes: a 1 x 1 operand is square too but
     // broadcasts, and the n x n operand's structure does not survive that (Diagonal(3) +
-    // Diagonal(1) lost its off-diagonal values, review 3.3 C-1).
+    // Diagonal(1) lost its off-diagonal values).
     if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return {};
 
     // complex_float16: its only structured writer is the packed complex32 kernel
@@ -167,7 +167,7 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     }
     if (op == BinaryOp::ElementwiseMultiply) {
         // Non-zero pattern is the intersection. A structural zero times inf / nan is 0 here
-        // (NumPy: nan); documented on the class pages and in the User Guide (review 3.3 C-8).
+        // (NumPy: nan); documented on the class pages and in the User Guide.
         if (is_diagonal_like(a) || is_diagonal_like(b)) return of(Structure::DIAGONAL, dt);
         // Upper * (anything but lower) is upper; the diagonal survives where both can be
         // non-zero on it.
@@ -186,8 +186,8 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     }
     // Division of symmetric by symmetric is symmetric: the same quotient below the diagonal (0 / 0
     // = nan where both are zero too). Real dtypes (the symmetric-rows kernel). Dense before: twice
-    // the work, the lower triangle gathered (X / Y of int8 closures at n = 1024 5.6 ms, NumPy 1.2;
-    // atlas session 12). Not antisymmetric by antisymmetric: (-a) / 0 is -(a / 0) where the zero
+    // the work, the lower triangle gathered (X / Y of int8 closures at n = 1024 5.6 ms, NumPy 1.2).
+    // Not antisymmetric by antisymmetric: (-a) / 0 is -(a / 0) where the zero
     // has no sign to flip (integers, NumPy's +0.0 of k - k.T).
     if (op == BinaryOp::Divide && !is_complex_dtype(dt) && is_symmetric_like(a) && is_symmetric_like(b) &&
         !(is_diagonal_like(a) && is_diagonal_like(b))) {

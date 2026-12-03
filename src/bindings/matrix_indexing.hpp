@@ -1,5 +1,5 @@
 #pragma once
-// Indexing of matrices from Python (review PLAN 4.2: moved out of bind_matrix.cpp unchanged):
+// Indexing of matrices from Python (moved out of bind_matrix.cpp unchanged):
 // subscript parsing (integers, slices, index arrays), dense slicing and assignment,
 // element get / set through every view, and the MatrixBase __getitem__ / __setitem__
 // dispatch. Used only by bind_matrix.cpp.
@@ -93,7 +93,7 @@ inline SliceInfo make_full_slice(uint64_t dim) {
 }
 
 inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
-    // A bool is an int in Python, so A[True, 0] read A[1, 0] (review 3.7 C-2). NumPy reads a
+    // A bool is an int in Python, so A[True, 0] read A[1, 0]. NumPy reads a
     // bool scalar as a 0-d mask (a new axis), which a 2-D matrix has no room for.
     if (PyBool_Check(obj.ptr()) || (py::isinstance<py::array>(obj) && py::array::ensure(obj).ndim() == 0 &&
                                     py::array::ensure(obj).dtype().kind() == 'b')) {
@@ -101,7 +101,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     }
     if (py::isinstance<py::int_>(obj)) {
         // An int beyond ssize_t is out of range: IndexError, as NumPy (it was pybind's cast
-        // RuntimeError, review 3.7 C-6).
+        // RuntimeError).
         const py::ssize_t idx = PyNumber_AsSsize_t(obj.ptr(), PyExc_IndexError);
         if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
         return make_scalar_index(idx, dim);
@@ -112,7 +112,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
         if (idx == -1 && PyErr_Occurred()) throw py::error_already_set();
         return make_scalar_index(idx, dim);
     }
-    // A 0-d integer array is an int (A[np.array(1), 2], review 3.7 C-13).
+    // A 0-d integer array is an int (A[np.array(1), 2]).
     if (py::isinstance<py::array>(obj) && py::array::ensure(obj).ndim() == 0) {
         const char kind = py::array::ensure(obj).dtype().kind();
         if (kind != 'i' && kind != 'u') throw py::index_error("arrays used as indices must be of integer (or boolean) type");
@@ -163,7 +163,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
             return SliceInfo{false, true, 0, 0, 1, static_cast<uint64_t>(indices.size()), std::move(indices)};
         }
 
-        // Only integer arrays index (a float array was truncated, review 3.7 C-2), as in NumPy.
+        // Only integer arrays index (a float array was truncated), as in NumPy.
         const char kind = py::array::ensure(obj).dtype().kind();
         if (kind != 'i' && kind != 'u') {
             throw py::index_error("arrays used as indices must be of integer (or boolean) type");
@@ -206,7 +206,7 @@ inline ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, 
         second = full();
     } else if (py::isinstance<py::tuple>(key)) {
         // Only a tuple is a multi-axis key. A list is an index array on axis 0, as in NumPy:
-        // A[[0, 2]] read the element A[0, 2] (review 3.7 C-2).
+        // A[[0, 2]] read the element A[0, 2].
         py::sequence seq = key.cast<py::sequence>();
         if (seq.size() == 1) {
             if (py::isinstance<py::ellipsis>(seq[0])) {
@@ -230,7 +230,7 @@ inline ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, 
         }
     } else {
         // Any other key indexes the rows, every column (A[0], A[[0, 2]], A[1:3]), as in NumPy
-        // (A[0] raised, review 3.7 C-13).
+        // (A[0] raised).
         first = py::reinterpret_borrow<py::object>(key);
         second = full();
     }
@@ -251,7 +251,7 @@ inline std::pair<uint64_t, uint64_t> slice_shape(const SliceInfo& r, const Slice
 
 template <typename T>
 inline std::shared_ptr<DenseMatrix<T>> slice_dense_matrix(const DenseMatrix<T>& mat, const SliceInfo& r, const SliceInfo& c) {
-    (void)mat.require_mapper();  // a window of a closed matrix had no storage (review 3.7 C-1)
+    (void)mat.require_mapper();  // a window of a closed matrix had no storage
     const bool has_array = r.is_array || c.is_array;
     // The copies below hold stored values (get() applies the transposition and window); they
     // keep the source's factor and conjugation, or B[[0, 1], [2, 3]] of B = A * 2 read A's values.
@@ -290,7 +290,7 @@ inline std::shared_ptr<DenseMatrix<T>> slice_dense_matrix(const DenseMatrix<T>& 
     }
 
     // Bits, contiguous columns: whole words shifted into place (window_copy). Element by element
-    // a 1900 x 2950 window took 85 ms (NumPy 3.5; session 11).
+    // a 1900 x 2950 window took 85 ms (NumPy 3.5).
     if constexpr (std::is_same_v<T, bool>) {
         if (!(r.is_array && c.is_array) && !c.is_array && (c.is_scalar || c.step == 1) &&
             mat.get_scalar() == std::complex<double>(1.0, 0.0)) {
@@ -421,8 +421,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
     // rules; arrays cast as NumPy's unsafe astype.
     const bool python_seq = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value);
     // A matrix of the target's dtype: the engine's typed copy (its view applied), not an export to
-    // NumPy (an extra n^2 copy, refused by the export guard for a large right-hand side; review
-    // 3.7 C-5). Other dtypes go through NumPy below: its casting rules and warning are NumPy's.
+    // NumPy (an extra n^2 copy, refused by the export guard for a large right-hand side).
+    // Other dtypes go through NumPy below: its casting rules and warning are NumPy's.
     if (py::isinstance<pycauset::MatrixBase>(value)) {
         const auto& src = value.cast<const pycauset::MatrixBase&>();
         if (src.get_data_type() == MatrixTraits<T>::data_type) {
@@ -613,7 +613,7 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const py::object& key
     auto parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());  // not both scalar (the dispatch reads those)
     auto sliced = slice_dense_matrix(mat, parsed.rows, parsed.cols);
     // NumPy drops an integer-indexed axis (M[0, :] and M[:, 0] are 1-D), and paired index
-    // arrays pick elements (M[[0, 1], [2, 1]] is 1-D): the result is a vector (F-112).
+    // arrays pick elements (M[[0, 1], [2, 1]] is 1-D): the result is a vector.
     const bool along_cols = parsed.rows.is_scalar || (parsed.rows.is_array && parsed.cols.is_array);
     if (along_cols || parsed.cols.is_scalar) {
         const uint64_t n = along_cols ? sliced->cols() : sliced->rows();
@@ -621,7 +621,7 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const py::object& key
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             // An integer factor is folded into the copy (wrapping, as the matrix reader does):
             // the vector element readers do not take integer factors, so B[0, :][1] of
-            // B = int_matrix * 3 raised (review 3.7 C-7).
+            // B = int_matrix * 3 raised.
             const std::complex<double> f = sliced->get_scalar();
             if (f != std::complex<double>(1.0, 0.0) && pycauset::scalar::is_exact_int_factor(f)) {
                 const int64_t kf = static_cast<int64_t>(f.real());
@@ -727,10 +727,10 @@ auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double>
 }
 
 // Before writing into a view that carries a scale factor or conjugation, fold the view into
-// private storage so a write reads back exactly what was written (F-045): every stored
+// private storage so a write reads back exactly what was written: every stored
 // element is rewritten with its viewed value and the view is cleared. Conjugation of real
 // values is a no-op flag and is just cleared (writing to `v.conj()` of an int / bool object
-// raised, review 3.2 C-13).
+// raised).
 inline void fold_value_view_for_write(MatrixBase& mat) {
     using S = pycauset::Structure;
     const auto st = mat.get_structure();
@@ -770,7 +770,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
             // In place, one pass: get / set read and write stored values, `stored` visits each
             // storage cell once, and the factor is the captured `s`, so each cell is read before
             // it is rewritten. (All values were collected first in a vector of tuples: 4x the
-            // matrix in RAM, 22 GB for a file-backed 30,000^2 float64 view; review 3.7 C-11.)
+            // matrix in RAM, 22 GB for a file-backed 30,000^2 float64 view.)
             mat.set_scalar(1.0);
             mat.set_conjugated(false);
             const uint64_t r = typed.rows(), c = typed.cols();
@@ -830,8 +830,8 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
         throw py::value_error("cannot broadcast " + std::to_string(nvals) + " values to " + std::to_string(targets.size()) + " elements");
     }
     // All or nothing, as NumPy: a structural violation (an off-diagonal of a diagonal matrix) or a
-    // value that does not convert stopped the loop with the earlier elements already written
-    // (review 3.7 C-5). The written elements get their old values back before the error goes on.
+    // value that does not convert stopped the loop with the earlier elements already written.
+    // The written elements get their old values back before the error goes on.
     std::vector<py::object> old;
     old.reserve(targets.size());
     for (const auto& [i, j] : targets) old.push_back(element_get(mat, i, j));
@@ -846,7 +846,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
 
 // A 2-D boolean mask of the matrix's shape (a NumPy array, or a pycauset bool matrix such as
 // `A > 5`) selects its True positions in row-major order, as NumPy's A[mask]: it becomes the
-// pair of index arrays of those positions (review 3.7 C-13). Any other key is returned as is.
+// pair of index arrays of those positions. Any other key is returned as is.
 inline py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
     py::array mask;
     if (py::isinstance<MatrixBase>(key)) {
@@ -950,7 +950,7 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
 // into the dense `out` of its dtype: each selected source row read once (in parallel, the view
 // applied by the reader), its selected columns written straight into the output's storage.
 // Element by element through the accessor and set(): C[::2, ::2] of a 4000 causal matrix took
-// 60 ms (session 11). False: the reader cannot read `mat` (the element path then).
+// 60 ms. False: the reader cannot read `mat` (the element path then).
 inline bool gather_grid(const MatrixBase& mat, const Selection& sel, MatrixBase& out) {
     if (sel.paired || sel.one_d || !pycauset::rows_readable(mat)) return false;
     const uint64_t nr = sel.rows.size(), nc = sel.cols.size(), src_cols = mat.cols();
@@ -1020,7 +1020,7 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
 // structure: a diagonal block of a triangular, symmetric, antisymmetric, Hermitian, diagonal or
 // identity matrix is one, and a principal window of a causal matrix is a causal matrix (the
 // sub-causet). It was a dense copy: twice the memory of the packed result (64x for bits), and a
-// block matrix cut its structured leaves into dense tiles (review 3.10 C-3). Values are the same.
+// block matrix cut its structured leaves into dense tiles. Values are the same.
 // (A lower, transposed, triangle stays dense: its packed form would be a transposed view.)
 inline std::optional<py::object> principal_window(const MatrixBase& mat, const ParsedIndex& p) {
     const SliceInfo& r = p.rows;
@@ -1048,8 +1048,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
             return std::nullopt;
     }
     // Contiguous (step 1): the rows in bulk (window_copy), then packed; the element-wise gather
-    // took 62 ms for C[:2000, :2000] of a 4000 causal matrix (an off-diagonal window: 0.28 ms;
-    // session 11).
+    // took 62 ms for C[:2000, :2000] of a 4000 causal matrix (an off-diagonal window: 0.28 ms).
     if (r.step == 1) {
         std::vector<uint64_t> rows(r.length);
         for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
@@ -1076,7 +1075,7 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
             if (auto w = principal_window(mat, parsed)) return *w;
             const Selection sel = select(parsed);
             // Contiguous columns: rows read in bulk (window_copy); element by element, C[100:2000,
-            // 50:3000] of a causal matrix took 74 ms (session 11).
+            // 50:3000] of a causal matrix took 74 ms.
             bool consecutive = !sel.one_d && !sel.cols.empty();
             for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
             if (consecutive && !sel.rows.empty())
@@ -1108,7 +1107,7 @@ inline void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key_i
 // (a row), an ndarray, a NumPy scalar or 0-d array (strong: its own dtype), or a Python bool / int
 // (weak: it takes the dtype of an integer `a`, and must fit; a Python int with a bool `a` is
 // int64). Other values: nullptr (NotImplemented). Float operands reach `bitwise`, which raises
-// TypeError as NumPy does (review 3.7 C-9: scalars, ndarrays and reflected forms raised).
+// TypeError as NumPy does (scalars, ndarrays and reflected forms raised).
 inline std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other) {
     PyObject* p = other.ptr();
     if (PyBool_Check(p) || PyLong_Check(p)) {

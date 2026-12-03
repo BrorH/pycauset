@@ -38,7 +38,7 @@ bool bulk_readable(const MatrixBase& m) {
 
 // fn(i, j0, j1) over rows x column spans in parallel, j0 a multiple of 64 (a span is whole words
 // of a bit row). A vector is one long row (Adding Operations §7): rows alone ran it on one thread
-// (x == y of two scaled float32 vectors: 6.8 ms at 2^20, NumPy 0.33; session 11). Fewer than 32
+// (x == y of two scaled float32 vectors: 6.8 ms at 2^20, NumPy 0.33). Fewer than 32
 // rows split their columns into spans of about 16K.
 template <typename F>
 inline void row_spans(uint64_t rows, uint64_t cols, F&& fn) {

@@ -6,7 +6,7 @@ namespace pycauset::bindings_warn {
 namespace {
 
 // The category class from pycauset._internal.warnings. A wrong name is an error, not a silent
-// UserWarning (F-101 / PLAN 4.8): the module ships with the package.
+// UserWarning: the module ships with the package.
 py::object resolve_warning_category(const char* category_name) {
     auto mod = py::module_::import("pycauset._internal.warnings");
     return mod.attr(category_name && category_name[0] != '\0' ? category_name : "PyCausetWarning");

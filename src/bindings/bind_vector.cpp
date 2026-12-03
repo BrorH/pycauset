@@ -55,7 +55,7 @@ inline bool u64_to_py_ssize(uint64_t v, Py_ssize_t* out) {
 // Inner product of two vectors (orientation ignored, no conjugation, like np.dot).
 // The engine's one dot (math/LinearAlgebra.cpp `dot`: matmul's rule), its 1 x 1 result read as
 // a Python scalar.
-// The products' dtype warnings, as the matrix bindings' (review 3.3 C-6: v @ M, dot and the
+// The products' dtype warnings, as the matrix bindings' (v @ M, dot and the
 // NumPy-operand products did not warn about a float32 result of float32 and float64 operands).
 inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
     maybe_warn_float_underpromotion(name, op, da, db);
@@ -76,7 +76,7 @@ inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase&
 // ---------------------------------------------------------------------------------------
 // Generic (all dtypes) element access for DenseVector / UnitVector. Mirrors the matrix
 // helpers in bind_matrix.cpp: floats and complex read through the view-aware readers,
-// integers and bits exactly; writes fold a scale/conjugation view first (F-045).
+// integers and bits exactly; writes fold a scale/conjugation view first.
 // ---------------------------------------------------------------------------------------
 template <typename V>
 struct vec_element { using type = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>; };
@@ -115,7 +115,7 @@ inline void vector_fold_value_view(VectorBase& v) {
     const DataType dt = v.get_data_type();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
     if (s == std::complex<double>(1.0, 0.0) && !conj) {
-        v.set_conjugated(false);  // conj of real values is a no-op flag (review 3.2 C-13)
+        v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
     pycauset::visit_vector(v, [&](auto& typed) {
@@ -159,8 +159,8 @@ inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& valu
 
 // v[key] for any NumPy 1-D key: an int (or NumPy integer, 0-d integer array) reads one
 // element; a slice, `...`, an index list / array or a boolean mask (a NumPy array or a pycauset
-// bool vector, as `v[v > 2]`) gives a new vector of those elements, view folded in (review 3.7
-// C-13: only ints were accepted).
+// bool vector, as `v[v > 2]`) gives a new vector of those elements, view folded in (only ints
+// were accepted before).
 inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py::object key) {
     using namespace pycauset_bindings::indexing;
     if (py::isinstance<py::tuple>(key)) {
@@ -191,7 +191,7 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     using namespace pycauset_bindings::indexing;
     // A transposed vector is a row: shape (1, n), indexed as NumPy indexes a (1, n) array
-    // (v.T[0, 2], v.T[0], v.T[:, 1:3]); it was indexed as 1-D against its own shape (session 10).
+    // (v.T[0, 2], v.T[0], v.T[:, 1:3]); it was indexed as 1-D against its own shape.
     if (v.is_transposed()) return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), key);
     const SliceInfo s = vector_key(v, key);
     if (s.is_scalar) return vector_element_get(v, s.index);
@@ -263,7 +263,7 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
 // v.conj(): a view with the conjugation flag flipped (no copy).
 inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
     std::unique_ptr<VectorBase> out(static_cast<VectorBase*>(v.clone().release()));
-    // Conjugating real values changes nothing: no flag, so kernels read them plain (session 11).
+    // Conjugating real values changes nothing: no flag, so kernels read them plain.
     out->set_conjugated(is_complex_dtype(v.get_data_type()) && !v.is_conjugated());
     return std::shared_ptr<VectorBase>(out.release());
 }
@@ -297,7 +297,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
     }
     if (!b && (py::isinstance<MatrixBase>(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
         // Against a matrix the vector is a row that broadcasts, as NumPy's (n,) with (m, n)
-        // (review 3.7 C-9: a 2-D ndarray raised).
+        // (a 2-D ndarray raised).
         static const char* names[2][4] = {{"__add__", "__sub__", "__mul__", "__truediv__"},
                                           {"__radd__", "__rsub__", "__rmul__", "__rtruediv__"}};
         py::object row = py::cast(std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(a).release()));
@@ -382,7 +382,7 @@ void bind_vector_classes(py::module_& m) {
         .def("__gt__", [](const VectorBase& v, const py::object& o) { return vector_compare(v, o, pycauset::CompareOp::Gt); }, py::arg("other"), py::is_operator())
         .def("__ge__", [](const VectorBase& v, const py::object& o) { return vector_compare(v, o, pycauset::CompareOp::Ge); }, py::arg("other"), py::is_operator())
         .def_property_readonly("seed", &VectorBase::get_seed)
-        // The view flags are read-only (review 3.7 C-8: set_scalar(0.5) on an int32 matrix gave five
+        // The view flags are read-only (set_scalar(0.5) on an int32 matrix gave five
         // readers five answers); persistence restores conjugation through `_restore_conjugated`
         // (the factor and transpose come with the storage, `_open_storage`).
         .def_property_readonly("scalar", &VectorBase::get_scalar)
@@ -494,7 +494,7 @@ void bind_vector_classes(py::module_& m) {
             "__matmul__",
             [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
             py::arg("other"), py::is_operator())
-        // NumPy operands, as matrices take them (review 3.6 C-7): v @ arr and arr @ v (NumPy
+        // NumPy operands, as matrices take them: v @ arr and arr @ v (NumPy
         // defers to us, __array_ufunc__ = None). 1-D: the dot; 2-D: the vector-matrix product.
         .def(
             "__matmul__",
@@ -517,7 +517,7 @@ void bind_vector_classes(py::module_& m) {
             },
             py::arg("other"), py::is_operator());
 
-    // One Python class per structure; dtype is an attribute (RESTRUCTURE 3.1 item 4).
+    // One Python class per structure; dtype is an attribute.
     py::class_<pycauset::DenseVectorBase, VectorBase, std::shared_ptr<pycauset::DenseVectorBase>>(
         m, "DenseVector", "Dense vector of any dtype. Prefer pycauset.vector / zeros to construct.")
         .def(py::init([](int64_t n, const py::object& dtype) {

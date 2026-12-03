@@ -114,7 +114,7 @@ std::unique_ptr<MatrixBase> int_bitwise(const MatrixBase& a, const MatrixBase& b
 
 // m repeated to rows x cols along its length-1 axes (NumPy broadcasting), dense, m's dtype. Row by
 // row in bulk: a fill for a repeated element, a copy for a repeated row (a scalar operand of
-// A & 3 went through set() per element: 0.26 s at n = 4000, NumPy 0.015 s; session 10).
+// A & 3 went through set() per element: 0.26 s at n = 4000, NumPy 0.015 s).
 std::unique_ptr<MatrixBase> broadcast_copy(const MatrixBase& m, uint64_t rows, uint64_t cols) {
     const DataType dt = m.get_data_type();
     const bool r1 = m.rows() == 1, c1 = m.cols() == 1;
@@ -166,7 +166,7 @@ std::unique_ptr<MatrixBase> broadcast_copy(const MatrixBase& m, uint64_t rows, u
 
 }  // namespace
 
-// The structure of a & | ^ result (review session 10: every result but bit triangle with bit
+// The structure of a & | ^ result (every result but bit triangle with bit
 // triangle was dense). & is zero where either operand is (the product's rules), | and ^ where
 // both are (the sum's rules, A | A^T symmetric included). Bitwise operations are not odd
 // functions, so an antisymmetric operand gives no symmetry (a & b at (j, i) is (-a) & (-b)).
@@ -214,7 +214,7 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
 // conjugation; a triangle not transposed), the op runs over the stored elements; a 1 x 1
 // operand is a constant. An operand of the structure in another dtype (or an identity for a
 // diagonal result) is converted once, keeping its structure. Computed dense and packed, a
-// symmetric | symmetric took 3x NumPy's dense time (atlas timing, session 10). Null otherwise.
+// symmetric | symmetric took 3x NumPy's dense time (atlas timing). Null otherwise.
 template <typename C>
 static const C* stored_as(const MatrixBase& m, const MatrixBase& like) {
     const auto* c = dynamic_cast<const C*>(&m);
@@ -362,7 +362,7 @@ static std::unique_ptr<MatrixBase> closure_table(uint64_t n, const TriangularMat
         const auto* wa = reinterpret_cast<const uint64_t*>(ab + ba.get_row_offset(i));
         const auto* wb = bb ? reinterpret_cast<const uint64_t*>(bbw + bb->get_row_offset(i)) : nullptr;
         // A word at a time, the table indexed (a shift by k and a branch on the second operand per
-        // element: ~X at n = 1024 0.22 ms, NumPy's bool not 0.05; session 12).
+        // element: ~X at n = 1024 0.22 ms, NumPy's bool not 0.05).
         if (!wb) {
             const R t2[2] = {tab[0], tab[2]};
             spread_bits(wa, len, t2, z + 1);
@@ -380,7 +380,7 @@ static std::unique_ptr<MatrixBase> closure_table(uint64_t n, const TriangularMat
 
 // Two C + C^T closures under & | ^ with a symmetric integer result (the structure rule's): each
 // stored cell above the diagonal is op of the two cells the two bits pick, the diagonal
-// op(zero, zero). Both closures were packed first: X & Y at n = 1024 3.9 ms (session 11).
+// op(zero, zero). Both closures were packed first: X & Y at n = 1024 3.9 ms.
 // Bitwise ops commute with truncation, so the table is computed on the cells' int64 values.
 template <typename R>
 static std::unique_ptr<MatrixBase> closure_pair_table(uint64_t n, const ClosureCells& ca, const ClosureCells& cb, BitwiseOp op) {
@@ -424,7 +424,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     // A^T op B^T = (A op B)^T for dense integer operands of one shape (LinearAlgebra.cpp's
     // transposed_pair for + - * /): the kernel reads both contiguously, the result is viewed
     // transposed (NumPy keeps column order). Strided reads: int8 A.T & B.T at n = 1024 0.44 ms,
-    // NumPy 0.12 (session 12). Bit storage goes its own way (the word kernels).
+    // NumPy 0.12. Bit storage goes its own way (the word kernels).
     if (a.get_structure() == Structure::DENSE && b.get_structure() == Structure::DENSE && a.is_transposed() &&
         b.is_transposed() && !a.is_subview() && !b.is_subview() && a.rows() == b.rows() && a.cols() == b.cols() &&
         a.get_data_type() != DataType::BIT && b.get_data_type() != DataType::BIT) {
@@ -446,7 +446,7 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
     if (a.rows() != b.rows() || a.cols() != b.cols()) {
-        // NumPy's broadcasting, as + - * / and the comparisons (review F-128): the operand with a
+        // NumPy's broadcasting, as + - * / and the comparisons: the operand with a
         // length-1 axis is repeated, then the equal-shape kernels run.
         auto dim = [](uint64_t x, uint64_t y) -> uint64_t {
             if (x == y || y == 1) return x;
@@ -593,7 +593,7 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
             }
             // A diagonal-class operand: ~0 off the diagonal (an integer view keeps a zero zero),
             // ~d on it. It was written out dense first, then inverted: ~I of int8 at n = 1024
-            // 1.3 ms, NumPy 0.05 (session 11). Not uint64 (the int64 diagonal reader).
+            // 1.3 ms, NumPy 0.05. Not uint64 (the int64 diagonal reader).
             const Structure st = a.get_structure();
             if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview() && d != DataType::UINT64 &&
                 a.rows() > 0 && a.cols() > 0) {
@@ -644,7 +644,7 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
 }
 
 // a + b (sign +1) or a - b (sign -1) for two bool matrices of equal shape: int8 counts (bit
-// arithmetic counts, F-013; int8 since session 12, PLAN F1.4b: every value is in [-1, 2]),
+// arithmetic counts; int8: every value is in [-1, 2]),
 // straight from the packed words (both operands as plain bits).
 std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b, int sign) {
     if (a.rows() != b.rows() || a.cols() != b.cols()) throw std::invalid_argument("bit_counts: equal shapes");

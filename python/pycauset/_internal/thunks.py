@@ -15,7 +15,7 @@ def _get_version(obj: Any) -> int | None:
     """The source's version: the storage version of an engine matrix (process-unique, changed
     by every write), or a Python object's own `version`. Native matrices have no `version`
     attribute, so writes to them went unnoticed and stale results were served and saved
-    (review 3.9 C-4)."""
+   ."""
     from .. import _native
 
     if isinstance(obj, (_native.MatrixBase, _native.VectorBase)):
@@ -68,7 +68,7 @@ class ThunkBlock:
         for src in sources_for_staleness:
             if isinstance(src, ThunkBlock):
                 # A thunk operand: this result depends on its inputs too (a write to them made
-                # the outer cached result stale unnoticed, review 3.10 C-1 / C-5).
+                # the outer cached result stale unnoticed).
                 pins.extend(src._pins)
                 continue
             v = _get_version(src)

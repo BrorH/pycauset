@@ -75,7 +75,7 @@ size_t MemoryMapper::get_data_size() const {
     return data_size_;
 }
 
-// ---- Deferred storage (LAZY.md L3; MemoryMapper.hpp)
+// ---- Deferred storage (MemoryMapper.hpp)
 MemoryMapper::MemoryMapper(PendingTag)
     : filename_(":memory:"), data_size_(0), offset_(0), mapped_ptr_(nullptr), base_ptr_(nullptr)
 #ifdef _WIN32
@@ -192,7 +192,7 @@ void MemoryMapper::open_file(bool create_new) {
             private_ ? GENERIC_READ : (GENERIC_READ | GENERIC_WRITE),
             // FILE_SHARE_DELETE: a save may rename a new file over one that is mapped here, as on
             // POSIX (the loaded object keeps reading the old file). Without it os.replace raised
-            // PermissionError on Windows (review 3.9 C-10).
+            // PermissionError on Windows.
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             NULL,
             creationDisposition,
@@ -275,7 +275,7 @@ void MemoryMapper::open_file(bool create_new) {
             // No SetFileValidData: in an elevated process it marked the new file valid without
             // zeroing it, so the file showed whatever was on the disk (other files' deleted
             // data), and every reader of fresh storage (pc.zeros, results written in part) saw
-            // it (review 3.5 C-9). NTFS zero-fills on first touch.
+            // it. NTFS zero-fills on first touch.
         }
     } else {
         if (hFile_ == INVALID_HANDLE_VALUE) {
@@ -402,7 +402,7 @@ void MemoryMapper::open_file(bool create_new) {
         // descriptor, pages faulted lazily on first write, transparent huge pages allowed.
         // The former memfd/shm + MAP_SHARED + MAP_POPULATE path zeroed and faulted every page
         // up front, and shared-memory pages fault slower: allocating a 3000x3000 float64
-        // result took 23 ms (NumPy ~8 ms), dominating element-wise ops (F-012).
+        // result took 23 ms (NumPy ~8 ms), dominating element-wise ops.
         offset_ = 0;
     } else {
         std::filesystem::path path(filename_);
@@ -533,7 +533,7 @@ void MemoryMapper::open_file(bool create_new) {
     }
 
     // RAM objects come from the C heap (calloc: zeroed, 16-byte aligned). Small ones avoid an
-    // mmap + munmap per result (~20 us for a 4 x 4, F-096); large ones are reused by the
+    // mmap + munmap per result (~20 us for a 4 x 4); large ones are reused by the
     // allocator after a free instead of page-faulting a fresh mapping on every result (an
     // 8 MB element-wise result spent ~0.8 ms in page faults, more than the arithmetic). calloc
     // skips the memset for memory it gets fresh from the kernel.
@@ -548,10 +548,10 @@ void MemoryMapper::open_file(bool create_new) {
 #ifdef __linux__
         // Blocks of 32 MiB and more are a fresh mapping on every allocation (glibc's mmap ceiling;
         // smaller ones are reused from the heap after a free): ask for transparent huge pages, as
-        // NumPy does, so writing them takes a fault per 2 MiB instead of per 4 KiB (PLAN 6.6: a
+        // NumPy does, so writing them takes a fault per 2 MiB instead of per 4 KiB (a
         // 2048^2 import 7.5 -> 3-5 ms, `C + D` 7.5 -> 2-5 ms). Reused smaller blocks fault no
-        // more and gained nothing from the hint (1024^2 `A + B` got slower with it). The F-096
-        // first-call slowdown blamed on the hint did not reproduce (A/B, session 10).
+        // more and gained nothing from the hint (1024^2 `A + B` got slower with it). A
+        // first-call slowdown blamed on the hint did not reproduce (A/B).
         if (map_size >= (size_t{32} << 20)) {
             const uintptr_t p = reinterpret_cast<uintptr_t>(base_ptr_);
             const uintptr_t a = (p + 4095) & ~uintptr_t{4095};
@@ -564,7 +564,7 @@ void MemoryMapper::open_file(bool create_new) {
 #ifdef __linux__
     // A new file is about to be written: pre-fault it, if it fits in RAM. A file larger than
     // RAM would be faulted in whole and push the operands out before the first tile is
-    // computed (review 3.1 C-10).
+    // computed.
     if (create_new && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(map_size)) {
         map_flags |= MAP_POPULATE;
     }

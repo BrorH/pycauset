@@ -28,7 +28,7 @@ class OpsDeps:
 
 
 def _traced(op: str, n_operands: int = 1):
-    """Write an IO trace around the call (F-100): the first `n_operands` positional
+    """Write an IO trace around the call: the first `n_operands` positional
     arguments are the operands; the engine's kernel log says what ran."""
     def wrap(fn):
         @functools.wraps(fn)
@@ -70,7 +70,7 @@ def matmul(a: Any, b: Any, *, deps: OpsDeps) -> Any:
         if isinstance(a, native_matrix_base) and isinstance(b, native_matrix_base):
             # The engine dispatches every structure and dtype itself. The conversions that
             # were here (symmetric -> dense float64, triangular/diagonal -> float64) changed
-            # result dtypes and duplicated engine paths (F-073).
+            # result dtypes and duplicated engine paths.
             return a @ b
 
     # Array-likes (NumPy arrays, nested lists): import, then the engine. No per-element or
@@ -83,7 +83,7 @@ def matmul(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 
 
 def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
-    """The one array-like rule of the public functions (review 3.8 C-10): a PyCauset matrix or
+    """The one array-like rule of the public functions: a PyCauset matrix or
     vector as is; a NumPy array or nested lists imported (1-D: a vector, 2-D: a matrix); a
     BlockMatrix refused (`_engine_matrix`'s rule: it is not densified behind the caller's back)."""
     native = (deps.native.MatrixBase, deps.native.VectorBase)
@@ -114,7 +114,7 @@ def _is_scalar(x: Any, deps: OpsDeps) -> bool:
 def elementwise(op: Any, a: Any, b: Any, name: str, *, deps: OpsDeps) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
-    `pc.divide(ndarray, ndarray)` computed in NumPy and returned an ndarray (review 3.8 C-4)."""
+    `pc.divide(ndarray, ndarray)` computed in NumPy and returned an ndarray."""
     if _is_scalar(a, deps) and _is_scalar(b, deps):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
     if _is_block(a) or _is_block(b):
@@ -180,7 +180,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 
     The engine runs NumPy's routine, LAPACK ?gelsd with NumPy's default cutoff, for every
     dtype, structure and view (it was pinv(a) @ b: the same answer, 1.5x slower; before that
-    the normal equations, F-069).
+    the normal equations).
     """
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
@@ -191,13 +191,13 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 
 def slogdet(a: Any, *, deps: OpsDeps) -> tuple[Any, float]:
     """(sign, log|det|) from the engine's LU pivots, as NumPy: no overflow for large n, a
-    complex unit sign for complex matrices, (0, -inf) when singular (F-070)."""
+    complex unit sign for complex matrices, (0, -inf) when singular."""
     return _engine_matrix(a, deps=deps)._slogdet()
 
 
 @_traced("cond")
 def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
-    """Condition number, NumPy's definition (F-003): p None/2 is smax/smin, -2 is smin/smax
+    """Condition number, NumPy's definition: p None/2 is smax/smin, -2 is smin/smax
     (singular values from the engine's SVD); other p is ||A||_p * ||A^-1||_p. Singular: inf."""
     a = _engine_matrix(a, deps=deps)
     if a.rows() == 0 or a.cols() == 0:
@@ -205,7 +205,7 @@ def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
 
     def numpy_nan_rule(r: float) -> float:
         # NumPy: a nan result from an input without nan is inf (an infinite element makes the
-        # singular values nan; session 10 sweep). Checked only when the result is nan.
+        # singular values nan). Checked only when the result is nan.
         if r == r:
             return r
         has_nan = deps.native.sum(a != a) > 0
@@ -242,7 +242,7 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
 
 # Eigen decompositions, Cholesky, QR and pinv run in the engine (math/LinearAlgebra.cpp,
 # compute/cpu/CpuLinalg.cpp) for every dtype, structure and view, in NumPy's LAPACK dtype;
-# no NumPy fallback (F-090). eigh/eigvalsh/cholesky read the lower triangle, as NumPy does.
+# no NumPy fallback. eigh/eigvalsh/cholesky read the lower triangle, as NumPy does.
 
 @_traced("eigh")
 def eigh(a: Any, *, deps: OpsDeps) -> tuple[Any, Any]:
@@ -308,8 +308,8 @@ def solve_triangular(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     """Solve A X = B for a triangular, diagonal or identity A (by class: TriangularMatrix and
     its transpose, DiagonalMatrix, IdentityMatrix); anything else raises ValueError.
 
-    The engine's solve handles every structure, view and dtype (F-068). It used to accept
-    any matrix whose `is_*_triangular` property was set, and not a TriangularMatrix (F-092).
+    The engine's solve handles every structure, view and dtype. It used to accept
+    any matrix whose `is_*_triangular` property was set, and not a TriangularMatrix.
     """
     if not isinstance(a, deps.native.MatrixBase) or deps.native._structure_of(a) not in (
         "triangular", "diagonal", "identity"
@@ -321,19 +321,19 @@ def solve_triangular(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 @_traced("pinv")
 def pinv(a: Any, *, deps: OpsDeps) -> Any:
     """Moore-Penrose pseudoinverse, as NumPy's pinv: A = U S Vᴴ → A⁺ = V S⁺ Uᴴ, singular values
-    at or below max(m, n) · eps · max(s) treated as zero (F-079, F-090)."""
+    at or below max(m, n) · eps · max(s) treated as zero."""
     return deps.native.pinv(_engine_matrix(a, deps=deps))
 
 
 @_traced("trace")
 def trace(a: Any, *, deps: OpsDeps) -> Any:
-    """Sum of the diagonal: exact int for integer matrices, float, or complex (F-059)."""
+    """Sum of the diagonal: exact int for integer matrices, float, or complex."""
     return _engine_matrix(a, deps=deps).trace()
 
 
 @_traced("determinant")
 def determinant(a: Any, *, deps: OpsDeps) -> Any:
-    """Determinant of a square matrix: complex for complex matrices, else float (F-059)."""
+    """Determinant of a square matrix: complex for complex matrices, else float."""
     return _engine_matrix(a, deps=deps)._determinant()
 
 
@@ -364,7 +364,7 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
 
 @_traced("svdvals")
 def svdvals(a: Any, *, deps: OpsDeps) -> Any:
-    """Singular values of a matrix (the S vector of an SVD), descending; engine SVD (F-079)."""
+    """Singular values of a matrix (the S vector of an SVD), descending; engine SVD."""
     return svd(a, compute_uv=False, deps=deps)
 
 
@@ -373,7 +373,7 @@ def matrix_rank(a: Any, tol: Any = None, *, deps: OpsDeps) -> int:
     """Numerical rank: singular values above tol (NumPy's default tol when None), from the
     engine's SVD. The structural shortcuts that were here counted the non-zero diagonal of a
     triangular matrix (wrong: a strictly triangular matrix of ones has rank n - 1) and
-    trusted user flags (F-090)."""
+    trusted user flags."""
     return int(deps.native.matrix_rank(_engine_matrix(a, deps=deps), -1.0 if tol is None else float(tol)))
 
 
@@ -390,8 +390,8 @@ def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
         return a
 
     # No identity shortcut: a scaled identity (2*I)^n is 2^n*I, and identity x identity is
-    # already O(1) in the engine (F-067).
-    # No is_zero shortcut: results come from the values (F-090).
+    # already O(1) in the engine.
+    # No is_zero shortcut: results come from the values.
     if n < 0:
         return matrix_power(inv(a, deps=deps), -n, deps=deps)
 
@@ -466,7 +466,7 @@ def qr(a: Any, mode: str = 'reduced', *, deps: OpsDeps) -> Any:
 @_traced("svd")
 def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, deps: OpsDeps) -> Any:
     """SVD with NumPy's signature and shapes, computed by the engine (?gesdd) for every dtype,
-    structure and view; no NumPy fallback (F-079)."""
+    structure and view; no NumPy fallback."""
     if not isinstance(a, deps.native.MatrixBase):
         a = deps.Matrix(deps.np_module.asarray(a))
     u, s, vt = deps.native.svd(a, bool(full_matrices), bool(compute_uv))
@@ -485,7 +485,7 @@ def lu(a: Any, *, deps: OpsDeps) -> Any:
 def solve(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     """Solve AX = B (B a matrix or a vector) in the engine: any structure, view and dtype.
 
-    The engine writes structured/viewed operands out and runs LAPACK ?gesv (F-068). There is
+    The engine writes structured/viewed operands out and runs LAPACK ?gesv. There is
     no NumPy fallback: an engine error is the answer.
     """
     native = (deps.native.MatrixBase, deps.native.VectorBase)

@@ -1,4 +1,4 @@
-// Kernel helpers shared by the CPU solver files (split from CpuSolver.cpp, review 4.2).
+// Kernel helpers shared by the CPU solver files (split from CpuSolver.cpp).
 // Internal to src/compute/cpu: include after the solver headers, not part of the public API.
 #pragma once
 
@@ -28,7 +28,7 @@
 namespace pycauset::cpu_detail {
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
-    // for which BLAS silently returns (review 3.4 C-12). The matmul and matrix-vector entries
+    // for which BLAS silently returns. The matmul and matrix-vector entries
     // check their dimensions first.
     inline void require_blas_dims(std::initializer_list<uint64_t> dims, const char* op) {
         for (uint64_t d : dims)
@@ -40,7 +40,7 @@ namespace pycauset::cpu_detail {
     // CPU features for the runtime-dispatched kernels, checked once (a static const: thread-safe
     // initialisation), CPU and OS alike: AVX state must be saved by the OS (XGETBV), or an AVX
     // instruction is SIGILL where a hypervisor turns it off. The hand-written CPUID tests
-    // checked the CPU only, in unsynchronised statics (review 3.4 C-18).
+    // checked the CPU only, in unsynchronised statics.
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     inline bool os_saves_xstate(unsigned long long mask) {
         int r[4];
@@ -113,8 +113,7 @@ namespace pycauset::cpu_detail {
         return c;
     }
 
-    // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own,
-    // review 3.4 C-15).
+    // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own).
     template <typename T> struct real_of { using type = T; };
     template <typename T> struct real_of<std::complex<T>> { using type = T; };
     template <typename T> using real_of_t = typename real_of<T>::type;
@@ -135,7 +134,7 @@ namespace pycauset::cpu_detail {
     // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
     // which agree bit for bit except that the hardware quiets a signalling NaN (an arithmetic
     // result never is one). The scalar ones cost ~1.5 ns per float -> half: complex32 X + Y ran
-    // at 8 ns an element on one thread (session 11).
+    // at 8 ns an element on one thread.
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
     __attribute__((target("avx2,f16c"))) inline void halves_to_floats_f16c(const uint16_t* h, float* f, size_t n) {
         size_t k = 0;
@@ -202,13 +201,13 @@ namespace pycauset::cpu_detail {
             }
         }
         if constexpr (is_std_complex_v<T>) {
-            // The shared view rule (math/ViewValue.hpp): conj(raw * s), not conj(raw) * s (F-086).
+            // The shared view rule (math/ViewValue.hpp): conj(raw * s), not conj(raw) * s.
             const bool conj = r.conj;
             const std::complex<double> s = r.scaled ? r.scalar : std::complex<double>(1.0, 0.0);
             if constexpr (std::is_same_v<U, pycauset::complex_half>) {
                 // Contiguous complex32: the halves converted a span at a time (F16C where present),
                 // then the view rule on the same values (a conversion per element was most of
-                // X.conj() + Y.conj(); session 11).
+                // X.conj() + Y.conj()).
                 if (sj == 1) {
                     constexpr uint64_t kChunk = 128;
                     float f[2 * kChunk];
@@ -257,7 +256,7 @@ namespace pycauset::cpu_detail {
             const auto* d = dynamic_cast<const DenseMatrix<U>*>(&m);
             if (d == nullptr) return false;
             if constexpr (std::is_integral_v<U> && !std::is_same_v<U, bool>) {
-                // Integer operands carry only exact integer factors (integer views, F-042).
+                // Integer operands carry only exact integer factors (integer views).
                 if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
                 r.kf = static_cast<int64_t>(m.get_scalar().real());
             }
@@ -314,7 +313,7 @@ namespace pycauset::cpu_detail {
         uint64_t spans = std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
         // Large work in few row tiles (a 1024 x 1024 matrix in 64-row tiles is 16): enough spans
         // for 32 tasks, ParallelFor's floor below which it runs inline (16 tasks ran complex32
-        // views on one thread, 15 ms; session 11). Spans of at least 256 columns.
+        // views on one thread, 15 ms). Spans of at least 256 columns.
         if (rows * cols >= (uint64_t{1} << 18))
             spans = std::max(spans, std::min((32 + row_tiles - 1) / row_tiles, std::max<uint64_t>(cols / 256, 1)));
         return spans;

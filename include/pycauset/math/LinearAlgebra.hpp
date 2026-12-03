@@ -14,7 +14,7 @@ class MatrixBase;
 class VectorBase;
 template <typename T> class TriangularMatrix;
 
-// A lazy product's recipe (LAZY.md L3): the result of a @ b is the eager class with pending
+// A lazy product's recipe: the result of a @ b is the eager class with pending
 // storage; a and b are clones of the operands (shared storage, copy-on-write: later writes to
 // the operands do not change the product).
 struct ProductRecipe : LazyRecipe {

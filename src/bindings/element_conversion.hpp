@@ -30,8 +30,8 @@ inline bool coerce_bit_value(const py::handle& value) {
 }
 
 // float(value), with Python's own errors: a string that is no number is a ValueError and a
-// non-number a TypeError, as NumPy's element assignment (pybind11's cast raised RuntimeError,
-// review 3.7 C-6). Numeric strings convert, as in NumPy.
+// non-number a TypeError, as NumPy's element assignment (pybind11's cast raised RuntimeError).
+// Numeric strings convert, as in NumPy.
 inline double py_float(const py::object& value) {
     PyObject* f = PyNumber_Float(value.ptr());
     if (f == nullptr) throw py::error_already_set();
@@ -84,7 +84,7 @@ E py_to_element(const py::object& value) {
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
         return pycauset::float16_t(value.is_none() ? std::numeric_limits<double>::quiet_NaN() : py_float(value));
     } else if constexpr (std::is_floating_point_v<E>) {
-        // None is NaN for float dtypes, as in NumPy (it raised RuntimeError, review 3.7 C-6).
+        // None is NaN for float dtypes, as in NumPy (it raised RuntimeError).
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
         return value.is_none() ? std::numeric_limits<E>::quiet_NaN() : static_cast<E>(py_float(value));
     } else {
@@ -111,7 +111,7 @@ inline py::object int128_to_py(pycauset::int128 v) {
 }
 
 // NumPy result kinds of a reduction: exact int for integer/bit, float for real, complex for
-// complex (F-051, F-059).
+// complex.
 inline py::object reduction_to_py(const pycauset::ReductionValue& r) {
     switch (r.kind) {
         case pycauset::ReductionValue::Kind::Int: return int128_to_py(r.i);

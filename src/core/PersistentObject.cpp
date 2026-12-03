@@ -54,7 +54,7 @@ void PersistentObject::ensure_unique() {
 }
 
 // Placement of a new storage: RAM when under the memory threshold and it fits, otherwise
-// an auto-named temporary file. One rule for new objects and copies (review 3.1 C-13: a
+// an auto-named temporary file. One rule for new objects and copies (a
 // copy of a loaded snapshot went to a file that was never deleted, however small).
 static bool place_in_ram(uint64_t bytes) {
     return bytes <= pycauset::placement_threshold() && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes);
@@ -96,7 +96,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     }
 
     // Create new file, no header space needed
-    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it (F-093).
+    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it.
     mapper_ = std::make_unique<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.

@@ -1,5 +1,5 @@
 // The comparison kernels (CompareKernels.hpp) for the operator Ge, a matrix against an integer or bool 1 x 1 operand
-// (CompareGe.cpp forwards these here; split for compile memory, session 12).
+// (CompareGe.cpp forwards these here; split for compile memory).
 #include "pycauset/math/Compare.hpp"
 
 #include <stdexcept>

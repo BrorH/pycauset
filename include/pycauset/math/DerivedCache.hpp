@@ -59,7 +59,7 @@ V cached(const MatrixBase& m, const char* quantity, const std::string& params, F
     if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
     // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
     // its mapper, shared with C's other closures: no entry, or a write to one closure would
-    // answer for every other (review 3.2 C-1).
+    // answer for every other.
     if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
@@ -96,7 +96,7 @@ std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quant
     return clone_of(*held);
 }
 
-// Matrix-valued results (the inverse, eigenvectors; PLAN D.4), as cached_vector: one
+// Matrix-valued results (the inverse, eigenvectors), as cached_vector: one
 // copy-on-write clone held, a new clone per call. Kept only while small and in RAM: an entry
 // keeps its result alive as long as the source storage, and a NumPy user does not expect
 // inv(A) to hold memory afterwards. A result above kMatrixEntryBytes or in a file is returned

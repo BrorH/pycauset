@@ -24,13 +24,13 @@ struct linalg_error : std::domain_error {
 
 // A long kernel stopped because Python has a pending signal (Ctrl-C): the KeyboardInterrupt
 // that PyErr_CheckSignals raised goes on, translated in src/bindings.cpp. (The bindings matched
-// the message text of a runtime_error, review 3.7 C-16.)
+// the message text of a runtime_error.)
 struct interrupted : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
 // LAPACK's ?gebal / ?lascl reject NaN through xerbla, which prints to stderr and returns an
-// "illegal argument" (review 3.4 C-9): the kernels that call them check first and raise with
+// "illegal argument": the kernels that call them check first and raise with
 // NumPy's message.
 template <typename T>
 void require_finite(const T* p, std::size_t n, const char* numpy_message) {

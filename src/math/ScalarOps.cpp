@@ -102,12 +102,12 @@ static DataType real_of(DataType c) {
          : c == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
 }
 
-// The dtype a scalar takes part as (review 3.3 C-3: one promotion rule for matrix (+) matrix
+// The dtype a scalar takes part as (one promotion rule for matrix (+) matrix
 // and matrix (+) scalar). A NumPy scalar is an operand of its own dtype (NumPy 2, NEP 50:
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
 // float with an integer matrix is float64 and a Python complex with a real matrix is the
 // complex of its precision (complex128 for integers), as in NumPy. A Python int with a bool
-// matrix is int8 (session 12, PLAN F1.4b; int32 before, F-103): the value bounds widen the
+// matrix is int8 (int32 before): the value bounds widen the
 // result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
 static DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
     if (s.strong) return s.strong_dtype;
@@ -125,7 +125,7 @@ static DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
 DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s) {
     // The matrix rules (promotion::resolve) with the scalar as an operand: within-float
     // under-promotion applies to NumPy scalars too (a scalar never widens a matrix:
-    // float16 M + np.float32(1) is float16), signed (+) uint64 raises (F-035b), and integer
+    // float16 M + np.float32(1) is float16), signed (+) uint64 raises, and integer
     // division gives float32 for 8/16-bit operands (int8 M / 1 was float64).
     const DataType b = scalar_operand_dtype(a, s);
     using promotion::BinaryOp;
@@ -137,8 +137,8 @@ DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s) {
         case ScalarOpKind::TrueDiv: case ScalarOpKind::RTrueDiv: bop = BinaryOp::Divide; break;
     }
     if (a == DataType::BIT && b == DataType::BIT && bop == BinaryOp::ElementwiseMultiply) return DataType::BIT;
-    // An integer or bool matrix divided by (or dividing) a Python int is float64, as in NumPy
-    // (session 12, maintainer's option A): bool counting results are int8 since PLAN F1.4b, and
+    // An integer or bool matrix divided by (or dividing) a Python int is float64, as in NumPy (the maintainer's choice):
+    // bool counting results are int8, and
     // the 8 / 16-bit rule (float32, below) made (C - C.T) / 2 and C / 3 float32, losing the
     // precision and the lazy float64 views they had as int32. Two integer arrays (or a NumPy
     // scalar) of 8 / 16 bits keep that rule.
@@ -184,7 +184,7 @@ using detail::run_exact;
 std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     const Structure st = a.get_structure();
     // An identity has no storage: k * I is its factor view with lazy evaluation on or off, as for
-    // the float identities (multiply_scalar); an integer identity came out dense (session 10).
+    // the float identities (multiply_scalar); an integer identity came out dense.
     if (!lazy_enabled().load() && st != Structure::IDENTITY) return nullptr;
     // (Integer storage only: a conjugation flag on it changes no value.)
     if (st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
@@ -199,7 +199,7 @@ std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
 }
 
 // A real scalar times or divided by a lazy closure C +- C^T, float64 result: a float64 closure
-// over the same bits (LAZY.md L2, review session 10). The eager result is the packed closure
+// over the same bits. The eager result is the packed closure
 // (stored values: one where C's bit is set, zero elsewhere) under the same operation, so the
 // new closure's two cell values are that operation applied to the two eager values, through
 // the one scalar-arithmetic function (`apply`): signed zeros, inf and nan are the eager ones.
@@ -251,8 +251,8 @@ static std::unique_ptr<MatrixBase> closure_scalar_view(const BitClosureMatrix& c
 
 // A complex128 result of k * (C +- C^T) or (C +- C^T) / k, from an int32 or float64 closure (a
 // complex k: the Pauli-Jordan operator i a (C - C^T)), or a complex128 closure divided (its * is
-// the O(1) factor view, multiply_scalar): a complex128 closure over the same bits (PLAN L2,
-// review session 11). Its two cell values are the eager packed result's: the closure's logical
+// the O(1) factor view, multiply_scalar): a complex128 closure over the same bits.
+// Its two cell values are the eager packed result's: the closure's logical
 // values converted, then the operation through the one scalar `apply`, as run_for_result does it.
 // The eager result was 16 bytes per stored element (n = 2,000: 32 MB, the bits 0.26 MB).
 static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureMatrix& cl, ScalarOpKind op,
@@ -292,7 +292,7 @@ static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureM
 }
 
 // k * C and C / k for a bit triangular C (a causal matrix), int32 or float64 result: a cast view
-// over C's bits (LAZY.md L1, review session 10), and a real scalar times or divided by such a
+// over C's bits, and a real scalar times or divided by such a
 // view. As closure_scalar_view: the two cell values are the eager packed result's, the
 // operation applied with `apply` to the eager stored values. Only operations that keep 0 at 0
 // (the eager result is triangular only then). nullptr: compute the eager way.
@@ -310,7 +310,7 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
     };
     if (const auto* c = dynamic_cast<const TriangularMatrix<bool>*>(&a)) {
         if (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.rows() != a.cols()) return nullptr;
-        // Integer cells of the value-bounds dtype (int8 for 2 * C, int16 for 300 * C; PLAN F1.4b).
+        // Integer cells of the value-bounds dtype (int8 for 2 * C, int16 for 300 * C).
         auto int_view = [&](auto tag) {
             using T = decltype(tag);
             const T sv = scalar_as<T>(s);
@@ -352,13 +352,13 @@ static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpK
     return nullptr;
 }
 
-// ------------------------------------------------------------- value bounds (PLAN F1.4a-2)
+// ------------------------------------------------------------- value bounds
 namespace {
 
 // a op k exactly per element in int64 / uint64 (the bound passed 64 bits): OverflowError on an
 // actual overflow. `range` is the result's exact range: when the target holds all of it, no
 // element can overflow and a op k is taken modulo 2^64 (exact there), no 128-bit arithmetic
-// (-x of a uint64 vector into int64: 4 ms at 2^20, NumPy's wrapping 0.7; session 11).
+// (-x of a uint64 vector into int64: 4 ms at 2^20, NumPy's wrapping 0.7).
 std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed,
                                                  const IntRange& range) {
     const uint64_t rows = a.rows(), cols = a.cols();
@@ -411,12 +411,12 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
 
 // a op k of a plain dense integer matrix into the wider integer dtype dt that value bounds chose,
 // in one pass from the operand (a widened copy first cost a pass and an allocation: 3 - x of a
-// uint8 vector into int16 took 0.7 ms at 2^20, NumPy's wrapping 0.04; session 11). The result
+// uint8 vector into int16 took 0.7 ms at 2^20, NumPy's wrapping 0.04). The result
 // fits dt (the bounds are exact), so arithmetic modulo 2^bits in the unsigned type is exact (and
 // k need not fit dt itself). Null: not a plain dense integer matrix.
 // The loop for one (In, R) pair: a function template, not a lambda nested in the dtype visits
 // (MSVC resolved R and its unsigned type from another instantiation there: int8 * 70000 into
-// int32 was computed through 16 bits on Windows; session 11).
+// int32 was computed through 16 bits on Windows).
 // z[q] = x[q] op c for q in [b, e), in uint64_t reduced to R's unsigned twin (exact mod 2^bits;
 // no promotion to int, which a uint16 product overflows). The op a template argument, so the loop
 // has no branch and vectorizes. (A function template, not a lambda: CLAUDE.md's MSVC rule.)
@@ -450,7 +450,7 @@ std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, Sca
     // (U operands promote to int when narrower than int: the products are taken in uint64_t, then
     // reduced, so no signed overflow.)
     // The op chosen outside the loop (a switch per element kept it scalar: uint8 x + 3 into
-    // uint16 at 0.39x NumPy, session 12); in U, the result type's unsigned twin (exact mod 2^bits).
+    // uint16 at 0.39x NumPy); in U, the result type's unsigned twin (exact mod 2^bits).
     for_each_span(n, [&](uint64_t b, uint64_t e) {
         switch (op) {
             case ScalarOpKind::Add: widened_loop<ScalarOpKind::Add, R, In>(x, z, b, e, uk); break;
@@ -465,7 +465,7 @@ std::unique_ptr<MatrixBase> widened_dense_kernel(const DenseMatrix<In>& src, Sca
 // The same for an integer triangle with a dense result (A + k, A - k, k - A with k != 0: the
 // empty part is op(0, k)): one pass over the packed rows into the dense R result, stored values
 // from their row, the rest the constant. Through a widened triangle then the scalar op: k - T of
-// a uint8 triangle into int16 at n = 1024 0.78 ms, NumPy's wrapping 0.05 (session 12).
+// a uint8 triangle into int16 at n = 1024 0.78 ms, NumPy's wrapping 0.05.
 template <typename R, typename In>
 std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& src, ScalarOpKind op, int128 k) {
     using U = std::make_unsigned_t<R>;
@@ -509,7 +509,7 @@ std::unique_ptr<MatrixBase> widened_triangle_kernel(const TriangularMatrix<In>& 
 // dtype R: a triangle or diagonal under -A (k - A with k = 0) or k * A, a symmetric matrix under
 // any of + - * with k, an antisymmetric one under -A or k * A. Each stored row once through
 // widened_loop. Through a widened copy then the op: -T of a uint8 triangle into int16 0.17 ms,
-// 3 - S of a uint8 symmetric 0.25, NumPy's wrapping 0.05 (atlas session 12).
+// 3 - S of a uint8 symmetric 0.25, NumPy's wrapping 0.05.
 template <typename R, typename In, typename S, typename D>
 void widened_packed_rows(const S& src, D& dst, uint64_t n, uint64_t shift, ScalarOpKind op, int128 k) {
     using U = std::make_unsigned_t<R>;
@@ -613,7 +613,7 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
     }
     // A transposed dense operand (no other view): A^T op k = (A op k)^T, computed over the storage
     // in order and returned viewed transposed (NumPy keeps the column order too). It took the
-    // widened copy: -A.T of uint8 at n = 1024 2.6 ms, NumPy 0.05 (session 11).
+    // widened copy: -A.T of uint8 at n = 1024 2.6 ms, NumPy 0.05.
     if (a.get_structure() == Structure::DENSE && a.is_transposed() && !a.is_subview() &&
         a.get_scalar() == std::complex<double>(1.0, 0.0)) {
         const auto at = a.transpose();
@@ -645,7 +645,7 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
 // complex32 -> complex32): spans converted to float (F16C where present), the op in float64 /
 // complex128 as the wide path computes it, each result rounded once (double -> float -> half, as
 // convert). The wide path wrote an n x n float64 / complex128 intermediate first: complex32
-// X + 3 at n = 1024 2.4 ms, NumPy's complex64 0.6 (session 11). Null: not this case.
+// X + 3 at n = 1024 2.4 ms, NumPy's complex64 0.6. Null: not this case.
 template <typename In>
 std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, ScalarOpKind op, const ScalarArg& s) {
     constexpr bool kC = std::is_same_v<In, complex_half>;
@@ -691,7 +691,7 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
 // classes; finite factors): tiles of rows
 // read in float64 / complex128 (the view rule), the op, rounded in spans. The wide path wrote an
 // n x n complex128 intermediate first: complex32 triangle + 3 at n = 1024 12.5 ms, NumPy's
-// complex64 0.6 (session 11). Tiles of at most 4K elements (heap buffers).
+// complex64 0.6. Tiles of at most 4K elements (heap buffers).
 template <typename Out>
 std::unique_ptr<MatrixBase> half_scalar_rows_t(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     constexpr bool kC = std::is_same_v<Out, complex_half>;
@@ -733,7 +733,7 @@ std::unique_ptr<MatrixBase> half_scalar_rows_t(const MatrixBase& a, ScalarOpKind
 // A diagonal or identity operand (any view) with a dense half result: op(z) everywhere but the
 // diagonal, z the structural zero's viewed value (read from row 0 by the row reader: a factor's
 // signed zero included), and op(d_i) on it. The row tiles read and computed n^2 values: complex32
-// I.T + 3 at n = 1024 3 ms, NumPy's complex64 0.6 (session 12).
+// I.T + 3 at n = 1024 3 ms, NumPy's complex64 0.6.
 template <typename Out>
 std::unique_ptr<MatrixBase> half_scalar_diag_t(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     constexpr bool kC = std::is_same_v<Out, complex_half>;
@@ -783,7 +783,7 @@ std::unique_ptr<MatrixBase> half_scalar_rows(const MatrixBase& a, ScalarOpKind o
     return r;
 }
 
-// (Views too, session 12: a finite factor, conjugation and a transpose, the last computed over
+// (Views too: a finite factor, conjugation and a transpose, the last computed over
 // the storage in order and returned viewed transposed. A vector's view, a 1 x n row, went
 // through one row tile on one thread: complex32 v * 2.5 + 3 of 2^20 elements 3.5 ms, NumPy's
 // complex64 0.62.)
@@ -834,7 +834,7 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
 // ------------------------------------------------------------- entry points
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
-// Value bounds, recorded (PLAN F1.2): A + k, A - k, k - A and A * k map every element by the
+// Value bounds, recorded: A + k, A - k, k - A and A * k map every element by the
 // same monotone function, so the result's extremes are that function of A's (exact; the values
 // never wrap). Recorded when A's are kept, so the next integer operation needs no scan.
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
@@ -863,12 +863,12 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return out;
 }
 
-// A structural zero times anything is 0 (maintainer decision 1, session 12; ViewValue.hpp's
+// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's
 // structural_zero): A * s with s infinite or nan, A triangular / diagonal / an identity and the
 // result dense, has 0 where A has a structural zero, not NumPy's 0 * inf = nan. The kernels
 // apply the op to the empty part's zero (one value, or a tile of zeros); this rare case is
 // patched after them, in the logical orientation (DenseMatrix::set maps a transposed result).
-// Stored zeros still give nan. T * (inf + 1j) and int32 T * inf were nan there (session 12).
+// Stored zeros still give nan. T * (inf + 1j) and int32 T * inf were nan there.
 template <typename T>
 static bool zero_structural_as(MatrixBase& out, const MatrixBase& a) {
     auto* d = dynamic_cast<DenseMatrix<T>*>(&out);
@@ -934,7 +934,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     const DataType in = a.get_data_type();
     const bool int_arith = s.kind == ScalarArg::Kind::Int && op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv;
     // uint64 with a signed NumPy integer (or a signed matrix with np.uint64): NumPy has no integer
-    // dtype for both; PyCauset computes exactly in int64 (F-035b).
+    // dtype for both; PyCauset computes exactly in int64.
     const bool mixed64 = int_arith && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
                          ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
                           (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)));
@@ -1003,7 +1003,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         return storage_tier_scalar(a, op, s);
     const DataType out = scalar_result_dtype(in, op, s);
 
-    // Value bounds (PLAN F1.4a-2): the exact range of A op k chooses the dtype (no wrapping). A
+    // Value bounds: the exact range of A op k chooses the dtype (no wrapping). A
     // scalar outside the matrix dtype is no longer an error: the result widens (int8 A + 300 is
     // int16). Where the result fits, the wrapping kernels and views below are exact (two's
     // complement arithmetic is exact modulo 2^bits, and the result is within the dtype).
@@ -1017,8 +1017,8 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         return ObjectFactory::create_matrix(a.rows(), a.cols(), DataType::BIT, Structure::DENSE, "");
     }
 
-    // Integer input, integer factor, dtype kept: an O(1) view sharing storage (LAZY.md L1,
-    // F-042). Dense and triangular only (their readers apply integer factors); the folded
+    // Integer input, integer factor, dtype kept: an O(1) view sharing storage.
+    // Dense and triangular only (their readers apply integer factors); the folded
     // factor must stay exact, otherwise compute eagerly.
     if (op == ScalarOpKind::Mul && is_int_dtype(in) && out == in && s.kind == ScalarArg::Kind::Int) {
         const int64_t k = s.negative ? s.i : static_cast<int64_t>(s.u);  // mod 2^64 is exact here
@@ -1028,7 +1028,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // A lazy closure C +- C^T (int32 values over C's bits) under any other scalar operation:
     // computed on its packed int32 form, which is what the eager C +- C^T is, so the result has
     // the eager class (0.5 * (C - C.T) is an AntiSymmetricMatrix float64, (C + C.T) + 1 a
-    // SymmetricMatrix; both came out dense: LAZY.md section 2, review session 10).
+    // SymmetricMatrix; both came out dense: LAZY.md section 2).
     // k * C, C / k of a causal matrix: a cast view over its bits.
     if (in == DataType::BIT) {
         if (auto view = bit_scale_view(a, op, s, out)) return view;
@@ -1044,7 +1044,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         // A cast view k * C under + / - (any op not kept as a view): the typed kernel reads it as
         // the triangular class it is (run_for_result's BitScaledMatrix cases), straight from the
         // bits; materializing the int32 triangle first made (C * 2) + 1 three times C + 1 (24 vs
-        // 8 ms at n = 4000; session 11). Closures are materialized (no typed reader of the kind).
+        // 8 ms at n = 4000). Closures are materialized (no typed reader of the kind).
         const bool cast_view = dynamic_cast<const BitView*>(&a) != nullptr && a.get_structure() == Structure::TRIANGULAR;
         if (!float_view && !cast_view) return scalar_op(*bv->materialized_copy(), op, s);
     }
@@ -1052,7 +1052,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.
     // Structure rule: a (skew-)Hermitian matrix times a non-real factor is neither, so its
     // class cannot be kept (H * 1j is skew-Hermitian, H * (1+1j) has no structure); those
-    // compute eagerly into a dense result (review 3.2 C-4). The class's view factor stays real.
+    // compute eagerly into a dense result. The class's view factor stays real.
     const Structure st = a.get_structure();
     const bool hermitian_kind = st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN;
     if (!is_integer_or_bit(in) && out == in && op != ScalarOpKind::RTrueDiv &&
@@ -1063,11 +1063,11 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
                 return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(c) : a.multiply_scalar(c.real());
             case ScalarOpKind::TrueDiv: {
                 // A / s is the view A * (1/s) only when 1/s is finite: a subnormal s overflows
-                // the reciprocal ([1e-10, 0] / 1e-310 gave [inf, nan], NumPy [1e300, 0]; review
-                // 3.6 C-4). Otherwise divide element by element below.
+                // the reciprocal ([1e-10, 0] / 1e-310 gave [inf, nan], NumPy [1e300, 0]).
+                // Otherwise divide element by element below.
                 // And only when 1/s is exact, i.e. s a (real) power of two: x * (1/s) is otherwise
                 // not the rounded quotient (49 / 49 gave 0.9999999999999999; a third of the
-                // elements of A / 3 were an ulp off NumPy; review 3.2 C-14).
+                // elements of A / 3 were an ulp off NumPy).
                 if (c.imag() != 0.0) break;
                 int e = 0;
                 if (std::frexp(c.real(), &e) != 0.5 && std::frexp(c.real(), &e) != -0.5) break;
@@ -1076,7 +1076,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
                 return a.multiply_scalar(r);
             }
             default:
-                break;  // + and - compute below, through the one typed path (F-086)
+                break;  // + and - compute below, through the one typed path
         }
     }
     // Half-precision results: compute in float64 / complex128 (exact for these operands and
@@ -1092,7 +1092,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
 
 static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a);
 
-// -A's extremes are [-max, -min] of A's (exact), recorded when A's are kept (PLAN F1.2).
+// -A's extremes are [-max, -min] of A's (exact), recorded when A's are kept.
 std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
     auto out = negate_compute(a);
     if (out && is_int_dtype(out->get_data_type())) {
@@ -1110,7 +1110,7 @@ std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
 
 static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
     if (a.get_data_type() == DataType::BIT) {
-        // NumPy's TypeError (it was ValueError; `+B` is a TypeError too, review 3.7 C-15).
+        // NumPy's TypeError (it was ValueError; `+B` is a TypeError too).
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
     if (is_unsigned_int_dtype(a.get_data_type())) {
@@ -1125,7 +1125,7 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         return to_dtype_kept(negate(*widened_operand(a, "negative")), target);
     }
     if (is_int_dtype(a.get_data_type())) {
-        // Value bounds (PLAN F1.4a-2): -A of int8 -128 needs a wider dtype; NumPy wraps.
+        // Value bounds: -A of int8 -128 needs a wider dtype; NumPy wraps.
         if (const auto ra = int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
             if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));

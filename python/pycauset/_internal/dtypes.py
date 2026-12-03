@@ -31,7 +31,7 @@ class DType(str):
     """A matrix's or vector's dtype: its PyCauset name ("float64", "complex_float32", ...), a
     `str`, that also compares equal to the NumPy dtype it holds and to every token the
     constructors accept: `A.dtype == np.float64`, `== "complex64"`, `== pc.complex64`. It was a
-    bare string, so `if A.dtype == np.float64:` was never taken (review 3.8 C-17).
+    bare string, so `if A.dtype == np.float64:` was never taken.
 
     (`np.dtype("complex64") == A.dtype` asks NumPy first, which knows only NumPy names.)"""
 
@@ -85,9 +85,9 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
         s = dtype.strip().lower()
         # PyCauset's own names and aliases. NumPy's type codes ("i8" is int64, "f4" float32,
         # "<u2" ...) go to np.dtype below: short forms here like "i8" -> int8 contradicted
-        # them (review 3.3 C-9).
+        # them.
         named = {
-            "int": "int32", "uint": "uint32",  # PyCauset's default integer (F-103)
+            "int": "int32", "uint": "uint32",  # PyCauset's default integer
             "float": "float64", "half": "float16", "single": "float32", "double": "float64",
             "bool": "bool", "bool_": "bool", "bit": "bool",
             "complex": "complex_float64", "complex16": "complex_float16",
@@ -124,8 +124,8 @@ def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
 
     NumPy decides when any element is a NumPy scalar (`np.array(values).dtype`: NumPy is the
     oracle; `np.complex64(1j)` lost its imaginary part and `np.int64` values were rounded
-    through float64, review 3.3 C-5). Plain Python values follow the documented rules: bool,
-    then Python ints -> int32 (F-103), any complex -> complex_float64, else float64. Empty
+    through float64). Plain Python values follow the documented rules: bool,
+    then Python ints -> int32, any complex -> complex_float64, else float64. Empty
     input is float64, as in NumPy.
     """
     if not values:

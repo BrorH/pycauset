@@ -166,7 +166,7 @@ class MatrixBase:
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __rmatmul__(self, other: numpy.ndarray) -> typing.Any:
@@ -487,7 +487,7 @@ class VectorBase:
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -753,7 +753,7 @@ class DenseMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -781,7 +781,7 @@ class TriangularMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -804,7 +804,7 @@ class DiagonalMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -829,7 +829,7 @@ class IdentityMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -854,7 +854,7 @@ class SymmetricMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -879,7 +879,7 @@ class AntiSymmetricMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -904,7 +904,7 @@ class HermitianMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -929,7 +929,7 @@ class SkewHermitianMatrix(MatrixBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     def __repr__(self) -> str:
@@ -948,7 +948,7 @@ class DenseVector(VectorBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 class UnitVector(VectorBase):
     """
@@ -961,7 +961,7 @@ class UnitVector(VectorBase):
     def __reduce__(self) -> typing.Any:
         """
         Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-        export ceiling does not apply) and the structure class (review 3.8 C-19).
+        export ceiling does not apply) and the structure class.
 """
 
     @property

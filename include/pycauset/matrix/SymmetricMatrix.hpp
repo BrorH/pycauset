@@ -52,7 +52,7 @@ class SymmetricMatrix : public SkewHermitianMatrixBase {
 
     static Structure checked(Structure kind) {
         if (!is_symmetric_family(kind)) throw std::invalid_argument("SymmetricMatrix: not a symmetry kind");
-        // A(j,i) = -A(i,j) has no meaning for unsigned or bit storage (F-065).
+        // A(j,i) = -A(i,j) has no meaning for unsigned or bit storage.
         if ((kind == Structure::ANTISYMMETRIC || kind == Structure::SKEW_HERMITIAN) &&
             (std::is_unsigned_v<T> || std::is_same_v<T, bool>)) {
             throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") +
@@ -151,7 +151,7 @@ public:
     }
 
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
-        // The antisymmetric diagonal is +0.0 whatever the factor (F-078).
+        // The antisymmetric diagonal is +0.0 whatever the factor.
         if (kind_ == Structure::ANTISYMMETRIC && i == j) return {0.0, 0.0};
         return view_value(get(i, j), scalar_, is_conjugated());
     }
@@ -206,7 +206,7 @@ public:
         auto mat = std::make_unique<SymmetricMatrix<T>>(n, backing_file, kind);
         const bool skip_diag = kind == Structure::ANTISYMMETRIC;
         // The source's values, through its view (T * 2, T.conj()): it copied the stored
-        // triangle (review 3.2 C-6). Integer views carry exact integer factors (wrap like
+        // triangle. Integer views carry exact integer factors (wrap like
         // NumPy); real storage carries real factors; conj of real values is a no-op.
         const std::complex<double> s = source.get_scalar();
         const bool conj = source.is_conjugated();

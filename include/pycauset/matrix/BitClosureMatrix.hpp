@@ -14,8 +14,8 @@
 // operation without a closure-aware path) materializes the packed result in place, so the
 // Python object keeps its identity.
 //
-// Element types (review session 10, PLAN L2): an integer type, int8 for the bit +- bit result
-// (session 12, PLAN F1.4b: the value-bounds dtype of 0 / 1 sums; int16 / int32 when an integer
+// Element types: an integer type, int8 for the bit +- bit result
+// (the value-bounds dtype of 0 / 1 sums; int16 / int32 when an integer
 // factor widens one, `widen`), and
 // float64, the result of a real scalar times or divided by a closure (0.5 * (C - C.T), the 2D
 // Pauli-Jordan function; it was written out as n^2/2 float64). A closure's stored region (the
@@ -58,7 +58,7 @@ inline std::string bit_cell_key(T one, T zero) {
 
 // dst[b] = tab[bit b of w] for b < nb: a table index, not a branch (random bits mispredicted
 // half the time; packing C + C.T at n = 1024 was 1 ms of a 1.6 ms (C + C.T) * 2.5 with laziness
-// off, session 12).
+// off).
 template <typename T>
 inline void spread_bits(const uint64_t* w, uint64_t nb, const T (&tab)[2], T* dst) {
     for (uint64_t q = 0; q * 64 < nb; ++q) {
@@ -106,7 +106,7 @@ protected:
 template <typename T>
 class BitClosure final : public BitClosureMatrix {
     // complex128: k * (C - C^T) with a complex k (the Pauli-Jordan operator i a (C - C^T)) and
-    // k * (C + C^T) (review session 11, PLAN L2).
+    // k * (C + C^T).
     static_assert(std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
                       std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>,
                   "closures are int8 / int16 / int32, float64 or complex128");
@@ -138,7 +138,7 @@ public:
     }
 
     // Logical element: the one view rule (ViewValue.hpp; an integer factor wraps as NumPy's).
-    // The antisymmetric diagonal is +0.0 whatever the factor (F-078, as SymmetricMatrix).
+    // The antisymmetric diagonal is +0.0 whatever the factor.
     std::complex<double> logical(uint64_t i, uint64_t j) const {
         if (sign_ < 0 && i == j && i < rows()) return {0.0, 0.0};
         return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
@@ -231,7 +231,7 @@ private:
 
     // The packed form from the bits, a stored row at a time: two cell values and the diagonal
     // written straight into each row (set() per element, with its bounds, diagonal and
-    // copy-on-write checks, took 8 ms at n = 1024; review session 10). `logical`: the view
+    // copy-on-write checks, took 8 ms at n = 1024). `logical`: the view
     // factor applied (the eager result), otherwise the stored values.
     std::unique_ptr<SymmetricMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
@@ -244,11 +244,11 @@ private:
             else return z.real();
         };
         const T v1 = val(one_), v0 = val(zero_);
-        const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0 (F-078)
+        const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (row i holds n - i values: equal work per
-        // chunk). Serial, C + C.T written out took 107 ms at n = 4000 (session 11).
+        // chunk). Serial, C + C.T written out took 107 ms at n = 4000.
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // row[j - i] is (i, j)
@@ -269,9 +269,9 @@ private:
 
 // k * C or C / k for a bit triangular matrix C (a causal matrix), int8 / int16 / int32 (the
 // value-bounds dtype of k) or float64 (LAZY.md L1
-// cast views, review session 10): computed from C's bits, 1/32 or 1/64 of the memory of the
+// cast views): computed from C's bits, 1/32 or 1/64 of the memory of the
 // packed result. 0.5 * C is the 2D retarded propagator, a * L (L the link matrix) the 4D one.
-// A diagonal shift of a strict C (C + I, I - C, C - 2I; LAZY.md L2) has a third value, `diag`,
+// A diagonal shift of a strict C (C + I, I - C, C - 2I) has a third value, `diag`,
 // on the diagonal.
 // Like the float64 closures, the stored region (j > i, with the diagonal if C has one) holds
 // one of two values, `one` where C's bit is set and `zero` where it is clear, exactly the eager
@@ -406,7 +406,7 @@ private:
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk; serial, 0.5 * C at
-        // n = 1024 took 3.2 ms to pack; session 11).
+        // n = 1024 took 3.2 ms to pack).
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // from column has_diagonal_ ? i : i + 1
@@ -438,8 +438,7 @@ template <typename T>
 inline constexpr bool is_bit_closure_v<BitClosure<T>> = true;
 // f(p) with p the matrix as V<T> for its integer cell type T (int8 / int16 / int32), or f of a
 // null V<int32_t> pointer when it is no such view (f handles null). V is BitClosure or
-// BitScaledMatrix. The int32-only casts missed the narrower types the value bounds pick
-// (session 12, PLAN F1.4b).
+// BitScaledMatrix. The int32-only casts missed the narrower types the value bounds pick.
 template <template <typename> class V, typename F>
 decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
     if (auto* p = dynamic_cast<const V<int8_t>*>(&m)) return f(p);

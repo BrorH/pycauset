@@ -41,12 +41,12 @@ inline bool mul_overflow_u64(uint64_t a, uint64_t b, uint64_t* out) {
     return false;
 }
 
-// The guard is by size only (F-016, RESTRUCTURE 3.1 item 7): whether the object is in RAM or
+// The guard is by size only: whether the object is in RAM or
 // in a file does not matter (spilling is automatic, so the user cannot predict it). With a
 // ceiling set (set_export_max_bytes), an export above it raises; without one, an export that
 // would not fit in free RAM raises. allow_huge=True skips the check.
 // An export the guard refuses is NumPy's MemoryError (what NumPy raises for an array it cannot
-// allocate; review 3.7 C-6: it was RuntimeError). Called with the GIL held.
+// allocate: it was RuntimeError). Called with the GIL held.
 [[noreturn]] inline void refuse_export(const std::string& message) {
     PyErr_SetString(PyExc_MemoryError, message.c_str());
     throw py::error_already_set();

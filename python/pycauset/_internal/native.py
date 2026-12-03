@@ -86,6 +86,6 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
 def import_native_extension(*, package: str, module: str = "._pycauset") -> Any:
     """The extension beside this package's __init__.py (a regular package's only path entry).
     It used to search build directories and load the newest `_pycauset*` by modification time, a
-    guess that decided which binary ran (review 3.8 C-22); developers copy the build output into
+    guess that decided which binary ran; developers copy the build output into
     the package (CLAUDE.md), and its RUNPATH `$ORIGIN` loads the core library beside it."""
     return import_module(module, package=package)

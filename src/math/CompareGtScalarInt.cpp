@@ -1,5 +1,5 @@
 // The comparison kernels (CompareKernels.hpp) for the operator Gt, a matrix against an integer or bool 1 x 1 operand
-// (CompareGt.cpp forwards these here; split for compile memory, session 12).
+// (CompareGt.cpp forwards these here; split for compile memory).
 #include "pycauset/math/Compare.hpp"
 
 #include <stdexcept>

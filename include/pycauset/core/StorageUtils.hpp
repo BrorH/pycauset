@@ -17,7 +17,7 @@ uint64_t get_memory_threshold();
 
 // A threshold for objects created on the calling thread only (-1: none, the global one
 // applies). Per-call placement (`storage="disk"`, `max_in_ram_bytes`) used to set the global
-// threshold for the call, so other threads' objects went to files meanwhile (review 3.8 C-5).
+// threshold for the call, so other threads' objects went to files meanwhile.
 // Returns the previous override, to restore.
 int64_t set_thread_memory_threshold(int64_t bytes);
 // The threshold that places an object created on this thread.

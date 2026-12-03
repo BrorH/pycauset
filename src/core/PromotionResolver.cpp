@@ -84,7 +84,7 @@ inline uint8_t float_rank(DataType dt) {
 
 // Smallest float rank (16/32/64) that can represent every value of an integer/bit
 // dtype. Cross-kind (int with float) results must be at least this wide, otherwise
-// e.g. int32(100000) + float16 silently overflows to inf (F-034). Under-promotion
+// e.g. int32(100000) + float16 silently overflows to inf. Under-promotion
 // still applies *within* floats (float32 with float64 -> float32).
 inline uint8_t float_rank_for_int(DataType dt) {
     switch (dt) {
@@ -149,7 +149,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
 
     // Complex dominates real float/int/bit for every op. Precision rule: the narrowest
     // participating float precision; an int/bit operand raises the floor to the float that
-    // holds it (F-034; DType System 4.3). (One branch: it was written twice, once per op group,
+    // holds it (DType System 4.3). (One branch: it was written twice, once per op group,
     // with an unreachable fallback.)
     if (is_complex_dtype(a) || is_complex_dtype(b)) {
         const uint8_t ra = float_rank(a);
@@ -177,7 +177,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         }
 
         // Only one side is a real float: the result float must also be able to hold the
-        // integer operand's values (F-034), otherwise e.g. int32 + float16 -> inf.
+        // integer operand's values, otherwise e.g. int32 + float16 -> inf.
         const DataType f = is_real_float_dtype(a) ? a : b;
         const DataType other = is_real_float_dtype(a) ? b : a;
         const uint8_t r = std::max(float_rank(f), float_rank_for_int(other));
@@ -185,7 +185,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         return d;
     }
 
-    // Division of integers/bits yields a float that must hold both operand types (F-034):
+    // Division of integers/bits yields a float that must hold both operand types:
     // float32 at least (int8/int16/bit), float64 for 32/64-bit integers. (Previously
     // always float32, contradicting the comment here, so int32 / int32 lost precision.)
     if (op == BinaryOp::Divide) {
@@ -229,7 +229,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         const uint8_t rounded_signed_bits = round_up_int_bits(required_signed_bits);
         if (rounded_signed_bits == 0) {
             // There is no integer dtype that can represent both int64 and uint64 ranges.
-            // Which dtypes, and what to do (it named an internal function, review 3.3 C-10).
+            // Which dtypes, and what to do (it named an internal function).
             throw std::invalid_argument(std::string("no integer dtype holds both ") + dtype_name(a) + " and " +
                                         dtype_name(b) + " (NumPy would give float64, which rounds above 2**53); "
                                         "convert one operand first, e.g. to int64 or float64");
@@ -241,7 +241,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     // Both are bit.
     if ((a == DataType::BIT) && (b == DataType::BIT)) {
         switch (op) {
-            // bool +- bool counts in int8: every value is in [-1, 2] (session 12, PLAN F1.4b; int32
+            // bool +- bool counts in int8: every value is in [-1, 2] (int32
             // before). Products count up to the inner dimension: int32 here, the value bounds
             // narrowing where they prove less (C @ C by n).
             case BinaryOp::Add:

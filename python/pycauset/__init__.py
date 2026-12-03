@@ -13,19 +13,19 @@ import os
 # Thread pools: PyCauset's own (core/ParallelUtils.hpp), its OpenBLAS and NumPy's own bundled
 # OpenBLAS share the cores (no OpenMP since PLAN 6.2). By default OpenBLAS spins ~2^28 cycles
 # after a call, starving whichever pool runs next: a 1M-element dot took 1-4 ms instead of 0.1,
-# NumPy's own matmul ran 1.7x slower next to us (FINDINGS F-012). OpenBLAS reads the timeout once
+# NumPy's own matmul ran 1.7x slower next to us. OpenBLAS reads the timeout once
 # when it loads, so it is set before the native module is imported (NumPy's OpenBLAS may already
 # be loaded and keep its setting). A user value wins.
 import sys as _sys
 
 # NumPy imported first, with no timeout set: its OpenBLAS threads already spin after every call
 # and PyCauset's BLAS operations next to them ran up to 50x slower (norm of 1024 x 1024: 32 ms
-# instead of 0.6 ms; F-096). Nothing can be changed in NumPy's library now. The Performance
+# instead of 0.6 ms). Nothing can be changed in NumPy's library now. The Performance
 # Guide says how to avoid it; there is no import-time warning (it broke `-W error` for the usual
-# import order, review 3.8 C-13). `_numpy_imported_first` records the case for diagnostics.
+# import order). `_numpy_imported_first` records the case for diagnostics.
 _numpy_imported_first = "numpy" in _sys.modules and "OPENBLAS_THREAD_TIMEOUT" not in os.environ
 # 2^18 cycles (~0.1 ms): long enough to keep threads awake between the many small BLAS calls
-# inside one LAPACK factorization (at 2^4, qr / eigh / svd ran 2x slower: F-108), far shorter
+# inside one LAPACK factorization (at 2^4, qr / eigh / svd ran 2x slower), far shorter
 # than the default 2^28 (~0.1 s) whose spinning starved the other pool (8 ms -> 28 ms).
 os.environ.setdefault("OPENBLAS_THREAD_TIMEOUT", "18")
 
@@ -150,8 +150,8 @@ from .causet import CausalSet  # noqa: E402
 
 # Public dtype tokens (NumPy's names): the constructors take them, and a matrix's `.dtype`
 # compares equal to them (and to NumPy's own dtypes). `int_` is NumPy's (int64; PyCauset's
-# default for Python ints is int32, F-103); `uint` and `float_` meant something else than
-# NumPy's (`float_` is gone from NumPy 2) and are gone (review 3.8 C-17).
+# default for Python ints is int32); `uint` and `float_` meant something else than
+# NumPy's (`float_` is gone from NumPy 2) and are gone.
 int8 = "int8"
 int16 = "int16"
 int32 = "int32"
@@ -206,7 +206,7 @@ def __getattr__(name):
     try:
         return getattr(_native, name)
     except AttributeError:
-        # (The message named the private module, pycauset._pycauset; review 3.8 C-21.)
+        # (The message named the private module, pycauset._pycauset.)
         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
 
 

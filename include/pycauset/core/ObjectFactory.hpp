@@ -34,7 +34,7 @@ public:
         uint64_t seed = 0,
         std::complex<double> scalar = 1.0,
         bool is_transposed = false,
-        bool has_diagonal = false  // triangular storage layout (F-064)
+        bool has_diagonal = false  // triangular storage layout
     );
 
     // --- Vector Creation ---

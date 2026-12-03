@@ -20,7 +20,7 @@ class Runtime:
         """The backing directory: `./.pycauset` of the working directory at import (fixed then,
         so a later chdir does not move it), or the one set. Not created here: the engine creates
         it with the first file-backed object (importing created it, and failed in a read-only
-        working directory, review 3.8 C-6)."""
+        working directory)."""
         if self._storage_root_cache is None:
             self._storage_root_cache = Path.cwd().resolve() / ".pycauset"
         self._storage_roots_seen.add(self._storage_root_cache)

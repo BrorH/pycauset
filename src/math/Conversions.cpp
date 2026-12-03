@@ -53,7 +53,7 @@ bool is_plain(const MatrixBase& a) {
            !(a.is_conjugated() && is_complex_dtype(a.get_data_type()));
 }
 
-// The one conversion (review 3.6 C-16: materialize, write_out, cast_to and to_dense were four
+// The one conversion (materialize, write_out, cast_to and to_dense were four
 // bodies of this). Multiplying by one in the target type is exact; half-precision targets go
 // through float64 / complex128 and round once (always dense); a bool target only from bool.
 namespace {
@@ -61,7 +61,7 @@ namespace {
 // bits, the lower ones from C^T's (a bit transpose), each through a two-value table (the
 // closure's logical values; the mirror below), the diagonal its own value. Through the generic
 // element reader 2.8 ms for 0.5 (C - C^T) at n = 1024, half of a closure @ closure product's
-// overhead over dgemm (session 12). (A function template: CLAUDE.md's MSVC rule.)
+// overhead over dgemm. (A function template: CLAUDE.md's MSVC rule.)
 template <typename O>
 std::unique_ptr<MatrixBase> closure_dense(const BitClosureMatrix& cl, double v1, double v0, double w1, double w0, double d) {
     const uint64_t n = cl.rows();
@@ -163,7 +163,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         cl && !cl->is_materialized() && keep == Keep::Dense && !a.is_subview() && is_real_float_dtype(dt) &&
         !is_complex_dtype(a.get_data_type()) && a.rows() > 0) {
         // The logical values: upper cells `one` / `zero` through the view, the mirror below (negated
-        // for C - C^T), the diagonal `zero` (0 for C - C^T: F-078). Integer cells with an integer
+        // for C - C^T), the diagonal `zero` (0 for C - C^T). Integer cells with an integer
         // factor wrap as the view rule does (view_value).
         std::optional<std::array<double, 5>> vals;
         auto take = [&](const auto* c) -> bool {
@@ -192,7 +192,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         // Keep::Structure: bits without a factor are their own stored values. A causal matrix keeps
         // its class (a transpose stays a flag, as the other dtypes' triangles: C.T.copy()); a dense
         // view is written out below. (Both went to the scalar kernel, which has no bool result:
-        // C.T.copy() raised ValueError, session 11.)
+        // C.T.copy() raised ValueError.)
         const bool unit = a.get_scalar() == std::complex<double>(1.0, 0.0);
         // (Every structured bool class: a transposed diagonal's .copy() raised the same way; found
         // by the session-11 differential fuzz.)
@@ -208,7 +208,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         uint64_t* words = out->data();
         const uint64_t stride = out->stride_bytes() / 8;
         // A plain bit triangle (a causal matrix): each packed row shifted into place, word by
-        // word (through int64 rows, ~C at n = 4000 took 0.05 s, NumPy 0.01 s; review session 10).
+        // word (through int64 rows, ~C at n = 4000 took 0.05 s, NumPy 0.01 s).
         if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&a); t && is_plain(a)) {
             const auto* src = reinterpret_cast<const uint8_t*>(t->data());
             debug_trace::set_last("convert.bit_triangle");
@@ -229,7 +229,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         }
         // A bool symmetric matrix (C | C.T): its stored upper rows packed into bits, then the lower
         // triangle filled with the upper's transpose, 64 x 64 bit blocks. (Through int64 rows: 3 ms
-        // at n = 1024, so S == S ran at 0.01x NumPy; session 11.)
+        // at n = 1024, so S == S ran at 0.01x NumPy.)
         if (const auto* sm = dynamic_cast<const SymmetricMatrix<bool>*>(&a);
             sm && sm->kind() == Structure::SYMMETRIC && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0)) {
             const auto* base = static_cast<const uint8_t*>(sm->require_mapper()->get_data());
@@ -241,7 +241,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
                 uint64_t k = 0;
                 // 64 bytes to a word: 8 bytes to 8 bits by one multiply (byte q of v lands in bit
                 // 56 + q of v * 0x0102040810204080), placed at bit i + k (a bit at a time: 0.6 ms
-                // of S @ x's 1.5 at n = 1024; session 11).
+                // of S @ x's 1.5 at n = 1024).
                 for (; k + 64 <= len; k += 64) {
                     uint64_t word = 0;
                     for (uint64_t q = 0; q < 8; ++q) {
@@ -260,7 +260,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             return out;
         }
         // A bool diagonal or identity: its n diagonal bits into the zeroed storage, O(n) (through
-        // int64 rows it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11; session 11).
+        // int64 rows it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11).
         if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
             a.get_scalar() == std::complex<double>(1.0, 0.0)) {
             const uint64_t n = std::min(rows, cols);
@@ -273,13 +273,13 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             }
         }
         // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
-        // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms, session 11.)
+        // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms.)
         if (a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
             (dynamic_cast<const DenseMatrix<bool>*>(&a) || dynamic_cast<const TriangularMatrix<bool>*>(&a))) {
             const auto u = a.transposed_clone();  // the stored orientation, plain
             // A causal matrix (bit triangle): 64 x 64 blocks gathered straight from its packed rows,
             // only those below the diagonal (the rest stay zero). Written out dense first it was
-            // two passes and an n^2 / 8 buffer: 0.17 ms at n = 1024 (session 12).
+            // two passes and an n^2 / 8 buffer: 0.17 ms at n = 1024.
             if (const auto* tt = dynamic_cast<const TriangularMatrix<bool>*>(u.get()); tt && is_plain(*u)) {
                 const auto* src8 = reinterpret_cast<const uint8_t*>(tt->data());
                 const uint64_t srows = tt->rows();
@@ -350,7 +350,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     }
     // A view over causal bits (k * C, C +- C.T, ...) in its own dtype, structure kept: its packed
     // result (the scalar kernel read it element by element: 0.5 * C at n = 2000 took 130 ms,
-    // the packed copy 12; it is the K_R product's operand; session 11).
+    // the packed copy 12; it is the K_R product's operand).
     // Into another dtype: that packed result, converted (the general path below writes a view over
     // bits out dense, so (C - C.T).astype(complex64) lost its antisymmetric class).
     if (keep == Keep::Structure)
@@ -423,7 +423,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     }
     // Integer to integer of a plain dense matrix: one cast loop (the value-bounds widening of an
     // operand, int8 -> int16, went through the per-element general loop: 1.5 ms for 2^20
-    // elements, NumPy's astype 0.12 ms; session 11). Same values as the multiply by one below.
+    // elements, NumPy's astype 0.12 ms). Same values as the multiply by one below.
     const DataType in = a.get_data_type();
     if (is_int_dtype(in) && is_int_dtype(dt) && in != dt && a.get_structure() == Structure::DENSE && is_plain(a) &&
         a.rows() == a.base_rows() && a.cols() == a.base_cols()) {
@@ -613,7 +613,7 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     std::atomic<bool> nonbinary{false}, lower{false};
     debug_trace::set_last("causal_input_check");
     // Bits (the usual input, a NumPy bool array): only "lower" can hold, read from the words of
-    // columns 0 .. i of each row. (Through int64 rows: 40 ms at n = 4000, session 11.)
+    // columns 0 .. i of each row. (Through int64 rows: 40 ms at n = 4000.)
     if (const auto* b = dynamic_cast<const DenseMatrix<bool>*>(&a); b && is_plain(a) && !a.is_subview()) {
         const uint64_t* w = b->data();
         const uint64_t stride = b->stride_bytes() / 8;
@@ -761,7 +761,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     if (s == Structure::DENSE) {
         // A dense copy: written out when a is a view or structured (a new matrix already), its
         // storage copied when plain dense. (Element by element: copy() of a 1900 x 2950 window
-        // took 80-90 ms in every dtype, NumPy 1-13; session 11.)
+        // took 80-90 ms in every dtype, NumPy 1-13.)
         if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) return write_out(a);
         auto out = make_matrix(s, dt, n, cols, "", opts);
         const size_t bytes = out->require_mapper()->get_data_size();
@@ -776,7 +776,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     if (s == Structure::IDENTITY) return out;
     // The same packed class, plain (A.copy() of a triangle or a symmetric matrix): its storage
     // copied. It was written out dense and packed again: 0.49 ms for an int16 triangle at
-    // n = 1024 (session 12). Not a view over bits (another storage behind the same structure).
+    // n = 1024. Not a view over bits (another storage behind the same structure).
     if (a.get_structure() == s && is_plain(a) && !dynamic_cast<const BitView*>(&a)) {
         const auto* ta = dynamic_cast<const TriangularMatrixBase*>(&a);
         const bool same_diag = s != Structure::TRIANGULAR || (ta && ta->has_diagonal() == opts.has_diagonal);

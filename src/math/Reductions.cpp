@@ -43,7 +43,7 @@ int128 checked_add(int128 a, int128 b) {
 
 // Sum of per-row partials, rows in parallel, combined in row order (deterministic). row_cost:
 // the work of a row in words; below ~32K words in all the rows run on this thread (the pool's
-// wake-up cost more than a popcount of C at n = 1024: 54 us against ~5; session 12).
+// wake-up cost more than a popcount of C at n = 1024: 54 us against ~5).
 template <typename Acc, typename RowFn>
 Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero, uint64_t row_cost = uint64_t{1} << 20) {
     std::vector<Acc> partial(rows, zero);
@@ -120,7 +120,7 @@ double chunk_sum_real(const T* __restrict p, uint64_t len) {
 }
 
 // The same with each value times the view factor k first, as NumPy sums the scaled elements:
-// k * sum overflowed where the elements did not and hid an inf - inf (review 3.6 C-5).
+// k * sum overflowed where the elements did not and hid an inf - inf.
 template <typename T>
 double chunk_sum_real_scaled(const T* __restrict p, uint64_t len, double k) {
     double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
@@ -169,8 +169,8 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
             const uint64_t r0 = t * tile, r1 = std::min(rows, r0 + tile);
             // A per-thread buffer kept between calls (this function's own: nothing nested shares
             // it): a fresh 256 KB tile each time came back as fresh pages, whose faults were most
-            // of a float sum of a structured matrix (sum(2.5 C) 1.0 ms at n = 1024, NumPy 0.36;
-            // session 11). Same tiles, same chunks: the same values.
+            // of a float sum of a structured matrix (sum(2.5 C) 1.0 ms at n = 1024, NumPy 0.36).
+            // Same tiles, same chunks: the same values.
             thread_local std::vector<T> raw;
             if (raw.size() < (r1 - r0) * cols) raw.resize((r1 - r0) * cols);
             if (!raw_rows<T>(typed, r0, r1, raw.data())) { ok = false; return; }
@@ -213,7 +213,7 @@ W sum_values(const MatrixBase& m) {
         // Tiles of at most 4K elements in parallel (heap buffers), each row summed in order and
         // the row sums added in row order: the values of the serial loop below, which read
         // 2^18-element blocks into one buffer on one thread (complex32 sum at n = 1024 4.5 ms,
-        // NumPy's complex64 0.44; session 11).
+        // NumPy's complex64 0.44).
         const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
         std::vector<W> row_sum(rows);
         std::atomic<bool> ok{true};
@@ -296,7 +296,7 @@ std::array<std::pair<std::complex<double>, int128>, 5> closure_value_counts(cons
 }
 
 // sum by the counts for float / complex closures (0.5 * (C - C.T), the Pauli-Jordan operator):
-// each value times its count, the five terms added (maintainer, session 12: allowed, not NumPy's
+// each value times its count, the five terms added (maintainer: allowed, not NumPy's
 // summation order; it read all n^2 elements). Integer closures: the exact popcount path.
 template <typename T>
 std::optional<ReductionValue> closure_count_sum(const MatrixBase& m) {
@@ -319,7 +319,7 @@ std::optional<ReductionValue> closure_count_sum(const MatrixBase& m) {
 
 }  // namespace
 
-// Reductions of a pending product (LAZY.md L3) that never compute it. The kinds are the eager
+// Reductions of a pending product that never compute it. The kinds are the eager
 // ones: Int for an integer product (exact), Real / Complex for float / complex (tier A).
 static bool product_float(DataType d) {
     return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
@@ -416,7 +416,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     if (auto r = closure_count_sum<std::complex<double>>(m)) return *r;
 
     // A non-finite factor on a class with structural zeros (T * inf): the row reader, which gives
-    // them 0 (ViewValue.hpp's structural_zero; maintainer, session 12). The bulk sums multiply each
+    // them 0 (ViewValue.hpp's structural_zero). The bulk sums multiply each
     // raw value, the empty part's zeros included, by the factor (nan).
     if ((!std::isfinite(f.real()) || !std::isfinite(f.imag())) &&
         (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DIAGONAL ||
@@ -426,7 +426,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     // Integer cast views k * C and shifts C + cI over causal bits (LAZY.md L1 / L2): the set bits
     // hold `one`, the clear stored cells `zero`, the shift's diagonal `diag` (each through the
     // integer factor), so the exact sum is a popcount (the block reader unpacked every bit: 5x
-    // the eager time at n = 4000; session 10).
+    // the eager time at n = 4000).
     if (const auto r = with_int_cells<BitScaledMatrix>(m, [&](const auto* v) -> std::optional<int128> {
             if (!v || v->is_materialized() || m.is_subview() || !scalar::is_exact_int_factor(f)) return std::nullopt;
             using T = std::decay_t<decltype(v->one())>;
@@ -446,8 +446,8 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     }
 
     // Float cast views k * C and shifts C + cI: by the value counts, as the closures (maintainer,
-    // session 12: not NumPy's summation order, the same value to rounding); it read every element
-    // (sum(2.5 * C) at n = 1024 1.07 ms, NumPy 0.32; atlas session 12). A non-finite factor took
+    // not NumPy's summation order, the same value to rounding); it read every element
+    // (sum(2.5 * C) at n = 1024 1.07 ms, NumPy 0.32). A non-finite factor took
     // the row reader above.
     if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&m);
         v && !v->is_materialized() && !m.is_subview() && f.imag() == 0.0) {
@@ -549,7 +549,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
 
     // complex64 / complex128, any factor or conjugation: each stored value through the view, in
     // flat chunks in parallel (bulk_sum), combined in chunk order. Through the wide reader a vector
-    // (one row) was summed on one thread: 2^20 complex128 values in 4.9 ms, NumPy 0.57 (session 11).
+    // (one row) was summed on one thread: 2^20 complex128 values in 4.9 ms, NumPy 0.57.
     if (dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) {
         const bool cj = m.is_conjugated();
         const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<std::complex<double>> {
@@ -621,7 +621,7 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         out.kind = ReductionValue::Kind::Int;
         // Signed / narrow storage: the typed diagonal reader (exact: integer storage times an
         // integer factor wraps in the storage type, as below) and a plain sum. Per-element get()
-        // took 8 us at n = 1024 (NumPy 2.2; session 11). uint64 values do not fit its int64.
+        // took 8 us at n = 1024 (NumPy 2.2). uint64 values do not fit its int64.
         if ((int_like && dt != DataType::UINT64) || dt == DataType::BIT) {  // bits: 0 / 1
             std::vector<int64_t> d(n);
             if (read_diagonal(m, d.data())) {
@@ -689,7 +689,7 @@ namespace {
 // of 4K elements in parallel, each through the view rule (ViewValue.hpp) in complex128 / double
 // (half storage converted a span at a time, F16C), the chunk sums added in chunk order. As a
 // 1 x n row it was one n-element complex128 buffer on one thread (complex32 sum of 2^20
-// elements 1.9 ms, NumPy's complex64 0.47; session 12).
+// elements 1.9 ms, NumPy's complex64 0.47).
 template <typename T>
 std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
     const auto* d = dynamic_cast<const DenseVector<T>*>(&v);
@@ -987,8 +987,8 @@ std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<doubl
 // A triangular or symmetric-family matrix of real T (no window), from its stored rows: the
 // stored extremes (the dense kernel per row, rows in parallel), widened by the values the class
 // implies: 0 for a triangle's empty part, the mirror for an antisymmetric matrix (-x; its
-// diagonal 0). Through the row reader, max of a 1024 x 1024 int32 symmetric matrix took 3 ms
-// (session 11). Empty where it does not apply (Hermitian kinds, an int antisymmetric matrix
+// diagonal 0). Through the row reader, max of a 1024 x 1024 int32 symmetric matrix took 3 ms.
+// Empty where it does not apply (Hermitian kinds, an int antisymmetric matrix
 // holding the dtype's minimum, whose mirror wraps).
 template <typename T, typename M>
 std::optional<Extremes> packed_extremes(const MatrixBase& m, const M& p) {
@@ -1012,7 +1012,7 @@ std::optional<Extremes> packed_extremes(const MatrixBase& m, const M& p) {
     const auto span = pick_minmax_span<T>();
     // Groups of whole rows of about equal element counts (row i holds n - i values): 64 groups
     // in parallel above ~2M stored elements, else one pass. A task per row (results in adjacent
-    // slots) took int8 max of a 1024 symmetric matrix 28 -> 64 us on 4 threads (session 12).
+    // slots) took int8 max of a 1024 symmetric matrix 28 -> 64 us on 4 threads.
     const uint64_t total = n * (n + 1) / 2;
     const uint64_t groups = total >= (uint64_t{1} << 21) ? std::min<uint64_t>(64, n) : 1;
     std::vector<uint64_t> start(groups + 1, n);
@@ -1081,7 +1081,7 @@ ReductionValue int_value(int128 v) {
 // values are `one` where a bit is set, `zero` where not, their mirror below the diagonal
 // (negated for C - C^T) and the diagonal (`zero`, or 0 for C - C^T); which appear follows from
 // C's popcount. Exact, O(n^2 / 64). Through the view every integer op on X = C + C^T scanned it
-// element by element (session 11). (Function templates, not generic lambdas: their nested
+// element by element. (Function templates, not generic lambdas: their nested
 // lambdas take the cell type, CLAUDE.md's MSVC rule.)
 template <typename Cl>
 static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::complex<double> f, const Cl* c) {
@@ -1129,7 +1129,7 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
         }
         take(logical(v));
     }
-    if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor (F-078)
+    if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor
         ReductionValue z;
         z.kind = std::is_integral_v<T> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
         take(z);
@@ -1142,7 +1142,7 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
 // Extremes of a cast view k * C or shift C + cI over causal bits (integer / float64 cells, a real
 // factor): `one` where a bit is set, `zero` at the clear stored cells, the shift's diagonal, and
 // 0 (through the factor) in the empty triangle; which appear follows from C's popcount. Exact,
-// O(n^2 / 64); through the view 1.6 ms at n = 1024 (session 11).
+// O(n^2 / 64); through the view 1.6 ms at n = 1024.
 template <typename V>
 static std::optional<Extremes> scaled_extremes(const MatrixBase& m, std::complex<double> f, const V* v) {
     using T = std::decay_t<decltype(v->one())>;
@@ -1234,7 +1234,7 @@ Extremes extremes_compute(const MatrixBase& m) {
     if (dt == DataType::BIT) {
         // A bool symmetric matrix (C | C.T): its stored upper rows hold every value there is (the
         // lower triangle mirrors them), so a byte scan answers both (the sum read n^2 elements
-        // through the row reader: 1.1 ms at n = 1024, NumPy's any / all 0.002; session 11).
+        // through the row reader: 1.1 ms at n = 1024, NumPy's any / all 0.002).
         if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m);
             sb && sb->kind() == Structure::SYMMETRIC && !m.is_subview() && m.rows() > 0) {
             const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
@@ -1274,7 +1274,7 @@ Extremes extremes_compute(const MatrixBase& m) {
             }
         }
         // A bool diagonal or identity: its diagonal bits and, past 1 x 1, the zeros off it, O(n)
-        // (through the sum: 57 us at n = 1024; atlas session 12).
+        // (through the sum: 57 us at n = 1024).
         if ((m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY) && !m.is_subview() &&
             m.rows() > 0 && m.cols() > 0 && m.get_scalar() == std::complex<double>(1.0, 0.0)) {
             std::vector<int64_t> d(std::min(m.rows(), m.cols()));
@@ -1316,7 +1316,7 @@ Extremes extremes_compute(const MatrixBase& m) {
     if (is_complex_dtype(dt) || f.imag() != 0.0) {
         // A whole dense matrix (a vector is one row): flat chunks in parallel, each value through
         // the view, merged in chunk order. By rows, a vector was scanned on one thread (2^20
-        // complex128 values: 8 ms, NumPy 2.5; session 11).
+        // complex128 values: 8 ms, NumPy 2.5).
         std::optional<Ext<std::complex<double>>> flat;
         const bool cj = m.is_conjugated();
         visit_matrix(m, [&](const auto& typed) {
@@ -1387,13 +1387,13 @@ Extremes extremes(const VectorBase& v) {
     return extremes(*row);
 }
 
-// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (maintainer,
-// session 12): the root of the sum of count * |value|^2; nullopt for anything else.
+// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts:
+// the root of the sum of count * |value|^2; nullopt for anything else.
 std::optional<double> closure_frobenius_norm(const MatrixBase& m) {
     if (m.is_subview()) return std::nullopt;
     // A cast view k * C or shift C + cI (BitScaledMatrix): `one` at the set bits, `zero` at the
     // clear stored cells, the shift's diagonal, and the empty triangle's structural zero; its
-    // norm read every element (2.5 * C at n = 1024: 1.0 ms, NumPy 0.06; atlas session 12).
+    // norm read every element (2.5 * C at n = 1024: 1.0 ms, NumPy 0.06).
     auto scaled_norm = [&](const auto* v) -> std::optional<double> {
         if (!v || v->is_materialized()) return std::nullopt;
         using T = std::decay_t<decltype(v->one())>;

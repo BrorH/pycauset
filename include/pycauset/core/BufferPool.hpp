@@ -1,5 +1,5 @@
 #pragma once
-// A bounded, process-wide pool of freed RAM storage blocks (maintainer decision, session 12).
+// A bounded, process-wide pool of freed RAM storage blocks.
 //
 // A new result's storage is fresh memory: the operating system sets up each 4 KB page on its
 // first write (a page fault), which for an 8 MB result costs about as much as the arithmetic. The

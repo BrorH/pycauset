@@ -4,7 +4,7 @@
 namespace pycauset {
 namespace {
 constexpr bool kIntegerUnit = true;
-// 32- and 64-bit integer results (8 / 16-bit: the *Int.cpp unit; split for compile memory: one unit took 3.6 GB, session 12).
+// 32- and 64-bit integer results (8 / 16-bit: the *Int.cpp unit; split for compile memory: one unit took 3.6 GB).
 constexpr int kIntegerWidth = 2;
 }  // namespace
 }  // namespace pycauset

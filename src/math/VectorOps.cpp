@@ -69,7 +69,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
 // min(n, 2), same dtype, factor and conjugation. Its sum, extremes and norm are the long one's
 // (the zeros are exact zeros under any view, as above, and more of them change none of these),
 // computed without writing n elements out (min / max / norm / sum of a 2^20 unit vector wrote
-// 8-16 MB first; session 11). Null: not a unit vector, or already that short.
+// 8-16 MB first). Null: not a unit vector, or already that short.
 std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v) {
     if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2) return nullptr;
     auto out = std::make_unique<UnitVector>(2, 0, std::string(), v.get_data_type());
@@ -84,7 +84,7 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
     // Row storage maps onto a vector. A view (factor, conjugation: -v, 2 * v, 2.5 * v, v.conj())
     // stays a view, as for matrices, for every dtype but bool (a bool row has no factor): vector
     // reads go through the one view rule (integer factors wrap as NumPy's) and vector kernels
-    // through the 1 x n matrix path (review PLAN L1; integer and complex_float16 views were
+    // through the 1 x n matrix path (integer and complex_float16 views were
     // written out).
     const DataType dt = m->get_data_type();
     const bool float_like = dt != DataType::BIT;
@@ -110,7 +110,7 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
 // but the active positions, read off the same operation on short one-hot proxies (the same
 // dtype and view: the same result dtype, bounds and values, the ops being element by element).
 // The n elements were written out first (two or three passes: u + w of 2^20-element unit vectors
-// 0.2-0.5x NumPy; session 11). Proxies are at most 3 long, so the recursion ends there.
+// 0.2-0.5x NumPy). Proxies are at most 3 long, so the recursion ends there.
 namespace {
 std::unique_ptr<VectorBase> unit_proxy_of(const VectorBase& u, uint64_t len, uint64_t idx) {
     auto p = std::make_unique<UnitVector>(len, idx, std::string(), u.get_data_type());
@@ -176,7 +176,7 @@ std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const Matri
     // A unit vector against a scalar (1 x 1): the comparison of the length-2 proxy gives the
     // active element's bit and every other one's; the result is a word fill (zero padding past n)
     // with the active bit set or cleared. The n elements were written out first (2^20 elements:
-    // u >= k 0.37x NumPy; session 11).
+    // u >= k 0.37x NumPy).
     if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2 || other.rows() != 1 || other.cols() != 1)
         return nullptr;
     const auto pr = compare(*as_row_matrix(*unit_proxy_of(v, 2, 0)), other, op);
@@ -208,8 +208,8 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
             if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}}, a.is_transposed())) return out;
         }
     }
-    // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised,
-    // review 3.6 C-7); other differing lengths raise there.
+    // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised)
+    // ; other differing lengths raise there.
     auto ra = as_row_matrix(a);
     auto rb = as_row_matrix(b);
     std::unique_ptr<MatrixBase> r;

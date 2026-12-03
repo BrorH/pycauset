@@ -1,7 +1,7 @@
 #pragma once
 
 #include <optional>
-// Reductions with NumPy's result kinds (FINDINGS F-051, F-059).
+// Reductions with NumPy's result kinds.
 //
 //   integer / bit input -> exact integer (128-bit accumulation; view factors applied with
 //                          NumPy's element wrap; std::overflow_error beyond 127 bits)
@@ -34,7 +34,7 @@ std::optional<double> closure_frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds
 ReductionValue sum(const VectorBase& v);
 
-// The smallest and largest logical value (NumPy's min / max; review PLAN F1: the value bounds).
+// The smallest and largest logical value (NumPy's min / max; the value bounds).
 // Int: exact (uint64 included); Real: nan if any element is nan, as NumPy; Complex: NumPy's
 // lexicographic order (real part, then imaginary part), nan if any part is nan; bool: Int 0 / 1.
 // Raises std::invalid_argument for an empty operand (NumPy's ValueError). Cached.

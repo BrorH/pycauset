@@ -1,5 +1,5 @@
 // The comparison kernels (CompareKernels.hpp) for the operator Lt, a matrix against a float or complex 1 x 1 operand
-// (CompareLt.cpp forwards these here; split for compile memory, session 12).
+// (CompareLt.cpp forwards these here; split for compile memory).
 #include "pycauset/math/Compare.hpp"
 
 #include <stdexcept>

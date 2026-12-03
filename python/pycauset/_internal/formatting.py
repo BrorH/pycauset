@@ -40,7 +40,7 @@ def _format_matrix_row(
     truncated: bool,
 ) -> str:
     # `get` returns the value with every view applied (factor, transpose, conjugation): it was
-    # multiplied by the factor a second time, as a complex number (review 3.8 C-2).
+    # multiplied by the factor a second time, as a complex number.
     entries: list[str] = [_format_value(matrix.get(row_index, col)) for col in col_head]
     if truncated:
         entries.append("...")

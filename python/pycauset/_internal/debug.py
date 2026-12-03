@@ -42,7 +42,7 @@ def matrix_desc(matrix: Any) -> str:
     """A compact ``name shape dtype storage`` summary of a matrix/vector."""
     name = type(matrix).__name__
     # (It called a get_data_type that does not exist, so no line had a dtype, and vectors
-    # had no shape; review 3.8 C-21.)
+    # had no shape.)
     shape = "x".join(str(d) for d in getattr(matrix, "shape", ()) or ())
     dtype = str(getattr(matrix, "dtype", "") or "")
 

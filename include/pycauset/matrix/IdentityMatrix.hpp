@@ -86,7 +86,7 @@ public:
         return static_cast<T>(0);
     }
 
-    // The view rule lives in math/ViewValue.hpp (one definition, F-086).
+    // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (is_complex_storage_v<T>) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");

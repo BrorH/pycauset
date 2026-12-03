@@ -32,7 +32,7 @@ void bind_causet_classes(py::module_& m);
 // *structure* (DenseMatrix, TriangularMatrix, ...; see bind_matrix.cpp), bound to the
 // structure bases in MatrixBase.hpp / SymmetricMatrix.hpp / VectorBase.hpp. This hook maps
 // every object, whatever static type a binding returns, to its structure class using its
-// Structure tag. That makes "a result arrives as a bare MatrixBase" (F-032) impossible:
+// Structure tag. That makes "a result arrives as a bare MatrixBase" impossible:
 // every instantiation of every dtype has a class.
 //
 // It must be visible in every translation unit that converts matrices or vectors to Python,
@@ -116,7 +116,7 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 
 // A Python object looked up once, GIL-safely: a function-local static initialised under the C++
 // guard deadlocked when two threads first used it (one holds the guard and waits for the GIL in
-// the import, the other holds the GIL and waits for the guard; review 3.7 C-16). The object is
+// the import, the other holds the GIL and waits for the guard). The object is
 // never destroyed, so nothing is released after the interpreter finalizes.
 #define PYCAUSET_PY_ONCE(expr)                                                                   \
     ([]() -> const py::object& {                                                                 \
@@ -127,8 +127,8 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 // PYCAUSET_PY_ONCE gives a reference to a never-destroyed object; hold it as a py::handle (a
 // `const py::object&` bound to it reads to GCC 13 as a dangling temporary).
 
-// Runs an engine computation with the GIL released, so other Python threads run meanwhile
-// (review 3.4 C-5). The operands' storage is pinned first (shared_mapper() by value), so a
+// Runs an engine computation with the GIL released, so other Python threads run meanwhile.
+// The operands' storage is pinned first (shared_mapper() by value), so a
 // close() from another thread cannot free memory the kernel reads (3.7 C-4); the threading
 // rule still holds (do not close or write an object another thread computes with). Nothing in
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
@@ -143,7 +143,7 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f)
 
 // The same for element-wise operations, scalar operations and reductions, which are fast: the
 // GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
-// much as `a + b` of a small matrix, review 3.4 C-5 rest). Same values either way.
+// much as `a + b` of a small matrix). Same values either way.
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 template <typename F>
 auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
@@ -152,7 +152,7 @@ auto maybe_without_gil(uint64_t elements, std::initializer_list<const Persistent
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's
-// "incompatible function arguments" TypeError, review 3.7 C-6).
+// "incompatible function arguments" TypeError).
 inline uint64_t dim_arg(int64_t n) {
     if (n < 0) throw py::value_error("negative dimensions are not allowed");
     return static_cast<uint64_t>(n);
@@ -166,7 +166,7 @@ inline uint64_t index_arg(int64_t i, uint64_t dim) {
 }
 
 // A user's dtype argument (a name, a NumPy code, np.float32, np.dtype(...), int, ...) through
-// the one parser, pycauset._internal.dtypes.normalize_dtype (review 3.3 C-9: the native
+// the one parser, pycauset._internal.dtypes.normalize_dtype (the native
 // constructors had their own table: pc.DenseMatrix(2, dtype="bit") raised, pc.zeros accepted
 // it).
 inline pycauset::DataType dtype_arg(const py::handle& dtype) {

@@ -82,7 +82,7 @@ public:
         return data()[i];
     }
 
-    // The view rule lives in math/ViewValue.hpp (one definition, F-086).
+    // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (is_complex_storage_v<T>) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
@@ -118,7 +118,7 @@ public:
 
 
     std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override {
-        // Shares storage (copy-on-write), O(1) (F-044); the flag matters for windows.
+        // Shares storage (copy-on-write), O(1); the flag matters for windows.
         (void)result_file;
         return transposed_clone();
     }

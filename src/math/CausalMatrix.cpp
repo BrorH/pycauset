@@ -14,8 +14,8 @@
 
 namespace pycauset {
 
-// Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C, on the bits
-// (F-053; LAZY.md L7.4). Row i: walk future(i) in increasing order; j is a link iff it is not
+// Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C, on the bits.
+// Row i: walk future(i) in increasing order; j is a link iff it is not
 // yet covered by the futures of the links found so far (transitivity makes that equivalent to
 // "no k with i < k < j, C_ik and C_kj"). Cost per row ~ (#links) * n/64 word ORs instead of
 // an n^3 product; no n^2 integer counts. Rows start on 64-bit boundaries, so rows are

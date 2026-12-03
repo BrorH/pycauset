@@ -350,7 +350,7 @@ class PersistenceDeps(Protocol):
 
 
 def _engine_stamp(native: Any) -> str:
-    """Identifies the engine build that computed saved derived values (review 3.9 C-3). Values
+    """Identifies the engine build that computed saved derived values. Values
     from another build are not trusted: a fixed kernel must not keep serving old answers. The
     package version alone does not change in a source checkout, so the native module's size and
     modification time are part of it (a rebuild or reinstall drops saved values: they are
@@ -377,7 +377,7 @@ def _os_handle(f: Any) -> int:
 
 
 def _staging_file(directory: Path, prefix: str, suffix: str) -> Path:
-    """A new, uniquely named file in `directory` (two saves never share one, review 3.9 C-1)."""
+    """A new, uniquely named file in `directory` (two saves never share one)."""
     fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
     os.close(fd)
     return Path(name)
@@ -395,7 +395,7 @@ def _fsync_dir(directory: Path) -> None:
 
 
 def _describe_section(o: Any, *, deps: PersistenceDeps) -> dict[str, Any]:
-    """What `_open_section` needs to map a derived value's payload back (PLAN D.4): the same
+    """What `_open_section` needs to map a derived value's payload back: the same
     fields as a container's own metadata."""
     is_vector = isinstance(o, deps.native.VectorBase)
     rows, cols = (o.size, 1) if is_vector else (o.rows(), o.cols())
@@ -468,12 +468,12 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         raise TypeError(f"save: not a PyCauset matrix or vector: {type(payload_obj).__name__}")
 
     # The staging file is unique to this call and the only file it ever deletes (fixed names
-    # let two saves swap payloads, and saving to "x.raw_tmp" deleted the result, review 3.9 C-1).
+    # let two saves swap payloads, and saving to "x.raw_tmp" deleted the result).
     part: Path | None = None
     out_f: Any = None
     try:
         # The storage version before anything is read: if it moves while the payload is copied
-        # (another thread writes), the derived values are dropped (review 3.9 C-8).
+        # (another thread writes), the derived values are dropped.
         version_before = deps.native._storage_version(payload_obj)
         is_transposed = getattr(payload_obj, "is_transposed", False)
         if callable(is_transposed):
@@ -538,15 +538,15 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         meta["payload_layout"]["kind"] = _PAYLOAD_LAYOUT[structure]
         if structure == "triangular":
             # The packed layout depends on it: a diagonal-including triangle loaded as strict
-            # read shifted values (F-076).
+            # read shifted values.
             meta["has_diagonal"] = bool(payload_obj.has_diagonal)
 
 
         # Write file: header placeholder, then payload, then metadata block, then header slots.
         # A sibling file renamed over `path` (atomic): an object loaded from `path` keeps
         # reading its (copy-on-write) mapping of the old file, and a crash never leaves a
-        # half-written container (F-093). The engine writes the payload straight into it
-        # (one copy; it went through a staging file first, review 3.9 C-2).
+        # half-written container. The engine writes the payload straight into it
+        # (one copy; it went through a staging file first).
         payload_offset = _HEADER_BYTES
         # The staging file is opened once for the whole write, and the engine writes the payload
         # through the same handle: each open of it cost ~2.5 ms on Windows, and there were four
@@ -638,7 +638,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             out_f.seek(_SLOT_B_OFFSET)
             out_f.write(slot_b)
             # The container's bytes reach the disk before it replaces the old file, and the
-            # rename itself after (only the staging copy was synced, review 3.9 C-2).
+            # rename itself after (only the staging copy was synced).
             out_f.flush()
             os.fsync(out_f.fileno())
         _replace(part, path)  # also over a loaded (mapped) file on Windows (fs.py)
@@ -700,7 +700,7 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
 
     # The header records the *logical* shape plus the view flags, while the rectangular
     # `_from_storage` constructors take the *storage* shape and then apply the transpose.
-    # Swap for transposed views, otherwise A.T loaded back as A (F-037).
+    # Swap for transposed views, otherwise A.T loaded back as A.
     storage_rows, storage_cols = (cols, rows) if is_transposed else (rows, cols)
 
     structure = metadata.get("structure")
@@ -717,7 +717,7 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
     )
 
     # The payload must be exactly the storage the metadata describes: a shape larger than the
-    # payload read the metadata block as values (review 3.9 C-7).
+    # payload read the metadata block as values.
     # (Identity matrices and unit vectors store nothing: their payload is empty.)
     if structure not in ("identity", "unit_vector") and deps.native._storage_bytes(obj) != int(
         active_slot["payload_length"]
@@ -738,13 +738,13 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
         and metadata.get("derived_engine") == _engine_stamp(deps.native)
     ):
         # Only for the bytes they were computed from: a payload edited outside PyCauset (an
-        # np.memmap in r+ mode) served the old determinant (review 3.9 C-3). One O(n^2) read,
+        # np.memmap in r+ mode) served the old determinant. One O(n^2) read,
         # against the O(n^3) a saved determinant spares; files without a checksum are not trusted.
         saved = metadata.get("payload_checksum")
         if saved is not None and saved == format(int(deps.native._payload_checksum(obj)), "016x"):
             if derived:
                 deps.native._derived_cache_import(obj, derived)
-            # Sections (PLAN D.4): each part mapped and checked against its own checksum; an
+            # Sections: each part mapped and checked against its own checksum; an
             # entry with a part that does not match is dropped (recomputed when asked for).
             for entry in derived_objects or []:
                 objs = [_open_section(desc, path, deps=deps) for desc in entry["parts"]]
@@ -784,7 +784,7 @@ def _save_blockmatrix(
     from .submatrix_view import SubmatrixView
 
 
-    # Generations (review 3.9 C-5): every save writes a fresh tree `<name>.blocks.<token>/`
+    # Generations: every save writes a fresh tree `<name>.blocks.<token>/`
     # and names it in the manifest; the parent container is replaced atomically, and only then
     # is the previous tree deleted. A crash at any point leaves the old snapshot whole (the old
     # parent still names the old tree). Children used to be committed into the live `.blocks/`
@@ -823,7 +823,7 @@ def _save_blockmatrix(
                 # slice of its leaf (a window of a dense one, the tile of a structured or
                 # complex_float16 one), the sub-grid of a nested grid (saved as a nested grid), a
                 # slice of an evaluated thunk. It went through NumPy with a dtype table and an
-                # element loop, and raised for nested grids and thunks (review 3.10 C-9).
+                # element loop, and raised for nested grids and thunks.
                 if isinstance(blk, SubmatrixView):
                     from .blockmatrix import _leaf_operand
 

@@ -1,4 +1,4 @@
-// CpuSolver: iterative eigen solvers (Spectra) and batched gemv (split from CpuSolver.cpp, review 4.2).
+// CpuSolver: iterative eigen solvers (Spectra) and batched gemv (split from CpuSolver.cpp).
 #include <Spectra/SymEigsSolver.h>
 #include <Spectra/GenEigsSolver.h>
 #include "pycauset/core/ScalarUtils.hpp"
@@ -7,7 +7,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <algorithm>
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -103,7 +103,7 @@ private:
 // Top-k eigenvalues by magnitude via ARPACK-style restarted Krylov methods (Spectra):
 // symmetric input -> implicitly restarted Lanczos (real), otherwise implicitly restarted
 // Arnoldi (complex). Convergence is checked against `tol`; non-convergence raises instead
-// of returning approximations (F-030). Small problems where Krylov parameters can't be
+// of returning approximations. Small problems where Krylov parameters can't be
 // satisfied fall back to a dense eigensolver. `out` is DenseVector<double> for the
 // symmetric path and DenseVector<complex<double>> otherwise.
 void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol) {
@@ -146,7 +146,7 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m, std::max<int64_t>(min_ncv, 2 * k + 1)));
     if (ncv < min_ncv || n <= 2) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader in one call (it read each element virtually, review 3.4 C-16).
+        // The typed reader in one call (it read each element virtually).
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
@@ -195,7 +195,7 @@ namespace {
 // A real skew-symmetric A: M = -iA is Hermitian, and LAPACK's Hermitian solver gives its real
 // eigenvalues mu with orthonormal eigenvectors u, A u = i mu u: exact +- pairs in real-arithmetic
 // accuracy (?geev's eigenvectors were not orthogonal within a repeated eigenvalue, so the
-// Sorkin-Johnston W built from them was wrong; review 3.4 C-3). The row-major buffer of iA,
+// Sorkin-Johnston W built from them was wrong). The row-major buffer of iA,
 // read column-major, is (iA)^T = -iA. `vectors`: also compute u (columns of `h`, column-major).
 std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
                                          const char* op) {

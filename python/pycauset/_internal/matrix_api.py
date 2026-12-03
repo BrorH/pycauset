@@ -31,7 +31,7 @@ def configure(*, native: Any) -> None:
 
 def dtype_or_raise(dtype: Any) -> str | None:
     """The internal dtype name; None only for `dtype=None`. Anything unparsable raises (a typo
-    became float64 in `vector` / `zeros`, review 3.8 C-3)."""
+    became float64 in `vector` / `zeros`)."""
     import numpy as np
 
     target = _normalize_dtype(dtype, np_module=np)
@@ -82,7 +82,7 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
 
     if target == "complex_float16":
         # No NumPy dtype: import as complex64, then the engine's one conversion (it was set
-        # element by element from Python: 0.8 s for 10^6 elements, F-142). Same values: the
+        # element by element from Python: 0.8 s for 10^6 elements). Same values: the
         # element-wise path went through complex64 too.
         c64 = np.ascontiguousarray(data.astype(np.complex64, copy=False))
         row = c64.reshape(1, -1) if c64.ndim == 1 else c64

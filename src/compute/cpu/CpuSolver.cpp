@@ -8,7 +8,7 @@
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -69,7 +69,7 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
     auto* b_dbl = dynamic_cast<const DenseVector<double>*>(&b);
     // Dense float64 / float32: fixed blocks of eight-accumulator sums in double, combined in
     // block order, so the result does not depend on the thread count (BLAS ddot splits across
-    // its own threads, review 3.4 C-11) and no length goes through an int (BLAS lengths: a dot of
+    // its own threads) and no length goes through an int (BLAS lengths: a dot of
     // 2^31 elements gave 0, C-12). The view factors multiply each value, as NumPy's dot of the
     // scaled vectors (a factor applied to the sum overflowed where the values did not).
     auto dense_dot = [&](const auto* x, const auto* y) -> double {
@@ -142,8 +142,8 @@ std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
     char* k_base_ptr = reinterpret_cast<char*>(K->data());
 
     // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
-    // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C (n = 2000: 143 -> ~35 ms;
-    // session 11). The back substitution below where the dense scratch would pass 2 GiB, for
+    // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C (n = 2000: 143 -> ~35 ms).
+    // The back substitution below where the dense scratch would pass 2 GiB, for
     // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
     if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
         n <= static_cast<uint64_t>(std::numeric_limits<int>::max())) {
@@ -263,9 +263,9 @@ double block_sum(uint64_t rows, uint64_t cols, F&& f) {
 namespace {
 // sum (k |x|)^2 of len stored values, eight accumulators (one would serialise on the add) in a
 // fixed order: the same result for any thread count (BLAS ddot splits a block across its own
-// threads, review 3.4 C-11). The view factor k multiplies each value before squaring, as NumPy
+// threads). The view factor k multiplies each value before squaring, as NumPy
 // takes the norm of the scaled values (k * sqrt(sum x^2) overflowed: norm(A * 1e-100) with
-// A = 1e200 was inf, review 3.4 C-7).
+// A = 1e200 was inf).
 // (omp simd over four interleaved accumulators: the vector order is fixed at compile time, so
 // the result is the same for any thread count; one accumulator ran at the add latency, and a
 // plain loop does not vectorise a reduction.)
@@ -307,8 +307,8 @@ double block_sum_squares(const T* p, uint64_t len, double k) {
         else if constexpr (std::is_same_v<T, float>) return cblas_dsdot(n, p, 1, p, 1);
         else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
             // sum |z|^2 = re . re + im . im: the dot of the interleaved parts, as NumPy's norm. (zdotc
-            // gave nan for an infinite element: conj(z) z mixes inf - inf into the sum, review
-            // session 10.) Two halves: each BLAS dot stays at most 8,192 long (one thread).
+            // gave nan for an infinite element: conj(z) z mixes inf - inf into the sum.)
+            // Two halves: each BLAS dot stays at most 8,192 long (one thread).
             using R = typename T::value_type;
             const R* q = reinterpret_cast<const R*>(p);
             auto half = [&](const R* x, int m) {
@@ -350,7 +350,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
         const double af = std::abs(f);  // |f x| = |f| |x|: conjugation and the sign do not matter
         // Bits with factor 1: the root of the count of set bits (sum's popcount; the same value as
         // summing ones). The bulk path unpacked all n^2 bits: norm(C) at n = 4000 8.2 ms, NumPy's
-        // float32 2.3 (session 11).
+        // float32 2.3.
         if constexpr (std::is_same_v<T, bool>) {
             if (af == 1.0 && !typed.is_subview() && rows == typed.base_rows() && cols == typed.base_cols() &&
                 (std::is_same_v<M, DenseMatrix<bool>> || std::is_same_v<M, TriangularMatrix<bool>>)) {
@@ -384,13 +384,13 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
         // Packed storage (a triangle, the symmetric family, a diagonal; not a window): the stored
         // values' squares, the symmetric family's off-diagonal ones twice (each stands for two
         // elements; mirrors, signs and conjugation do not change a square). It read all n^2
-        // logical elements: 0.14-0.6x NumPy for float / complex at n = 1024 (session 11).
+        // logical elements: 0.14-0.6x NumPy for float / complex at n = 1024.
         if constexpr (!std::is_same_v<T, bool> && !std::is_same_v<T, pycauset::float16_t> &&
                       !std::is_same_v<T, pycauset::complex_half>) {
             constexpr bool tri = std::is_same_v<M, TriangularMatrix<T>>, sym = std::is_same_v<M, SymmetricMatrix<T>>;
             if constexpr (std::is_same_v<M, IdentityMatrix<T>>) {
                 // min(rows, cols) ones times the factor (as the diagonal's packed rule): O(1). It
-                // read all n^2 elements: 0.45 ms at n = 1024, NumPy 0.044 (session 11).
+                // read all n^2 elements: 0.45 ms at n = 1024, NumPy 0.044.
                 if (!typed.is_subview()) {
                     debug_trace::set_last("cpu.norm.identity");
                     return af * std::sqrt(static_cast<double>(std::min(rows, cols)));
@@ -449,7 +449,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
     // |f| ||A|| is NumPy's norm of the view's elements except where NumPy's complex product
     // makes an infinite component nan (2 * (inf + inf j) is nan + nan j): only when the result
     // is not finite, from a complex view whose factor is not a negation. Then the elements
-    // themselves (found by the vector sweep, session 10).
+    // themselves (found by the vector sweep).
     if (!std::isfinite(fast) && is_complex_dtype(m.get_data_type()) && f != std::complex<double>(1.0, 0.0) &&
         f != std::complex<double>(-1.0, 0.0)) {
         debug_trace::set_last("cpu.norm.elements");
@@ -466,7 +466,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
 namespace {
 
 // SVD of dense row-major storage with LAPACK ?gesdd (divide and conquer, NumPy's routine),
-// without LAPACKE's row-major transposes (F-108): a row-major m x n buffer is the
+// without LAPACKE's row-major transposes: a row-major m x n buffer is the
 // column-major n x m matrix A^T. Factoring A^T = U' S V'^H gives A = conj(V') S U'^T, and the
 // column-major outputs read row-major are exactly that: VT' (= V'^H) is U_A and U' is Vh_A.
 // So the column-major call writes A's U into `u` and A's Vh into `vt`, no copies.
@@ -493,13 +493,13 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     const uint64_t m = in.rows(), n = in.cols();
     if (m == 0 || n == 0) {
         // No singular values; the square factors of full_matrices=True are identities, as in
-        // NumPy (job 'N' left them zero, review 3.4 C-10).
+        // NumPy (job 'N' left them zero).
         if (U.cols() == m) for (uint64_t i = 0; i < m; ++i) u->data()[i * m + i] = T(1);
         if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
         return true;
     }
     std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
-    // A non-finite element: refused with NumPy's error (maintainer decision, session 11). gesdd
+    // A non-finite element: refused with NumPy's error. gesdd
     // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
     // with an infinity the result depends on the LAPACK build (NumPy 2.5 raises on Windows and
     // returns nan values on Linux). Some LAPACK versions loop on a NaN.
@@ -526,7 +526,7 @@ void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBa
 }
 
 namespace {
-// A X = B for dense row-major storage (F-108), the algorithm of LAPACK ?gesv (LU with partial
+// A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
 // pivoting, NumPy's solve) without LAPACKE's row-major transposes of A, B and X. The row-major
 // A buffer is the column-major A^T: ?getrf factors it in place, A^T = P L U. Then
 // A X = B  <=>  X^T P L U = B^T, and the row-major B buffer is the column-major B^T (nrhs x n):
@@ -560,7 +560,7 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
     if (!A || !B || !X) return false;
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
-    // writes them out; data() would silently misread anything else (review 3.4 C-18).
+    // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
     debug_trace::set_last("cpu.solve.getrf_trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
@@ -596,7 +596,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
     if (!A || !B || !X) return false;
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
-    // writes them out; data() would silently misread anything else (review 3.4 C-18).
+    // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
     debug_trace::set_last("cpu.lstsq.gelsd");
     const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
@@ -641,7 +641,7 @@ void CpuSolver::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
 
 namespace {
 // A X = B for a triangular A: X^T A^T = B^T on the row-major buffers read column-major, one
-// right-sided ?trsm (O(n^2) per right-hand side; it was the full LU, review 3.6 C-17). A zero
+// right-sided ?trsm (O(n^2) per right-hand side; it was the full LU). A zero
 // on the diagonal is NumPy's singular-matrix error.
 template <typename T>
 bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
@@ -650,7 +650,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
     if (!A || !B || !X) return false;
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
-    // writes them out; data() would silently misread anything else (review 3.4 C-18).
+    // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
     debug_trace::set_last("cpu.solve.trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();

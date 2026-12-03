@@ -38,7 +38,7 @@ std::unique_ptr<VectorBase> ObjectFactory::create_vector(
     const std::string& backing_file
 ) {
     if (mtype == Structure::VECTOR) {
-        // The catalogue's dtype -> class map (DenseVectorOf), as for matrices (review 3.3 C-12).
+        // The catalogue's dtype -> class map (DenseVectorOf), as for matrices.
         return visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
             using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
             return std::make_unique<V>(n, backing_file);

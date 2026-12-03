@@ -81,7 +81,7 @@ static DataType complex_dtype(DataType d) {
 }
 
 // NumPy's LinAlgError and message for a non-square operand of a square-only function (it was a
-// ValueError; LinAlgError is a ValueError subclass, so both still catch it; session 10 sweep).
+// ValueError; LinAlgError is a ValueError subclass, so both still catch it).
 static void require_square(const MatrixBase& a, const char* op) {
     (void)op;
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
@@ -98,7 +98,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& res
     ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
     return out;
     };
-    // A named result file is the caller's: computed into it, not kept (PLAN D.4).
+    // A named result file is the caller's: computed into it, not kept.
     return result_file.empty() ? cached_matrix(a, "cholesky", compute) : compute();
 }
 
@@ -106,7 +106,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& res
 // L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
-    return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {  // PLAN D.4
+    return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
     DataType dt;
     auto h = lapack_input(a, dt);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
@@ -121,7 +121,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique
 // QR, NumPy's qr: reduced Q (m, k) and R (k, n), or complete Q (m, m) and R (m, n); any dtype,
 // structure and view in the LAPACK dtype.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete) {
-    return cached_tuple<MatrixBase, MatrixBase>(a, "qr", complete ? "complete" : "reduced", [&] {  // PLAN D.4
+    return cached_tuple<MatrixBase, MatrixBase>(a, "qr", complete ? "complete" : "reduced", [&] {
     DataType dt;
     auto h = lapack_input(a, dt);
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
@@ -136,7 +136,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     const MatrixBase& a, bool full_matrices, bool compute_uv);
 
 // Singular values alone (compute_uv=False: svdvals, cond, ...) come from the derived-value cache
-// (review PLAN D.2, as eigvals): repeated calls on unchanged storage reuse them. Keyed on the
+// (as eigvals): repeated calls on unchanged storage reuse them. Keyed on the
 // caller's matrix, before the write-out below (a fresh copy each call).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd(
     const MatrixBase& a, bool full_matrices, bool compute_uv)
@@ -149,7 +149,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
         return std::make_tuple(std::move(u), std::move(s), std::move(vt));
     }
     return cached_tuple<MatrixBase, VectorBase, MatrixBase>(a, "svd", full_matrices ? "full" : "reduced",
-                                                            [&] { return svd_compute(a, full_matrices, true); });  // PLAN D.4
+                                                            [&] { return svd_compute(a, full_matrices, true); });
 }
 
 static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
@@ -157,7 +157,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
 {
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
     // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
-    // written out first (F-062, F-079: complex SVD used to fall back to NumPy).
+    // written out first (complex SVD used to fall back to NumPy).
     {
         const DataType in = a.get_data_type();
         const DataType want = lapack_dtype(in, in);
@@ -188,7 +188,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
     }
     // The LAPACK kernel reads dense storage of one dtype: any structure, view or other dtype
     // is written out first (O(n^2) in front of O(n^3); every input used to fall back to NumPy
-    // or read packed storage as dense, F-068).
+    // or read packed storage as dense).
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
     auto ready = [dt](const MatrixBase& m) {
         return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
@@ -200,7 +200,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
 
     auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE, result_file);
     // Structure rule: a triangular or diagonal A is one triangular solve on its dense form, not an
-    // LU (review 3.6 C-17). A strictly triangular A (no diagonal) is singular.
+    // LU. A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
     if (sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL) {
         if (sa == Structure::TRIANGULAR && !dynamic_cast<const TriangularMatrixBase&>(a).has_diagonal() && a.rows() > 0) {
@@ -247,7 +247,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
-    return derived_algebra::inverse(a, "inv", [&] { return inverse_compute(a); });  // PLAN D.4, L4
+    return derived_algebra::inverse(a, "inv", [&] { return inverse_compute(a); });
 }
 
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
@@ -289,7 +289,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
 
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
     // the LAPACK dtype), the upper part packed. Through solve(A, I) (trsm on n right-hand sides)
-    // n = 2000 took 92 ms, trtri ~28 (session 11). The same singular cases: a zero on the diagonal.
+    // n = 2000 took 92 ms, trtri ~28. The same singular cases: a zero on the diagonal.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
         auto d = convert(a, dt);
         ComputeContext::instance().get_device()->triangular_inverse(*d);
@@ -327,7 +327,7 @@ static bool is_exactly_symmetric(const MatrixBase& a) {
 }
 
 // The iterative eigen entries take real input only: their kernels read stored values as
-// double (complex input lost its imaginary part or failed inside, review 3.6 C-10).
+// double (complex input lost its imaginary part or failed inside).
 static void require_real(const MatrixBase& a, const char* op) {
     if (is_complex_dtype(a.get_data_type())) {
         throw dtype_error(std::string(op) + ": real matrices only (bool, integer, float); got " +
@@ -456,7 +456,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     if (ord == "nuc" || ord == "2" || ord == "-2") {
         const auto s = singular_values(a);
         // NumPy: the largest (and the sum) of no singular values is 0; the smallest raises
-        // (review 3.6 C-12: every order raised).
+        // (every order raised).
         if (s.empty()) {
             if (ord == "-2") throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
             return 0.0;
@@ -480,7 +480,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
         for (uint64_t j = 0; j < n; ++j) sums[cols ? j : i] += v[i * n + j];
     const bool largest = ord == "1" || ord == "inf";
     // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
-    // 1-norm of a matrix with a nan column was finite; found by the composition sweep, session 10).
+    // 1-norm of a matrix with a nan column was finite; found by the composition sweep).
     if (std::any_of(sums.begin(), sums.end(), [](double x) { return std::isnan(x); })) return std::nan("");
     return largest ? *std::max_element(sums.begin(), sums.end()) : *std::min_element(sums.begin(), sums.end());
 }
@@ -532,7 +532,7 @@ int64_t matrix_rank(const MatrixBase& a, double tol) {
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in) {
     require_square(in, "eig");
-    return cached_pair(in, "eig", [&] { return eig_compute(in); });  // PLAN D.4
+    return cached_pair(in, "eig", [&] { return eig_compute(in); });
 }
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_compute(const MatrixBase& in) {
     DataType dt;
@@ -550,7 +550,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
     // eigenvalues are its diagonal entries, exactly (?geev returns them rounded, in its own order
     // for a lower triangle; NumPy does not order them either), in ?geev's result dtype: single
     // precision rounds them as the LAPACK input conversion would. The dense solve took 1.3-16 ms
-    // at n = 384 (NumPy's 0.8-3; session 11).
+    // at n = 384 (NumPy's 0.8-3).
     {
         const Structure st = in.get_structure();
         const std::complex<double> f = in.get_scalar();
@@ -602,7 +602,7 @@ std::unique_ptr<VectorBase> eigvals(const MatrixBase& in) {
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& in) {
     require_square(in, "eigh");
-    return cached_pair(in, "eigh", [&] { return eigh_compute(in); });  // PLAN D.4
+    return cached_pair(in, "eigh", [&] { return eigh_compute(in); });
 }
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_compute(const MatrixBase& in) {
     DataType dt;
@@ -674,7 +674,7 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
 
 std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBase& c, double a) {
     // The kernel reads the stored bits by rows: it ignored a transpose (compute_k(C.T) was K of
-    // C) and divided by a = 0 (review 3.4 C-4).
+    // C) and divided by a = 0.
     const auto* C = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&c);
     if (C == nullptr) {
         throw pycauset::dtype_error("compute_k: expects a causal matrix (TriangularMatrix of dtype bool), got " +

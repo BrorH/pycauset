@@ -104,7 +104,7 @@ void bind_core_classes(py::module_& m) {
         py::arg("path"));
 
 
-    // (norm is bound once, in bind_math.cpp; a second pair here was shadowed, review 3.7 C-14.)
+    // (norm is bound once, in bind_math.cpp; a second pair here was shadowed.)
 
     m.def("sum", [](const pycauset::VectorBase& v) {
         return pycauset_bindings::reduction_to_py(::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::sum(v); }));
@@ -128,8 +128,8 @@ void bind_core_classes(py::module_& m) {
     // --- Internal / test-only helpers ---
     // Exposes the promotion resolver without running kernels.
     // Internal: `a` converted to `dtype` in the engine (a dense copy; the block layer casts its
-    // leaves to a grid's result dtype with it, review 3.10 C-4).
-    // The engine's BLAS (review PLAN 6.0): the scipy-openblas64 library it is linked against.
+    // leaves to a grid's result dtype with it).
+    // The engine's BLAS: the scipy-openblas64 library it is linked against.
     m.def("_blas_info", [] {
         std::string path;
 #ifdef _WIN32
@@ -150,7 +150,7 @@ void bind_core_classes(py::module_& m) {
         return out;
     }, "Internal: the BLAS library the engine computes with (path, OpenBLAS config, threads).");
     m.def("_cast", [](const pycauset::MatrixBase& a, const std::string& dtype) {
-        const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser (review 3.7 C-12)
+        const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::convert(a, dt, pycauset::Keep::Structure).release());
     }, py::arg("a"), py::arg("dtype"));
@@ -256,7 +256,7 @@ void bind_core_classes(py::module_& m) {
             mapper->cache_put(key, version, std::move(value));
         }
     }, py::arg("mat"), py::arg("entries"));
-    // Saving the object-valued entries (PLAN D.4: eigenvalue vectors, the inverse, eigenvector
+    // Saving the object-valued entries (eigenvalue vectors, the inverse, eigenvector
     // matrices, factorizations) as payload sections of the container: [(key, signature,
     // [objects])], the signature naming the held form ("M", "V", "VM", "MM", "MMM", "MVM";
     // M a matrix, V a vector), each object a copy-on-write clone. And back.
@@ -329,7 +329,7 @@ void bind_core_classes(py::module_& m) {
     }, py::arg("obj"));
 
     // pc.save's payload: the storage's bytes written straight into the container at `offset`
-    // (review 3.9 C-2: it was copied into a populated staging file first, then copied again in
+    // (it was copied into a populated staging file first, then copied again in
     // Python: twice the disk, the payload added to RSS, ~8x np.save's time). `handle` is the
     // staging file Python has open (a file descriptor on POSIX, the OS handle on Windows): a
     // positioned write into it, so the file is opened once per save (each open of it cost ~2.5 ms
@@ -372,7 +372,7 @@ void bind_core_classes(py::module_& m) {
     };
     // A 64-bit checksum of an object's storage bytes (four multiply-rotate lanes, ~GB/s): saved
     // beside derived values, checked before a load trusts them, so a payload edited outside
-    // PyCauset (np.memmap r+) no longer serves the old determinant (review 3.9 C-3).
+    // PyCauset (np.memmap r+) no longer serves the old determinant.
     auto payload_checksum = [](const std::shared_ptr<MemoryMapper>& mapper) -> uint64_t {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const auto* p = static_cast<const unsigned char*>(mapper->get_data());
@@ -438,7 +438,7 @@ void bind_core_classes(py::module_& m) {
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });
     m.def("_debug_kernel_log_start", []() { pycauset::debug_trace::start_log(); });
     m.def("_debug_kernel_log_stop", []() { return pycauset::debug_trace::stop_log(); });
-    // The IO trace's per-call work in one call (F-100 is always on; in Python it cost ~2.6 us per
+    // The IO trace's per-call work in one call (in Python it cost ~2.6 us per
     // traced call): on this thread's outermost traced call, start the kernel log and return each
     // operand's facts (shape, dtype name, backing file or ":pending:"; None for a non-PyCauset
     // operand, which Python describes); a nested call returns None and logs nothing.

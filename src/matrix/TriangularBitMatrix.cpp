@@ -81,7 +81,7 @@ void TriangularMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
 }
 
 bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
-    if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");  // review 3.2 C-8
+    if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
     if (is_transposed()) {
         std::swap(i, j);
     }
@@ -130,7 +130,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     set_seed(used);
 
     // Writes rows through the storage's own mapping. (It mapped 64 MB windows of the file
-    // one at a time and never unmapped them on POSIX, review 3.1 C-8; shared file pages are
+    // one at a time and never unmapped them on POSIX; shared file pages are
     // written back by the kernel, so the windows saved nothing.)
     char* const base = static_cast<char*>(require_mapper()->get_data());
     const uint64_t n = rows();

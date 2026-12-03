@@ -75,7 +75,7 @@ public:
 
     // The generic MatrixBase::clone rebuilds through the factory, which does not know
     // has_diagonal (and the packed row offsets depend on it): conj() of a triangular matrix
-    // with a diagonal used to read shifted values (F-064).
+    // with a diagonal used to read shifted values.
     std::unique_ptr<PersistentObject> clone() const override {
         auto out = std::make_unique<TriangularMatrix<T>>(base_rows(), mapper_, has_diagonal_);
         out->set_scalar(this->get_scalar());
@@ -96,7 +96,7 @@ public:
     void set(uint64_t i, uint64_t j, T value) {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         // A zero outside the triangle is what is there already: accepted, as the bit triangle
-        // and DiagonalMatrix do (review 3.2 C-12; `T[:, :] = 0` raised).
+        // and DiagonalMatrix do (`T[:, :] = 0` raised).
         const bool outside = is_transposed() ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j);
         if (outside) {
             if (value == T{}) return;
@@ -152,7 +152,7 @@ public:
         return row_ptr[col_index];
     }
 
-    // The view rule lives in math/ViewValue.hpp (one definition, F-086).
+    // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (is_complex_storage_v<T>) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");

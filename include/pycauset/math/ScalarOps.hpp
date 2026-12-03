@@ -3,7 +3,7 @@
 // Matrix (op) scalar operations: one entry point for `A + s`, `A - s`, `s - A`, `A * s`,
 // `A / s`, `s / A` and `-A`.
 //
-// Result dtype (DType System §9, review 3.3 C-3): the scalar is an operand of one dtype and
+// Result dtype (DType System §9): the scalar is an operand of one dtype and
 // promotion::resolve decides, as for two matrices. A NumPy scalar has its own dtype; a Python
 // bool is bool; a Python int takes the matrix's integer dtype (int32 with a bool matrix); a
 // Python float the matrix's float dtype (float64 with an integer or bool matrix); a Python
@@ -43,7 +43,7 @@ struct ScalarArg {
     bool strong = false;
     DataType strong_dtype = DataType::UNKNOWN;
     // A Python int beyond 64 bits, held as a Float: NumPy 2 computes it with a float or complex
-    // matrix and raises OverflowError for an integer or bool one (review 3.7 C-9).
+    // matrix and raises OverflowError for an integer or bool one.
     bool beyond_64_bits = false;
 
     static ScalarArg from_int64(int64_t v);
@@ -62,7 +62,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
 // -A. Raises std::invalid_argument for bit/bool (NumPy forbids boolean negation).
 std::unique_ptr<MatrixBase> negate(const MatrixBase& a);
 
-// The one normaliser (review 3.6 C-16): a's logical values (factor, conjugation, transpose and
+// The one normaliser: a's logical values (factor, conjugation, transpose and
 // window applied) in fresh storage of dtype dt, exact where dt can represent them. Keep::Dense
 // gives a plain dense matrix (any structure, any view in); Keep::Structure keeps a's structure
 // class where the dtype offers it (promoting operands to a result dtype; pc.materialize).
@@ -75,7 +75,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep 
 bool is_plain(const MatrixBase& a);
 
 // convert(a, a's dtype, Keep::Dense): same dtype (bit stays bit), view folded into storage. For
-// kernels that read storage directly (F-061, F-062).
+// kernels that read storage directly.
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
 
 

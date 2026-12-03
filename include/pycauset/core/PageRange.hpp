@@ -1,6 +1,6 @@
 #pragma once
 // Page-aligned ranges for msync / madvise (POSIX needs a page-aligned start). Data pointers
-// sit 64 bytes past the start of a mapping (the header), so they are never aligned (F-122).
+// sit 64 bytes past the start of a mapping (the header), so they are never aligned.
 #ifndef _WIN32
 #include <cstddef>
 #include <cstdint>

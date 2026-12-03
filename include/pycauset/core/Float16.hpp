@@ -31,7 +31,7 @@ inline float bits_to_float(uint32_t v) {
 
 // Branch-free conversions (masks, not branches: GCC keeps a float operation inside a branch,
 // so a loop of them would not vectorize). Bit-exact with IEEE binary16 round-to-nearest-even
-// (checked over every float and every half, session 11); a NaN keeps its payload's top bits
+// (checked over every float and every half); a NaN keeps its payload's top bits
 // (at least one).
 PYCAUSET_HALF_INLINE uint16_t float_to_half_bits(float f) {
     uint32_t u = float_to_bits(f);
@@ -97,7 +97,7 @@ inline bool operator==(float16_t a, float16_t b) { return static_cast<float>(a) 
 inline bool operator!=(float16_t a, float16_t b) { return !(a == b); }
 
 // Interleaved complex float16 element: the storage of every complex_float16 class
-// (DenseMatrix<complex_half>, TriangularMatrix<complex_half>, ...; review N.5.5, PLAN 4.1e: the
+// (DenseMatrix<complex_half>, TriangularMatrix<complex_half>, ...: the
 // dense class had split real / imaginary planes of its own). Values convert through
 // std::complex; arithmetic happens in the readers and kernels, not here.
 struct complex_half {

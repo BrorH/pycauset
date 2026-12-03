@@ -15,7 +15,7 @@
 namespace pycauset {
 // While one of these is alive on a thread, new RAM (:memory:) storage is not zeroed: for a
 // result the caller then writes completely (an element-wise or scalar operation's dense
-// result). Zeroing a reused 8-16 MB block cost as much as the arithmetic (F-096). Scope it to
+// result). Zeroing a reused 8-16 MB block cost as much as the arithmetic. Scope it to
 // the one construction: `{ UninitializedStorage u; out = std::make_unique<...>(...); }`.
 struct UninitializedStorage {
     UninitializedStorage();
@@ -31,7 +31,7 @@ public:
     // size is the size of the DATA section.
     // private_writes: map an existing file copy-on-write (MAP_PRIVATE / FILE_MAP_COPY). Reads
     // come from the file; a written page becomes private memory; the file never changes. Used
-    // for saved snapshots (pc.load, F-093). A private mapping cannot be remapped.
+    // for saved snapshots (pc.load). A private mapping cannot be remapped.
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, bool create_new = false,
                  bool private_writes = false);
     ~MemoryMapper();
@@ -44,7 +44,7 @@ public:
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
 
-    // Deferred storage (LAZY.md L3). A pending mapper has no storage yet: `producer` builds the
+    // Deferred storage. A pending mapper has no storage yet: `producer` builds the
     // eager result's storage the first time anything needs it (every accessor of the storage
     // calls ensure()), once, thread-safely (a producer that throws leaves it pending: the next
     // access tries again), and this mapper adopts it. Realizing does not change the version or
@@ -65,7 +65,7 @@ public:
     static void set_runner(Runner runner);
 
     // A temporary file (auto-named storage, copy-on-write copies) is deleted when the mapper
-    // is destroyed, i.e. when the last object viewing the storage goes (review 3.1 C-3: they
+    // is destroyed, i.e. when the last object viewing the storage goes (they
     // stayed until the process exited). A file the user named, and a loaded snapshot, stay.
     // RAM storage counts as temporary (it is gone with the mapper anyway).
     bool is_temporary() const { ensure(); return heap_ || unlink_on_close_; }
@@ -79,11 +79,11 @@ public:
     // byte can change (PersistentObject::ensure_unique, the write gate of copy-on-write).
     // Each entry carries the version it was computed at and is returned only while that is
     // still the version, so a value computed before a write can never be served after it,
-    // whatever the interleaving (review 3.1 C-15). Clearing on a bump only frees memory.
+    // whatever the interleaving. Clearing on a bump only frees memory.
     // Versions come from one process-wide counter, so a version never repeats across storages:
     // (storage, version) is identified by the version alone. A copy-on-write copy starts with a
     // fresh one, never the version its source had (a Python staleness pin compared versions of
-    // different storages, review 3.9 C-4).
+    // different storages).
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
     void bump_version() {
         version_.store(next_version(), std::memory_order_release);
@@ -148,7 +148,7 @@ private:
     void* hFile_;
     void* hMapping_;
 #endif
-    // POSIX keeps no file descriptor: the mapping keeps the file alive (review 3.1 C-4: one
+    // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;
     bool unlink_on_close_ = false;

@@ -36,7 +36,7 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
     Raises ``ValueError`` with an actionable message on the first violation.
     """
     # In the engine: the matrix was exported to NumPy for the diagonal and antisymmetry tests
-    # (NumPy behind a PyCauset call, review 3.12). Only a violation's position is exported.
+    # (NumPy behind a PyCauset call). Only a violation's position is exported.
     import warnings
 
     import pycauset as _pc
@@ -61,7 +61,7 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
     # Transitivity: a length-2 path (i -> k -> j) requires the direct relation i -> j. The
     # engine counts paths exactly (bit matrices multiply in int32, the intended promotion: its
     # notice is not for the caller); a uint8 NumPy product wrapped 256 paths to 0 and passed
-    # intransitive orders (F-107).
+    # intransitive orders.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", _pc.PyCausetDTypeWarning)
         bad = ((M @ M) > 0) & ~M
@@ -110,7 +110,7 @@ class CausalSet:
         # An embedding (coordinates) exists for a sprinkled causet, or for an order given with
         # the spacetime and seed it was sprinkled with (load passes them). A causet made from a
         # matrix alone has none: its coordinates were regenerated from a random seed and the
-        # default diamond, unrelated to the order (review 3.12 C-1).
+        # default diamond, unrelated to the order.
         self._embedded = matrix is None or (spacetime is not None and seed is not None)
 
         # --- Spacetime Setup ---
@@ -202,9 +202,9 @@ class CausalSet:
         """Transitive reduction (Hasse / link matrix): ``L = C & ~(C@C)``, a bool
         ``TriangularMatrix`` (packed bits, like the causal matrix)."""
         # Native bit kernel on the (validated, transitively closed) causal matrix. The former
-        # NumPy uint8 product wrapped path counts of 256 to 0 and reported false links (F-053).
+        # NumPy uint8 product wrapped path counts of 256 to 0 and reported false links.
         # The engine's packed triangle itself (it was exported to a dense NumPy array: 8x the
-        # memory of the bits, n^2 bytes; maintainer decision, session 10).
+        # memory of the bits, n^2 bytes).
         return _native._transitive_reduction(self._matrix)
 
     def past(self, x):
@@ -259,7 +259,7 @@ class CausalSet:
         if self._n == 0:
             return _np.array([], dtype=int)
         # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
-        # time-labelled; session 11).
+        # time-labelled).
         return _native._longest_chain(self._bool_matrix()).astype(int, copy=False)
 
     def layers(self):

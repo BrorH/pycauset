@@ -19,7 +19,7 @@ def vector_factory(
 ) -> Any:
     """A DenseVector from a size or 1-D data (dtype inferred when not given). The same rules as
     `matrix`: a bad dtype or an unknown keyword raises, `storage` and `max_in_ram_bytes` place
-    it (they were ignored for NumPy input, and a bad dtype gave float64, review 3.8 C-3)."""
+    it (they were ignored for NumPy input, and a bad dtype gave float64)."""
     from . import matrix_api
 
     target = matrix_api.dtype_or_raise(dtype)
@@ -58,7 +58,7 @@ def causal_matrix_factory(
     source_obj: Any = source
 
     # Case 1: an integer size (Python or NumPy; a float is a TypeError, as NumPy's sizes:
-    # causal_matrix(4.0) was accepted, review 3.8 C-20)
+    # causal_matrix(4.0) was accepted)
     if isinstance(source_obj, float):
         raise TypeError("causal_matrix(n): the size must be an integer, not a float")
     if not isinstance(source_obj, bool) and isinstance(source_obj, (int, np_module.integer)):
@@ -68,7 +68,7 @@ def causal_matrix_factory(
         return TriangularMatrix(n, dtype="bool", **kwargs)
 
     # 2-D data (NumPy arrays, nested lists, PyCauset matrices): its strict upper triangle,
-    # checked and packed in the engine (no NumPy export of PyCauset input, review 3.8 C-4).
+    # checked and packed in the engine (no NumPy export of PyCauset input).
     if kwargs:
         raise TypeError(f"causal_matrix(data): unexpected keyword arguments {sorted(kwargs)} (they apply to a size)")
     try:
@@ -80,7 +80,7 @@ def causal_matrix_factory(
         warnings.warn(
             "Input data contains non-binary values. They will be converted to boolean (True/False).",
             PyCausetDTypeWarning,
-            stacklevel=3,  # the caller of pc.causal_matrix (review 3.8 C-20)
+            stacklevel=3,  # the caller of pc.causal_matrix
         )
     if lower:
         warnings.warn(

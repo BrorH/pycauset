@@ -49,7 +49,7 @@ namespace pycauset {
     }
 
     void set_storage_root(const std::filesystem::path& root) {
-        std::filesystem::path resolved = root;  // created with its first file (review 3.8 C-6)
+        std::filesystem::path resolved = root;  // created with its first file
 
         std::lock_guard<std::mutex> lock(g_storage_root_mu);
         g_storage_root = std::move(resolved);
@@ -60,7 +60,7 @@ namespace pycauset {
     // directory (two notebooks in one folder overwrote each other's matrices with a per-process
     // counter alone), and across fork (the child has its own pid). The startup / exit sweep
     // deletes only names of this form (a suffix no other program uses: it deleted every *.tmp
-    // file, review 3.8 C-1) and reads the pid to leave live processes' files alone
+    // file) and reads the pid to leave live processes' files alone
     // (python/pycauset/_storage.py, TEMP_SUFFIX).
     std::string make_unique_storage_file(const std::string& prefix) {
         const uint64_t id = g_storage_counter.fetch_add(1);

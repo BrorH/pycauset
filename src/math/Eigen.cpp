@@ -60,7 +60,7 @@ std::complex<double> determinant(const MatrixBase& matrix) {
 }
 
 static std::pair<std::complex<double>, double> slogdet_compute(const MatrixBase& matrix) {
-    // Sum of logs: no overflow where the determinant itself is beyond double range (F-070).
+    // Sum of logs: no overflow where the determinant itself is beyond double range.
     const LuPivots lu = pivots_of(matrix);
     std::complex<double> sign = lu.odd_permutation ? -1.0 : 1.0;
     double logabs = 0.0;

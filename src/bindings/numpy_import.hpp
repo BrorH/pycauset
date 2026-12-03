@@ -1,5 +1,5 @@
 // NumPy -> engine import helpers and binding warnings shared by bind_matrix.cpp and
-// bind_vector.cpp (review 4.2: the two files had diverging copies). Internal to src/bindings.
+// bind_vector.cpp (the two files had diverging copies). Internal to src/bindings.
 #pragma once
 
 #include <bit>
@@ -39,7 +39,7 @@ using namespace pycauset;
 
 // One normalisation of NumPy input for every importer: native byte order, aligned, and strides
 // that are whole items. A big-endian float16 imported byte-swapped, a struct-field view with a
-// 9-byte stride read the wrong memory, and '>f8' / '>i4' raised (review 3.7 C-3). Arrays
+// 9-byte stride read the wrong memory, and '>f8' / '>i4' raised. Arrays
 // already in that form are returned as they are (no copy).
 inline py::array normalize_numpy(const py::array& a) {
     const py::object dt = a.attr("dtype");
@@ -68,9 +68,9 @@ inline int float_precision_bits(DataType dt) {
 
 // A float or complex result narrower than one of its float / complex operands differs from
 // NumPy (which widens): say so once per call site. It fired for float32 with float64 only;
-// float16 and complex mixes were silent (review 3.3 C-6). Every operand kind comes here
+// float16 and complex mixes were silent. Every operand kind comes here
 // (matrices, vectors, NumPy scalars, matrix-vector products), either order: the warning
-// depended on the binding and on operand order (review 3.7 C-10).
+// depended on the binding and on operand order.
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, DataType da, DataType db) {
     const int pa = float_precision_bits(da), pb = float_precision_bits(db);
     if (pa == 0 || pb == 0 || pa == pb) return;  // only a mix of float / complex widths
@@ -83,10 +83,10 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
     bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }
 
-// Integer (or bool) divided by integer gives the smallest float that holds both (DType System
-// 2.5): float32 for 8 / 16-bit operands, where NumPy gives float64. A result narrower than
+// Integer (or bool) divided by integer gives the smallest float that holds both (DType System):
+// float32 for 8 / 16-bit operands, where NumPy gives float64. A result narrower than
 // NumPy's is announced once (DType System 9: "whenever a result is narrower than NumPy's");
-// division did not (review 3.3 C-6, found by the vector sweep, session 10).
+// division did not.
 inline void maybe_warn_narrow_division(DataType da, bool b_is_integer, DataType result) {
     if (!pycauset::is_integer_or_bit(da) || !b_is_integer || result != DataType::FLOAT32) return;
     const std::string message = std::string("pycauset divide: ") + pycauset::dtype_name(da) +
@@ -114,13 +114,13 @@ inline void maybe_warn_bit_promotes_to_int32(const char* op_name, promotion::Bin
     message += "pycauset ";
     message += op_name;
     // The integer dtype is the value bounds' (C @ C is int8 / int16 / int32 by n): the warning
-    // says what differs from NumPy, not a dtype it may not be (it claimed int32, session 11).
+    // says what differs from NumPy, not a dtype it may not be (it claimed int32).
     message += ": bit operands are counted in an integer dtype (NumPy keeps bool, where True + True is True).";
 
     bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }
 
-// --- NumPy -> engine: one importer (review 3.7 C-12) -------------------------------------
+// --- NumPy -> engine: one importer -------------------------------------
 // Every path (pc.asarray, operands of arithmetic, comparisons, bitwise and matmul, vectors,
 // rows) comes here: one normalisation (normalize_numpy), one dtype table, one templated
 // strided copy and one bool packer. There were five per-dtype ladders that had diverged (the
@@ -263,7 +263,7 @@ inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, I
     // No RAM check: allocation puts an object above the memory threshold (or one that does not
     // fit in RAM) in a file.
     // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
-    // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy, review PLAN 6.6). Bool
+    // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy). Bool
     // rows are packed into words that may leave stride padding unwritten: those stay zeroed.
     std::shared_ptr<MatrixBase> out;
     {

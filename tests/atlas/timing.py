@@ -1,6 +1,9 @@
 """Atlas timing pass (PLAN C.3): speed of PyCauset against NumPy, per cell.
 
-    python -m tests.atlas.timing [op ...]
+    python -m tests.atlas.timing [op ...] [--tag NAME]
+
+`--tag windows` writes TIMING_WINDOWS.md / timing_windows.json instead (another machine's run
+next to the committed record).
 
 For every cell the correctness atlas reports as `ok` and `fast` (RAM, same-dtype operands,
 views plain / T / scaled_float / conj), time the PyCauset operation at a reference size and
@@ -40,6 +43,17 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "..", "review", "atlas")
 N_QUADRATIC = 1024  # O(n^2) operations: 1M elements
 N_CUBIC = 384  # O(n^3) operations
 VIEWS = ("plain", "T", "scaled_float", "conj")
+# The R1 speed gate (review/R1.md section 5, maintainer 2026-12-03): for the fast-tier dtypes,
+# each operation's median >= 0.9x NumPy and no cell below 0.5x unless excepted here, with the
+# reason. Storage-tier dtypes compute through a fast-tier type and have no gate.
+STORAGE_TIER = {"uint8", "uint16", "uint32", "uint64", "float16", "complex_float16"}
+GATE_MEDIAN, GATE_FLOOR = 0.9, 0.5
+_BOOL_PRODUCT = ("NumPy's bool @ bool is a logical OR with an early exit, PyCauset counts (the bool "
+                 "arithmetic rule): different results, not comparable times")
+GATE_EXCEPTIONS = {("matvec", "bool"): _BOOL_PRODUCT, ("vecmat", "bool"): _BOOL_PRODUCT,
+                   ("matmul", "bool"): _BOOL_PRODUCT, ("matrix_power", "bool"): _BOOL_PRODUCT,
+                   ("dot", "bool"): _BOOL_PRODUCT}
+
 SKIP_GROUPS = {"io"}  # export / getitem / save_load: no NumPy operation to compare with
 SKIP_OPS = {"qr", "lu"}  # no NumPy value reference in the atlas
 
@@ -155,7 +169,12 @@ def _previously_fast() -> set[str]:
 
 
 def main(argv=None) -> None:
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    tag = ""
+    if "--tag" in argv:
+        i = argv.index("--tag")
+        tag = "_" + argv[i + 1].lower()
+        del argv[i:i + 2]
     only = set(argv)
     fast = _previously_fast()
     cells = [c for c in A.enumerate_cells(storages=("ram",))
@@ -210,13 +229,13 @@ def main(argv=None) -> None:
     A.N = 16
     A.W = 14
     overhead = _call_overhead()
-    path = os.path.join(OUT, "timing.json")
+    path = os.path.join(OUT, f"timing{tag}.json")
     if only and os.path.exists(path):  # a subset run replaces its operations' rows, keeps the rest
         with open(path) as f:
             rows = [r for r in json.load(f) if r["op"] not in only] + rows
     with open(path, "w") as f:
         json.dump(rows, f, separators=(",", ":"))
-    with open(os.path.join(OUT, "TIMING.md"), "w") as f:
+    with open(os.path.join(OUT, f"TIMING{tag.upper()}.md"), "w") as f:
         f.write(render(rows, overhead))
     ok = [r for r in rows if "speed" in r]
     print(f"{len(ok)} timed, {sum(r['speed'] < 0.9 for r in ok)} below 0.9x NumPy, "
@@ -247,6 +266,36 @@ def _loop(f, reps):
     return time.perf_counter() - t
 
 
+def _gate(ok) -> list[str]:
+    """The R1 speed gate over the fast-tier cells: per operation, and the cells below the floor."""
+    fast = [r for r in ok if r["dtype"] not in STORAGE_TIER]
+    by_op = collections.defaultdict(list)
+    for r in fast:
+        by_op[r["op"]].append(r)
+    low = [r for r in fast if r["speed"] < GATE_FLOOR and (r["op"], r["dtype"]) not in GATE_EXCEPTIONS]
+    failing = [op for op, rs in by_op.items() if statistics.median(r["speed"] for r in rs) < GATE_MEDIAN]
+    out = ["## R1 speed gate (fast-tier dtypes)", "",
+           f"Each operation's median >= {GATE_MEDIAN}x NumPy, and no cell below {GATE_FLOOR}x outside the "
+           f"written exceptions (`GATE_EXCEPTIONS` in tests/atlas/timing.py). Storage-tier dtypes "
+           f"({', '.join(sorted(STORAGE_TIER))}) have no gate.", "",
+           f"**{'PASS' if not failing and not low else 'FAIL'}**: {len(failing)} operations below the median, "
+           f"{len(low)} cells below the floor ({len(fast)} fast-tier cells timed).", "",
+           "| op | fast-tier cells | median | cells < " + f"{GATE_FLOOR}" + " | gate |", "|---|---|---|---|---|"]
+    for op, rs in sorted(by_op.items(), key=lambda kv: statistics.median(r["speed"] for r in kv[1])):
+        med = statistics.median(r["speed"] for r in rs)
+        n_low = sum(r in low for r in rs)
+        verdict = "ok" if med >= GATE_MEDIAN and not n_low else "FAIL"
+        out.append(f"| {op} | {len(rs)} | {med:.2f} | {n_low} | {verdict} |")
+    if low:
+        out += ["", f"Cells below {GATE_FLOOR}x (the work list):", "",
+                "| cell | PyCauset ms | NumPy ms | speed |", "|---|---|---|---|"]
+        out += [f"| {r['key']} | {r['t_pc'] * 1e3:.3f} | {r['t_np'] * 1e3:.3f} | {r['speed']:.2f} |"
+                for r in sorted(low, key=lambda r: r["speed"])]
+    out += ["", "Exceptions:", ""]
+    out += [f"* {op} / {dt}: {why}" for (op, dt), why in sorted(GATE_EXCEPTIONS.items())] + [""]
+    return out
+
+
 def render(rows, overhead=None) -> str:
     ok = [r for r in rows if "speed" in r]
     out = ["# Atlas timing (generated)", "",
@@ -258,7 +307,8 @@ def render(rows, overhead=None) -> str:
            f"{len(ok)} cells timed; {sum(r['speed'] < 0.9 for r in ok)} below 0.9; "
            f"{sum('no_numpy' in r for r in rows)} without a NumPy equivalent (e.g. bool - bool); "
            f"{sum('error' in r for r in rows)} errors.", "",
-           "## Per operation", "",
+           ] + _gate(ok) + [
+           "## Per operation (all dtypes)", "",
            "| op | cells | median speed | worst | below 0.9 |", "|---|---|---|---|---|"]
     by_op = collections.defaultdict(list)
     for r in ok:

@@ -11,7 +11,7 @@
 // out through it made every structured element-wise op 5-10x slower than NumPy.
 //
 // The values are those of m.get(i, j), except that the antisymmetric diagonal reads +0 (the
-// logical value, F-078; get() returns what is stored): callers apply the view rule
+// logical value; get() returns what is stored): callers apply the view rule
 // (math/ViewValue.hpp) to them as before. Returns false for classes without a bulk reader
 // (bit storage, complex_float16, identity, closures, windows of structured classes): callers
 // then read element by element.
@@ -45,7 +45,7 @@ inline constexpr bool has_raw_rows_v =
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element
 // 64 w + k) into bytes, eight at a time from a byte of the row (one table load: byte -> eight 0 / 1
-// bytes; bit by bit, np.asarray of a causal matrix ran at 0.22x NumPy's copy, session 11).
+// bytes; bit by bit, np.asarray of a causal matrix ran at 0.22x NumPy's copy).
 inline constexpr auto kSpreadByte = [] {
     std::array<uint64_t, 256> t{};
     for (uint64_t v = 0; v < 256; ++v)
@@ -197,7 +197,7 @@ void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, 
 #if defined(__SSE2__) || defined(_M_X64)
         // 1- and 2-byte elements of a full block, past the rows where a column starts: K x K tiles
         // transposed in registers, then f over the written rows (element by element, int8 ran at
-        // a third of this; session 12). 4 / 8-byte elements gained nothing from it (measured).
+        // a third of this). 4 / 8-byte elements gained nothing from it (measured).
         constexpr uint64_t S = sizeof(T);
         if constexpr ((S == 1 || S == 2) && std::is_trivially_copyable_v<T>) {
             constexpr uint64_t K = 16 / S;
@@ -251,7 +251,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             if (m.is_transposed()) std::fill(dst, dst + nr * cols, T(0));
             if (!m.is_transposed()) {
                 // Unpacked eight at a time, and only the empty part zeroed first (bit by bit over a
-                // zeroed tile: (C * 2) + 1 read at a third of C + 1's speed; session 11).
+                // zeroed tile: (C * 2) + 1 read at a third of C + 1's speed).
                 bool bits[1024];
                 for (uint64_t i = i0; i < i1; ++i) {  // row i stores columns [first_col(i), n)
                     const uint64_t len = c.row_bits(i);
@@ -378,7 +378,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 for (uint64_t i = i0; i < i1; ++i)
                     std::memcpy(dst + (i - i0) * cols + i, stored_row(i), (cols - i) * sizeof(T));
                 // The antisymmetric diagonal is +0 whatever is stored (a packed scalar op can
-                // store 0 * -1 = -0.0; F-078): the one place this differs from get().
+                // store 0 * -1 = -0.0): the one place this differs from get().
                 if (m.kind() == Structure::ANTISYMMETRIC)
                     for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * cols + i] = T(0);
                 gather_columns(dst, cols, i0, i1, std::min(i1, cols), stored_row, [](uint64_t j) { return j; },

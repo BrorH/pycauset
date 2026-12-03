@@ -1,6 +1,6 @@
 // CpuSolver: matrix-vector products (dense_gemv, matrix_vector_multiply) and their kernels: the bit
 // kernels, the packed / structured and half-precision ones (split from CpuSolver.cpp for compile
-// memory: the file took 3.3 GB, session 12).
+// memory: the file took 3.3 GB).
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -9,7 +9,7 @@
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -66,8 +66,7 @@ namespace {
 // rows at once, each element read once for the gather (a[q] += row_q . x) and the scatter
 // (ds += sum_q m(row_q) x_q). Complex: on the interleaved parts, m conjugates when cs = -1. The
 // baseline build is SSE2; the AVX2 copy is the same body compiled for AVX2 (GCC / Clang
-// `target`, chosen at run time): the SSE2 loop read the packed storage at half NumPy's gemv rate
-// (session 11).
+// `target`, chosen at run time): the SSE2 loop read the packed storage at half NumPy's gemv rate.
 #define PYCAUSET_FUSED4_REAL_BODY                                                                              \
     W a0 = 0, a1 = 0, a2 = 0, a3 = 0;                                                                          \
     const W x0 = xq[0], x1 = xq[1], x2 = xq[2], x3 = xq[3];                                                    \
@@ -203,7 +202,7 @@ inline Acc bit_add(Acc a, Acc b) {
 // Below ~2^20 bits one thread beats waking the pool.
 inline bool bit_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 20); }
 // bit_tables_pay's threshold: the byte tables win from about 3-5% set bits (n = 4000 and 8000,
-// four threads; session 11). At n = 8000 and 10%, C @ v 1.8 ms and v @ C 2.2 against NumPy's
+// four threads). At n = 8000 and 10%, C @ v 1.8 ms and v @ C 2.2 against NumPy's
 // float32 gemv 3.8 / 3.6; below the threshold the set bits are visited one by one.
 constexpr double kBitTableDensity = 0.05;
 
@@ -264,7 +263,7 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
             const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // bit range [b_lo, b_hi)
             // A word with many set bits (a dense causal set): all 64 lanes y += x * bit, which
             // vectorizes (one dependent add per set bit ran v @ C at 0.42x NumPy's float32 gemv,
-            // n = 4000 at 10% density; session 11). Only whole words inside this task's columns
+            // n = 4000 at 10% density). Only whole words inside this task's columns
             // (the zero lanes write too) and a finite x (inf * 0 would be nan); exact for floats
             // and unchecked integers alike.
             bool finite = true;
@@ -297,7 +296,7 @@ void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
     // Parallel: 32 tasks, each scattering every 32nd row's whole bit rows into a private buffer,
     // summed in task order (deterministic) while the buffers stay small (<= 8 MB). Column blocks
     // (each scanning every row's header for its few words) ran v @ C at 0.42x NumPy's float32
-    // gemv (n = 4000; session 11). Larger: the column blocks (no scratch).
+    // gemv (n = 4000). Larger: the column blocks (no scratch).
     constexpr uint64_t kTasks = 32;
     if (par && double(b.cols) * kTasks * sizeof(Acc) <= double(uint64_t{8} << 20)) {
         std::vector<Acc> buf(kTasks * b.cols, Acc(0));
@@ -350,7 +349,7 @@ struct ChunkReader {
 // y_i = sum of x over the set bits of row i, by byte: per 8-column group a table of the 256
 // subset sums of its x (each the sum without its lowest member plus that member), then one lookup
 // per byte of a row. A set bit at a time (a dependent add each) ran C @ v at 0.68x NumPy's float32
-// gemv at n = 4000, 10% density (session 11).
+// gemv at n = 4000, 10% density.
 template <typename Acc>
 void bit_gather_tables(const BitRows& b, const Acc* x, Acc* y) {
     const uint64_t chunks = (b.cols + 63) / 64, groups = chunks * 8;
@@ -400,7 +399,7 @@ void bit_gather_tables(const BitRows& b, const Acc* x, Acc* y) {
 // y_j = sum_i bit(i, j) x_i by byte: each task owns one 64-column chunk; per 8-column group it
 // adds x_i into the bucket of row i's byte there (rows in order), then each bucket into the
 // columns of its set bits. No two tasks write one y_j. A set bit at a time ran v @ C at
-// 0.23-0.5x NumPy's float32 gemv at n = 4000 (session 11).
+// 0.23-0.5x NumPy's float32 gemv at n = 4000.
 template <typename Acc>
 void bit_scatter_tables(const BitRows& b, const Acc* x, Acc* y) {
     const uint64_t chunks = (b.cols + 63) / 64;
@@ -471,8 +470,7 @@ void bit_times(const BitRows& b, bool transposed, const Acc* x, Acc* y) {
 // A bool vector times a bit matrix: the vector's bits against the rows' bits. M x counts
 // popcount(row_i & x) per row; M^T x adds the rows selected by x into bit-sliced column counters
 // (plane k holds bit k of every column's count; adding a row is a carry chain, about two word
-// operations). n = 1024: ~10 us, against 0.18 / 0.26 ms through the byte tables over x as int64
-// (atlas session 12, bool matvec / vecmat 0.02x NumPy's short-circuiting bool product).
+// operations). n = 1024: ~10 us, against 0.18 / 0.26 ms through the byte tables over x as int64.
 // x: nx bits, LSB first (DenseVector<bool>); y: ny counts.
 inline uint64_t bits_at(const uint64_t* x, uint64_t nwords, uint64_t pos) {  // 64 bits from bit pos
     const uint64_t k = pos / 64, s = pos % 64;
@@ -617,7 +615,7 @@ void bit_count_times(const BitRows& b, bool transposed, const uint64_t* x, uint6
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
 // int8..int64, uint8..uint32, float32 or float64. Integers sum exactly in int64 and raise when
-// the sum does not fit R (F-055); floats sum in double.
+// the sum does not fit R; floats sum in double.
 template <typename R>
 bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     auto* out = dynamic_cast<DenseVector<R>*>(&result);
@@ -853,7 +851,7 @@ auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, co
 // converted and dotted with x in L1 (half_row_dot), then the view. An element is conj(raw * s)
 // when conjugated, else raw * s (ViewValue.hpp): y = conj(s) conj(R conj(x)), or s (R x). Tiles
 // of at most 8K elements: their buffers come back from the heap, not fresh pages. The blocked
-// complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08; session 11).
+// complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08).
 // (Function templates, not lambdas nested in generic lambdas: CLAUDE.md's MSVC rule.)
 template <typename In, typename M>
 bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::vector<float>& xr,
@@ -1050,7 +1048,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
         // Blocks of at most 8K elements: their buffers come back from the heap (a 32-row block of
         // a 1024-column float64 matrix is 256 KB, past malloc's mmap threshold: fresh pages, 8 MB
-        // of page faults per product; session 11), and at least 32 of them where there are rows
+        // of page faults per product), and at least 32 of them where there are rows
         // (ParallelFor runs fewer inline).
         const uint64_t kRows = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, (uint64_t{1} << 13) / std::max<uint64_t>(cols, 1)), 1, 64);
         std::vector<W> probe(std::min<uint64_t>(rows, 1) * cols);
@@ -1090,7 +1088,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (!out || m.is_subview() || (!is_std_complex_v<W> && sv.imag() != 0.0)) return false;
         const Structure st = m.get_structure();
         // Square packed classes only (x is read n long below; dense operands come here for the
-        // blocked reader since session 11: a 4 x 6 one overran it).
+        // blocked reader: a 4 x 6 one overran it).
         if (st == Structure::DENSE || rows != m.cols()) return false;
         const uint64_t n = rows;
         // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
@@ -1168,7 +1166,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             using R = typename real_part_of<W>::type;
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
             // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
-            // nested ones; session 11.)
+            // nested ones.)
             auto cmul = [](auto a, auto b) {  // NumPy's plain product
                 using V = decltype(a);
                 if constexpr (is_std_complex_v<V>)
@@ -1255,7 +1253,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // (Dense operands of a half-precision result too: the entry's half rule. Half storage
         // took `half` above; other storage takes the blocked reader.)
         // float32 / complex64 results (the entry routes them here only for storage the packed
-        // kernel reads: session 11; they were written out to an n x n dense matrix first).
+        // kernel reads; they were written out to an n x n dense matrix first).
         if (packed(0.0f) || packed(std::complex<float>(0.0f, 0.0f))) return;
         if (packed(0.0) || packed(std::complex<double>(0.0, 0.0))) return;
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0))) return;

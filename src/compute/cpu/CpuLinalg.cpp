@@ -1,4 +1,4 @@
-// LAPACK kernels for eigen decompositions, Cholesky and QR (review PLAN N.3), one template per
+// LAPACK kernels for eigen decompositions, Cholesky and QR, one template per
 // family for float, double, complex<float>, complex<double>.
 //
 // Kernel contract: the input is a plain DenseMatrix<T> (the entry functions in
@@ -8,7 +8,7 @@
 // (float64/float32 only; no complex eigh or Cholesky), behind which the Python layer fell back
 // to NumPy for every other input.
 #include <complex>
-#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64 (PLAN 6.0); never <cblas.h> / <lapacke.h>
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -31,7 +31,7 @@ namespace {
 
 // NumPy calls LAPACK on NaN input and returns NaN results; LAPACKE checks every input for NaN
 // first and rejected it as an "illegal argument" (det, solve, inv, qr, cholesky, svd, eigh,
-// ... all raised, and LAPACK printed to stderr; review 3.6 C-2). One process-wide switch,
+// ... all raised, and LAPACK printed to stderr). One process-wide switch,
 // set when the engine loads.
 [[maybe_unused]] const bool kLapackeNanCheckOff = [] {
     LAPACKE_set_nancheck(0);
@@ -73,7 +73,7 @@ DenseVector<T>& out_vector(VectorBase& v, const char* op) {
 }
 
 // Every LAPACK call here is column-major on the row-major buffer, i.e. on A^T, so LAPACKE does
-// not transpose operands in and out (F-108: that cost about half of each factorization).
+// not transpose operands in and out (that cost about half of each factorization).
 
 // --- Hermitian / symmetric eigen decomposition (?syevd / ?heevd) reading A's lower triangle
 // (NumPy's UPLO='L'), which is the upper triangle of the column-major A^T. A^T is A (real
@@ -113,7 +113,7 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
     const lapack_int info = heevd<T>(v ? 'V' : 'N', n, a.data(), wv.data());
     // NumPy's LinAlgError and message (it was RuntimeError; a NaN or infinity can stop ?heevd
-    // converging; session 10 special-value sweep).
+    // converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {

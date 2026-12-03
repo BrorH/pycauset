@@ -1,5 +1,5 @@
 #pragma once
-// The engine's BLAS / LAPACKE (review PLAN 6.0, review/features/ONE_OPENBLAS.md): the official
+// The engine's BLAS / LAPACKE (review/features/ONE_OPENBLAS.md): the official
 // prebuilt OpenBLAS that NumPy and SciPy are built from, the `scipy-openblas64` package (pinned
 // in pyproject.toml), linked at build time and shipped in the wheel. It has the ILP64 interface
 // (64-bit integers: no 2^31 dimension limits) and every symbol renamed `scipy_<name>64_`, so it
