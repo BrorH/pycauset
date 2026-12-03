@@ -1,9 +1,11 @@
 // CpuSolver: element-wise add / subtract / multiply / divide (split from CpuSolver.cpp, review 4.2):
 // the kernels, internal to src/compute/cpu. Compiled per operator and per kind of result dtype
 // (CpuElementwise{Add,Subtract,Multiply}{Int,Float}.cpp, CpuElementwiseDivide.cpp; the entry
-// points, routing by result dtype, in CpuElementwise.cpp). Each unit defines `kIntegerUnit`
-// before including this file and instantiates only its own dtypes: one file for all four
-// operators and twelve dtypes took 6 minutes and 7.1 GB to compile (session 11, build time).
+// points, routing by result dtype, in CpuElementwise.cpp). Each unit defines `kIntegerUnit` and
+// `kIntegerWidth` (integer units: 1 for 8 / 16-bit results, 2 for 32 / 64-bit, the *IntWide.cpp
+// units; 0 for float units) before including this file and instantiates only its own dtypes: one
+// file for all four operators and twelve dtypes took 6 minutes and 7.1 GB to compile (session
+// 11), one integer unit for every width 3.6 GB (session 12).
 #pragma once
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -1272,7 +1274,8 @@ void elementwise(const char* name, const MatrixBase& a, const MatrixBase& b, Mat
         using T = typename decltype(tag)::type;
         if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, complex_half>) {
             throw std::logic_error("unreachable");  // handled above
-        } else if constexpr (std::is_integral_v<T> != kIntegerUnit) {
+        } else if constexpr (std::is_integral_v<T> != kIntegerUnit ||
+                             (std::is_integral_v<T> && kIntegerWidth != 0 && ((sizeof(T) <= 2) != (kIntegerWidth == 1)))) {
             throw std::logic_error("element-wise: dtype routed to the wrong unit");  // not instantiated here
         } else {
             if constexpr (std::is_integral_v<T> && op == EwOp::Div) {

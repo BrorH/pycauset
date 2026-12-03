@@ -100,6 +100,16 @@ A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: ke
 under ~2.5 GB; when one grows past it, split it the same way (or cut instantiations: an operator
 known at compile time instantiates only its kernels).
 
+Session 12 grew two of them past the rule with new kernels (the integer element-wise units to
+3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
+`CpuElementwise{Add,Subtract,Multiply}IntWide.cpp` take the 32 / 64-bit integer results
+(`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and each comparison operator is three
+units, `Compare{Op}.cpp` for two matrices, `Compare{Op}Scalar.cpp` for a matrix against a float or
+complex 1 x 1 operand and `Compare{Op}ScalarInt.cpp` against an integer or bool one (`kCompareUnit`;
+the matrix-pair unit forwards the scalar cases, and the kernels of the other kinds are templates
+on the unit compiled out by `if constexpr`). Measured: integer element-wise 1.9 / 2.1 GB, compare
+1.3 / 2.1 / 2.1 GB per unit.
+
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and
 at RelWithDebInfo (`-O2`) GCC leaves loops that need a runtime alias check scalar, so

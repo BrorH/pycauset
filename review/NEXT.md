@@ -139,8 +139,19 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   results carry ~0.1 ms of fixed cost at n = 1024 (zeroing a pooled block, the pool dispatch):
   creating packed results uninitialized needs every kernel to write every stored element and
   the row padding zeroed; (4) `diagonal` (median 0.43x) is a copy against NumPy's O(1) view.
+  (5) complex_float16 (complex32) structured operands under + - * that the packed complex32
+  kernel declines (antisymmetric x antisymmetric into a symmetric result, transposed or
+  conjugated antisymmetric / skew-Hermitian views): the general dense path, 6-7 ms at n = 1024
+  against NumPy's complex64 1.0 (the largest absolute losses in TIMING.md; complex32 is niche).
+  (6) eig of a triangular matrix through ?trevc (eigenvalues on the diagonal) instead of ?geev:
+  0.8x now, but causal matrices are nilpotent, so of little use. (7) Closure @ closure of float
+  closures is dgemm-bound (n = 1024 17.9 ms, NumPy 11.5; four bit products would cost more).
+  Done after the first list above: symmetric / symmetric division is symmetric (5.6 -> 0.44 ms),
+  closure materialization by table, copy() of packed classes by storage, the dense fast path of
+  small element-wise ops (1.2 -> 1.0 us).
   Tried and not kept: splitting `gather_columns`' checked rows from the rest (slower); SIMD
-  transposes for 4 / 8-byte elements (no gain).
+  transposes for 4 / 8-byte elements (no gain); BLAS ?spmv / ?hpmv for packed symmetric matvec
+  (dspmv 0.30 ms vs NumPy's dense gemv 0.07 at n = 1024; zhpmv 0.19 vs 0.24).
 - **Done (session 12, maintainer decision 1): structural zeros under an infinite view** are 0
   everywhere (export, `M[i, j]`, compare, row reader, diagonals, sums; `structural_zero` in
   ViewValue.hpp), a documented deviation from NumPy. The diagonal-pair compare rule now holds

@@ -4,6 +4,7 @@
 namespace pycauset {
 namespace {
 constexpr bool kIntegerUnit = false;
+constexpr int kIntegerWidth = 0;
 }  // namespace
 }  // namespace pycauset
 

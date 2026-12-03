@@ -2051,3 +2051,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   triangle at n = 1024 0.49 -> 0.09 ms. (Found timing a lazy C @ D with .copy(): the pending
   product itself materializes through the eager bit kernel, 2.5 ms.)
   `test_copy_of_a_packed_class_copies_its_storage`.
+- Compile memory back under the 2.5 GB rule (CI's Linux job lost its runner at 4 parallel
+  compiles: the integer element-wise units had grown to 3.6 GB and the compare units to 3.7 GB
+  with the session's kernels). Split: 32 / 64-bit integer element-wise results in
+  `CpuElementwise*IntWide.cpp` (`kIntegerWidth`), and each comparison operator in three units
+  (two matrices; a float / complex 1 x 1 operand; an integer / bool one: `kCompareUnit`, the
+  pair unit forwarding scalar cases, the other kinds' kernels compiled out by `if constexpr` on a
+  template parameter). Per unit now 1.9 / 2.1 GB and 1.3 / 2.1 / 2.1 GB. Build System.md.
+- TIMING.md from a full run (session 12, late, after the causal-cell and division work): 3,113
+  of 14,321 cells below 0.9x NumPy (3,190 before), 78.3% at or above, median 1.81x; the causal
+  panel: 63 of 198 below, median 1.16x (80 / 0.99x before).

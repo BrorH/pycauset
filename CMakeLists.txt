@@ -234,6 +234,9 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuElementwiseSubtractFloat.cpp
     src/compute/cpu/CpuElementwiseMultiplyInt.cpp
     src/compute/cpu/CpuElementwiseMultiplyFloat.cpp
+    src/compute/cpu/CpuElementwiseAddIntWide.cpp
+    src/compute/cpu/CpuElementwiseSubtractIntWide.cpp
+    src/compute/cpu/CpuElementwiseMultiplyIntWide.cpp
     src/compute/cpu/CpuElementwiseDivide.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuLinalg.cpp
@@ -263,6 +266,18 @@ set(PYCAUSET_SOURCES
     src/math/CompareLe.cpp
     src/math/CompareGt.cpp
     src/math/CompareGe.cpp
+    src/math/CompareEqScalar.cpp
+    src/math/CompareNeScalar.cpp
+    src/math/CompareLtScalar.cpp
+    src/math/CompareLeScalar.cpp
+    src/math/CompareGtScalar.cpp
+    src/math/CompareGeScalar.cpp
+    src/math/CompareEqScalarInt.cpp
+    src/math/CompareNeScalarInt.cpp
+    src/math/CompareLtScalarInt.cpp
+    src/math/CompareLeScalarInt.cpp
+    src/math/CompareGtScalarInt.cpp
+    src/math/CompareGeScalarInt.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp

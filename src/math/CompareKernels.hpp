@@ -149,6 +149,20 @@ auto with_wide(DataType dt, F&& f) {
     }
 }
 
+// with_wide for the 1 x 1 operand of a scalar unit: only the scalar types the unit compiles
+// (kCompareUnit 1: float / complex k, CompareXxScalar.cpp; 2: integer k, CompareXxScalarInt.cpp;
+// split for compile memory, session 12).
+template <typename F>
+auto with_unit_k(DataType dt, F&& f) {
+    switch (dt) {
+        case DataType::INT64: if constexpr (kCompareUnit != 1) return f(int64_t{}); break;
+        case DataType::UINT64: if constexpr (kCompareUnit != 1) return f(uint64_t{}); break;
+        case DataType::FLOAT64: if constexpr (kCompareUnit != 2) return f(double{}); break;
+        default: if constexpr (kCompareUnit != 2) return f(std::complex<double>{}); break;
+    }
+    throw std::logic_error("compare: a scalar routed to the wrong unit");
+}
+
 uint64_t broadcast(uint64_t x, uint64_t y, const char* axis) {
     if (x == y || y == 1) return x;
     if (x == 1) return y;
@@ -159,6 +173,7 @@ uint64_t broadcast(uint64_t x, uint64_t y, const char* axis) {
 }  // namespace
 
 static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, const MatrixBase& b, CompareOp op);
 
 // The structure of a comparison (a bool triangle or diagonal), when f(0, 0) is False, i.e. the
@@ -167,10 +182,16 @@ static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, co
 // k: f(0, k) is computed by the same comparison on a 1 x 1 zero, and the matrix operand's
 // triangle or diagonal is kept. With two matrices: !=, < and > are False where both are zero (the
 // sum's zero pattern: triangle with triangle or diagonal, diagonal with diagonal).
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m, const MatrixBase& k, CompareOp op, Structure st,
                                                               bool diag);
 
 static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    // A matrix against a 1 x 1 operand: the operator's scalar unit (CompareXxScalar.cpp; the units
+    // are split for compile memory, each compiling half of the kernels; session 12).
+    if constexpr (!kScalarUnit) {
+        if ((a.rows() == 1 && a.cols() == 1) != (b.rows() == 1 && b.cols() == 1)) return scalar_unit(a, b, op);
+    }
     // Two transposed bit triangles: C.T op D.T = (C op D)^T, computed on the stored triangles and
     // returned as its transposed view (O(1)). Both were written out as transposed dense bits
     // first: C.T == D.T 0.35 ms at n = 1024, NumPy 0.11 (atlas session 12).
@@ -225,15 +246,19 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
 // result's structure st: a diagonal from m's diagonal (O(n)); a triangle from a plain
 // TriangularMatrix<T>'s stored rows, each row's bits written straight into the bool triangle's
 // row (same layout: has_diagonal = diag). Real dtypes; null otherwise (the dense path).
+template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m, const MatrixBase& k, CompareOp op, Structure st,
                                                               bool diag) {
+    if constexpr (!Unit) {
+        return nullptr;
+    } else {
     const DataType dt = m.get_data_type();
     if (is_complex_dtype(dt) || dt == DataType::FLOAT16 || dt == DataType::BIT) return nullptr;
     const MatrixBase* pk = nullptr;
     const auto hk = read_as(k, wide_dtype(k.get_data_type()), pk);
     const uint64_t n = m.rows();
     std::unique_ptr<MatrixBase> res;
-    with_wide(pk->get_data_type(), [&](auto kt) {
+    with_unit_k(pk->get_data_type(), [&](auto kt) {
         using K = decltype(kt);
         if constexpr (!std::is_same_v<K, std::complex<double>>) {
             const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
@@ -295,13 +320,18 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
         return 0;
     });
     return res;
+    }
 }
 
 // A matrix against a 1 x 1 operand k, read in the matrix's own dtype (no widened copy): a bool
 // matrix by its words (f(0, k) and f(1, k) decide each bit), a real one in place or a tile of rows
 // at a time (n = 4000 int32 triangle > 4: 0.049 s with the widened copy, NumPy 0.008 s; review
 // session 10). Null for the other cases (the general kernel).
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (!Unit) {
+        return nullptr;
+    } else {
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa || !sb) return nullptr;  // (a 1 x 1 left operand is swapped to the right by compare())
     const MatrixBase& m = a;
@@ -316,7 +346,7 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
     uint64_t* words = out->data();
     const uint64_t stride = out->stride_bytes() / 8;
     debug_trace::set_last("cpu.compare.scalar");
-    with_wide(ps->get_data_type(), [&](auto kt) {
+    with_unit_k(ps->get_data_type(), [&](auto kt) {
         using K = decltype(kt);
         const K k = static_cast<const DenseMatrix<K>&>(*ps).data()[0];
         with_op(o, [&](auto oc) {
@@ -454,6 +484,7 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
         return 0;
     });
     return out;
+    }
 }
 
 // Two whole, plain bool matrices of one shape, word by word (64 elements at a time): x op y for
@@ -501,7 +532,11 @@ static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const Matri
 // Two causal (upper bit triangular) matrices of one layout under != < >: False where both are
 // zero, so the result is the same triangle, word by word over the packed rows (padding: ~u & v and
 // u & ~v keep the zero padding). Null otherwise.
+template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (Unit) {
+        return nullptr;
+    } else {
     if (op != CompareOp::Ne && op != CompareOp::Lt && op != CompareOp::Gt) return nullptr;
     const auto* ta = dynamic_cast<const TriangularMatrix<bool>*>(&a);
     const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&b);
@@ -530,9 +565,12 @@ static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, co
         return 0;
     });
     return out;
+    }
 }
 
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op);
 
 // Every value of `from` is one of `to` (the cast is exact), so comparing in `to` is NumPy's
@@ -592,7 +630,11 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const Mat
 // Float storage with real, finite factors too (2.5 S == 2.5 T): the viewed values, double(x) * f
 // (the view rule for real storage, ViewValue.hpp), compared in double as the tile reader compares
 // them (float32 at n = 1024 3.9 ms through the tiles, NumPy 0.35; session 12).
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (Unit) {
+        return nullptr;
+    } else {
     const DataType dt = a.get_data_type();
     const bool fl = dt == DataType::FLOAT32 || dt == DataType::FLOAT64;
     auto plain_sym = [&](const MatrixBase& m) {
@@ -639,6 +681,7 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
         }
     });
     return out;
+    }
 }
 
 // Two C + C^T closures (unmaterialized, int32 / float64 cells, a real factor): the result is
@@ -647,7 +690,11 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
 // bit words (each t all ones or none), the diagonal op(zero, zero), the lower triangle the upper's
 // transpose. Packing both first cost two n^2 passes (X == Y 8.3 ms at n = 2000, NumPy 1.7; session
 // 11). Null outside that (C - C^T: its lower cells are the mirror, not the transpose).
+template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (Unit) {
+        return nullptr;
+    } else {
     struct Cells { double one, zero; const TriangularMatrix<bool>* bits; };
     auto cells_of = [](const MatrixBase& m) -> std::optional<Cells> {
         const std::complex<double> f = m.get_scalar();
@@ -711,6 +758,7 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
     });
     mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
     return out;
+    }
 }
 
 // Two diagonal-class operands (diagonal, identity) of one square shape: every cell off the
@@ -757,7 +805,11 @@ static std::unique_ptr<MatrixBase> diagonal_pair_t(const MatrixBase& a, const Ma
     return out;
 }
 
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (Unit) {
+        return nullptr;
+    } else {
     auto diag = [](const MatrixBase& m) {
         const Structure st = m.get_structure();
         const std::complex<double> f = m.get_scalar();
@@ -786,6 +838,7 @@ static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, co
     }
     if (res) debug_trace::set_last("cpu.compare.diagonal_pair");
     return res;
+    }
 }
 
 // Two row-readable operands of the result's shape, of any dtypes the typed row reader holds
@@ -852,7 +905,11 @@ static bool compare_wide_tiles(const MatrixBase& a, const MatrixBase& b, Compare
 // C's bits, of C^T's, their complement, all ones or none, as five comparisons decide: C and C^T
 // as dense bits (the bit conversions), then word operations. It compared n^2 viewed elements:
 // (C + C.T) * 2.5 >= 1 2.7 ms at n = 1024, NumPy's 0.3-0.7 (atlas session 12).
+template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if constexpr (!Unit) {
+        return nullptr;
+    } else {
     if ((a.rows() == 1 && a.cols() == 1) || b.rows() != 1 || b.cols() != 1) return nullptr;
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
     if (!cl || cl->is_materialized() || a.is_subview() || a.rows() == 0 || is_complex_dtype(a.get_data_type()))
@@ -875,7 +932,7 @@ static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, c
     const MatrixBase* pk = nullptr;
     const auto hk = read_as(b, wide_dtype(b.get_data_type()), pk);
     bool r1 = false, r0 = false, s1 = false, s0 = false, rd = false, ok = false;
-    with_wide(pk->get_data_type(), [&](auto kt) {
+    with_unit_k(pk->get_data_type(), [&](auto kt) {
         using K = decltype(kt);
         if constexpr (!std::is_same_v<K, std::complex<double>>) {
             const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
@@ -922,8 +979,10 @@ static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, c
     });
     debug_trace::set_last("cpu.compare.closure_scalar");
     return out;
+    }
 }
 
+template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
     const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
@@ -964,6 +1023,10 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
             return 0;
         });
     };
+    (void)same;
+    // Two matrices of one shape (the scalar unit, CompareXxScalar.cpp, has a 1 x 1 operand: none
+    // of these apply there and they are not compiled into it; session 12, compile memory).
+    if constexpr (!Unit) {
     // Two plain dense operands of one integer or real float dtype compare in their own type
     // (exact; they were widened to 64 bits first: int8 a == b 3.9 ms vs NumPy 0.16 at n = 1024).
     bool done = false;
@@ -1066,6 +1129,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
             return out;
         }
     }
+    }  // !Unit
     if (compare_wide_tiles(a, b, op, *out)) {
         debug_trace::set_last("cpu.compare.wide_tiles");
         return out;
