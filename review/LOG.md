@@ -2186,3 +2186,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   keeps uint64 for it: the first gate run raised "unexpected element type" there); bitwise
   `& | ^ ~` widen unsigned operands and narrow back (modular, exact for every value). Typed
   comparison and bitwise paths drop the storage-tier types. Core DLL 81.9 -> 72.9 MB.
+- **Clean MSVC build after the four tier steps:** 4,005 CPU-seconds (baseline 4,643 in this
+  session's ninja log; per-unit times in a 20-job build are noisy), 3.7 min wall (4.1), core DLL
+  72.9 MB (105). By family: Compare* 1,405 s, ScalarKernels* 745, CpuElementwise* 472, ViewRead*
+  308. Tiers paused; the comparison units' per-operator compilation is the next build lever.

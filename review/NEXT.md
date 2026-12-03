@@ -74,11 +74,11 @@ explain.
 - Last full timing (Linux, TIMING.md): 3,169 of 14,321 cells below 0.9x NumPy, median 1.79x;
   causal-set cells 57 of 198 below, median 1.18x. Not yet split by tier.
 
-## 7. Next: R1.md queue item 3 (two tiers)
-The design is `review/features/TIERS.md` (uint64 values >= 2^63 raise in arithmetic: decided).
-Measure before and after each migration step: clean-build CPU seconds (sum of `.ninja_log`
-object times), the core DLL's size, atlas green, `benchmarks/causal.py` no slower.
-(Item 1, SIMD on MSVC, was measured and closed in session 13: R1.md §6.)
+## 7. Next: R1.md queue item 4 (out of core)
+The tiers are paused after four families (R1.md item 3 has the numbers and the comparison-unit
+lead). Item 4: measure R1.md §4's table on this machine (32 GB RAM; C: SSD with ~330 GB free;
+F: 3.7 TB, probably a hard disk: check before using it), fix what breaks, write the script that
+demonstrates it, rewrite the README claim to what was measured.
 
 ## 8. Open leads that matter for R1 (numbers in the old NEXT §6)
 - Mixed-dtype dense element-wise (int8 + int16; int8 + int8 widened to int16 by value bounds):
