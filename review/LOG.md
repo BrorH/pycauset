@@ -2110,3 +2110,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   35 below, median 3.95x (46 / 2.68x). The small bitwise and scalar cells (0.05-0.1 ms) moved
   both ways by up to 2x between runs on this 4-core VM; the per-cell differences show no pattern
   in the session's changes (none of and / or / xor of integer matrices reads a bit transpose).
+- Bitwise & | ^ of two transposed dense integer matrices: (A op B)^T on the stored orientation
+  (the rule + - * / have, `transposed_pair`): int8 A.T & B.T at n = 1024 0.44 -> 0.13 ms (NumPy
+  0.11; 0.28x -> 0.9x), A.T ^ B.T 1.3x. `test_bitwise_of_two_transposed_dense_matrices`.
+- Found, not fixed (NEXT section 6 lead 9): dense element-wise ops whose operands are not of the
+  result dtype are 5-10x NumPy's time: int8 + int16 at n = 1024 2.7 ms (NumPy 0.28), int8 + int8
+  widened by the value bounds to int16 1.2-1.4 ms, uint8 - uint8 1.7 ms, int8 * int8 2.0 ms. The
+  pieces cost 0.4 ms (int8 -> int16 cast 0.10 ms each, int16 + int16 0.19). The kernels read
+  mixed operands through the converting row readers (bounded_elementwise passes them unwidened
+  on purpose, session 11). The atlas times one dtype per cell with small values, so TIMING.md
+  does not show it.

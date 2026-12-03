@@ -168,6 +168,12 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   (0.04x: NumPy's bool @ bool is an OR with early exit, not comparable), integer and / or / xor
   of transposed dense int8 / int16 (0.3-0.6x: the transposed read), complex32 structured
   element-wise (lead 5).
+  (9) **Mixed-dtype dense element-wise** (found at the very end of session 12, LOG.md): int8 +
+  int16, and int8 + int8 widened to int16 by the value bounds, run 5-10x NumPy's time (2.7 /
+  1.3 ms at n = 1024, NumPy 0.28 / 0.3), while a cast and a same-dtype add cost 0.4 ms. Either
+  a converting span kernel for dense operands (watch the instantiation count: compile memory) or
+  widening dense operands in the normaliser; session 11 chose the converting readers for memory,
+  so measure both. The atlas does not time mixed dtypes: add a panel or a parity row.
   (8) Compile memory: every unit is at most 2.64 GB since the late session-12 splits
   (element-wise integer, compare, scalar kernels, CpuSolver's matrix-vector half); the rule is
   ~2.5 GB (Build System.md). Measure a unit with its compile_commands.json line under a

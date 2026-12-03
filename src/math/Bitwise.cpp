@@ -407,6 +407,17 @@ static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, con
 }
 
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    // A^T op B^T = (A op B)^T for dense integer operands of one shape (LinearAlgebra.cpp's
+    // transposed_pair for + - * /): the kernel reads both contiguously, the result is viewed
+    // transposed (NumPy keeps column order). Strided reads: int8 A.T & B.T at n = 1024 0.44 ms,
+    // NumPy 0.12 (session 12). Bit storage goes its own way (the word kernels).
+    if (a.get_structure() == Structure::DENSE && b.get_structure() == Structure::DENSE && a.is_transposed() &&
+        b.is_transposed() && !a.is_subview() && !b.is_subview() && a.rows() == b.rows() && a.cols() == b.cols() &&
+        a.get_data_type() != DataType::BIT && b.get_data_type() != DataType::BIT) {
+        const auto at = a.transpose();
+        const auto bt = b.transpose();
+        return bitwise(*at, *bt, op)->transpose();
+    }
     if (auto p = bitwise_closure_pair(a, b, op)) return p;
     if (auto p = bitwise_packed(a, b, op)) return p;
     auto out = bitwise_dense(a, b, op);

@@ -6288,3 +6288,20 @@ def test_closure_pair_into_a_dense_result():
                     # (pc's dtype rule: 8 / 16-bit integer division is float32; DType System.md.)
                     assert got.dtype == np.asarray(f(pc.matrix(xn), pc.matrix(yn))).dtype, (f, n)
                     np.testing.assert_array_equal(got, f(xn, yn).astype(got.dtype))
+
+
+def test_bitwise_of_two_transposed_dense_matrices():
+    # Session 12: A.T op B.T for dense integer operands is (A op B).T, computed on the stored
+    # orientation (the strided read made int8 A.T & B.T 0.28x NumPy). Values and dtypes are
+    # NumPy's, mixed dtypes and non-square shapes included.
+    rng = np.random.default_rng(74)
+    for da, db, shape in (("int8", "int8", (70, 70)), ("int16", "uint8", (65, 130)), ("uint32", "int64", (3, 200)),
+                          ("int64", "int64", (1, 1))):
+        a = rng.integers(0, 100, shape).astype(da)
+        b = rng.integers(0, 100, shape).astype(db)
+        A, B = pc.matrix(a), pc.matrix(b)
+        for f in (operator.and_, operator.or_, operator.xor):
+            got = np.asarray(f(A.T, B.T))
+            want = f(a.T, b.T)
+            assert got.dtype == want.dtype
+            np.testing.assert_array_equal(got, want)
