@@ -4,9 +4,12 @@
 #include "pycauset/math/Compare.hpp"
 
 #include <cmath>
+#include <limits>
 #include <optional>
 
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -53,6 +56,24 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand on the left is swapped to the right, so each unit compiles only its own operator.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa && !sb) return compare(b, a, mirrored(op));
+    // The storage tier (review/features/TIERS.md): an operand of a storage-tier dtype compares in its
+    // compute dtype (exact, structure kept), so the rules and kernels below see fast-tier operands.
+    // uint64 from 2^63 (no compute dtype holds it) stays: the general kernel reads it as uint64.
+    {
+        auto widens = [](const MatrixBase& m) {
+            const DataType d = m.get_data_type();
+            if (!is_storage_tier(d)) return false;
+            if (d != DataType::UINT64) return true;
+            const auto r = int_range(m);
+            return r && r->hi <= std::numeric_limits<int64_t>::max();
+        };
+        const bool wa = widens(a), wb = widens(b);
+        if (wa || wb) {
+            const auto xa = wa ? convert(a, compute_dtype(a.get_data_type()), Keep::Structure) : nullptr;
+            const auto xb = wb ? convert(b, compute_dtype(b.get_data_type()), Keep::Structure) : nullptr;
+            return compare(xa ? *xa : a, xb ? *xb : b, op);
+        }
+    }
     // Normaliser rule: -x op -y is x mirror(op) y (negation is exact and reverses the order; a
     // NaN compares the same either way). Two negated real operands (an antisymmetric A^T is the
     // view -A, as is -X) compare their stored values, which the bulk kernels read without a

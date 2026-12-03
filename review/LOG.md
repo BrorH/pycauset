@@ -2181,3 +2181,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   generic dense path), measured bounds not carried through the narrowing, and uint64 edges;
   all fixed. Core DLL 105 -> 86.5 (scalar) -> 81.9 MB (element-wise). Gates: atlas 48, engine
   7,211, lazy off 7,156, ruff, stub. causal.py rows unchanged.
+- **Two tiers, step 3: comparisons and bitwise.** `compare` widens storage-tier operands at its
+  entry (uint64 from 2^63 stays and takes the general uint64 kernel; the matrix-vs-scalar path
+  keeps uint64 for it: the first gate run raised "unexpected element type" there); bitwise
+  `& | ^ ~` widen unsigned operands and narrow back (modular, exact for every value). Typed
+  comparison and bitwise paths drop the storage-tier types. Core DLL 81.9 -> 72.9 MB.

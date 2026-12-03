@@ -284,7 +284,7 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                 }
                 visit_dtype(dt, [&](auto tag) {
                     using T = typename decltype(tag)::type;
-                    if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                    if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
                         const auto* t = dynamic_cast<const TriangularMatrix<T>*>(&m);
                         if (!t || !is_plain(m) || t->has_diagonal() != diag) return;
                         auto out = std::make_unique<TriangularMatrix<bool>>(n, std::string(), diag);
@@ -377,7 +377,9 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
             }
             visit_dtype(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
-                if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+                // (uint64: the one storage-tier dtype that reaches the kernels, with values from 2^63.)
+                if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> &&
+                              (!is_storage_tier_element_v<T> || std::is_same_v<T, uint64_t>)) {
                     // A plain symmetric / antisymmetric matrix: its stored upper rows hold every
                     // value. The upper triangle's bits from them, the lower one by 64 x 64 bit
                     // transposes (antisymmetric: the mirrored values' bits first, transposed down,
@@ -650,7 +652,7 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
     std::unique_ptr<MatrixBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {  // bool: the bit kernels
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {  // bool: the bit kernels
             const auto* sa = dynamic_cast<const SymmetricMatrix<T>*>(&a);
             const auto* sb = dynamic_cast<const SymmetricMatrix<T>*>(&b);
             if (!sa || !sb) return;
@@ -1033,7 +1035,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
     if (same && da != DataType::BIT && da != DataType::FLOAT16 && !is_complex_dtype(da)) {
         visit_dtype(da, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) {
+            if constexpr (((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) && !is_storage_tier_element_v<T>) {
                 run(static_cast<const DenseMatrix<T>&>(a).data(), static_cast<const DenseMatrix<T>&>(b).data(), a.cols(),
                     b.cols(), a.rows() == 1, b.rows() == 1);
                 done = true;
@@ -1051,7 +1053,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         da != DataType::BIT && da != DataType::FLOAT16 && !is_complex_dtype(da)) {
         visit_dtype(da, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) {
+            if constexpr (((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) && !is_storage_tier_element_v<T>) {
                 if (!tile::bulk_readable<T>(a) || !tile::bulk_readable<T>(b)) return;
                 uint64_t* words = out->data();
                 const uint64_t stride = out->stride_bytes() / 8;
@@ -1096,7 +1098,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         layout(a) && layout(b)) {
         visit_dtype(da, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr (!std::is_same_v<T, bool>) {
+            if constexpr (!std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
                 const auto* ma = dynamic_cast<const DenseMatrix<T>*>(&a);
                 const auto* mb = dynamic_cast<const DenseMatrix<T>*>(&b);
                 if (!ma || !mb) return;

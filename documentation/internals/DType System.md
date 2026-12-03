@@ -53,8 +53,8 @@ it. They differ in how operations compute:
 
 Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
 size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`,
-`compute_dtype`; design in `review/features/TIERS.md`). Migrated so far: scalar operations and
-element-wise `+ - * /`.
+`compute_dtype`; design in `review/features/TIERS.md`). Migrated so far: scalar operations,
+element-wise `+ - * /`, comparisons and bitwise operations.
 
 ## 2) Fundamental kinds and the “no promote down” rule
 

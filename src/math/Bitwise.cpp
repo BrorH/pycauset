@@ -141,7 +141,7 @@ std::unique_ptr<MatrixBase> broadcast_copy(const MatrixBase& m, uint64_t rows, u
     const auto h = convert(m, dt);
     return visit_dtype(dt, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
             const auto& s = static_cast<const DenseMatrix<T>&>(*h);
             std::unique_ptr<DenseMatrix<T>> out;
             {
@@ -318,7 +318,7 @@ static std::unique_ptr<MatrixBase> bitwise_packed(const MatrixBase& a, const Mat
         using T = typename decltype(tag)::type;
         if constexpr (std::is_same_v<T, bool>) {
             return packed_run<bool, SymmetricMatrix<bool>>(a, b, op, r, rs);
-        } else if constexpr (std::is_integral_v<T>) {
+        } else if constexpr (std::is_integral_v<T> && !is_storage_tier_element_v<T>) {
             switch (rs.structure) {
                 case Structure::TRIANGULAR: return packed_run<T, TriangularMatrix<T>>(a, b, op, r, rs);
                 case Structure::DIAGONAL: return packed_run<T, DiagonalMatrix<T>>(a, b, op, r, rs);
@@ -407,6 +407,20 @@ static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, con
 }
 
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    // The storage tier (review/features/TIERS.md): unsigned operands in their compute dtype, the
+    // result narrowed to NumPy's dtype for the original operands. Bitwise results of two's
+    // complement values have the same low bits, and the casts are modular: exact for every value,
+    // uint64 from 2^63 included. (A mix without a common integer dtype keeps its error below.)
+    if (const DataType da = a.get_data_type(), db = b.get_data_type(); is_unsigned_int_dtype(da) || is_unsigned_int_dtype(db)) {
+        const bool mixed64 = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+        const DataType r = mixed64 ? DataType::UNKNOWN : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
+        if (is_int_dtype(r)) {
+            const auto wa = is_unsigned_int_dtype(da) ? convert(a, compute_dtype(da), Keep::Structure) : nullptr;
+            const auto wb = is_unsigned_int_dtype(db) ? convert(b, compute_dtype(db), Keep::Structure) : nullptr;
+            auto out = bitwise(wa ? *wa : a, wb ? *wb : b, op);
+            return out->get_data_type() == r ? std::move(out) : convert(*out, r, Keep::Structure);
+        }
+    }
     // A^T op B^T = (A op B)^T for dense integer operands of one shape (LinearAlgebra.cpp's
     // transposed_pair for + - * /): the kernel reads both contiguously, the result is viewed
     // transposed (NumPy keeps column order). Strided reads: int8 A.T & B.T at n = 1024 0.44 ms,
@@ -505,7 +519,7 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
     const DataType r = promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
     return visit_dtype(r, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
             return int_bitwise<T>(a, b, op, r);
         } else {
             throw std::logic_error("bitwise: integer promotion gave " + std::string(dtype_name(r)));
@@ -516,6 +530,10 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
 std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     const DataType d = a.get_data_type();
     require_bitwise_dtype(d, "~ (bitwise not)");
+    if (is_unsigned_int_dtype(d)) {  // the storage tier (as bitwise above): ~x in the compute dtype, narrowed
+        auto out = bitwise_not(*convert(a, compute_dtype(d), Keep::Structure));
+        return convert(*out, d, Keep::Structure);
+    }
     if (d == DataType::BIT && a.get_structure() == Structure::SYMMETRIC) {
         // ~ of a bool symmetric matrix is symmetric, over its stored bytes.
         auto res = std::make_unique<SymmetricMatrix<bool>>(a.rows(), std::string());
@@ -542,7 +560,7 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     }
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
             // ~ of a C + C^T closure (integer cells): ~one where a bit is set, ~zero elsewhere and
             // on the diagonal, from the bits (it was packed first: 2.1 ms at n = 1024).
             if constexpr (std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t>) {

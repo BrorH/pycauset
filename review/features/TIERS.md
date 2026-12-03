@@ -57,9 +57,12 @@ much of its time on them. They stay supported and correct; they stop having kern
    (`packed_cast`, Conversions.cpp) keep float16 / complex32 classes. Core DLL 81.9 MB.
    uint64 from 2^63: the existing exact loops (`checked_int64_scalar` / `_elementwise`), so only
    results no 64-bit type holds raise (stricter than needed: the maintainer allowed raising).
-3. Comparisons and bitwise (Compare*, Bitwise.cpp). Keep comparisons of uint64 values from 2^63
-   exact (the maintainer was told they keep working).
-4. Reductions and extremes (Reductions.cpp).
+3. ~~Comparisons and bitwise~~ (session 13): storage-tier operands compare in their compute
+   dtype at `compare`'s entry (uint64 from 2^63 stays: the general kernel reads it as uint64,
+   and the matrix-vs-scalar path keeps uint64); bitwise `& | ^ ~` widen unsigned operands and
+   narrow the result (modular casts: exact for every value). Core DLL 81.9 -> 72.9 MB.
+4. Reductions and extremes (Reductions.cpp). Note: `extremes` must keep uint64 (value bounds
+   read it to decide whether a uint64 can be widened).
 5. matvec / vecmat / matmul / dot (LinearAlgebra.cpp, CpuMatmul.cpp, CpuSolverMatvec.cpp).
 6. View readers (ViewRead*) and float16 / complex32 (their half paths in ScalarOps.cpp and the
    F16C kernels).
