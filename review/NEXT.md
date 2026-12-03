@@ -88,12 +88,12 @@ NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
    k = 10 on the Pauli-Jordan closure `0.5 * (C - C.T)` at n = 20,000-200,000 in RAM; give `m`
    the measured best as a default (a basis vector is 8n bytes: memory is no limit), document
    it, use it in the benchmark. Same eigenvalues to tolerance; a test.
-2. **Item 4(b), Windows:** the device gives 3.45 GB/s with >= 4 large requests in flight, 3.05
-   with one; the mapped scans get ~2.0 (LOG.md). `core::read_ahead` (WriteBehind.cpp) and its
-   callers (CpuSolverMatvec.cpp `bit_rows_pass`, CausalMatrix.cpp `ranks_triangle`) keep one
-   64 MB window, renewed at half. Try several windows in flight or split requests; measure on
-   the saved c1e6.bits (relation count and one product), keep what helps, stop if it needs a
-   new read path (R1.md §7).
+2. **Item 4(b): measured at handover, closed without a code change** (LOG.md, last entries):
+   explicit unbuffered reads reach 3.45 GB/s, but through a file mapping no read-ahead shape
+   beats today's (one 64 MB window per stream, ~1.9 GB/s): PrefetchVirtualMemory blocks its
+   caller, a helper thread only moves the wait, and concurrent prefetches on one mapping are
+   2-4x slower. The remaining 1.7x needs explicit reads (R1.md §7). Optional, 1 hour: confirm
+   in C++ that two windows in flight do not help the product either; otherwise skip to 4(d).
 3. **Item 4(d), 2 days max:** RAM residency in the storage layer (keep a fixed part of a
    file-backed operand in the working set; exclude it from the write-behind's VirtualUnlock
    trim; honour the memory reserve). Linux: mlock's default limit may forbid it, record the gap.

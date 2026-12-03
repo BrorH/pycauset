@@ -2275,3 +2275,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Handover (end of session 13):** gates on the current Windows engine: engine + blockmatrix
   7,219 passed / 7 skipped, lazy off 7,091 / 62, atlas 48, ruff / stub / strict mkdocs clean.
   NEXT.md rewritten: which R1 items need the Windows machine and which run in the cloud.
+- **Item 4(b) closed by measurement (handover):** scans through a read-only mapping of the
+  saved 62.5 GB file (scratch scripts; one byte touched per 4 KB page; each strategy on its own
+  6 GB region left cold by a churn read). No prefetch 1.38 GB/s; today's shape (one 64 MB
+  PrefetchVirtualMemory window per stream, renewed at half) 1.90 / 1.88 GB/s (1 / 8 streams);
+  larger windows worse (256 MB as 4 entries 1.37, 1 GB 0.83); 8 streams with 256 MB windows
+  0.69. PrefetchVirtualMemory blocks its caller (1.8 s of a 3.1 s scan inside the calls; 22.5
+  thread-seconds of 3.2 s with 8 streams). A helper thread prefetching ahead of the consumer:
+  1.31-1.43 GB/s (the helper is always inside the call); 4-8 helpers 0.45-0.77 GB/s (concurrent
+  prefetches on one mapping serialize). The same strategy varies ~30% by region of the file
+  (1.90 vs 1.32 GB/s). Conclusion: through the mapping ~2 GB/s is the ceiling; the device's
+  3.45 GB/s needs explicit reads (R1.md section 7).
