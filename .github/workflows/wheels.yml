@@ -1,0 +1,117 @@
+name: Wheels
+
+# The release wheels (cibuildwheel), built and tested; nothing is uploaded here. One definition
+# of the wheel build, used two ways:
+#
+#   * as a check (Linux and Windows, Python 3.12): by hand ("Run workflow") and on pushes to
+#     main that change the build (CMake, pyproject, these workflows, the repair and
+#     test helpers). Each wheel installs in a clean environment and runs the engine and
+#     block-matrix suites (tools/test_wheel.py). R1's "Installs" item (review/R1.md section 5).
+#   * by publish.yml (every supported Python on Linux, Windows and macOS), whose publish job
+#     uploads only from a published Release (documentation/project/protocols/Release Process.md).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - CMakeLists.txt
+      - pyproject.toml
+      - .github/workflows/wheels.yml
+      - .github/workflows/publish.yml
+      - tools/repair_windows_wheel.py
+      - tools/test_wheel.py
+  workflow_call:
+    inputs:
+      os:
+        description: JSON list of runner images
+        type: string
+        required: true
+      build:
+        description: cibuildwheel's build selector (CIBW_BUILD)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# A newer check of the same ref cancels the older one; publish.yml's calls are never cancelled
+# (in a called workflow, github.workflow is the caller's name).
+concurrency:
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Wheels' }}
+
+jobs:
+  build_wheels:
+    name: Wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # A check builds Linux and Windows only (macOS is out of R1, review/R1.md section 7).
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Required for setuptools_scm to find tags
+
+      # Setup ccache to speed up re-compilation
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.os }}-ccache
+          update-package-index: true
+
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@v2.21.3
+        env:
+          CIBW_BUILD: ${{ inputs.build || 'cp312-*' }}
+          # Python versions follow requires-python (3.10+)
+          # Skip 32-bit builds (Linux i686 is skipped by pattern, Windows 32-bit by ARCHS config)
+          CIBW_SKIP: "cp36-* cp37-* pp* *i686* *-musllinux*"
+
+          # Every wheel is tested in a clean environment before it can be uploaded: a smoke test
+          # through the bundled BLAS (a wheel missing a library fails here, not on a user's
+          # machine), and on Python 3.12 the engine and block-matrix suites.
+          CIBW_TEST_EXTRAS: test
+          CIBW_TEST_COMMAND: python {project}/tools/test_wheel.py {project}
+
+          # Windows: Build only 64-bit wheels (avoids OpenBLAS 32/64 bit mismatch and speeds up CI)
+          CIBW_ARCHS_WINDOWS: "auto64"
+          CIBW_ENVIRONMENT_WINDOWS: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'"
+          # Windows repair (ONE_OPENBLAS.md): delvewheel copies scipy-openblas64's DLL into the
+          # wheel; the repair helper finds it through the package (keep the pin = pyproject.toml).
+          CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel scipy-openblas64==0.3.34.481.3"
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "python {project}/tools/repair_windows_wheel.py {wheel} {dest_dir}"
+
+          # Linux: manylinux_2_28 (AlmaLinux 8) with GCC 12 from gcc-toolset (full C++20). The BLAS
+          # is scipy-openblas64 (a build requirement, shipped beside the core; auditwheel keeps it).
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_BEFORE_ALL_LINUX: "yum install -y epel-release && yum install -y gcc-toolset-12-gcc gcc-toolset-12-gcc-c++ libatomic ccache"
+          CIBW_ENVIRONMENT_LINUX: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION' CC='/opt/rh/gcc-toolset-12/root/usr/bin/gcc' CXX='/opt/rh/gcc-toolset-12/root/usr/bin/g++' PATH=\"/usr/lib64/ccache:$PATH\""
+
+          # macOS (release builds only; not tested for R1).
+          CIBW_BEFORE_ALL_MACOS: "brew install libomp openblas ccache"
+          # 1. Point to Homebrew locations for headers/libs (Apple Silicon uses /opt/homebrew, Intel uses /usr/local)
+          # 2. Add ccache to PATH (checking both potential locations)
+          # 3. MACOSX_DEPLOYMENT_TARGET must match the Homebrew bottles on the runner.
+          #    We pin the runner to macos-15 so Homebrew builds against macOS 15 and the
+          #    wheel supports macOS 15+, instead of being dragged to the newest runner OS.
+          CIBW_ENVIRONMENT_MACOS: >
+            MACOSX_DEPLOYMENT_TARGET="15.0"
+            CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'
+            CC="clang"
+            CXX="clang++"
+            CFLAGS="-Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include -I/usr/local/opt/libomp/include"
+            CXXFLAGS="-Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include -I/usr/local/opt/libomp/include"
+            LDFLAGS="-L/opt/homebrew/opt/libomp/lib -L/usr/local/opt/libomp/lib -lomp"
+            PATH="/opt/homebrew/opt/ccache/libexec:/usr/local/opt/ccache/libexec:$PATH"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !env.ACT }}
+        with:
+          name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ./wheelhouse/*.whl

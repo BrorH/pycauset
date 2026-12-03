@@ -106,11 +106,12 @@ endif()
 # preventing GHA from failing when static libs (Development.Embed) are missing.
 find_package(Python 3.10 COMPONENTS Interpreter Development.Module REQUIRED)
 
-# 2. Pybind11 (Required)
-# If built via pip/scikit-build-core, pybind11 is provided.
-# If built manually, we might need to fetch it.
-find_package(pybind11 CONFIG)
+# 2. Pybind11 (Required), 2.x only as pyproject.toml pins it (the bindings do not build with 3.x:
+# typing::Tuple return types). pip / scikit-build-core provides it; a manual build uses an
+# installed 2.x or fetches 2.12.0, never an installed 3.x.
+find_package(pybind11 2.12...<3 CONFIG)
 if(NOT pybind11_FOUND)
+    message(STATUS "pybind11 2.x not found (an installed 3.x is not used): fetching 2.12.0")
     include(FetchContent)
     FetchContent_Declare(
       pybind11
@@ -134,18 +135,22 @@ set(EIGEN_BUILD_TESTING OFF CACHE BOOL "Disable Eigen testing")
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "Disable Eigen docs")
 set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "Disable Eigen pkgconfig")
 
-FetchContent_Declare(
-  Eigen3
-  URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.zip
-)
-# FetchContent_MakeAvailable(Eigen3) <- This runs Eigen's CMakeLists.txt which creates conflicting targets
-FetchContent_GetProperties(Eigen3)
-if(NOT eigen3_POPULATED)
-  FetchContent_Populate(Eigen3)
-endif()
-
-# Manually define the target to bypass Eigen's build system
-if(NOT TARGET Eigen3::Eigen)
+# An installed Eigen 3.4 (e.g. Debian / Ubuntu libeigen3-dev) is used as is; otherwise the
+# pinned 3.4.0 headers are fetched. Header-only either way.
+find_package(Eigen3 3.4...<3.5 CONFIG QUIET)
+if(Eigen3_FOUND)
+  message(STATUS "Eigen ${Eigen3_VERSION}: installed copy")
+else()
+  FetchContent_Declare(
+    Eigen3
+    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.zip
+  )
+  # FetchContent_MakeAvailable(Eigen3) would run Eigen's CMakeLists.txt, which creates conflicting targets
+  FetchContent_GetProperties(Eigen3)
+  if(NOT eigen3_POPULATED)
+    FetchContent_Populate(Eigen3)
+  endif()
+  # The target by hand, bypassing Eigen's build system
   add_library(Eigen3::Eigen INTERFACE IMPORTED)
   target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
 endif()

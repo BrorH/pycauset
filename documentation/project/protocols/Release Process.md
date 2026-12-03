@@ -16,9 +16,10 @@ In August 2026 the quota filled up because every push to `main` uploaded a new
 
 | Action | What happens |
 | :-- | :-- |
-| Push to `main`, push a tag, open a PR | Nothing is built or uploaded for PyPI. |
+| Push to `main`, push a tag, open a PR | Nothing is uploaded to PyPI. |
 | Publish a GitHub **pre-release** | Wheels are built as downloadable artifacts. Nothing is uploaded. |
 | Click **Run workflow** on "Publish to PyPI." in the Actions tab | Same: build-only test run, nothing is uploaded. |
+| Push a change to the build to `main`, or **Run workflow** on "Wheels" | Linux and Windows wheels (Python 3.12) are built and tested. Nothing is uploaded. |
 | Publish a GitHub **Release** with tag `vX.Y.Z` | Wheels are built and version `X.Y.Z` is uploaded to PyPI. |
 
 The workflow (`.github/workflows/publish.yml`) enforces this with two checks from
@@ -36,8 +37,12 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
 1. Make sure CI is green on `main` (`ci.yml`: the suites on Linux, Windows and macOS, the C++
    tests; the sanitizers), the operation atlas has no wrong cells, and `CHANGELOG.md`'s
    Unreleased section has become the new version's section.
-2. Optional: test the wheel build first. Click **Run workflow** on "Publish to PyPI." in
-   the Actions tab, then download the wheels from the run's artifacts.
+2. Check the wheels: the "Wheels" workflow (`.github/workflows/wheels.yml`) builds the Linux
+   and Windows wheels for Python 3.12 and runs the engine and block-matrix suites against each
+   installed wheel (`tools/test_wheel.py`). It runs on pushes to `main` that change the build
+   and by hand (**Run workflow**). "Publish to PyPI." uses the same workflow for every Python
+   on Linux, Windows and macOS: **Run workflow** on it is a build-only run whose wheels can be
+   downloaded from the run's artifacts.
 3. Create the release in one of these ways:
     - **Helper script** (Windows, from the repo root, needs a clean working tree):
       ```powershell

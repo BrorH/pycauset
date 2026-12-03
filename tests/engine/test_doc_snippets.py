@@ -30,8 +30,9 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
         import plotly.basedatatypes
 
         monkeypatch.setattr(plotly.basedatatypes.BaseFigure, "show", lambda self, *a, **k: None)
+        has_plotly = True
     except ImportError:
-        pass
+        has_plotly = False
     import warnings
 
     import pycauset as pc
@@ -40,6 +41,10 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
     pc._native._set_lazy(True)  # the pages describe the default (PYCAUSET_LAZY=0 runs too)
     try:
         exec(compile("\n".join(blocks), page, "exec"), {"__name__": "__doc_snippet__"})
+    except ImportError as e:  # plotting is an optional extra (pycauset[plot])
+        if has_plotly or "plotly" not in str(e):
+            raise
+        pytest.skip(f"{page} plots: plotly is not installed")
     finally:  # guides change global settings; restore them
         pc._native._set_lazy(lazy)
         pc.debug_mode = False

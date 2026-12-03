@@ -2341,3 +2341,20 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   kernel fails `test_packed_matvec_is_deterministic` (5 / 5), the new passes. Still below 0.5x
   NumPy at n = 1024 for float32 / float64 (NumPy's gemv of the cached 8 MB dense matrix is
   0.014-0.045 ms): an item-6 cell.
+- **Small build items (NEXT §8).** CMakeLists: `find_package(pybind11 2.12...<3 CONFIG)` (an
+  installed 3.x is passed over and 2.12.0 fetched, with a status line; checked with a fake
+  pybind11 3.0.1 config: refused, 2.12.0: found); an installed Eigen 3.4 is used instead of the
+  download (`find_package(Eigen3 3.4...<3.5 CONFIG QUIET)`; checked: configure says "Eigen 3.4.0:
+  installed copy" and CpuIterative.cpp (Eigen + Spectra) compiles against /usr/include/eigen3).
+  A build directory configured before keeps its fetched copy only if configured with
+  `-DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE` (otherwise the include path changes and every unit
+  recompiles once). Doc-snippet tests skip a page whose code needs plotly when plotly is not
+  installed (six pages; checked with plotly hidden: 117 passed, 6 skipped; they failed before).
+- **CI wheels (R1 item 8), not yet run:** `.github/workflows/wheels.yml` is the one definition of
+  the cibuildwheel build. As a check (Linux and Windows, cp312) it runs by hand and on pushes
+  to `main` that change the build (CMakeLists, pyproject, the workflows, the repair and test
+  helpers); every wheel installs in a clean environment and runs `tools/test_wheel.py` (a smoke
+  test; on Python 3.12 the engine and block-matrix suites against the installed wheel).
+  `publish.yml` calls it for every Python on Linux, Windows and macOS (its upload job and
+  preflight unchanged). Dropped from the Linux before-all: `openblas-devel lapack-devel` (the
+  engine uses scipy-openblas64). Release Process.md says how to run it.
