@@ -109,6 +109,12 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   while it runs is fine). Never run two builds at once. Do not time anything while a build or
   test run is going. Keep every translation unit under ~2.5 GB of compiler memory: split heavy
   template files (Build System.md, "Compile time and memory").
+- GCC is lenient where clang and MSVC are not: a type the enclosing template fixes (`R::value_type`
+  with R = int8) inside a generic lambda is checked even in a discarded `if constexpr` branch
+  (68a58f9 broke the macOS / Windows wheels so). Put such code in a function template, and check
+  a unit with clang before pushing: its compile_commands.json line with `clang++-18
+  -fsyntax-only -Wno-error` (clang 18 here crashes on the CpuElementwise* units, an old clang
+  bug: those are left to CI).
 - Changing a widely included header (e.g. `ParallelUtils.hpp`, `TriangularBitMatrix.hpp`)
   rebuilds nearly everything (~10 min): batch such edits.
 - Every fix gets a regression test (`tests/engine/test_regressions.py`, named after the

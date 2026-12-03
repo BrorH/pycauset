@@ -213,6 +213,28 @@ struct TypedReader {
     }
 };
 
+// A real source times a complex scalar (A * 1j of a float matrix): NumPy's product of (x + 0j)
+// and s, its two zero products hoisted (the same bits as scalar::multiply, nan and signed zeros
+// included), so the loop has no complex multiply or branch per element: float32 A * 1.5j at
+// n = 1024 1.9 ms, NumPy 0.78 (atlas session 12). A function template, not code in apply_span's
+// generic lambda: R::value_type there is checked for every R (clang and MSVC; CLAUDE.md).
+template <typename R, typename In, bool Scaled>
+void complex_times_real_span(const In* __restrict x, R* __restrict z, uint64_t n, R s, int64_t k, double f) {
+    using V = typename R::value_type;
+    const V sr = s.real(), si = s.imag();
+    const V c0 = V(0) * si, c1 = V(0) * sr;
+    for (uint64_t q = 0; q < n; ++q) {
+        In v = x[q];
+        if constexpr (Scaled) {
+            if constexpr (std::is_same_v<In, bool>) {
+            } else if constexpr (std::is_integral_v<In>) v = scalar::wrap_scale(v, k);
+            else if constexpr (std::is_floating_point_v<In>) v = static_cast<In>(static_cast<double>(v) * f);
+        }
+        const V xr = convert_in<R>(v).real();
+        z[q] = R(xr * sr - c0, xr * si + c1);
+    }
+}
+
 // out[q] = apply(op, src[q] scaled by the integer factor k / real factor f, s) for q < len,
 // with op, and whether there is a factor, fixed at compile time: a switch per element kept the
 // loop scalar. Locals and restrict: int8 / uint8 are char types, which may alias anything, so
@@ -234,26 +256,11 @@ void apply_span(ScalarOpKind op, const In* __restrict src, R* __restrict out, ui
         // so it was reloaded every iteration and the loop did not vectorize (int8 S + 3 at 1.4 ns
         // an element; ParallelUtils.hpp's note on char-typed stores).
         const uint64_t n_local = len;
-        // A real source times a complex scalar (A * 1j of a float matrix): NumPy's product of
-        // (x + 0j) and s, its two zero products hoisted (the same bits as scalar::multiply, nan
-        // and signed zeros included), so the loop has no complex multiply or branch per element:
-        // float32 A * 1.5j at n = 1024 1.9 ms, NumPy 0.78 (atlas session 12).
+        // A real source times a complex scalar: complex_times_real_span (above).
         if constexpr (O == ScalarOpKind::Mul && (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) &&
                       (std::is_arithmetic_v<In> || std::is_same_v<In, pycauset::float16_t>)) {
-            using V = typename R::value_type;
             if (!(s_local == R(1))) {
-                const V sr = s_local.real(), si = s_local.imag();
-                const V c0 = V(0) * si, c1 = V(0) * sr;
-                for (uint64_t q = 0; q < n_local; ++q) {
-                    In v = x[q];
-                    if constexpr (decltype(scaled_c)::value) {
-                        if constexpr (std::is_same_v<In, bool>) {
-                        } else if constexpr (std::is_integral_v<In>) v = scalar::wrap_scale(v, k_local);
-                        else if constexpr (std::is_floating_point_v<In>) v = static_cast<In>(static_cast<double>(v) * f_local);
-                    }
-                    const V xr = convert_in<R>(v).real();
-                    z[q] = R(xr * sr - c0, xr * si + c1);
-                }
+                complex_times_real_span<R, In, decltype(scaled_c)::value>(x, z, n_local, s_local, k_local, f_local);
                 return;
             }
         }

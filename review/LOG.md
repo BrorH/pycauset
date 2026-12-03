@@ -2093,3 +2093,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   as dense bits gathers its 64 x 64 blocks straight from the packed rows, only those below the
   diagonal (it wrote the triangle out dense first: X + Y's two transposes took 0.35 ms of its
   0.62; with the direct gather X + Y is 0.37 ms). `test_closure_pair_into_a_dense_result`.
+- Build fix (68a58f9 broke the macOS and Windows wheels): the complex-scalar loop named
+  `R::value_type` inside apply_span's generic lambda, which clang and MSVC check for every R
+  (int8 included) although the `if constexpr` discards it; GCC accepts it. Moved into a function
+  template (`complex_times_real_span`), CLAUDE.md's rule. Checked locally with clang 18
+  (`-fsyntax-only` with each unit's compile_commands.json line, every unit including
+  ScalarKernels.hpp); clang 18 itself crashes (exit 139) on the element-wise units, before and
+  after this session's changes, so those are left to CI's Apple clang.
+- Watch: CI's ASan job failed `test_repeated_large_allocations_do_not_accumulate` once on
+  68a58f9 (160 MB kept of five 200 MB cycles, limit 100; it passed on 3f880a2 and 12a14e5).
+  ASan's quarantine (256 MB by default) holds freed chunks; nothing in the commit touches
+  allocation.
