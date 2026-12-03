@@ -108,7 +108,12 @@ units, `Compare{Op}.cpp` for two matrices, `Compare{Op}Scalar.cpp` for a matrix 
 complex 1 x 1 operand and `Compare{Op}ScalarInt.cpp` against an integer or bool one (`kCompareUnit`;
 the matrix-pair unit forwards the scalar cases, and the kernels of the other kinds are templates
 on the unit compiled out by `if constexpr`). Measured: integer element-wise 1.9 / 2.1 GB, compare
-1.3 / 2.1 / 2.1 GB per unit.
+1.3 / 2.1 / 2.1 GB per unit. The scalar-op kernels likewise (3.4-3.7 GB per unit): one integer
+result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / complex result types in
+two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
+structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
+source's structure): 2.1 GB, 1.2 / 2.6 GB. Still above the rule: `CpuSolver.cpp` (3.3 GB; the
+matrix-vector and bit kernels, a split for later).
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and

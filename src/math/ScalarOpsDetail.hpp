@@ -27,5 +27,9 @@ std::unique_ptr<MatrixBase> scalar_kernels_f32(const MatrixBase& a, ScalarOpKind
 std::unique_ptr<MatrixBase> scalar_kernels_f64(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
 std::unique_ptr<MatrixBase> scalar_kernels_c64(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
 std::unique_ptr<MatrixBase> scalar_kernels_c128(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
+std::unique_ptr<MatrixBase> scalar_kernels_f32_structured(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
+std::unique_ptr<MatrixBase> scalar_kernels_f64_structured(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
+std::unique_ptr<MatrixBase> scalar_kernels_c64_structured(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
+std::unique_ptr<MatrixBase> scalar_kernels_c128_structured(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, bool keep_structure);
 
 }  // namespace pycauset::detail

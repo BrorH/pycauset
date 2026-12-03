@@ -149,6 +149,11 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   Done after the first list above: symmetric / symmetric division is symmetric (5.6 -> 0.44 ms),
   closure materialization by table, copy() of packed classes by storage, the dense fast path of
   small element-wise ops (1.2 -> 1.0 us).
+  (8) Compile memory: `CpuSolver.cpp` needs 3.3 GB (the rule is ~2.5; Build System.md): split its
+  matrix-vector / bit kernels into their own unit. Every other unit is at most 2.64 GB since the
+  late session-12 splits (element-wise integer, compare, scalar kernels). Measure a unit with its
+  compile_commands.json line under a ru_maxrss wrapper, one at a time (several at once ran this
+  container out of memory).
   Tried and not kept: splitting `gather_columns`' checked rows from the rest (slower); SIMD
   transposes for 4 / 8-byte elements (no gain); BLAS ?spmv / ?hpmv for packed symmetric matvec
   (dspmv 0.30 ms vs NumPy's dense gemv 0.07 at n = 1024; zhpmv 0.19 vs 0.24).

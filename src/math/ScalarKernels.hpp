@@ -671,8 +671,11 @@ std::unique_ptr<MatrixBase> run_generic(const MatrixBase& a, ScalarOpKind op, co
     return run_virtual<R>(a, op, s);
 }
 
-// Dispatch on the concrete input class for a fixed result type R.
-template <typename R>
+// Dispatch on the concrete input class for a fixed result type R. Part (compile memory, session
+// 12: one float / complex result type took 3.4-3.7 GB): 0 every source class, 1 dense sources
+// only, 2 structured ones only (the float / complex units are split so; ScalarOps routes by the
+// source's structure). The generic fallback is in every part.
+template <typename R, int Part = 0>
 std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s,
                                            bool keep_structure) {
     // Typed paths read the factor themselves: an exact integer factor for integer inputs, a
@@ -700,6 +703,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
 #define PYCAUSET_TRY_TRI(T)                                                                \
     if (auto* m = dynamic_cast<const TriangularMatrix<T>*>(&a); m && plain)               \
         return run<R, T>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
+    if constexpr (Part != 2) {
     PYCAUSET_TRY_DENSE(bool)
     PYCAUSET_TRY_DENSE(int8_t) PYCAUSET_TRY_DENSE(int16_t) PYCAUSET_TRY_DENSE(int32_t) PYCAUSET_TRY_DENSE(int64_t)
     PYCAUSET_TRY_DENSE(uint8_t) PYCAUSET_TRY_DENSE(uint16_t) PYCAUSET_TRY_DENSE(uint32_t) PYCAUSET_TRY_DENSE(uint64_t)
@@ -712,6 +716,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         if (auto* m = dynamic_cast<const DenseMatrix<complex_half>*>(&a); m && sc == std::complex<double>(1.0, 0.0) &&
                                                                            !a.is_conjugated())
             return run<R, complex_half>(*m, a, op, s, false, false, keep_structure);
+    }
+    }  // Part != 2
+    if constexpr (Part != 1) {
+    if constexpr (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) {
         // Structured complex inputs: the typed bulk-tile path (they went through a full
         // complex128 copy and a per-element operator switch: 0.25x NumPy).
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
@@ -792,9 +800,10 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
                 return run<R, float>(*m, a, op, s, false, false, false);
         }
     }
+    }  // Part != 1
 #undef PYCAUSET_TRY_DENSE
 #undef PYCAUSET_TRY_TRI
-    if constexpr (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) {
+    if constexpr ((std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) && Part != 2) {
         if (!a.is_transposed() && !a.is_subview() && a.cols() == a.base_cols()) {
             if (auto* m = dynamic_cast<const DenseMatrix<std::complex<double>>*>(&a)) return run_complex_view<R>(*m, op, s);
             if (auto* m = dynamic_cast<const DenseMatrix<std::complex<float>>*>(&a)) return run_complex_view<R>(*m, op, s);

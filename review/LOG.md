@@ -2061,3 +2061,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - TIMING.md from a full run (session 12, late, after the causal-cell and division work): 3,113
   of 14,321 cells below 0.9x NumPy (3,190 before), 78.3% at or above, median 1.81x; the causal
   panel: 63 of 198 below, median 1.16x (80 / 0.99x before).
+- The scalar-op kernel units split too (3.4-3.7 GB each): one integer result type per unit, the
+  float / complex result types into dense-source and structured-source units
+  (`run_for_result<R, Part>`; `run_exact` routes by the source's structure): 2.1 GB, 1.2 /
+  2.6 GB. CpuSolver.cpp (3.3 GB) left for the next session (NEXT §6).

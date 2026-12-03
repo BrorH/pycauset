@@ -153,6 +153,8 @@ DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s) {
 namespace detail {
 std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
                                       bool keep_structure) {
+    // Float / complex results: dense and structured sources in separate units (compile memory).
+    const bool dense = a.get_structure() == Structure::DENSE;
     switch (out) {
         case DataType::INT8: return scalar_kernels_i8(a, op, s, keep_structure);
         case DataType::INT16: return scalar_kernels_i16(a, op, s, keep_structure);
@@ -162,10 +164,14 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
         case DataType::UINT16: return scalar_kernels_u16(a, op, s, keep_structure);
         case DataType::UINT32: return scalar_kernels_u32(a, op, s, keep_structure);
         case DataType::UINT64: return scalar_kernels_u64(a, op, s, keep_structure);
-        case DataType::FLOAT32: return scalar_kernels_f32(a, op, s, keep_structure);
-        case DataType::FLOAT64: return scalar_kernels_f64(a, op, s, keep_structure);
-        case DataType::COMPLEX_FLOAT32: return scalar_kernels_c64(a, op, s, keep_structure);
-        case DataType::COMPLEX_FLOAT64: return scalar_kernels_c128(a, op, s, keep_structure);
+        case DataType::FLOAT32:
+            return dense ? scalar_kernels_f32(a, op, s, keep_structure) : scalar_kernels_f32_structured(a, op, s, keep_structure);
+        case DataType::FLOAT64:
+            return dense ? scalar_kernels_f64(a, op, s, keep_structure) : scalar_kernels_f64_structured(a, op, s, keep_structure);
+        case DataType::COMPLEX_FLOAT32:
+            return dense ? scalar_kernels_c64(a, op, s, keep_structure) : scalar_kernels_c64_structured(a, op, s, keep_structure);
+        case DataType::COMPLEX_FLOAT64:
+            return dense ? scalar_kernels_c128(a, op, s, keep_structure) : scalar_kernels_c128_structured(a, op, s, keep_structure);
         default:
             throw std::invalid_argument("scalar operation: unsupported result dtype " + std::string(dtype_name(out)));
     }

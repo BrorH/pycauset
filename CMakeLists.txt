@@ -252,6 +252,14 @@ set(PYCAUSET_SOURCES
     src/math/ScalarKernelsFloat64.cpp
     src/math/ScalarKernelsComplex64.cpp
     src/math/ScalarKernelsComplex128.cpp
+    src/math/ScalarKernelsInt16.cpp
+    src/math/ScalarKernelsInt64.cpp
+    src/math/ScalarKernelsUint16.cpp
+    src/math/ScalarKernelsUint64.cpp
+    src/math/ScalarKernelsFloat32Structured.cpp
+    src/math/ScalarKernelsFloat64Structured.cpp
+    src/math/ScalarKernelsComplex64Structured.cpp
+    src/math/ScalarKernelsComplex128Structured.cpp
     src/math/Conversions.cpp
     src/math/Normaliser.cpp
     src/math/ViewRead.cpp
