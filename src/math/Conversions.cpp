@@ -577,6 +577,19 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     if (s != Structure::DENSE) detail::require_square(s, a.rows(), a.cols());
     auto out = make_matrix(s, dt, a.rows(), a.cols(), "", opts);
     if (s == Structure::IDENTITY) return out;
+    // The same packed class, plain (A.copy() of a triangle or a symmetric matrix): its storage
+    // copied. It was written out dense and packed again: 0.49 ms for an int16 triangle at
+    // n = 1024 (session 12). Not a view over bits (another storage behind the same structure).
+    if (a.get_structure() == s && is_plain(a) && !dynamic_cast<const BitView*>(&a)) {
+        const auto* ta = dynamic_cast<const TriangularMatrixBase*>(&a);
+        const bool same_diag = s != Structure::TRIANGULAR || (ta && ta->has_diagonal() == opts.has_diagonal);
+        const size_t bytes = out->require_mapper()->get_data_size();
+        if (same_diag && a.require_mapper()->get_data_size() == bytes) {
+            debug_trace::set_last("pack_as.same_class_copy");
+            if (bytes) ParallelCopy(out->require_mapper()->get_data(), a.require_mapper()->get_data(), bytes);
+            return out;
+        }
+    }
     std::unique_ptr<MatrixBase> copy;
     const bool plain_dense = is_plain(a) && a.get_structure() == Structure::DENSE;
     if (!plain_dense) copy = write_out(a);

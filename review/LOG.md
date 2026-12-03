@@ -2046,3 +2046,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   21% of a 2 x 2 A + B's instructions, now 6%). 2 x 2 A + B 1.20 -> 1.02 us, A * B 1.15 ->
   0.94, vector + vector 1.38 -> 1.21 (NumPy 0.3; the rest is mostly pybind's argument and
   result type lookups). The closure cell-table writes go a word at a time (`spread_bits`).
+- `A.copy()` of a plain packed class (triangle, symmetric family, diagonal) copies its packed
+  storage (`pack_as` to its own class): it was written out dense and packed again. int16
+  triangle at n = 1024 0.49 -> 0.09 ms. (Found timing a lazy C @ D with .copy(): the pending
+  product itself materializes through the eager bit kernel, 2.5 ms.)
+  `test_copy_of_a_packed_class_copies_its_storage`.

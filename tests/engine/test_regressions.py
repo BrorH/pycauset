@@ -6165,3 +6165,25 @@ def test_symmetric_division_stays_symmetric():
             assert type(X).__name__ == "SymmetricMatrix"
             np.testing.assert_allclose(np.asarray(X), x.astype(np.asarray(X).dtype), rtol=1e-6, equal_nan=True)
         assert type(S1 / K2).__name__ == "DenseMatrix"  # s / 0 on the diagonal: not antisymmetric
+
+
+def test_copy_of_a_packed_class_copies_its_storage():
+    # Session 12: A.copy() of a plain triangle / symmetric / diagonal matrix copies its packed
+    # storage (it was written out dense and packed again); the copy is independent.
+    rng = np.random.default_rng(69)
+    n = 40
+    a = rng.integers(-9, 9, (n, n)).astype(np.int16)
+    cases = [pc._native._pack_as(pc.matrix(np.triu(a)), "triangular", True),
+             pc._native._pack_as(pc.matrix(np.triu(a, 1)), "triangular", False),
+             pc._native._pack_as(pc.matrix(np.triu(a) + np.triu(a, 1).T), "symmetric", False),
+             pc._native._pack_as(pc.matrix(np.triu(a, 1) - np.triu(a, 1).T), "antisymmetric", False),
+             pc.diag(pc.vector(a[0]))]
+    for M in cases:
+        before = np.asarray(M).copy()
+        K = M.copy()
+        assert type(K) is type(M)
+        np.testing.assert_array_equal(np.asarray(K), before)
+        K[0, 1] = 77 if not isinstance(M, pc.DiagonalMatrix) else 0
+        if isinstance(M, pc.DiagonalMatrix):
+            K[0, 0] = 77
+        np.testing.assert_array_equal(np.asarray(M), before)
