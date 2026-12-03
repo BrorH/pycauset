@@ -2234,3 +2234,17 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   machine's run.
 - Leads found: `v @ C` is 4.6x slower than `C @ v` at n = 200,000 (2,970 vs 640 ms); an
   out-of-core Pauli-Jordan product at n = 10^6 seems to read the 62.5 GB matrix several times.
+- **The n = 10^6 top-k Pauli-Jordan run, killed after 3 h 20 min (old kernel).** Before it: sprinkle
+  247 s (58.2 GiB file), relation fraction 42 s (dimension 4.001), row sums 65 s, longest chain
+  (height 69) and layers 245 s each. Its progress lines alternated "done in 40 s" (C x, rows in
+  order) and "done in 8 min 52 s" (C^T x): the scatter's column blocks each scanned every row
+  for a strip, so out of core the threads jumped through the 62.5 GB file and re-read pages
+  (~20 products in 3 h). In RAM the same design made v @ C 4.6x C @ v at n = 200,000.
+- **bit_rows_pass** (CpuSolverMatvec.cpp): up to 64 contiguous row ranges of equal bit counts
+  (fixed by the matrix: deterministic sums), each read front to back in 128-row blocks with a
+  64 MB read-ahead (`core::read_ahead`: PrefetchVirtualMemory / POSIX_MADV_WILLNEED), each block
+  by 8,192-column tiles (x and the range's buffer slice stay in L2; untiled it was 1.4x slower
+  in RAM). It serves C x, C^T x and both at once (the Pauli-Jordan closure) from n >= 32,768.
+  In RAM at n = 200,000: v @ C 1,863 -> 271 ms, C @ v 378 -> 221, D @ v 534 -> 359, top-10
+  17.5 -> 11.3 s; n = 40,000 20-25% faster; n = 8,000 unchanged (the old kernels below the
+  threshold). Chain ranks (longest chain, layers) read ahead too.

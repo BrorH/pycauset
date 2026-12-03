@@ -169,6 +169,19 @@ void write_behind_wait() {
     while (s.throttled.load()) s.throttle_cv.wait_for(lk, std::chrono::milliseconds(200));
 }
 
+void read_ahead(const void* p, size_t bytes) {
+    if (p == nullptr || bytes == 0) return;
+#ifdef _WIN32
+    WIN32_MEMORY_RANGE_ENTRY e;
+    e.VirtualAddress = const_cast<void*>(p);
+    e.NumberOfBytes = bytes;
+    PrefetchVirtualMemory(GetCurrentProcess(), 1, &e, 0);
+#else
+    const uintptr_t page = 4096, a = reinterpret_cast<uintptr_t>(p) & ~(page - 1);
+    posix_madvise(reinterpret_cast<void*>(a), bytes + (reinterpret_cast<uintptr_t>(p) - a), POSIX_MADV_WILLNEED);
+#endif
+}
+
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
 
 void write_behind_flush_now() {

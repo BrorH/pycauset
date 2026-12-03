@@ -35,6 +35,12 @@ bool write_behind_throttled();
 // Blocks while throttled (at most a few seconds at a time; returns when the flag clears).
 void write_behind_wait();
 
+// Read-ahead: asks the OS to start reading `bytes` at `p` (a range of a file mapping) into
+// memory now, in large requests, so a kernel scanning rows in order finds them resident
+// instead of faulting them in a page at a time (out of core, page faults kept the disk "100%
+// busy" at a third of its bandwidth). A hint: returns at once, never changes a value.
+void read_ahead(const void* p, size_t bytes);
+
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
 // One pass now, whatever the available memory (tests).

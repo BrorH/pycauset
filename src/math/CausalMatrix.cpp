@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -95,8 +96,18 @@ std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
         }
     };
     constexpr uint64_t kBlock = 256;
+    // Read-ahead of the next ~64 MB of rows (out of core the tasks faulted each block's pages in
+    // 4 KB at a time: chain ranks at n = 10^6, a 62.5 GB file, took 245 s, ~0.25 GB/s).
+    constexpr uint64_t kAhead = uint64_t{64} << 20;
+    uint64_t ahead_to = 0;
     for (uint64_t i0 = 0; i0 < n; i0 += kBlock) {
         const uint64_t i1 = std::min(n, i0 + kBlock);
+        if (i0 >= ahead_to) {
+            uint64_t j = i0, bytes = 0;
+            while (j < n && bytes < kAhead) bytes += (t.row_bits(j++) + 63) / 64 * 8;
+            pycauset::core::read_ahead(row(i0), bytes);
+            ahead_to = i0 + (j - i0 + 1) / 2;
+        }
         for (uint64_t i = i0; i + 1 < i1; ++i) push(i, i + 1, i1);
         if (i1 == n) break;
         // ~64 column ranges of whole words (ParallelFor runs fewer than 32 items serially).
