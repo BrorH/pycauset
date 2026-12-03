@@ -268,16 +268,26 @@ def eigvals(a: Any, *, deps: OpsDeps) -> Any:
     return deps.native.eigvals(_engine_matrix(a, deps=deps))
 
 
+# The default Krylov subspace size is max(2k + 1, KRYLOV_MIN_SUBSPACE), chosen by matrix-vector
+# product counts on Pauli-Jordan matrices of 4D causal sets (benchmarks/arnoldi_subspace.py).
+# Below 30, small k restarted many times (k = 4, m = 9: 324 products; m = 30: 31); a larger
+# subspace costs m + 1 products where 30 already converges.
+KRYLOV_MIN_SUBSPACE = 30
+
+
 @_traced("eigvals_arnoldi")
-def eigvals_arnoldi(a: Any, k: int, m: int, tol: float, *, deps: OpsDeps) -> Any:
+def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps) -> Any:
     """Top-k eigenvalues by magnitude via restarted Lanczos/Arnoldi (native, Spectra).
 
     Symmetric input returns real (float64) eigenvalues, otherwise complex128. The
     matrix is only touched through matrix-vector products, so disk-backed matrices
     work without materializing. Raises RuntimeError if the iteration does not converge
-    to `tol` (increase `m`). `m` is the Krylov subspace size (raised to at least 2k+1).
+    to `tol` (increase `m`). `m` is the Krylov subspace size (raised to at least 2k+1;
+    None: max(2k + 1, KRYLOV_MIN_SUBSPACE)).
     """
-    return deps.native.eigvals_arnoldi(a, int(k), int(m), float(tol))
+    k = int(k)
+    m = max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else int(m)
+    return deps.native.eigvals_arnoldi(a, k, m, float(tol))
 
 
 def eigvals_skew(a: Any, k: int, *, deps: OpsDeps) -> Any:

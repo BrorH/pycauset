@@ -156,7 +156,7 @@ def pauli_jordan_rows(n, repeat, only, k):
         row("PJ", "eigvals_skew(D), all", n, lambda: pc.eigvals_skew(A, n), lambda: np.linalg.eigvalsh(iD_np), 1,
             "np: eigvalsh(iD)")
     if want("topk"):
-        row("PJ", f"top {k} eigenvalues (Krylov)", n, lambda: pc.eigvals_arnoldi(A, k, 2 * k + 1),
+        row("PJ", f"top {k} eigenvalues (Krylov)", n, lambda: pc.eigvals_arnoldi(A, k),
             lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")
 
 

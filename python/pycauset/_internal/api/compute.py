@@ -1191,7 +1191,7 @@ def eigvalsh(a: Any) -> Any:
     return _ops.eigvalsh(a, deps=_OPS_DEPS)
 
 
-def eigvals_arnoldi(a: Any, k: int, m: int, tol: float = 1e-6) -> Any:
+def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:
     """The `k` eigenvalues of largest magnitude by a restarted Krylov method (Lanczos or Arnoldi).
 
     `a` is read only through matrix-vector products, so it is never copied or materialized: any
@@ -1200,15 +1200,22 @@ def eigvals_arnoldi(a: Any, k: int, m: int, tol: float = 1e-6) -> Any:
     (Spectra, MPL-2.0). Deterministic: the starting vector comes from a fixed seed. Problems too
     small for a Krylov method use a dense solver.
 
+    The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
+    once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
+    causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
+
     Parameters
     ----------
     a : matrix
         Square, real.
     k : int
         How many eigenvalues (1 <= k <= n).
-    m : int
-        The Krylov subspace size, raised to at least 2k + 1 (at most n): larger converges in fewer
-        restarts, at the cost of m vectors of length n in RAM.
+    m : int, optional
+        The Krylov subspace size: m vectors of length n are kept (8 MB each at n = 10^6). Raised
+        to at least 2k + 1, lowered to at most n. Default max(2k + 1, 30), from product counts
+        on 4D Pauli-Jordan matrices: k = 4-10 took 31 products (m = 2k + 1: 31-324; at
+        n = 400,000 and k = 10, 36), a larger m took m + 1. The top pair alone (k = 2) is
+        cheaper with m = 10: 11 products.
     tol : float
         The relative accuracy of each eigenvalue.
 
@@ -1235,7 +1242,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int, tol: float = 1e-6) -> Any:
     rng = np.random.default_rng(0)
     a = rng.standard_normal((300, 300))
     s = a + a.T
-    w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, m=40, tol=1e-10))
+    w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, tol=1e-10))
     ref = np.linalg.eigvalsh(s)
     assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
 

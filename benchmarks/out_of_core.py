@@ -155,8 +155,13 @@ def main():
             del P
     if "topk" in a.ops:
         D = 0.5 * (C - C.T)  # the real antisymmetric D, a view over C's bits; iD's spectrum is +-|.|
-        ev = run(f"top {a.k} Pauli-Jordan (Krylov)", lambda: pc.eigvals_arnoldi(D, a.k, 2 * a.k + 1))
+        pc._native._debug_kernel_log_start()  # one entry per product: the passes over the file
+        try:
+            ev = run(f"top {a.k} Pauli-Jordan (Krylov)", lambda: pc.eigvals_arnoldi(D, a.k))
+        finally:
+            passes = pc._native._debug_kernel_log_stop().count("cpu.matvec.bit_closure")
         if ev is not None:
+            print(f"{'  products (passes over C)':<30} {passes:9d}")
             print(f"{'  largest |eigenvalue|':<30} {float(np.abs(np.asarray(ev)).max()):9.3f}")
     C = cs = None  # (the files go with the objects)
     gc.collect()

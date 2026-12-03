@@ -2294,3 +2294,50 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   unregistered mapping) and came back at process exit. Found: private mappings (opened files)
   are not registered with the write-behind, so a read scan of an opened file larger than RAM
   is not covered by the memory reserve.
+
+## Session 14 (2026-12-03, night, Linux cloud VM): R1 item 4(c), build items, CI wheels
+- **Setup (Linux VM, 4 cores, 15 GB):** `main` at e40f662. pybind11 2.12.0, scipy-openblas64
+  pinned, libspectra-dev / libgtest-dev / libeigen3-dev from apt; `tools/build.sh all` 13 min
+  from scratch.
+- **Item 4(c), the Krylov subspace size, measured by product counts** (`benchmarks/
+  arnoldi_subspace.py`: the kernel log has one `cpu.matvec.bit_closure` entry per product of
+  `pc.eigvals_arnoldi(0.5 * (C - C.T), k, m)`; 4D diamond sprinkles in RAM; tol 1e-6). k = 10,
+  products by m, identical at n = 20,000 / 50,000 / 100,000 / 200,000 and for seeds 2026 and 7:
+  m = 21: 31, 25: 39, 30: 31, 35: 36, 40: 41, 60: 61. n = 400,000 (seed 2026): m = 21: **36**
+  (the n = 10^6 Windows run's count), 30: **31**, 40: 41. The eigenvalues agree between all m
+  to <= 3e-13 of the largest. Wall time in RAM at n = 200,000: m = 30 37-38 s, m = 21 44-47 s,
+  m = 60 71-75 s. A run whose first m-step factorization converges takes m + 1 products, so a
+  larger subspace only adds products once ~30 suffice.
+  Why ~30: the spectrum (n = 50,000, |mu| one per +-pair) is one isolated pair (3,898), a
+  cluster of four (1,235, 1,226, 1,223, 1,173), then 679 and a cluster near 510-540. Any k that
+  cuts into the four-pair cluster needs ~30 Krylov vectors to separate it. Products by k at
+  n = 50,000 (seeds 2026 / 7 where they differ): k = 2: m = 5: 12, m = 10: 11, m = 30: 31;
+  k = 4: m = 9: 324 / 135, m = 15: 43 / 61, m = 20: 49, m = 30: 31; k = 6: m = 13: 47 / 37,
+  m = 20: 33 / 43, m = 30: 31; k = 8: m = 17: 32, m = 30: 31; k = 12: m = 25: 37, m = 30: 39,
+  m = 35: 36; k = 16: m = 33: 79, m = 48: 69; k = 20: m = 41: 75, m = 45: 72; k = 30: m = 61:
+  81 (best); k = 40: m = 81: 145 (best). Tolerance (k = 10, n = 50,000): m = 21 31 / 31 / 40 /
+  45 products at tol 1e-3 / 1e-6 / 1e-9 / 1e-12, m = 30 31 / 31 / 49 / 49 (a looser tol buys
+  nothing here: the values converge abruptly, to ~1e-13).
+  **Decision:** `m` is optional, default max(2k + 1, 30) (`KRYLOV_MIN_SUBSPACE` in
+  `_internal/ops.py`): k = 4-10 take 31 products where 2k + 1 took 31-324; k = 2 alone is
+  cheaper with m = 10 (11 against 31), documented. Expected at n = 10^6: 31 passes instead of
+  36 (~980 s instead of 1,137 s), to be confirmed on Windows: `benchmarks/out_of_core.py`
+  uses the default and prints the product count. `benchmarks/causal.py` uses the default too
+  (k = 20 there: max(41, 30) = 41, unchanged). Test:
+  `test_arnoldi_default_subspace_on_the_pauli_jordan_closure` (top 10 against the dense
+  Hermitian solve of iD, default = explicit m = 30, k = 4 default = 30).
+- **Found by the 4(c) test under PYCAUSET_LAZY=0: the packed matvec was not deterministic.**
+  With laziness off, `0.5 * (C - C.T)` is a stored antisymmetric float64 matrix and its products
+  run the packed kernel (`cpu.matvec.packed_*`), whose parallel tasks claimed whichever of
+  threads + 1 scatter buffers was free: each buffer's sum depended on the schedule, so repeated
+  products of one stored symmetric / antisymmetric / Hermitian / transposed triangular matrix
+  differed in their last bits, and `eigvals_arnoldi` of it from call to call. Now each chunk
+  scatters into its own buffer, summed in chunk order (as `bit_rows_pass` does). Chunk count
+  32: `ParallelFor` runs fewer than 32 items on the calling thread (16 chunks: n = 4000 float64
+  0.85 -> 2.8 ms), and 64 buffers cost cache (n = 1024 float64 0.18 ms). Measured, best of
+  200 / 20 on the noisy VM, before -> after (32 chunks): n = 1024 float64 symmetric 0.129 ->
+  0.105-0.116 ms, complex128 Hermitian 0.27 -> 0.27-0.30, float32 0.080 -> 0.067-0.076; n = 4000
+  float64 0.85-0.90 -> 0.76-0.98, complex128 2.2 -> 2.6-3.2, float32 0.40 -> 0.45-0.53. The old
+  kernel fails `test_packed_matvec_is_deterministic` (5 / 5), the new passes. Still below 0.5x
+  NumPy at n = 1024 for float32 / float64 (NumPy's gemv of the cached 8 MB dense matrix is
+  0.014-0.045 ms): an item-6 cell.

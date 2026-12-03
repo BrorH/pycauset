@@ -6352,3 +6352,28 @@ def test_astype_of_a_bit_view_keeps_the_structure(dtype):
         out = view.astype(dtype)
         assert isinstance(out, cls) and str(out.dtype) == dtype
         np.testing.assert_array_equal(to_np(out), to_np(view).astype(to_np(out).dtype))
+
+
+@pytest.mark.parametrize("cls,dtype", [(pc.SymmetricMatrix, "float64"), (pc.AntiSymmetricMatrix, "float64"),
+                                       (pc.HermitianMatrix, "complex128"), (pc.SymmetricMatrix, "float32"),
+                                       (pc.TriangularMatrix, "float64")])
+def test_packed_matvec_is_deterministic(cls, dtype):
+    # The packed kernel's parallel tasks claimed whichever scatter buffer was free, so each
+    # buffer's sum depended on the schedule: repeated products of one stored symmetric matrix
+    # differed in their last bits, and so did eigvals_arnoldi of it (lazy results off).
+    n = 1500  # above the 4 MB of storage where the kernel goes parallel
+    rng = np.random.default_rng(3)
+    r = rng.standard_normal((n, n))
+    if dtype == "complex128":
+        r = r + 1j * rng.standard_normal((n, n))
+    a = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=True) if cls is pc.TriangularMatrix else cls(n, dtype=dtype)
+    pc._native._debug_fill(a, r + (r.conj().T if cls is pc.HermitianMatrix else
+                                   -r.T if cls is pc.AntiSymmetricMatrix else r.T))
+    x = pc.vector(rng.standard_normal(n).astype(dtype))
+    first = to_np(a @ x)
+    for view in (a, a.T):
+        ref = to_np(view @ x)
+        for _ in range(10):
+            np.testing.assert_array_equal(to_np(view @ x), ref)
+    np.testing.assert_allclose(first, to_np(a) @ to_np(x), rtol=1e-5 if dtype == "float32" else 1e-12,
+                               atol=1e-3 if dtype == "float32" else 1e-9)

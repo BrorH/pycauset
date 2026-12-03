@@ -70,7 +70,10 @@ process's own peak memory; the matrix lives in the file and the system's file ca
 | top 10 Pauli-Jordan eigenvalues (Krylov on the bits) | 1,137 | 1.51 | values |
 
 Every operation after the sprinkle reads the whole file once per pass at ~2.0 GB/s (~31 s);
-the eigenvalues take 36 such passes (one product of iD with a vector each). The disk is the
+the eigenvalues take 36 such passes (one product of iD with a vector each) with the Krylov
+subspace of that run, m = 21. The default is now m = 30, which needs 31 products where m = 21
+needed 36 at n = 400,000 in RAM (`benchmarks/arnoldi_subspace.py`); the n = 10^6 row is to be
+rerun with it. The disk is the
 limit: in RAM the same product kernel processes ~7 GB of bits per second, so the CPU idles about
 two thirds of the time. Ways to fewer bytes per result, in review/R1.md: keeping part of the
 matrix resident in RAM (R1), and a block eigensolver (several vectors per pass, after R1).

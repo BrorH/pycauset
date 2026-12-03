@@ -24,6 +24,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- `eigvals_arnoldi(a, k, m=None, tol=1e-6)`: the subspace size `m` is optional, default
+  max(2k + 1, 30), chosen by counting matrix-vector products (each one a pass over the file out
+  of core) on Pauli-Jordan matrices of 4D causal sets: the top 10 at n = 400,000 take 31
+  products where m = 21 took 36; k = 4 takes 31 where m = 9 took 324.
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`
@@ -206,6 +210,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- Matrix-vector products of stored symmetric, antisymmetric, Hermitian and transposed
+  triangular matrices are deterministic: repeated products differed in their last bits (the
+  parallel tasks' partial sums were combined in an order that depended on thread timing), and
+  so did `eigvals_arnoldi` of such a matrix.
 - `pc.materialize` computes a deferred product (`C @ C`, `A @ B`) instead of returning it still
   pending.
 - `astype` of a view over a causal matrix's bits (`(C - C.T).astype("complex_float32")`) keeps

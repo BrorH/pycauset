@@ -2,7 +2,7 @@
 # pycauset.eigvals_arnoldi
 
 ```python
-pycauset.eigvals_arnoldi(a, k, m, tol=1e-06)
+pycauset.eigvals_arnoldi(a, k, m=None, tol=1e-06)
 ```
 
 The `k` eigenvalues of largest magnitude by a restarted Krylov method (Lanczos or Arnoldi).
@@ -13,11 +13,15 @@ Implicitly restarted Lanczos for symmetric input (detected exactly), Arnoldi oth
 (Spectra, MPL-2.0). Deterministic: the starting vector comes from a fixed seed. Problems too
 small for a Krylov method use a dense solver.
 
+The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
+once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
+causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
+
 ## Parameters
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int*): The Krylov subspace size, raised to at least 2k + 1 (at most n): larger converges in fewer restarts, at the cost of m vectors of length n in RAM.
+* **m** (*int, optional*): The Krylov subspace size: m vectors of length n are kept (8 MB each at n = 10^6). Raised to at least 2k + 1, lowered to at most n. Default max(2k + 1, 30), from product counts on 4D Pauli-Jordan matrices: k = 4-10 took 31 products (m = 2k + 1: 31-324; at n = 400,000 and k = 10, 36), a larger m took m + 1. The top pair alone (k = 2) is cheaper with m = 10: 11 products.
 * **tol** (*float*): The relative accuracy of each eigenvalue.
 
 ## Returns
@@ -39,7 +43,7 @@ import pycauset as pc
 rng = np.random.default_rng(0)
 a = rng.standard_normal((300, 300))
 s = a + a.T
-w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, m=40, tol=1e-10))
+w = pc.to_numpy(pc.eigvals_arnoldi(pc.matrix(s), k=5, tol=1e-10))
 ref = np.linalg.eigvalsh(s)
 assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
 ```

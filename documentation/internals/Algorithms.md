@@ -31,7 +31,11 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   otherwise, in the operand's precision.
 - **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude through Spectra's
   restarted Krylov solvers (Lanczos for symmetric input, Arnoldi otherwise). It needs only
-  matrix-vector products, so `a` may be file-backed. Non-convergence raises (no partial
+  matrix-vector products, so `a` may be file-backed: the product count is the cost (one read
+  of the file each). The default subspace, m = max(2k + 1, 30), comes from product counts on
+  4D Pauli-Jordan matrices (`benchmarks/arnoldi_subspace.py`): a cluster of four eigenvalue
+  pairs below the largest needs about 30 Krylov vectors to separate, so a smaller m restarts
+  many times and a larger one only adds products. Non-convergence raises (no partial
   answers); problems too small for the Krylov parameters use the dense solver.
 - **Skew matrices:** `eigvals_skew` / `eig_skew` use the real-antisymmetric structure
   (purely imaginary pairs).

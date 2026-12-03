@@ -1280,8 +1280,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // with i, so interleaving balances the work), gathers row . x into acc[i] and scatters
         // the row into its own buffer; the buffers are summed at the end (no shared writes).
         std::vector<W> acc(n, W(0));
-        const uint64_t chunks = std::min<uint64_t>(n, 64);
-        std::vector<std::vector<W>> part(scatter ? chunks : 0);
+        std::vector<std::vector<W>> part;
         // One pass over the stored rows, four at a time (every packed layout: the symmetric family
         // gathers and scatters, an upper triangle gathers, a transposed one scatters with its
         // diagonal): each stored element read once for both halves, the reductions vectorized
@@ -1289,16 +1288,22 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // in real arithmetic on the interleaved parts (std::complex's * is slow), the scatter
         // conjugated for the Hermitian kinds. Before: a BLAS dot per row and a separate scatter
         // (0.3x NumPy's gemv for real symmetric; complex Hermitian 0.62-0.73x at n = 4000).
-        // Tasks claim one of as many n-wide partial buffers as threads (each zeroed once, summed
-        // at the end); below 4 MB of storage one thread is faster than waking the pool.
+        // Each chunk scatters into its own n-wide buffer, and the buffers are added in chunk
+        // order, so the sums do not depend on which thread ran which chunk (tasks claiming any
+        // free one of as many buffers as threads gave repeated products that differed in their
+        // last bits, and eigvals_arnoldi results that differed from call to call). The chunk
+        // count depends on n only: 32, the fewest ParallelFor runs in parallel (64 buffers cost
+        // cache: n = 1024 float64 1.6x the time), the buffers at most 256 MB together; below
+        // 4 MB of storage one chunk, as one thread is faster than waking the pool.
         auto fused_pass = [&](auto g_c, auto s_c) {
             constexpr bool G = decltype(g_c)::value, S = decltype(s_c)::value;
             const uint64_t quads = (n + 3) / 4;
-            const uint64_t qchunks = double(n) * double(n) * sizeof(W) < double(uint64_t{1} << 22) ? 1 : std::min<uint64_t>(quads, 64);
-            const size_t nbuf = S ? std::max<size_t>(1, ThreadPool::get_num_threads()) + 1 : 0;  // + the caller
-            part.assign(nbuf, {});
-            std::unique_ptr<std::atomic<bool>[]> busy(new std::atomic<bool>[std::max<size_t>(nbuf, 1)]);
-            for (size_t k = 0; k < nbuf; ++k) busy[k] = false;
+            uint64_t qchunks = 1;
+            if (double(n) * double(n) * sizeof(W) >= double(uint64_t{1} << 22)) {
+                qchunks = std::min<uint64_t>(quads, 32);
+                while (S && qchunks > 1 && double(qchunks) * double(n) * sizeof(W) > double(uint64_t{1} << 28)) qchunks /= 2;
+            }
+            part.assign(S ? qchunks : 0, {});
             using R = typename real_part_of<W>::type;
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
             // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
@@ -1315,15 +1320,10 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 else return v;
             };
             ParallelFor(0, qchunks, [&](size_t c) {
-                size_t k = 0;
                 W* dq = nullptr;
                 if constexpr (S) {
-                    for (;; k = (k + 1) % nbuf) {
-                        bool expected = false;
-                        if (busy[k].compare_exchange_weak(expected, true, std::memory_order_acquire)) break;
-                    }
-                    if (part[k].empty()) part[k].assign(n, W(0));
-                    dq = part[k].data();
+                    part[c].assign(n, W(0));
+                    dq = part[c].data();
                 }
                 for (uint64_t q = c; q < quads; q += qchunks) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
@@ -1362,15 +1362,17 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                     }
                     if constexpr (G) for (uint64_t q4 = 0; q4 < 4; ++q4) acc[i0 + q4] += a[q4];
                 }
-                if constexpr (S) busy[k].store(false, std::memory_order_release);
             });
         };
         if (gather && scatter) fused_pass(std::true_type{}, std::true_type{});
         else if (gather) fused_pass(std::true_type{}, std::false_type{});
         else fused_pass(std::false_type{}, std::true_type{});
-        if (scatter) {
-            for (const auto& d : part)  // a buffer no task claimed is empty
-                for (uint64_t j = 0; j < d.size(); ++j) acc[j] += static_cast<W>(sign) * d[j];
+        if (scatter) {  // each y_j adds the chunks' buffers in chunk order
+            const W sg = static_cast<W>(sign);
+            ParallelForRange(0, n, [&](size_t j0, size_t j1) {
+                for (const auto& d : part)
+                    for (size_t j = j0; j < j1; ++j) acc[j] += sg * d[j];
+            }, 4096);
         }
         const W t_sign = (st == Structure::ANTISYMMETRIC && transposed) ? W(-1) : W(1);  // A^T = -A
         for (uint64_t i = 0; i < n; ++i) y[i] = finish(t_sign * acc[i]);
