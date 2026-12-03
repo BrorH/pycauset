@@ -2104,3 +2104,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   68a58f9 (160 MB kept of five 200 MB cycles, limit 100; it passed on 3f880a2 and 12a14e5).
   ASan's quarantine (256 MB by default) holds freed chunks; nothing in the commit touches
   allocation.
+- TIMING.md from a full run (session 12, end, on b1d102a): 3,169 of 14,321 cells below 0.9x
+  NumPy (3,113 the run before), 77.9% at or above, median 1.79x (1.81x); the causal panel
+  (causal and C + C^T cells, 198): 57 below, median 1.18x (63 / 1.16x before); mul_scalar_complex
+  35 below, median 3.95x (46 / 2.68x). The small bitwise and scalar cells (0.05-0.1 ms) moved
+  both ways by up to 2x between runs on this 4-core VM; the per-cell differences show no pattern
+  in the session's changes (none of and / or / xor of integer matrices reads a bit transpose).
