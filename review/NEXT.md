@@ -27,7 +27,10 @@ uploads (R1.md).
   3.12, NumPy 2.4. Build: CLAUDE.md (vcvars64, `build\win_msvc`, copy `_pycauset.pyd` and
   `pycauset_core.dll` into `python\pycauset\`). Clean build 4.1 min wall. Old binaries that
   were in `python\pycauset\` (CUDA, MinGW, an old OpenBLAS) are parked in
-  `build\stale_package_binaries\`: never copy them back.
+  `build\stale_package_binaries\`: never copy them back. The copy fails while any Python
+  process has the package loaded (a running benchmark): check the DLL times in
+  `python\pycauset\` against `build\win_msvc\` before measuring (session 13 benchmarked a
+  4-hour-old engine and chased a slowdown that was not in the code).
 - **Linux cloud VM** (sessions 1-12): 4 cores, noisy timings; `tools/build.sh`. Setup without
   GitHub downloads: `git show 4f3b2140:review/NEXT.md`, section 3.
 

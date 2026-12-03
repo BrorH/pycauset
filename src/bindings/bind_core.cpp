@@ -433,6 +433,8 @@ void bind_core_classes(py::module_& m) {
         pycauset::core::write_behind_flush_now();
     });
     m.def("_write_behind_throttled", []() { return pycauset::core::write_behind_throttled(); });
+    m.def("_set_io_hints", [](bool write_behind, bool read_ahead) { pycauset::core::set_io_hints(write_behind, read_ahead); },
+          py::arg("write_behind"), py::arg("read_ahead"), "Internal (measurements): write-behind passes / read-ahead hints on or off.");
 
     m.def("_debug_last_kernel_trace", []() { return pycauset::debug_trace::get_last(); });
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });

@@ -41,6 +41,10 @@ void write_behind_wait();
 // busy" at a third of its bandwidth). A hint: returns at once, never changes a value.
 void read_ahead(const void* p, size_t bytes);
 
+// Diagnostics: switch the write-behind passes and the read-ahead hints off or on (both on by
+// default; measurements of their effect).
+void set_io_hints(bool write_behind, bool read_ahead_hints);
+
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
 // One pass now, whatever the available memory (tests).

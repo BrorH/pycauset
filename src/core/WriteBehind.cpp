@@ -40,6 +40,7 @@ struct State {
     std::condition_variable throttle_cv;
     std::atomic<bool> throttled{false};
     std::atomic<uint64_t> passes{0};
+    std::atomic<bool> passes_on{true}, read_ahead_on{true};  // diagnostics switches (tests)
 };
 
 State& state() {
@@ -104,7 +105,7 @@ void run(State& s) {
         // passes keep small (a 3.2 GB view: 6.7 s with every page dirty, 0.07 s after).
         uint64_t mapped = 0;
         for (const View& v : s.views) mapped += v.n;
-        const bool pressure = mapped + reserve > avail || avail < 2 * reserve;
+        const bool pressure = s.passes_on.load() && (mapped + reserve > avail || avail < 2 * reserve);
         if (pressure) {
             pass_locked(s);
             avail = gov.get_available_system_ram();
@@ -170,7 +171,7 @@ void write_behind_wait() {
 }
 
 void read_ahead(const void* p, size_t bytes) {
-    if (p == nullptr || bytes == 0) return;
+    if (p == nullptr || bytes == 0 || !state().read_ahead_on.load(std::memory_order_relaxed)) return;
 #ifdef _WIN32
     WIN32_MEMORY_RANGE_ENTRY e;
     e.VirtualAddress = const_cast<void*>(p);
@@ -180,6 +181,11 @@ void read_ahead(const void* p, size_t bytes) {
     const uintptr_t page = 4096, a = reinterpret_cast<uintptr_t>(p) & ~(page - 1);
     posix_madvise(reinterpret_cast<void*>(a), bytes + (reinterpret_cast<uintptr_t>(p) - a), POSIX_MADV_WILLNEED);
 #endif
+}
+
+void set_io_hints(bool write_behind, bool read_ahead_hints) {
+    state().passes_on.store(write_behind);
+    state().read_ahead_on.store(read_ahead_hints);
 }
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }

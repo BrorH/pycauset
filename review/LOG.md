@@ -2248,3 +2248,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   In RAM at n = 200,000: v @ C 1,863 -> 271 ms, C @ v 378 -> 221, D @ v 534 -> 359, top-10
   17.5 -> 11.3 s; n = 40,000 20-25% faster; n = 8,000 unchanged (the old kernels below the
   threshold). Chain ranks (longest chain, layers) read ahead too.
+- **The n = 10^6 "slow in benchmark order" mystery: a stale engine.** `python\pycauset\` held
+  the 16:06 DLL (before read-ahead and bit_rows_pass: the copy had failed while a benchmark had
+  the package loaded); the fast numbers came from a side build. On the current engine, the
+  benchmark's steps in order at n = 10^6 (62.5 GB matrix, 32 GB RAM): sprinkle 226 s, relation
+  count 36 s (twice), row sums 31 s, longest chain 36 s (height backtracking ~2 s), layers
+  34 s; a chain-rank pass (34 s) and a Pauli-Jordan product (31.5 s) after every step, steady.
+  Old engine: chain ranks 240 s, longest chain 246 s, layers 481 s. Write-behind on vs off
+  (`_set_io_hints`, kept for measurements): on was not slower; the "release only when memory
+  is low" idea was dropped unmeasured.
