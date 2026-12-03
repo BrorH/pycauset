@@ -24,7 +24,11 @@ measured before and after on that machine:
    register transposes in RawRows.hpp's `gather_columns` (`_M_X64` path), ParallelFor's caller
    share (core/ParallelUtils.hpp: the caller takes chunks and waits only for chunks in flight;
    measure A + B, dot, matmul at n = 1024 against the previous build), and the bit kernels'
-   popcount copies. A header compiled into units with different settings keeps
+   popcount copies. The last session-12 kernels are portable C++ (no target attribute), but
+   measure them on MSVC too: the closure pair into a dense result with mask picks
+   (`pick4` / `pick4_bits`: X + Y, X / Y of two closures), the direct bit transpose of a causal
+   matrix (Conversions.cpp, `convert.bit_transpose`), `complex_times_real_span` (A * 1.5j),
+   `closure_dense` (a closure cast to float64). A header compiled into units with different settings keeps
    its functions static / in an anonymous namespace (CLAUDE.md). First measure the gap (the
    complex32 and causal panels in LOG.md session 12 / PLAN 6.7 have Linux numbers).
 2. **Timing on real hardware:** a full `python -m tests.atlas.timing` (about 50 min; it rewrites
