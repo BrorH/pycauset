@@ -83,8 +83,10 @@ jobs:
           CIBW_ENVIRONMENT_WINDOWS: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'"
           # Windows repair (ONE_OPENBLAS.md): delvewheel copies scipy-openblas64's DLL into the
           # wheel; the repair helper finds it through the package (keep the pin = pyproject.toml).
+          # The repair command runs in the project directory and has no {project} placeholder (it
+          # was passed through literally: "can't open file ...\{project}\tools\...").
           CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel scipy-openblas64==0.3.34.481.3"
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "python {project}/tools/repair_windows_wheel.py {wheel} {dest_dir}"
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "python tools/repair_windows_wheel.py {wheel} {dest_dir}"
 
           # Linux: manylinux_2_28 (AlmaLinux 8) with GCC 12 from gcc-toolset (full C++20). The BLAS
           # is scipy-openblas64 (a build requirement, shipped beside the core; auditwheel keeps it).
