@@ -171,6 +171,19 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                                                               bool diag);
 
 static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    // Two transposed bit triangles: C.T op D.T = (C op D)^T, computed on the stored triangles and
+    // returned as its transposed view (O(1)). Both were written out as transposed dense bits
+    // first: C.T == D.T 0.35 ms at n = 1024, NumPy 0.11 (atlas session 12).
+    {
+        auto bit_t = [](const MatrixBase& m) {
+            return dynamic_cast<const TriangularMatrix<bool>*>(&m) && m.is_transposed() && !m.is_subview() &&
+                   m.get_scalar() == std::complex<double>(1.0, 0.0);
+        };
+        if (bit_t(a) && bit_t(b) && a.rows() == b.rows()) {
+            auto r = compare_unit(*a.transposed_clone(), *b.transposed_clone(), op);
+            return r->transposed_clone();
+        }
+    }
     if (auto t = compare_bit_triangles(a, b, op)) return t;
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };

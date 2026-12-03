@@ -6124,3 +6124,19 @@ def test_cast_views_over_causal_bits_pair_by_table():
                      ((C * 3) + (D * 5), 3 * ca + 5 * cb)]
             for X, x in cases:
                 np.testing.assert_array_equal(np.asarray(X), x)
+
+
+def test_transposed_bit_triangles_compare_in_stored_orientation():
+    # Session 12: C.T op D.T is (C op D)^T, computed on the stored triangles.
+    rng = np.random.default_rng(67)
+    for n in (1, 3, 64, 100):
+        a = np.triu(rng.random((n, n)) < 0.5, 1)
+        b = np.triu(rng.random((n, n)) < 0.5, 1)
+        C, D = pc.causal_matrix(a), pc.causal_matrix(b)
+        for got, want in ((C.T == D.T, a.T == b.T), (C.T != D.T, a.T != b.T), (C.T < D.T, a.T < b.T),
+                          (C.T >= D.T, a.T >= b.T)):
+            np.testing.assert_array_equal(np.asarray(got), want)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            np.testing.assert_array_equal(np.asarray(C + D).astype(np.int64), a.astype(np.int64) + b)
+            np.testing.assert_array_equal(np.asarray(C - D).astype(np.int64), a.astype(np.int64) - b)

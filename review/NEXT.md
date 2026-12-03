@@ -20,7 +20,11 @@ measured before and after on that machine:
    per kernel shared by both copies. Late session 12 added two more POPCNT copies
    (`and_count_hw`, the bool-vector bit matvec in CpuSolver.cpp) and the memory pool
    (core/BufferPool.cpp: measure `A + B` at n = 2048 / 4000 with and without it, Windows'
-   allocator returns memory differently). A header compiled into units with different settings keeps
+   allocator returns memory differently). Also new late in session 12, to check on MSVC: the SSE2
+   register transposes in RawRows.hpp's `gather_columns` (`_M_X64` path), ParallelFor's caller
+   share (core/ParallelUtils.hpp: the caller takes chunks and waits only for chunks in flight;
+   measure A + B, dot, matmul at n = 1024 against the previous build), and the bit kernels'
+   popcount copies. A header compiled into units with different settings keeps
    its functions static / in an anonymous namespace (CLAUDE.md). First measure the gap (the
    complex32 and causal panels in LOG.md session 12 / PLAN 6.7 have Linux numbers).
 2. **Timing on real hardware:** a full `python -m tests.atlas.timing` (about 50 min; it rewrites

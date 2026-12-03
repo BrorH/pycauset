@@ -839,9 +839,23 @@ namespace {
                             const uint64_t m = std::min<uint64_t>(256, len - k0);
                             unpack_bits(wa, k0, m, ua);
                             unpack_bits(wb, k0, m, ub);
-                            for (uint64_t k = 0; k < m; ++k) {
-                                const A x = A(ua[k]), y = A(ub[k]);
-                                out[k0 + k] = static_cast<T>(t0 + x * c1 + y * c2 + x * y * c3);
+                            if constexpr (std::is_integral_v<T>) {
+                                // Masks, not products, in T's unsigned twin (exact mod 2^bits; the
+                                // results fit T): byte operations that vectorize (C + D into int8
+                                // 0.29 ms at n = 1024 with products, NumPy's bool or 0.1).
+                                using UT = std::make_unsigned_t<T>;
+                                const UT u0 = static_cast<UT>(t0), u1 = static_cast<UT>(c1), u2 = static_cast<UT>(c2),
+                                         u3 = static_cast<UT>(c3);
+                                UT* __restrict o = reinterpret_cast<UT*>(out + k0);
+                                for (uint64_t k = 0; k < m; ++k) {
+                                    const UT x = static_cast<UT>(0u - static_cast<UT>(ua[k])), y = static_cast<UT>(0u - static_cast<UT>(ub[k]));
+                                    o[k] = static_cast<UT>(u0 + (u1 & x) + (u2 & y) + (u3 & x & y));
+                                }
+                            } else {
+                                for (uint64_t k = 0; k < m; ++k) {
+                                    const A x = A(ua[k]), y = A(ub[k]);
+                                    out[k0 + k] = static_cast<T>(t0 + x * c1 + y * c2 + x * y * c3);
+                                }
                             }
                         }
                     });

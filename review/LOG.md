@@ -2020,3 +2020,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Tests: `test_integer_closure_times_integer_vector_over_the_bits`,
   `test_closure_against_a_scalar_by_bit_words`, `test_cast_views_over_causal_bits_pair_by_table`, the sum case of
   `test_norm_of_cast_views_over_causal_bits_by_counts`.
+- Two transposed bit triangles compare on the stored triangles, (C op D)^T returned as its
+  transposed view: C.T == D.T 0.35 -> 0.14 ms at n = 1024 (NumPy 0.27; both were written out
+  as transposed dense bits). The bit-triangle kernel (C + D, C - D into int8) builds integer
+  cells by masks in the result's unsigned type instead of int64 products: C + D 0.13 ms at
+  n = 1024 (NumPy's bool or 0.13), 1.5 ms at n = 4096 (NumPy 2.5).
+  `test_transposed_bit_triangles_compare_in_stored_orientation`.
