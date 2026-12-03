@@ -6,7 +6,8 @@ handoff is `review/NEXT.md`, and this note only gets you there quickly.
 ## Where things stand
 - `main` is at 1f26e82 or later. Every change is gated and pushed; nothing is waiting anywhere else.
 - CI on b1d102a: Linux, macOS and **Windows (MSVC) all green**.
-- CI on 1f26e82 was still running at handoff. **Check it first.** The ASan job should now pass:
+- CI on the latest `main` commit was still running at handoff (pushes cancel older runs).
+  **Check it first.** The ASan job should now pass:
   1f26e82 set `quarantine_size_mb=128`. Before that, the default 256 MB quarantine kept a freed
   200 MB matrix resident and failed `test_repeated_large_allocations_do_not_accumulate`
   (LOG.md has the evidence). If it still fails, that's your first item.
