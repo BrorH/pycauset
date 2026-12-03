@@ -2026,3 +2026,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   cells by masks in the result's unsigned type instead of int64 products: C + D 0.13 ms at
   n = 1024 (NumPy's bool or 0.13), 1.5 ms at n = 4096 (NumPy 2.5).
   `test_transposed_bit_triangles_compare_in_stored_orientation`.
+- TIMING.md from a full run again (session 12, late; run in operation groups, each merged into
+  timing.json, after two container restarts killed whole runs): 3,190 of 14,321 cells below
+  0.9x NumPy (3,505 at the previous run tonight), 77.7% at or above, median 1.77x (1.63x). The
+  causal panel (causal and C + C^T cells, 198): 80 below 0.9x, median 0.99x.
