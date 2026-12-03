@@ -1,6 +1,7 @@
 # Two dtype tiers (design, session 13)
 
-Maintainer decision, 2026-12-03 (R1.md §2). Status: design; migration not started.
+Maintainer decision, 2026-12-03 (R1.md §2). Status: in progress (session 13): scalar ops and
+element-wise done for the unsigned integers; see "Migration".
 
 ## Why
 A kernel family is a template instantiated per result dtype, and inside it per source dtype
@@ -19,16 +20,22 @@ much of its time on them. They stay supported and correct; they stop having kern
 - **Nothing the user sees changes** except speed: result dtypes (NumPy's rule, value bounds),
   classes, values and warnings stay what the atlas records today.
 
-## Where it happens: one normaliser step
-At each operation entry, after the result dtype r is resolved and before the structure rules:
-1. every operand of a storage-tier dtype s is converted to c(s), structure kept
-   (`convert(x, c(s), Keep::Structure)`: one pass, O(stored));
-2. if r is storage tier, the operation runs with result dtype c(r), and the result is
-   narrowed to r (`convert(result, r, Keep::Structure)`), the result's value bounds carried
-   over.
-Kernels, the dispatch switches (`case DataType::UINT8: ...`) and the per-dtype units then drop
-the storage-tier types. The converters stay (they are one-to-one, not pairs): `convert` to and
-from each storage type, `read_wide`, export / import, persistence, element access.
+## How it works (as built)
+1. **Conversions** (`convert`, Conversions.cpp): typed, structure-keeping conversions exist only
+   between each storage dtype and its compute dtype (the scalar kernel units keep exactly these
+   pairs: `PYCAUSET_TRY_WIDENING` in the int16 / int32 / int64 units, the compute-type entries
+   in the uint units). Any other pair with an unsigned end goes through the compute dtypes. The
+   integer casts are modular (NumPy's `astype`), so the detour gives the same values; a uint64
+   source from 2^63 into a float dtype takes the generic bulk path instead.
+2. **Operation entries**: an operation with a storage-tier operand or result widens the
+   operands (`convert` to the compute dtype, structure kept), runs in the fast tier and
+   narrows the result to the dtype the rules give for the original dtypes (NumPy's rule,
+   widened by value bounds). Scalar ops: `storage_tier_scalar` / `negate_compute`
+   (ScalarOps.cpp); element-wise: the top of `elementwise_entry` (LinearAlgebra.cpp).
+3. **Kernels** drop the storage-tier types from their dispatch lists. Anything that still
+   arrives (an entry not migrated yet) takes the family's generic bulk path: correct, dense,
+   slower. The atlas checks values and dtypes; the class tests (`test_lazy_contract`,
+   `test_structured_results_keep_structure_for_every_dtype`) check that structures are kept.
 
 ## Exactness
 - **Integers:** uint8/16/32 fit in the wider signed type exactly. The narrowing at the end is
@@ -44,13 +51,20 @@ from each storage type, `read_wide`, export / import, persistence, element acces
   float64; storage, load / save, export, conversion and comparisons still work.
 
 ## Migration (each step gated: atlas 0 wrong, suites green, fast-tier timing no slower)
-1. Scalar ops (ScalarKernels*: four uint units go; the float16 / complex32 paths in the others).
-2. Element-wise + - * / (CpuElementwise*).
-3. Comparisons and bitwise (Compare*: source dtypes).
+1. ~~Scalar ops~~ (session 13): unsigned sources and results; core DLL 105 -> 86.5 MB.
+2. ~~Element-wise + - * /~~ (session 13): storage-tier operands widened and results computed in
+   the compute dtype; the complex32 element-wise kernels (155 lines) removed; packed half casts
+   (`packed_cast`, Conversions.cpp) keep float16 / complex32 classes. Core DLL 81.9 MB.
+   uint64 from 2^63: the existing exact loops (`checked_int64_scalar` / `_elementwise`), so only
+   results no 64-bit type holds raise (stricter than needed: the maintainer allowed raising).
+3. Comparisons and bitwise (Compare*, Bitwise.cpp). Keep comparisons of uint64 values from 2^63
+   exact (the maintainer was told they keep working).
 4. Reductions and extremes (Reductions.cpp).
 5. matvec / vecmat / matmul / dot (LinearAlgebra.cpp, CpuMatmul.cpp, CpuSolverMatvec.cpp).
-6. View readers (ViewRead*): drop the storage-tier template arguments that only kernels used.
-After each: clean-build CPU seconds and DLL size (`.ninja_log`, the DLL), recorded in LOG.md.
+6. View readers (ViewRead*) and float16 / complex32 (their half paths in ScalarOps.cpp and the
+   F16C kernels).
+After each: the core DLL's size and the summed object sizes (deterministic; per-unit compile
+times in a parallel build are too noisy to compare), recorded in LOG.md.
 Linear algebra needs nothing: it already converts to the four LAPACK dtypes.
 
 ## Done when

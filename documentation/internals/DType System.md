@@ -36,6 +36,26 @@ Examples:
 
 Complex permutations of non-float dtypes (`complex int*`, `complex bit`) are intentionally unsupported.
 
+### Two tiers: fast and storage
+
+Every dtype above is stored, read, converted, exported and saved, and every operation accepts
+it. They differ in how operations compute:
+
+- **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex_float32`,
+  `complex_float64`): kernels of their own, held to NumPy's speed.
+- **Storage tier** (`uint8`-`uint64`, `float16`, `complex_float16`): an operation converts the
+  operand to its compute dtype (`uint8` -> `int16`, `uint16` -> `int32`, `uint32` / `uint64` ->
+  `int64`, `float16` -> `float32`, `complex_float16` -> `complex_float32`; structure kept),
+  computes in the fast tier and converts the result back to the dtype the rules below give.
+  Results are the same (values, dtypes, classes); only speed differs, by the extra passes.
+  `uint64` values or results from 2^63 (which `int64` cannot hold) take exact 64-bit loops
+  instead; a result that no 64-bit type holds raises `OverflowError`.
+
+Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
+size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`,
+`compute_dtype`; design in `review/features/TIERS.md`). Migrated so far: scalar operations and
+element-wise `+ - * /`.
+
 ## 2) Fundamental kinds and the “no promote down” rule
 
 PyCauset treats `bit`, `int`, and `float` as **fundamental kinds**.

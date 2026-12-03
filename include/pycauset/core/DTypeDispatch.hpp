@@ -127,6 +127,13 @@ inline constexpr bool is_complex_element_v =
     std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
     std::is_same_v<T, std::complex<double>>;
 
+// Storage-tier element types (Types.hpp's is_storage_tier, review/features/TIERS.md): no typed
+// kernels; operations read them through the generic bulk readers.
+template <typename T>
+inline constexpr bool is_storage_tier_element_v =
+    std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> || std::is_same_v<T, uint32_t> ||
+    std::is_same_v<T, uint64_t> || std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>;
+
 // Concrete classes per structure and element type.
 template <typename T> struct DenseMatrixOf { using type = DenseMatrix<T>; };
 template <typename T> struct DenseVectorOf { using type = DenseVector<T>; };

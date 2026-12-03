@@ -100,7 +100,7 @@ def order_rows(n, d, repeat, only):
     Cb = np.asarray(C)
     Cf = Cb.astype(np.float32)
     Cd = Cb.astype(np.float64)
-    ones_pc, ones_np = pc.ones(n, dtype="float64"), np.ones(n)
+    ones_pc = pc.ones(n, dtype="float64")
     want = lambda k: not only or k in only  # noqa: E731
 
     if want("sprinkle"):

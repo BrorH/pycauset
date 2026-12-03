@@ -710,6 +710,25 @@ std::unique_ptr<MatrixBase> run_generic(const MatrixBase& a, ScalarOpKind op, co
 template <typename R, int Part = 0>
 std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s,
                                            bool keep_structure) {
+    // Storage-tier integer types (review/features/TIERS.md) have typed paths only for the two
+    // conversions every operation on them makes: widening into the compute type (uint8 -> int16,
+    // uint16 -> int32, uint32 / uint64 -> int64) and narrowing back. A uint result unit reads only
+    // its compute type; everything else is the generic bulk path.
+    if constexpr (is_storage_tier_element_v<R>) {
+        if constexpr (std::is_unsigned_v<R> && !std::is_same_v<R, bool>) {
+            using C = std::conditional_t<sizeof(R) == 1, int16_t, std::conditional_t<sizeof(R) == 2, int32_t, int64_t>>;
+            if (a.get_data_type() == dtype_of<C>::value && scalar::is_exact_int_factor(a.get_scalar())) {
+                if (auto* m = dynamic_cast<const DenseMatrix<C>*>(&a)) return run<R, C>(*m, a, op, s, false, false, keep_structure);
+                if (auto* m = dynamic_cast<const TriangularMatrix<C>*>(&a))
+                    return run<R, C>(*m, a, op, s, true, m->has_diagonal(), keep_structure);
+                if (auto* m = dynamic_cast<const DiagonalMatrix<C>*>(&a)) return run<R, C>(*m, a, op, s, false, false, keep_structure);
+                if (auto* m = dynamic_cast<const IdentityMatrix<C>*>(&a); m && !a.is_subview())
+                    return run<R, C>(*m, a, op, s, false, false, keep_structure);
+                if (auto* m = dynamic_cast<const SymmetricMatrix<C>*>(&a)) return run<R, C>(*m, a, op, s, false, false, keep_structure);
+            }
+        }
+        return run_generic<R>(a, op, s);
+    } else {
     // Typed paths read the factor themselves: an exact integer factor for integer inputs, a
     // real factor for float32/float64 inputs (conjugation is a no-op on real values). Other
     // views (complex factors, bit with a factor) use the generic accessor.
@@ -729,6 +748,11 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
                      : sc == std::complex<double>(1.0, 0.0) ? (!a.is_conjugated() || !is_complex_dtype(dt))
                      : is_int_dtype(dt) ? scalar::is_exact_int_factor(sc)
                      : (is_real_float_dtype(dt) && sc.imag() == 0.0);
+    // The storage-tier integer sources whose compute type is R (the widening conversion).
+#define PYCAUSET_TRY_WIDENING(MAC)                                                     \
+    if constexpr (std::is_same_v<R, int16_t>) { MAC(uint8_t) }                         \
+    if constexpr (std::is_same_v<R, int32_t>) { MAC(uint16_t) }                        \
+    if constexpr (std::is_same_v<R, int64_t>) { MAC(uint32_t) MAC(uint64_t) }
 #define PYCAUSET_TRY_DENSE(T)                                                              \
     if (auto* m = dynamic_cast<const DenseMatrix<T>*>(&a); m && plain)                    \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
@@ -738,16 +762,12 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     if constexpr (Part != 2) {
     PYCAUSET_TRY_DENSE(bool)
     PYCAUSET_TRY_DENSE(int8_t) PYCAUSET_TRY_DENSE(int16_t) PYCAUSET_TRY_DENSE(int32_t) PYCAUSET_TRY_DENSE(int64_t)
-    PYCAUSET_TRY_DENSE(uint8_t) PYCAUSET_TRY_DENSE(uint16_t) PYCAUSET_TRY_DENSE(uint32_t) PYCAUSET_TRY_DENSE(uint64_t)
     PYCAUSET_TRY_DENSE(float) PYCAUSET_TRY_DENSE(double)
+    PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_DENSE)
     if constexpr (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) {
         // Complex inputs (complex results only): typed and contiguous instead of a full copy
         // through the wide reader (c + 1j was 5 ms for 1024 x 1024).
         PYCAUSET_TRY_DENSE(std::complex<float>) PYCAUSET_TRY_DENSE(std::complex<double>)
-        // complex_float16 storage (interleaved complex_half), read in bulk.
-        if (auto* m = dynamic_cast<const DenseMatrix<complex_half>*>(&a); m && sc == std::complex<double>(1.0, 0.0) &&
-                                                                           !a.is_conjugated())
-            return run<R, complex_half>(*m, a, op, s, false, false, keep_structure);
     }
     }  // Part != 2
     if constexpr (Part != 1) {
@@ -767,8 +787,8 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     }
     PYCAUSET_TRY_TRI(bool)
     PYCAUSET_TRY_TRI(int8_t) PYCAUSET_TRY_TRI(int16_t) PYCAUSET_TRY_TRI(int32_t) PYCAUSET_TRY_TRI(int64_t)
-    PYCAUSET_TRY_TRI(uint8_t) PYCAUSET_TRY_TRI(uint16_t) PYCAUSET_TRY_TRI(uint32_t) PYCAUSET_TRY_TRI(uint64_t)
     PYCAUSET_TRY_TRI(float) PYCAUSET_TRY_TRI(double)
+    PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_TRI)
     // Cast views k * C read as the triangular class they are (the same rules for the empty
     // triangle: 0 times the factor).
     if (auto* m = dynamic_cast<const BitScaledMatrix<int8_t>*>(&a); m && plain)
@@ -784,8 +804,8 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
     PYCAUSET_TRY_DIAG(bool)
     PYCAUSET_TRY_DIAG(int8_t) PYCAUSET_TRY_DIAG(int16_t) PYCAUSET_TRY_DIAG(int32_t) PYCAUSET_TRY_DIAG(int64_t)
-    PYCAUSET_TRY_DIAG(uint8_t) PYCAUSET_TRY_DIAG(uint16_t) PYCAUSET_TRY_DIAG(uint32_t) PYCAUSET_TRY_DIAG(uint64_t)
     PYCAUSET_TRY_DIAG(float) PYCAUSET_TRY_DIAG(double)
+    PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_DIAG)
 #undef PYCAUSET_TRY_DIAG
     // An identity under a zero-preserving op that is not a factor view (an integer identity
     // * 0.5 or / 2, float64; I + 0): the diagonal of n values. It was a dense n x n result
@@ -794,14 +814,14 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     if (auto* m = dynamic_cast<const IdentityMatrix<T>*>(&a); m && plain && !a.is_subview())  \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
     PYCAUSET_TRY_IDENT(int8_t) PYCAUSET_TRY_IDENT(int16_t) PYCAUSET_TRY_IDENT(int32_t) PYCAUSET_TRY_IDENT(int64_t)
-    PYCAUSET_TRY_IDENT(uint8_t) PYCAUSET_TRY_IDENT(uint16_t) PYCAUSET_TRY_IDENT(uint32_t) PYCAUSET_TRY_IDENT(uint64_t)
     PYCAUSET_TRY_IDENT(float) PYCAUSET_TRY_IDENT(double)
+    PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_IDENT)
 #undef PYCAUSET_TRY_IDENT
 #define PYCAUSET_TRY_SYM(T)                                                                \
     if (auto* m = dynamic_cast<const SymmetricMatrix<T>*>(&a); m && plain && is_int_dtype(a.get_data_type())) \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
     PYCAUSET_TRY_SYM(int8_t) PYCAUSET_TRY_SYM(int16_t) PYCAUSET_TRY_SYM(int32_t) PYCAUSET_TRY_SYM(int64_t)
-    PYCAUSET_TRY_SYM(uint8_t) PYCAUSET_TRY_SYM(uint16_t) PYCAUSET_TRY_SYM(uint32_t) PYCAUSET_TRY_SYM(uint64_t)
+    PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_SYM)
 #undef PYCAUSET_TRY_SYM
     // A bool symmetric matrix (C | C.T) under any scalar op: symmetric, from its stored rows (it
     // went through the wide reader into a dense result: S * 2.5 was dense, 10 ms at n = 1024;
@@ -835,14 +855,15 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     }  // Part != 1
 #undef PYCAUSET_TRY_DENSE
 #undef PYCAUSET_TRY_TRI
+#undef PYCAUSET_TRY_WIDENING
     if constexpr ((std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) && Part != 2) {
         if (!a.is_transposed() && !a.is_subview() && a.cols() == a.base_cols()) {
             if (auto* m = dynamic_cast<const DenseMatrix<std::complex<double>>*>(&a)) return run_complex_view<R>(*m, op, s);
             if (auto* m = dynamic_cast<const DenseMatrix<std::complex<float>>*>(&a)) return run_complex_view<R>(*m, op, s);
-            if (auto* m = dynamic_cast<const DenseMatrix<complex_half>*>(&a)) return run_complex_view<R>(*m, op, s);
         }
     }
     return run_generic<R>(a, op, s);
+    }  // not a storage-tier result
 }
 
 }  // namespace

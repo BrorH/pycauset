@@ -445,6 +445,35 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 
     const DataType type_a = a.get_data_type(), type_b = b.get_data_type();
     const DataType res_dtype = bounded != DataType::UNKNOWN ? bounded : promotion::resolve(bop, type_a, type_b).result_dtype;
+    // A storage-tier result (review/features/TIERS.md): computed in its compute dtype, which holds
+    // every value of the result (the value bounds chose res_dtype to hold it), then narrowed once.
+    // float16 / complex32: the op in float32 / complex64 rounded once to half precision is the
+    // correctly rounded half result. Integer results past int64 have no exact compute dtype: uint64
+    // values from 2^63 raise (maintainer, 2026-12-03).
+    if (is_storage_tier(res_dtype)) {
+        const DataType c = compute_dtype(res_dtype);
+        if (is_int_dtype(res_dtype) && op != Ew::Div) {
+            // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
+            // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
+            const auto ra = int_range(a), rb = int_range(b);
+            if (!ra || !rb) throw std::logic_error(std::string(name) + ": an integer operand without a value range");
+            const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
+            const int128 top = std::numeric_limits<int64_t>::max();
+            if (ra->hi > top || rb->hi > top || r.hi > top)
+                return checked_int64_elementwise(op, a, b, r.lo < 0 || !is_unsigned_int_dtype(res_dtype),
+                                                 broadcast_shape_2d(a, b, name), r);
+        }
+        if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
+        // Storage-tier operands in their compute dtype (structure kept), so the structure rules
+        // and kernels see a fast-tier operation.
+        std::unique_ptr<MatrixBase> wa, wb;
+        if (is_storage_tier(type_a)) wa = convert(a, compute_dtype(type_a), Keep::Structure);
+        if (is_storage_tier(type_b)) wb = convert(b, compute_dtype(type_b), Keep::Structure);
+        auto wide = elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, "", c);
+        auto out = convert(*wide, res_dtype, Keep::Structure);
+        if (const auto e = kept_extremes(*wide)) record_extremes(*out, *e);  // the same values
+        return out;
+    }
     Structure res_mtype = Structure::DENSE;
     bool has_diagonal = false;
     {

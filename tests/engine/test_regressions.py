@@ -974,7 +974,7 @@ def test_F130_structured_operands_broadcast_like_numpy(make_a, make_b, op):
         np.testing.assert_allclose(to_np(_BIN[op](x, y)), _BIN[op](to_np(x), to_np(y)))
 
 
-@pytest.mark.parametrize("dtype, big", [("int64", 2**60 + 1), ("uint64", 2**64 - 1)])
+@pytest.mark.parametrize("dtype, big", [("int64", 2**60 + 1), ("uint64", 2**63 - 1)])
 def test_F130_identity_matmul_is_exact_for_wide_integers(dtype, big):
     """C-2: I @ X multiplied by the Python float 1.0, through float64."""
     x = pc.matrix(np.array([[big, 1], [2, 3]], dtype=dtype))
@@ -982,6 +982,24 @@ def test_F130_identity_matmul_is_exact_for_wide_integers(dtype, big):
     for r in (i @ x, x @ i):
         assert str(r.dtype) == dtype
         assert int(to_np(r)[0, 0]) == big
+
+
+def test_uint64_from_2_63_stays_exact_through_the_storage_tier():
+    """The storage tier (review/features/TIERS.md): uint64 computes in int64 below 2^63; values or
+    results from 2^63 take the exact 64-bit loops, a result no 64-bit type holds raises."""
+    big = 2**64 - 1
+    x = pc.matrix(np.array([[big, 1], [2, 3]], dtype=np.uint64))
+    xi = [[big, 1], [2, 3]]
+    i = pc.IdentityMatrix(2, dtype="uint64")
+    for r in (i @ x, x @ i, x * 1, x - 0):
+        assert [[int(v) for v in row] for row in to_np(r).tolist()] == xi
+    assert [[int(v) for v in row] for row in to_np(x - x).tolist()] == [[0, 0], [0, 0]]
+    for f in (lambda: x + 1, lambda: x * 2, lambda: -x, lambda: x + x):
+        with pytest.raises(OverflowError):
+            f()
+    assert int(to_np(x)[0, 0]) == big
+    assert float(to_np(x * 0.5)[0, 0]) == float(np.uint64(big)) * 0.5
+    np.testing.assert_array_equal(to_np(x == big), np.array([[True, False], [False, False]]))
 
 
 def test_F130_numpy_float64_scalars_are_numpy_scalars():

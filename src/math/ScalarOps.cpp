@@ -573,14 +573,11 @@ std::unique_ptr<MatrixBase> widened_scalar_packed(const MatrixBase& a, ScalarOpK
     std::unique_ptr<MatrixBase> out;
     visit_dtype(a.get_data_type(), [&](auto itag) {
         using In = typename decltype(itag)::type;
-        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool> && !is_storage_tier_element_v<In>) {
             switch (dt) {
                 case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_packed_kernel<int16_t, In>(a, op, k); break;
-                case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_packed_kernel<uint16_t, In>(a, op, k); break;
                 case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_packed_kernel<int32_t, In>(a, op, k); break;
-                case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_packed_kernel<uint32_t, In>(a, op, k); break;
                 case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_packed_kernel<int64_t, In>(a, op, k); break;
-                case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_packed_kernel<uint64_t, In>(a, op, k); break;
                 default: break;
             }
         }
@@ -597,16 +594,13 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
         std::unique_ptr<MatrixBase> out;
         visit_dtype(a.get_data_type(), [&](auto itag) {
             using In = typename decltype(itag)::type;
-            if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+            if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool> && !is_storage_tier_element_v<In>) {
                 const auto* src = dynamic_cast<const TriangularMatrix<In>*>(&a);
                 if (!src) return;
                 switch (dt) {
                     case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_triangle_kernel<int16_t, In>(*src, op, k); break;
-                    case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_triangle_kernel<uint16_t, In>(*src, op, k); break;
                     case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_triangle_kernel<int32_t, In>(*src, op, k); break;
-                    case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_triangle_kernel<uint32_t, In>(*src, op, k); break;
                     case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_triangle_kernel<int64_t, In>(*src, op, k); break;
-                    case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_triangle_kernel<uint64_t, In>(*src, op, k); break;
                     default: break;
                 }
             }
@@ -632,16 +626,13 @@ std::unique_ptr<MatrixBase> widened_scalar_dense(const MatrixBase& a, ScalarOpKi
     std::unique_ptr<MatrixBase> out;
     visit_dtype(a.get_data_type(), [&](auto itag) {
         using In = typename decltype(itag)::type;
-        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool> && !is_storage_tier_element_v<In>) {
             const auto* src = dynamic_cast<const DenseMatrix<In>*>(&a);
             if (!src) return;
             switch (dt) {
                 case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_dense_kernel<int16_t, In>(*src, op, k); break;
-                case DataType::UINT16: if constexpr (sizeof(In) < 2) out = widened_dense_kernel<uint16_t, In>(*src, op, k); break;
                 case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_dense_kernel<int32_t, In>(*src, op, k); break;
-                case DataType::UINT32: if constexpr (sizeof(In) < 4) out = widened_dense_kernel<uint32_t, In>(*src, op, k); break;
                 case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_dense_kernel<int64_t, In>(*src, op, k); break;
-                case DataType::UINT64: if constexpr (sizeof(In) < 8) out = widened_dense_kernel<uint64_t, In>(*src, op, k); break;
                 default: break;
             }
         }
@@ -909,6 +900,87 @@ static void zero_structural(MatrixBase& out, const MatrixBase& a) {
 
 static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
+// ------------------------------------------------------------- the storage tier
+// Unsigned integers are storage-tier dtypes (review/features/TIERS.md): an operation widens the
+// operand to its compute dtype (uint8 -> int16, uint16 -> int32, uint32 / uint64 -> int64, structure
+// kept), computes in the fast tier and narrows the result to the dtype the rules give for the
+// original dtypes. Exact: the compute dtype holds every operand value and the result's range.
+// uint64 values (or results) from 2^63 have no exact compute dtype: OverflowError (maintainer,
+// 2026-12-03).
+static const int128 kInt64Top = std::numeric_limits<int64_t>::max();
+
+[[noreturn]] static void storage_tier_overflow(const char* what) {
+    throw std::overflow_error(std::string(what) + ": uint64 values from 2^63 are stored, not computed with; cast to float64 first");
+}
+
+// `r` in dtype `t`, structure kept (convert reaches a storage-tier `t` from its compute dtype).
+static std::unique_ptr<MatrixBase> to_dtype_kept(std::unique_ptr<MatrixBase> r, DataType t) {
+    if (r->get_data_type() == t) return r;
+    auto out = convert(*r, t, Keep::Structure);
+    if (const auto e = kept_extremes(*r)) record_extremes(*out, *e);  // the same values
+    return out;
+}
+
+// `a` in its compute dtype, structure kept (uint64 only below 2^63).
+static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const char* what) {
+    if (a.get_data_type() == DataType::UINT64) {
+        const auto ra = int_range(a);
+        if (!ra || ra->hi > kInt64Top) storage_tier_overflow(what);
+    }
+    return convert(a, compute_dtype(a.get_data_type()), Keep::Structure);
+}
+
+static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    const DataType in = a.get_data_type();
+    const bool int_arith = s.kind == ScalarArg::Kind::Int && op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv;
+    // uint64 with a signed NumPy integer (or a signed matrix with np.uint64): NumPy has no integer
+    // dtype for both; PyCauset computes exactly in int64 (F-035b).
+    const bool mixed64 = int_arith && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
+                         ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
+                          (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)));
+    DataType target = mixed64 ? DataType::INT64 : scalar_result_dtype(in, op, s);
+    if (int_arith && is_int_dtype(target)) {
+        const auto ra = int_range(a);
+        const auto rk = int_range(s);
+        if (ra && rk) {
+            IntRange r;
+            switch (op) {
+                case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
+                case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
+                case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
+                default: r = range_mul(*ra, *rk); break;
+            }
+            // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
+            // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
+            if (ra->hi > kInt64Top || rk->hi > kInt64Top || r.hi > kInt64Top || r.lo < std::numeric_limits<int64_t>::min()) {
+                const bool to_signed = mixed64 ? (bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0)
+                                               : (r.lo < 0 || !is_unsigned_int_dtype(target));
+                return checked_int64_scalar(a, op, rk->lo, to_signed, r);
+            }
+            if (!mixed64) {
+                // No dtype from `target` up holds r (a negative range from uint64): int64 does.
+                const auto dt = bounded_int_dtype(r, target);
+                target = dt ? *dt : DataType::INT64;
+            }
+        }
+    }
+    // A * k keeping the dtype: the O(1) integer-factor view, as for the fast-tier integers.
+    if (op == ScalarOpKind::Mul && s.kind == ScalarArg::Kind::Int && target == in && is_int_dtype(in)) {
+        const int64_t k = s.negative ? s.i : static_cast<int64_t>(s.u);  // mod 2^64 is exact here
+        if (auto view = int_scale_view(a, k)) return view;
+    }
+    std::unique_ptr<MatrixBase> held;
+    if (is_storage_tier(in)) {
+        // uint64 from 2^63 into a float or complex result: read as NumPy converts it (generic path).
+        if (in == DataType::UINT64)
+            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) return run_exact(a, target, op, s);
+        held = widened_operand(a, "scalar operation");
+    }
+    ScalarArg s2 = s;
+    if (s.strong && is_storage_tier(s.strong_dtype)) s2.strong_dtype = compute_dtype(s.strong_dtype);
+    return to_dtype_kept(scalar_op(held ? *held : a, op, s2), target);
+}
+
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     auto out = scalar_op_compute_raw(a, op, s);
     const Structure st = a.get_structure();
@@ -926,25 +998,9 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(in == DataType::BIT ? DataType::INT64 : in)));
     }
-    // uint64 with a signed NumPy integer scalar (or a signed matrix with np.uint64): exact in int64
-    // / uint64 by the values (F-035b, value bounds), where promotion has no integer dtype.
-    if (s.kind == ScalarArg::Kind::Int && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
-        op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv &&
-        ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
-         (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)))) {
-        const auto ra = int_range(a);
-        const auto rk = int_range(s);
-        if (ra && rk) {
-            IntRange r;
-            switch (op) {
-                case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
-                case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
-                case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
-                default: r = range_mul(*ra, *rk); break;
-            }
-            return checked_int64_scalar(a, op, rk->lo, bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0, r);
-        }
-    }
+    // Unsigned operands and unsigned NumPy scalars: through the fast tier (storage_tier_scalar).
+    if (is_unsigned_int_dtype(in) || (s.strong && is_unsigned_int_dtype(s.strong_dtype)))
+        return storage_tier_scalar(a, op, s);
     const DataType out = scalar_result_dtype(in, op, s);
 
     // Value bounds (PLAN F1.4a-2): the exact range of A op k chooses the dtype (no wrapping). A
@@ -1057,9 +1113,19 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         // NumPy's TypeError (it was ValueError; `+B` is a TypeError too, review 3.7 C-15).
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
+    if (is_unsigned_int_dtype(a.get_data_type())) {
+        // The storage tier: -A in the compute dtype, narrowed to the value-bounds dtype (an all-zero
+        // matrix keeps its unsigned dtype; any other needs a signed one; NumPy wraps).
+        DataType target = a.get_data_type();
+        if (const auto ra = int_range(a)) {
+            if (ra->hi > kInt64Top) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
+            const auto dt = bounded_int_dtype(range_neg(*ra), target);
+            target = dt ? *dt : DataType::INT64;  // (-x of uint64 values below 2^63)
+        }
+        return to_dtype_kept(negate(*widened_operand(a, "negative")), target);
+    }
     if (is_int_dtype(a.get_data_type())) {
-        // Value bounds (PLAN F1.4a-2): -A of int8 -128, or of a non-zero unsigned matrix, needs a
-        // wider (signed) dtype; NumPy wraps.
+        // Value bounds (PLAN F1.4a-2): -A of int8 -128 needs a wider dtype; NumPy wraps.
         if (const auto ra = int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
             if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
@@ -1069,14 +1135,9 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
                 return negate(*widen(a, *dt));
             }
         }
-        // -A is the view factor -1 (unsigned negation of an all-zero matrix: the same zeros).
+        // -A is the view factor -1.
         if (auto view = int_scale_view(a, -1)) return view;
-        // Unsigned negation wraps (NumPy): multiply by -1 in the unsigned type.
-        ScalarArg minus_one = ScalarArg::from_int64(-1);
-        if (is_unsigned_int_dtype(a.get_data_type())) {
-            return run_exact(a, a.get_data_type(), ScalarOpKind::RSub, ScalarArg::from_int64(0));
-        }
-        return run_exact(a, a.get_data_type(), ScalarOpKind::Mul, minus_one);
+        return run_exact(a, a.get_data_type(), ScalarOpKind::Mul, ScalarArg::from_int64(-1));
     }
     return a.multiply_scalar(-1.0);
 }

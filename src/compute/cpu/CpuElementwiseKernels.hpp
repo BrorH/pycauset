@@ -358,113 +358,6 @@ namespace {
         return true;
     }
 
-    template <typename Op>
-    void binary_op_complex16_impl(const MatrixBase& a, const MatrixBase& b, DenseMatrix<complex_half>& out, Op op) {
-        const uint64_t rows = out.rows();
-        const uint64_t cols = out.cols();
-        if (!is_broadcast_compatible_dim(a.rows(), rows) ||
-            !is_broadcast_compatible_dim(a.cols(), cols) ||
-            !is_broadcast_compatible_dim(b.rows(), rows) ||
-            !is_broadcast_compatible_dim(b.cols(), cols)) {
-            throw std::invalid_argument("operands could not be broadcast together");
-        }
-
-        const bool t_c = out.is_transposed();
-        const uint64_t storage_cols = out.base_cols();
-        complex_half* dst = out.data();
-
-        // Two plain complex_float16 operands of the result's shape (the common case): straight
-        // from the interleaved buffers, widened to complex128, rounded once (no row buffers).
-        {
-            const auto* da = dynamic_cast<const DenseMatrix<complex_half>*>(&a);
-            const auto* db = dynamic_cast<const DenseMatrix<complex_half>*>(&b);
-            if (da && db && !t_c && is_plain(a) && is_plain(b) && a.rows() == rows && a.cols() == cols &&
-                b.rows() == rows && b.cols() == cols && storage_cols == cols && a.base_cols() == cols &&
-                b.base_cols() == cols) {
-                // In chunks: halves to floats (F16C where present), the op in double as before,
-                // back to halves (per element through std::complex and the scalar conversions:
-                // 8-10 ns, X + Y at n = 1024 3.7 ms vs NumPy's complex64 1.4; session 11).
-                const auto* ha = reinterpret_cast<const uint16_t*>(da->data());
-                const auto* hb = reinterpret_cast<const uint16_t*>(db->data());
-                auto* hd = reinterpret_cast<uint16_t*>(dst);
-                ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                    constexpr size_t kC = 256;
-                    float fa[2 * kC], fb[2 * kC], fz[2 * kC];
-                    for (size_t c0 = k0; c0 < k1; c0 += kC) {
-                        const size_t len = std::min(kC, k1 - c0);
-                        halves_to_floats(ha + 2 * c0, fa, 2 * len);
-                        halves_to_floats(hb + 2 * c0, fb, 2 * len);
-                        for (size_t q = 0; q < len; ++q) {
-                            const std::complex<double> z = op(std::complex<double>(fa[2 * q], fa[2 * q + 1]),
-                                                              std::complex<double>(fb[2 * q], fb[2 * q + 1]));
-                            fz[2 * q] = static_cast<float>(z.real());
-                            fz[2 * q + 1] = static_cast<float>(z.imag());
-                        }
-                        floats_to_halves(fz, hd + 2 * c0, 2 * len);
-                    }
-                });
-                out.set_scalar(1.0);
-                return;
-            }
-        }
-
-        // Dense operands with any view (transpose, factor, conjugation, broadcast): read straight
-        // from storage in complex128, rounded once, over row tiles x column spans (a vector's
-        // conj view ran on one thread through the row buffers: 50 ms for 2^20 elements).
-        if (!t_c && storage_cols == cols) {
-            StridedReader<std::complex<double>> ra, rb;
-            if (make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
-                constexpr uint64_t TILE = 64;
-                tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
-                    std::complex<double> bufa[TILE], bufb[TILE];
-                    float fz[2 * TILE];
-                    for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
-                        const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
-                        for (uint64_t i = i0; i < i1; ++i) {
-                            ra.row(i, j0, j1, bufa);
-                            rb.row(i, j0, j1, bufb);
-                            for (uint64_t k = 0; k < j1 - j0; ++k) {  // rounded as complex_half(z): float, then half
-                                const std::complex<double> z = op(bufa[k], bufb[k]);
-                                fz[2 * k] = static_cast<float>(z.real());
-                                fz[2 * k + 1] = static_cast<float>(z.imag());
-                            }
-                            floats_to_halves(fz, reinterpret_cast<uint16_t*>(dst + i * cols + j0), 2 * (j1 - j0));
-                        }
-                    }
-                });
-                out.set_scalar(1.0);
-                return;
-            }
-        }
-
-        // Operands through the typed row reader (complex128 rows, a block at a time), rounded
-        // once to complex32 (the entry normalises operands: every one is row-readable).
-        {
-            const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
-            std::vector<std::complex<double>> ba, bb;
-            bool typed = true;
-            for (uint64_t i0 = 0; i0 < rows && typed; i0 += block) {
-                const uint64_t i1 = std::min(rows, i0 + block);
-                if (!(typed = load_rows<std::complex<double>>(a, i0, i1, cols, ba) &&
-                              load_rows<std::complex<double>>(b, i0, i1, cols, bb))) break;
-                ParallelFor(i0, i1, [&](size_t ii) {
-                    const uint64_t i = static_cast<uint64_t>(ii);
-                    for (uint64_t j = 0; j < cols; ++j) {
-                        const std::complex<double> vc = op(ba[(i - i0) * cols + j], bb[(i - i0) * cols + j]);
-                        const uint64_t idx = t_c ? (j * storage_cols + i) : (i * storage_cols + j);
-                        dst[idx] = complex_half(vc);
-                    }
-                });
-            }
-            if (typed) {
-                out.set_scalar(1.0);
-                return;
-            }
-        }
-
-        throw std::logic_error("element-wise (complex32): an operand the row readers do not read (the entry normalises operands)");
-    }
-
 }  // namespace
 
 namespace {
@@ -618,54 +511,6 @@ namespace {
             if constexpr (NB) v = neg(v);
             z[k] = static_cast<T>(op(u, v));
         }
-    }
-
-    // Kernel: packed complex32 (the complex_float16 counterpart of `packed` below; the structure
-    // resolver keeps a complex32 structure only for this case). Contract: a, b and result one
-    // packed class C of complex_half (triangular, diagonal or the symmetric family) with the same
-    // structure, triangle and storage size, each operand read as stored or a stored_view; the op
-    // in complex128 per stored element, rounded once (float, then half, as complex_half(z)), the
-    // halves converted a span at a time (F16C). False outside the contract.
-    template <typename C, typename Op>
-    bool packed_complex16(const MatrixBase& a, const MatrixBase& b, C* res, Op op) {
-        const auto* ca = dynamic_cast<const C*>(&a);
-        const auto* cb = dynamic_cast<const C*>(&b);
-        if (!res || !ca || !cb || !is_plain(*res)) return false;
-        if (a.get_structure() != res->get_structure() || b.get_structure() != res->get_structure()) return false;
-        if (a.rows() != res->rows() || b.rows() != res->rows()) return false;
-        if constexpr (requires { res->has_diagonal(); }) {
-            if (ca->has_diagonal() != res->has_diagonal() || cb->has_diagonal() != res->has_diagonal()) return false;
-        }
-        const bool pa = reads_as_stored(a), pb = reads_as_stored(b);
-        if (!(pa || stored_view(a)) || !(pb || stored_view(b))) return false;
-        const size_t bytes = res->require_mapper()->get_data_size();
-        if (ca->require_mapper()->get_data_size() != bytes || cb->require_mapper()->get_data_size() != bytes) return false;
-        const auto* xa = reinterpret_cast<const uint16_t*>(ca->data());
-        const auto* xb = reinterpret_cast<const uint16_t*>(cb->data());
-        auto* xz = reinterpret_cast<uint16_t*>(res->data());
-        const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
-        const bool ja = a.is_conjugated(), jb = b.is_conjugated();
-        debug_trace::set_last("cpu.elementwise.packed_c16");
-        ParallelForRange(0, bytes / sizeof(complex_half), [&](size_t k0, size_t k1) {
-            constexpr size_t kC = 256;
-            float fa[2 * kC], fb[2 * kC], fz[2 * kC];
-            for (size_t c0 = k0; c0 < k1; c0 += kC) {
-                const size_t len = std::min(kC, k1 - c0);
-                halves_to_floats(xa + 2 * c0, fa, 2 * len);
-                halves_to_floats(xb + 2 * c0, fb, 2 * len);
-                for (size_t q = 0; q < len; ++q) {
-                    const std::complex<float> ra(fa[2 * q], fa[2 * q + 1]), rb(fb[2 * q], fb[2 * q + 1]);
-                    const std::complex<double> va = pa ? std::complex<double>(ra) : pycauset::view_value(ra, sa, ja);
-                    const std::complex<double> vb = pb ? std::complex<double>(rb) : pycauset::view_value(rb, sb, jb);
-                    const std::complex<double> z = op(va, vb);
-                    fz[2 * q] = static_cast<float>(z.real());
-                    fz[2 * q + 1] = static_cast<float>(z.imag());
-                }
-                floats_to_halves(fz, xz + 2 * c0, 2 * len);
-            }
-        });
-        res->set_scalar(1.0);
-        return true;
     }
 
     // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
@@ -1329,32 +1174,18 @@ void elementwise(const char* name, const MatrixBase& a, const MatrixBase& b, Mat
     const DataType dtype = result.get_data_type();
     const std::string trace = std::string("cpu.") + name + "." + dtype_tag(dtype);
     debug_trace::set_last(trace.c_str());
-    if (dtype == DataType::COMPLEX_FLOAT16) {
-        if constexpr (kIntegerUnit) {
-            throw std::logic_error("element-wise: dtype routed to the wrong unit");
-        } else {
-            if (auto* out = dynamic_cast<DenseMatrix<complex_half>*>(&result)) {
-                binary_op_complex16_impl(a, b, *out, f);
-                return;
-            }
-            // A structured result (StructureResolver: operands of the same packed layout only).
-            const Structure rs = result.get_structure();
-            bool done = false;
-            if (rs == Structure::TRIANGULAR) done = packed_complex16(a, b, dynamic_cast<TriangularMatrix<complex_half>*>(&result), f);
-            else if (rs == Structure::DIAGONAL) done = packed_complex16(a, b, dynamic_cast<DiagonalMatrix<complex_half>*>(&result), f);
-            else done = packed_complex16(a, b, dynamic_cast<SymmetricMatrix<complex_half>*>(&result), f);
-            if (!done) throw std::logic_error(std::string("CpuSolver::") + name + ": complex_float16 structured result outside the packed kernel");
-            return;
-        }
-    }
+    // Storage-tier results (uint*, float16, complex32) never reach a kernel: the entry computes
+    // them in their compute dtype and narrows (review/features/TIERS.md).
+    if (is_storage_tier(dtype))
+        throw std::logic_error(std::string("CpuSolver::") + name + ": storage-tier result dtype " + dtype_name(dtype));
     if (dtype == DataType::BIT || dtype == DataType::UNKNOWN) {
         // bool + - * never reach the device (the entry functions count / AND the packed words).
         throw std::logic_error(std::string("CpuSolver::") + name + ": no element-wise kernel for " + dtype_name(dtype));
     }
     visit_dtype(dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, complex_half>) {
-            throw std::logic_error("unreachable");  // handled above
+        if constexpr (std::is_same_v<T, bool> || is_storage_tier_element_v<T>) {
+            throw std::logic_error("unreachable");  // refused above
         } else if constexpr (std::is_integral_v<T> != kIntegerUnit ||
                              (std::is_integral_v<T> && kIntegerWidth != 0 && ((sizeof(T) <= 2) != (kIntegerWidth == 1)))) {
             throw std::logic_error("element-wise: dtype routed to the wrong unit");  // not instantiated here

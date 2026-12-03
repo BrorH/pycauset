@@ -2169,3 +2169,15 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (`(C - C.T).astype(complex64)`: the complex64 Pauli-Jordan matrix); `relation_fraction`'s
   docstring said 1/4 in 1+1 (measured 0.498; 4D 0.100). Tests in test_regressions.py.
 - `review/features/TIERS.md`: the two-tier design (normaliser step, exactness, migration order).
+- **R1 item 3 (two tiers), steps 1-2: scalar ops and element-wise.** Storage-tier (unsigned)
+  operands widen to their compute dtype and results narrow back (ScalarOps.cpp
+  `storage_tier_scalar` / `negate_compute`, LinearAlgebra.cpp top of `elementwise_entry`);
+  `convert` routes every storage-tier pair through the compute dtypes (typed pairs kept only
+  per storage type and its compute type: `PYCAUSET_TRY_WIDENING` and the uint units' compute
+  entries in ScalarKernels.hpp); `packed_cast` (Conversions.cpp) widens / narrows packed
+  float16 / complex32 classes; the complex32 element-wise kernels (155 lines) are gone. uint64
+  from 2^63 uses the existing exact 64-bit loops (raise only past 64 bits). First test runs
+  found class losses (uint structured results dense: `convert` to uint went through the
+  generic dense path), measured bounds not carried through the narrowing, and uint64 edges;
+  all fixed. Core DLL 105 -> 86.5 (scalar) -> 81.9 MB (element-wise). Gates: atlas 48, engine
+  7,211, lazy off 7,156, ruff, stub. causal.py rows unchanged.
