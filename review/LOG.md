@@ -2286,3 +2286,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   prefetches on one mapping serialize). The same strategy varies ~30% by region of the file
   (1.90 vs 1.32 GB/s). Conclusion: through the mapping ~2 GB/s is the ceiling; the device's
   3.45 GB/s needs explicit reads (R1.md section 7).
+- **Residency probe (handover, Windows, normal user):** SetProcessWorkingSetSizeEx(min 12.5 GB)
+  and VirtualLock of the first 12 GB of a read-only mapping of the 62.5 GB file succeeded
+  (10.9 s, available 26.6 -> 14.6 GB). Two full scans: the locked 12 GB at 21-22 GB/s each pass,
+  the next 12 GB 1.88 / 1.38 GB/s, the rest 39 GB ~30 s; available memory fell to 0.1 GB during
+  the scans (pages read through the mapping stay in the working set; nothing trims an
+  unregistered mapping) and came back at process exit. Found: private mappings (opened files)
+  are not registered with the write-behind, so a read scan of an opened file larger than RAM
+  is not covered by the memory reserve.

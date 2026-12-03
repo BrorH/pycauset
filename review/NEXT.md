@@ -94,9 +94,17 @@ NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
    caller, a helper thread only moves the wait, and concurrent prefetches on one mapping are
    2-4x slower. The remaining 1.7x needs explicit reads (R1.md §7). Optional, 1 hour: confirm
    in C++ that two windows in flight do not help the product either; otherwise skip to 4(d).
-3. **Item 4(d), 2 days max:** RAM residency in the storage layer (keep a fixed part of a
-   file-backed operand in the working set; exclude it from the write-behind's VirtualUnlock
-   trim; honour the memory reserve). Linux: mlock's default limit may forbid it, record the gap.
+3. **Item 4(d), 2 days max:** RAM residency in the storage layer. Probed at handover (LOG.md):
+   `SetProcessWorkingSetSizeEx` (min = locked + 0.5 GB) + `VirtualLock` of 12 GB of a
+   read-only mapping work for a normal user; the locked part scans at ~21 GB/s every pass.
+   **But the streamed rest must be released behind the scan:** pages read through a mapping
+   stay in the working set (available memory fell to 0.1 GB; the rest scanned at 1.3 instead
+   of ~1.9 GB/s). Mappings of opened files (`private_` in MemoryMapper.cpp) are not registered
+   with the write-behind, so today nothing trims them: a read scan of an opened bigger-than-RAM
+   file squeezes the machine. Fix that first (release finished ranges in the scan kernels or
+   register private mappings for trimming; a regression test), then residency: size it from
+   available memory minus the reserve, exclude it from the trim. Linux: mlock's default limit
+   may forbid it, record the gap.
    Then rerun `benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain
    layers topk` and n = 200,000 on Windows, update BENCHMARKS.md and the README sentence.
 4. **Item 6:** full timing run split by tier; fix fast-tier operations below the gate, causal
