@@ -14,6 +14,11 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
 `SymmetricMatrix.from_triangular(T)`: the symmetric matrix whose upper triangle is that of
 the `TriangularMatrix` `T`.
 
+Element-wise results: `S + S`, `S - S` and `S * S` are symmetric, and so is `S / S` of two
+symmetric (or diagonal and symmetric) real matrices, `nan` where both are zero included (the
+quotient is the same below the diagonal). An antisymmetric by an antisymmetric division is
+dense: `(-a) / 0` is `-(a / 0)` where the zero has no sign.
+
 ## Example
 
 ```python

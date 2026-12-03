@@ -6140,3 +6140,28 @@ def test_transposed_bit_triangles_compare_in_stored_orientation():
             warnings.simplefilter("ignore")
             np.testing.assert_array_equal(np.asarray(C + D).astype(np.int64), a.astype(np.int64) + b)
             np.testing.assert_array_equal(np.asarray(C - D).astype(np.int64), a.astype(np.int64) - b)
+
+
+def test_symmetric_division_stays_symmetric():
+    # Session 12: S / S' is symmetric, nan where both are zero included (it was computed dense);
+    # closures C + C^T over bits too. K / K' of antisymmetric matrices stays dense: (-a) / 0 is
+    # -(a / 0) where the zero has no sign.
+    rng = np.random.default_rng(68)
+    n = 50
+    a = rng.integers(-5, 6, (n, n)).astype(np.int8)
+    b = rng.integers(-5, 6, (n, n)).astype(np.int8)
+    s1, s2 = np.triu(a) + np.triu(a, 1).T, np.triu(b) + np.triu(b, 1).T
+    k1, k2 = np.triu(a, 1) - np.triu(a, 1).T, np.triu(b, 1) - np.triu(b, 1).T
+    S1, S2 = (pc._native._pack_as(pc.matrix(x), "symmetric", False) for x in (s1, s2))
+    K1, K2 = (pc._native._pack_as(pc.matrix(x), "antisymmetric", False) for x in (k1, k2))
+    up = np.triu(rng.random((n, n)) < 0.5, 1)
+    C = pc.causal_matrix(up)
+    c = up.astype(np.int8)
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        np.testing.assert_allclose(np.asarray(K1 / K2), (k1 / k2).astype(np.float32), rtol=1e-6, equal_nan=True)
+        for X, x in ((S1 / S2, s1 / s2), ((C + C.T) / (C + C.T), (c + c.T) / (c + c.T)),
+                     (S1.astype("float64") / S2.astype("float64"), s1.astype(np.float64) / s2)):
+            assert type(X).__name__ == "SymmetricMatrix"
+            np.testing.assert_allclose(np.asarray(X), x.astype(np.asarray(X).dtype), rtol=1e-6, equal_nan=True)
+        assert type(S1 / K2).__name__ == "DenseMatrix"  # s / 0 on the diagonal: not antisymmetric

@@ -447,7 +447,8 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     const DataType res_dtype = bounded != DataType::UNKNOWN ? bounded : promotion::resolve(bop, type_a, type_b).result_dtype;
     Structure res_mtype = Structure::DENSE;
     bool has_diagonal = false;
-    if (op != Ew::Div) {
+    {
+        // (Division too: symmetric / symmetric and antisymmetric / antisymmetric are symmetric.)
         const auto res_shape = structure::resolve_result_structure(bop, a, b, res_dtype);
         res_mtype = res_shape.structure;
         has_diagonal = res_shape.has_diagonal;

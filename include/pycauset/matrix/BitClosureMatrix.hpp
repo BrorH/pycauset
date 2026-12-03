@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
 // triangular) matrix C, read straight from C's bits: LAZY.md L2b.
 //
@@ -52,6 +53,19 @@ inline std::string bit_cell_key(T one, T zero) {
     } else {
         std::snprintf(buf, sizeof buf, "|%a|%a", static_cast<double>(one), static_cast<double>(zero));
         return buf;
+    }
+}
+
+// dst[b] = tab[bit b of w] for b < nb: a table index, not a branch (random bits mispredicted
+// half the time; packing C + C.T at n = 1024 was 1 ms of a 1.6 ms (C + C.T) * 2.5 with laziness
+// off, session 12).
+template <typename T>
+inline void spread_bits(const uint64_t* w, uint64_t nb, const T (&tab)[2], T* dst) {
+    for (uint64_t q = 0; q * 64 < nb; ++q) {
+        const uint64_t word = w[q];
+        const uint64_t lim = std::min<uint64_t>(64, nb - q * 64);
+        T* d = dst + q * 64;
+        for (uint64_t k = 0; k < lim; ++k) d[k] = tab[(word >> k) & 1u];
     }
 }
 
@@ -242,7 +256,8 @@ private:
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
             T* dst = row + (first - i);
-            for (uint64_t b = 0; b < nb; ++b) dst[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
+            const T tab[2] = {v0, v1};
+            spread_bits(w, nb, tab, dst);
         });
         return m;
     }
@@ -398,7 +413,8 @@ private:
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
-            for (uint64_t b = 0; b < nb; ++b) row[b] = ((w[b / 64] >> (b % 64)) & 1u) ? v1 : v0;
+            const T tab[2] = {v0, v1};
+            spread_bits(w, nb, tab, row);
         });
         return m;
     }

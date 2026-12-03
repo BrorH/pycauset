@@ -184,7 +184,16 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
         if (packed_same(a, b, Structure::HERMITIAN, dt)) return {Structure::HERMITIAN, false};
         return {};
     }
-    // Division (0/0 = NaN breaks every zero pattern) and anything else: dense.
+    // Division of symmetric by symmetric is symmetric: the same quotient below the diagonal (0 / 0
+    // = nan where both are zero too). Real dtypes (the symmetric-rows kernel). Dense before: twice
+    // the work, the lower triangle gathered (X / Y of int8 closures at n = 1024 5.6 ms, NumPy 1.2;
+    // atlas session 12). Not antisymmetric by antisymmetric: (-a) / 0 is -(a / 0) where the zero
+    // has no sign to flip (integers, NumPy's +0.0 of k - k.T).
+    if (op == BinaryOp::Divide && !is_complex_dtype(dt) && is_symmetric_like(a) && is_symmetric_like(b) &&
+        !(is_diagonal_like(a) && is_diagonal_like(b))) {
+        return of(Structure::SYMMETRIC, dt);
+    }
+    // Other division (0/0 = NaN breaks every zero pattern) and anything else: dense.
     return {};
 }
 

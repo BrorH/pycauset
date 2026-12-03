@@ -791,7 +791,9 @@ namespace {
                 // general kernel uint16 S - S took 2.9 ms at n = 1024, NumPy 0.24.
                 auto narrow = [&](auto* tag) -> bool {
                     using U = std::remove_pointer_t<decltype(tag)>;
-                    if constexpr (std::is_integral_v<T> && sizeof(U) < sizeof(T)) {
+                    // (And integers into a float that holds them exactly: int8 S / S is float32.)
+                    if constexpr ((std::is_integral_v<T> && sizeof(U) < sizeof(T)) ||
+                                  (std::is_floating_point_v<T> && std::numeric_limits<U>::digits <= std::numeric_limits<T>::digits)) {
                         return run_sym(dynamic_cast<const SymmetricMatrix<U>*>(&a), dynamic_cast<const SymmetricMatrix<U>*>(&b));
                     } else {
                         return false;

@@ -2030,3 +2030,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   timing.json, after two container restarts killed whole runs): 3,190 of 14,321 cells below
   0.9x NumPy (3,505 at the previous run tonight), 77.7% at or above, median 1.77x (1.63x). The
   causal panel (causal and C + C^T cells, 198): 80 below 0.9x, median 0.99x.
+- Closure materialization (BitClosure / BitScaledMatrix `packed`) picks each value by a table
+  index, not a branch on a random bit (`spread_bits`): with laziness off (the atlas timing),
+  (C + C.T) * 2.5 1.57 -> 0.95 ms (NumPy 0.82), (C + C.T) + 3 1.07 -> 0.49 (NumPy 0.79),
+  ((C + C.T) * 2.5) + 1 1.89 -> 1.15 (NumPy 1.23).
+- Symmetric / symmetric division is a SymmetricMatrix (StructureResolver; the division entry
+  now asks it): the quotient is the same below the diagonal, 0 / 0 = nan included. Real
+  dtypes; antisymmetric / antisymmetric stays dense ((-a) / 0 = -(a / 0) where the zero has no
+  sign: found by the test). The symmetric-rows kernel widens integer storage into a float that
+  holds it. X / Y of two closures C + C^T 5.6 -> 0.44 ms (NumPy 1.2). Docs: SymmetricMatrix.
+  `test_symmetric_division_stays_symmetric`.
