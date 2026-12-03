@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <array>
 #include <optional>
 #include <atomic>
 #include <stdexcept>
@@ -53,8 +54,72 @@ bool is_plain(const MatrixBase& a) {
 // The one conversion (review 3.6 C-16: materialize, write_out, cast_to and to_dense were four
 // bodies of this). Multiplying by one in the target type is exact; half-precision targets go
 // through float64 / complex128 and round once (always dense); a bool target only from bool.
+namespace {
+// An unmaterialized closure C +- C^T written out dense in a real dtype O: the upper rows from C's
+// bits, the lower ones from C^T's (a bit transpose), each through a two-value table (the
+// closure's logical values; the mirror below), the diagonal its own value. Through the generic
+// element reader 2.8 ms for 0.5 (C - C^T) at n = 1024, half of a closure @ closure product's
+// overhead over dgemm (session 12). (A function template: CLAUDE.md's MSVC rule.)
+template <typename O>
+std::unique_ptr<MatrixBase> closure_dense(const BitClosureMatrix& cl, double v1, double v0, double w1, double w0, double d) {
+    const uint64_t n = cl.rows();
+    const auto& bits = cl.bits();
+    auto lower = convert(*bits.transposed_clone(), DataType::BIT, Keep::Dense);  // C^T: row i has columns < i
+    const auto* lb = dynamic_cast<const DenseMatrix<bool>*>(lower.get());
+    if (!lb) return nullptr;
+    std::unique_ptr<DenseMatrix<O>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<O>>(n, n, std::string());
+    }
+    O* z = out->data();
+    const auto* ub = reinterpret_cast<const char*>(bits.data());
+    const uint64_t* lw = lb->data();
+    const uint64_t lstride = lb->stride_bytes() / 8;
+    const O tu[2] = {static_cast<O>(v0), static_cast<O>(v1)}, tl[2] = {static_cast<O>(w0), static_cast<O>(w1)};
+    const O dv = static_cast<O>(d);
+    ParallelFor(0, n, [&](size_t i) {
+        O* row = z + i * n;
+        if (i > 0) spread_bits(lw + i * lstride, i, tl, row);
+        row[i] = dv;
+        const uint64_t nb = bits.row_bits(i);  // columns i + 1 ..
+        if (nb) spread_bits(reinterpret_cast<const uint64_t*>(ub + bits.get_row_offset(i)), nb, tu, row + i + 1);
+    });
+    debug_trace::set_last("convert.closure_dense");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     const uint64_t rows = a.rows(), cols = a.cols();
+    // An unmaterialized real closure into a dense real result: from the bits (closure_dense).
+    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
+        cl && !cl->is_materialized() && keep == Keep::Dense && !a.is_subview() && is_real_float_dtype(dt) &&
+        !is_complex_dtype(a.get_data_type()) && a.rows() > 0) {
+        // The logical values: upper cells `one` / `zero` through the view, the mirror below (negated
+        // for C - C^T), the diagonal `zero` (0 for C - C^T: F-078). Integer cells with an integer
+        // factor wrap as the view rule does (view_value).
+        std::optional<std::array<double, 5>> vals;
+        auto take = [&](const auto* c) -> bool {
+            if (!c) return false;
+            const std::complex<double> f = a.get_scalar();
+            const bool anti = c->sign() < 0;
+            auto mirror = [anti](auto x) { return anti ? static_cast<decltype(x)>(-x) : x; };
+            vals = std::array<double, 5>{view_value(c->one(), f, false).real(), view_value(c->zero(), f, false).real(),
+                                         view_value(mirror(c->one()), f, false).real(),
+                                         view_value(mirror(c->zero()), f, false).real(),
+                                         anti ? 0.0 : view_value(c->zero(), f, false).real()};
+            return true;
+        };
+        if (a.get_scalar().imag() == 0.0 && !a.is_transposed() &&
+            (with_int_cells<BitClosure>(a, take) || take(dynamic_cast<const BitClosure<double>*>(&a)))) {
+            const auto& v = *vals;
+            std::unique_ptr<MatrixBase> r = dt == DataType::FLOAT64 ? closure_dense<double>(*cl, v[0], v[1], v[2], v[3], v[4])
+                                          : dt == DataType::FLOAT32 ? closure_dense<float>(*cl, v[0], v[1], v[2], v[3], v[4])
+                                                                    : nullptr;
+            if (r) return r;
+        }
+    }
     if (dt == DataType::BIT) {
         if (a.get_data_type() != DataType::BIT)
             throw std::invalid_argument("convert: no conversion to bool (compare with != 0 instead)");

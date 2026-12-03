@@ -2066,3 +2066,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (`run_for_result<R, Part>`; `run_exact` routes by the source's structure): 2.1 GB, 1.2 /
   2.6 GB. CpuSolver.cpp (3.3 GB) gave its matrix-vector products to CpuSolverMatvec.cpp: 2.4 /
   0.9 GB. Every unit is now at most 2.64 GB.
+- A closure written out dense (float64 / float32: matmul's operands, casts) comes from the bits:
+  the upper rows from C's, the lower from C^T's (one bit transpose), each through a two-value
+  table (`closure_dense`). 0.5 (C - C^T) to float64 at n = 1024 2.8 -> 0.68 ms; a closure @
+  closure product 15.4 -> 12.7 ms (NumPy 9.9, dgemm-bound). `test_closure_written_out_dense_from_the_bits`.
+- Decision 1 held for computed scalar products too: a triangle / diagonal / identity times a
+  complex or non-finite scalar whose result is dense (T * (inf + 1j), int32 T * inf, D * nan)
+  had nan in its empty part (the kernels apply the op to the empty part's zero). Patched after
+  the kernels, in the logical orientation (`zero_structural`, ScalarOps.cpp; only for Mul by an
+  infinite or nan scalar). Stored zeros stay nan, as NumPy's.
+  `test_structural_zeros_times_a_nonfinite_scalar_are_zero`.
+- A real matrix times a complex scalar (A * 1.5j): each element is a real x times s, computed as
+  (x sr - 0 si, x si + 0 sr) (NumPy's values exactly, inf and nan included: the zero imaginary
+  part's products are kept), not a full complex product per element. And float32 -> complex64
+  is one of the contiguous kernel's pairs (`fast_pair`): float32 A * 1.5j at n = 1024
+  2.45 -> 0.32 ms (NumPy 0.78; 0.27x -> 2.4x), A.T * 1.5j 3.90 -> 0.24 ms (0.19x -> 3.2x).
+  float64 / int32 dense 3.4-3.9x, triangles 1.4-1.8x NumPy.

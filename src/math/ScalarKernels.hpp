@@ -234,6 +234,29 @@ void apply_span(ScalarOpKind op, const In* __restrict src, R* __restrict out, ui
         // so it was reloaded every iteration and the loop did not vectorize (int8 S + 3 at 1.4 ns
         // an element; ParallelUtils.hpp's note on char-typed stores).
         const uint64_t n_local = len;
+        // A real source times a complex scalar (A * 1j of a float matrix): NumPy's product of
+        // (x + 0j) and s, its two zero products hoisted (the same bits as scalar::multiply, nan
+        // and signed zeros included), so the loop has no complex multiply or branch per element:
+        // float32 A * 1.5j at n = 1024 1.9 ms, NumPy 0.78 (atlas session 12).
+        if constexpr (O == ScalarOpKind::Mul && (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) &&
+                      (std::is_arithmetic_v<In> || std::is_same_v<In, pycauset::float16_t>)) {
+            using V = typename R::value_type;
+            if (!(s_local == R(1))) {
+                const V sr = s_local.real(), si = s_local.imag();
+                const V c0 = V(0) * si, c1 = V(0) * sr;
+                for (uint64_t q = 0; q < n_local; ++q) {
+                    In v = x[q];
+                    if constexpr (decltype(scaled_c)::value) {
+                        if constexpr (std::is_same_v<In, bool>) {
+                        } else if constexpr (std::is_integral_v<In>) v = scalar::wrap_scale(v, k_local);
+                        else if constexpr (std::is_floating_point_v<In>) v = static_cast<In>(static_cast<double>(v) * f_local);
+                    }
+                    const V xr = convert_in<R>(v).real();
+                    z[q] = R(xr * sr - c0, xr * si + c1);
+                }
+                return;
+            }
+        }
         for (uint64_t q = 0; q < n_local; ++q) {
             In v = x[q];
             if constexpr (decltype(scaled_c)::value) {
@@ -466,8 +489,10 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // op fixed at compile time. Same arithmetic as the general loop below. Limited to R == In
     // (plus the two common promotions) to keep the instantiation count (and compile memory) small.
     // Also for the two common promotions (to float64 and to complex128: int -> float, real ->
-    // complex), which used the per-element general loop (3x NumPy's time for v * 2j).
-    constexpr bool fast_pair = std::is_same_v<R, In> || std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>;
+    // complex), which used the per-element general loop (3x NumPy's time for v * 2j), and
+    // float32 -> complex64 (float32 A * 1.5j: 2.45 ms at n = 1024, NumPy 0.67; session 12).
+    constexpr bool fast_pair = std::is_same_v<R, In> || std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>> ||
+                               (std::is_same_v<R, std::complex<float>> && std::is_same_v<In, float>);
     if constexpr (std::is_same_v<Src, DenseMatrix<In>> && fast_pair && !std::is_same_v<In, bool>) {
         if (!a.is_transposed() && !a.is_subview() && cols == a.base_cols()) {
             const In* p = src.data();

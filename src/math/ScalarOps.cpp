@@ -872,7 +872,56 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return out;
 }
 
+// A structural zero times anything is 0 (maintainer decision 1, session 12; ViewValue.hpp's
+// structural_zero): A * s with s infinite or nan, A triangular / diagonal / an identity and the
+// result dense, has 0 where A has a structural zero, not NumPy's 0 * inf = nan. The kernels
+// apply the op to the empty part's zero (one value, or a tile of zeros); this rare case is
+// patched after them, in the logical orientation (DenseMatrix::set maps a transposed result).
+// Stored zeros still give nan. T * (inf + 1j) and int32 T * inf were nan there (session 12).
+template <typename T>
+static bool zero_structural_as(MatrixBase& out, const MatrixBase& a) {
+    auto* d = dynamic_cast<DenseMatrix<T>*>(&out);
+    if (!d) return false;
+    const uint64_t n = a.rows(), m = a.cols();
+    if (a.get_structure() == Structure::TRIANGULAR) {
+        const auto* t = dynamic_cast<const TriangularMatrixBase*>(&a);
+        if (!t) return true;
+        const bool diag = t->has_diagonal(), tr = a.is_transposed();
+        for (uint64_t i = 0; i < n; ++i) {
+            for (uint64_t j = 0; j < m; ++j) {
+                const uint64_t r = tr ? j : i, c = tr ? i : j;
+                if (diag ? r > c : r >= c) d->set(i, j, T(0));
+            }
+        }
+    } else {
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t j = 0; j < m; ++j)
+                if (i != j) d->set(i, j, T(0));
+    }
+    return true;
+}
+
+static void zero_structural(MatrixBase& out, const MatrixBase& a) {
+    zero_structural_as<double>(out, a) || zero_structural_as<float>(out, a) ||
+        zero_structural_as<std::complex<double>>(out, a) || zero_structural_as<std::complex<float>>(out, a) ||
+        zero_structural_as<float16_t>(out, a) || zero_structural_as<complex_half>(out, a);
+}
+
+static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
+
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    auto out = scalar_op_compute_raw(a, op, s);
+    const Structure st = a.get_structure();
+    if (out && op == ScalarOpKind::Mul && !a.is_subview() &&
+        (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
+        out->get_structure() == Structure::DENSE && out->rows() == a.rows() && out->cols() == a.cols()) {
+        const std::complex<double> c = s.as_complex();
+        if (!std::isfinite(c.real()) || !std::isfinite(c.imag())) zero_structural(*out, a);
+    }
+    return out;
+}
+
+static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(in == DataType::BIT ? DataType::INT64 : in)));

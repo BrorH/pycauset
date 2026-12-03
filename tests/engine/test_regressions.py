@@ -6187,3 +6187,72 @@ def test_copy_of_a_packed_class_copies_its_storage():
         if isinstance(M, pc.DiagonalMatrix):
             K[0, 0] = 77
         np.testing.assert_array_equal(np.asarray(M), before)
+
+
+def test_closure_written_out_dense_from_the_bits():
+    # Session 12: a closure C +- C^T converted to a dense float result reads C's and C^T's bits
+    # (closure_dense; the generic element reader before). Integer and float cells, factors,
+    # both signs, sizes off the 64-bit grid.
+    rng = np.random.default_rng(70)
+    for n in (1, 2, 63, 65, 130):
+        up = np.triu(rng.random((n, n)) < 0.4, 1)
+        C = pc.causal_matrix(up)
+        c = up.astype(np.float64)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cases = [(C + C.T, c + c.T), (C - C.T, c - c.T), ((C - C.T) * 0.5, 0.5 * (c - c.T)),
+                     ((C + C.T) * -2.5, -2.5 * (c + c.T)), ((C - C.T) * 3, 3 * (c - c.T))]
+        for X, x in cases:
+            for dt in ("float64", "float32"):
+                np.testing.assert_array_equal(np.asarray(pc._native._cast(X, dt)), x.astype(dt))
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "float16"])
+def test_structural_zeros_times_a_nonfinite_scalar_are_zero(dtype):
+    # Maintainer decision 1 (session 12): a structural zero times anything is 0 in every result.
+    # A triangle / diagonal times a complex or integer-promoted non-finite scalar computes a
+    # dense result; its empty part was 0 * inf = nan (T * (inf + 1j), int32 T * inf). Stored
+    # values, stored zeros included, are NumPy's.
+    rng = np.random.default_rng(71)
+    n = 5
+    a = np.triu(rng.random((n, n)) + 1)
+    a[0, 3] = 0.0  # a stored zero
+    T = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=True)
+    pc._native._debug_fill(T, a.astype(np.complex128))
+    D = pc.DiagonalMatrix(n, dtype=dtype)
+    pc._native._debug_fill(D, np.diag(np.diag(a)).astype(np.complex128))
+    t = a.astype(dtype)
+    d = np.diag(np.diag(a)).astype(dtype)
+    cases = [(T, t, np.triu(np.ones((n, n), bool))), (T.T, t.T, np.tril(np.ones((n, n), bool))),
+             (D, d, np.eye(n, dtype=bool)), (D.T, d, np.eye(n, dtype=bool))]
+    for s in (complex(np.inf, 1), complex(np.nan, 0), complex(-np.inf, 0), np.inf, np.nan):
+        for M, x, stored in cases:
+            with np.errstate(invalid="ignore", over="ignore"):
+                want = np.where(stored, x * s, 0)
+            got = np.asarray(M * s)
+            np.testing.assert_array_equal(got, want.astype(got.dtype))
+            np.testing.assert_array_equal(np.asarray(s * M), got)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int8"])
+def test_real_matrix_times_a_complex_scalar_is_numpys(dtype):
+    # Session 12: a real x times a complex s is (x sr - 0 si, x si + 0 sr) (no full complex
+    # product per element), and float32 -> complex64 takes the contiguous kernel. NumPy's values,
+    # with inf / nan in the matrix or the scalar; dense, transposed and triangular sources.
+    rng = np.random.default_rng(72)
+    n = 37
+    a = rng.integers(-5, 6, (n, n)).astype(np.float64)
+    if dtype.startswith("float"):
+        a[0, 0], a[1, 2], a[3, 1] = np.inf, -np.inf, np.nan
+    x = a.astype(dtype)
+    M = pc.matrix(x)
+    T = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=True)
+    pc._native._debug_fill(T, np.triu(x).astype(np.complex128))
+    for s in (1.5j, complex(-2, 0.5), complex(0, -1), complex(np.inf, 1), complex(1, np.nan)):
+        with np.errstate(invalid="ignore", over="ignore"):
+            up = np.triu(np.ones((n, n), bool))
+            for P, y, stored in ((M, x, None), (M.T, x.T, None), (T, np.triu(x), up), (T.T, np.triu(x).T, up.T)):
+                want = y * s if stored is None else np.where(stored, y * s, 0)  # structural zeros: 0
+                got = np.asarray(P * s)
+                assert got.dtype == want.dtype
+                np.testing.assert_array_equal(got, want)
