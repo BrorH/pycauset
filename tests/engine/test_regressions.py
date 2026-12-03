@@ -6256,3 +6256,35 @@ def test_real_matrix_times_a_complex_scalar_is_numpys(dtype):
                 got = np.asarray(P * s)
                 assert got.dtype == want.dtype
                 np.testing.assert_array_equal(got, want)
+
+
+def test_closure_pair_into_a_dense_result():
+    # Session 12: two closures whose result has no structure (a symmetric and an antisymmetric
+    # one: X + Y, X / Y) read both from the bits (C^T's for the lower part) instead of the row
+    # reader. Factors, transposes, int and float cells, sizes off the 64-bit grid.
+    rng = np.random.default_rng(73)
+    lazy = pc._native._get_lazy()
+    for n in (1, 2, 63, 65, 130):
+        c = np.triu(rng.random((n, n)) < 0.4, 1)
+        d = np.triu(rng.random((n, n)) < 0.4, 1)
+        C, D = pc.causal_matrix(c), pc.causal_matrix(d)
+        ci, di = c.astype(np.int64), d.astype(np.int64)
+        pairs = [(C + C.T, D - D.T, ci + ci.T, di - di.T), (C - C.T, D + D.T, ci - ci.T, di + di.T),
+                 ((C - C.T).T, D + D.T, (ci - ci.T).T, di + di.T),
+                 ((C + C.T) * 0.5, (D - D.T) * -2.5, 0.5 * (ci + ci.T), -2.5 * (di - di.T)),
+                 ((C - C.T) * 3, D + D.T, 3 * (ci - ci.T), di + di.T)]
+        for X, Y, x, y in pairs:
+            xn = np.asarray(X)
+            yn = np.asarray(Y)
+            np.testing.assert_array_equal(xn, x)
+            np.testing.assert_array_equal(yn, y)
+            with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
+                warnings.simplefilter("ignore")
+                for f in (operator.add, operator.sub, operator.mul, operator.truediv):
+                    got = f(X, Y)
+                    if lazy:  # (PYCAUSET_LAZY=0: closures are materialized storage)
+                        assert pc._debug_last_kernel_trace().startswith("cpu.elementwise.closure_pair"), (f, n)
+                    got = np.asarray(got)
+                    # (pc's dtype rule: 8 / 16-bit integer division is float32; DType System.md.)
+                    assert got.dtype == np.asarray(f(pc.matrix(xn), pc.matrix(yn))).dtype, (f, n)
+                    np.testing.assert_array_equal(got, f(xn, yn).astype(got.dtype))

@@ -134,8 +134,8 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   closure vs scalar by bit words, cast-view pairs by a four-value table, transposed bit triangles
   compared in stored orientation. Open leads, measured: (1) closure @ closure of float closures
   (n = 384 1.6 ms, NumPy 0.49): k_x k_y (P P' +- P Q' +- Q P' + Q Q') with P = C, Q = C^T as four
-  bit products, about 2x; (2) closure / closure into a dense float result (6.6 ms at n = 1024,
-  NumPy 1.4): C and C^T as dense bits, then a four-value table per row; (3) packed int16 / int8
+  bit products, about 2x; (2) ~~closure / closure into a dense result~~ (done late in session
+  12: X / Y 1.3x NumPy; int8 X + Y 0.27x, the rest is the fresh result's page faults); (3) packed int16 / int8
   results carry ~0.1 ms of fixed cost at n = 1024 (zeroing a pooled block, the pool dispatch):
   creating packed results uninitialized needs every kernel to write every stored element and
   the row padding zeroed; (4) `diagonal` (median 0.43x) is a copy against NumPy's O(1) view.
@@ -148,7 +148,11 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   closures is dgemm-bound (n = 1024 17.9 ms, NumPy 11.5; four bit products would cost more).
   Done after the first list above: symmetric / symmetric division is symmetric (5.6 -> 0.44 ms),
   closure materialization by table, copy() of packed classes by storage, the dense fast path of
-  small element-wise ops (1.2 -> 1.0 us).
+  small element-wise ops (1.2 -> 1.0 us); then closures written out dense from the bits
+  (matmul operands, casts), a real matrix times a complex scalar without a complex product
+  (float32 -> complex64 in the contiguous kernel: 0.27x -> 2.4x), decision 1 for computed scalar
+  products (T * (inf + 1j) has 0 in its empty part), the closure pair into a dense result, and
+  the direct bit transpose of a causal matrix (LOG.md).
   (8) Compile memory: every unit is at most 2.64 GB since the late session-12 splits
   (element-wise integer, compare, scalar kernels, CpuSolver's matrix-vector half); the rule is
   ~2.5 GB (Build System.md). Measure a unit with its compile_commands.json line under a

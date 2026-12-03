@@ -211,6 +211,35 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         if (a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
             (dynamic_cast<const DenseMatrix<bool>*>(&a) || dynamic_cast<const TriangularMatrix<bool>*>(&a))) {
             const auto u = a.transposed_clone();  // the stored orientation, plain
+            // A causal matrix (bit triangle): 64 x 64 blocks gathered straight from its packed rows,
+            // only those below the diagonal (the rest stay zero). Written out dense first it was
+            // two passes and an n^2 / 8 buffer: 0.17 ms at n = 1024 (session 12).
+            if (const auto* tt = dynamic_cast<const TriangularMatrix<bool>*>(u.get()); tt && is_plain(*u)) {
+                const auto* src8 = reinterpret_cast<const uint8_t*>(tt->data());
+                const uint64_t srows = tt->rows();
+                debug_trace::set_last("convert.bit_transpose");
+                ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
+                    uint64_t blk[64];
+                    const uint64_t c0 = 64 * bi;  // the source's columns c0 .. c0 + 63: output rows
+                    for (uint64_t bj = 0; bj <= bi; ++bj) {
+                        for (uint64_t r = 0; r < 64; ++r) {
+                            const uint64_t sr = 64 * bj + r;
+                            uint64_t v = 0;
+                            if (sr < srows) {
+                                if (const uint64_t nb = tt->row_bits(sr)) {
+                                    const auto* w = reinterpret_cast<const uint64_t*>(src8 + tt->get_row_offset(sr));
+                                    const uint64_t nw = (nb + 63) / 64, fc = tt->first_col(sr);
+                                    v = c0 >= fc ? bits64_at(w, nw, c0 - fc) : (fc - c0 < 64 ? bits64_at(w, nw, 0) << (fc - c0) : 0);
+                                }
+                            }
+                            blk[r] = v;
+                        }
+                        transpose_bits64(blk);
+                        for (uint64_t r = 0; r < 64 && c0 + r < rows; ++r) words[(c0 + r) * stride + bj] = blk[r];
+                    }
+                });
+                return out;
+            }
             std::unique_ptr<MatrixBase> h;
             const auto* d = dynamic_cast<const DenseMatrix<bool>*>(u.get());
             if (!(d && u->rows() == u->base_rows() && u->cols() == u->base_cols())) {

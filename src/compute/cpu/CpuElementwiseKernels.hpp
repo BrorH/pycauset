@@ -58,6 +58,58 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace {
+    // out[k] = tab[2 ua[k] + ub[k]] for unpacked bits (0 / 1 bytes): masks on the cells' bit
+    // patterns (all ones where a bit is set), which vectorize; an index into tab is a gather per
+    // element, and `?:` on floats became branches (random bits: X / Y of two closures 0.77 ->
+    // 2.2 ms at n = 1024; session 12). Exact for every T (no arithmetic on the values).
+    template <typename T>
+    void pick4(const bool* __restrict ua, const bool* __restrict ub, uint64_t m, const T* tab, T* __restrict out) {
+        static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+        using U = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t,
+                  std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
+        U t[4];
+        std::memcpy(t, tab, sizeof t);
+        U tmp[256];
+        for (uint64_t k0 = 0; k0 < m; k0 += 256) {
+            const uint64_t len = std::min<uint64_t>(256, m - k0);
+            for (uint64_t k = 0; k < len; ++k) {
+                const U ma = static_cast<U>(U(0) - static_cast<U>(ua[k0 + k])), mb = static_cast<U>(U(0) - static_cast<U>(ub[k0 + k]));
+                tmp[k] = static_cast<U>((t[0] & ~ma & ~mb) | (t[1] & ~ma & mb) | (t[2] & ma & ~mb) | (t[3] & ma & mb));
+            }
+            std::memcpy(out + k0, tmp, len * sizeof(T));
+        }
+    }
+
+    // pick4 over two bit rows of `len` bits from bit 0 of each. 1-byte cells: eight at a time by
+    // masks from one byte of each row (kSpreadByte * 0xff: 0xff where the bit is set), no
+    // unpacking (int8 X + Y of two closures 0.37 -> 0.1 ms of row work at n = 1024; session 12).
+    template <typename T>
+    void pick4_bits(const uint64_t* wa, const uint64_t* wb, uint64_t len, const T* tab, T* __restrict out) {
+        uint64_t k = 0;
+        if constexpr (sizeof(T) == 1) {
+            uint64_t t[4];
+            for (int q = 0; q < 4; ++q) {
+                uint8_t b;
+                std::memcpy(&b, tab + q, 1);
+                t[q] = 0x0101010101010101ULL * b;
+            }
+            const auto* ba = reinterpret_cast<const uint8_t*>(wa);
+            const auto* bb = reinterpret_cast<const uint8_t*>(wb);
+            for (; k + 8 <= len; k += 8) {
+                const uint64_t ma = kSpreadByte[ba[k / 8]] * 0xffu, mb = kSpreadByte[bb[k / 8]] * 0xffu;
+                const uint64_t v = (t[0] & ~ma & ~mb) | (t[1] & ~ma & mb) | (t[2] & ma & ~mb) | (t[3] & ma & mb);
+                std::memcpy(out + k, &v, 8);
+            }
+        }
+        bool ua[256], ub[256];
+        for (uint64_t k0 = k; k0 < len; k0 += 256) {
+            const uint64_t m = std::min<uint64_t>(256, len - k0);
+            unpack_bits(wa, k0, m, ua);
+            unpack_bits(wb, k0, m, ub);
+            pick4(ua, ub, m, tab, out + k0);
+        }
+    }
+
     // --- SIMD Infrastructure for Phase 4 ---
     
     bool has_avx2() { return cpu_has_avx2(); }  // CpuKernelsCommon.hpp (CPU and OS state)
@@ -619,7 +671,8 @@ namespace {
     // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
     // each states its contract in its comment and declines (falls through) outside it:
     //   identity result   an IdentityMatrix result: one value, op(a(0, 0), b(0, 0));
-    //   closure pair      two C +- C^T closures, symmetric-family result: a 4-value table of the bits;
+    //   closure pair      two C +- C^T closures, symmetric-family or dense result: 4-value tables of the
+    //                     bits (C^T's below the diagonal of a dense one);
     //   symmetric rows    symmetric-family operands (of T or bits; factor +-1, transposes) and result;
     //   bit triangles     two causal matrices of one layout, triangle of T: a 4-value table;
     //   packed            operands and result of one packed layout read as stored: flat loop;
@@ -677,7 +730,8 @@ namespace {
         // result cell is one of four, picked by the two bits; the diagonal is op(diagonals).
         // Packing both operands first cost two n^2 passes (X + Y 3.2 ms at n = 1024; session 11).
         if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-            struct Cells { T one, zero, diag; const TriangularMatrix<bool>* bits; };
+            // (lone / lzero: the cells below the diagonal, the mirror: negated for C - C^T.)
+            struct Cells { T one, zero, diag, lone, lzero; const TriangularMatrix<bool>* bits; };
             auto cells_of = [&](const MatrixBase& m) -> std::optional<Cells> {
                 const std::complex<double> f0 = m.get_scalar();
                 if (m.is_subview() || f0.imag() != 0.0) return std::nullopt;
@@ -696,7 +750,10 @@ namespace {
                         }
                         return v;
                     };
-                    return Cells{logical(c->one()), logical(c->zero()), c->sign() < 0 ? T(0) : logical(c->zero()), &c->bits()};
+                    const bool anti = c->sign() < 0;
+                    auto mirror = [anti](auto raw) { return anti ? static_cast<decltype(raw)>(-raw) : raw; };
+                    return Cells{logical(c->one()), logical(c->zero()), anti ? T(0) : logical(c->zero()),
+                                 logical(mirror(c->one())), logical(mirror(c->zero())), &c->bits()};
                 };
                 if (auto r = with_int_cells<BitClosure>(m, from)) return r;
                 return from(dynamic_cast<const BitClosure<double>*>(&m));
@@ -722,18 +779,50 @@ namespace {
                         const uint64_t len = ca->bits->row_bits(i);  // columns i + 1 .. n - 1
                         const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
                         const auto* wb = reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i));
-                        // Bits unpacked a block at a time (a shift per element kept it scalar: X + Y
+                        // By bytes or unpacked blocks (a shift per element kept it scalar: X + Y
                         // 0.53 ms at n = 1024, NumPy's bool or 0.12; atlas session 12).
-                        bool ua[256], ub[256];
-                        for (uint64_t k0 = 0; k0 < len; k0 += 256) {
-                            const uint64_t m = std::min<uint64_t>(256, len - k0);
-                            unpack_bits(wa, k0, m, ua);
-                            unpack_bits(wb, k0, m, ub);
-                            for (uint64_t k = 0; k < m; ++k)
-                                z[k0 + k + 1] = tab[(static_cast<unsigned>(ua[k]) << 1) | static_cast<unsigned>(ub[k])];
-                        }
+                        pick4_bits(wa, wb, len, tab, z + 1);
                     });
                     return;
+                }
+            }
+            // A dense result (a symmetric and an antisymmetric closure: X + Y has no structure):
+            // above the diagonal as above, below it the same four values of the mirrored cells,
+            // picked by C^T's bits (one bit transpose per operand), op(diagonals) between. It went
+            // through the row reader: X + Y 4.7 ms at n = 1024, NumPy 0.12 (session 12).
+            auto* rd = dynamic_cast<DenseMatrix<T>*>(&result);
+            if (rd && a_full && b_full && rows == cols && rows > 0 && is_plain(result) &&
+                result.get_structure() == Structure::DENSE && rd->base_cols() == cols) {
+                const auto ca = cells_of(a), cb = cells_of(b);
+                if (ca && cb) {
+                    auto tbits = [](const Cells& c) { return convert(*c.bits->transposed_clone(), DataType::BIT, Keep::Dense); };
+                    const auto ta = tbits(*ca), tb = tbits(*cb);
+                    const auto* la = dynamic_cast<const DenseMatrix<bool>*>(ta.get());
+                    const auto* lb = dynamic_cast<const DenseMatrix<bool>*>(tb.get());
+                    if (la && lb) {
+                        const T up[4] = {static_cast<T>(op(ca->zero, cb->zero)), static_cast<T>(op(ca->zero, cb->one)),
+                                         static_cast<T>(op(ca->one, cb->zero)), static_cast<T>(op(ca->one, cb->one))};
+                        const T lo[4] = {static_cast<T>(op(ca->lzero, cb->lzero)), static_cast<T>(op(ca->lzero, cb->lone)),
+                                         static_cast<T>(op(ca->lone, cb->lzero)), static_cast<T>(op(ca->lone, cb->lone))};
+                        const T d = static_cast<T>(op(ca->diag, cb->diag));
+                        rd->ensure_unique();
+                        T* zd = rd->data();
+                        const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
+                        const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
+                        const uint64_t* law = la->data();
+                        const uint64_t* lbw = lb->data();
+                        const uint64_t sa = la->stride_bytes() / 8, sb = lb->stride_bytes() / 8;
+                        debug_trace::set_last("cpu.elementwise.closure_pair_dense");
+                        ParallelFor(0, rows, [&](size_t i) {
+                            T* z = zd + i * cols;
+                            pick4_bits(law + i * sa, lbw + i * sb, i, lo, z);  // columns 0 .. i - 1 (C^T's row i)
+                            z[i] = d;
+                            pick4_bits(reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i)),
+                                       reinterpret_cast<const uint64_t*>(bb + cb->bits->get_row_offset(i)), ca->bits->row_bits(i),
+                                       up, z + i + 1);
+                        });
+                        return;
+                    }
                 }
             }
         }
@@ -917,15 +1006,7 @@ namespace {
                         const auto* wa = reinterpret_cast<const uint64_t*>(abytes + ta->get_row_offset(i));
                         const auto* wb = reinterpret_cast<const uint64_t*>(bbytes + tb->get_row_offset(i));
                         T* __restrict out = reinterpret_cast<T*>(rb + tr->get_row_offset(i));
-                        bool ua[256], ub[256];
-                        for (uint64_t k0 = 0; k0 < len; k0 += 256) {
-                            const uint64_t m = std::min<uint64_t>(256, len - k0);
-                            unpack_bits(wa, k0, m, ua);
-                            unpack_bits(wb, k0, m, ub);
-                            // An index, not branches (random bits mispredict half the time).
-                            for (uint64_t k = 0; k < m; ++k)
-                                out[k0 + k] = tab[(static_cast<unsigned>(ua[k]) << 1) | static_cast<unsigned>(ub[k])];
-                        }
+                        pick4_bits(wa, wb, len, tab, out);  // selects, not branches (random bits)
                     });
                     return;
                 }

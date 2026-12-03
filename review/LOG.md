@@ -2082,3 +2082,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   is one of the contiguous kernel's pairs (`fast_pair`): float32 A * 1.5j at n = 1024
   2.45 -> 0.32 ms (NumPy 0.78; 0.27x -> 2.4x), A.T * 1.5j 3.90 -> 0.24 ms (0.19x -> 3.2x).
   float64 / int32 dense 3.4-3.9x, triangles 1.4-1.8x NumPy.
+- Two closures into a dense result (a symmetric and an antisymmetric one: X + Y, X / Y have no
+  structure) from the bits: the closure-pair kernel's four-value table above the diagonal, the
+  mirrored cells' table below it from C^T's bits, op(diagonals) between. They went through the
+  row reader: int8 X + Y at n = 1024 4.7 -> 0.37 ms (NumPy 0.10; 0.02x -> 0.27x, the rest is the
+  fresh result's page faults and the picks), float32 X / Y 5.0 -> 0.9 ms (NumPy 1.2; 0.27x ->
+  1.3x). The table picks are masks on the cells' bit patterns (`pick4`; 1-byte cells eight at a
+  time from a byte of each row, `pick4_bits`), also for the symmetric-result closure pair and
+  the bit-triangle pair (int8 X + X 0.17 -> 0.14 ms). A transposed causal matrix written out
+  as dense bits gathers its 64 x 64 blocks straight from the packed rows, only those below the
+  diagonal (it wrote the triangle out dense first: X + Y's two transposes took 0.35 ms of its
+  0.62; with the direct gather X + Y is 0.37 ms). `test_closure_pair_into_a_dense_result`.
