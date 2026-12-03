@@ -5,29 +5,25 @@ that started on 2026-11-24. It is written for **agents and humans picking up the
 work cold**. Read this file first, then the ones it points to.
 
 ## Read in this order
-**Picking the work up in a new session? Start with [NEXT.md](NEXT.md)** (the handoff: branch,
-setup, gates, rules, state, work queue).
+**Start with [R1.md](R1.md)** (what R1 is, the definition of done, the work queue: it wins over
+every other file here), then **[NEXT.md](NEXT.md)** (the current handoff: machines, gates,
+working rules, state). Everything else is reference, read for the item you pick up:
 
-0. **`documentation/project/protocols/Adding Operations.md`** and **`Adding Types.md`**: the
-   procedures the review established (Phase N). Every change to an operation or type follows them.
-1. **`documentation/internals/Architecture.md`**: map of every moving part and how a call
-   flows through the stack. Read it before touching code.
-2. **[PLAN.md](PLAN.md)**: the phased plan (0–6), what's done, what's next, the
-   per-file review checklist.
-3. **[FINDINGS.md](FINDINGS.md)**: every concrete issue with ID, severity, repro and status.
-4. **[RESTRUCTURE.md](RESTRUCTURE.md)**: proposed moves, deletions and consolidation,
-   and the **open decisions** for the maintainer.
-5. **[INVENTORY.md](INVENTORY.md)**: every file, with its role and review status.
-6. **[TESTS.md](TESTS.md)**: the new compact test suite strategy and migration rules.
-7. **[DEADCODE.md](DEADCODE.md)**: dead-code tooling, pipeline, tiered candidates.
-8. **[BASELINE.md](BASELINE.md)**: measured numbers and the exact commands to reproduce them.
-9. **[LOG.md](LOG.md)**: session-by-session history.
+- `documentation/project/protocols/Adding Operations.md` and `Adding Types.md`: the procedures
+  every change to an operation or type follows.
+- `documentation/internals/Architecture.md`: the map of every moving part.
+- [PLAN.md](PLAN.md): the phases of the overhaul with their detail (mostly closed).
+- [FINDINGS.md](FINDINGS.md): every concrete issue with ID, severity, repro and status.
+- [RESTRUCTURE.md](RESTRUCTURE.md) §3: decisions made before session 13.
+- [LOG.md](LOG.md): session-by-session history. [WINDOWS_RUN.md](WINDOWS_RUN.md): the first
+  Windows run. INVENTORY, TESTS, DEADCODE, BASELINE: closed workstreams.
 
 ## Directory layout
 ```
 review/
   README.md         this file
-  NEXT.md           the handoff for the next session: start there
+  R1.md             what R1 is, definition of done, work queue: start there
+  NEXT.md           the current handoff (rewritten each session, short)
   ARCHITECTURE.md   pointer: the map is documentation/internals/Architecture.md
   PLAN.md           phases & checklists
   FINDINGS.md       issue log, F-001...
@@ -72,37 +68,20 @@ review/
 11. **Dead code is a first-class target** (DEADCODE.md). If you touch a file, check
    its never-executed list.
 
-## Current status (update this line every session)
-**Session 10 (2026-11-28):** the handoff queue items 1-6 done (3.8 C-4 and C-9 incl. a generated
-stub with stubtest / mypy tests, 3.6 C-16, 3.4 C-16 / C-18, 3.2 C-10 decided, PLAN 1.8 with ruff
-E/F/I/UP gated and "pycauset before NumPy" as a lint rule); Phase 6: 6.6 (import 2.2x NumPy,
-huge pages for large RAM objects), 6.0 (the engine's BLAS is the pinned scipy-openblas64,
-decided with the maintainer; no OpenBLAS build, Windows / macOS list in features/ONE_OPENBLAS.md),
-6.2 in part (one OpenBLAS thread count, no OpenMP). Next: review/NEXT.md §7.
+## Current status
+R1.md §5 (the definition of done) and NEXT.md §6 (the state). Do not keep a status
+narrative here.
 
-**Session 9 (2026-11-27):** cleanup finished except 4.3/4.4 (patch stack, `__init__` split:
-after the maintainer's Windows run); tests retired by coverage (4.5); causal sets, the
-d-dimensional Minkowski diamond and lightweight plots are R1 (fields and other spacetimes
-parked in experimental/physics); docs truth pass done (every page's code runs, every public
-name has a page and a stub entry, the site builds); Phase 6 started: LAPACK column-major
-(F-108; solve / inv / det 1.6-1.8x NumPy, cholesky 2.4x), lstsq through gelsd, OpenBLAS
-timeout 18, element-wise normaliser rules; bugs F-105..F-114 (F-111 views are values: a
-maintainer question). Next: Phase 6 from the full atlas timing.
-
-**After session 3 (2026-11-24):** fixed F-001…F-006, F-024, F-025, F-028…F-030, F-033,
-F-034, F-035a, F-036…F-040, F-041a; precision_mode removed; lazy expression engine removed
-(eager operators, one structure resolver); Arnoldi on Spectra; streaming engine tested.
-Session 7: performance (thread-pool defaults, export, BLAS dot: benchmarks/parity.py mostly at
-parity), vectors = 1 x n matrices (F-058), exact integer dot/sum/trace (F-051), linear algebra
-on views and complex inputs (F-059..F-063: 5 silent wrong-result classes), user docs GPU-free.
-3,860 + 287 tests. Session 6: bit-plane investigation (features/BIT_PLANES.md), exact int
-matmul via BLAS (F-055), RAM storage 3× faster (F-057). Session 5: lazy L1/L2 (integer scale
-views, C ± Cᵀ closure over bits). Session 4: one class per structure, CUDA to experimental/.
-**Next:** PLAN Phase C, the operation atlas (features/ATLAS.md): every operation × dtype ×
-structure × view checked against NumPy and classified fast / slow / fallback, generated
-report + CI. Then Phase 4 from the atlas report, ASan re-run, docs truth pass (F-008).
-Features accepted: lazy evaluation (features/LAZY.md, Phase L), value bounds
-(features/VALUE_BOUNDS.md, Phase F1), atlas (features/ATLAS.md, Phase C).
+## Keeping the records healthy (session 13)
+The workspace grew to ~21,000 lines in two weeks, and decisions recorded in one file went
+stale in others. So:
+- **One governing page** (R1.md), short, edited in place. A maintainer decision changes R1.md
+  (and the Roadmap / docs it affects) in the same commit, plus one line in R1.md §8.
+- **NEXT.md is rewritten, not appended**, at the end of each session, under ~120 lines.
+- **LOG.md is the only append-only file**; keep an entry to what the next agent needs (what
+  changed, numbers, what is half-done), not a narrative.
+- **Code comments carry no session numbers or review ids**; commit messages do.
+- Before starting work, check that R1.md, NEXT.md and the Roadmap agree; fix drift first.
 
 ## When the overhaul is finished
 (ARCHITECTURE.md has moved into `documentation/internals/`.) FINDINGS.md becomes the

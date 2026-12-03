@@ -7,7 +7,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 
 ## Read before changing code
 - `documentation/internals/Architecture.md`: the architecture map (keep it true).
-- `review/README.md`: the ongoing review (plan, findings, log).
+- `review/R1.md`: **what R1 is, its definition of done and the work queue** (it governs).
+- `review/NEXT.md`: the current handoff (state, gates, working rules); `review/README.md`
+  for the rest of the review workspace.
 - `documentation/project/protocols/Adding Operations.md`: **the procedure for adding or
   changing an operation** (entry function + structure rules + normaliser + kernels with
   contracts; atlas and timing gates). Follow it.

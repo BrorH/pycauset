@@ -1,5 +1,9 @@
 # Codebase Review & Health Overhaul: Master Plan
 
+> **Session 13 (2026-12-03): `review/R1.md` now governs what is left.** This file keeps the
+> phases' detail as reference. Where it disagrees with R1.md (order, scope, the speed target
+> "0.9x NumPy on every cell", the open feature items now listed under R1.md §7), R1.md wins.
+
 **Goal:** every line of PyCauset reviewed, every claim in the docs true, the
 repository cleanly organized, and the engine "smooth as butter": no silent wrong
 answers, no hangs, NumPy-compatible where it claims to be, fast where it claims to

@@ -22,22 +22,25 @@ In scope:
   save / load.
 - Lightweight plots (`pc.vis`).
 
-Still to do before the release (review PLAN):
+Number types come in two tiers. The fast tier (bool, int8-int64, float32, float64,
+complex64, complex128) is optimized and held to NumPy's speed. The storage tier (unsigned
+integers, float16, complex32) stores data compactly and computes through a fast-tier type:
+correct, not tuned.
 
-- Cleanup: splitting the largest files, the remaining review findings (`review/FINDINGS.md`).
-- Speed: at least 0.9x NumPy in memory across the atlas (`review/atlas/TIMING.md`). Today
-  most dense operations are there; small-call overhead and some structured and complex32
-  cases are not.
-- Features: the derived-value cache (scalar and vector results, saved with the file, done;
-  matrix-valued results next, `review/features/DERIVED_CACHE.md`),
-  lazy expressions (`LAZY.md`), value bounds for exact integer result dtypes.
-- Release mechanics: tag a version, publish wheels for Linux, macOS and Windows, check
-  `pip install pycauset` in a fresh environment.
+The R1 workloads, which must beat NumPy: building and analysing causal orders (sprinkling,
+links, path and chain counts, intervals, longest chains, layers, dimension estimators) and the
+Pauli-Jordan matrix with its eigendecomposition. Causal sets bigger than RAM are the headline;
+the claim will state exactly which operations were measured at which sizes.
+
+Still to do before the release (the checklist is `review/R1.md`): the fast tier at NumPy
+speed, a causal-set benchmark, the two-tier build (smaller and faster to compile), the
+out-of-core measurements, readable code comments, and docs whose claims are re-measured.
+Nothing new is added to R1.
 
 ## Release 2: physics on causal sets (parked)
 
-Fields on causal sets (retarded and advanced propagators, the Pauli-Jordan function,
-Sorkin-Johnston vacuum), a spacetime library beyond flat Minkowski (curved and user-defined
+Fields on causal sets (retarded and advanced propagators as tuned workloads, the
+Sorkin-Johnston vacuum and entanglement entropy), a spacetime library beyond flat Minkowski (curved and user-defined
 spacetimes) and large propagator experiments. The code and its design documents are in
 `experimental/physics/` (plans in `experimental/physics/docs/plans/`); they come back into the
 package after Release 1.

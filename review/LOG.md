@@ -2126,3 +2126,31 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   stays resident, +222 MB) and passes with `quarantine_size_mb=0` or `128` (a chunk larger than
   the quarantine is released at once). asan.yml sets 128 MB; smaller freed chunks are still
   quarantined for use-after-free detection.
+
+## Session 13 (2026-12-03, maintainer's Windows machine): health check, R1 replanned
+- **Health check of the process.** The local checkout sat on `windows-testing`, 155 commits
+  behind `main` (moved to `main`). NEXT.md had grown to 418 lines with stale sections (its
+  reading order still said "LOG session 9"); README's status line said session 10; the
+  takeover note listed integer division A / B as pending although LOG (session 12) records
+  the maintainer's choice of A; the Roadmap's R1 goal was ">= 0.9x NumPy on every atlas cell",
+  which session 11's "causal-set hot paths first" decision never replaced, so the timing
+  table's 14,321 cells kept steering work toward rare cells (complex32 structured views,
+  closure pairs, unit vectors). review/ is ~21,000 lines; code comments hold ~270 session
+  numbers and ~150 review ids.
+- **Maintainer decisions** (R1.md §8): two dtype tiers (fast: bool, int8-64, float32/64,
+  complex64/128; storage: uint*, float16, complex32, computed through a fast-tier type); R1
+  workloads = order / counting + the Pauli-Jordan matrix and its eigendecomposition (not the
+  retarded propagator, actions, walks); bigger than RAM is the headline; done = R1.md §5
+  checklist including the fast tier at NumPy speed; no PyPI until R1 is finished; feature
+  freeze.
+- **New records layout:** `review/R1.md` governs (definition of done, queue); NEXT.md rewritten
+  to ~120 lines (the old one: `git show 4f3b2140:review/NEXT.md`); README rules for keeping
+  the records healthy; PLAN.md banner; Roadmap R1 section; CLAUDE.md points to R1.md;
+  TAKEOVER_WINDOWS.md removed (superseded by NEXT.md).
+- **Windows measurements (fresh MSVC Release build of 4f3b2140):** clean build 4.1 min wall
+  on 20 threads = 4,604 CPU-seconds; core DLL 105 MB, extension 12 MB. Heaviest units
+  85-115 s each: ScalarKernels* (per result dtype), Compare*Scalar*, CpuElementwise*,
+  ViewRead*. Suites: engine + blockmatrix 7,204 passed, 7 skipped, 0 failed (2.7 min).
+- Stale binaries in `python/pycauset/` (CUDA DLLs, MinGW runtime, an old libopenblas.dll and
+  libpycauset_core.dll) moved to `build/stale_package_binaries/` (ignored), so Windows cannot
+  load them instead of the new build.
