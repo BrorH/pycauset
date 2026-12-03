@@ -162,7 +162,12 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   (matmul operands, casts), a real matrix times a complex scalar without a complex product
   (float32 -> complex64 in the contiguous kernel: 0.27x -> 2.4x), decision 1 for computed scalar
   products (T * (inf + 1j) has 0 in its empty part), the closure pair into a dense result, and
-  the direct bit transpose of a causal matrix (LOG.md).
+  the direct bit transpose of a causal matrix (LOG.md). Final full timing (b1d102a): 3,169 of
+  14,321 cells below 0.9x, median 1.79x; causal panel 57 of 198 below, median 1.18x. The worst
+  families left (TIMING.md "Per operation"): `diagonal` (lead 4), bool symmetric matvec / vecmat
+  (0.04x: NumPy's bool @ bool is an OR with early exit, not comparable), integer and / or / xor
+  of transposed dense int8 / int16 (0.3-0.6x: the transposed read), complex32 structured
+  element-wise (lead 5).
   (8) Compile memory: every unit is at most 2.64 GB since the late session-12 splits
   (element-wise integer, compare, scalar kernels, CpuSolver's matrix-vector half); the rule is
   ~2.5 GB (Build System.md). Measure a unit with its compile_commands.json line under a
@@ -174,6 +179,10 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   everywhere (export, `M[i, j]`, compare, row reader, diagonals, sums; `structural_zero` in
   ViewValue.hpp), a documented deviation from NumPy. The diagonal-pair compare rule now holds
   for every factor.
+- **Watch (session 12):** CI's ASan job failed `test_repeated_large_allocations_do_not_accumulate`
+  once (68a58f9: 160 MB kept, limit 100; it passed on the commits before). ASan's quarantine
+  (256 MB by default) holds freed chunks. If it recurs, run the test under ASan with
+  `quarantine_size_mb=0` to tell the quarantine from a real leak.
 - **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
   (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
   `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so
