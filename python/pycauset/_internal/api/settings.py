@@ -200,6 +200,45 @@ def get_memory_pool() -> dict[str, int]:
     return {"limit": int(limit), "held": int(held)}
 
 
+def set_progress(enabled: bool) -> bool:
+    """Show progress for long calls: one updating line on stderr with the time left.
+
+    A call whose main loop runs longer than 5 seconds prints `pycauset: 37% after 1 min 10 s,
+    about 2 min 00 s left` and, when it ends, `pycauset: done in 3 min 10 s`. The fraction is of
+    the loop's items (rows, blocks), so the estimate is rough when they differ in cost. On by
+    default. Ctrl-C stops long calls either way.
+
+    Parameters
+    ----------
+    enabled : bool
+        True to show progress lines, False for none.
+
+    Returns
+    -------
+    bool
+        The previous setting.
+
+    Raises
+    ------
+    TypeError
+        `enabled` is not a bool.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    previous = pc.set_progress(False)   # quiet
+    pc.set_progress(previous)
+
+    See Also
+    --------
+    set_memory_reserve : how much RAM long calls leave free
+    """
+    if not isinstance(enabled, bool):
+        raise TypeError(f"set_progress: expected a bool, got {type(enabled).__name__}")
+    return bool(native._set_progress(enabled))
+
+
 def set_memory_reserve(limit: int | None) -> int:
     """Set the memory reserve: RAM that PyCauset leaves free for the rest of the machine.
 

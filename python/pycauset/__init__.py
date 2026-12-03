@@ -119,6 +119,7 @@ from ._internal.api.settings import (
     set_memory_pool,
     set_memory_reserve,
     set_memory_threshold,
+    set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
 from ._internal.thunks import StaleThunkError as StaleThunkError
@@ -252,6 +253,7 @@ _extra_exports = [
     "set_memory_pool",
     "get_memory_pool",
     "set_memory_reserve",
+    "set_progress",
     "get_memory_reserve",
     "matrix",
     "vector",

@@ -2207,3 +2207,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   258 s (unthrottled estimate ~205 s from n = 100,000). One forced pass on a 3.2 GB dirty view:
   6.7 s, working set 6.0 -> 0.04 GB; a clean pass 0.07 s. The reserve is the governor's safety
   margin, now public: `pc.set_memory_reserve` / `get_memory_reserve`.
+- **Ctrl-C and progress** (`core/LongRun.hpp`): ParallelFor's calling thread ticks after each of
+  its chunks (rate-limited to 100 ms): the bindings' poll checks Python's signals (GIL only for
+  that) and an interrupt throws `pycauset::interrupted` through ParallelFor's error path; loops
+  over 5 s report fraction and time left on stderr (`pc.set_progress`). Chunks ~16 per thread
+  (was 4; one was ~13 s in C @ C at n = 200,000). parity.py unchanged (11 / 12, save 0.85x as
+  before). Demo: 2D `C @ C` at n = 60,000 (~2 min; 2D orders are dense, n = 20,000 3.4 s):
+  "7% after 9 s, about 2 min 12 s left" ... "46% after 55 s, about 1 min 04 s left".
+  `tests/engine/test_long_runs.py`.

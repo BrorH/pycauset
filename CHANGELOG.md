@@ -9,6 +9,8 @@ milestone corresponds to **v0.6.1**.
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- Long calls stop on Ctrl-C (`KeyboardInterrupt`; only sprinkling did before), and calls running
+  longer than 5 seconds show their progress and the time left on stderr (`pc.set_progress`).
 - `pc.set_memory_reserve` / `pc.get_memory_reserve`: RAM PyCauset leaves free for the rest of the
   machine (10% of RAM, at most 2 GiB). Writing a result larger than RAM no longer freezes the
   machine: its pages go to disk as they are written, and kernels pause when free memory falls to

@@ -224,6 +224,7 @@ nav:
       - docs/functions/pycauset.set_memory_pool.md
       - docs/functions/pycauset.set_memory_reserve.md
       - docs/functions/pycauset.set_memory_threshold.md
+      - docs/functions/pycauset.set_progress.md
       - docs/functions/pycauset.set_num_threads.md
       - docs/functions/pycauset.show.md
       - docs/functions/pycauset.slogdet.md

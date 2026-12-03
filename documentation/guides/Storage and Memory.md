@@ -119,6 +119,11 @@ memory falls to the reserve: the machine slows to the disk's speed but stays usa
 operation interrupted by a shutdown or power loss starts again from the beginning (saved
 `.pycauset` files are safe: a save replaces the old file in one step).
 
+Long calls can be stopped with **Ctrl-C** (a `KeyboardInterrupt`; their temporary results are
+deleted), and a call whose main loop runs longer than 5 seconds shows one updating line on
+stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
+or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.
+
 - A `.pycauset-tmp` file holds the **payload bytes only**; the live Python object keeps its metadata.
 - It is not a `.pycauset` snapshot: to keep the data, call `save()`.
 

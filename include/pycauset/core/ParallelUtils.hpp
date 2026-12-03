@@ -1,4 +1,6 @@
 #pragma once
+#include "pycauset/core/LongRun.hpp"
+#include <chrono>
 #include "pycauset/core/WriteBehind.hpp"
 
 #include <vector>
@@ -143,10 +145,16 @@ void ParallelFor(size_t start, size_t end, Func func) {
     // loop (an n = 1024 element-wise op is 50-150 us). A worker that wakes once every chunk is
     // claimed leaves without calling `func`, so nothing touches the caller's stack after this
     // returns (F-005: `func` usually captures it by reference).
-    const size_t grain_size = std::max(size_t(1), range / (num_threads * 4));
+    // ~16 chunks per thread: the calling thread checks for Ctrl-C and reports progress after
+    // each of its chunks (core/LongRun.hpp), so a chunk is the latency of both (4 per thread
+    // made a chunk ~13 s in C @ C at n = 200,000). A claim is one atomic add.
+    const size_t grain_size = std::max(size_t(1), range / (num_threads * 16));
+    const auto started = std::chrono::steady_clock::now();
+    bool reported = false;
     struct Shared {
         std::atomic<size_t> next;
         std::atomic<size_t> in_flight{0};  // workers between a claim attempt and its chunk's end
+        std::atomic<size_t> done{0};       // items finished (progress)
         std::atomic<bool> failed{false};
         std::mutex error_mutex;
         std::exception_ptr error;
@@ -155,7 +163,8 @@ void ParallelFor(size_t start, size_t end, Func func) {
     shared->next.store(start);
     // One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
     // after the caller saw no worker in flight also sees every chunk claimed, or `failed`.
-    auto run_chunks = [shared, grain_size, end](const Func& f) {
+    // `reported`: the calling thread's (it ticks); null for workers.
+    auto run_chunks = [shared, grain_size, start, end, started](const Func& f, bool* reported) {
         Shared& st = *shared;
         for (;;) {
             // Below the memory reserve, wait for the write-behind before taking more work
@@ -174,6 +183,8 @@ void ParallelFor(size_t start, size_t end, Func func) {
             const size_t chunk_end = std::min(end, chunk_start + grain_size);
             try {
                 for (size_t j = chunk_start; j < chunk_end; ++j) f(j);
+                const size_t done = st.done.fetch_add(chunk_end - chunk_start) + (chunk_end - chunk_start);
+                if (reported) pycauset::core::long_run_tick(done, end - start, started, *reported);
             } catch (...) {
                 {
                     std::lock_guard<std::mutex> lock(st.error_mutex);
@@ -185,11 +196,12 @@ void ParallelFor(size_t start, size_t end, Func func) {
         }
     };
     for (size_t i = 0; i + 1 < num_threads; ++i) {
-        ThreadPool::instance().enqueue([run_chunks, func]() { run_chunks(func); });  // (its future is not waited for)
+        ThreadPool::instance().enqueue([run_chunks, func]() { run_chunks(func, nullptr); });  // (its future is not waited for)
     }
-    run_chunks(func);
+    run_chunks(func, &reported);
     // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere.
     while (shared->in_flight.load() != 0) std::this_thread::yield();
+    if (reported) pycauset::core::long_run_finish(started);
     if (shared->failed.load()) {
         std::lock_guard<std::mutex> lock(shared->error_mutex);
         std::rethrow_exception(shared->error);

@@ -1,11 +1,58 @@
 #include "bindings/bindings_common.hpp"
 
+#include <atomic>
+#include <cstdio>
+
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
+namespace {
+// Long calls (core/LongRun.hpp): the operation's calling thread checks Python's signals (Ctrl-C)
+// between chunks, holding the GIL only for that, and writes one updating progress line to stderr
+// for loops that run longer than 5 seconds (pycauset.set_progress).
+std::atomic<bool> g_progress_on{true};
+
+bool python_interrupt_pending() {
+    if (PyGILState_Check()) return PyErr_CheckSignals() != 0;
+    py::gil_scoped_acquire gil;
+    return PyErr_CheckSignals() != 0;
+}
+
+void format_seconds(double s, char* out, size_t n) {
+    const long t = static_cast<long>(s + 0.5);
+    if (t >= 3600) std::snprintf(out, n, "%ld h %02ld min", t / 3600, (t % 3600) / 60);
+    else if (t >= 60) std::snprintf(out, n, "%ld min %02ld s", t / 60, t % 60);
+    else std::snprintf(out, n, "%ld s", t);
+}
+
+void python_progress(double fraction, double elapsed, double remaining, bool done) {
+    if (!g_progress_on.load()) return;
+    char a[32], b[32], line[160];
+    format_seconds(elapsed, a, sizeof a);
+    if (done) {
+        std::snprintf(line, sizeof line, "\rpycauset: done in %s%-32s\n", a, "");
+    } else {
+        format_seconds(remaining, b, sizeof b);
+        std::snprintf(line, sizeof line, "\rpycauset: %3.0f%% after %s, about %s left   ", 100.0 * fraction, a, b);
+    }
+    const bool held = PyGILState_Check();
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    PySys_WriteStderr("%s", line);
+    if (!held) PyGILState_Release(st);
+}
+}  // namespace
+
 PYBIND11_MODULE(_pycauset, m) {
+    pycauset::core::set_interrupt_poll(&python_interrupt_pending);
+    pycauset::core::set_progress_report(&python_progress);
+    m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
+          "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
+          "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).
