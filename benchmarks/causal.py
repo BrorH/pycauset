@@ -1,0 +1,194 @@
+"""The R1 causal-set workloads, PyCauset against the best NumPy / SciPy route (review/R1.md §3).
+
+    python benchmarks/causal.py                      # default sizes
+    python benchmarks/causal.py --n 2000 8000 --eig-n 1000 2000 --d 2
+    python benchmarks/causal.py --only links eigvalsh
+
+Two groups:
+Lazy results (`C @ C` is a deferred product, `C - C.T` a view over C's bits) are forced with
+`pc.materialize` where the row is about computing them.
+
+* order and counting on a causal set sprinkled into the d-dimensional Minkowski diamond, at
+  the sizes `--n`;
+* the Pauli-Jordan matrix iD = (i/2)(C - C^T) (the 2D convention; other dimensions differ by
+  the scale and use the links) and its spectrum, at the sizes `--eig-n`.
+
+Each row is `numpy_time / pycauset_time` (above 1: PyCauset is faster), best of `--repeat`
+runs. The NumPy side is the fastest plain route a user would write: 0/1 matrices as float32
+for BLAS products (exact while counts stay below 2^24; float64 where they may not), bool for
+masks and counts, a Python loop of vector operations where NumPy has no kernel (chain ranks),
+`np.linalg` / `scipy.sparse.linalg` for the spectra. Inputs are prepared outside the timed
+calls. Informal wall-clock numbers: compare runs on one machine, with nothing else running.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import platform
+import time
+import warnings
+
+import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must be set first)
+
+if pc._numpy_imported_first:
+    raise SystemExit("causal.py: NumPy was imported before pycauset; run it as a script")
+pc._native._set_derived_cache(False)  # time the computation, not a cached answer
+warnings.simplefilter("ignore")  # the documented dtype warnings (bit counting) would flood the table
+
+import numpy as np  # noqa: E402
+import scipy.sparse.linalg as spla  # noqa: E402
+
+
+def best(fn, repeat):
+    t = float("inf")
+    for _ in range(repeat):
+        t0 = time.perf_counter()
+        fn()
+        t = min(t, time.perf_counter() - t0)
+    return t
+
+
+# --- NumPy routes -------------------------------------------------------------------------
+
+def np_sprinkle(n, d, rng):
+    """Uniform points in the unit-height diamond |t| + |x| <= 1, time-ordered, and their order."""
+    pts = np.empty((0, d))
+    while len(pts) < n:  # rejection from the bounding box
+        c = rng.uniform(-1.0, 1.0, size=(2 * n, d))
+        c = c[np.abs(c[:, 0]) + np.linalg.norm(c[:, 1:], axis=1) <= 1.0]
+        pts = np.vstack([pts, c])
+    pts = pts[:n]
+    pts = pts[np.argsort(pts[:, 0], kind="stable")]
+    C = np.zeros((n, n), dtype=bool)
+    for i0 in range(0, n, 512):  # blocks of rows: the full n x n x d broadcast would not fit
+        p = pts[i0:i0 + 512, None, :]
+        dt = pts[None, :, 0] - p[..., 0]
+        C[i0:i0 + 512] = dt * dt > np.sum((pts[None, :, 1:] - p[..., 1:]) ** 2, axis=-1)
+        C[i0:i0 + 512] &= dt > 0
+    return C
+
+
+def np_chain_ranks(Cb):
+    """rank[j] = length of the longest chain ending at j (C upper triangular)."""
+    n = Cb.shape[0]
+    rank = np.ones(n, dtype=np.int64)
+    for j in range(1, n):
+        col = Cb[:j, j]
+        if col.any():
+            rank[j] = rank[:j][col].max() + 1
+    return rank
+
+
+# --- the table ----------------------------------------------------------------------------
+
+ROWS = []
+
+
+def row(group, name, n, pc_fn, np_fn, repeat, note=""):
+    tp = best(pc_fn, repeat)
+    tn = best(np_fn, repeat) if np_fn is not None else float("nan")
+    ROWS.append((group, name, n, tp, tn, note))
+    ratio = tn / tp if tp > 0 else float("nan")
+    print(f"{group:<8} {name:<34} {n:>7} {tp * 1e3:>11.2f} {tn * 1e3:>11.2f} {ratio:>8.2f}  {note}", flush=True)
+
+
+def order_rows(n, d, repeat, only):
+    sp = pc.spacetime.MinkowskiDiamond(d)
+    cs = pc.causet(n=n, spacetime=sp, seed=1234)
+    C = cs.C
+    Cb = np.asarray(C)
+    Cf = Cb.astype(np.float32)
+    Cd = Cb.astype(np.float64)
+    ones_pc, ones_np = pc.ones(n, dtype="float64"), np.ones(n)
+    want = lambda k: not only or k in only  # noqa: E731
+
+    if want("sprinkle"):
+        row("order", f"sprinkle ({d}D)", n, lambda: pc.causet(n=n, spacetime=sp, seed=7),
+            lambda: np_sprinkle(n, d, np.random.default_rng(7)), repeat)
+    if want("relations"):
+        row("order", "relation count (fraction)", n, cs.relation_fraction,
+            lambda: np.count_nonzero(Cb), repeat)
+    if want("links"):
+        row("order", "links", n, cs.links, lambda: Cb & ((Cf @ Cf) == 0), repeat, "np: float32 sgemm")
+    if want("paths2"):
+        row("order", "C @ C (interval sizes)", n, lambda: pc.materialize(C @ C), lambda: Cf @ Cf, repeat,
+            "np: float32 sgemm")
+    if want("paths3"):
+        row("order", "C @ C @ C (3-chains)", n, lambda: pc.matrix_power(C, 3), lambda: Cd @ Cd @ Cd, repeat,
+            "np: float64 (counts > 2^24)")
+    if want("future"):
+        row("order", "future sizes (row sums)", n, lambda: C @ ones_pc, lambda: Cb.sum(axis=1), repeat)
+    if want("chain"):
+        row("order", "longest chain", n, cs.longest_chain, lambda: np_chain_ranks(Cb), max(1, repeat // 2),
+            "np: loop of vector ops")
+        row("order", "layers", n, cs.layers, lambda: np.argsort(np_chain_ranks(Cb), kind="stable"),
+            max(1, repeat // 2), "np: loop of vector ops")
+
+
+def pauli_jordan_rows(n, repeat, only, k):
+    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1234)
+    C = cs.C
+    Cd = np.asarray(C).astype(np.float64)
+    iD = 0.5j * (C - C.T)                     # complex128, a view over C's bits
+    iD_np = 0.5j * (Cd - Cd.T)
+    iD64 = (C - C.T).astype("complex_float32") * np.complex64(0.5j)
+    iD64_np = iD_np.astype(np.complex64)
+    A = 0.5 * (C - C.T)                        # the real antisymmetric D, for the Krylov solver
+    v_pc = pc.ones(n, dtype="complex_float64")
+    v_np = np.ones(n, dtype=np.complex128)
+    want = lambda key: not only or key in only  # noqa: E731
+
+    if want("pj_build"):
+        row("PJ", "build iD (complex128)", n, lambda: 0.5j * (C - C.T), lambda: 0.5j * (Cd - Cd.T), repeat,
+            "pc: a view over the bits")
+        row("PJ", "build iD, stored (complex128)", n, lambda: pc.materialize(0.5j * (C - C.T)),
+            lambda: 0.5j * (Cd - Cd.T), repeat, "pc: packed antisymmetric")
+    if want("pj_matvec"):
+        row("PJ", "iD @ v (complex128)", n, lambda: iD @ v_pc, lambda: iD_np @ v_np, repeat)
+    if want("eigvalsh"):
+        row("PJ", "eigvalsh(iD) complex128", n, lambda: pc.eigvalsh(iD), lambda: np.linalg.eigvalsh(iD_np), 1)
+        row("PJ", "eigvalsh(iD) complex64", n, lambda: pc.eigvalsh(iD64), lambda: np.linalg.eigvalsh(iD64_np), 1)
+    if want("eigh"):
+        row("PJ", "eigh(iD) complex128", n, lambda: pc.eigh(iD), lambda: np.linalg.eigh(iD_np), 1)
+        row("PJ", "eigh(iD) complex64", n, lambda: pc.eigh(iD64), lambda: np.linalg.eigh(iD64_np), 1)
+    if want("eigvals_skew"):
+        row("PJ", "eigvals_skew(D), all", n, lambda: pc.eigvals_skew(A, n), lambda: np.linalg.eigvalsh(iD_np), 1,
+            "np: eigvalsh(iD)")
+    if want("topk"):
+        row("PJ", f"top {k} eigenvalues (Krylov)", n, lambda: pc.eigvals_arnoldi(A, k, 2 * k + 1),
+            lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, nargs="+", default=[2000, 8000])
+    ap.add_argument("--eig-n", type=int, nargs="+", default=[1000, 3000])
+    ap.add_argument("--d", type=int, default=4, help="dimension of the sprinkled diamond (order rows)")
+    ap.add_argument("--k", type=int, default=20, help="eigenvalues for the Krylov row")
+    ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle relations links paths2 paths3 "
+                    "future chain pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
+    a = ap.parse_args()
+    only = set(a.only)
+
+    info = pc._native._blas_info()
+    print(f"{platform.system()} {platform.machine()}, {platform.python_version()}, NumPy {np.__version__}, "
+          f"OpenBLAS threads {info.get('threads')}, pycauset {pc.__version__}")
+    print(f"{'group':<8} {'operation':<34} {'n':>7} {'pycauset ms':>11} {'numpy ms':>11} {'np/pc':>8}")
+    order_keys = {"sprinkle", "relations", "links", "paths2", "paths3", "future", "chain"}
+    if not only or only & order_keys:
+        for n in a.n:
+            order_rows(n, a.d, a.repeat, only)
+    if not only or only - order_keys:
+        for n in a.eig_n:
+            pauli_jordan_rows(n, a.repeat, only, a.k)
+    ratios = [tn / tp for *_, tp, tn, _ in ROWS if tp > 0 and not math.isnan(tn)]
+    if ratios:
+        below = sum(r < 1.0 for r in ratios)
+        print(f"\n{len(ratios)} rows; geometric mean np/pc {math.exp(sum(map(math.log, ratios)) / len(ratios)):.2f}; "
+              f"{below} below parity")
+
+
+if __name__ == "__main__":
+    main()

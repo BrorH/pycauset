@@ -276,8 +276,8 @@ class CausalSet:
     def relation_fraction(self) -> float:
         """Fraction of element pairs that are causally related: ``R / C(n, 2)``.
 
-        This is a dimension-dependent statistic (≈ 1 in 0+1, 1/4 in 1+1, and
-        smaller in higher dimensions) and the basis of the Myrheim\u2013Meyer
+        This is a dimension-dependent statistic (1 in 0+1, 1/2 in 1+1, 1/10 in
+        3+1, smaller in higher dimensions) and the basis of the Myrheim\u2013Meyer
         dimension estimator.
         """
         if self._n < 2:

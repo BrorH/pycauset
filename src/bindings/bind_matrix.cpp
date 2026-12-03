@@ -656,8 +656,10 @@ void bind_matrix_classes(py::module_& m) {
         if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
             return std::shared_ptr<MatrixBase>(pycauset::convert(*mat, mat->get_data_type(), pycauset::Keep::Structure).release());
         }
+        // A deferred product: compute its storage now (through the runner, which releases the GIL).
+        if (const auto mp = mat->shared_mapper(); mp && mp->is_pending()) mp->ensure();
         return mat;
-    }, py::arg("matrix"), "The matrix with its elements stored (views and closures evaluated).");
+    }, py::arg("matrix"), "The matrix with its elements stored (views, closures and deferred products evaluated).");
     m.def("_debug_fill", [](MatrixBase& mat, py::array_t<std::complex<double>, py::array::c_style | py::array::forcecast> arr) {
         // Test-harness helper (tests/atlas/timing.py): write the stored entries of `mat` from a
         // logical array in one typed C++ loop, instead of n^2 Python `m[i, j] = v` calls.

@@ -74,18 +74,11 @@ explain.
 - Last full timing (Linux, TIMING.md): 3,169 of 14,321 cells below 0.9x NumPy, median 1.79x;
   causal-set cells 57 of 198 below, median 1.18x. Not yet split by tier.
 
-## 7. Details for R1.md queue item 1 (SIMD on MSVC)
-Every `__attribute__((target(...)))` fast copy is GCC / Clang only (`grep -rn 'target("' src
-include`), and under MSVC `cpu_has_avx2_f16c()` / `cpu_has_popcnt()` return false
-(CpuKernelsCommon.hpp), so Windows runs the baseline copies. In scope for R1 (fast tier,
-causal): POPCNT bit counts (norm(C), bit sums, bit x bit products, `and_count_hw`, the
-bool-vector bit matvec in CpuSolver.cpp), the packed matvec's AVX2 fused loop, the AVX2 min /
-max spans. Out of scope until after R1: the F16C half-precision copies. MSVC has no
-per-function target: put the AVX2 copies in their own units compiled with `/arch:AVX2`
-(set_source_files_properties), dispatch at run time (`__cpuid`), one templated definition
-shared by both copies; a header compiled under different flags keeps its functions static or
-in an anonymous namespace. Measure the causal panel before and after (`add_bits_avx2` is the
-model: hand-written intrinsics took `C @ C` at n = 3000 from 89.7 to 17.6 ms).
+## 7. Next: R1.md queue item 3 (two tiers)
+The design is `review/features/TIERS.md` (uint64 values >= 2^63 raise in arithmetic: decided).
+Measure before and after each migration step: clean-build CPU seconds (sum of `.ninja_log`
+object times), the core DLL's size, atlas green, `benchmarks/causal.py` no slower.
+(Item 1, SIMD on MSVC, was measured and closed in session 13: R1.md §6.)
 
 ## 8. Open leads that matter for R1 (numbers in the old NEXT §6)
 - Mixed-dtype dense element-wise (int8 + int16; int8 + int8 widened to int16 by value bounds):

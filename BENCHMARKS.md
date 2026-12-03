@@ -11,13 +11,46 @@ numbers are the honest state, not a goal.
 | `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `review/atlas/TIMING.md` |
 | `python benchmarks/parity.py` I/O rows | import from / export to NumPy, `save`, `load` + a full read |
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
-| `python benchmarks/scenario_benchmarks.py [--n N]` | causal-set workloads against NumPy's int64 and float32-BLAS routes |
+| `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
 
 Every script imports pycauset before NumPy and refuses to run otherwise (NumPy's own timings are
 otherwise skewed by its spinning BLAS threads, Performance Guide).
 
 Ratios are `numpy_time / pycauset_time`: above 1 means PyCauset is faster. Compare runs on
 the same machine only; BLAS timings differ a lot between machines and OpenBLAS builds.
+
+## Causal-set workloads (R1)
+
+`python benchmarks/causal.py --n 2000 8000 20000 --eig-n 1000 3000` on Windows 11, i9-10850K
+(10 cores, AVX2), 32 GB, MSVC build, NumPy 2.4.0 with its OpenBLAS, 2026-12-03. Order rows:
+a causal set sprinkled into the 4D Minkowski diamond. Pauli-Jordan rows: iD = (i/2)(C - C^T)
+of a 2D sprinkle. Ratio = NumPy time / PyCauset time; best of 3 (eigensolvers: one run).
+
+| operation | n = 2000 | n = 8000 | n = 20,000 | NumPy route |
+|---|---|---|---|---|
+| sprinkle | 154x | 289x | 305x | rejection sampling, blocked broadcast |
+| relation count (Myrheim-Meyer's input) | 1.4x | 17x | 25x | `count_nonzero` on bool |
+| links | 70x | 194x | 340x | float32 sgemm, mask |
+| `C @ C` (interval sizes) | 21x | 34x | 39x | float32 sgemm |
+| `C @ C @ C` (3-chains) | 14x | 12x | 10x | float64 dgemm (counts pass 2^24) |
+| future sizes (row sums) | 15x | 47x | 62x | `sum(axis=1)` on bool |
+| longest chain / layers | 21-27x | 143-152x | 258-295x | loop of vector ops |
+
+| Pauli-Jordan | n = 1000 | n = 3000 | NumPy route |
+|---|---|---|---|
+| build iD (a view over C's bits) | 263x | 1636x | dense complex128 |
+| build iD, stored (packed antisymmetric) | 21x | 15x | dense complex128 |
+| iD @ v | 1.9x | 9.6x | dense complex128 gemv |
+| eigvalsh, complex128 / complex64 | 1.31x / 1.70x | 1.16x / 2.12x | `np.linalg.eigvalsh` |
+| eigh, complex128 / complex64 | 1.31x / 1.63x | 1.06x / 2.16x | `np.linalg.eigh` |
+| eigvals_skew (all) | 1.41x | 1.17x | `np.linalg.eigvalsh(iD)` |
+| top 20 eigenvalues (Krylov on the bits) | 2.0x | 19x | `scipy.sparse.linalg.eigsh`, dense iD |
+
+Where the ratios are near 1, both sides run the same LAPACK routine (`?heevd`): PyCauset's
+full Pauli-Jordan spectrum is at NumPy's speed, not beyond it. (On this machine NumPy's
+complex64 solve is no faster than its complex128 one, which makes the complex64 ratios look
+better than the routine is.) A real skew-symmetric solver (iD is i times a real
+antisymmetric matrix) is the planned step past it (review/R1.md).
 
 ## Current numbers
 
@@ -68,8 +101,7 @@ atlas timing are still below parity (per-call overhead).
 
 - **Causal (bit) matrices:** one bit per relation, 8x smaller than a NumPy `bool` array and
   64x smaller than float64. `C @ C` adds packed bit rows and `C @ v` visits the set bits
-  (`scenario_benchmarks.py`: at n = 2000, `C @ C` 6 ms against NumPy's float32 BLAS 25 ms;
-  at n = 256 about even, where per-call costs dominate).
+  (`causal.py`, below).
 - **Structure:** identity and diagonal products, inverses and determinants are O(N) or
   O(1); triangular, symmetric and antisymmetric matrices store about half the elements; a
   lazy `C + C.T` is never written out.

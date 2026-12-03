@@ -2154,3 +2154,18 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - Stale binaries in `python/pycauset/` (CUDA DLLs, MinGW runtime, an old libopenblas.dll and
   libpycauset_core.dll) moved to `build/stale_package_binaries/` (ignored), so Windows cannot
   load them instead of the new build.
+- **R1 item 1 (SIMD on MSVC), measured and closed.** A second build with `/arch:AVX2` on every
+  unit (the ceiling of per-path dispatch), same machine, two alternating rounds: sprinkle 4D
+  n = 40,000 151 -> 121 ms, 2D 107 -> 95; `C @ C` 2D n = 8000 234 -> 194; `C^3` n = 8000
+  575-592 -> 524-553; `C.T @ C`, norm(C), bool bit matvec, int32 max, int16 + int16, packed
+  symmetric matvec, float64 A + A within noise (MSVC's `std::popcount` checks
+  `__isa_available` and uses POPCNT). Not ported; sprinkling's row kernel is a post-R1 lead.
+- **R1 item 2: `benchmarks/causal.py`** (replaces scenario_benchmarks.py): order / counting at
+  n = 2000 / 8000 / 20,000 and Pauli-Jordan at 1000 / 3000 against the best NumPy / SciPy
+  route. 42 rows, all above NumPy, geometric mean 18.8x; full Pauli-Jordan eigensolves 1.06-1.3x
+  in complex128 (the same `?heevd`). Table in BENCHMARKS.md.
+- Fixed on the way: `pc.materialize` returned a deferred product still pending (the first
+  benchmark run "timed" `C @ C` at n = 8000 in 0.16 ms); `astype` of a bit view went dense
+  (`(C - C.T).astype(complex64)`: the complex64 Pauli-Jordan matrix); `relation_fraction`'s
+  docstring said 1/4 in 1+1 (measured 0.498; 4D 0.100). Tests in test_regressions.py.
+- `review/features/TIERS.md`: the two-tier design (normaliser step, exactness, migration order).

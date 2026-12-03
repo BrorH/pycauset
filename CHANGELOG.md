@@ -200,6 +200,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `pc.materialize` computes a deferred product (`C @ C`, `A @ B`) instead of returning it still
+  pending.
+- `astype` of a view over a causal matrix's bits (`(C - C.T).astype("complex_float32")`) keeps
+  its structure (it came back dense: twice the memory of the packed result).
 - `CausalSet` validation counted two-step paths in uint8 and accepted intransitive orders
   with 256 or more such paths.
 - `pycauset.sum` returns `int` for integer/bool inputs (exact), `float` for real, `complex` for

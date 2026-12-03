@@ -285,8 +285,14 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     // A view over causal bits (k * C, C +- C.T, ...) in its own dtype, structure kept: its packed
     // result (the scalar kernel read it element by element: 0.5 * C at n = 2000 took 130 ms,
     // the packed copy 12; it is the K_R product's operand; session 11).
-    if (keep == Keep::Structure && dt == a.get_data_type())
-        if (const auto* v = dynamic_cast<const BitView*>(&a)) return v->materialized_copy();
+    // Into another dtype: that packed result, converted (the general path below writes a view over
+    // bits out dense, so (C - C.T).astype(complex64) lost its antisymmetric class).
+    if (keep == Keep::Structure)
+        if (const auto* v = dynamic_cast<const BitView*>(&a)) {
+            auto packed = v->materialized_copy();
+            if (dt == a.get_data_type()) return packed;
+            return convert(*packed, dt, keep);
+        }
     // Half-precision targets: the typed float64 / complex128 conversion (exact for every
     // source the old per-element path read exactly), then one rounding to half precision.
     if (dt == DataType::FLOAT16) {

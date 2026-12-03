@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from tests import value_bounds
-from tests.conftest import to_np
+from tests.conftest import requires_lazy, to_np
 
 # np.longdouble is float64 where the C long double is 64-bit (MSVC: Windows), a stored dtype there.
 _LONGDOUBLE_IS_WIDER = np.dtype(np.longdouble).itemsize > np.dtype(np.float64).itemsize
@@ -6305,3 +6305,32 @@ def test_bitwise_of_two_transposed_dense_matrices():
             want = f(a.T, b.T)
             assert got.dtype == want.dtype
             np.testing.assert_array_equal(got, want)
+
+
+@requires_lazy
+def test_materialize_computes_a_pending_product():
+    # pc.materialize returned a deferred product (C @ C, A @ B) still pending: its docstring
+    # promises a stored result, and a benchmark that forced C @ C with it timed nothing.
+    C = pc.causal_matrix(300, seed=3)
+    P = C @ C
+    assert P._pending
+    M = pc.materialize(P)
+    assert not M._pending and not M.is_lazy
+    Cn = to_np(C).astype(np.int64)
+    np.testing.assert_array_equal(to_np(M), Cn @ Cn)
+    A = pc.matrix(np.arange(300 * 300, dtype=np.float64).reshape(300, 300) / 1e4)
+    Q = pc.materialize(A @ A)
+    assert not Q._pending
+    np.testing.assert_allclose(to_np(Q), to_np(A) @ to_np(A))
+
+
+@pytest.mark.parametrize("dtype", ["int32", "float32", "float64", "complex_float32", "complex_float64"])
+def test_astype_of_a_bit_view_keeps_the_structure(dtype):
+    # (C - C.T).astype("complex_float32") came back dense: the complex64 Pauli-Jordan matrix took
+    # twice the memory of the complex128 one built as 0.5j * (C - C.T).
+    C = pc.causal_matrix(200, seed=4)
+    for view, cls in ((C - C.T, pc.AntiSymmetricMatrix), (C + C.T, pc.SymmetricMatrix),
+                      (0.5 * (C - C.T), pc.AntiSymmetricMatrix), (2 * C, pc.TriangularMatrix)):
+        out = view.astype(dtype)
+        assert isinstance(out, cls) and str(out.dtype) == dtype
+        np.testing.assert_array_equal(to_np(out), to_np(view).astype(to_np(out).dtype))
