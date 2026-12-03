@@ -5,6 +5,7 @@ it fully before doing anything, then the files it names. Nothing important lives
 previous conversation.
 
 ## 0. Session 13: on the maintainer's Windows machine (local)
+(The short version: `review/TAKEOVER_WINDOWS.md`.)
 Sessions 10-12 ran on a 4-core Linux cloud VM (noisy timings, costly page faults); CI covers
 Windows and macOS for correctness only. Do these on the Windows machine, in this order, each
 measured before and after on that machine:
