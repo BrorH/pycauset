@@ -51,7 +51,11 @@ jobs:
 
       - name: Run tests under ASan
         env:
-          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:verify_asan_link_order=0"
+          # quarantine_size_mb=128: a freed chunk larger than the quarantine is released at once.
+          # With the default 256 MB a freed 200 MB matrix stayed resident and
+          # test_repeated_large_allocations_do_not_accumulate failed (+150-220 MB; it passes with
+          # 0 or 128 under the same preloaded runtime; session 12). Smaller chunks are still held.
+          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:verify_asan_link_order=0:quarantine_size_mb=128"
           OPENBLAS_NUM_THREADS: "1"
         run: |
           LIBSTDCXX="$(find /usr/lib /lib -name 'libstdc++.so.6' 2>/dev/null | head -n1)"

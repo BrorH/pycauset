@@ -2120,3 +2120,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   mixed operands through the converting row readers (bounded_elementwise passes them unwidened
   on purpose, session 11). The atlas times one dtype per cell with small values, so TIMING.md
   does not show it.
+- CI's ASan job: `test_repeated_large_allocations_do_not_accumulate` failed on 68a58f9 and
+  b1d102a (+152 MiB). ASan's quarantine, not a leak: with the ASan runtime preloaded over the
+  normal build the test fails alone with the default quarantine (256 MB: a freed 200 MB matrix
+  stays resident, +222 MB) and passes with `quarantine_size_mb=0` or `128` (a chunk larger than
+  the quarantine is released at once). asan.yml sets 128 MB; smaller freed chunks are still
+  quarantined for use-after-free detection.

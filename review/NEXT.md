@@ -185,10 +185,11 @@ Counts at the last commit: 7,106 / 7,052 / 48 / 5 (no xfails left; ctest has the
   everywhere (export, `M[i, j]`, compare, row reader, diagonals, sums; `structural_zero` in
   ViewValue.hpp), a documented deviation from NumPy. The diagonal-pair compare rule now holds
   for every factor.
-- **Watch (session 12):** CI's ASan job failed `test_repeated_large_allocations_do_not_accumulate`
-  once (68a58f9: 160 MB kept, limit 100; it passed on the commits before). ASan's quarantine
-  (256 MB by default) holds freed chunks. If it recurs, run the test under ASan with
-  `quarantine_size_mb=0` to tell the quarantine from a real leak.
+- **Done (session 12, end):** CI's ASan job failed `test_repeated_large_allocations_do_not_accumulate`
+  (68a58f9, b1d102a): ASan's 256 MB quarantine kept a freed 200 MB matrix. asan.yml sets
+  `quarantine_size_mb=128` (LOG.md). Check that the next ASan run passes. A quick ASan check
+  without an instrumented build: `LD_PRELOAD="<libstdc++.so.6>:$(gcc -print-file-name=libasan.so)"`
+  over the normal build catches allocator-level problems (not out-of-bounds in our code).
 - **Watch (session 11):** one `PYCAUSET_LAZY=0 pytest tests/engine tests/blockmatrix` run hung
   (>10 min, killed before a stack dump) right after a rebuild; six later runs, five with
   `-o faulthandler_timeout=120`, passed in ~48 s. No lazy product exists with laziness off, so
