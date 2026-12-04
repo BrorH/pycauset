@@ -212,7 +212,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
             if len(first) > 0 and _is_sequence_like(first[0]):
                 raise TypeError("matrix(...) expects 1D or 2D input")
 
-            # Phase F integration: disambiguate block-grid construction.
+            # Block-grid construction:
             # - All elements are matrices -> BlockMatrix
             # - No elements are matrices -> dense data constructor
             # - Mixed matrices and scalars -> error

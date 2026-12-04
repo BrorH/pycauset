@@ -46,7 +46,7 @@ void CpuSolver::elementwise_multiply(const MatrixBase& a, const MatrixBase& b, M
 
 void CpuSolver::elementwise_divide(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     // Integer and bool division gives a float result (DType System §2.5): an integer result is a
-    // caller bug (the integer branches truncated and trapped on 0, C-17).
+    // caller bug (the integer branches truncated and trapped on 0).
     if (integer_result(result)) throw std::logic_error("CpuSolver::elementwise_divide: result dtype must be float or complex");
     detail::elementwise_div_float(a, b, result);
 }

@@ -416,8 +416,8 @@ template <typename T>
 inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in) {
     AssignmentValue<T> out;
     py::object value = value_in;
-    // Sequences and pycauset objects are array-likes, as in NumPy (they were rejected, 3.7
-    // C-5). Python values (lists, tuples) convert element by element with the element setter's
+    // Sequences and pycauset objects are array-likes, as in NumPy (they were rejected).
+    // Python values (lists, tuples) convert element by element with the element setter's
     // rules; arrays cast as NumPy's unsafe astype.
     const bool python_seq = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value);
     // A matrix of the target's dtype: the engine's typed copy (its view applied), not an export to
@@ -504,7 +504,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
         throw py::value_error("Assignment array rank must be 0, 1, or 2");
     }
 
-    out.scalar = py_to_element<T>(value);  // the element setter's conversion (3.7 C-5)
+    out.scalar = py_to_element<T>(value);  // the element setter's conversion
     out.is_scalar = true;
     return out;
 }
@@ -755,7 +755,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
             case S::DIAGONAL: return i == j;
             case S::SYMMETRIC:
             case S::HERMITIAN:
-            case S::SKEW_HERMITIAN: return j >= i;  // the Hermitian kinds were missing (C-7)
+            case S::SKEW_HERMITIAN: return j >= i;  // a skew-Hermitian diagonal is imaginary, not zero
             case S::ANTISYMMETRIC: return j > i;
             case S::TRIANGULAR: return lower ? (i > j || (diag_too && i == j)) : (j > i || (diag_too && i == j));
             default: return false;

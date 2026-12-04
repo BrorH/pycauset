@@ -575,7 +575,7 @@ bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, MatrixBa
 }  // namespace
 
 namespace {
-// --- Matmul kernels (Phase N.1). Each states the inputs it accepts; dispatch_matmul
+// --- Matmul kernels. Each states the inputs it accepts; dispatch_matmul
 // (src/math/LinearAlgebra.cpp) normalises every other operand to one of these contracts.
 // Common to all: no window (subview), no pending conjugation of complex values. Transposition
 // and scalar factors are read by the kernels (the result scalar is the product of the

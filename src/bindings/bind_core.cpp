@@ -483,7 +483,7 @@ void bind_core_classes(py::module_& m) {
         return pycauset::access_counter::g_count.load();
     });
 
-    // --- Lookahead protocol / IO accelerator (Phase F) ---
+    // --- Lookahead protocol / IO accelerator ---
     py::enum_<pycauset::core::AccessPattern>(m, "AccessPattern")
         .value("Sequential", pycauset::core::AccessPattern::Sequential)
         .value("Reverse", pycauset::core::AccessPattern::Reverse)

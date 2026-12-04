@@ -27,10 +27,10 @@ def _leaf_operand(x: Any) -> Any:
     - A thunk (the result of an earlier block operation) is evaluated: `(L @ R) @ R` raised
       TypeError, ThunkBlock has no operators.
     - A cut tile (`SubmatrixView`) of an engine leaf is the engine's slice: a zero-copy window of
-      a dense leaf, a dense copy of just the tile of a structured one (3.7 C-13; the whole leaf
+      a dense leaf, a dense copy of just the tile of a structured one (the whole leaf
       was written out first). The tile went through NumPy (export ceiling, two RAM copies), and
-      raised for structured leaves and for every element-wise op but `view + engine` (3.10
-      C-2, C-3). A tile of a nested grid is its sub-grid (`BlockMatrix[r0:r1, c0:c1]`).
+      raised for structured leaves and for every element-wise op but `view + engine`.
+      A tile of a nested grid is its sub-grid (`BlockMatrix[r0:r1, c0:c1]`).
     - A tile of anything else (a duck-typed matrix-like) has no engine form: TypeError. (It was
       copied element by element into a Python list-of-lists matrix.)
     """
@@ -715,7 +715,7 @@ def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockM
             def _compute(a0: Any = a0, b0: Any = b0) -> Any:
                 _try_io_prefetch(a0)
                 _try_io_prefetch(b0)
-                # Inputs and the result stay resident (C-11); comparisons take the leaves as they are.
+                # Inputs and the result stay resident; comparisons take the leaves as they are.
                 return _leaf_elementwise(a0, b0, op, None if op in _COMPARE_OPS else rdtype)
 
             out_row.append(ThunkBlock(rows=rows_u[i + 1] - rows_u[i], cols=cols_u[j + 1] - cols_u[j], compute=_compute,

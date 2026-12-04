@@ -229,7 +229,7 @@ inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase&
 
 inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, Arith op, bool reflected) {
     std::shared_ptr<MatrixBase> b;
-    // A 0-d array is a scalar of its dtype, as in NumPy (M + np.array(3.0) raised, 3.6 C-7).
+    // A 0-d array is a scalar of its dtype, as in NumPy (M + np.array(3.0) raised).
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;

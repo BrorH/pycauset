@@ -54,7 +54,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   `2.5 * K + 2.5 * K` at n = 1024 3.5 -> ~0.8 ms), and a symmetric or antisymmetric matrix
   under a factor compared with a scalar reads its stored rows (float32 `2.5 * S >= k`
   0.75 -> 0.22 ms). `sum` and `norm` of a bool symmetric matrix count its stored bytes (n = 1024
-  0.68 / 2.8 ms -> 0.05 ms).
+  0.68 / 2.8 ms -> 0.05 ms). `C + C.T` closures are written out eight cells per multiply from
+  C's bits (8x faster), and `&`, `|`, `^` of two of them and `~` of one the same way (n = 1024
+  0.29 -> 0.12 ms, NumPy's bool `&` 0.11).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

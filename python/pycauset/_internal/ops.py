@@ -44,7 +44,7 @@ def _traced(op: str, n_operands: int = 1):
 
 @_traced("matmul", 2)
 def matmul(a: Any, b: Any, *, deps: OpsDeps) -> Any:
-    # Phase F integration: BlockMatrix routing.
+    # BlockMatrix routing.
     # If either operand is a BlockMatrix, preserve 'once block, always block'
     # by returning a thunked BlockMatrix via block orchestration.
     from .blockmatrix import BlockMatrix, block_matmul
@@ -118,7 +118,7 @@ def elementwise(op: Any, a: Any, b: Any, name: str, *, deps: OpsDeps) -> Any:
     if _is_scalar(a, deps) and _is_scalar(b, deps):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
     if _is_block(a) or _is_block(b):
-        return op(a, b)  # block operators ("once block, always block"; it densified, 3.10 C-7)
+        return op(a, b)  # block operators ("once block, always block"; it densified)
     a = a if _is_scalar(a, deps) else _import_operand(a, deps=deps)
     b = b if _is_scalar(b, deps) else _import_operand(b, deps=deps)
     return op(a, b)

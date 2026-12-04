@@ -129,7 +129,7 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
 // The operands' storage is pinned first (shared_mapper() by value), so a
-// close() from another thread cannot free memory the kernel reads (3.7 C-4); the threading
+// close() from another thread cannot free memory the kernel reads; the threading
 // rule still holds (do not close or write an object another thread computes with). Nothing in
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
 template <typename F>

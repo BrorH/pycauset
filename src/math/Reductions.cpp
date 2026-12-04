@@ -530,7 +530,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     }
 
     // Integer / bit: exact, typed reads.
-    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op (3.6 C-6)
+    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
         const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;
@@ -664,7 +664,7 @@ static ReductionValue trace_eager(const MatrixBase& m) {
     const std::complex<double> f = m.get_scalar();
     const bool int_like = dt != DataType::BIT && !is_real_float_dtype(dt) && !is_complex_dtype(dt);
     ReductionValue out;
-    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op (3.6 C-6)
+    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
         const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;

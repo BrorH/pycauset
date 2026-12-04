@@ -445,7 +445,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     path = Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Internal BlockMatrix persistence (Phase E).
+    # Internal BlockMatrix persistence.
     # This is not part of the public API surface; it exists to support the
     # block-matrix roadmap without introducing a new file format.
     from .blockmatrix import BlockMatrix  # local import to avoid cycles
@@ -510,8 +510,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # Derived values (determinant, sums, norms, ...; review DERIVED_CACHE.md D.3) of the
         # storage being saved, keyed by view: the payload is that storage's bytes as they are.
         # (Windows and closures were written out above into a new object, which has none.)
-        # Object-valued ones (eigenvalue vectors, the inverse, eigenvectors, factorizations; PLAN
-        # D.4) are written after the payload as sections of the same container.
+        # Object-valued ones (eigenvalue vectors, the inverse, eigenvectors, factorizations)
+        # are written after the payload as sections of the same container.
         derived_objects: list[tuple[str, str, list[Any]]] = []
         if isinstance(payload_obj, deps.native.MatrixBase):
             derived = [list(e) for e in deps.native._derived_cache_export(payload_obj)]
@@ -529,7 +529,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta["n"] = int(causet_obj.n)
             meta["spacetime"] = {"type": "MinkowskiDiamond", "args": {"dimension": causet_obj.spacetime.dimension()}}
             meta["seed"] = int(causet_obj._seed)
-            meta["embedded"] = bool(causet_obj._embedded)  # coordinates exist (3.12 C-1)
+            meta["embedded"] = bool(causet_obj._embedded)  # coordinates exist
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = deps.native._structure_of(payload_obj)
@@ -564,7 +564,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             del meta["derived_engine"]
             derived_objects = []
         if "derived_engine" in meta:
-            # The payload's checksum: load trusts the derived values only for these bytes (3.9 C-3).
+            # The payload's checksum: load trusts the derived values only for these bytes.
             meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
         if derived_objects:
             end = payload_offset + payload_length
@@ -867,7 +867,7 @@ def _save_blockmatrix(
         # Write file (single-file container) atomically via temp + replace.
         payload_offset = _HEADER_BYTES
         payload_length = 0
-        tmp_path = _staging_file(path.parent, f".{path.name}.", ".part")  # unique (C-1)
+        tmp_path = _staging_file(path.parent, f".{path.name}.", ".part")  # a unique name per save
 
         with tmp_path.open("wb") as out_f:
             out_f.write(b"\x00" * _HEADER_BYTES)

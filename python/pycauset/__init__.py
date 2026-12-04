@@ -11,7 +11,7 @@ except ImportError:
 import os
 
 # Thread pools: PyCauset's own (core/ParallelUtils.hpp), its OpenBLAS and NumPy's own bundled
-# OpenBLAS share the cores (no OpenMP since PLAN 6.2). By default OpenBLAS spins ~2^28 cycles
+# OpenBLAS share the cores (the engine uses no OpenMP). By default OpenBLAS spins ~2^28 cycles
 # after a call, starving whichever pool runs next: a 1M-element dot took 1-4 ms instead of 0.1,
 # NumPy's own matmul ran 1.7x slower next to us. OpenBLAS reads the timeout once
 # when it loads, so it is set before the native module is imported (NumPy's OpenBLAS may already

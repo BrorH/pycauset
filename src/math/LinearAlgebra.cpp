@@ -1729,7 +1729,7 @@ bool mm_has_diagonal(const MatrixBase& m) {
 }  // namespace
 
 // Matrix product. One normaliser in front of a few kernels with declared contracts
-// (CpuSolver::matmul); review/PLAN.md Phase N.1. The result dtype is the resolver's. Rules:
+// (CpuSolver::matmul). The result dtype is the resolver's. Rules:
 //   R1 identity:   I @ X and X @ I are scalar operations on X.
 //   R2 bit-packed: bit @ bit counts paths (int32; strictly upper x strictly upper stays
 //                  triangular); bit @ dense float64/float32/int32/int16 keeps the bit operand packed.

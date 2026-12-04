@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <bit>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
 // triangular) matrix C, read straight from C's bits: LAZY.md L2b.
 //
@@ -27,6 +28,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -56,12 +58,41 @@ inline std::string bit_cell_key(T one, T zero) {
     }
 }
 
+// Byte j of the result is bit j of b's low byte (0 or 1): the byte copied into every lane,
+// each lane's own bit kept, then lane j + (0x80 - 2^j) reaches 0x80 exactly when its bit is set
+// (no carry leaves a lane).
+inline uint64_t bits_to_bytes(uint64_t b) {
+    uint64_t x = (b & 0xFFu) * 0x0101010101010101ull;
+    x &= 0x8040201008040201ull;
+    x += 0x00406070787C7E7Full;
+    return (x >> 7) & 0x0101010101010101ull;
+}
+
 // dst[b] = tab[bit b of w] for b < nb: a table index, not a branch (random bits mispredicted
 // half the time; packing C + C.T at n = 1024 was 1 ms of a 1.6 ms (C + C.T) * 2.5 with laziness
 // off).
 template <typename T>
 inline void spread_bits(const uint64_t* w, uint64_t nb, const T (&tab)[2], T* dst) {
-    for (uint64_t q = 0; q * 64 < nb; ++q) {
+    uint64_t q = 0;
+    if constexpr (sizeof(T) == 1) {
+        // One-byte cells eight at a time: tab[0] in every lane, xor'd with (tab[0] ^ tab[1]) in
+        // the lanes whose bit is set (per cell, a shift, a mask and a table load: ~X of an int8
+        // closure at n = 1024 0.16 ms, NumPy's bool not 0.05).
+        static_assert(std::endian::native == std::endian::little, "lane j is byte j in memory");
+        uint8_t t0, t1;
+        std::memcpy(&t0, &tab[0], 1);
+        std::memcpy(&t1, &tab[1], 1);
+        const uint64_t base = t0 * 0x0101010101010101ull, diff = static_cast<uint8_t>(t0 ^ t1);
+        for (; (q + 1) * 64 <= nb; ++q) {
+            const uint64_t word = w[q];
+            unsigned char* d = reinterpret_cast<unsigned char*>(dst + q * 64);
+            for (int b = 0; b < 8; ++b) {
+                const uint64_t v = base ^ (bits_to_bytes(word >> (8 * b)) * diff);
+                std::memcpy(d + 8 * b, &v, 8);
+            }
+        }
+    }
+    for (; q * 64 < nb; ++q) {
         const uint64_t word = w[q];
         const uint64_t lim = std::min<uint64_t>(64, nb - q * 64);
         T* d = dst + q * 64;

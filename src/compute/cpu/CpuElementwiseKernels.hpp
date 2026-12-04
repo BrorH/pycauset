@@ -1212,7 +1212,7 @@ void elementwise(const char* name, const MatrixBase& a, const MatrixBase& b, Mat
         } else {
             if constexpr (std::is_integral_v<T> && op == EwOp::Div) {
                 // Integer and bool division gives a float result (DType System §2.5): an integer
-                // result is a caller bug (the integer branches truncated and trapped on 0, C-17).
+                // result is a caller bug (the integer branches truncated and trapped on 0).
                 // (Not instantiated: no integer division kernel exists.)
                 throw std::logic_error("CpuSolver::elementwise_divide: result dtype must be float or complex");
             } else {

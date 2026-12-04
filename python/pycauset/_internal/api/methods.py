@@ -160,7 +160,7 @@ def _method_min(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _N
 
 
 def _value_bounds(self: Any) -> Any:
-    """``(lo, hi)``: the exact smallest and largest element (PLAN F1, value bounds). Kept with the
+    """``(lo, hi)``: the exact smallest and largest element. Kept with the
     object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
     complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
     an empty object."""

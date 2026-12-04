@@ -21,8 +21,8 @@ namespace pycauset_bindings {
 }
 
 // A value stored into a bool element: its truth value, as NumPy's bool assignment (B[0, 0] = 2.5
-// is True, = None is False). Only 0/1/False/True were accepted, a TypeError otherwise (review
-// 3.7 C-6: NumPy is the oracle).
+// is True, = None is False). Only 0/1/False/True were accepted, a TypeError otherwise (NumPy is
+// the oracle).
 inline bool coerce_bit_value(const py::handle& value) {
     const int t = PyObject_IsTrue(value.ptr());
     if (t < 0) throw py::error_already_set();

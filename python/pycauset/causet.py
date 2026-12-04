@@ -349,7 +349,7 @@ class CausalSet:
                 "to regenerate them from). Plot its matrix (plot_causal_matrix) instead."
             )
         if indices is None and self.n > 100000 and not force:
-            # (ValueError: it raised UserWarning, a Warning class, as an exception; 3.12 C-3.)
+            # (ValueError: it raised UserWarning, a Warning class, as an exception.)
             raise ValueError(
                 f"CausalSet has {self.n} elements. Retrieving all coordinates is expensive. "
                 "Use 'indices' to select a subset or set 'force=True' to proceed anyway."

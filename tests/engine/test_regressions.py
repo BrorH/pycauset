@@ -6723,3 +6723,28 @@ def test_dot_of_integer_unit_vectors_keeps_the_full_length_dtype(dtype):
             got, want = pc.dot(x, y), pc.dot(dx, dy)
             assert got == want and type(got) is type(want), (got, want, type(got), type(want))
             assert np.asarray(got).dtype == np.asarray(want).dtype
+
+
+def test_closure_cells_written_eight_at_a_time():
+    # One-byte closure cells are written eight at a time from each byte of C's bits (one multiply
+    # spreads eight bits to eight lanes): & | ^ of two C + C.T closures, ~ of one and every
+    # write-out of a closure. Wider cells keep the per-cell loop. Rows end inside a word, at a
+    # word edge and past it; factors keep int8 cells, wrap nothing and widen.
+    rng = np.random.default_rng(71)
+    for n in (1, 2, 63, 64, 65, 66, 127, 128, 129, 200, 513):
+        c = np.triu(rng.random((n, n)) < 0.4, 1)
+        d = np.triu(rng.random((n, n)) < 0.5, 1)
+        C, D = pc.causal_matrix(c), pc.causal_matrix(d)
+        u, w = (c | c.T).astype(np.int64), (d | d.T).astype(np.int64)
+        for k1, k2 in ((1, 1), (-3, 5), (40, -60), (300, 1)):
+            X, Y = (C + C.T) * k1, (D + D.T) * k2
+            x, y = np.asarray(X), np.asarray(Y)
+            np.testing.assert_array_equal(x.astype(np.int64), u * k1, err_msg=f"{n} {k1}")
+            np.testing.assert_array_equal(y.astype(np.int64), w * k2, err_msg=f"{n} {k2}")
+            for got, want in ((X & Y, x & y), (X | Y, x | y), (X ^ Y, x ^ y), (~X, ~x)):
+                assert got.dtype == pc.matrix(want).dtype, (n, k1, k2, got.dtype, want.dtype)
+                np.testing.assert_array_equal(np.asarray(got), want, err_msg=f"{n} {k1} {k2}")
+                assert type(got).__name__ == "SymmetricMatrix"
+            if X.dtype == "int8" and Y.dtype == "int8" and pc._native._get_lazy():  # (lazy off: no closures)
+                _ = X ^ Y
+                assert pc._debug_last_kernel_trace() == "cpu.bitwise.closure_pair"

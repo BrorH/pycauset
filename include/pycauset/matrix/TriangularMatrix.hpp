@@ -122,7 +122,7 @@ public:
     }
 
     T get(uint64_t i, uint64_t j) const {
-        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");  // C-8
+        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (is_transposed()) {
             // Transposed: Lower Triangular.
             // User gets (i, j). If i > j (lower), we map to (j, i) (upper).

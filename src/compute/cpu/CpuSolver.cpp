@@ -70,7 +70,7 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
     // Dense float64 / float32: fixed blocks of eight-accumulator sums in double, combined in
     // block order, so the result does not depend on the thread count (BLAS ddot splits across
     // its own threads) and no length goes through an int (BLAS lengths: a dot of
-    // 2^31 elements gave 0, C-12). The view factors multiply each value, as NumPy's dot of the
+    // 2^31 elements gave 0). The view factors multiply each value, as NumPy's dot of the
     // scaled vectors (a factor applied to the sum overflowed where the values did not).
     auto dense_dot = [&](const auto* x, const auto* y) -> double {
         const double fa = a.get_scalar().real(), fb = b.get_scalar().real();
@@ -490,7 +490,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     auto* vt = dynamic_cast<DenseMatrix<T>*>(&VT);
     auto* s = dynamic_cast<DenseVector<R>*>(&S);
     if (!A || !u || !vt || !s) return false;
-    if (!is_plain(in)) throw std::logic_error("svd kernel called with a view operand");  // (3.4 C-18)
+    if (!is_plain(in)) throw std::logic_error("svd kernel called with a view operand");
     debug_trace::set_last("cpu.svd.gesdd");
     const uint64_t m = in.rows(), n = in.cols();
     if (m == 0 || n == 0) {

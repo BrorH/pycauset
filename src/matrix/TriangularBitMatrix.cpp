@@ -134,7 +134,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     // written back by the kernel, so the windows saved nothing.)
     char* const base = static_cast<char*>(require_mapper()->get_data());
     const uint64_t n = rows();
-    const bool half = density == 0.5;  // fair coins 64 at a time; p = 0.50005 is not 0.5 (C-11)
+    const bool half = density == 0.5;  // fair coins 64 at a time; p = 0.50005 is not 0.5
     std::bernoulli_distribution dist(density);
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t row_len = (n - 1) - i;

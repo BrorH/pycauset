@@ -23,7 +23,8 @@ tools are `review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
 `BENCHMARKS.md` (repository root) lists the scripts and the current numbers. The two that
 matter most: `python benchmarks/parity.py` (headline ops; CI runs it, report-only) and
 `python -m tests.atlas.timing [op ...]` (every atlas cell against NumPy, written to
-`review/atlas/TIMING.md`).
+`review/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
+cells the same way and prints the kernels each one ran.
 
 ## Protocol
 

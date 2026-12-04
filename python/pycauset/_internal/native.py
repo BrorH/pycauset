@@ -62,7 +62,7 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
     except (ImportError, ValueError, OSError):
         pass
 
-    # The engine's BLAS (review PLAN 6.0): a development build links scipy-openblas64's DLL in
+    # The engine's BLAS (scipy-openblas64): a development build links scipy-openblas64's DLL in
     # place, so its directory must be searched. A wheel vendors the DLL (delvewheel), found first
     # through the directories above; scipy_openblas64 is then usually absent, which is fine.
     try:

@@ -2542,3 +2542,51 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   - *Integer `-K.T`* (antisymmetric int8, timing's lazy off): 0.24 ms against `-K` 0.05: with
     laziness off the negation of the factor view is computed eagerly by the integer scalar
     kernels, which do not fold a view's factor into the operation for packed storage.
+- **Item 6: the full atlas timed again on Linux (after 1c7fa13; same 4-core VM, one process
+  per operation, 51 min).** Fast tier 9,063 cells. **Every operation's median passes the gate**
+  (lowest: solve 0.92, eig 0.95, lstsq 0.96; matmul 0.86 -> 1.03, matrix_power 0.77 -> 1.03,
+  diagonal 0.51 -> 1.04 since the baseline 3930aaf); **154 fast-tier cells below 0.5x (444 in
+  the baseline).** The atlas snapshot regenerated in faf0768 moved 148 cells from fast to
+  written-out and 47 back, so the two runs' cell sets differ slightly. The 154 by cause:
+  - packed matrix-vector products (matvec 23, vecmat 17; complex64 26 of them): the kernel
+    needs about twice NumPy's instructions without FMA (the measured-and-not-changed entry
+    above): a maintainer question;
+  - 27 calls under 0.2 ms (int8 compares, ~, -, scalar ops and outer at 0.03-0.15 ms against
+    NumPy's 0.01-0.09; max of int8 vectors): allocation, page faults of the result and waking
+    the pool are most of it;
+  - 16 complex64 symmetric-family matrices under a scalar op with a view (`H * 1j` of a scaled
+    or conjugated H, `k - S` of a scaled S: 1.2-1.8 ms against 0.6, all at 0.34-0.50x);
+  - 8 bitwise ops of bool `C + C.T` closures (fixed below), 7 of integer antisymmetric
+    matrices under `.T` (`&`, `|`, `^` at 0.43-0.50x: int32 1.0 ms against 0.45), 8 bool
+    operands divided or scaled into floats (bits expanded to float: `/` 2.7-3.7 ms against
+    1.1-1.2, `* 2.5` 1.5 against 0.65-0.7);
+  - 48 others, 1-7 per operation: div of float32 triangle / antisymmetric views (1.2 ms
+    against 0.45), eq / lt of scaled antisymmetric float matrices (1.0-1.5 ms against
+    0.34-0.65; the two-pass compare), eq of complex dense `.T` (5 ms against 2), matmul of
+    conjugated complex64 triangles (2.2-2.4 ms against 0.96) and of antisymmetric operands
+    under `.T` (0.4-0.5x), sub of complex64 dense `2.5 * A` (2.9 ms against 1.0), rdiv of a
+    complex64 unit vector under a factor (7.5 ms against 2.3), 4 complex64 diagonals of ~4 us.
+    Some are noise of the VM (int16 / int64 `.T` cells at 0.43-0.48x).
+- **Closure cells written eight at a time.** `spread_bits` (BitClosureMatrix.hpp) wrote a
+  closure's one-byte cells one at a time (a shift, a mask and a table load each); each byte of
+  C's bits now becomes eight cells in one multiply (`bits_to_bytes`: the byte copied into every
+  lane, each lane's own bit kept and carried to the lane's top), xor'd onto the cell values.
+  Standalone, 2^20 cells on one thread: 0.82 -> 0.10 ms. Every write-out of an int8 closure
+  goes through it (export, laziness off, an operation without a closure path), and so do `~` of
+  one; & | ^ of two closures (`closure_table`, Bitwise.cpp) use the same lanes for their
+  two-bit table (xor-affine in the two bits: t00 ^ x (t00 ^ t10) ^ y (t00 ^ t01) ^ xy (...)).
+  Atlas cells (harness's measurement): `&`, `|`, `^` of bool `C + C.T` 0.29 -> 0.115 ms (0.4x
+  -> 1.0x NumPy), `~` 0.16 -> 0.085 ms (0.3x -> 0.6x; the rest is the result's allocation).
+  Atlas timing rerun of & | ^ ~: their 8 bool-closure cells left the list; fast-tier cells
+  below 0.5x 154 -> 145. Test: `test_closure_cells_written_eight_at_a_time` (n across word
+  edges, factors that keep, and widen, int8 cells, against NumPy and the kernel trace).
+- **`python -m tests.atlas.cell op structures dtypes views`:** chosen cells timed as the timing
+  pass times them (one `cell_inputs` in timing.py for both), with the kernels each one ran: the
+  tool behind every "cellprof" number in tonight's entries.
+- **Gates at the handover (Linux):** engine + blockmatrix 7,366 passed / 7 skipped (the two
+  Ctrl-C tests failed under load and the stub check before the stub was regenerated: all
+  pass alone); lazy off 7,311 / 62; atlas 48; ruff, stub check, strict mkdocs clean.
+- **Code comments:** the last review ids (C-N, "3.x C-y") and PLAN section references in
+  src/, include/ and python/ (26 + 11) removed, each explanation kept; R1.md's readable-code box
+  checked. CLAUDE.md no longer says the engine uses OpenMP (its own pool since the switch away
+  from OpenMP; only `-fopenmp-simd`).

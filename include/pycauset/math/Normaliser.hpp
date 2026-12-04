@@ -1,5 +1,5 @@
 #pragma once
-// The operand normaliser (review PLAN N.1b, review/features/NORMALISER.md): an operand brought,
+// The operand normaliser (review/features/NORMALISER.md): an operand brought,
 // once, to the cheapest form the kernels of an operation read in bulk. The entry functions call
 // it; kernels state the forms they take and throw on anything else (no element-by-element path).
 

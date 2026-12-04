@@ -1,6 +1,6 @@
 # PyCauset: notes for agents and contributors
 
-PyCauset is "NumPy for causal sets": a C++20 engine (pybind11, OpenBLAS/LAPACK from scipy-openblas64, OpenMP) with
+PyCauset is "NumPy for causal sets": a C++20 engine (pybind11, OpenBLAS/LAPACK from scipy-openblas64, its own thread pool) with
 specialised matrix types (bit-packed causal matrices, triangular, symmetric, diagonal, …) for
 every dtype, behind a NumPy-like Python API. NumPy is the oracle for values and dtypes, never a
 backend. Pre-alpha: no backwards compatibility; removed things are removed with their docs.
@@ -41,6 +41,7 @@ PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cachepr
 PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x structure x view
 PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md
 PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, review/atlas/TIMING.md
+PYTHONPATH=python python -m tests.atlas.cell op structures dtypes views  # chosen cells + their kernels
 PYTHONPATH=python python tools/gen_stub.py               # after a binding change: the stub's classes
 PYTHONPATH=python python tools/gen_api_docs.py           # after a docstring change: the function pages
 ```

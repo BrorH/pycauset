@@ -36,8 +36,7 @@ def _warn(message: str, category: type) -> None:
 def _engine_subset(causet: CausalSet, indices) -> np.ndarray:
     """The causal sub-matrix on `indices` (all elements when None) as a NumPy bool array. The
     selection runs in the engine, so only the sub-matrix is exported: the whole matrix was
-    exported first (as int64 for the heatmap: 22 GB at n = 50,000 for a 2000^2 image, review
-    3.12 C-2)."""
+    exported first (as int64 for the heatmap: 22 GB at n = 50,000 for a 2000^2 image)."""
     C = causet.C
     if indices is not None:
         C = C[list(indices)][:, list(indices)]
@@ -108,7 +107,7 @@ def _boundary_traces(paths, dim: int):
     traces = []
     for b in paths:
         b = np.asarray(b, dtype=float)
-        if b.ndim != 2 or b.shape[1] < dim:  # a spacetime's bug: it was dropped silently (C-6)
+        if b.ndim != 2 or b.shape[1] < dim:  # a spacetime's bug: it was dropped silently
             raise ValueError(f"spacetime boundary path of shape {b.shape} does not fit a {dim}-D embedding")
         if dim == 2:
             traces.append(go.Scatter(
@@ -300,7 +299,7 @@ def plot_hasse(
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
 
-    if indices is not None:  # the Hasse diagram of the induced sub-order (said so: C-4)
+    if indices is not None:  # the Hasse diagram of the induced sub-order (the docs say so)
         from . import causal_matrix
 
         coords = causet.coordinates(indices=indices)

@@ -150,6 +150,25 @@ def _build_fast(structure, dtype, a, seed):
     return m
 
 
+def cell_inputs(name, structure, dtype, view):
+    """A cell's size, PyCauset operands (x, y: views built lazily) and NumPy references (a, b),
+    with the atlas's vector and right-hand side set up for it (y, b are None for one operand)."""
+    op = A.OP_BY_NAME[name]
+    n = N_QUADRATIC if op.o_n2 else N_CUBIC
+    seed = zlib.crc32("/".join((name, dtype, structure)).encode()) % 1000
+    outer = name == "outer"  # an n^2-element vector pair is an n^4 result
+    x, a, xdt = _operand(structure, dtype, view, seed, n, op.linalg, outer)
+    y, b, _ = (_operand(structure, dtype, view, seed + 1, n, op.linalg, outer)
+               if op.arity == 2 else (None, None, ""))
+    vref = A._values(xdt if xdt in A.DTYPES else "float64", (a.shape[-1],), seed + 7)
+    A.DT[0] = xdt
+    A.VEC[x.dtype] = pc.vector(vref, dtype=xdt) if xdt in A.DTYPES else None
+    A.VEC_REF[xdt] = vref
+    rhs = np.linspace(-1, 1, a.shape[0])
+    A.RHS[0], A.RHS_REF[0] = pc.vector(rhs), rhs
+    return n, x, y, a, b
+
+
 def _rss_mb() -> int:
     """Current resident memory (MB): the progress line shows leaks before the OOM killer does."""
     try:
@@ -188,20 +207,10 @@ def main(argv=None) -> None:
     for i, c in enumerate(cells):
         op = A.OP_BY_NAME[c.op]
         n = N_QUADRATIC if op.o_n2 else N_CUBIC
-        seed = zlib.crc32("/".join((c.op, c.dtype, c.structure)).encode()) % 1000
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                outer = c.op == "outer"  # an n^2-element vector pair is an n^4 result
-                x, a, xdt = _operand(c.structure, c.dtype, c.view, seed, n, op.linalg, outer)
-                y, b, _ = (_operand(c.structure, c.dtype, c.view, seed + 1, n, op.linalg, outer)
-                           if op.arity == 2 else (None, None, ""))
-                vref = A._values(xdt if xdt in A.DTYPES else "float64", (a.shape[-1],), seed + 7)
-                A.DT[0] = xdt
-                A.VEC[x.dtype] = pc.vector(vref, dtype=xdt) if xdt in A.DTYPES else None
-                A.VEC_REF[xdt] = vref
-                rhs = np.linspace(-1, 1, a.shape[0])
-                A.RHS[0], A.RHS_REF[0] = pc.vector(rhs), rhs
+                _, x, y, a, b = cell_inputs(c.op, c.structure, c.dtype, c.view)
                 pc._native._set_lazy(False)  # time the work, not a deferred result
                 try:
                     with np.errstate(all="ignore"):
