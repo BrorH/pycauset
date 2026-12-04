@@ -2995,3 +2995,99 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the last table: ~0.75x). `int_factor_value` is the one statement of the rule, used by the
   element and the span form. Rows of integer storage under an integer factor read through
   the same span. Test: `test_integer_storage_under_integer_factors_reads_by_span`.
+- **Documentation audit (maintainer asked for the state, 2026-12-04; nothing changed yet).**
+  History: since the last commit before the review (046c5ab, 2026-09-03) the docs went from
+  21,720 lines in 265 pages to 11,018 in 176 (135 pages deleted, 41 added); 173 of 176 pages
+  were edited since 2026-11-01; by blame 49% of today's lines predate November, 44% are
+  November's, 7% December's. Of 446 commits since 2026-11-01 that change engine or Python
+  code, 196 (44%) also change documentation/, README or BENCHMARKS, 354 tests, 408 review/.
+  Machine-checked: the Python blocks of README, the guides and 123 of 142 API pages run
+  (test_doc_snippets); the 92 function pages are generated from docstrings and tested
+  current; class pages name every public member; mkdocs --strict resolves links. A static
+  check of 208 `pc.*` names, 227 repository paths and 477 C++ identifiers quoted in the docs
+  found no dead reference in a tracked page (the hits were submodules loaded on demand and
+  sentences about history). Not checked by any machine: prose.
+  **Sampled prose audit** (three read-only reviewers, claims settled against code and tests;
+  25 pages, chosen for old text or for being read first): 396 claims, 323 true, 46 false, 11
+  stale references, 16 not settled by reading. Wrong or stale per page / claims checked:
+  Matrix Guide 11 / 27, Vector Guide 7 / 21, Linear Algebra Operations 5 / 24, Numpy
+  Integration 3 / 18, Causal Sets 2 / 18, Saving and Loading 2 / 11, Quickstart 2 / 14,
+  Analyzing a Causal Set 1 / 12, Performance Guide 1 / 17, index.md 1 / 11, NxM Support 0 /
+  14, Installation 0 / 11; Architecture 3 / 21, Codebase Structure 3 / 17, Storage Semantics
+  3 / 12, Compute Architecture 2 / 19, Memory and Data 1 / 19, Container Format 1 / 14, Block
+  Matrices 0 / 17; Roadmap 3 / 15, Documentation Protocol 2 / 9, NumPy Alignment Protocol 2 /
+  12, Public API Contract 1 / 15, Contributing 1 / 21, Pre-alpha Policy 0 / 7.
+  The items (doc line: what the code has):
+  *Matrix Guide:* L13 identity "square-only" (rectangular exists); L35 points at a support
+  matrix removed from DType System.md; L48 "dtype required" (default float64); L247
+  "unsupported: slicing structured types" (supported, and L157-162 says so); L251 offset
+  views rejected by matmul / qr / lu / inverse (tested to work for inv, matmul); L259-269
+  promotion "Dense > TriangularFloat > Integer > Bit" and causal @ causal dense int32 (stays
+  triangular, int8 / int16 / int32 by n); L277 dense matmul "IKJ" (BLAS gemm); L328
+  `.raw_tmp` (a `.part` file); L348 class repr; L404 parallel "for N > 5000" (from 32 items);
+  L410-413 "Block Gauss-Jordan", "Block Skew-Lanczos" (LU; dense zheevd).
+  *Vector Guide:* L23 `native.asarray` import path (none); L46 NumPy constructors on vector
+  classes (only `DenseVector(n, dtype)`); L60 "dtype must match" (it casts); L75-76 unit-vector
+  arithmetic writes a dense float64 vector (proxies, own dtype); L141 transposing "creates a
+  new file" (shares storage, a flag); L159-160 integer dot "128-bit accumulation" (raises past
+  64 bits); L182 outer "float64" (NumPy's multiply dtype, value bounds).
+  *Linear Algebra Operations:* L3, L112 "routing knobs", "device routing" (no such API); L67
+  faster solves on triangular matrices (`solve_triangular` calls `solve`); L80 "`lu` factors
+  square matrices" (any m x n); L120 slices of structured types are dense copies (principal
+  windows keep the class); L140 offset views rejected (they pass inv, matmul, solve, pinv,
+  det).
+  *Numpy Integration:* L172 `np.add(pc_obj, np_obj)` converts (raises: `__array_ufunc__ =
+  None`, as L58 says); L20-23 "import is one copy" (`np.ascontiguousarray` first: two for a
+  non-contiguous array); L125 `npz_key` "first key" (alphabetically first). *Saving and
+  Loading:* L57-62 snapshots live in the backing directory (at the given path); L43 `npz_key`.
+  *Causal Sets:* L69, L71 the causal matrix is "backed by a file on disk" (RAM below the
+  threshold; L75-76 says so); L47 "AVX-512/NEON popcount" (no NEON). *Analyzing:* L15 "the
+  constructor already validated it" (only for a supplied `matrix=`). *Quickstart:* L14
+  "PyCauset warns when it happens" (no import-time warning); L44 "int16 for n <= 32,769" on
+  an n = 5 example (int8 to n = 129). *Performance Guide:* L82 `pc.last_io_trace(op)` (None
+  unless `pc.set_io_trace(True)`). *index.md:* L34 "spacetimes, sprinkling, fields, plots"
+  parked (sprinkling and plots are in R1).
+  *Architecture:* L61-67, L71-85 results are computed when the operation runs except the bit
+  views (dense and bit products are deferred too: `lazy_product`, `reordered_product`,
+  LinearAlgebra.cpp; the Lazy Evaluation guide has it); L68 `PYCAUSET_LAZY=0` turns laziness
+  off (only tests/conftest.py reads it; the engine's switch is `_native._set_lazy`); L41 "16
+  dtypes" (15; R1.md says 16 too). *Codebase Structure:* L27 a "CPU worker" gtest (deleted);
+  L33 export / API-surface tools (deleted: tests/engine/test_api_surface.py); L49-53 `A @ B`
+  as always eager. *Compute Architecture:* L30 matrix-vector in CpuSolver.cpp
+  (CpuSolverMatvec.cpp); L88-89 chunk `range / (threads * 4)` (`* 16`). *Memory and Data:*
+  L58-63 `get_memory_threshold()` (`placement_threshold()`, a per-thread override).
+  *Container Format:* L139 "Load is O(1)" (a file with derived values is hashed whole).
+  *Storage Semantics:* L24 a loaded file cannot be replaced on Windows (it can:
+  _internal/fs.py, test_file_replace.py); L26 block matrices "committed by directory renames"
+  (the parent file's rename); L28 "Load is O(1)".
+  *Roadmap:* L3-4 the working plan is PLAN.md (R1.md governs); L35-39, L57 out-of-core
+  measurements, residency, eigensolver passes, readable comments as open or later (done in
+  R1). *Documentation Protocol:* L42 every source file starts with a header block (not so,
+  not enforced); L55 edit `docs/functions/` by hand (generated: tools/gen_api_docs.py).
+  *NumPy Alignment Protocol:* L55 `axis` "future" (`sum` has it); L64 vectors are 1-D (`v.T`
+  is (1, n)). *Public API Contract:* L22 internals live in a private namespace
+  (`pycauset.MemoryGovernor` is public). *Contributing:* L103-109 fork and pull request (the
+  process is push to `main`); it also welcomes features (feature freeze) and lists macOS.
+  Not described by the internals pages at all: lazy products and pending storage, the RAM
+  buffer pool, the placement extras (cgroup budget, `set_memory_reserve`), value-bounds dtype
+  selection and the dtype tiers, the newer math units (Decompositions, Normaliser, Compare*,
+  Conversions, ScalarKernels*, CpuSolverMatvec). Outside the docs: CHANGELOG.md says R1
+  "corresponds to v0.6.1"; Quickstart and Installation lead with `pip install pycauset`,
+  which is v0.7.1 of 2026-09-03 until R1 uploads. Local only (git-ignored, not in the repo):
+  `documentation/dev/Agent Bootstrap.md` with 25 dead paths.
+  Reading: the pages rewritten to the code in the November truth pass hold (Block Matrices,
+  the container layout, NxM, most of the internals); the errors are (1) legacy paragraphs in
+  three guides that the pass did not rewrite, (2) internals pages behind the features added
+  after the pass, (3) project pages that disagree with R1.md / CLAUDE.md. 27 hand-written
+  pages were not sampled (8 guides: User Guide, Storage and Memory, Lazy Evaluation, Advanced
+  Usage, Examples, Visualization, Value Bounds, the guides' index; 12 internals pages, among
+  them Out of Core, DType System, Algorithms, Build System, Warnings & Exceptions; 7 project
+  pages, among them Adding Operations and Adding Types), nor the prose of the 23 class pages.
+- **The fourth full Windows timing run** (the engine of ae76251, one run, 62 minutes): **PASS**,
+  no operation below the median (lowest `diagonal` 0.97, then `eig` 1.17) and no fast-tier
+  cell below 0.5x of 9,063; 1,160 of 14,356 cells below 0.9 (1,342 in the second run). The
+  lowest cells outside the bool products: int8 antisymmetric `eq` / `lt` 0.55-0.61 (0.36 ms,
+  NumPy 0.20), int64 `max` / `min` of triangles and symmetric matrices 0.60-0.62 (0.25 ms,
+  NumPy 0.15); 5 cells below 0.6, 63 below 0.7. Measured with the value-range memory off, the
+  stricter way (the maintainer's decision of the same day times with it on; the harness
+  follows). The sanitizer run of f7efa2a (the lanes, the diagonal reader) is green.

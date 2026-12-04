@@ -11,6 +11,10 @@ session 13 9cedd39 (machine notes, how to open the n = 10^6 file); session 14 ec
    everything else in `review/`. §7 is the after-R1 list: do not start anything on it.
 3. This file. 4. For the item you pick up only: the protocols (`Adding Operations.md`,
    `Adding Types.md`), `documentation/internals/Architecture.md`, the item's LOG.md entries.
+   **Architecture.md is behind in places until R1's docs step** (LOG.md, "Documentation
+   audit"): products can be deferred (`lazy_product`, `reordered_product` in
+   LinearAlgebra.cpp; the Lazy Evaluation guide has it), `PYCAUSET_LAZY` is read by the tests
+   only (the engine's switch is `_native._set_lazy`), and it does not mention the buffer pool.
 
 ## 2. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks. CI runs
@@ -65,18 +69,17 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   ...`) replaces those ops' rows in TIMING.md (`--tag win`: TIMING_WIN.md).
 
 ## 6. State (end of session 15, Windows)
-- **CI:** 8d2f77b (the fix of a compiler crash on CI's Windows runner, LOG.md) is green on
-  Linux and Windows. **Check the last commit's runs**, the sanitizers above all: the only
-  sanitizer run that finished on session 15's kernels is 11e4728's (green); the last commit
-  changes the packed matrix-vector kernel and the diagonal reader. macOS is out of R1 (its
-  job fails as on every run since a937d8a, information only).
+- **CI:** f7efa2a is green on Linux and Windows, sanitizers included (the lanes and the
+  diagonal reader are in it). **Check the last commit's runs** (`gh run list`); a push
+  cancels the sanitizer run in progress (92 minutes). macOS is out of R1 (its job fails as on
+  every run since a937d8a, information only).
 - **Session 15's commits:** `git log edd2eed^..` (LOG.md has each with its numbers).
-- **Windows gates on the last commit:** engine + blockmatrix 7,400 passed / 13 skipped; lazy off (tests/engine)
-  7,272 / 68; atlas 48; ruff, stub, mkdocs clean; builds with VS 18 too. **Linux gates: CI only**.
-- **Item 6, per machine:** **Windows passes** (TIMING_WIN.md: no operation below the median,
-  lowest `diagonal` 0.97; no fast-tier cell below 0.5x of 9,063; 293 in the first run). The
-  table is a full run on 11e4728 with `diagonal`, `matvec`, `vecmat` re-timed on the last
-  commit; a full rerun would confirm it in one piece (62 min). The lowest cell is at 0.52 (§8).
+- **Windows gates on the last commit:** engine + blockmatrix 7,404 passed / 13 skipped; lazy
+  off (tests/engine) 7,276 / 68; atlas 48; ruff, stub, mkdocs clean; builds with VS 18 too.
+  **Linux gates: CI only**.
+- **Item 6, per machine:** **Windows passes** (TIMING_WIN.md, one full run on ae76251: no
+  operation below the median, lowest `diagonal` 0.97; no fast-tier cell below 0.5x of 9,063,
+  293 in the first run; the lowest cell is at 0.55).
   Linux TIMING.md: medians pass, 117 cells below 0.5x (an upper bound: 29 of 43 ops not
   re-timed since session 14's fixes, none of session 15's work is in it).
 - **Workloads:** `benchmarks/causal.py` rerun here on f7efa2a (BENCHMARKS.md's table, the
@@ -95,23 +98,26 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
    machine) or kernel work.
 3. **Item 2 / workloads box:** `benchmarks/causal.py` on the Linux VM (BENCHMARKS.md's table
    is the Windows machine, 2026-12-04; there is no Linux one yet).
-4. **Item 7:** the docs truth pass (README / BENCHMARKS claims re-measured; "Current numbers"
-   in BENCHMARKS.md is a 2026-11-27 Linux table). **Item 3:** compile cost (the comparison
+4. **Item 7:** the docs truth pass, widened on 2026-12-04 (R1.md item 7 has the six parts and
+   their order; LOG.md's "Documentation audit" is the work list). **No docs work before it
+   unless a page blocks other work** (maintainer). **Item 3:** compile cost (the comparison
    units). **Item 8:** the release decision is the maintainer's.
 
 ## 8. Open leads and maintainer questions
-- **Maintainer questions** (unanswered; plain words in the end-of-turn summary):
-  - *Fused multiply-add in hand-written kernels.* Forbidden today so results do not depend on
-    the CPU. On the Linux VM ~40 packed matrix-vector cells sit at 0.2-0.5x without it; the
-    Windows machine passes without it: a per-machine exception may be enough.
-  - *Timing small integers with the value-range memory on* (~40 Linux int8 / int16 cells pay
-    the range scan per call with the cache off; none below 0.5x on Windows).
-  - *`diagonal` as a copy* (NumPy returns a view). Windows: median 0.97 (2.5-6 us a call;
-    NumPy's view 0.65, view + copy 1.8-3.0): what is left is the per-call cost below.
-- **Windows cells nearest the floor** (LOG.md; a rerun could move them): `diagonal(A.T, 1)` of
-  integer antisymmetric matrices 0.52-0.62 (the mirror and the integer view rule per element
-  under the factor -1), int8 antisymmetric `eq` / `lt` 0.56-0.61, int64 `max` of triangles
-  and symmetric matrices 0.60-0.62. 7 cells below 0.6.
+- **Maintainer decisions of 2026-12-04** (R1.md section 8) and what each leaves to do:
+  - *R1 first:* once a gate passes, no more speed work for its own sake.
+  - *Fused multiply-add is allowed* in hand-written kernels; postponed if it would delay R1.
+    Nothing to do on Windows (the gate passes without it). On Linux: only if the fresh run
+    still has the packed matrix-vector cells below 0.5x, and then only those kernels
+    (`fused4_real` / `fused4_complex` in CpuSolverMatvec.cpp); the docs then say that
+    floating-point results can differ in their last digits between CPUs.
+  - *The value-range memory stays on, and the gate times with it on* (max / min are timed
+    as the scan they are). TIMING_WIN.md is still measured with it off, the stricter way; the
+    harness switch (`_keep_value_ranges`) follows in the next commit.
+  - *`diagonal` as a view:* after R1 (R1.md section 7); the copy is documented.
+- **Windows cells nearest the floor** (TIMING_WIN.md; left alone, R1 first): int8
+  antisymmetric `eq` / `lt` 0.55-0.61, int64 `max` / `min` of triangles and symmetric
+  matrices 0.60-0.62; 5 cells below 0.6.
 - **MSVC leaves float reductions and interleaved complex loops scalar:** written over lanes
   where it mattered (`minmax_lanes`, `fused_lanes`: intrinsics, no FMA). A complex or
   reduction kernel at half NumPy's speed on Windows and not on Linux is this.
