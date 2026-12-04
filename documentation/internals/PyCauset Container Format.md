@@ -136,8 +136,13 @@ directory fsynced. An object loaded from the old file keeps reading its mapping 
 code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
 
-Load is O(1): pick the valid slot with the highest generation, check its pointers and CRCs,
-read the metadata, map the payload at `payload_offset` copy-on-write.
+Load does not read the payload: pick the valid slot with the highest generation, check its
+pointers and CRCs, read the metadata, map the payload at `payload_offset` copy-on-write. The
+exception is a file that carries derived values (a saved determinant, norms, ...; metadata
+keys `derived`, `derived_objects`, written by this engine build): load reads the payload once
+to compare its checksum with the saved `payload_checksum`, and takes the values over only if
+they match (a payload edited outside PyCauset would otherwise serve the old determinant);
+on a mismatch they are dropped with a `PyCausetStorageWarning`.
 
 ## Debugging notes
 

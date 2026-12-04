@@ -1,8 +1,8 @@
 # Roadmap
 
-What PyCauset is for, release by release. The working plan with every task and its status is
-the review workspace (`review/PLAN.md`; findings in `review/FINDINGS.md`); this page is the
-summary.
+What PyCauset is for, release by release. What Release 1 is, its definition of done and the
+work queue are in `review/R1.md` (it governs; the current state is `review/NEXT.md`, the
+history `review/LOG.md`); this page is the summary.
 
 ## Release 1: the engine (in progress)
 
@@ -13,7 +13,7 @@ with NumPy as the reference for every value and dtype.
 In scope:
 
 - Every operation for every dtype, structure and view, checked against NumPy (the operation
-  atlas: about 70,000 combinations computed and compared, 0 wrong).
+  atlas: about 66,000 combinations computed and compared, 0 wrong).
 - Linear algebra through LAPACK with NumPy's conventions.
 - Storage in RAM or memory-mapped files (decided when an object is made, by size and free
   RAM), and `.pycauset` snapshots.
@@ -32,11 +32,13 @@ links, path and chain counts, intervals, longest chains, layers, dimension estim
 Pauli-Jordan matrix with its eigendecomposition. Causal sets bigger than RAM are the headline;
 the claim will state exactly which operations were measured at which sizes.
 
-Still to do before the release (the checklist is `review/R1.md`): the fast tier at NumPy
-speed, a causal-set benchmark, the two-tier build (smaller and faster to compile), the
-out-of-core measurements and memory strategy (the disk read at its rated speed, part of a large
-matrix kept resident in RAM, fewer passes for the eigensolver), readable code comments, and docs
-whose claims are re-measured.
+Done (the checklist is `review/R1.md` §5): the two tiers, the causal-set benchmark
+(`benchmarks/causal.py`, tables in `BENCHMARKS.md`), the out-of-core measurements and memory
+strategy (a causal set of 10^6 elements, 62.5 GB, measured on a 32 GB machine; write-behind,
+part of a large matrix kept resident in RAM), readable code comments, clean installs from the
+wheels. Still open before the release: a last green sanitizer run, the per-operation speed
+gate on Linux (it holds on Windows), the build's size and time read on Windows, and the pass
+over this documentation that checks every claim against the code.
 Nothing new is added to R1.
 
 ## Release 2: physics on causal sets (parked)
@@ -49,9 +51,14 @@ package after Release 1.
 
 ## Later
 
+The list is `review/R1.md` §7; nothing on it is started before Release 1 is out.
+
 - Out-of-core eigenvalues with several vectors per pass over the matrix (a block Krylov
   solver), and a real skew-symmetric solver for the Pauli-Jordan matrix (half the memory).
+- A read path without memory mapping (the mapping caps the disk below its rated speed).
+- `diagonal` as a view; resuming a long file-backed computation after a shutdown.
+- macOS (its CI job runs for information; Release 1 makes no macOS claim).
+- Speed for the storage-tier dtypes.
 - A release about visualization.
 - GPU (CUDA) acceleration: the device code is parked in `experimental/cuda/`; before it
-  returns, GPU failures must raise instead of printing and falling back (review F-116).
-- Out-of-core benchmarks on a real disk at sizes far beyond RAM.
+  returns, GPU failures must raise instead of printing and falling back.

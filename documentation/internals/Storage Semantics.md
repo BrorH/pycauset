@@ -21,12 +21,19 @@ This page is the developer-facing hub for how storage works in Release 1. User-f
 - Saving writes a uniquely named hidden sibling (`.<name>.XXXX.part`), fsyncs it, renames it
   over the target (atomic) and fsyncs the directory: an object loaded from the target keeps
   reading its mapping of the old file, and a crash leaves either the old or the new file.
-  On Windows a loaded file cannot be replaced while it is mapped (review 3.9 C-10).
+  On Windows too: where `os.replace` refuses a mapped target, `_internal/fs.py` renames with
+  POSIX semantics (the name moves to the new file, the mapped old file lives on unnamed until
+  its last mapping closes; Windows 10 1709+, NTFS).
 - Header `hot_offset` / `hot_length` are 0.
-- Block matrices: a base container plus the sidecar directory, committed by directory renames.
+- Block matrices: a parent container plus a tree of children, `<name>.blocks.<token>/`. Every
+  save writes a fresh tree and names it in the parent's manifest; the parent file's rename is
+  the commit, and only then is the previous tree deleted (a crash leaves the old snapshot
+  whole: the old parent still names the old tree).
 
-Load is O(1): pick the highest-generation valid slot, validate pointers and CRCs, read
-metadata, map the payload at `payload_offset`.
+Load does not read the payload (pick the highest-generation valid slot, validate pointers
+and CRCs, read metadata, map the payload at `payload_offset`), except for a file that carries
+derived values: its payload is read once and checked against the saved checksum
+([[internals/PyCauset Container Format]]).
 
 ## Debugging checklist
 - Confirm magic/version/endian in the preamble (`PYCAUSET`, version 1, little-endian).

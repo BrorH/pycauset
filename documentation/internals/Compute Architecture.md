@@ -27,7 +27,8 @@ flowchart LR
 | `CpuMatmul.cpp` | dense GEMM (BLAS), structured and bit matmul (`popcount`) |
 | `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
-| `CpuSolver.cpp` | dot, norms, matrix-vector (dense: BLAS gemv; structured: over the packed storage, see below), `compute_k`, `svd`, `solve` |
+| `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq` |
+| `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits; structured: over the packed storage, see below) |
 | `CpuIterative.cpp` | Arnoldi, skew eigensolvers |
 | `CpuKernelsCommon.hpp` | shared helpers |
 
@@ -86,7 +87,7 @@ file-backed matrices that do not fit in RAM.
 ## Parallelism and SIMD
 
 - **`ParallelFor`** (`include/pycauset/core/ParallelUtils.hpp`): a thread pool with dynamic
-  chunks; threads take `range / (threads * 4)`-sized chunks from an atomic counter, so one
+  chunks; threads take `range / (threads * 16)`-sized chunks from an atomic counter, so one
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
   idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
   takes ~30 us, the length of a whole parallel loop at n = 1024).
@@ -97,6 +98,19 @@ file-backed matrices that do not fit in RAM.
   else branch-free scalar conversions, bit for bit the same) and computes in float or double.
   The baseline build is x86-64 v1 (SSE2): every newer instruction is a `target` copy chosen
   at run time, compiled out under MSVC.
+- **Lane kernels (MSVC only):** MSVC has no `target` attribute and leaves two loops that
+  matter scalar, so under `_MSC_VER` they are written over SSE2 or AVX lanes with
+  intrinsics (which MSVC compiles without an `/arch` switch), chosen at run time, without
+  fused multiply-add: `minmax_lanes` in `Reductions.cpp` (float `min` / `max`: `MINPS` /
+  `MAXPS` are the scalar loop's selects, nan handling included) and `fused_lanes` in
+  `CpuSolverMatvec.cpp` (the complex packed matrix-vector product, the parts left
+  interleaved; the scalar loop's values bit for bit). Neither is compiled by GCC or Clang:
+  a change to them is checked by the Windows CI job.
+- **Scratch buffers:** a kernel's per-tile buffer (a tile of rows read out of a structured
+  operand) is a `core::PoolScratch<T>` (`core/BufferPool.hpp`), taken from the RAM buffer
+  pool and returned to it, not `new[]` or a `std::vector`: the Windows heap gives the pages
+  of a freed block of 128 KiB or more back to the system, and allocating, writing and
+  freeing one per tile cost 33-200 us ([[internals/Memory and Data]]).
 
 ## Seeing what ran
 

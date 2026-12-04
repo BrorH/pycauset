@@ -47,8 +47,12 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
 - **Budget.** It polls the OS for actually-available RAM (using `free + inactive`
-  pages on macOS, `MemAvailable` on Linux) and keeps a safety margin (10% of RAM
-  or 2 GB, whichever is smaller).
+  pages on macOS, `MemAvailable` on Linux) and keeps a safety margin, the **memory
+  reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
+  Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
+  limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
+  minus the working set), so a container or batch job is budgeted by its own limit, not the
+  host's RAM.
 - **Placement.** A new object (or a copy-on-write copy) goes to RAM when it is below the
   memory threshold and `can_fit_in_ram(size)` (`available > size + margin`), otherwise
   to a temporary file. There is no registry: the OS's figure already counts PyCauset's
@@ -58,9 +62,30 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 ```cpp
 // PersistentObject.cpp
 static bool place_in_ram(uint64_t bytes) {
-    return bytes <= get_memory_threshold() && MemoryGovernor::instance().can_fit_in_ram(bytes);
+    return bytes <= placement_threshold() && MemoryGovernor::instance().can_fit_in_ram(bytes);
 }
 ```
+
+`placement_threshold()` (`core/StorageUtils.cpp`) is the process-wide memory threshold
+(`pycauset.set_memory_threshold`, 1 GiB by default) unless the calling thread has an
+override (`_native._set_thread_memory_threshold`; Python's
+`temporary_native_memory_threshold`, which the block-matrix layer and `storage="ram"` /
+`"disk"` use for one call without changing the setting under other threads).
+
+## The RAM buffer pool
+
+RAM storage comes from a bounded, process-wide pool of freed blocks (`core/BufferPool.hpp`,
+state in `BufferPool.cpp`), not straight from the C heap: a fresh block costs a page fault
+per 4 KiB on its first write, about as much as the arithmetic of an 8 MB result, and the C
+library returns large freed blocks to the system (glibc always from 32 MiB; the Windows heap
+from 128 KiB). `MemoryMapper` takes a block with `pool_acquire(bytes, zero)` and gives it
+back with `pool_release`; the pool keeps freed blocks of at least 128 KiB and at most half
+its limit, grouped by size rounded up to 64 KiB, hands the most recent one of a size to the
+next request (cleared only when zeroed storage is asked for), and drops the oldest first
+beyond its limit (256 MiB by default; `pycauset.set_memory_pool`, 0 turns it off). File
+storage is not pooled. Kernels take their per-tile scratch buffers from the same pool
+(`core::PoolScratch<T>`): one tile of rows read out of a structured operand, allocated,
+written and freed per tile, cost 33-200 us on the Windows heap.
 
 ### Execution on mapped storage
 

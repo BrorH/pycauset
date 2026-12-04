@@ -52,7 +52,8 @@ When applicable, match NumPy’s parameter naming and behavior:
 
 - `dtype` for element type
 - `shape` for dimensions
-- `axis` and `keepdims` for reductions (future)
+- `axis` for reductions (`pycauset.sum(x, axis=0)` today; the other reductions accept NumPy's
+  `axis` / `keepdims` keywords and raise `TypeError` for a value they do not support)
 
 ---
 
@@ -61,7 +62,9 @@ When applicable, match NumPy’s parameter naming and behavior:
 ### A) Shapes follow NumPy
 
 - Matrices are 2D with `shape == (rows, cols)`.
-- Vectors are 1D with `shape == (n,)`.
+- Vectors are 1D with `shape == (n,)`; a transposed vector is a row, `v.T.shape == (1, n)`
+  (NumPy's `v.T` of a 1-D array stays `(n,)`: a deliberate difference, so that `v.T @ w` and
+  `v @ v.T` mean the inner and outer product).
 
 Constructor vs allocation rule:
 

@@ -37,9 +37,10 @@ Then apply the mapping below.
 
 ## 2) Where to document (mapping)
 
-### A) Source Code Headers (File-Level), mandatory for all source files
+### A) Source code headers (file level)
 
-Every source file (`.hpp`, `.cpp`, `.py`) must start with a technical header block that answers:
+A source file (`.hpp`, `.cpp`, `.py`) whose role is not plain from its name starts with a
+comment that answers (most files have one; no check enforces it):
 - **What** this file contains (classes, functions, modules).
 - **Why** it exists (architectural role).
 - **Key dependencies** or interactions (e.g., "Implements the LAPACK kernels of CpuSolver").
@@ -51,8 +52,12 @@ This is for the *maintainer* reading the code, not the user.
 
 Add/update:
 
-- `docs/classes/` if you add/modify a class.
-- `docs/functions/` if you add/modify a public function.
+- `docs/classes/` if you add/modify a class (hand-written; a test checks that each page
+  names every public member).
+- `docs/functions/` if you add/modify a public function. These pages are **generated from the
+  docstrings**: edit the docstring in `python/pycauset/`, then run
+  `PYTHONPATH=python python tools/gen_api_docs.py`; never edit the page
+  (`tests/engine/test_api_docs.py` fails when a page is not the generator's output).
 - `docs/parameters/` if you add a new config parameter or global knob.
 
 Minimum expectation for API reference pages:

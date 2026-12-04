@@ -3217,3 +3217,43 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   views pass inv / matmul / qr / lu, `lu` of a 3 x 5 matrix, the `.part` staging file, vector
   casts, `v.T` shares storage, integer dot raises past 64 bits, outer's dtypes,
   `solve_triangular` is `solve`'s answer). The doc-snippet tests and mkdocs --strict pass.
+- **CI on 5280d02 (the comparison units): green on Linux and Windows.** The Windows job
+  (VS 18) compiled the new `CompareKernels.hpp` and passed; `wheels.yml` built and tested the
+  Linux and Windows wheels; the C++ unit tests, ruff and docs passed; macOS failed in its tests
+  as on every run (out of R1). **Sanitizers on 5280d02: green, in 57 minutes** (21:47-22:44
+  UTC) where the run on 8071db0 took 92: the comparison units were a third of its build. With
+  that R1's Correct box holds on the last engine commit.
+- **Where CI's time goes** (the jobs of the runs on 8071db0, seconds): sanitizers 4,389
+  building and 1,317 testing; the Linux test job 700-1,084 building; the C++ unit tests 990
+  building; wheels 1,116-1,306 a platform. Every job compiled the whole engine from nothing,
+  and a push of prose started (and cancelled) the sanitizer run. Changed in the workflows:
+  a compiler cache (ccache, `hendrikmuhs/ccache-action`) for the three Linux builds
+  (sanitizers, the Linux test job, the C++ unit tests), with pip's build isolation off and a
+  fixed `SKBUILD_BUILD_DIR` there so paths repeat between runs; and `paths-ignore` on
+  `asan.yml`'s push trigger (`review/**`, `documentation/**`, `**.md`, `mkdocs.yml`,
+  `requirements-docs.txt`, `overrides/**`), so a prose-only push starts no sanitizer run and
+  cancels none. Windows and macOS build as before (MSVC needs sccache; not tried). What it
+  saves is read from the first runs after it.
+- **Item 7(b) finished: all 57 audited claims corrected**, each checked against the engine or
+  by running it. After the first 23: Numpy Integration (3: `np.add(pc_obj, np_obj)` raises;
+  import copies twice for a non-contiguous array; `npz_key` is the alphabetically first),
+  Saving and Loading (2), Causal Sets (2), Analyzing a Causal Set (1), Quickstart (2: no
+  import-time warning; `C @ C` is int8 to n = 129), Performance Guide (1: `pc.last_io_trace`
+  needs `pc.set_io_trace(True)`), index.md (1); Architecture (3: deferred products and the
+  lazy switch described from `plan_lazy_product` / `lazy_product` / `reordered_product`;
+  `_set_lazy(False)` also turns integer factor views off, float factor views, transposes and
+  slices stay; 15 dtypes, not 16: also corrected in R1.md), Codebase Structure (3, and its
+  `math/` and `tools/` rows brought up to the units that exist), Compute Architecture (2,
+  plus the MSVC lane kernels and the pool scratch buffers session 15 left behind), Memory and
+  Data (1, plus the cgroup budget, the per-thread threshold and a section on the RAM buffer
+  pool), Container Format (1) and Storage Semantics (3: load reads the payload once when the
+  file carries derived values; a mapped file is replaced on Windows by a POSIX rename; block
+  matrices commit by the parent file's rename), Roadmap (3: R1.md governs; what is done and
+  open as of today; the after-R1 list), Documentation Protocol (2), NumPy Alignment Protocol
+  (2: `sum` has `axis`, `max(axis=0)` raises TypeError; `v.T` is `(1, n)`), Public API
+  Contract (1: `pycauset.MemoryGovernor` resolves through `__getattr__`, kept out of
+  `__all__`), Contributing (1: push to `main`, pull requests from forks, the feature freeze,
+  macOS not supported). Of part (d), done with it: lazy products, the buffer pool, placement
+  extras, the newer math units' names. Open in (d): value-bounds dtype selection and the
+  tiers on an internals page (DType System.md to be checked), `Normaliser` and `Decompositions`
+  beyond a name.

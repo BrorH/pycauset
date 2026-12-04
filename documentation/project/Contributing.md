@@ -1,6 +1,6 @@
 # Contributing to PyCauset
 
-Thank you for your interest in contributing to PyCauset! We welcome contributions from the community, whether it's fixing bugs, adding new features, or improving documentation.
+Thank you for your interest in contributing to PyCauset! Bug reports, bug fixes and documentation corrections are welcome. Until Release 1 is out the project is in a **feature freeze**: nothing new is added ([[project/Roadmap|Roadmap]]; the work queue is `review/R1.md` in the repository), so please open an issue before writing a feature.
 
 Before you start, read the project protocols:
 
@@ -17,7 +17,7 @@ To build PyCauset from source, you will need:
 *   **C++ Compiler**:
     *   **Windows**: Visual Studio 2022 (Desktop development with C++)
     *   **Linux**: GCC or Clang
-    *   **macOS**: Xcode Command Line Tools
+    *   **macOS**: Xcode Command Line Tools (builds; not supported in Release 1: its CI job runs for information and has failing tests)
 *   **CMake 3.24+**
 *   `pip install scipy-openblas64==0.3.34.481.3` (the engine's BLAS / LAPACK, pinned in `pyproject.toml`; no system OpenBLAS)
 
@@ -100,12 +100,15 @@ If you are changing behavior, remember the docs checklist in [[project/protocols
 mkdocs serve
 ```
 
-## Submitting a Pull Request
+## Submitting a change
 
-1.  Fork the repository.
-2.  Create a new branch (`git checkout -b feature/my-feature`).
-3.  Commit your changes.
-4.  Push to the branch (`git push origin feature/my-feature`).
-5.  Open a Pull Request.
+The maintainer and the sessions working through the Release 1 queue commit and push straight
+to `main`; CI (Linux, Windows, the sanitizers) runs on every push. Without push access, send a
+pull request from a fork:
 
-Please ensure all tests pass before submitting!
+1.  Fork the repository and create a branch.
+2.  Make the change with its regression test (`tests/engine/test_regressions.py` for a fix)
+    and its documentation in the same commit.
+3.  Run the gates: the three test commands above, `ruff check python tests benchmarks tools`,
+    `PYTHONPATH=python python tools/gen_stub.py --check` and `mkdocs build --strict`.
+4.  Push the branch and open a pull request against `main`.

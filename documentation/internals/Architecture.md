@@ -38,7 +38,7 @@ The class is the structure: `DenseMatrix`, `TriangularMatrix` (strictly upper or
 diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (packed upper triangle),
 `DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`, `UnitVector`. One Python
-class per structure, each for all 16 dtypes (`DataType` and `Structure` in
+class per structure, each for all 15 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
 what the class guarantees.
 
@@ -58,22 +58,43 @@ comparison kernels.
 
 ## Evaluation: eager results, lazy where it pays
 
-Results are computed when the operation runs, except where a lazy form is smaller and
-never wrong: `C + C.T` and `C - C.T` of a causal matrix are a `BitClosureMatrix` reading
-`C`'s bits (`BitClosure<int8_t>`, int16 / int32 when an integer factor widens it, and `BitClosure<double>` for a real scalar times or
-divided by one, whose two cell values are the eager result's; symmetric / antisymmetric
-structure), and `k * C` is a `BitScaledMatrix<T>` (int8 / int16 / int32 by k's value bounds, or float64, triangular; LAZY.md L1
-cast views); both are `BitView`s (materialization, the derived-cache key); matrix-vector
-products and eigensolvers use the bits directly, anything else writes the result out first.
-`PYCAUSET_LAZY=0` turns this off (the suites run both ways). Design:
-`review/features/LAZY.md`.
+Results are computed when the operation runs, except where a lazy form is smaller or cheaper
+and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; design:
+`review/features/LAZY.md`):
+
+- **Views** (O(1)): a factor (`k * A`, `-A`), transposition, conjugation and slices share
+  `A`'s storage and are read by the view rule.
+- **Bit views of a causal matrix:** `C + C.T` and `C - C.T` are a `BitClosureMatrix` reading
+  `C`'s bits (`BitClosure<int8_t>`, int16 / int32 when an integer factor widens it,
+  `BitClosure<double>` for a real scalar times or divided by one, whose two cell values are
+  the eager result's; symmetric / antisymmetric structure), and `k * C` is a
+  `BitScaledMatrix<T>` (int8 / int16 / int32 by k's value bounds, or float64; triangular).
+  Both are `BitView`s (materialization, the derived-cache key); matrix-vector products and
+  eigensolvers use the bits directly, anything else writes the result out first.
+- **Deferred products** (`plan_lazy_product`, `lazy_product` in `LinearAlgebra.cpp`): `A @ B`
+  of dense float32 / float64 / complex64 / complex128 matrices, and the path count `C @ C` of
+  a causal matrix, from 16 x 16 and 65,536 elements and without `saveas`, return at once an
+  object of the eager result's class and dtype whose storage is pending
+  (`MemoryMapper::pending`: a producer and a `ProductRecipe` holding the operands). The first
+  read of its elements runs the eager product once. Matrix-vector products, `sum` and `trace`
+  read the recipe instead (`A (B x)`, `(1^T A)(B 1)`, `sum(A * B^T)`), and a pending product times a narrow
+  operand is reordered when that costs fewer multiply-adds (`reordered_product`). Recipes
+  nest to depth 8; deeper trees are computed.
+
+The engine's switch is `lazy_enabled()` (`pc._native._set_lazy(False)` turns the bit views,
+the deferred products and integer factor views off; float factor views, transposes,
+conjugation and slices stay). The test suites run
+both ways: `tests/conftest.py` reads the environment variable `PYCAUSET_LAZY` and sets the
+switch; the engine itself does not read it.
 
 ## An operation, end to end: `A @ B`
 
 1. **Binding** (`bind_matrix.cpp`): one matmul helper for every spelling (`A @ B`,
    `pc.matmul`, NumPy operands, vectors); NumPy arrays are imported first
    (`numpy_import.hpp`).
-2. **Entry function** (`src/math`): resolves the result dtype (`promotion::resolve`; a scalar
+2. **Entry function** (`src/math`; for the product `dispatch_matmul`): a product the planner
+   defers (above) returns here with pending storage, and steps 3-4 run at the first read of
+   its elements. Otherwise it resolves the result dtype (`promotion::resolve`; a scalar
    operand takes part as an operand of one dtype, DType System §9) and structure
    (`StructureResolver`), normalises the operands (views read in place), and allocates the
    result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`).

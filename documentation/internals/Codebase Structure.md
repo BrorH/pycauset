@@ -24,13 +24,13 @@ Where things live and how a call flows through them.
 | `tests/engine/` | the engine suite (NumPy oracle) |
 | `tests/atlas/` | every op x dtype x structure x view against NumPy; timing harness |
 | `tests/blockmatrix/` | block matrices |
-| `tests/*.cpp` | C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, copy-on-write, CPU worker |
+| `tests/*.cpp` | C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, copy-on-write, the 128-bit integer |
 | `benchmarks/` | speed scripts (`BENCHMARKS.md` at the root) |
 | `demos/` | short runnable examples |
 | `documentation/` | this site (mkdocs) |
 | `experimental/cuda`, `experimental/physics` | parked code: not built, imported, tested or documented with the package |
-| `review/` | the ongoing code review: plan, findings, log, operation atlas |
-| `tools/` | build and release scripts, export and API-surface checks |
+| `review/` | the review workspace: what R1 is and its work queue (`R1.md`), the handoff (`NEXT.md`), the log, feature specs, the operation atlas and timing tables |
+| `tools/` | build and release scripts (`build.sh`, `build.ps1`, wheel repair and checks), the generators of the type stub and the function pages (`gen_stub.py`, `gen_api_docs.py`), the dead-code check, the Windows sampler |
 
 ### Engine subsystems
 
@@ -38,7 +38,7 @@ Where things live and how a call flows through them.
 |---|---|
 | `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`), `ObjectFactory`, `StructureResolver`, dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils` |
 | `matrix/`, `vector/` | the structure classes: dense, triangular (bit-packed for `bool`), symmetric / antisymmetric, Hermitian / skew-Hermitian, diagonal, identity; dense and unit vectors |
-| `math/` | entry functions of the operations (`LinearAlgebra`, `Eigen`, `Reductions`, `Bitwise`, `ScalarOps`, `VectorOps`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain); `ViewRead` (typed reads of views), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
+| `math/` | entry functions of the operations (`LinearAlgebra`: products, element-wise arithmetic; `Decompositions`: solve, inverse, the factorizations; `Eigen`, `Reductions`, `Bitwise`, `Compare`, `ScalarOps`, `VectorOps`, `Conversions`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain); `Normaliser` (operands brought to the form a kernel reads), `ValueBounds` (result dtypes from the operands' value ranges), `DerivedCache`; the per-dtype kernel units `ScalarKernels*`, `Compare{Pair,Scalar,ScalarInt}` and `ViewRead*` ([[internals/Build System]]); `ViewRead` (typed reads of views), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
 | `compute/` | `ComputeContext`; `cpu/` holds the kernels ([[internals/Compute Architecture]]) |
 | `causet/` | the sprinkler and the native Minkowski diamond |
 
@@ -46,12 +46,16 @@ Where things live and how a call flows through them.
 
 1. `A @ B` reaches the binding's one matmul helper (`bind_matrix.cpp`); NumPy operands are
    imported first (`numpy_import.hpp`).
-2. The engine entry function resolves the result's structure and dtype, normalises views
-   (they are read in place, not copied) and allocates the result through `ObjectFactory`
-   (RAM or file-backed by the memory threshold).
-3. `ComputeContext` hands the call to the `CpuSolver`, which runs the kernel on the operands'
+2. The engine entry function (`dispatch_matmul`) resolves the result's structure and dtype.
+   A product it defers (dense float or complex operands, or the path count of a causal
+   matrix, from 16 x 16 and 65,536 elements) returns at once with pending storage; steps 3
+   and 4 then run at the first read of its elements, or never, when the reader works from
+   the operands ([[internals/Architecture]], "Evaluation").
+3. Otherwise it normalises views (they are read in place, not copied) and allocates the
+   result through `ObjectFactory` (RAM or file-backed by the memory threshold).
+4. `ComputeContext` hands the call to the `CpuSolver`, which runs the kernel on the operands'
    storage (RAM or mapped file).
-4. The result returns as the Python object of its structure class.
+5. The result returns as the Python object of its structure class.
 
 The procedure for adding or changing an operation is
 [[project/protocols/Adding Operations|Adding Operations]]; for a structure or dtype,
