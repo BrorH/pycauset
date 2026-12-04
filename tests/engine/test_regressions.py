@@ -7032,3 +7032,34 @@ def test_complex_division_is_smiths_method_without_branches():
                 same(Y / k, (y / k).astype(dt), f"{dt} y / {k}")
             same(2.0 / Y.conj(), (2.0 / np.conj(y)).astype(dt), f"{dt} 2 / conj(y)")
             same(2.0 / (Y * 2.5), (2.0 / (y * dt(2.5))).astype(dt), f"{dt} 2 / (2.5 y)")
+
+
+# ---------------------------------------------------------------- opened files and the memory reserve
+@pytest.mark.skipif(not hasattr(native, "_resident_bytes"), reason="needs the write-behind diagnostics")
+def test_opened_file_pages_are_released_and_values_kept(tmp_path):
+    # Pages read through the mapping of an opened file stayed in the process until it exited
+    # (two scans of an opened 62.5 GB causal matrix took the available memory to 0.1 GB): the
+    # write-behind passes now release them, except the resident part. The values, and writes to
+    # the opened (copy-on-write) matrix, are unchanged by a release.
+    import sys
+
+    psutil = pytest.importorskip("psutil")
+    n = 2896  # 64 MB of float64
+    a = np.random.default_rng(5).standard_normal((n, n))
+    pc.save(pc.matrix(a), tmp_path / "m.pycauset")
+    m = pc.load(tmp_path / "m.pycauset")
+    try:
+        np.testing.assert_array_equal(to_np(m), a)  # every page read
+        # A small file fits in the resident part whole: a pass keeps it.
+        assert native._resident_bytes() > 0 or native._get_ram_safety_margin() > 2**40
+        m[3, 4] = 7.5
+        native._set_io_hints(True, True, False)  # no resident part: the pass releases every page
+        before = psutil.Process().memory_info().rss
+        native._write_behind_flush_now()
+        after = psutil.Process().memory_info().rss
+        if sys.platform == "win32":
+            assert before - after > 48 * 2**20
+        a[3, 4] = 7.5
+        np.testing.assert_array_equal(to_np(m), a)
+    finally:
+        native._set_io_hints(True, True, True)

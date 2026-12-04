@@ -2729,3 +2729,32 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   antisymmetric compares, conjugated triangle products, complex rdiv_scalar). By dtype: int8
   32, complex64 30, float32 21, bool 8 (none in the gated ops), float64 7, int16 7, int32 5,
   int64 5, complex128 2. The Windows run (`--tag win`) is the next full count.
+
+## Session 15 (2026-12-04, day, Windows): the Windows build, item 4(d), the out-of-core reruns
+- **The Windows build of the night's engine.** 8c3644a still did not compile under MSVC:
+  `true_divide` (ScalarUtils.hpp) had a variable named `small`, the Windows SDK macro
+  (CLAUDE.md's rule), C2760 in bind_core.cpp. Renamed (edd2eed); CI green on Linux and Windows.
+- **Item 4(d), part 1: reading counts as pressure, opened files are covered.** Windows-only
+  behaviour: MemoryMapper registers copy-on-write mappings (opened files) with the write-behind
+  too (`writable = false`: nothing to flush, pages are only released). Scans of the saved
+  62.5 GB causal matrix opened from its file (row sums, then `D @ v` products; scratch script):
+  before 41.9 / 71.4 / 70.7 s a pass with the available memory at 0.0-0.1 GB; with the release
+  26.5 (the cache still held the file's start) / 36.5 / 36.0 s, available >= 19 GB.
+- **Item 4(d), part 2: the resident part.** Each registered view keeps its first bytes out of
+  the release: min(view, 3/4 of (available - 2 x reserve) at registration, less earlier views'
+  parts); halved while the available memory is below the reserve; never grows. Not locked (no
+  SetProcessWorkingSetSizeEx / VirtualLock: the pages stay in the working set because nothing
+  trims them while the machine has memory, which the release of the rest guarantees). Same
+  scans: 15.8 GB resident, 26.6 / 25.5 / 26.3 / 25.8 s a pass, available >= 6.9 GB.
+  `_set_io_hints(write_behind, read_ahead, resident)`, `_resident_bytes()` for measurements.
+  Linux: unchanged (the page cache reclaims clean file pages itself; glibc's
+  posix_madvise(DONTNEED) is a no-op; mlock would need RLIMIT_MEMLOCK raised from its 64 KiB -
+  8 MiB default: the gap, recorded in Out of Core.md, not built around).
+  Test: `test_opened_file_pages_are_released_and_values_kept`.
+- **The n = 10^6 rerun** (`benchmarks/out_of_core.py`, 26.0 GB available at the start; in
+  brackets session 13): sprinkle 198 s (223), relation count 26.4 (36), row sums 24.4 (31),
+  longest chain 28.8 (34), layers 28.8 (34), top-10 Pauli-Jordan 747 s with 31 products (1,137
+  s, 36 products: m = 21 then, the default m = 30 now), peak private 1.58 GB. 24.1 s a product.
+- **The n = 200,000 rerun** (all rows): sprinkle 3.7 s, links 20.6 s (27), `C @ C` into the
+  76.8 GB int32 file 769 s (1,023, which overlapped a disk scan), top-10 11.2 s (19; 31
+  products); the available memory never below 8.2 GB over the whole run.

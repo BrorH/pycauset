@@ -362,10 +362,10 @@ void MemoryMapper::open_file(bool create_new) {
     }
     
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
-    // A shared file mapping: written pages go back to the file (write-behind keeps them from
-    // filling the free memory; core/WriteBehind.hpp). Copy-on-write mappings write to the
-    // page file instead.
-    if (!private_) pycauset::core::write_behind_register(base_ptr_, map_size);
+    // Pages written or read through the mapping stay in the process until released: the
+    // write-behind keeps them from filling the free memory (core/WriteBehind.hpp). A shared
+    // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
+    pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
 }
 
 void MemoryMapper::close_file() {

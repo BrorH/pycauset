@@ -27,6 +27,8 @@ namespace {
 struct View {
     void* p;
     size_t n;
+    bool writable;  // a shared mapping: dirty pages are written to the file before the release
+    size_t keep;    // the resident part: the first `keep` bytes are never released
 };
 
 // Allocated once and never freed: the background thread is detached and may still run while
@@ -40,7 +42,7 @@ struct State {
     std::condition_variable throttle_cv;
     std::atomic<bool> throttled{false};
     std::atomic<uint64_t> passes{0};
-    std::atomic<bool> passes_on{true}, read_ahead_on{true};  // diagnostics switches (tests)
+    std::atomic<bool> passes_on{true}, read_ahead_on{true}, resident_on{true};  // diagnostics switches (tests)
 };
 
 State& state() {
@@ -54,26 +56,48 @@ State& state() {
 // steps is released dirty, onto the system's modified list, which drains only at the disk's
 // pace. Whole-view passes (a 62.5 GB causal matrix being sprinkled at ~600 MB/s) released
 // gigabytes so: the modified list reached 19 GB and the available memory 0.46 GB.
-void flush_view(const View& v) {
-    constexpr size_t kSlice = size_t{256} << 20;
+// The resident part (the slices that start below `keep`) is written but not released: a scan
+// that returns to it finds it in memory. A copy-on-write mapping (an opened file) has nothing
+// to write: its untouched pages are released to the file cache, its written pages to the
+// page file.
+constexpr size_t kSlice = size_t{256} << 20;
+
+void flush_view(const View& v, bool resident) {
     auto* base = static_cast<char*>(v.p);
+    const size_t keep = resident ? v.keep : 0;
     for (size_t off = 0; off < v.n; off += kSlice) {
         const size_t len = std::min(kSlice, v.n - off);
+        const bool release = off >= keep;
 #ifdef _WIN32
-        FlushViewOfFile(base + off, len);
+        if (v.writable) FlushViewOfFile(base + off, len);
         // VirtualUnlock on pages that are not locked removes them from the working set (and
         // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
-        VirtualUnlock(base + off, len);
+        if (release) VirtualUnlock(base + off, len);
 #else
-        msync(base + off, len, MS_SYNC);
-        posix_madvise(base + off, len, POSIX_MADV_DONTNEED);
+        if (v.writable) msync(base + off, len, MS_SYNC);
+        if (release && v.writable) posix_madvise(base + off, len, POSIX_MADV_DONTNEED);
 #endif
     }
 }
 
+// The resident part a new view gets: three quarters of the memory available above twice the
+// reserve, less what earlier views were given (their parts may not be in memory yet, so the
+// available figure still counts them). The rest stays free for the kernels'
+// own memory and the file cache of the streamed part.
+size_t resident_share(const State& s, size_t bytes) {
+    auto& gov = MemoryGovernor::instance();
+    const uint64_t avail = gov.get_available_system_ram(), reserve = gov.get_safety_margin();
+    if (reserve > gov.get_total_system_ram() / 2 || avail <= 2 * reserve) return 0;
+    uint64_t budget = (avail - 2 * reserve) / 4 * 3, given = 0;
+    for (const View& v : s.views) given += v.keep;
+    if (given >= budget) return 0;
+    return static_cast<size_t>(std::min<uint64_t>(budget - given, bytes));
+}
+
 // One pass over every registered view, holding the list lock.
 void pass_locked(State& s) {
-    for (const View& v : s.views) flush_view(v);
+    const bool resident = s.resident_on.load();
+    for (const View& v : s.views) flush_view(v, resident);
     s.passes.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -119,6 +143,10 @@ void run(State& s) {
         // reserve above half the RAM (a test setting or a mistake: no write-behind can meet it).
         const auto now = std::chrono::steady_clock::now();
         const bool can_pause = reserve <= gov.get_total_system_ram() / 2;
+        // Below the reserve the resident parts give way too: halved (the next pass releases the
+        // difference) until the memory is back. They do not grow again.
+        if (avail < reserve && can_pause && pressure)
+            for (View& v : s.views) v.keep = v.keep / 2 / kSlice * kSlice;
         if (avail < reserve && can_pause) {
             if (!s.throttled.load() && armed) {
                 set_throttled(s, true);
@@ -141,11 +169,11 @@ void run(State& s) {
 
 }  // namespace
 
-void write_behind_register(void* view, size_t bytes) {
+void write_behind_register(void* view, size_t bytes, bool writable) {
     if (view == nullptr || bytes == 0) return;
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
-    s.views.push_back(View{view, bytes});
+    s.views.push_back(View{view, bytes, writable, resident_share(s, bytes)});
     if (!s.started) {
         s.started = true;
         std::thread([&s] { run(s); }).detach();
@@ -183,9 +211,18 @@ void read_ahead(const void* p, size_t bytes) {
 #endif
 }
 
-void set_io_hints(bool write_behind, bool read_ahead_hints) {
+void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().passes_on.store(write_behind);
     state().read_ahead_on.store(read_ahead_hints);
+    state().resident_on.store(resident);
+}
+
+uint64_t resident_bytes() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    uint64_t total = 0;
+    for (const View& v : s.views) total += v.keep;
+    return total;
 }
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }

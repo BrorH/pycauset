@@ -17,6 +17,20 @@
 // - below the reserve itself, kernels also pause between chunks (ParallelFor) until the
 //   writes have brought the available memory back.
 // The machine then slows to the disk's speed instead of freezing. Values never depend on it.
+//
+// Reading counts too: pages read through a mapping stay in the process until something
+// releases them, so a scan of a file larger than RAM fills the memory the same way (measured:
+// two scans of an opened 62.5 GB causal matrix took the available memory to 0.1 GB). The
+// passes release read pages as they release written ones, for opened (copy-on-write) files
+// as well.
+//
+// The resident part: a cyclic scan of a file larger than RAM (an eigensolver's products) finds
+// nothing of the last pass in memory, because the file cache holds the end of the file when
+// the scan starts again. Each view therefore keeps its first bytes, as many as fit in three
+// quarters of the available memory above twice the reserve when it is mapped, out of the
+// release: every pass reads that part from memory and only the rest from disk. The part is
+// halved whenever the available memory falls below the reserve. Not locked: where the system
+// takes the pages anyway the scan reads them from disk again.
 // The state lives in WriteBehind.cpp (one copy per process, CLAUDE.md's Windows rule).
 
 #include <cstddef>
@@ -24,9 +38,10 @@
 
 namespace pycauset::core {
 
-// A writable shared file mapping of `bytes` at `view` (MemoryMapper registers its file-backed
-// views; RAM storage and private copy-on-write mappings are not registered).
-void write_behind_register(void* view, size_t bytes);
+// A file mapping of `bytes` at `view` (MemoryMapper registers its file-backed views, not RAM
+// storage). `writable`: a shared mapping, whose written pages go to the file; false for a
+// copy-on-write mapping of an opened file, which is only released.
+void write_behind_register(void* view, size_t bytes, bool writable = true);
 // Before the view is unmapped (waits for a write-behind pass that is using it).
 void write_behind_unregister(void* view);
 
@@ -41,9 +56,11 @@ void write_behind_wait();
 // busy" at a third of its bandwidth). A hint: returns at once, never changes a value.
 void read_ahead(const void* p, size_t bytes);
 
-// Diagnostics: switch the write-behind passes and the read-ahead hints off or on (both on by
-// default; measurements of their effect).
-void set_io_hints(bool write_behind, bool read_ahead_hints);
+// Diagnostics: switch the write-behind passes, the read-ahead hints and the resident parts
+// off or on (all on by default; measurements of their effect).
+void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident = true);
+// The bytes the registered views keep resident in total (diagnostics and tests).
+uint64_t resident_bytes();
 
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();

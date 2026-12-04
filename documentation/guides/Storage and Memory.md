@@ -115,7 +115,10 @@ memory directly), so under memory pressure it is the new results that go to file
 The **memory reserve** is RAM PyCauset leaves free for the rest of the machine (10% of RAM, at
 most 2 GiB; `pc.set_memory_reserve(bytes)`, `0` to use everything). While a result larger than
 RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
-memory falls to the reserve: the machine slows to the disk's speed but stays usable. An
+memory falls to the reserve: the machine slows to the disk's speed but stays usable. Reading
+a file larger than RAM is handled the same way, and PyCauset keeps the first part of such a
+file in memory (as much as fits beside the reserve) so repeated passes read only the rest from
+disk. An
 operation interrupted by a shutdown or power loss starts again from the beginning (saved
 `.pycauset` files are safe: a save replaces the old file in one step).
 

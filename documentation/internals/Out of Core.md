@@ -45,6 +45,28 @@ wait); below the reserve, kernels also pause between chunks, at most a second at
 programs may hold that memory). With it the same run kept at least 14.5 GB available throughout
 and finished in 258 s. Values never depend on it.
 
+Reading fills the memory the same way: pages read through a mapping stay in the process until
+something releases them. The passes therefore release read pages too, and cover opened files
+(copy-on-write mappings: nothing to write, their untouched pages go back to the file cache).
+Before that, scans of an opened 62.5 GB causal matrix on the 32 GB machine took the available
+memory to 0.1 GB and 42-71 s each; with the release 36 s, at least 19 GB available.
+
+## The resident part
+
+A cyclic scan of a file larger than RAM (an eigensolver's matrix-vector products) finds
+nothing of the previous pass in memory: when it starts again the file cache holds the end of
+the file. Each file mapping therefore keeps its first bytes out of the release, as many as fit
+in three quarters of the memory available above twice the reserve when it is mapped (less
+what earlier mappings were given). Every pass then reads that part from memory and only the
+rest from disk: 15.8 of the 62.5 GB on the 32 GB machine, 26 s a pass instead of 36. Whenever
+the available memory falls below the reserve the parts are halved (another program, or a
+kernel's own memory, needs it); they do not grow back. The pages are not locked, so no
+privilege or locked-memory limit is involved: where the system takes them anyway, the scan
+reads them from disk again. On Linux the kernel's page cache decides what stays (clean file
+pages are reclaimed without help), so the release and the resident part are Windows behaviour;
+`mlock` would need a raised `RLIMIT_MEMLOCK` (64 KiB to 8 MiB by default) and is not used.
+Values never depend on any of it.
+
 ## Ctrl-C and progress
 
 `core/LongRun.hpp`: after each chunk it processes, ParallelFor's calling thread calls
