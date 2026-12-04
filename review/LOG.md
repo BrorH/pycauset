@@ -2722,3 +2722,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (every pair of special parts: signed zeros, infinities, NaN, tiny and huge; random values in
   both orders; views; the zero signs compared). Gates: engine + blockmatrix 7,377 passed /
   7 skipped, lazy off 7,322 / 62, atlas 48, ruff, stub, mkdocs clean.
+- **Morning timing rerun (cut short at the maintainer's morning message).** add ... eq (14 of
+  43 ops) re-timed on 8c3644a; the other ops keep the handover run's rows. TIMING.md: every
+  fast-tier median passes; 117 cells below 0.5x (127 at the handover), an upper bound: the
+  rows not re-timed predate fixes the cell tool measures above the floor (ge_scalar scaled,
+  antisymmetric compares, conjugated triangle products, complex rdiv_scalar). By dtype: int8
+  32, complex64 30, float32 21, bool 8 (none in the gated ops), float64 7, int16 7, int32 5,
+  int64 5, complex128 2. The Windows run (`--tag win`) is the next full count.
