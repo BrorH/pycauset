@@ -17,7 +17,7 @@ Supported dtypes include:
 - Complex floats: `complex64/complex128` (mapped to `complex_float32/complex_float64`)
 - Booleans: `bool_` (mapped to bit-packed storage)
 
-**Performance note.** Import is one copy into the engine's storage, parallel above 1 MB:
+**Performance note.** Import of a contiguous array is one copy into the engine's storage, parallel above 1 MB (an array that is neither row- nor column-contiguous is first made contiguous by NumPy: two copies):
 - contiguous rows are copied with memcpy;
 - transposed (column-contiguous) arrays are copied in 32 x 32 tiles;
 - any other strides are copied element by element;
@@ -122,7 +122,7 @@ If you need to move data between PyCauset snapshots and NumPy container files, u
 Important note: exporting from `.pycauset` to `.npy`/`.npz` still produces a dense NumPy array in-process today (guarded by `allow_huge`), because NumPy’s writers expect dense arrays.
 
 - Supported formats: `.pycauset`, `.npy`, `.npz` (import/export in any direction).
-- `npz_key` selects a named array inside an archive; defaults to the first key.
+- `npz_key` selects a named array inside an archive; defaults to the alphabetically first key.
 - Exports honor the same size guard (`allow_huge=True` to opt out).
 
 Example:
@@ -169,7 +169,7 @@ v_result = M @ v_np  # [5.0, 6.0]
 ## Performance Considerations
 
 *   **PyCauset as Primary**: When you perform operations like `pycauset_obj + numpy_obj`, `pycauset` attempts to handle the operation. The NumPy array is temporarily converted to a `pycauset` object (backed by RAM or a temporary file), and the operation runs using the optimized C++ backend. The result is a new `pycauset` object.
-*   **NumPy as Primary**: If you use a NumPy function like `np.add(pycauset_obj, numpy_obj)`, NumPy will convert the `pycauset` object to an in-memory array first. This might be slower and memory-intensive for large datasets.
+*   **NumPy as Primary**: A NumPy ufunc called on a `pycauset` object, like `np.add(pycauset_obj, numpy_obj)`, raises `TypeError` (the objects set `__array_ufunc__ = None`), so NumPy never silently converts a large object to an in-memory array. Convert explicitly with `np.asarray(pycauset_obj)` when you want NumPy to compute.
 
 **Best Practice**: For massive datasets, stick to `pycauset` native operations and objects as much as possible, only converting to NumPy for small results or specific analysis steps that `pycauset` doesn't yet support.
 

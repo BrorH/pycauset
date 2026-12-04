@@ -11,7 +11,7 @@ pip install pycauset
 ```
 
 Import PyCauset before NumPy: the two use separate BLAS thread pools, and importing NumPy
-first slows PyCauset's BLAS/LAPACK calls (PyCauset warns when it happens).
+first slows PyCauset's BLAS/LAPACK calls.
 
 ## 1. Matrices and vectors
 
@@ -41,7 +41,7 @@ triangular and stored one bit per element.
 C = pc.causal_matrix(np.triu(np.ones((5, 5), dtype=bool), 1))  # a 5-element chain
 type(C).__name__, C.dtype      # ('TriangularMatrix', 'bool')
 
-paths = C @ C                  # number of 2-step paths between each pair (int16 for n <= 32,769)
+paths = C @ C                  # number of 2-step paths between each pair (int8 here; the smallest of int8 / int16 / int32 that holds a count of up to n)
 R = C + C.T                    # the comparability matrix: a lazy view over C's bits
 ```
 

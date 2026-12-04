@@ -44,7 +44,7 @@ C = c.C
 print(C)
 ```
 
-> **Performance Note:** `TriangularMatrix` (dtype `bool`) and `DenseMatrix` (dtype `bool`) use hardware-accelerated bit manipulation (AVX-512/NEON `popcount`, dispatched at runtime). Bit-matrix matmul and dot products run through a popcount kernel; at N=5000 it beats NumPy's dense int64 matvec by roughly 30x.
+> **Performance Note:** `TriangularMatrix` (dtype `bool`) and `DenseMatrix` (dtype `bool`) use hardware-accelerated bit manipulation (the CPU's `popcount`, AVX-512 where available, chosen at run time). Bit-matrix matmul and dot products run through a popcount kernel; at N=5000 it beats NumPy's dense int64 matvec by roughly 30x.
 
 ### Causal Structure
 
@@ -66,9 +66,9 @@ The `c` object itself is extremely lightweight. It is essentially a metadata wra
 
 **What is NOT stored:**
 *   **Coordinates**: The coordinates of the 1000 points are **not** stored in the `c` object. They were generated temporarily to compute the matrix and then discarded.
-*   **Full Matrix in RAM**: The causal matrix is backed by a file on disk. It is not fully loaded into RAM unless you explicitly read all of it.
+*   **A dense matrix**: The causal matrix is stored one bit per pair, in RAM, or in a memory-mapped file once it is larger than the memory threshold (see "Large causal sets" below).
 
-The "End Product" of the initialization is the **Causal Matrix** stored on disk. The [[pycauset.CausalSet]] instance is just your handle to access that matrix and remember how it was created.
+The "End Product" of the initialization is the **Causal Matrix**. The [[pycauset.CausalSet]] instance is just your handle to access that matrix and remember how it was created.
 
 ## Large causal sets
 

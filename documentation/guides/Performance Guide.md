@@ -79,8 +79,7 @@ pc.set_memory_threshold(256 * 1024**2)         # bytes; larger matrices use file
 ```
 
 Out of core, operations run on the mapped files and the OS pages
-([[internals/Out of Core.md|Out of Core]]); `pc.last_io_trace(op)` shows each operand's
-storage.
+([[internals/Out of Core.md|Out of Core]]); after `pc.set_io_trace(True)`, `pc.last_io_trace(op)` shows each operand's storage.
 
 ## Things to avoid
 

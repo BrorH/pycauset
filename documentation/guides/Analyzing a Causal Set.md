@@ -12,8 +12,9 @@ c = pc.causet(n=500, seed=42)
 c.validate()          # reflexive-free, antisymmetric, transitive; returns None
 ```
 
-The constructor already validated it, so `validate()` is for re-checking after you
-have done something to the set.
+A sprinkled set is a valid order by construction, and a matrix you supply (`matrix=`) is
+checked by the constructor; `validate()` is for re-checking after you have done something
+to the set.
 
 ## The links (transitive reduction)
 

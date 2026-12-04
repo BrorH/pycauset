@@ -31,7 +31,8 @@ classes that know their structure (triangular, symmetric, diagonal, ...), and st
 moves to disk when RAM runs out. Small matrices behave like NumPy arrays; large ones are
 limited by disk and time. See the [philosophy](project/Philosophy/) page.
 
-The physics layer (spacetimes, sprinkling, fields, plots) is parked while R1 completes the
+Causal sets are part of R1: sprinkling into the Minkowski diamond, the order methods and
+light plots. The rest of the physics layer (fields, actions) is parked while R1 completes the
 engine.
 
 ## Documentation

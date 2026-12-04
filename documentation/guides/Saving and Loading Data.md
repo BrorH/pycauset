@@ -40,7 +40,7 @@ pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
 ```
 
 Supported formats are `.pycauset`, `.npy`, and `.npz`, in any direction. `npz_key`
-selects a named array inside an archive (defaults to the first key).
+selects a named array inside an archive (defaults to the alphabetically first key).
 
 ## Where files go
 
@@ -54,12 +54,12 @@ import pycauset as pc
 pc.set_backing_dir(Path.cwd() / "pycauset_storage")
 ```
 
-Two kinds of files live there:
+What lives there: `.pycauset-tmp` files, the backing files of file-backed objects. Each is
+deleted when the last object using it goes (`del`, or the end of its scope); leftovers of a
+crashed run are swept at the next import.
 
-- `.pycauset-tmp` — backing files of file-backed objects. Each is deleted when the last object
-  using it goes (`del`, or the end of its scope); leftovers of a crashed run are swept at
-  the next import.
-- `.pycauset` — snapshots you write explicitly with `save()`.
+A snapshot you write with `save()` (a `.pycauset` file) goes to the path you give, not to
+the backing directory.
 
 ## The materialization guard
 
