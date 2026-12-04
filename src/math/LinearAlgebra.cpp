@@ -1675,7 +1675,8 @@ bool mm_triangular_ready(const MatrixBase& m, DataType r) {
 }
 
 bool mm_has_triangular_kernel(DataType r) {
-    return r == DataType::FLOAT64 || r == DataType::FLOAT32 || (mm_int(r));
+    return r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::COMPLEX_FLOAT64 ||
+           r == DataType::COMPLEX_FLOAT32 || mm_int(r);
 }
 
 std::pair<double, double> mm_int_range(DataType r) {
@@ -1732,7 +1733,8 @@ bool mm_has_diagonal(const MatrixBase& m) {
 //   R1 identity:   I @ X and X @ I are scalar operations on X.
 //   R2 bit-packed: bit @ bit counts paths (int32; strictly upper x strictly upper stays
 //                  triangular); bit @ dense float64/float32/int32/int16 keeps the bit operand packed.
-//   R3 triangular: upper @ upper stays upper triangular (every real dtype with a kernel).
+//   R3 triangular: upper @ upper stays upper triangular (every real dtype and complex64 /
+//                  complex128).
 //   R4 diagonal:   diag @ diag stays diagonal (O(n)).
 //   R5 dense:      everything else; operands become DenseMatrix<c> (c = r, or float32 /
 //                  complex64 for the float16 dtypes, which have no arithmetic) and the result
@@ -2065,26 +2067,6 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             device->matmul(A, B, *res);
             return res;
         }
-    }
-
-    // R3c complex upper x upper: the product is upper triangular, computed by the dense complex
-    // GEMM (a packed complex kernel without SIMD ran at 0.6x NumPy) and packed into the triangle
-    // (NumPy's values; it was returned dense, twice the memory of the result).
-    if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && is_complex_dtype(r) && r != DataType::COMPLEX_FLOAT16 &&
-        !a.is_transposed() && !b.is_transposed() && !a.is_subview() && !b.is_subview() && m == n) {
-        auto ha = mm_dense_operand(a, r);
-        auto hb = &a == &b ? nullptr : mm_dense_operand(b, r);
-        const MatrixBase& A = *ha;
-        const MatrixBase& B = hb ? *hb : A;
-        auto dense = mm_dense_result(m, n, a.cols(), r, std::string());
-        device->matmul(A, B, *dense);
-        // The kernel's factor (the operands' folded) stays the result's: the stored product packed.
-        const std::complex<double> f = dense->get_scalar();
-        dense->set_scalar(1.0);
-        auto res = pack_as(*dense, Structure::TRIANGULAR, mm_has_diagonal(a) && mm_has_diagonal(b));
-        res->set_scalar(f);
-        debug_trace::set_last("cpu.matmul.complex_triangular");
-        return res;
     }
 
     // R4 diagonal: the typed diagonal reader (any dtype); integer products are exact (128 bits)

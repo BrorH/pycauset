@@ -41,7 +41,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   Products with symmetric-family or triangular operands write them out dense in one tiled
   pass and leave their factor and conjugation to BLAS, and no product result is zeroed before
   BLAS overwrites it (the median matmul cell at n = 384 0.87x -> 1.01x NumPy); the dot of two
-  integer unit vectors no longer writes them out (1.8 ms -> 3 us at 2^20).
+  integer unit vectors no longer writes them out (1.8 ms -> 3 us at 2^20). A product of two
+  float or complex triangles runs `?gemm` over each block row of the product (about a third of
+  a full product's flops) instead of `?trmm` or, for complex, a full product packed afterwards
+  (float32 n = 2000 30.7 -> 20.6 ms, NumPy's dense product 31.5; complex64 n = 384 1.69 ->
+  1.07 ms, NumPy 1.08).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

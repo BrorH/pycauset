@@ -2465,3 +2465,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   zeros), `test_matmul_of_scaled_and_conjugated_packed_operands` (real and complex factors,
   conjugation, transposition), `test_matmul_results_are_written_whole_over_reused_storage`
   (storage that held NaN; k = 0, a row, a column), `test_dot_of_integer_unit_vectors_keeps_the_full_length_dtype`.
+
+- **Item 6, triangle products through ?gemm by block rows.** Float triangles went through
+  ?trmm (B unpacked dense, multiplied in place by A's triangle: half a product's flops, at
+  ?trmm's speed) and complex ones through a full dense product packed afterwards. Now one
+  kernel for float and complex (`triangular_gemm`, CpuMatmul.cpp): A and B unpacked dense
+  (zeros below their triangles), then block row I of the product is A[I, Ib:] @ B[Ib:, Ib:]
+  (B's blocks below its diagonal are zero, so these are all the terms), packed into C a block
+  row at a time from a b x n buffer. About a third of a full product's flops, every one at
+  ?gemm speed; b = 128, n / 8 rounded to 64 from n = 1024. Best of 40, ms (pc / NumPy's dense
+  product; ?trmm route before, same machine): float32 384 0.47 / 0.38 (0.58 / 0.46), 1024
+  3.96 / 6.06 (3.79 / 5.06), 2000 20.6 / 31.5 (30.7 / 50.4); float64 384 0.80 / 0.70
+  (1.11 / 0.88), 1024 7.8 / 9.6 (7.8 / 10.4), 2000 39.4 / 69.4 (44.1 / 68.7); complex64 384
+  1.07 / 1.08 (the dense-and-pack route 1.69 / 1.10). The unpacking runs on one thread below
+  2 MiB an operand, as the packed copy does. Real triangles below n = 128 keep the row kernel.
+  Test: `test_triangle_products_through_gemm_by_block_rows` (n = 1, 2, 127-129, 300, 1100;
+  four dtypes; every diagonal combination; factors).

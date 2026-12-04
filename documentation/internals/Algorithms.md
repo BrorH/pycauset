@@ -23,7 +23,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   each bucket into its columns. Sparser matrices visit the set bits one by one. Integer vectors
   sum exactly (int64, raising when the result dtype cannot hold it).
 - **Structured operands:** identity and diagonal products are O(N²) scalings; triangular
-  products skip the zero triangle and keep the class when the result has it. Other packed
+  products skip the zero triangle and keep the class when the result has it (float and complex
+  triangles: `?gemm` by block rows of the product, `A[I, Ib:] @ B[Ib:, Ib:]` with the operands
+  unpacked dense, about a third of a full product's flops; real triangles below n = 128 a row
+  loop). Other packed
   operands (the symmetric family, a transposed triangle) go to `?gemm` dense: each is written
   out from its stored rows, the mirrored half in 32 x 32 tiles through a small buffer (one
   thread below 2 MiB), and a factor or conjugation stays on the dense operand for BLAS to

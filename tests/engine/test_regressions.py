@@ -4033,6 +4033,32 @@ def test_triangular_products_and_inverse_through_blas(dtype):
         pc.inv(pc._native._pack_as(pc.matrix(u0), "triangular", True))
 
 
+@pytest.mark.parametrize("n", [1, 2, 127, 128, 129, 300, 1100])
+def test_triangle_products_through_gemm_by_block_rows(n):
+    # A product of float or complex triangles is ?gemm by block rows of the product (A[I, Ib:] @
+    # B[Ib:, Ib:], packed a block row at a time): ?trmm took 0.62 ms at n = 384 float32, NumPy's
+    # dense product 0.30. Every combination of diagonals, the block edges (b = 128; 192 at
+    # n = 1100), real triangles below 128 through the row kernel; factors on both.
+    rng = np.random.default_rng(n)
+    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+        np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+        cplx = np_dt.kind == "c"
+        def tri(k):
+            x = rng.integers(-3, 4, (n, n)) + (1j * rng.integers(-3, 4, (n, n)) if cplx else 0)
+            return np.triu(x, k).astype(np_dt)
+        u, s = tri(0), tri(1)
+        U = pc._native._pack_as(pc.matrix(u), "triangular", True)
+        S = pc._native._pack_as(pc.matrix(s), "triangular", False)
+        f = (1.5 - 0.5j) if cplx else 1.5
+        for X, Y, x, y in ((U, U, u, u), (U, S, u, s), (S, U, s, u), (S, S, s, s), (U * f, S * 2.0, u * f, s * 2.0)):
+            R = X @ Y
+            assert type(R).__name__ == "TriangularMatrix", (dtype, n)
+            want = x.astype(np.complex128 if cplx else np.float64) @ y.astype(np.complex128 if cplx else np.float64)
+            tol = 1e-5 if dtype in ("float32", "complex_float32") else 1e-12
+            np.testing.assert_allclose(to_np(R), want, rtol=tol, atol=tol * max(1.0, np.abs(want).max()),
+                                       err_msg=f"{dtype} {n}")
+
+
 def test_compute_k_by_one_triangular_inverse():
     # Session 11: K = C (aI + C)^-1 = I - a (aI + C)^-1, so K is -a times the inverse's strict upper
     # part (one ?trtri; the column back substitution took 143 ms at n = 2000).

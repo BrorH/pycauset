@@ -621,67 +621,92 @@ auto pick_row_axpy() -> void (*)(Acc*, Acc, const T*, uint64_t) {
     return row_axpy<Acc, T>;
 }
 
-// float / double triangles through BLAS ?trmm: B unpacked dense (zeros below its triangle) and
-// multiplied in place by A's upper triangle (A's diagonal zero when strictly triangular), the
-// product's upper part packed into C. Twice the minimum flops, at BLAS speed: n = 2000 float64
-// 121 -> ~20 ms (NumPy's dense product 54). Not for small n (the row kernel wins)
-// or when the dense scratch (two n x n) would pass 2 GiB (large, file-backed operands keep the
-// packed row kernel).
+// float / double / complex triangles through BLAS ?gemm by block rows: A and B unpacked dense
+// (zeros below their triangles), then block row I of the product (rows I b .. I b + b) is
+// A[I, I b:] @ B[I b:, I b:] (B's blocks below its diagonal are zero, so these are all its
+// terms), packed into C a block row at a time. About a third of a full product's flops (b = n / 3
+// at n = 384, n / 8 from n = 1024), every one at ?gemm speed: ?trmm (half the flops) took
+// 0.62 ms at n = 384 float32, a dense product with NumPy 0.30; n = 2000 float64 the packed row
+// kernel took 121 ms, NumPy's dense product 54. Real triangles below n = 128 keep the row kernel;
+// none when the dense scratch (two n x n) would pass 2 GiB (large, file-backed operands keep the
+// packed row kernel). Complex triangles have no row kernel (without SIMD it ran at 0.6x NumPy):
+// always here.
 template <typename T>
-bool triangular_trmm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B, TriangularMatrix<T>& C) {
-    if constexpr (!std::is_same_v<T, double> && !std::is_same_v<T, float>) {
+bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B, TriangularMatrix<T>& C) {
+    constexpr bool kComplex = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
+    if constexpr (!std::is_same_v<T, double> && !std::is_same_v<T, float> && !kComplex) {
         return false;
     } else {
         const uint64_t n = A.rows();
-        if (n < 128 || 2.0 * double(n) * double(n) * sizeof(T) > double(uint64_t{1} << 31)) return false;
+        if (n == 0) return true;
+        if constexpr (!kComplex) {
+            if (n < 128 || 2.0 * double(n) * double(n) * sizeof(T) > double(uint64_t{1} << 31)) return false;
+        }
         require_blas_dims({n}, "matmul");
-        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7). A's part
-        // below the diagonal is never read, so neither is left uninitialised there.
-        std::unique_ptr<DenseMatrix<T>> ad_m, bd_m;
+        const uint64_t b = std::max<uint64_t>(128, ((n / 8 + 63) / 64) * 64);
+        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7): every
+        // element a product reads is written (A's part left of the diagonal block is not read).
+        std::unique_ptr<DenseMatrix<T>> ad_m, bd_m, cd_m;
         {
             UninitializedStorage u;
             ad_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
             bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
+            cd_m = std::make_unique<DenseMatrix<T>>(std::min(b, n), n, std::string());
         }
         T* const ad = ad_m->data();
         T* const bd = bd_m->data();
+        T* const cd = cd_m->data();
         const char* a_base = reinterpret_cast<const char*>(A.data());
         const char* b_base = reinterpret_cast<const char*>(B.data());
-        ParallelFor(0, n, [&](size_t i) {
-            // A: the upper triangle and the diagonal (trmm reads nothing below it).
+        auto unpack = [&](size_t i) {
+            // A: from its block's first column, zeros up to its row of the triangle.
             T* ar = ad + i * n;
             const T* as = reinterpret_cast<const T*>(a_base + A.get_row_offset(i));
-            if (A.has_diagonal()) std::memcpy(ar + i, as, (n - i) * sizeof(T));
-            else {
-                ar[i] = T(0);
-                if (i + 1 < n) std::memcpy(ar + i + 1, as, (n - i - 1) * sizeof(T));
-            }
+            const uint64_t fa = A.has_diagonal() ? i : i + 1;
+            std::fill(ar + (i / b) * b, ar + std::min(fa, n), T(0));
+            if (fa < n) std::memcpy(ar + fa, as, (n - fa) * sizeof(T));
             // B: zeros below, its row above.
             T* br = bd + i * n;
             const T* bs = reinterpret_cast<const T*>(b_base + B.get_row_offset(i));
-            const uint64_t f = B.has_diagonal() ? i : i + 1;
-            std::fill(br, br + std::min(f, n), T(0));
-            if (f < n) std::memcpy(br + f, bs, (n - f) * sizeof(T));
-        });
-        debug_trace::set_last("cpu.matmul.triangular_trmm");
-        if constexpr (std::is_same_v<T, double>)
-            cblas_dtrmm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(n),
-                        static_cast<blas_int>(n), 1.0, ad, static_cast<blas_int>(n), bd, static_cast<blas_int>(n));
-        else
-            cblas_strmm(CblasRowMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(n),
-                        static_cast<blas_int>(n), 1.0f, ad, static_cast<blas_int>(n), bd, static_cast<blas_int>(n));
+            const uint64_t fb = B.has_diagonal() ? i : i + 1;
+            std::fill(br, br + std::min(fb, n), T(0));
+            if (fb < n) std::memcpy(br + fb, bs, (n - fb) * sizeof(T));
+        };
+        // On one thread below 2 MiB an operand (as the packed copy, math/Conversions.cpp): the
+        // pool's workers would still be spinning when ?gemm's threads start.
+        if (n * n * sizeof(T) < (size_t{2} << 20)) for (size_t i = 0; i < n; ++i) unpack(i);
+        else ParallelFor(0, n, unpack);
+        debug_trace::set_last("cpu.matmul.triangular_gemm");
         char* c_base = reinterpret_cast<char*>(C.data());
-        ParallelFor(0, n, [&](size_t i) {
-            const uint64_t f = C.has_diagonal() ? i : i + 1;
-            if (f < n) std::memcpy(c_base + C.get_row_offset(i), bd + i * n + f, (n - f) * sizeof(T));
-        });
+        for (uint64_t i0 = 0; i0 < n; i0 += b) {
+            const uint64_t rows = std::min(b, n - i0), w = n - i0;
+            const auto M = static_cast<blas_int>(rows), N = static_cast<blas_int>(w), ld = static_cast<blas_int>(n);
+            const T* a0 = ad + i0 * n + i0;
+            const T* b0 = bd + i0 * n + i0;
+            if constexpr (std::is_same_v<T, double>) {
+                cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, 1.0, a0, ld, b0, ld, 0.0, cd, N);
+            } else if constexpr (std::is_same_v<T, float>) {
+                cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, 1.0f, a0, ld, b0, ld, 0.0f, cd, N);
+            } else {
+                const T one(1), zero(0);
+                if constexpr (std::is_same_v<T, std::complex<double>>)
+                    cblas_zgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
+                else
+                    cblas_cgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
+            }
+            for (uint64_t r = 0; r < rows; ++r) {
+                const uint64_t i = i0 + r, f = C.has_diagonal() ? i : i + 1;
+                if (f < n) std::memcpy(c_base + C.get_row_offset(i), cd + r * w + (f - i0), (n - f) * sizeof(T));
+            }
+        }
         return true;
     }
 }
 
 // Triangular: upper TriangularMatrix<T> x upper TriangularMatrix<T> -> upper TriangularMatrix<T>,
-// T a real non-bit, non-float16 type. Row i of the product sums rows k >= i of B; only the
-// stored triangles are read. Integers accumulate in int64 and raise on overflow of T.
+// T a real non-bit, non-float16 type or complex64 / complex128. Row i of the product sums rows
+// k >= i of B; only the stored triangles are read. Integers accumulate in int64 and raise on
+// overflow of T. Float and complex triangles go through ?gemm (triangular_gemm).
 template <typename T>
 bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = dynamic_cast<const TriangularMatrix<T>*>(&a);
@@ -759,8 +784,10 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         if (fits(static_cast<uint64_t>((std::numeric_limits<int32_t>::max)()))) run.template operator()<int32_t, false>();
         else if (fits(kMax)) run.template operator()<int64_t, false>();
         else run.template operator()<int128, true>();
+    } else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+        triangular_gemm<T>(*A, *B, *C);
     } else {
-        if (!triangular_trmm<T>(*A, *B, *C)) run.template operator()<double, false>();
+        if (!triangular_gemm<T>(*A, *B, *C)) run.template operator()<double, false>();
     }
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
     return true;
@@ -1003,6 +1030,7 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         return;
     }
     if (triangular_kernel<double>(a, b, result) || triangular_kernel<float>(a, b, result) ||
+        triangular_kernel<std::complex<double>>(a, b, result) || triangular_kernel<std::complex<float>>(a, b, result) ||
         triangular_kernel<int8_t>(a, b, result) || triangular_kernel<int16_t>(a, b, result) ||
         triangular_kernel<int32_t>(a, b, result) || triangular_kernel<int64_t>(a, b, result) ||
         triangular_kernel<uint8_t>(a, b, result) || triangular_kernel<uint16_t>(a, b, result) ||
