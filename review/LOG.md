@@ -2987,3 +2987,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   everything after it worked on that (`eigvals` 1.3 ms at n = 384, the cell at 0.52x). One
   line; `I * 2.5`, `I / 2`, `I * (1 + 2j)` of a bool identity are DiagonalMatrix now (5 us for
   `eigvals`). Test: `test_bool_identity_scalar_ops_keep_a_diagonal`.
+- **Integer storage under an integer factor: the case decided once per span.** The typed
+  reader's span form applied the integer rule per element, the factor's test included (MSVC
+  does not hoist it): 1.5 ns an element. `diagonal(x, 1)` at n = 1024, us before -> after
+  (plain 4.0-4.1; float64 under a factor 4.0-4.2 either way): int8 antisymmetric `A.T` 5.6 ->
+  4.4, `3 * A` 5.6 -> 4.5; int32 5.7 -> 4.4; int64 5.2 -> 4.1 (the cells at 0.52-0.62x of
+  the last table: ~0.75x). `int_factor_value` is the one statement of the rule, used by the
+  element and the span form. Rows of integer storage under an integer factor read through
+  the same span. Test: `test_integer_storage_under_integer_factors_reads_by_span`.

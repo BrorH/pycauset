@@ -7474,3 +7474,33 @@ def test_bool_identity_scalar_ops_keep_a_diagonal():
     filled = eye + 1.5
     assert isinstance(filled, pc.DenseMatrix)
     np.testing.assert_array_equal(to_np(filled), e + 1.5)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64])
+def test_integer_storage_under_integer_factors_reads_by_span(dtype):
+    # The typed reader applied an integer factor to integer storage one element at a time, the
+    # factor's case tested for each (diagonal(A.T, 1) of an int8 antisymmetric matrix at
+    # n = 1024: 5.6 us, the plain one 4.1): the case is decided once per span. Diagonals at
+    # every offset and the whole matrix, for A.T (the factor -1 of an antisymmetric matrix), an
+    # integer factor and a float one, against NumPy.
+    n = 37
+    rng = np.random.default_rng(59)
+    base = rng.integers(-5, 6, (n, n)).astype(dtype)
+    up, strict = np.triu(base), np.triu(base, 1)
+    refs = [(pc.AntiSymmetricMatrix, {}, strict - strict.T), (pc.SymmetricMatrix, {}, up + strict.T),
+            (pc.TriangularMatrix, {"has_diagonal": True}, up), (pc.TriangularMatrix, {"has_diagonal": False}, strict)]
+    mats = [(pc.matrix(base), base)]
+    for cls, kwargs, ref in refs:
+        m = cls(n, dtype=dtype, **kwargs)
+        for i, j in zip(*np.nonzero(np.triu(ref))):
+            m[int(i), int(j)] = ref[i, j].item()
+        mats.append((m, ref.astype(dtype)))
+    for m, ref in mats:
+        views = [(m, ref), (m.T, ref.T), (3 * m, 3 * ref.astype(np.int64)), (-7 * m.T, -7 * ref.T.astype(np.int64)),
+                 (2.5 * m, 2.5 * ref)]
+        for q, (X, x) in enumerate(views):
+            name = f"{type(m).__name__} view {q}"
+            np.testing.assert_array_equal(to_np(X), x, err_msg=name)
+            for k in (0, 1, -1, 3, -(n - 1), n - 1):
+                np.testing.assert_array_equal(to_np(pc.diagonal(X, k)), np.diagonal(x, k), err_msg=f"{name} offset {k}")
+            assert pc.sum(X) == x.sum(), name

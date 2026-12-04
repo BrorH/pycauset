@@ -49,16 +49,19 @@ inline W structural_of(std::complex<double> s, bool conj) {
     return rule_value_as<W>(structural_zero<In>(s, conj));
 }
 
+// Integer storage under an exact integer factor k into an integer result: exact, no detour
+// through double (the element and the span form of the rule below).
+template <typename In>
+inline int64_t int_factor_value(const In& raw, int64_t k) {
+    return static_cast<int64_t>(k == 1 ? raw : scalar::wrap_scale(raw, k));
+}
+
 // Logical value of a stored value `raw` (the class's typed `get`: raw storage, transposition
 // applied) as W, by the view rule.
 template <typename W, typename In>
 inline W logical_of(const In& raw, std::complex<double> s, bool conj) {
     if constexpr (std::is_same_v<W, int64_t> && std::is_integral_v<In> && !std::is_same_v<In, bool>) {
-        // Integer storage into an integer result stays exact (no detour through double).
-        if (scalar::is_exact_int_factor(s)) {
-            const int64_t k = static_cast<int64_t>(s.real());
-            return static_cast<int64_t>(k == 1 ? raw : scalar::wrap_scale(raw, k));
-        }
+        if (scalar::is_exact_int_factor(s)) return int_factor_value(raw, static_cast<int64_t>(s.real()));
         return static_cast<int64_t>(view_value(raw, s, conj).real());
     } else {
         return rule_value_as<W>(view_value(raw, s, conj));
@@ -95,6 +98,16 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, W* __re
         // The rule's span form: the factor's case and the conjugation decided once (the same
         // operations per element; not every compiler hoists them out of the loop below).
         view_values(src, 1, len, s, conj, out);
+    } else if constexpr (std::is_same_v<W, int64_t> && std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+        // The factor's case decided once: tested per element (MSVC does not hoist it) it was
+        // 1.5 ns of each (diagonal(A.T, 1) of an int8 antisymmetric matrix at n = 1024 5.6 us,
+        // the plain one 4.1).
+        if (scalar::is_exact_int_factor(s)) {
+            const int64_t k = static_cast<int64_t>(s.real());
+            for (uint64_t q = 0; q < len; ++q) out[q] = int_factor_value(src[q], k);
+        } else {
+            for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
+        }
     } else {
         for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
     }
