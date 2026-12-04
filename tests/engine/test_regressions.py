@@ -7318,3 +7318,102 @@ def test_identity_diagonals_are_one_value(dtype):
     if dtype is np.float32:
         scaled = float("inf") * eye
         assert np.all(to_np(pc.diagonal(scaled, 1)) == 0) and np.all(np.isinf(to_np(pc.diagonal(scaled))))
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_complex_packed_matvec_matches_numpy_at_every_length(dtype):
+    # The packed matrix-vector kernel reads four stored rows at a time. Its complex loop is
+    # written over SIMD lanes for MSVC, which left it scalar (a complex64 Hermitian matrix times
+    # a vector at n = 1024 took 0.20 ms, NumPy 0.10), with the scalar loop as the tail. Every
+    # length around the lane widths, every packed complex class and view, both products, against
+    # NumPy; the operands are small integers, so every sum is exact and the values are equal
+    # whatever the order of the lanes.
+    rng = np.random.default_rng(41)
+    for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 16, 17, 23, 37, 70):
+        base = (rng.integers(-3, 4, (n, n)) + 1j * rng.integers(-3, 4, (n, n))).astype(dtype)
+        up, strict = np.triu(base), np.triu(base, 1)
+        refs = [(pc.TriangularMatrix, {"has_diagonal": True}, up),
+                (pc.TriangularMatrix, {"has_diagonal": False}, strict),
+                (pc.SymmetricMatrix, {}, up + strict.T), (pc.AntiSymmetricMatrix, {}, strict - strict.T),
+                (pc.HermitianMatrix, {}, strict + strict.conj().T + np.diag(up.diagonal().real)),
+                (pc.SkewHermitianMatrix, {}, strict - strict.conj().T + 1j * np.diag(up.diagonal().imag))]
+        v = (rng.integers(-3, 4, n) + 1j * rng.integers(-3, 4, n)).astype(dtype)
+        V = pc.vector(v)
+        for cls, kwargs, ref in refs:
+            ref = ref.astype(dtype)
+            m = cls(n, dtype=dtype, **kwargs)
+            for i, j in zip(*np.nonzero(np.triu(ref))):
+                m[int(i), int(j)] = ref[i, j].item()
+            views = [(m, ref), (m.T, ref.T), (m.conj(), ref.conj()), (m.H, ref.conj().T), (2.5 * m, dtype(2.5) * ref),
+                     ((1 - 2j) * m.conj(), dtype(1 - 2j) * ref.conj())]
+            for q, (X, x) in enumerate(views):
+                name = f"{cls.__name__} {kwargs} n={n} view {q}"
+                got = to_np(X @ V)
+                assert got.dtype == dtype, name
+                np.testing.assert_array_equal(got.ravel(), x @ v, err_msg=name)
+                np.testing.assert_array_equal(to_np(V @ X).ravel(), v @ x, err_msg=name)
+
+
+@pytest.mark.filterwarnings("ignore:pycauset add")  # documented: C + C.T counts its bits
+def test_bit_diagonals_are_read_by_table_at_every_offset():
+    # A diagonal of bit storage, or of a view over causal bits, picked each element's value with
+    # a select on its bit: a branch, mispredicted on random bits (diagonal(2.5 * C, 1) at
+    # n = 1024: 7.4 us; 4.1 on equal bits; NumPy 3.7). The value comes from a two-entry table
+    # and the tests that are the same along a diagonal are made once. Random bits, every class
+    # and view, every offset, against NumPy.
+    n = 70
+    rng = np.random.default_rng(43)
+    bits = rng.random((n, n)) < 0.5
+    up, strict = np.triu(bits), np.triu(bits, 1)
+    T = pc.TriangularMatrix(n, dtype=bool, has_diagonal=True)
+    S = pc.TriangularMatrix(n, dtype=bool, has_diagonal=False)
+    for i, j in zip(*np.nonzero(up)):
+        T[int(i), int(j)] = True
+        if i != j:
+            S[int(i), int(j)] = True
+    D, C = pc.matrix(bits), pc.causal_matrix(strict)
+    si = strict.astype(np.int64)
+    views = [(T, up), (T.T, up.T), (S, strict), (S.T, strict.T), (D, bits), (D.T, bits.T), (2.5 * T, 2.5 * up),
+             (2.5 * T.T, 2.5 * up.T), (2.5 * S, 2.5 * strict), (3 * S, 3 * si), (2.5 * C, 2.5 * strict),
+             ((2.5 * C).T, 2.5 * strict.T), (-3 * C, -3 * si), (C + C.T, si + si.T),
+             (0.5 * (C + C.T), 0.5 * (si + si.T))]
+    for q, (X, x) in enumerate(views):
+        for k in range(-(n - 1), n):
+            got = to_np(pc.diagonal(X, k))
+            np.testing.assert_array_equal(got, np.diagonal(x, k), err_msg=f"view {q} offset {k}")
+        assert to_np(pc.diagonal(X)).dtype == to_np(X).dtype, f"view {q}"
+
+
+def test_complex64_diagonals_are_read_as_complex64():
+    # A complex64 matrix's diagonal was read into complex128 and narrowed again, the values under
+    # a view through a second buffer (1.5 us of a 5 us diagonal at n = 1024: 0.5x NumPy for the
+    # packed classes under a view). The reader writes complex64 into the result and applies the
+    # rule there: each value still goes through the view rule in complex128 and is rounded once,
+    # so it is the element the export gives, bit for bit. Every class, view and offset.
+    n = 37
+    rng = np.random.default_rng(47)
+    base = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)
+    up, strict = np.triu(base), np.triu(base, 1)
+    refs = [(pc.TriangularMatrix, {"has_diagonal": True}, up), (pc.TriangularMatrix, {"has_diagonal": False}, strict),
+            (pc.SymmetricMatrix, {}, up + strict.T), (pc.AntiSymmetricMatrix, {}, strict - strict.T),
+            (pc.HermitianMatrix, {}, strict + strict.conj().T + np.diag(up.diagonal().real)),
+            (pc.SkewHermitianMatrix, {}, strict - strict.conj().T + 1j * np.diag(up.diagonal().imag)),
+            (pc.DiagonalMatrix, {}, np.diag(up.diagonal()))]
+    mats = [(pc.matrix(base), base)]
+    for cls, kwargs, ref in refs:
+        ref = ref.astype(np.complex64)
+        m = cls(n, dtype=np.complex64, **kwargs)
+        for i, j in zip(*np.nonzero(np.triu(ref))):
+            m[int(i), int(j)] = ref[i, j].item()
+        mats.append((m, ref))
+    for m, ref in mats:
+        np.testing.assert_array_equal(to_np(m), ref)
+        for q, X in enumerate([m, m.T, m.conj(), m.H, 2.5 * m, 0.1 * m, (1 - 2j) * m.conj(), (0.3 + 0.7j) * m.T]):
+            whole = to_np(X)
+            assert whole.dtype == np.complex64
+            for k in (0, 1, -1, 2, -5, n - 1, -(n - 1), n):
+                got = to_np(pc.diagonal(X, k))
+                assert got.dtype == np.complex64
+                np.testing.assert_array_equal(got, np.diagonal(whole, k),
+                                              err_msg=f"{type(m).__name__} view {q} offset {k}")
+            assert pc.trace(X) == pytest.approx(complex(np.trace(whole.astype(np.complex128))), rel=1e-5, abs=1e-5)

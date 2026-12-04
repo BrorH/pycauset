@@ -2918,3 +2918,50 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   to compile with VS 18 after a change to a kernel header. The push also cancelled the
   sanitizer run of 4b3225e (a newer push cancels the run in progress), so no sanitizer run has
   finished since 59b1b20.
+- **The complex packed matrix-vector product over lanes (MSVC).** `fused4_complex`
+  (CpuSolverMatvec.cpp: four stored rows a step, the gather and the scatter of the symmetric
+  family in one pass) is vectorized by GCC / Clang (`omp simd`, an AVX2 copy); MSVC left it
+  scalar: 0.20-0.21 ms for a complex64 or complex128 symmetric-family matrix times a vector at
+  n = 1024 (NumPy's gemv 0.10-0.14, the real kernel 0.07). `fused4_complex_lanes<L>` is the
+  same loop over SSE2 or AVX lanes with the parts left interleaved (as `minmax_lanes`:
+  intrinsics, chosen at run time; multiplications and additions only, no FMA). The scatter
+  gives the scalar loop's values bit for bit; the gather's sums are reassociated over the
+  lanes, as GCC's are. ms at n = 1024, the harness's cells: complex64 symmetric / Hermitian /
+  skew-Hermitian / antisymmetric `A @ v` 0.20 -> 0.094-0.100 (0.49-0.80x -> 1.04-1.53x over
+  the four views), complex128 0.21 -> 0.112-0.121 (1.10-1.80x); complex triangles 0.09 ->
+  0.05-0.06 plain (2.2x); `v @ A` complex64 0.22 -> 0.107-0.113 (0.94-1.38x), complex128 0.23
+  -> 0.121-0.134. The SSE2 lanes, built once with the choice forced: the test passes,
+  complex64 0.113, complex128 0.153. Test:
+  `test_complex_packed_matvec_matches_numpy_at_every_length` (integer-valued operands: equal
+  whatever the order of the lanes).
+- **`diagonal` of bit storage: the value by table.** The atlas's cell is `diagonal(x, 1)`. The
+  bit readers (bit matrices and triangles, views over causal bits, closures) chose each value
+  with a select on its bit, which MSVC compiled as a branch: on random bits half of them are
+  mispredicted. `diagonal(2.5 * C, 1)` at n = 1024: 7.4 us on random bits, 4.1 on equal bits
+  (NumPy 3.7). A two-entry table indexed by the bit, and the tests that are the same along a
+  diagonal (outside the stored region, the shift's diagonal, the bit position) made once: the
+  harness's bool triangle / strict triangle / causal cells under a float factor 7.6-7.8 ->
+  3.4-3.7 us (0.46-0.49x -> 0.97-1.09x). Found by comparing the harness's operand with an
+  empty one after two wrong guesses (the lazy view's cost, a per-call cost).
+  Test: `test_bit_diagonals_are_read_by_table_at_every_offset`.
+- **`diagonal` of complex64 in complex64.** The diagonal reader had three result types (int64,
+  float64, complex128); a complex64 diagonal was read as complex128 into a stack buffer and
+  narrowed, and under a view gathered into a heap buffer first. `read_diagonal` has a
+  complex64 overload (the reader template with W = complex64: every value still through the
+  view rule in complex128, rounded once), and complex storage read in its own type is
+  gathered into the result and the rule applied there in place (complex128 too). us at
+  n = 1024, the harness's cells (NumPy 3.4-4.1): complex64 packed classes plain 5.8-6.2 ->
+  3.9-4.2, under a view 6.5-7.2 -> 4.6-5.4 (0.49-0.54x -> 0.67-0.81x); dense 5.2 -> 3.6, under
+  a factor 6.4 -> 4.9; diagonal and identity classes 4.3-4.9 -> 2.5-2.6; complex128 packed
+  under a view 6.0-6.6 -> 5.3-5.9. Test: `test_complex64_diagonals_are_read_as_complex64`
+  (against the export, bit for bit, non-integer values).
+- **The Windows speed gate passes.** `python -m tests.atlas.timing --tag win diagonal matvec
+  vecmat` on the three fixes replaced those operations' rows: **no operation below the median
+  (lowest `diagonal` 0.97), no fast-tier cell below 0.5x** of 9,063; 1,179 of 14,356 cells
+  below 0.9 (1,246). The other operations' rows are the full run on 11e4728 (their kernels
+  are unchanged since; the comparison tile loop moved into a function template). The cells
+  nearest the floor, which a rerun could move: `diagonal(A.T, 1)` of an int8 antisymmetric
+  matrix 0.52 (6.3 us, NumPy 3.3; int16 / int32 / int64 0.56-0.62: the integer view rule per
+  element under the factor -1) and `eigvals` of a bool identity under a float factor 0.52
+  (1.31 ms, NumPy 0.69, n = 384); then int8 antisymmetric `eq` / `lt` 0.56-0.61 and int64
+  `max` of triangles and symmetric matrices 0.60-0.62. 8 cells below 0.6, 60 below 0.7.

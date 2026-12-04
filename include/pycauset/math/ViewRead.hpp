@@ -46,5 +46,8 @@ uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t offset);
 bool read_diagonal(const MatrixBase& a, int64_t offset, int64_t* out);
 bool read_diagonal(const MatrixBase& a, int64_t offset, double* out);
 bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<double>* out);
+// The same values rounded once to complex64: a complex64 matrix's own diagonal, without the
+// complex128 copy (widened and narrowed again it was ~1.5 us of a 5 us diagonal at n = 1024).
+bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<float>* out);
 
 }  // namespace pycauset

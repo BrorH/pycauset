@@ -157,7 +157,7 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | The value of an element through its view | `view_value(raw, factor, conj)` | `include/pycauset/math/ViewValue.hpp` |
 | An operand as plain dense of dtype T (every class, every view, typed) | `convert(a, dtype)` (the one normaliser; `Keep::Dense` is the default) | `math/ScalarOps.hpp` (uses `read_wide`, `math/ViewRead.hpp`) |
 | Same dtype, view folded into storage (bit stays bit) | `write_out(a)` (= `convert(a, a's dtype)`) | `math/ScalarOps.hpp` |
-| Logical rows / the diagonal, typed, O(rows) memory (reductions, element-wise, streaming) | `read_rows(a, i0, i1, out)` / `read_diagonal(a, out)` (int64, double or complex128 buffers) | `math/ViewRead.hpp` |
+| Logical rows / the diagonal, typed, O(rows) memory (reductions, element-wise, streaming) | `read_rows(a, i0, i1, out)` / `read_diagonal(a, out)` (int64, double or complex128 buffers; the diagonal at an offset into complex64 too) | `math/ViewRead.hpp` |
 | Stored values of rows in bulk, the class's own element type (no view applied; for kernels that apply the factor themselves) | `raw_rows<T>(typed, i0, i1, out)` | `math/RawRows.hpp` |
 | A structured matrix from another matrix's stored region (same dtype, exact) | `pack_as(a, structure)` | `math/ScalarOps.hpp` |
 | NumPy's LAPACK dtype (linalg entries) | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |

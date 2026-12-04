@@ -144,6 +144,117 @@ __attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0,
 #endif
 #undef PYCAUSET_FUSED4_REAL_BODY
 #undef PYCAUSET_FUSED4_COMPLEX_BODY
+#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
+#define PYCAUSET_HAS_LANE_FUSED4 1
+// MSVC leaves the complex loop scalar (it neither reassociates the sums nor vectorizes the
+// interleaved parts: a complex64 Hermitian matrix times a vector at n = 1024 took 0.20 ms,
+// NumPy's gemv 0.10, the real kernel 0.07), so there the same sums are written over SSE2 or AVX
+// lanes with the parts left interleaved (MSVC compiles AVX intrinsics without an /arch switch;
+// chosen at run time). With V = (vr, vi, ...) a row's values and V' = (vi, vr, ...) its pairs
+// swapped:
+//   gather:  P += V * X and Q += V * X', X = (xr, xi, ...) of x: row . x is
+//            (sum of P's even lanes - sum of its odd ones, sum of Q's even lanes + its odd ones);
+//   scatter: ds += V * (xq_r, cs xq_r, ...) + V' * (-cs xq_i, xq_i, ...) per row, the four rows
+//            added in the scalar loop's order: the scalar loop's values, bit for bit.
+// Multiplications and additions only (no fused multiply-add). The tail is the scalar loop.
+namespace fused_lanes {
+struct Sse2F {
+    using T = float; using V = __m128; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm_loadu_ps(p); }
+    static void store(T* p, V a) { _mm_storeu_ps(p, a); }
+    static V zero() { return _mm_setzero_ps(); }
+    static V pairs(T even, T odd) { return _mm_setr_ps(even, odd, even, odd); }
+    static V swap(V a) { return _mm_shuffle_ps(a, a, 0xB1); }
+    static V add(V a, V b) { return _mm_add_ps(a, b); }
+    static V mul(V a, V b) { return _mm_mul_ps(a, b); }
+};
+struct Sse2D {
+    using T = double; using V = __m128d; static constexpr uint64_t n = 2;
+    static V load(const T* p) { return _mm_loadu_pd(p); }
+    static void store(T* p, V a) { _mm_storeu_pd(p, a); }
+    static V zero() { return _mm_setzero_pd(); }
+    static V pairs(T even, T odd) { return _mm_setr_pd(even, odd); }
+    static V swap(V a) { return _mm_shuffle_pd(a, a, 1); }
+    static V add(V a, V b) { return _mm_add_pd(a, b); }
+    static V mul(V a, V b) { return _mm_mul_pd(a, b); }
+};
+struct AvxF {
+    using T = float; using V = __m256; static constexpr uint64_t n = 8;
+    static V load(const T* p) { return _mm256_loadu_ps(p); }
+    static void store(T* p, V a) { _mm256_storeu_ps(p, a); }
+    static V zero() { return _mm256_setzero_ps(); }
+    static V pairs(T even, T odd) { return _mm256_setr_ps(even, odd, even, odd, even, odd, even, odd); }
+    static V swap(V a) { return _mm256_permute_ps(a, 0xB1); }
+    static V add(V a, V b) { return _mm256_add_ps(a, b); }
+    static V mul(V a, V b) { return _mm256_mul_ps(a, b); }
+};
+struct AvxD {
+    using T = double; using V = __m256d; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm256_loadu_pd(p); }
+    static void store(T* p, V a) { _mm256_storeu_pd(p, a); }
+    static V zero() { return _mm256_setzero_pd(); }
+    static V pairs(T even, T odd) { return _mm256_setr_pd(even, odd, even, odd); }
+    static V swap(V a) { return _mm256_permute_pd(a, 0x5); }
+    static V add(V a, V b) { return _mm256_add_pd(a, b); }
+    static V mul(V a, V b) { return _mm256_mul_pd(a, b); }
+};
+}  // namespace fused_lanes
+
+// fused4_complex over the lanes of L (L::n reals, L::n / 2 complex values a step).
+template <typename L, bool G, bool S>
+void fused4_complex_lanes(const typename L::T* __restrict p0, const typename L::T* __restrict p1,
+                          const typename L::T* __restrict p2, const typename L::T* __restrict p3,
+                          const typename L::T* __restrict xs, typename L::T* __restrict ds, uint64_t len,
+                          const typename L::T* xr4, const typename L::T* xi4, typename L::T cs, typename L::T* ar,
+                          typename L::T* ai) {
+    using R = typename L::T;
+    using V = typename L::V;
+    const uint64_t reals = 2 * len;
+    uint64_t k = 0;
+    if (reals >= L::n) {
+        V gp0 = L::zero(), gp1 = gp0, gp2 = gp0, gp3 = gp0, gq0 = gp0, gq1 = gp0, gq2 = gp0, gq3 = gp0;
+        const V c0 = L::pairs(xr4[0], cs * xr4[0]), d0 = L::pairs(-(cs * xi4[0]), xi4[0]);
+        const V c1 = L::pairs(xr4[1], cs * xr4[1]), d1 = L::pairs(-(cs * xi4[1]), xi4[1]);
+        const V c2 = L::pairs(xr4[2], cs * xr4[2]), d2 = L::pairs(-(cs * xi4[2]), xi4[2]);
+        const V c3 = L::pairs(xr4[3], cs * xr4[3]), d3 = L::pairs(-(cs * xi4[3]), xi4[3]);
+        for (; k + L::n <= reals; k += L::n) {
+            const V v0 = L::load(p0 + k), v1 = L::load(p1 + k), v2 = L::load(p2 + k), v3 = L::load(p3 + k);
+            if constexpr (G) {
+                const V x = L::load(xs + k), xw = L::swap(x);
+                gp0 = L::add(gp0, L::mul(v0, x));
+                gq0 = L::add(gq0, L::mul(v0, xw));
+                gp1 = L::add(gp1, L::mul(v1, x));
+                gq1 = L::add(gq1, L::mul(v1, xw));
+                gp2 = L::add(gp2, L::mul(v2, x));
+                gq2 = L::add(gq2, L::mul(v2, xw));
+                gp3 = L::add(gp3, L::mul(v3, x));
+                gq3 = L::add(gq3, L::mul(v3, xw));
+            }
+            if constexpr (S) {
+                const V t0 = L::add(L::mul(v0, c0), L::mul(L::swap(v0), d0));
+                const V t1 = L::add(L::mul(v1, c1), L::mul(L::swap(v1), d1));
+                const V t2 = L::add(L::mul(v2, c2), L::mul(L::swap(v2), d2));
+                const V t3 = L::add(L::mul(v3, c3), L::mul(L::swap(v3), d3));
+                L::store(ds + k, L::add(L::load(ds + k), L::add(L::add(t0, t1), L::add(t2, t3))));
+            }
+        }
+        if constexpr (G) {
+            R tp[8], tq[8];
+            const V gp[4] = {gp0, gp1, gp2, gp3}, gq[4] = {gq0, gq1, gq2, gq3};
+            for (int q = 0; q < 4; ++q) {
+                L::store(tp, gp[q]);
+                L::store(tq, gq[q]);
+                for (uint64_t j = 0; j < L::n; j += 2) {
+                    ar[q] += tp[j] - tp[j + 1];
+                    ai[q] += tq[j] + tq[j + 1];
+                }
+            }
+        }
+    }
+    if (k < reals)
+        fused4_complex<R, G, S>(p0 + k, p1 + k, p2 + k, p3 + k, xs + k, S ? ds + k : nullptr, len - k / 2, xr4, xi4, cs, ar, ai);
+}
+#endif
 template <typename W, bool G, bool S>
 auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
 #ifdef PYCAUSET_HAS_AVX2_FUSED4
@@ -155,6 +266,13 @@ template <typename R, bool G, bool S>
 auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 #ifdef PYCAUSET_HAS_AVX2_FUSED4
     if (cpu_has_avx2()) return fused4_complex_avx2<R, G, S>;
+#endif
+#ifdef PYCAUSET_HAS_LANE_FUSED4
+    if constexpr (std::is_same_v<R, float>) {
+        return cpu_has_avx2() ? fused4_complex_lanes<fused_lanes::AvxF, G, S> : fused4_complex_lanes<fused_lanes::Sse2F, G, S>;
+    } else if constexpr (std::is_same_v<R, double>) {
+        return cpu_has_avx2() ? fused4_complex_lanes<fused_lanes::AvxD, G, S> : fused4_complex_lanes<fused_lanes::Sse2D, G, S>;
+    }
 #endif
     return fused4_complex<R, G, S>;
 }

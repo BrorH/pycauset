@@ -32,14 +32,21 @@
 namespace pycauset {
 namespace {
 
-// A structural zero's logical value as W (ViewValue.hpp's structural_zero; the integer and
-// float conversions as logical_of's).
-template <typename W, typename In>
-inline W structural_of(std::complex<double> s, bool conj) {
-    const std::complex<double> z = structural_zero<In>(s, conj);
+// The view rule's value z as W: complex128 as it is, complex64 rounded once (a complex64
+// result's own values: the diagonal reader's W for complex64 storage), float64 and int64 its
+// real part.
+template <typename W>
+inline W rule_value_as(std::complex<double> z) {
     if constexpr (std::is_same_v<W, std::complex<double>>) return z;
+    else if constexpr (std::is_same_v<W, std::complex<float>>) return static_cast<W>(z);
     else if constexpr (std::is_same_v<W, double>) return z.real();
     else return static_cast<W>(z.real());
+}
+
+// A structural zero's logical value as W (ViewValue.hpp's structural_zero).
+template <typename W, typename In>
+inline W structural_of(std::complex<double> s, bool conj) {
+    return rule_value_as<W>(structural_zero<In>(s, conj));
 }
 
 // Logical value of a stored value `raw` (the class's typed `get`: raw storage, transposition
@@ -54,10 +61,7 @@ inline W logical_of(const In& raw, std::complex<double> s, bool conj) {
         }
         return static_cast<int64_t>(view_value(raw, s, conj).real());
     } else {
-        const std::complex<double> z = view_value(raw, s, conj);
-        if constexpr (std::is_same_v<W, std::complex<double>>) return z;
-        else if constexpr (std::is_same_v<W, double>) return z.real();
-        else return static_cast<int64_t>(z.real());
+        return rule_value_as<W>(view_value(raw, s, conj));
     }
 }
 
@@ -87,7 +91,7 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, W* __re
             }
         }
     } else if constexpr ((std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) &&
-                         std::is_same_v<W, std::complex<double>>) {
+                         (std::is_same_v<W, std::complex<double>> || std::is_same_v<W, std::complex<float>>)) {
         // The rule's span form: the factor's case and the conjugation decided once (the same
         // operations per element; not every compiler hoists them out of the loop below).
         view_values(src, 1, len, s, conj, out);
@@ -229,22 +233,32 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     // apply the rule over the span (logical_span, the rule inlined there: called per element it
     // cost a complex diagonal under a factor or conjugation 5x the plain one, ~40 instructions
     // an element; half precision converts in bulk there too).
-    constexpr bool kDirect = std::is_arithmetic_v<In> ||
-                             ((std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) &&
-                              std::is_same_v<W, std::complex<double>>);
+    constexpr bool kComplexIn = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
+    constexpr bool kComplexW = std::is_same_v<W, std::complex<float>> || std::is_same_v<W, std::complex<double>>;
+    constexpr bool kDirect = std::is_arithmetic_v<In> || (kComplexIn && kComplexW);
     const bool direct = kDirect && s == std::complex<double>(1.0, 0.0) && !conj;
-    std::unique_ptr<In[]> gathered(direct ? nullptr : new In[n]);
+    // Complex storage read in its own type is gathered into dst itself and the rule applied
+    // there in place (no second buffer: a block of this size from the heap and a pass over it
+    // were ~1 us of a 6 us complex diagonal under a view).
+    constexpr bool kInPlace = kComplexIn && std::is_same_v<In, W>;
+    std::unique_ptr<In[]> gathered(direct || kInPlace ? nullptr : new In[n]);
     auto emit = [&](uint64_t i, const In& raw) {
-        if constexpr (kDirect) {
-            if (direct) {
-                dst[i] = static_cast<W>(raw);
-                return;
+        if constexpr (kInPlace) {
+            dst[i] = raw;
+        } else {
+            if constexpr (kDirect) {
+                if (direct) {
+                    dst[i] = static_cast<W>(raw);
+                    return;
+                }
             }
+            gathered[i] = raw;
         }
-        gathered[i] = raw;
     };
     auto flush = [&] {
-        if (!direct) logical_span<W>(gathered.get(), dst, n, s, conj);
+        if (direct) return;
+        if constexpr (kInPlace) view_values(dst, 1, n, s, conj, dst);
+        else logical_span<W>(gathered.get(), dst, n, s, conj);
     };
     if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
         const uint64_t bc = typed.base_cols();
@@ -332,14 +346,24 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 v0 = logical_of<W>(typed.zero(), s, conj);
         const auto dg = typed.diag();
         const W vd = dg ? logical_of<W>(*dg, s, conj) : vz;
-        for (uint64_t i = 0; i < n; ++i) {
-            uint64_t r = r0 + i, c = c0 + i;
-            if (tr) std::swap(r, c);
-            if (hd ? r > c : r >= c) { dst[i] = vz; continue; }  // outside the stored region
-            if (r == c && dg) { dst[i] = vd; continue; }
-            const uint64_t bit = c - b.first_col(r);
-            const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r))[bit >> 6];
-            dst[i] = ((w >> (bit & 63)) & 1u) ? v1 : v0;
+        // A diagonal keeps c - r: wholly outside the stored region, the shift's diagonal, or one
+        // bit position of every stored row. The value by table: a select per element was a
+        // branch, mispredicted on random bits (diagonal(2.5 * C, 1) at n = 1024: 7.4 us; 4.1 on
+        // equal bits).
+        uint64_t rs = r0, cs = c0;  // element 0 in stored coordinates
+        if (tr) std::swap(rs, cs);
+        if (n == 0) return;
+        if (hd ? rs > cs : rs >= cs) {
+            for (uint64_t i = 0; i < n; ++i) dst[i] = vz;
+        } else if (rs == cs && dg) {
+            for (uint64_t i = 0; i < n; ++i) dst[i] = vd;
+        } else {
+            const uint64_t bit = cs - b.first_col(rs);
+            const W pick[2] = {v0, v1};
+            for (uint64_t i = 0; i < n; ++i) {
+                const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(rs + i))[bit >> 6];
+                dst[i] = pick[(w >> (bit & 63)) & 1u];
+            }
         }
     } else if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
         // Bit storage: each bit read from its word (get() per bit, out of line and bounds-checked,
@@ -348,21 +372,29 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const char* base = reinterpret_cast<const char*>(typed.data());
         const bool tr = typed.is_transposed();
         const W one = logical_of<W>(true, s, conj), zero = logical_of<W>(false, s, conj);
-        for (uint64_t i = 0; i < n; ++i) {
-            uint64_t r = r0 + i, c = c0 + i;
-            if (tr) std::swap(r, c);
-            uint64_t row, bit;
-            if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
-                row = r * typed.stride_bytes();
-                bit = c;
-            } else {
-                const uint64_t f = typed.first_col(r);
-                if (c < f) { dst[i] = zero; continue; }
-                row = typed.get_row_offset(r);
-                bit = c - f;
+        const W pick[2] = {zero, one};  // by the bit (a select per element mispredicts on random bits)
+        uint64_t rs = r0, cs = c0;      // element 0 in stored coordinates
+        if (tr) std::swap(rs, cs);
+        if (n == 0) return;
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
+            const uint64_t stride = typed.stride_bytes();
+            for (uint64_t i = 0; i < n; ++i) {
+                const uint64_t bit = cs + i;
+                const uint64_t w = reinterpret_cast<const uint64_t*>(base + (rs + i) * stride)[bit >> 6];
+                dst[i] = pick[(w >> (bit & 63)) & 1u];
             }
-            const uint64_t w = reinterpret_cast<const uint64_t*>(base + row)[bit >> 6];
-            dst[i] = ((w >> (bit & 63)) & 1u) ? one : zero;
+        } else {
+            // A diagonal keeps c - r: below the stored triangle, or one bit position of every row.
+            const uint64_t f = typed.first_col(rs);
+            if (cs < f) {
+                for (uint64_t i = 0; i < n; ++i) dst[i] = zero;
+            } else {
+                const uint64_t bit = cs - f;
+                for (uint64_t i = 0; i < n; ++i) {
+                    const uint64_t w = reinterpret_cast<const uint64_t*>(base + typed.get_row_offset(rs + i))[bit >> 6];
+                    dst[i] = pick[(w >> (bit & 63)) & 1u];
+                }
+            }
         }
     } else if constexpr (is_bit_closure_v<Src>) {
         // C +- C^T over C's strict bits: each cell from its bit's word, as base_get (get() per cell:
@@ -387,9 +419,10 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const uint64_t r = lower ? c0 : r0, bit = (lower ? r0 - c0 : c0 - r0) - 1;
         const W v1 = logical_of<W>(lower ? mirror(typed.one()) : typed.one(), s, conj);
         const W v0 = logical_of<W>(lower ? mirror(typed.zero()) : typed.zero(), s, conj);
+        const W pick[2] = {v0, v1};  // by the bit (a select per element mispredicts on random bits)
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];
-            dst[i] = ((w >> (bit & 63)) & 1u) ? v1 : v0;
+            dst[i] = pick[(w >> (bit & 63)) & 1u];
         }
     } else if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {
         // One value along a diagonal (its first element's; get() and the view rule per element:
