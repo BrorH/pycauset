@@ -167,7 +167,7 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
 | Bulk reads in the operand's own type, a tile of rows (or in place when plain dense) | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
 | Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
-| Bit helpers: 64 bits from any offset, 8 bits to bytes, 64 x 64 transposes, mirror the upper triangle | `bits64_at`, `unpack_bits`, `transpose_bits64`, `mirror_upper_bits` | `math/RawRows.hpp` |
+| Bit helpers: 64 bits from any offset, 8 bits to bytes, one of two values per 0 / 1 byte without a branch (a `?:` or a bit times a value per element is a branch on random bits), 64 x 64 transposes, mirror the upper triangle | `bits64_at`, `unpack_bits`, `select_by_bytes`, `transpose_bits64`, `mirror_upper_bits` | `math/RawRows.hpp` |
 | Typed traversal of any class (one dispatch, then typed `get`) | `visit_matrix(m, f)` / `visit_vector` | `core/DTypeDispatch.hpp` |
 | A vector as a 1 × n matrix (one implementation for both) | `as_row_matrix(v)` | `math/VectorOps.hpp` |
 | Result dtype | `promotion::resolve(op, a, b)` | `core/PromotionResolver.hpp` |

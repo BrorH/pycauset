@@ -110,7 +110,7 @@ namespace {
         }
     }
 
-    // --- SIMD Infrastructure for Phase 4 ---
+    // --- SIMD kernels ---
     
     bool has_avx2() { return cpu_has_avx2(); }  // CpuKernelsCommon.hpp (CPU and OS state)
 
@@ -312,7 +312,7 @@ namespace {
                                     for (uint64_t j = jb; j < je; j += 1024) {
                                         const uint64_t len = std::min<uint64_t>(1024, je - j);
                                         unpack_bits(w, j, len, tmp);
-                                        for (uint64_t k = 0; k < len; ++k) out[j + k] = tmp[k] ? T(1) : T(0);
+                                        select_by_bytes(tmp, len, T(0), T(1), out + j);
                                     }
                                 }
                             });
@@ -328,8 +328,7 @@ namespace {
                             ok = false;
                             return;
                         }
-                        T* out = dst.data() + (a - r0) * cols;
-                        for (uint64_t k = 0; k < (b - a) * cols; ++k) out[k] = bits[k] ? T(1) : T(0);
+                        select_by_bytes(bits.get(), (b - a) * cols, T(0), T(1), dst.data() + (a - r0) * cols);
                     });
                     done = ok;
                 }
@@ -403,6 +402,24 @@ namespace {
         }
     }
 
+    // A plain, full, unbroadcast DenseMatrix<bool> (no factor, no transpose, not a window): its
+    // stored bit rows are the logical rows. Else nullptr.
+    inline const DenseMatrix<bool>* plain_bits(const MatrixBase& m, uint64_t rows, uint64_t cols) {
+        const auto* d = dynamic_cast<const DenseMatrix<bool>*>(&m);
+        if (!d || d->rows() != rows || d->cols() != cols || d->is_transposed() || d->is_subview() ||
+            d->is_conjugated() || d->get_scalar() != std::complex<double>(1.0, 0.0))
+            return nullptr;
+        return d;
+    }
+
+    // Bits [j, j + len) of a bit row as 0 / 1 in T (len <= 1024).
+    template <typename T>
+    void bits_as(const uint8_t* row, uint64_t j, uint64_t len, T* __restrict out) {
+        bool tmp[1024];
+        unpack_bits(reinterpret_cast<const uint64_t*>(row), j, len, tmp);
+        select_by_bytes(tmp, len, T(0), T(1), out);
+    }
+
     // a op b over result rows in blocks: operands through load_rows, then write(i, j, value)
     // for the stored columns [range(i).first, range(i).second) of each result row (only those
     // are computed: a symmetric or triangular result computes half). False if an operand is
@@ -410,6 +427,38 @@ namespace {
     template <typename T, typename Op, typename Range, typename Write>
     bool rows_binary(const MatrixBase& a, const MatrixBase& b, uint64_t rows, uint64_t cols, Op op, Range range,
                      Write write) {
+        // Bits counted in T (B / B, B / X, B + an int8 matrix): an operand of plain bits is
+        // unpacked a span of up to 1024 columns at a time into a buffer on the stack, the other
+        // read in place or unpacked the same way, and the op applied there. Loading rows as T
+        // first wrote 8 bytes per bit and read them back (two 8 MB buffers for a 2^20-element
+        // bool vector): float64 B / B at n = 1024 2.7 ms, NumPy 1.2.
+        if constexpr (!std::is_same_v<T, bool> && (std::is_arithmetic_v<T> || is_std_complex_v<T>)) {
+            const DenseMatrix<bool>* ba = plain_bits(a, rows, cols);
+            const DenseMatrix<bool>* bb = plain_bits(b, rows, cols);
+            const T* pa = ba ? nullptr : in_place_rows<T>(a, rows, cols);
+            const T* pb = bb ? nullptr : in_place_rows<T>(b, rows, cols);
+            if ((ba || bb) && (ba || pa) && (bb || pb)) {
+                const auto* abytes = ba ? static_cast<const uint8_t*>(ba->require_mapper()->get_data()) : nullptr;
+                const auto* bbytes = bb ? static_cast<const uint8_t*>(bb->require_mapper()->get_data()) : nullptr;
+                const uint64_t sa = ba ? ba->stride_bytes() : 0, sb = bb ? bb->stride_bytes() : 0;
+                tiles_and_spans(rows, cols, 16, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
+                    T xa[1024], xb[1024];
+                    for (uint64_t i = i0; i < i1; ++i) {
+                        const auto [lo, hi] = range(i);
+                        const uint64_t c1 = std::min(hi, je);
+                        for (uint64_t j = std::max(lo, jb); j < c1; j += 1024) {
+                            const uint64_t len = std::min<uint64_t>(1024, c1 - j);
+                            const T* x = pa ? pa + i * cols + j : xa;
+                            const T* y = pb ? pb + i * cols + j : xb;
+                            if (ba) bits_as(abytes + i * sa, j, len, xa);
+                            if (bb) bits_as(bbytes + i * sb, j, len, xb);
+                            for (uint64_t k = 0; k < len; ++k) write(i, j + k, static_cast<T>(op(x[k], y[k])));
+                        }
+                    }
+                });
+                return true;
+            }
+        }
         // Many rows: tiles of about 16K elements, each loaded and computed by one task in its own
         // cache-sized buffers. One pair of block buffers of 2^18 elements, fresh each call, cost
         // their page faults (more than the arithmetic: X / X of a 1024 x 1024 float64 triangle

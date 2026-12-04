@@ -276,6 +276,18 @@ void complex_times_real_span(const In* __restrict x, R* __restrict z, uint64_t n
 template <typename R, typename In>
 void apply_span(ScalarOpKind op, const In* __restrict src, R* __restrict out, uint64_t len, R sv, int64_t k,
                 double f) {
+    if constexpr (std::is_same_v<In, bool>) {
+        // A bit source has two results, op(0) and op(1): computed once by the loop below, then
+        // picked per element by masks (select_by_bytes). The loop's bit-to-value product became
+        // a branch per element on random bits (bool B * 2.5 at n = 1024 1.25 ms, NumPy 0.65).
+        if (len > 2) {
+            static constexpr bool kTwo[2] = {false, true};
+            R two[2];
+            apply_span<R, bool>(op, kTwo, two, 2, sv, k, f);
+            select_by_bytes(src, len, two[0], two[1], out);
+            return;
+        }
+    }
     bool scaled = false;  // bit sources are only read with factor 1 (run_for_result's `plain`)
     if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) scaled = k != 1;
     else if constexpr (std::is_floating_point_v<In>) scaled = f != 1.0;

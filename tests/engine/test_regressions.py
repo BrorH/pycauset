@@ -6819,3 +6819,47 @@ def test_division_of_transposed_triangles_is_the_transposed_quotient():
                 assert got.dtype == want.dtype, (dtype, got.dtype, want.dtype)
                 np.testing.assert_array_equal(got, want, err_msg=f"{dtype} {da} {db}")
                 assert np.array_equal(np.signbit(got), np.signbit(want)), (dtype, da, db)
+
+
+def test_bool_operands_into_floats_pick_between_two_values_without_branches():
+    # Plain bits into a float or complex result: element-wise (B / B, B / X, X * B, ...) a span of
+    # up to 1024 columns unpacked at a time (whole rows were loaded as float64 first: B / B at
+    # n = 1024 2.7 ms, NumPy 1.2), and a scalar op's two results op(0) and op(1) picked per element
+    # by masks (the product of a bit and 2.5 became a branch per element on random bits: B * 2.5
+    # 1.25 ms, NumPy 0.65). NumPy's values (PyCauset's dtype where its rule differs: bool / bool),
+    # nan, infinities and signed zeros included, across the span and word boundaries.
+    rng = np.random.default_rng(91)
+
+    def same(got, want, what):
+        got = to_np(got)
+        if got.dtype != want.dtype:  # PyCauset's quotient dtype for bool / bool (float32)
+            want = want.astype(got.dtype)
+        np.testing.assert_array_equal(got, want, err_msg=what)
+        for g, w in ((got.real, want.real), (got.imag, want.imag)) if np.iscomplexobj(got) else ((got, want),):
+            num = ~np.isnan(w)  # a nan's sign is the hardware's
+            assert np.array_equal(np.signbit(g[num]), np.signbit(w[num])), what
+
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for shape in ((1, 1), (3, 70), (64, 64), (65, 1030), (1, 1025), (1, 70000)):
+            ba, bb = rng.random(shape) < 0.5, rng.random(shape) < 0.5
+            A, B = pc.matrix(ba), pc.matrix(bb)
+            assert str(A.dtype) == "bool"
+            same(A / B, ba / bb, f"{shape} B / B")
+            if shape[0] == shape[1]:
+                same(A.T / B.T, ba.T / bb.T, f"{shape} B.T / B.T")
+            for s in (2.5, -2.5, 3, 1j, 1 - 2j):
+                for got, want, what in ((A * s, ba * s, "*"), (A / s, ba / s, "/"), (s - A, s - ba, "r-"),
+                                        (A + s, ba + s, "+"), (A.T * s, ba.T * s, ".T *")):
+                    same(got, want, f"{shape} {what} {s}")
+            for dtype in ("float32", "float64", "complex64"):
+                x = (rng.standard_normal(shape) * 4).astype(dtype)
+                x.flat[0] = 0  # a 0 / 0
+                X = pc.matrix(x)
+                for got, want, what in ((A / X, ba / x, "B / X"), (X / B, x / bb, "X / B"), (X * B, x * bb, "X * B"),
+                                        (A * X, ba * x, "B * X"), (X - A, x - ba, "X - B"), (A + X, ba + x, "B + X")):
+                    same(got, want, f"{shape} {dtype} {what}")
+        for length in (1, 1000, 70000):
+            va, vb = rng.random(length) < 0.5, rng.random(length) < 0.5
+            same(pc.vector(va) / pc.vector(vb), va / vb, f"vector {length} /")
+            same(pc.vector(va) * -2.5, va * -2.5, f"vector {length} * -2.5")

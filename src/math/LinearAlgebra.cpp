@@ -204,23 +204,24 @@ static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const M
 // both operands contiguously and the result is returned viewed transposed, as NumPy keeps
 // column order (strided reads made dense.T + dense.T 0.27x NumPy; complex32 too since its dense
 // class is the generic one: X.T + Y.T 19 -> ~3 ms at n = 1024). Bit storage is its
-// own class and goes the general way. With `triangles` (division), transposed triangles too:
-// their quotient is dense (0 / 0 is nan in the empty part; + - * keep a lower triangle through
-// lower_pair), and A^T / B^T was read row by row from the column-stored triangles (float32 at
-// n = 1024 1.35 ms, A / B 0.32, NumPy 0.6).
+// own class and goes the general way (bool + - * stay bits: the entry counts the words). For
+// `division`, transposed triangles and bits too: the quotient is dense (0 / 0 is nan in a
+// triangle's empty part; + - * keep a lower triangle through lower_pair) and of a float dtype;
+// A^T / B^T was read row by row from the column-stored triangles (float32 at n = 1024 1.35 ms,
+// A / B 0.32, NumPy 0.6) and from bits transposed in blocks.
 template <typename Op>
 static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const MatrixBase& b,
-                                                   const std::string& result_file, Op op, bool triangles = false) {
+                                                   const std::string& result_file, Op op, bool division = false) {
     if (!result_file.empty()) return nullptr;
-    auto layout = [triangles](const MatrixBase& m) {
+    auto layout = [division](const MatrixBase& m) {
         const Structure s = m.get_structure();
-        return s == Structure::DENSE || (triangles && s == Structure::TRIANGULAR);
+        return s == Structure::DENSE || (division && s == Structure::TRIANGULAR);
     };
     if (!layout(a) || !layout(b)) return nullptr;
     if (!a.is_transposed() || !b.is_transposed() || a.is_subview() || b.is_subview()) return nullptr;
     if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
     for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
-        if (dt == DataType::BIT) return nullptr;
+        if (dt == DataType::BIT && !division) return nullptr;
     }
     const auto at = a.transpose();
     const auto bt = b.transpose();

@@ -64,6 +64,30 @@ inline void unpack_bits(const uint64_t* __restrict words, uint64_t b0, uint64_t 
     for (; k < len; ++k) out[k] = ((words[(b0 + k) / 64] >> ((b0 + k) % 64)) & 1u) != 0;
 }
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
+// out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
+// where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`
+// per element, or a value computed from a bit (bit * 2.5), became a branch on random bits that
+// mispredicted half the time: a 1024 x 1024 bool B * 2.5 ran at 4.9 ns an element.
+template <typename T>
+inline void select_by_bytes(const bool* __restrict x, uint64_t n, T zero, T one, T* __restrict out) {
+    static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) % 8 == 0);
+    using U = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t,
+              std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
+    constexpr uint64_t P = sizeof(T) / sizeof(U);  // words per value: 2 for complex128
+    U z[P], d[P];
+    std::memcpy(z, &zero, sizeof(T));
+    std::memcpy(d, &one, sizeof(T));
+    for (uint64_t p = 0; p < P; ++p) d[p] = static_cast<U>(d[p] ^ z[p]);
+    U tmp[256 * P];
+    for (uint64_t k0 = 0; k0 < n; k0 += 256) {
+        const uint64_t len = std::min<uint64_t>(256, n - k0);
+        for (uint64_t k = 0; k < len; ++k) {
+            const U m = static_cast<U>(U(0) - static_cast<U>(x[k0 + k]));
+            for (uint64_t p = 0; p < P; ++p) tmp[k * P + p] = static_cast<U>(z[p] ^ (m & d[p]));
+        }
+        std::memcpy(out + k0, tmp, len * sizeof(T));
+    }
+}
 // A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
 // masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
 inline void transpose_bits64(uint64_t* a) {
@@ -263,7 +287,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     for (uint64_t b0 = 0; b0 < len; b0 += 1024) {
                         const uint64_t nb = std::min<uint64_t>(1024, len - b0);
                         unpack_bits(w, b0, nb, bits);
-                        for (uint64_t b = 0; b < nb; ++b) out[b0 + b] = bits[b] ? one : zero;
+                        select_by_bytes(bits, nb, zero, one, out + b0);
                     }
                 }
             } else {  // (i, j) is stored (j, i) for i >= first_col(j)

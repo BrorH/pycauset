@@ -2627,3 +2627,22 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   engine + blockmatrix 7,366 passed / 7 skipped, lazy off 7,311 / 62 (the Ctrl-C pair failed in
   both loaded runs and passes alone in both modes), atlas 48, ruff, stub, mkdocs clean. Test:
   `test_division_of_transposed_triangles_is_the_transposed_quotient`.
+- **Item 6, bool operands into floats.** Two causes. (1) A scalar op of a bit source (`B * 2.5`,
+  `B / 2.5`, `B + 1.0`) computed `op(bit, k)` per element; the compiler made the bit-to-value
+  product a branch per element on random bits, mispredicted half the time (B * 2.5 at n = 1024
+  4.9 ms on one thread, the same values stored as int8 0.46; found by sampling the stack with
+  gdb and reading the loop). Now `apply_span` computes op(0) and op(1) once (through the same
+  loop, so the values are the same) and picks per element by masks: `select_by_bytes`
+  (RawRows.hpp, next to `unpack_bits`; also for the bit-to-T reads in load_rows and k * C's tile
+  reader). (2) Element-wise ops with a plain bit operand (B / B, B / X, X * B) loaded whole rows
+  as T first (two 8 MB buffers for a 2^20-element bool vector) and read them back: `rows_binary`
+  now unpacks a span of up to 1024 columns at a time into a buffer on the stack and applies the
+  op there; `B.T / B.T` is `(B / B).T` (transposed_pair takes bits for division). Cells at
+  n = 1024 (ms, NumPy in brackets): div bool dense 3.05 -> 0.38 (1.18), vector 3.77 -> 0.44,
+  dense / causal / triangular `.T` 2.4-3.3 -> 0.43-0.53; `* 2.5` dense `.T` 1.53 -> 0.66 (0.74),
+  vector 1.52 -> 0.41; `/ 2.5` dense `.T` 1.84 -> 0.67. Every bool cell of div, div_scalar,
+  mul_scalar_float, add_scalar and rsub_scalar now 0.89-7x. Test:
+  `test_bool_operands_into_floats_pick_between_two_values_without_branches` (matrices and
+  vectors across the word and span boundaries, scalars real, negative, integer and complex,
+  float / complex operands; NumPy's values with signed zeros). Gates: engine + blockmatrix
+  7,369 passed / 7 skipped, lazy off 7,314 / 62, atlas 48, ruff, stub, mkdocs clean.
