@@ -7176,3 +7176,145 @@ def test_complex_views_and_scalar_compares_match_numpy(dtype):
     for k in (0.5, 1, 1j, 0):
         for op in ops:
             np.testing.assert_array_equal(to_np(op(eye, k)), op(e, k), err_msg=f"identity {op.__name__} {k}")
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128, np.int32])
+def test_packed_classes_under_views_write_out_as_numpy(dtype):
+    # A packed class (triangles, the symmetric family) under a factor or a conjugation, or read
+    # in another dtype, was written out through the general reader, which gathers each mirrored
+    # element from its own packed row (complex128 H.conj() >= k at n = 1024: 4.9 ms, NumPy 1.4).
+    # A complex class's stored values are copied out dense and the view applied to the copy,
+    # and the comparison reads complex64 in its own dtype. Exports, scalar comparisons and
+    # products of every class and view against NumPy; a structural zero under an infinite factor
+    # stays 0 (the copy's stored zeros would give nan).
+    rng = np.random.default_rng(31)
+    n = 70  # more than two of the copy's 32 x 32 tiles
+    cplx = np.issubdtype(dtype, np.complexfloating)
+    base = rng.integers(-3, 4, (n, n)).astype(dtype)
+    if cplx:
+        base = (base + 1j * rng.integers(-3, 4, (n, n))).astype(dtype)
+    up, strict = np.triu(base), np.triu(base, 1)
+    refs = [(pc.TriangularMatrix, {"has_diagonal": True}, up), (pc.TriangularMatrix, {"has_diagonal": False}, strict),
+            (pc.SymmetricMatrix, {}, up + strict.T), (pc.AntiSymmetricMatrix, {}, strict - strict.T)]
+    if cplx:
+        refs += [(pc.HermitianMatrix, {}, strict + strict.conj().T + np.diag(up.diagonal().real)),
+                 (pc.SkewHermitianMatrix, {}, strict - strict.conj().T + 1j * np.diag(up.diagonal().imag))]
+    other = rng.integers(-2, 3, (n, n)).astype(dtype)
+    Other = pc.matrix(other)
+    f = dtype(3) if dtype is np.int32 else dtype(2.5)
+    for cls, kwargs, ref in refs:
+        ref = ref.astype(dtype)
+        m = cls(n, dtype=dtype, **kwargs)
+        for i, j in zip(*np.nonzero(np.triu(ref))):
+            m[int(i), int(j)] = ref[i, j].item()
+        views = [(m, ref), (m.T, ref.T), (m.conj(), ref.conj()), (m.H, ref.conj().T), (f.item() * m, f * ref),
+                 (-m, -ref), (f.item() * m.T, f * ref.T)]
+        if cplx:
+            views.append(((1 - 2j) * m.conj(), dtype(1 - 2j) * ref.conj()))
+        for X, x in views:
+            name = f"{cls.__name__} {kwargs}"
+            got = to_np(X)
+            assert got.dtype == x.dtype, name
+            np.testing.assert_array_equal(got, x, err_msg=name)
+            if cls is pc.AntiSymmetricMatrix and dtype is not np.int32:
+                # An antisymmetric diagonal is +0 under every view (not the view of a stored zero).
+                dg = got.diagonal()
+                assert not np.signbit(dg.real).any() and not np.signbit(dg.imag).any(), name
+            for k in (0.5, -1, 1 + 1j) if cplx else (0.5, -1):
+                for op in (operator.ge, operator.lt, operator.eq):
+                    np.testing.assert_array_equal(to_np(op(X, k)), op(x, k), err_msg=f"{name} {op.__name__} {k}")
+            np.testing.assert_allclose(to_np(X @ Other), x @ other, rtol=1e-5, atol=1e-4, err_msg=name)
+            np.testing.assert_allclose(to_np(Other @ X), other @ x, rtol=1e-5, atol=1e-4, err_msg=name)
+        if cls is pc.TriangularMatrix and dtype is not np.int32:
+            with np.errstate(invalid="ignore"):
+                below = np.tril(to_np(float("inf") * m), -1)
+                below_conj = np.tril(to_np((float("inf") * m).conj()), -1)
+            assert np.all(below == 0) and np.all(below_conj == 0), f"{cls.__name__} {kwargs}"
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_scaled_float_operands_compare_from_stored_values(dtype):
+    # Two operands of one float dtype under real factors (2.5 * T == 2.5 * U of triangles) were
+    # read through the wide tiles (float32 at n = 1024: 0.73 ms, NumPy 0.28): their stored values
+    # are read in bulk and the view rule applied per element. Every operator, class pair and
+    # factor pair against NumPy, with nan, infinities and signed zeros among the values; under an
+    # infinite factor (structural zeros stay 0) against the engine's own exported values.
+    rng = np.random.default_rng(37)
+    n = 70
+
+    def values():
+        a = rng.integers(-3, 4, (n, n)).astype(dtype)
+        a[rng.integers(0, n, 6), rng.integers(0, n, 6)] = [np.nan, np.inf, -np.inf, -0.0, 0.0, 1.5]
+        return a
+
+    def packed(cls, ref, **kwargs):
+        m = cls(n, dtype=dtype, **kwargs)
+        for i, j in zip(*np.nonzero(np.triu(ref))):
+            m[int(i), int(j)] = ref[i, j].item()
+        return m, ref
+
+    u, v, w = np.triu(values()), np.triu(values(), 1), np.triu(values())
+    d = values()
+    with np.errstate(invalid="ignore"):
+        operands = [packed(pc.TriangularMatrix, u, has_diagonal=True),
+                    packed(pc.TriangularMatrix, v, has_diagonal=False),
+                    packed(pc.SymmetricMatrix, w + np.triu(w, 1).T), packed(pc.AntiSymmetricMatrix, v - v.T),
+                    (pc.matrix(d), d), (pc.matrix(d).T, d.T)]
+    ops = [operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge]
+    with np.errstate(invalid="ignore"):
+        for fa, fb in ((2.5, 2.5), (2.5, 1.0), (1.0, -1.5), (-1.5, 2.5)):
+            for X, x in operands:
+                for Y, y in operands:
+                    for op in ops:
+                        name = f"{op.__name__} {fa} {fb} {type(X).__name__} {type(Y).__name__}"
+                        np.testing.assert_array_equal(to_np(op(fa * X, fb * Y)), op(dtype(fa) * x, dtype(fb) * y),
+                                                      err_msg=name)
+        inf = float("inf")
+        for X, _ in operands[:4]:
+            for Y, _ in operands[:2]:
+                for op in ops:
+                    np.testing.assert_array_equal(to_np(op(inf * X, 2.5 * Y)), op(to_np(inf * X), to_np(2.5 * Y)),
+                                                  err_msg=f"inf {op.__name__} {type(X).__name__}")
+
+
+def test_tile_buffers_come_from_the_memory_pool():
+    # A kernel that reads a structured operand a tile of rows at a time took each tile's buffer
+    # from the C library's heap. On Windows that heap gives back the pages of a freed block of
+    # 128 KiB or more, so every tile faulted its pages in again: the same comparison of two
+    # 1024 x 1024 triangles took 0.2 to 1 ms. The buffers come from the memory pool, which keeps
+    # them: after one comparison it holds at least one tile's two buffers.
+    n = 1024
+    a = np.random.default_rng(41).standard_normal((n, n))
+    s, d = pc.symmetric(a + a.T), pc.matrix(a)
+    before = pc.set_memory_pool(0)  # empties the pool
+    try:
+        pc.set_memory_pool(256 * 2**20)
+        got = to_np(s == d.T)  # float64 tiles of 32 rows: 256 KiB each
+        assert pc.get_memory_pool()["held"] >= 2 * 256 * 2**10
+        np.testing.assert_array_equal(got, (a + a.T) == a.T)
+    finally:
+        pc.set_memory_pool(before)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.complex64, np.complex128, np.int16, np.bool_])
+def test_identity_diagonals_are_one_value(dtype):
+    # The diagonal of an identity was read element by element through get() and the view rule
+    # (complex64 under conj at n = 1024: 14 us, NumPy 3.7): it is one value along any diagonal.
+    # Every view and offset against NumPy; under an infinite factor the zeros off the main
+    # diagonal stay 0.
+    n = 37
+    eye, e = pc.IdentityMatrix(n, dtype=dtype), np.eye(n, dtype=dtype)
+    views = [(eye, e), (eye.T, e.T), (eye.conj(), e.conj())]
+    if dtype is not np.bool_:
+        views += [(3 * eye, dtype(3) * e), (-eye, -e)]
+    if np.issubdtype(dtype, np.complexfloating):
+        views.append(((1 - 2j) * eye.conj(), dtype(1 - 2j) * e.conj()))
+    for X, x in views:
+        for k in (0, 1, -2, n - 1, n, -n):
+            got = to_np(pc.diagonal(X, k))
+            assert got.dtype == x.dtype
+            np.testing.assert_array_equal(got, np.diagonal(x, k), err_msg=f"offset {k}")
+        assert complex(pc.trace(X)) == complex(np.trace(x))
+    if dtype is np.float32:
+        scaled = float("inf") * eye
+        assert np.all(to_np(pc.diagonal(scaled, 1)) == 0) and np.all(np.isinf(to_np(pc.diagonal(scaled))))

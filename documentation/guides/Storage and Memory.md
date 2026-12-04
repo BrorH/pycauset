@@ -174,6 +174,9 @@ pc.set_memory_pool(None)              # back to the default (256 MiB)
 
 File-backed storage is not pooled. A reused block is cleared wherever zeroed storage is needed
 (`pc.zeros`, a structured matrix's empty part); results that overwrite every element skip it.
+The kernels' own working buffers of 128 KiB and more (a tile of rows read out of a structured
+matrix) come from the same pool: on Windows the system heap hands such a block's pages back
+when it is freed, and a comparison of two 1024 x 1024 triangles varied between 0.2 and 1 ms.
 See [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]].
 
 ## Out-of-core execution and IO traces

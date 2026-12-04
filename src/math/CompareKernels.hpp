@@ -5,6 +5,7 @@
 //   normaliser: each operand read in its kind's wide dtype (convert, the shared typed reader;
 //               no copy for a plain dense operand already in it): bool / signed / unsigned up to
 //               32 bits -> int64, uint64 -> uint64, real floats -> float64, complex -> complex128
+//               (complex64 as itself: the kernel widens each value)
 //   kernel:     one templated loop over the (row-broadcast) result, comparing exactly; against a
 //               1 x 1 operand the matrix is read in its own dtype (compare_scalar)
 // Internal to src/math: the kernels, compiled once per operator (Compare{Eq,Ne,Lt,Le,Gt,Ge}.cpp).
@@ -27,6 +28,7 @@
 #include <optional>
 #include <utility>
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -79,8 +81,9 @@ inline bool cmp(X x, Y y) {
         else if constexpr (O == CompareOp::Le) return std::cmp_less_equal(x, y);
         else if constexpr (O == CompareOp::Gt) return std::cmp_greater(x, y);
         else return std::cmp_greater_equal(x, y);
-    } else if constexpr (std::is_same_v<X, std::complex<double>> || std::is_same_v<Y, std::complex<double>>) {
-        const std::complex<double> u(x), v(y);
+    } else if constexpr (std::is_same_v<X, std::complex<double>> || std::is_same_v<Y, std::complex<double>> ||
+                         std::is_same_v<X, std::complex<float>> || std::is_same_v<Y, std::complex<float>>) {
+        const std::complex<double> u(x), v(y);  // (complex64 widens exactly)
         // NumPy 2 orders complex numbers lexicographically (real part, then imaginary part).
         if constexpr (O == CompareOp::Eq) return u == v;
         else if constexpr (O == CompareOp::Ne) return u != v;
@@ -147,6 +150,16 @@ auto with_wide(DataType dt, F&& f) {
         case DataType::FLOAT64: return f(double{});
         default: return f(std::complex<double>{});
     }
+}
+
+// The general kernel's operand types: the wide ones, and complex64 as itself (cmp widens each
+// value exactly; the complex128 copy of a 2^20-element operand was 0.5 ms of a 0.8 ms
+// `X >= k`, NumPy 1.3).
+DataType read_dtype(DataType d) { return d == DataType::COMPLEX_FLOAT32 ? d : wide_dtype(d); }
+template <typename F>
+auto with_read(DataType dt, F&& f) {
+    if (dt == DataType::COMPLEX_FLOAT32) return f(std::complex<float>{});
+    return with_wide(dt, std::forward<F>(f));
 }
 
 // with_wide for the 1 x 1 operand of a scalar unit: only the scalar types the unit compiles
@@ -578,7 +591,7 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                         std::atomic<bool> ok{true};
                         ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
                             const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                            std::unique_ptr<T[]> buf(new T[(r1 - r0) * cols]);
+                            const core::PoolScratch<T> buf((r1 - r0) * cols);
                             if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
                             for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols, at);
                         });
@@ -1011,15 +1024,15 @@ static bool compare_wide_tiles_t(const MatrixBase& a, const MatrixBase& b, Compa
         constexpr CompareOp O = decltype(oc)::value;
         ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
             const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
-            std::vector<X> xa(len);
-            std::vector<Y> xb(len);
-            if (!read_rows(a, r0, r1, xa.data()) || !read_rows(b, r0, r1, xb.data())) {
+            const core::PoolScratch<X> xa(len);
+            const core::PoolScratch<Y> xb(len);
+            if (!read_rows(a, r0, r1, xa.get()) || !read_rows(b, r0, r1, xb.get())) {
                 ok = false;
                 return;
             }
             for (uint64_t i = r0; i < r1; ++i) {
-                const X* x = xa.data() + (i - r0) * cols;
-                const Y* y = xb.data() + (i - r0) * cols;
+                const X* x = xa.get() + (i - r0) * cols;
+                const Y* y = xb.get() + (i - r0) * cols;
                 row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
             }
         });
@@ -1206,7 +1219,21 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         visit_dtype(da, [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) && !is_storage_tier_element_v<T>) {
-                if (!tile::bulk_readable<T>(a) || !tile::bulk_readable<T>(b)) return;
+                // Float storage under real, finite factors: the stored values in bulk, the view
+                // rule per element (a structural zero has the rule's value of a stored zero for
+                // a finite factor, ViewValue.hpp). Through the wide tiles 2.5 T == 2.5 U of
+                // float32 triangles took 0.73 ms at n = 1024, NumPy 0.28. (Two dense operands
+                // in their storage layout are read in place by the next rule.)
+                const std::complex<double> fa = a.get_scalar(), fb = b.get_scalar();
+                auto real_finite = [](std::complex<double> f) { return f.imag() == 0.0 && std::isfinite(f.real()); };
+                auto in_place = [](const MatrixBase& m) {
+                    return m.get_structure() == Structure::DENSE && !m.is_transposed() && !m.is_subview() &&
+                           m.cols() == m.base_cols();
+                };
+                const bool viewed = std::is_floating_point_v<T> && real_finite(fa) && real_finite(fb) &&
+                                    (fa != std::complex<double>(1.0, 0.0) || fb != std::complex<double>(1.0, 0.0)) &&
+                                    !(in_place(a) && in_place(b));
+                if (!tile::bulk_readable<T>(a, viewed) || !tile::bulk_readable<T>(b, viewed)) return;
                 uint64_t* words = out->data();
                 const uint64_t stride = out->stride_bytes() / 8;
                 const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
@@ -1215,7 +1242,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
                     constexpr CompareOp O = decltype(oc)::value;
                     ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
                         const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                        std::unique_ptr<T[]> xa(new T[(r1 - r0) * cols]), xb(new T[(r1 - r0) * cols]);
+                        const core::PoolScratch<T> xa((r1 - r0) * cols), xb((r1 - r0) * cols);
                         if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
                             ok = false;
                             return;
@@ -1223,7 +1250,13 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
                         for (uint64_t i = r0; i < r1; ++i) {
                             const T* x = xa.get() + (i - r0) * cols;
                             const T* y = xb.get() + (i - r0) * cols;
-                            row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+                            if (viewed) {
+                                row_bits(words + i * stride, cols, [&](uint64_t j) {
+                                    return cmp<O>(view_value(x[j], fa, false).real(), view_value(y[j], fb, false).real());
+                                });
+                            } else {
+                                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+                            }
                         }
                     });
                     return 0;
@@ -1290,12 +1323,12 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
     }
     const MatrixBase* pa = nullptr;
     const MatrixBase* pb = nullptr;
-    const auto ha = read_as(a, wide_dtype(a.get_data_type()), pa);
-    const auto hb = read_as(b, wide_dtype(b.get_data_type()), pb);
+    const auto ha = read_as(a, read_dtype(a.get_data_type()), pa);
+    const auto hb = read_as(b, read_dtype(b.get_data_type()), pb);
     debug_trace::set_last("cpu.compare");
-    with_wide(pa->get_data_type(), [&](auto xt) {
+    with_read(pa->get_data_type(), [&](auto xt) {
         using X = decltype(xt);
-        with_wide(pb->get_data_type(), [&](auto yt) {
+        with_read(pb->get_data_type(), [&](auto yt) {
             using Y = decltype(yt);
             run(static_cast<const DenseMatrix<X>&>(*pa).data(), static_cast<const DenseMatrix<Y>&>(*pb).data(), pa->cols(),
                 pb->cols(), pa->rows() == 1, pb->rows() == 1);

@@ -275,8 +275,14 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
             if (n) read(static_cast<DenseMatrix<T>&>(*row).data());
             return;
         }
-        std::vector<W> buf(n);
-        if (n) read(buf.data());
+        // The wide values: up to 2048 on the stack (a heap block of this size and its zeroing
+        // cost about a microsecond of a 4 us call on Windows), not initialized: the reader
+        // writes every one.
+        constexpr uint64_t kStack = 2048;
+        alignas(W) unsigned char stack[kStack * sizeof(W)];
+        std::unique_ptr<W[]> heap(n > kStack ? new W[n] : nullptr);
+        W* const buf = heap ? heap.get() : reinterpret_cast<W*>(stack);
+        if (n) read(buf);
         if constexpr (std::is_same_v<T, bool>) {
             // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
             uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();
@@ -293,9 +299,17 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
                 // where present; the per-element conversion was most of a complex32 diagonal).
                 constexpr uint64_t kW = std::is_same_v<T, complex_half> ? 2 : 1;
                 std::vector<float> f(n * kW);
-                const double* src = reinterpret_cast<const double*>(buf.data());
+                const double* src = reinterpret_cast<const double*>(buf);
                 for (uint64_t k = 0; k < n * kW; ++k) f[k] = static_cast<float>(src[k]);
                 cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n * kW);
+                return;
+            }
+            if constexpr (std::is_same_v<T, std::complex<float>>) {
+                // Component by component, one flat loop (it vectorizes; the complex constructor
+                // per element did not under MSVC).
+                const double* __restrict src = reinterpret_cast<const double*>(buf);
+                float* __restrict dst = reinterpret_cast<float*>(p);
+                for (uint64_t k = 0; k < 2 * n; ++k) dst[k] = static_cast<float>(src[k]);
                 return;
             }
             for (uint64_t j = 0; j < n; ++j) {

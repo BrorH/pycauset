@@ -2854,3 +2854,43 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `resident_share` is 0 off Windows, the test asserts each platform's case. The macOS job
   (information only) still times out between test_linalg_views and test_matmul_rules: the test
   step has `faulthandler_timeout=240`, so the log names the test.
+- **Kernel scratch buffers from the memory pool (Windows).** A kernel that reads a structured
+  operand a tile of rows at a time took each tile's buffer with `new[]`. The Windows heap gives
+  back the pages of a freed block of 128 KiB or more. Allocate, write, free (us; the write
+  alone): 64 KiB 2.4 (1.7), 128 KiB 33 (2.7), 256 KiB 12 (4.7), 1 MiB 202 (18); two blocks
+  alive, as a comparison's tile: 59 / 32 / 419. So `T == U` of two 1024 x 1024 float32 triangles
+  took 0.2 to 1.1 ms: 200 runs min 0.87 / median 1.11 for the first pair of a process, later
+  pairs min 0.22 / median 0.35-0.65; the atlas cell 0.19 ms inside the full run and 0.92 in a
+  fresh process (so TIMING_WIN.md's numbers for these cells were the lucky mode).
+  `core::PoolScratch<T>` (BufferPool.hpp) takes the buffer from the pool and returns it: the
+  comparisons' three tile paths, the typed row reader (`fill_rows`) and the scalar kernel's tile
+  path. After: min 0.17 / median 0.20 / p90 0.23 for every pair (float64 0.22 / 0.25 / 0.28).
+  Test: `test_tile_buffers_come_from_the_memory_pool`. Buffers under 128 KiB stay on the heap
+  (1.5-2.4 us a cycle). Other `new[]` / `std::vector` tile buffers were not looked at (Bitwise,
+  CpuElementwiseKernels, Reductions' 4K-element tiles are below the threshold).
+- **Complex packed classes against a scalar** (15 of the 33 cells below 0.5x). `convert` wrote a
+  packed class out through its block copy (`convert.packed_dense`) only when it had no view; a
+  complex one under a finite factor or a conjugation is now copied the same way and the view
+  applied to the copy in place (`view_values`; a non-finite factor keeps the general path: a
+  structural zero stays 0 there, a stored zero times inf is nan; an antisymmetric diagonal is
+  set back to +0, the readers' rule, which four signed-zero tests caught). And the general comparison
+  kernel reads a complex64 operand as complex64 (`with_read`; `cmp` widens each value) and no
+  longer as a complex128 copy. A first version (copy, then the dense kernel's view pass into a
+  second buffer) reached only 3.1-3.4 ms: a fresh 16 MB buffer costs ~1 ms of page faults.
+  ms at n = 1024 (NumPy): complex128 `H.conj() >= k` 2.8-5.0 -> 1.15-1.8 (1.3-1.45); complex64
+  packed under a view 3.4-3.6 -> 0.46-0.56 (1.2-1.3), plain packed 1.1-1.3 -> 0.37-0.42, plain
+  dense 0.79 -> 0.24, dense conj 0.80 -> 0.50. Test:
+  `test_packed_classes_under_views_write_out_as_numpy`.
+- **Two float operands under real factors** (`2.5 * T == 2.5 * U`, `<`: the 4 float32 cells,
+  float64 at 0.6x): the same-dtype tile path took operands without a factor only; float storage
+  under real, finite factors is read the same way and the view rule applied per element (two
+  dense operands in their storage layout keep the in-place rule: 0.14-0.16 ms). float32
+  triangles 0.71-0.82 -> 0.21 ms (NumPy 0.28), float64 0.74-0.83 -> 0.25 (0.51). Test:
+  `test_scaled_float_operands_compare_from_stored_values`.
+- **`diagonal`.** An identity's diagonal is one value (it was get() and the view rule per
+  element), and the wide values of a narrow dtype go through a stack buffer of up to 2048
+  values and, complex64, a flat conversion loop. us at n = 1024, before -> after (NumPy's
+  `diagonal(a).copy()` 1.8-3.0, its view 0.65): identity float64 3.7 -> 1.9, int8 5.6 -> 2.4,
+  complex64 7.6 -> 4.1 (under conj 14 -> 5), complex128 6.0 -> 3.1; dense float32 3.96 -> 3.64,
+  bool 4.11 -> 3.52, complex64 5.63 -> 4.88. An empty call (identity float64) is 1.9 us: the
+  per-call cost above is what is left. Test: `test_identity_diagonals_are_one_value`.

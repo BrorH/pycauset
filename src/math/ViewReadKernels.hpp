@@ -16,6 +16,7 @@
 #include <atomic>
 #include <memory>
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -133,7 +134,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
                 return;
             }
             const uint64_t len = (i1 - i0) * cols;
-            std::unique_ptr<In[]> raw(new In[len]);
+            const core::PoolScratch<In> raw(len);
             if (raw_rows<In>(m, i0, i1, raw.get())) {
                 const In* __restrict rr = raw.get();
                 ParallelForRange(0, len, [&](size_t q0, size_t q1) { logical_span<W>(rr + q0, dst + q0, q1 - q0, s, conj); });
@@ -148,7 +149,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
         std::atomic<bool> ok{true};  // false for the same reason in every tile (a window, ...)
         ParallelFor(0, tiles, [&](size_t t) {
             const uint64_t r0 = i0 + t * TILE, r1 = std::min(i1, r0 + TILE);
-            std::unique_ptr<In[]> raw(new In[(r1 - r0) * cols]);  // filled by raw_rows: no zeroing
+            const core::PoolScratch<In> raw((r1 - r0) * cols);  // filled by raw_rows
             if (!raw_rows<In>(m, r0, r1, raw.get())) { ok = false; return; }
             W* out = dst + (r0 - i0) * cols;
             const In* __restrict rr = raw.get();
@@ -390,6 +391,12 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];
             dst[i] = ((w >> (bit & 63)) & 1u) ? v1 : v0;
         }
+    } else if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {
+        // One value along a diagonal (its first element's; get() and the view rule per element:
+        // the diagonal of a complex64 identity under conj at n = 1024 14 us, NumPy 3.7).
+        if (n == 0) return;
+        const W v = logical<W>(typed, r0, c0, s, conj, anti);
+        for (uint64_t i = 0; i < n; ++i) dst[i] = v;
     } else {
         for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
     }

@@ -5,6 +5,7 @@
 // 11, build-time work).
 #pragma once
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "ScalarOpsDetail.hpp"
@@ -649,7 +650,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
         std::atomic<bool> ok{true};  // false for the same reason in every tile (a window, ...)
         ParallelFor(0, tiles, [&](size_t t) {
             const uint64_t r0 = t * TILE, r1 = std::min(rows, r0 + TILE);
-            std::unique_ptr<In[]> raw(new In[(r1 - r0) * cols]);  // filled by raw_rows: no zeroing
+            const core::PoolScratch<In> raw((r1 - r0) * cols);  // filled by raw_rows
             if (!raw_rows<In>(src, r0, r1, raw.get())) { ok = false; return; }
             read.view_rows(raw.get(), r0, r1, cols, anti_src);
             apply_span<R, In>(op, raw.get(), dst + r0 * cols, (r1 - r0) * cols, sv, read.k, read.f);

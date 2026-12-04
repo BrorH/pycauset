@@ -64,16 +64,20 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   those ops' rows in TIMING.md.
 
 ## 6. State (end of session 15, Windows)
-- **CI:** Linux was red from 06e65c7 to 59b1b20 (the 4(d) test asserted a resident part, which
-  only Windows has; ASan failed on the same test): fixed in the session's last commit, **check
-  that run**. Windows green throughout. macOS fails as on every run since a937d8a (information
-  only); its test step now prints the stacks of a test that runs 4 minutes.
+- **CI:** green on Linux and Windows on 4b3225e (Linux was red from 06e65c7 to 59b1b20: the
+  4(d) test asserted a resident part, which only Windows has). **Check ASan on 4b3225e and
+  everything on the last commit.** macOS is out of R1 (its job fails as on every run since
+  a937d8a, information only).
 - **Session 15's commits** (LOG.md has each with numbers): edd2eed the MSVC build (a variable
   named `small`); 06e65c7 item 4(d) and the out-of-core reruns; dc6203f the first Windows
   timing run, the recursive LU (`LuFactor.hpp`), float min / max over lanes under MSVC; 59b1b20
-  the view rule inlined under MSVC, complex scalar compares, GetSystemInfo once, the profiler.
-- **Windows gates on 59b1b20:** engine + blockmatrix 7,378 passed / 13 skipped; lazy off
-  7,323 / 68; atlas 48; ruff, stub, mkdocs clean. **Linux gates: CI only** (not run on the VM).
+  the view rule inlined under MSVC, complex scalar compares, GetSystemInfo once, the profiler;
+  4b3225e the Linux CI fix and the second timing run; the last one: tile buffers from the
+  memory pool (`core::PoolScratch`), complex packed classes against a scalar, float operands
+  under factors in the comparison tiles, identity diagonals.
+- **Windows gates on the last commit:** engine + blockmatrix 7,391 passed / 13 skipped; lazy
+  off (tests/engine) 7,263 / 68; atlas 48; ruff, stub, mkdocs clean. **Linux gates: CI only**
+  (not run on the VM).
 - **Item 4 (out of core) is done:** (d) on Windows releases read pages of every file mapping,
   opened files included, and keeps a first part resident (Out of Core.md). n = 10^6: a pass
   24-29 s, top-10 Pauli-Jordan 747 s (BENCHMARKS.md, README). R1's box is checked.
@@ -82,7 +86,8 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   Windows TIMING_WIN.md (full run on 59b1b20): **FAIL, 1 operation below the
   median (`diagonal` 0.87), 33 cells below 0.5x** of 9,063 (293 in the first run): 15
   `ge_scalar` (complex packed under a view), 14 `diagonal`, 4 float32 scaled triangles
-  (`eq`, `lt`). The 45 timing errors are singular / not positive definite inputs, as on Linux.
+  (`eq`, `lt`). The last commit fixes the 15 + 4 and the identity diagonals (cell runs:
+  `ge_scalar` 0.84-3.3x, `eq` / `lt` 1.35-2.1x, identity diagonals 0.7-1.5x). The 45 timing errors are singular / not positive definite inputs, as on Linux.
 - R1 boxes checked: Out of core, Readable code, Installs. Open: Correct (ASan on the last
   pushes), Fast tier, Workloads, Build, Honest docs.
 
@@ -110,15 +115,18 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   - *Timing small integers with the value-range memory on* (~40 Linux int8 / int16 cells pay
     the range scan per call with the cache off; **none below 0.5x on Windows**).
   - *`diagonal` as a copy* (NumPy returns a view). Windows: the one operation below the median
-    (0.87; 2.0-14 us a call, NumPy 3.7): it is the per-call cost below, not the copy.
+    (0.87; 1.9-6 us a call after the last commit; NumPy's view 0.65, view + copy 1.8-3.0, the
+    atlas's reference 3.7): it is the per-call cost below, not the copy.
 - **Windows per-call cost:** `v + v` on 4 elements 2.2 us (NumPy 0.4; the Linux VM 1.1). By
   leaf (win_sampler): the Windows heap ~25% (~10 small allocations a call), pybind11 type
   lookups ~9% (MSVC hashes type names), Python ~17%. Fewer allocations per result object is
   the lever; it decides the microsecond cells (diagonal, trace).
-- **Complex packed matrices under a view against a scalar** (`H.conj() >= k`, triangular /
-  symmetric / antisymmetric / Hermitian, 4.4-6.5 ms, NumPy 1.3-1.5): written out dense first
-  (LOG.md has the profile). Plain ones take convert.packed_dense (0.8-1.2 ms): the view could
-  be applied to that copy.
+- **Heap blocks of 128 KiB and more on Windows** fault their pages in on every allocation
+  (33-200 us a cycle; LOG.md has the table): kernels' tile buffers of that size come from the
+  memory pool now (`core::PoolScratch`: the comparisons, `fill_rows`, the scalar tile path).
+  Not looked at: the other `new[]` / `std::vector` buffers in kernels (Bitwise.cpp,
+  CpuElementwiseKernels.hpp, Conversions.cpp's row blocks), and blocks of 16-128 KiB.
+  A cell that swings between runs on Windows is this until shown otherwise.
 - **The pool's waiting thread yields in a loop** (33% of the caller's samples in SwitchToThread
   during a parallel write-out on Windows; ParallelUtils.cpp's idle spin, measured on Linux too).
 - **Products of the symmetric family** (`K @ L`, 0.41-0.48x on the VM): on Windows the median is

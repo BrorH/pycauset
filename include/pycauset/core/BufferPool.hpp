@@ -14,7 +14,10 @@
 // for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,
 // CLAUDE.md's Windows rule).
 
+#include <algorithm>
 #include <cstddef>
+#include <new>
+#include <type_traits>
 
 namespace pycauset::core {
 
@@ -32,5 +35,30 @@ size_t pool_limit();
 // Bytes currently held, and frees them all.
 size_t pool_held();
 void pool_clear();
+
+// A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
+// from the pool and back to it: not initialized, T a plain value type. The C library's heap is
+// the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
+// more, so every tile's buffer faulted its pages in again (allocate, write, free: 33 us for
+// 128 KiB against 2.7 us for the write alone, 200 us for 1 MiB), and the same comparison of two
+// 1024 x 1024 float32 triangles took 0.2 to 1 ms. Smaller buffers are plain heap blocks (the
+// pool's own rule).
+template <typename T>
+class PoolScratch {
+public:
+    explicit PoolScratch(size_t count)
+        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(bytes_, false))) {
+        static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
+        if (!p_) throw std::bad_alloc();
+    }
+    ~PoolScratch() { pool_release(p_, bytes_); }
+    PoolScratch(const PoolScratch&) = delete;
+    PoolScratch& operator=(const PoolScratch&) = delete;
+    T* get() const { return p_; }
+
+private:
+    size_t bytes_;
+    T* p_;
+};
 
 }  // namespace pycauset::core

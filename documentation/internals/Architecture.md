@@ -52,8 +52,9 @@ transposition and conjugation combine with a stored element). Every reader uses 
 copies rows of stored values out of dense (windows, transposes), triangular,
 symmetric-family and diagonal storage in bulk (no per-element `get`); the view rule is then
 applied per element. Whole-matrix kernels (`convert`, element-wise row loads, sums) read
-through it; `math/TileRead.hpp` is the in-place-or-a-tile-of-rows read of an operand with no
-factor, shared by the bitwise and comparison kernels.
+through it; `math/TileRead.hpp` is the in-place-or-a-tile-of-rows read of an operand's stored
+values (no factor, or a factor the kernel applies by the view rule), shared by the bitwise and
+comparison kernels.
 
 ## Evaluation: eager results, lazy where it pays
 

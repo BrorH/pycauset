@@ -39,6 +39,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/ViewValue.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include <cstring>
@@ -214,6 +215,12 @@ void packed_dense_rows(const TriangularMatrixBase& src, bool tri, uint64_t skip,
     });
     // (i, j) below the diagonal: the mirror of the stored (j, i), or transposed the stored value.
     if (!tri) lower_tiles(1, !tr);
+}
+
+// The view (factor, conjugation) applied to n complex values in place: the rule's span form.
+template <typename T>
+void view_in_place(T* p, uint64_t n, std::complex<double> f, bool conj) {
+    ParallelForRange(0, n, [&](size_t q0, size_t q1) { view_values(p + q0, 1, q1 - q0, f, conj, p + q0); });
 }
 
 template <typename T>
@@ -581,14 +588,33 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         for (uint64_t i = 0; i < rows; ++i) all[i] = i;
         if (auto w = window_copy(a, all, 0, cols)) return w;
     }
-    // A packed class written out in its own dtype (write_out, export, a structured matmul operand).
+    // A packed class written out in its own dtype (write_out, export, a structured matmul operand,
+    // a comparison's operand): its stored values copied out dense. A complex class under a finite
+    // factor or a conjugation too, the view applied to the copy in place (it is element-wise on
+    // the logical values; a structural zero has the rule's value of a stored zero for a finite
+    // factor, ViewValue.hpp). The general path below gathers every mirrored element from its own
+    // packed row: complex128 `H.conj() >= k` at n = 1024 took 4.9 ms, NumPy 1.4.
     if (dt == in && keep == Keep::Dense && dt != DataType::BIT && !a.is_subview() && a.rows() == a.cols() &&
-        a.get_scalar() == std::complex<double>(1.0, 0.0) && !(a.is_conjugated() && is_complex_dtype(in)) &&
         (a.get_structure() == Structure::TRIANGULAR || is_symmetric_family(a.get_structure()))) {
+        const std::complex<double> f = a.get_scalar();
+        const bool conj = a.is_conjugated() && is_complex_dtype(in);
+        const bool viewed = f != std::complex<double>(1.0, 0.0) || conj;
         std::unique_ptr<MatrixBase> r;
         visit_dtype(in, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr (!std::is_same_v<T, bool>) r = packed_dense_copy<T>(a);
+            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+                if (viewed && !(std::isfinite(f.real()) && std::isfinite(f.imag()))) return;
+                r = packed_dense_copy<T>(a);
+                if (!r || !viewed) return;
+                T* p = static_cast<DenseMatrix<T>&>(*r).data();
+                view_in_place(p, rows * cols, f, conj);
+                // An antisymmetric diagonal is +0 under every view (the readers' rule), not the
+                // view of a stored zero (-0 under a negative factor or a conjugation).
+                if (a.get_structure() == Structure::ANTISYMMETRIC)
+                    for (uint64_t i = 0; i < rows; ++i) p[i * cols + i] = T(0);
+            } else if constexpr (!std::is_same_v<T, bool>) {
+                if (!viewed) r = packed_dense_copy<T>(a);
+            }
         });
         if (r) return r;
     }
