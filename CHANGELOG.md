@@ -56,7 +56,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   0.75 -> 0.22 ms). `sum` and `norm` of a bool symmetric matrix count its stored bytes (n = 1024
   0.68 / 2.8 ms -> 0.05 ms). `C + C.T` closures are written out eight cells per multiply from
   C's bits (8x faster), and `&`, `|`, `^` of two of them and `~` of one the same way (n = 1024
-  0.29 -> 0.12 ms, NumPy's bool `&` 0.11).
+  0.29 -> 0.12 ms, NumPy's bool `&` 0.11). A complex symmetric, antisymmetric or (skew-)Hermitian
+  matrix under a view (a factor, `conj`, `.T`) with a scalar reads its stored rows instead of a
+  complex128 copy of the whole operand (complex64 `(2.5 * H) * 1j` at n = 1024 1.6 -> 1.0 ms).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

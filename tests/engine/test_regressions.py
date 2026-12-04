@@ -6748,3 +6748,44 @@ def test_closure_cells_written_eight_at_a_time():
             if X.dtype == "int8" and Y.dtype == "int8" and pc._native._get_lazy():  # (lazy off: no closures)
                 _ = X ^ Y
                 assert pc._debug_last_kernel_trace() == "cpu.bitwise.closure_pair"
+
+
+def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
+    # A complex symmetric, antisymmetric, Hermitian or skew-Hermitian matrix under a view (a
+    # factor, conj, .T: a factor and conj on these classes) with a scalar into the same dtype:
+    # the typed kernel applies the view to the stored rows (it went through a complex128 copy of
+    # the whole operand: complex64 (2.5 * H) * 1j at n = 1024 1.6 ms, NumPy 0.63). The viewed
+    # value is rounded to the dtype once, then the op: + and - bit-equal to the same op on the
+    # viewed values written out dense, signed zeros included (an antisymmetric diagonal is +0
+    # under every view); a Hermitian kind times a complex scalar (computed, not a view) equal to
+    # the product's plain formula in the dtype.
+    n = 67
+    rng = np.random.default_rng(72)
+    kinds = (pc.SymmetricMatrix, pc.AntiSymmetricMatrix, pc.HermitianMatrix, pc.SkewHermitianMatrix)
+    ops = (lambda v: v + 1.5, lambda v: 2 - v, lambda v: (1 + 1j) - v, lambda v: v - 0.5j)
+    for dtype in ("complex_float32", "complex_float64"):
+        for cls in kinds:
+            a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+            if cls is pc.HermitianMatrix:
+                a[np.diag_indices(n)] = a.diagonal().real
+            elif cls is pc.SkewHermitianMatrix:
+                a[np.diag_indices(n)] = 1j * a.diagonal().imag
+            m = cls(n, dtype=dtype)
+            pc._native._debug_fill(m, a)
+            for v in (m * 2.5, m.T, m.conj(), m * (1 - 2j), m * -1, m.T * -0.5, m.conj().T * 3j):
+                x = to_np(v)
+                d = pc.matrix(x)
+                for k, op in enumerate(ops):
+                    got, want = to_np(op(v)), to_np(op(d))
+                    assert got.dtype == want.dtype, (dtype, cls.__name__, k)
+                    np.testing.assert_array_equal(got, want, err_msg=f"{dtype} {cls.__name__} op {k}")
+                    for part, wpart in ((got.real, want.real), (got.imag, want.imag)):
+                        assert np.array_equal(np.signbit(part), np.signbit(wpart)), (dtype, cls.__name__, k)
+                if cls in (pc.HermitianMatrix, pc.SkewHermitianMatrix):
+                    for sc in (1j, 0.5 - 2j):
+                        r = v * sc
+                        assert type(r).__name__ == "DenseMatrix"
+                        f = x.real.dtype.type
+                        sr, si = f(np.real(sc)), f(np.imag(sc))
+                        want = (x.real * sr - x.imag * si) + 1j * (x.real * si + x.imag * sr)
+                        np.testing.assert_array_equal(to_np(r), want.astype(x.dtype), err_msg=f"{dtype} {sc}")

@@ -2590,3 +2590,26 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   src/, include/ and python/ (26 + 11) removed, each explanation kept; R1.md's readable-code box
   checked. CLAUDE.md no longer says the engine uses OpenMP (its own pool since the switch away
   from OpenMP; only `-fopenmp-simd`).
+- **Item 6, scalar ops of complex symmetric-family matrices under a view** (after the handover
+  commit). A complex symmetric, antisymmetric, Hermitian or skew-Hermitian matrix under any view
+  (a real or complex factor, conj; `.T` of these classes is one) with a scalar skipped the typed
+  kernels (`plain` required factor 1 for complex storage) and went through the wide reader, a
+  complex128 copy of the whole operand, then narrowed: complex64 `(2.5 * H) * 1j` at n = 1024
+  1.6 ms, NumPy 0.63, plain `H * 1j` 0.59. The typed reader now carries the complex view
+  (`TypedReader::cf`, `cj`) and applies it to the stored rows a tile at a time
+  (`complex_view_span`: ViewValue.hpp's `view_value`, inlined; the antisymmetric diagonal kept
+  +0, as the wide reader writes it); only into the same complex type (the viewed value is
+  rounded to it once, as the wide path rounds it when narrowing) and for finite factors.
+  Cells (`python -m tests.atlas.cell`, complex64, before -> after): `* 1j` of Hermitian /
+  skew-Hermitian `.T` / conj / scaled 1.4-1.8 -> 0.8-1.3 ms (0.34-0.47x -> 0.52-1.3x);
+  `k - S`, `k + S`, `S + k` of the four kinds under views 1.2-1.5 -> 0.6-1.3 ms (0.43-0.50x ->
+  0.55-1.6x). Atlas timing rerun of the four ops: mul_scalar_complex passes its gate (0 cells
+  below 0.5x), add / radd / rsub keep 1-2 int8 cells each; fast-tier cells below 0.5x
+  145 -> 125. Gates: engine + blockmatrix 7,367 passed / 7 skipped (the Ctrl-C pair failed
+  once in a slow gate run, 190 s against 148: they pass in the rerun and alone), lazy off
+  7,310 + the pair alone, atlas 48, ruff, stub, mkdocs clean. Left: a real factor costs the view
+  rule's full complex product per element (scaled cells 0.52-0.63x); a branch-free span form of
+  the rule belongs in ViewValue.hpp (the one definition), a full rebuild. Test:
+  `test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows` (four kinds, seven
+  views, complex64 / complex128; + and - bit-equal to the dense route with signed zeros; a
+  Hermitian kind times a complex scalar equal to the plain formula in the dtype).

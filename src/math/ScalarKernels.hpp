@@ -36,6 +36,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/ViewValue.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include <cstring>
@@ -194,12 +195,33 @@ template <typename T>
 inline constexpr bool is_diagonal_src_v<IdentityMatrix<T>> = true;  // read as the diagonal it is
 
 // Typed source: reads element (i, j) of a concrete input class exactly.
+template <typename In>
+inline constexpr bool is_std_complex_v = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
+
+// The view (factor, conjugation) of complex storage applied in place over a span: the rule
+// (ViewValue.hpp) inlined into the loop, its factor tests hoisted. The value is rounded to In
+// once, as the wide reader's is when it is narrowed to the same type.
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_VIEW_SPAN_FLATTEN __attribute__((flatten))
+#else
+#define PYCAUSET_VIEW_SPAN_FLATTEN
+#endif
+template <typename In>
+PYCAUSET_VIEW_SPAN_FLATTEN inline void complex_view_span(In* __restrict p, uint64_t len, std::complex<double> s, bool conj) {
+    for (uint64_t q = 0; q < len; ++q) p[q] = static_cast<In>(view_value(p[q], s, conj));
+}
+
 template <typename In, typename Src>
 struct TypedReader {
     const Src& m;
     int64_t k = 1;     // integer view factor, applied with NumPy's wrapping
     double f = 1.0;    // real float view factor (O(1) views of float32/float64 inputs)
+    // Complex storage: the view (run_for_result passes one only for symmetric-family storage
+    // into the same complex type, finite factors).
+    std::complex<double> cf{1.0, 0.0};
+    bool cj = false;
     In operator()(uint64_t i, uint64_t j) const { return scale(m.get(i, j)); }
+    bool complex_view() const { return is_std_complex_v<In> && (cj || cf != std::complex<double>(1.0, 0.0)); }
     // A stored value through the factor (the logical value of an untransposed stored element).
     In scale(In v) const {
         if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
@@ -207,8 +229,20 @@ struct TypedReader {
         } else if constexpr (std::is_floating_point_v<In>) {
             // Same rounding as the virtual accessor: stored value times the factor in double.
             return f == 1.0 ? v : static_cast<In>(static_cast<double>(v) * f);
+        } else if constexpr (is_std_complex_v<In>) {
+            return complex_view() ? static_cast<In>(view_value(v, cf, cj)) : v;
         } else {
             return v;
+        }
+    }
+    // Rows of raw values (RawRows.hpp) through the complex view; an antisymmetric diagonal stays
+    // +0 whatever the view (the class's rule, as the wide reader writes it).
+    void view_rows(In* raw, uint64_t r0, uint64_t r1, uint64_t cols, bool anti) const {
+        if constexpr (is_std_complex_v<In>) {
+            if (!complex_view()) return;
+            complex_view_span(raw, (r1 - r0) * cols, cf, cj);
+            if (anti)
+                for (uint64_t i = r0; i < r1 && i < cols; ++i) raw[(i - r0) * cols + i] = In(0);
         }
     }
 };
@@ -296,6 +330,11 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     const uint64_t rows = a.rows(), cols = a.cols();
     const R sv = scalar_as<R>(s);
     TypedReader<In, Src> read{src, int_view_factor(a), is_real_float_dtype(a.get_data_type()) ? a.get_scalar().real() : 1.0};
+    if constexpr (is_std_complex_v<In>) {
+        read.cf = a.get_scalar();
+        read.cj = a.is_conjugated();
+    }
+    [[maybe_unused]] const bool anti_src = a.get_structure() == Structure::ANTISYMMETRIC;
 
     // Triangular results for every element type (each has a Python class since the structure
     // classes; complex: they became dense, e.g. 1j * C).
@@ -576,6 +615,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             }
             In* raw = reinterpret_cast<In*>(buf->data());
             if (raw_rows<In>(src, 0, rows, raw)) {
+                read.view_rows(raw, 0, rows, cols, anti_src);
                 for_each_span(rows * cols, [&](uint64_t begin, uint64_t end) {
                     apply_span<R, In>(op, raw + begin, dst + begin, end - begin, sv, read.k, read.f);
                 });
@@ -590,6 +630,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             const uint64_t r0 = t * TILE, r1 = std::min(rows, r0 + TILE);
             std::unique_ptr<In[]> raw(new In[(r1 - r0) * cols]);  // filled by raw_rows: no zeroing
             if (!raw_rows<In>(src, r0, r1, raw.get())) { ok = false; return; }
+            read.view_rows(raw.get(), r0, r1, cols, anti_src);
             apply_span<R, In>(op, raw.get(), dst + r0 * cols, (r1 - r0) * cols, sv, read.k, read.f);
         });
         if (ok) return out;
@@ -775,14 +816,22 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         // Structured complex inputs: the typed bulk-tile path (they went through a full
         // complex128 copy and a per-element operator switch: 0.25x NumPy).
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
-        if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<float>>*>(&a); m && plain)
+        // Complex symmetric-family storage under a view (a factor, conjugation; `.T` of these
+        // classes is one) into the same type: the typed reader applies the view to the stored
+        // rows (TypedReader::view_rows). Through the wide reader, a complex128 copy of the whole
+        // operand: complex64 (2.5 * H) * 1j at n = 1024 1.6 ms, NumPy 0.63, plain H 0.59.
+        const bool complex_view = is_complex_dtype(dt) && !a.is_subview() && std::isfinite(sc.real()) &&
+                                  std::isfinite(sc.imag());
+        if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<float>>*>(&a);
+            m && (plain || (complex_view && std::is_same_v<R, std::complex<float>>)))
             return run<R, std::complex<float>>(*m, a, op, s, false, false, keep_structure);
         // Real symmetric / antisymmetric storage times a complex scalar: complex, structure kept.
         if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a); m && plain)
             return run<R, double>(*m, a, op, s, false, false, keep_structure);
         if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a); m && plain)
             return run<R, float>(*m, a, op, s, false, false, keep_structure);
-        if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<double>>*>(&a); m && plain)
+        if (auto* m = dynamic_cast<const SymmetricMatrix<std::complex<double>>*>(&a);
+            m && (plain || (complex_view && std::is_same_v<R, std::complex<double>>)))
             return run<R, std::complex<double>>(*m, a, op, s, false, false, keep_structure);
     }
     PYCAUSET_TRY_TRI(bool)
