@@ -103,8 +103,10 @@ are timing-based: rerun them alone if they fail on a loaded machine.
    is the Windows machine, 2026-12-04; there is no Linux one yet).
 4. **Item 7:** the docs truth pass, widened on 2026-12-04 (R1.md item 7 has the six parts and
    their order; LOG.md's "Documentation audit" is the work list). **No docs work before it
-   unless a page blocks other work** (maintainer). **Item 3:** compile cost (the comparison
-   units). **Item 8:** the release decision is the maintainer's.
+   unless a page blocks other work** (maintainer). **Item 3** (either machine): the
+   comparison units' compile cost, measured and designed in LOG.md ("Item 3, the comparison
+   units measured"), not started: a refactor of CompareKernels.hpp, to check with VS 18.
+   **Item 8:** the release decision is the maintainer's.
 
 ## 8. Decisions to act on, and open leads
 - **Maintainer decisions of 2026-12-04** (R1.md §8) and what each leaves to do:

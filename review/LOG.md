@@ -3105,3 +3105,25 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the new one. Test: `test_value_ranges_stay_remembered_with_the_result_cache_off`.
   README: the differences list gains "results never share writes with their operands"
   (`diagonal` is a copy, `A.T` does not follow later writes to `A`; checked on the engine).
+- **Item 3, the comparison units measured (nothing changed).** Each unit compiled alone on the
+  idle machine (MSVC 19.44, the build's flags; CPU-seconds, peak memory, object size): one
+  operator against a float / complex scalar (`CompareEqScalar.cpp`) 57 s, 0.80 GB, 79 MB;
+  against an integer scalar (`CompareEqScalarInt.cpp`) 74 s, 0.96 GB, 100 MB; two matrices
+  (`CompareEq.cpp`) 29 s, 0.46 GB, 52 MB. The 18 units together: ~960 CPU-seconds and 1.4 GB
+  of object files (in the last parallel build's log they are 1,506 of 3,226 wall-seconds,
+  47%: 20 jobs of 4 code-generation threads each oversubscribe the 20 threads). The same
+  units with every operator enabled (`compiled_op` returning true): 338 s / 3.25 GB / 451 MB,
+  482 s / 4.17 GB / 582 MB, 115 s / 1.21 GB / 272 MB: 5.9x, 6.5x and 4.0x one operator. So
+  nothing is shared between operators in the scalar units (`compare_scalar` opens `with_op`
+  around its whole body: every reader, tile loop and structure rule is instantiated per
+  operator, dtype and scalar type), and little in the pair units. Merging units as they are
+  gains nothing and breaks the 2.5 GB rule. The design that follows: the operator only in a
+  row function (`row<O, T, K, At>(words, len, values, k, at)`, a few lines around
+  `row_bits` and `cmp<O>`), chosen once per call from a table of six by the runtime operator
+  and called per row or tile through a pointer; everything around it (readers, tiles, the
+  symmetric and triangular rules, the range shortcuts of an integer scalar) compiled once
+  per dtype pair. Then one unit per kind of right-hand side instead of six, about the cost
+  of one of today's units each plus the row functions: an estimated 600-700 of the ~960
+  CPU-seconds, and the object code with it. Speed: one indirect call per row of 1024
+  elements. The atlas times and checks `eq`, `lt` and `ge_scalar`; the other three operators
+  share the machinery after the change, and each row function needs its own check.
