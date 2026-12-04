@@ -1675,11 +1675,13 @@ static std::unique_ptr<MatrixBase> mm_dense_result(uint64_t m, uint64_t n, uint6
     return ObjectFactory::create_matrix(m, n, c, Structure::DENSE, saveas);
 }
 
-// Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above.
+// Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above (a
+// conjugated complex triangle too: the kernel passes BLAS's conj op, as the dense kernel does).
 bool mm_triangular_ready(const MatrixBase& m, DataType r) {
     // A cast view k * C is triangular but not the kernels' TriangularMatrix<r>: converted first.
+    const bool conj_ok = (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
     return m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == r && !m.is_subview() &&
-           !m.is_transposed() && mm_factor_ok(m) && dynamic_cast<const BitView*>(&m) == nullptr;
+           !m.is_transposed() && (mm_factor_ok(m) || conj_ok) && dynamic_cast<const BitView*>(&m) == nullptr;
 }
 
 bool mm_has_triangular_kernel(DataType r) {

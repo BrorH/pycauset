@@ -2682,3 +2682,43 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (n across word boundaries, NaN and signed zeros, scaled and `.T` pairs; transposed dense pairs
   of several dtypes). Gates: engine + blockmatrix 7,372 passed / 7 skipped, lazy off 7,317 / 62,
   atlas 48, ruff, stub, mkdocs clean.
+- **Item 6, conjugated complex triangles and complex division.** (1) `conj(T) @ conj(U)` of
+  complex triangles wrote each operand out as a plain triangle (convert, keeping the structure),
+  then unpacked it again for the block-row ?gemm. The triangle kernel now takes a conjugated
+  complex operand (mm_triangular_ready, as mm_dense_ready does) and passes BLAS's conj op
+  (ConjNoTrans) to ?gemm, the factor conjugated onto the product. complex64 n = 384 2.45 ->
+  1.23 ms (NumPy 1.33), strict 2.24 -> 1.16, complex128 1.06-1.18x. Test:
+  `test_conjugated_complex_triangles_multiply_without_a_copy` (one or both conjugated, complex
+  factors under and over the conjugation, strict and with diagonals, the class kept; exact).
+- **Measured, not changed: products of the symmetric family.** `K @ L` (antisymmetric, float32
+  n = 384 0.56-0.71 ms, NumPy 0.27; float64 `K.T @ L.T` 1.2 vs 0.6; matrix_power 0.43x) writes
+  both operands out dense (convert.packed_dense) and runs ?gemm: the product alone is NumPy's
+  time. With one OpenBLAS thread the two write-outs cost what a copy costs (float32 +0.14 ms,
+  float64 +0.29); with four they cost twice that: OpenBLAS's workers still spin (sched_yield)
+  from the previous product and share the VM's cores with the serial write-out. No BLAS routine
+  takes an antisymmetric operand (?symm takes a symmetric one in a full array, which still needs
+  the half written out). Left: a written exception or a parallel write-out measured on Windows.
+- **Windows CI broke on c190856** (MSVC C2528 / C2440 in compare_structured_scalar): the scaled
+  triangle's row lambda, nested in generic lambdas, cast to `const decltype(kk)*`, which MSVC
+  resolved as a pointer to a reference (CLAUDE.md's rule on nested generic lambdas). The row is
+  now a static function template, `triangle_scalar_row`, with T deduced from an argument. The
+  commits between (667f133, 0cdc1ba) were checked for the same pattern: their nested lambdas use
+  function-template parameters only.
+- **Item 6, complex division without branches.** `2 / (2.5 * v)` of a complex64 vector took
+  7.5 ms (NumPy 2.3). Sampled with gdb: the division (scalar::true_divide, Smith's method) was a
+  call per element (not inlined) with a branch on |Re y| >= |Im y| that mispredicted every
+  other element of random values; one thread 26 ms for 2^20 elements (NumPy 7.6). It is now
+  forced inline and without branches: both orders share their operations (`big` / `small` the
+  parts of y, x's parts times the ratio formed for either order), the order and NumPy's
+  zero-denominator case picked by selects, so the same operations give the same bits and the loop
+  vectorizes (callgrind: the same instruction count and the mispredictions gone; one thread
+  26 -> 8.4 ms). Every division of complex values uses it (element-wise `/`, scalar `/`, `k / A`).
+  Cells at n = 1024 (ms, NumPy in brackets): rdiv_scalar complex64 unit vector scaled 7.5 -> 1.5
+  (2.3), vector conj 6.9 -> 2.0 (7.4), dense scaled 2.8 (8.0). The test found an older
+  difference: complex `A / 2` was the view `A * 0.5`, whose zero signs differ from Smith's
+  quotient ((-0 + 0j) / 2 is +0 + 0j in NumPy, -0 + 0j as the product); complex `/ k` is now
+  always computed (complex64 dense / 2 at n = 1024 0.23 ms, NumPy 3.2), real dtypes keep the
+  view. Lazy Evaluation.md says so. Test: `test_complex_division_is_smiths_method_without_branches`
+  (every pair of special parts: signed zeros, infinities, NaN, tiny and huge; random values in
+  both orders; views; the zero signs compared). Gates: engine + blockmatrix 7,377 passed /
+  7 skipped, lazy off 7,322 / 62, atlas 48, ruff, stub, mkdocs clean.

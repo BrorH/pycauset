@@ -24,6 +24,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- Complex `A / k` for `k` a power of two is computed as NumPy divides (Smith's method) instead
+  of being the view `A * (1/k)`, whose zero signs differ: `(-0 + 0j) / 2` is `0j`, as in NumPy.
+  Real dtypes keep the O(1) view.
 - The element-wise product of two `SkewHermitianMatrix` is a `HermitianMatrix`, and of a
   `HermitianMatrix` and a `SkewHermitianMatrix` a `SkewHermitianMatrix` (both were
   `DenseMatrix`; same values, computed over the stored triangle: complex64 n = 1024 3.1 ->
@@ -68,7 +71,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   n = 1024 0.51 -> 0.31 ms); scalar ops of a real symmetric or antisymmetric matrix under a
   view run over its stored rows. Two antisymmetric matrices compare over the stored triangle
   (float32 `K == L` 1.5 -> 0.5 ms, float64 1.4 -> 0.5 ms), and `A.T op B.T` of two dense
-  matrices compares as `(A op B).T`.
+  matrices compares as `(A op B).T`. A product of conjugated complex triangles passes the
+  conjugation to BLAS instead of copying each operand first (complex64 `conj(T) @ conj(U)` at
+  n = 384 2.4 -> 1.2 ms, NumPy 1.3). Complex division runs without a branch per element
+  (complex64 `2 / v` of 2^20 random values on one thread 26 -> 8.4 ms, NumPy 7.6).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

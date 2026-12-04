@@ -255,6 +255,25 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
     return pack_as(*out, st, diag);
 }
 
+// One stored row of a triangle (`row`: its bytes, `len` values of T) against k into the row's
+// bits, each value read through `at` (the view's factor). An integer k the dtype holds (`in_t`)
+// compares in the dtype as kk (vectorizes), as compare_scalar. A function template, not code in
+// compare_structured_scalar's nested lambdas: MSVC resolved T there from another instantiation
+// (CLAUDE.md).
+template <CompareOp O, typename T, typename K, typename At>
+static void triangle_scalar_row(const char* row, uint64_t* w, uint64_t len, bool in_t, T kk, K kv, const At& at) {
+    const T* r = reinterpret_cast<const T*>(row);
+    if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+        if (in_t) {
+            row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kk); });
+            return;
+        }
+    }
+    (void)in_t;
+    (void)kk;
+    row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kv); });
+}
+
 // m (an upper triangle or a diagonal / identity, as decided above) op the 1 x 1 k, into the
 // result's structure st: a diagonal from m's diagonal (O(n)); a triangle from a plain
 // TriangularMatrix<T>'s stored rows, each row's bits written straight into the bool triangle's
@@ -323,20 +342,15 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                             in_t = std::in_range<T>(kv);
                             if (in_t) kk = static_cast<T>(kv);
                         }
-                        // (auto parameters: MSVC mis-resolves T in lambdas nested in generic ones.)
+                        // (The row in a function template, T deduced from kk: MSVC mis-resolves T in
+                        // lambdas nested in generic ones.)
                         auto with_at = [&](auto at) {
                             ParallelFor(0, n, [&](size_t i) {
                                 const uint64_t len = out->row_bits(i);
                                 if (!len) return;
-                                const auto* r = reinterpret_cast<const decltype(kk)*>(src + t->get_row_offset(i));
-                                auto* w = reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i));
-                                if constexpr (std::is_integral_v<decltype(kk)> && std::is_integral_v<K>) {
-                                    if (in_t) {
-                                        row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kk); });
-                                        return;
-                                    }
-                                }
-                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kv); });
+                                triangle_scalar_row<O>(src + t->get_row_offset(i),
+                                                       reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i)), len,
+                                                       in_t, kk, kv, at);
                             });
                         };
                         if (unit_f) {

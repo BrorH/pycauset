@@ -6968,3 +6968,67 @@ def test_antisymmetric_and_transposed_pairs_compare_from_storage():
                     for op in ops:
                         got = op(x, y)
                         np.testing.assert_array_equal(to_np(got), op(vx, vy), err_msg=f"{n} {dt} .T {op}")
+
+
+@pytest.mark.parametrize("n", [1, 2, 129, 300])
+def test_conjugated_complex_triangles_multiply_without_a_copy(n):
+    # conj(A) @ conj(B) of complex triangles: the conjugation is BLAS's conj op inside the block-row
+    # ?gemm and a factor is conjugated onto the product, as for dense operands; each operand was
+    # written out first (complex64 n = 384 2.4 ms, NumPy 0.97). One or both conjugated, under
+    # complex factors (conj(A * s) is conj(A) * conj(s)), strict and with diagonals; the product
+    # stays triangular. Small integer values: every sum is exact.
+    rng = np.random.default_rng(n + 3)
+    for dtype in ("complex_float32", "complex_float64"):
+        np_dt = np.complex64 if dtype == "complex_float32" else np.complex128
+        def tri(k):
+            return np.triu(rng.integers(-3, 4, (n, n)) + 1j * rng.integers(-3, 4, (n, n)), k).astype(np_dt)
+        u, s = tri(0), tri(1)
+        U = pc._native._pack_as(pc.matrix(u), "triangular", True)
+        S = pc._native._pack_as(pc.matrix(s), "triangular", False)
+        cases = ((U.conj(), U.conj(), u.conj(), u.conj()), (U.conj(), S, u.conj(), s),
+                 (S, U.conj(), s, u.conj()), (S.conj(), S.conj(), s.conj(), s.conj()),
+                 ((U * 2j).conj(), (S * (1 - 1j)).conj(), (u * 2j).conj(), (s * (1 - 1j)).conj()),
+                 (U.conj() * 2j, U * 3, u.conj() * 2j, u * 3))
+        for X, Y, x, y in cases:
+            R = X @ Y
+            assert type(R).__name__ == "TriangularMatrix", (dtype, n)
+            want = x.astype(np.complex128) @ y.astype(np.complex128)
+            np.testing.assert_array_equal(to_np(R).astype(np.complex128), want, err_msg=f"{dtype} {n}")
+
+
+def test_complex_division_is_smiths_method_without_branches():
+    # Complex division picks Smith's order and NumPy's zero-denominator case by selects, not
+    # branches, so a loop of divisions vectorizes (complex64 2 / v of 2^20 random values: 26 ms on
+    # one thread, a mispredicted branch every other element and a call per element; NumPy 7.6).
+    # The same operations in each order: NumPy's values, signed zeros, infinities and NaNs
+    # included, for every pair of special parts, random values in both orders, under views, for
+    # vector / vector, scalar / vector and vector / scalar.
+    specials = [0.0, -0.0, 1.0, -2.5, 3.0, np.inf, -np.inf, np.nan, 1e-30, -7e30]
+    parts = np.array([complex(r, i) for r in specials for i in specials])
+    rng = np.random.default_rng(23)
+    for dt in (np.complex64, np.complex128):
+        x = np.repeat(parts, parts.size)
+        y = np.tile(parts, parts.size)
+        r = rng.standard_normal(3000) * 10.0 ** rng.integers(-3, 4, 3000)
+        q = rng.standard_normal(3000) * 10.0 ** rng.integers(-3, 4, 3000)
+        x = np.concatenate([x, r + 1j * q]).astype(dt)
+        y = np.concatenate([y, q + 1j * r]).astype(dt)
+
+        def same(got, want, what):
+            got = to_np(got)
+            assert got.dtype == want.dtype, what
+            for g, w in ((got.real, want.real), (got.imag, want.imag)):
+                assert np.array_equal(np.isnan(g), np.isnan(w)), what
+                ok = ~np.isnan(w)
+                np.testing.assert_array_equal(g[ok], w[ok], err_msg=what)
+                assert np.array_equal(np.signbit(g[ok]), np.signbit(w[ok])), what
+
+        X, Y = pc.vector(x), pc.vector(y)
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            same(X / Y, x / y, f"{dt} x / y")
+            for k in (2.0, 1 - 3j, -0.5j):
+                same(k / Y, (k / y).astype(dt), f"{dt} {k} / y")
+                same(Y / k, (y / k).astype(dt), f"{dt} y / {k}")
+            same(2.0 / Y.conj(), (2.0 / np.conj(y)).astype(dt), f"{dt} 2 / conj(y)")
+            same(2.0 / (Y * 2.5), (2.0 / (y * dt(2.5))).astype(dt), f"{dt} 2 / (2.5 y)")

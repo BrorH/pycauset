@@ -61,23 +61,38 @@ constexpr auto wrapping_apply(A a, B b, Op op) {
 }
 }  // namespace detail
 
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_SCALAR_INLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define PYCAUSET_SCALAR_INLINE __forceinline
+#else
+#define PYCAUSET_SCALAR_INLINE inline
+#endif
+
 // x / y as NumPy computes it. Complex: Smith's method with NumPy's zero-denominator branch
 // (each part divided by |Re y|), so infinities and NaNs match NumPy where std::complex
 // division differs, e.g. x / (-0 + 0j) (found by the atlas on skew-Hermitian operands). Real
 // types: plain division. One definition; every division of matrix values uses it.
+// Without branches: both of Smith's orders share their operations (the larger part of y is
+// `big`; x's parts times the ratio are formed for either order) and the order and the zero case
+// are picked by selects, so the same operations give the same bits and a loop of divisions
+// vectorizes. Branching on |Re y| >= |Im y| mispredicted every other element of random values and
+// the call was not inlined (complex64 2 / v of 2^20 elements 26 ms on one thread, NumPy 7.6).
 template <typename T>
-inline T true_divide(const T& x, const T& y) {
+PYCAUSET_SCALAR_INLINE T true_divide(const T& x, const T& y) {
     if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
         using V = typename T::value_type;
         const V ar = x.real(), ai = x.imag(), br = y.real(), bi = y.imag();
         const V abr = std::abs(br), abi = std::abs(bi);
-        if (abr >= abi) {
-            if (abr == V(0) && abi == V(0)) return T(ar / abr, ai / abr);
-            const V rat = bi / br, scl = V(1) / (br + bi * rat);
-            return T((ar + ai * rat) * scl, (ai - ar * rat) * scl);
-        }
-        const V rat = br / bi, scl = V(1) / (bi + br * rat);
-        return T((ar * rat + ai) * scl, (ai * rat - ar) * scl);
+        const bool p = abr >= abi;  // false when a part of y is NaN (then the second order, as before)
+        const V big = p ? br : bi, small = p ? bi : br;
+        const V rat = small / big, scl = V(1) / (big + small * rat);
+        const V ar_r = ar * rat, ai_r = ai * rat;
+        // p: (ar + ai rat, ai - ar rat); else (ar rat + ai, ai rat - ar).
+        const V re = (p ? ar : ar_r) + (p ? ai_r : ai);
+        const V im = (p ? ai : ai_r) - (p ? ar_r : ar);
+        const bool zero = abr == V(0) && abi == V(0);
+        return T(zero ? ar / abr : re * scl, zero ? ai / abr : im * scl);
     } else {
         return x / y;
     }

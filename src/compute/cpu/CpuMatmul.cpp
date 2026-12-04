@@ -688,11 +688,14 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             } else if constexpr (std::is_same_v<T, float>) {
                 cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, 1.0f, a0, ld, b0, ld, 0.0f, cd, N);
             } else {
+                // A conjugated operand is BLAS's conj op (its factor conjugated in triangular_kernel).
                 const T one(1), zero(0);
+                const auto ta = A.is_conjugated() ? CblasConjNoTrans : CblasNoTrans;
+                const auto tb = B.is_conjugated() ? CblasConjNoTrans : CblasNoTrans;
                 if constexpr (std::is_same_v<T, std::complex<double>>)
-                    cblas_zgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
+                    cblas_zgemm(CblasRowMajor, ta, tb, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
                 else
-                    cblas_cgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
+                    cblas_cgemm(CblasRowMajor, ta, tb, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
             }
             for (uint64_t r = 0; r < rows; ++r) {
                 const uint64_t i = i0 + r, f = C.has_diagonal() ? i : i + 1;
@@ -785,7 +788,11 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         else if (fits(kMax)) run.template operator()<int64_t, false>();
         else run.template operator()<int128, true>();
     } else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+        // conj(raw s) = conj(raw) conj(s): a conjugated operand contributes conj(its factor).
         triangular_gemm<T>(*A, *B, *C);
+        auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
+        C->set_scalar(compose_factors(factor(*A), factor(*B)));
+        return true;
     } else {
         if (!triangular_gemm<T>(*A, *B, *C)) run.template operator()<double, false>();
     }
@@ -1007,8 +1014,9 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     auto viewed = [](const MatrixBase& m) {
         const DataType d = m.get_data_type();
         const bool cplx = is_complex_dtype(d);
-        // (A dense complex operand may be conjugated: zgemm / cgemm take conj ops.)
-        return m.is_subview() || (m.is_conjugated() && cplx && m.get_structure() != Structure::DENSE);
+        // (A dense or triangular complex operand may be conjugated: zgemm / cgemm take conj ops.)
+        const Structure s = m.get_structure();
+        return m.is_subview() || (m.is_conjugated() && cplx && s != Structure::DENSE && s != Structure::TRIANGULAR);
     };
     if (viewed(a) || viewed(b) || result.is_subview()) {
         throw std::invalid_argument("CpuSolver::matmul: windows and conjugated operands are written out by "

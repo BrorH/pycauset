@@ -1038,9 +1038,11 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (auto view = cl ? closure_scalar_view(*cl, op, s, out) : bit_scale_view(a, op, s, out)) return view;
         // A float64 view under * or an exact / (1/k a power of two) goes on to the float path
         // below: the O(1) factor view.
+        // (Complex: / is Smith's division, not the view; below.)
         const bool float_view = (dynamic_cast<const BitClosure<double>*>(&a) || dynamic_cast<const BitScaledMatrix<double>*>(&a) ||
                                  dynamic_cast<const BitClosure<std::complex<double>>*>(&a)) &&
-                                out == in && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv);
+                                out == in &&
+                                (op == ScalarOpKind::Mul || (op == ScalarOpKind::TrueDiv && !is_complex_dtype(in)));
         // A cast view k * C under + / - (any op not kept as a view): the typed kernel reads it as
         // the triangular class it is (run_for_result's BitScaledMatrix cases), straight from the
         // bits; materializing the int32 triangle first made (C * 2) + 1 three times C + 1 (24 vs
@@ -1067,8 +1069,10 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
                 // Otherwise divide element by element below.
                 // And only when 1/s is exact, i.e. s a (real) power of two: x * (1/s) is otherwise
                 // not the rounded quotient (49 / 49 gave 0.9999999999999999; a third of the
-                // elements of A / 3 were an ulp off NumPy).
-                if (c.imag() != 0.0) break;
+                // elements of A / 3 were an ulp off NumPy). Real dtypes only: complex x / 2 is
+                // Smith's division, whose zero signs differ from x * (0.5 + 0j)'s ((-0 + 0j) / 2
+                // is +0 + 0j, the product -0 + 0j).
+                if (c.imag() != 0.0 || is_complex_dtype(in)) break;
                 int e = 0;
                 if (std::frexp(c.real(), &e) != 0.5 && std::frexp(c.real(), &e) != -0.5) break;
                 const double r = 1.0 / c.real();
