@@ -85,8 +85,8 @@ PYCAUSET_SCALAR_INLINE T true_divide(const T& x, const T& y) {
         const V ar = x.real(), ai = x.imag(), br = y.real(), bi = y.imag();
         const V abr = std::abs(br), abi = std::abs(bi);
         const bool p = abr >= abi;  // false when a part of y is NaN (then the second order, as before)
-        const V big = p ? br : bi, small = p ? bi : br;
-        const V rat = small / big, scl = V(1) / (big + small * rat);
+        const V big = p ? br : bi, low = p ? bi : br;
+        const V rat = low / big, scl = V(1) / (big + low * rat);
         const V ar_r = ar * rat, ai_r = ai * rat;
         // p: (ar + ai rat, ai - ar rat); else (ar rat + ai, ai rat - ar).
         const V re = (p ? ar : ar_r) + (p ? ai_r : ai);
