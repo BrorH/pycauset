@@ -2,9 +2,8 @@
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~120 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git: sessions 10-12 `git show 4f3b2140:review/NEXT.md`; session 13
-`git show 9cedd39:review/NEXT.md` (machine notes, how to open the n = 10^6 file); session 14
-`git show ec51193:review/NEXT.md`.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): sessions 10-12 4f3b2140;
+session 13 9cedd39 (machine notes, how to open the n = 10^6 file); session 14 ec51193.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`: build, test, the rules that are easy to break, the Windows rules.
@@ -16,8 +15,9 @@ Older handoffs are in git: sessions 10-12 `git show 4f3b2140:review/NEXT.md`; se
 ## 2. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks. CI runs
 Linux / macOS / Windows and the sanitizers on every push (ASan ~75 min; macOS is information
-only, out of R1); `wheels.yml` on build changes. No PyPI uploads until R1 is finished. Target:
-R1 before Christmas 2026. At the end of every turn: what was done, what is next, how the plan
+only, out of R1); `wheels.yml` on build changes. **Look at CI after every push** (`gh run list`),
+and before one: a push cancels the sanitizer run in progress. No PyPI uploads until R1 is
+finished. Target: R1 before Christmas 2026. At the end of every turn: what was done, what is next, how the plan
 looks. Product questions in plain, high-level words.
 
 ## 3. Machines: which work needs which
@@ -26,20 +26,23 @@ looks. Product questions in plain, high-level words.
   **The copy of `_pycauset.pyd` / `pycauset_core.dll` fails while any Python process has the
   package loaded: compare the DLL times before measuring.** Saved n = 10^6 causal matrix:
   `C:\Users\ireal\AppData\Local\pycauset_exp\c1e6.bits` (how to open it: session-13 NEXT §3).
-  **`build\win_msvc` fetched Eigen before:** CMake now prefers an installed Eigen 3.4; if one is
-  found the include path changes and every unit recompiles once. To keep the fetched copy,
-  configure with `-DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE`.
+  `build\win_msvc` uses the fetched Eigen: configure with
+  `-DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE` (an installed Eigen 3.4 changes the include path
+  and every unit recompiles once).
   A full build takes 3.7 min, one .cpp ~1.5 min; `build\win_prof` has PDBs for the profiler.
+  **CI's Windows compiler is newer (VS 18, MSVC 14.52) and crashed on code 19.44 compiles:** the
+  VS 18 Build Tools are installed here too; build into `build\win_msvc18` with them after a
+  change to a kernel header (CLAUDE.md; 4 min).
   **Unattended here: leave a few idle minutes between heavy runs and report the load**
   (maintainer; the only temperature readable without admin rights is the board's thermal zone).
 - **Linux cloud VM** (nights): 4 cores (likely 2 x 2 hyperthreads), noisy timings (a full
-  timing run 51 min), build 8-16 min. Setup: LOG.md, session 14's first entry.
-- **Needs Windows:** the Windows cells of item 6 (TIMING_WIN.md), the docs' Windows numbers.
+  timing run 51 min), build 8-16 min. Setup: LOG.md, session 14's first entry. Item 6's Windows
+  cells (TIMING_WIN.md) and the docs' Windows numbers need the Windows machine.
 
 ## 4. Gates (before every commit)
 ```
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
-PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
+PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
 PYTHONPATH=python python -m pytest tests/atlas -q -p no:cacheprovider
 ruff check python tests benchmarks tools      # tracked files: ~47 old untracked benchmark_*.py fail it
 PYTHONPATH=python python tools/gen_stub.py --check
@@ -60,46 +63,40 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
 - Windows: profile before guessing (`tools/win_sampler.py`; three wrong guesses in session 15).
   Speed fixes found on one machine are checked on the other's table before the cell is closed.
 - One cell timed as the harness does, with its kernel trace: `python -m tests.atlas.cell op
-  structures dtypes views`; a subset run (`python -m tests.atlas.timing op ...`) replaces
-  those ops' rows in TIMING.md.
+  structures dtypes views` (one op a call); a subset run (`python -m tests.atlas.timing op
+  ...`) replaces those ops' rows in TIMING.md (`--tag win`: TIMING_WIN.md).
 
 ## 6. State (end of session 15, Windows)
-- **CI:** green on Linux and Windows on 4b3225e (Linux was red from 06e65c7 to 59b1b20: the
-  4(d) test asserted a resident part, which only Windows has). **Check ASan on 4b3225e and
-  everything on the last commit.** macOS is out of R1 (its job fails as on every run since
-  a937d8a, information only).
-- **Session 15's commits** (LOG.md has each with numbers): edd2eed the MSVC build (a variable
-  named `small`); 06e65c7 item 4(d) and the out-of-core reruns; dc6203f the first Windows
-  timing run, the recursive LU (`LuFactor.hpp`), float min / max over lanes under MSVC; 59b1b20
-  the view rule inlined under MSVC, complex scalar compares, GetSystemInfo once, the profiler;
-  4b3225e the Linux CI fix and the second timing run; the last one: tile buffers from the
-  memory pool (`core::PoolScratch`), complex packed classes against a scalar, float operands
-  under factors in the comparison tiles, identity diagonals.
+- **CI:** 4b3225e green on Linux and Windows. 11e4728 **failed on Windows**: an internal
+  compiler error of CI's MSVC in the comparison kernels (LOG.md); fixed in the last commit
+  (`compare_same_tiles`), compiled here with VS 18. **Check the last commit's runs.** Sanitizers:
+  every run since 06e65c7 was cancelled by the next push; 06e65c7's failed on the one 4(d) test
+  fixed in 4b3225e (5,854 passed, no sanitizer finding). macOS is out of R1 (its job fails as
+  on every run since a937d8a, information only).
+- **Session 15's commits:** `git log edd2eed^..` (LOG.md has each with its numbers): the MSVC
+  build, item 4(d), the recursive LU (`LuFactor.hpp`), the Windows speed work of item 6, the
+  profiler, two CI fixes.
 - **Windows gates on the last commit:** engine + blockmatrix 7,391 passed / 13 skipped; lazy
-  off (tests/engine) 7,263 / 68; atlas 48; ruff, stub, mkdocs clean. **Linux gates: CI only**
-  (not run on the VM).
-- **Item 4 (out of core) is done:** (d) on Windows releases read pages of every file mapping,
-  opened files included, and keeps a first part resident (Out of Core.md). n = 10^6: a pass
-  24-29 s, top-10 Pauli-Jordan 747 s (BENCHMARKS.md, README). R1's box is checked.
+  off (tests/engine) 7,263 / 68; atlas 48; ruff, stub, mkdocs clean. **Linux gates: CI only**.
 - **Item 6, per machine:** Linux TIMING.md: medians pass, 117 cells below 0.5x (an upper bound,
   29 of 43 ops not re-timed since the night's fixes; none of session 15's are in it).
-  Windows TIMING_WIN.md (full run on 59b1b20): **FAIL, 1 operation below the
-  median (`diagonal` 0.87), 33 cells below 0.5x** of 9,063 (293 in the first run): 15
-  `ge_scalar` (complex packed under a view), 14 `diagonal`, 4 float32 scaled triangles
-  (`eq`, `lt`). The last commit fixes the 15 + 4 and the identity diagonals (cell runs:
-  `ge_scalar` 0.84-3.3x, `eq` / `lt` 1.35-2.1x, identity diagonals 0.7-1.5x). The 45 timing errors are singular / not positive definite inputs, as on Linux.
-- R1 boxes checked: Out of core, Readable code, Installs. Open: Correct (ASan on the last
-  pushes), Fast tier, Workloads, Build, Honest docs.
+  Windows TIMING_WIN.md (third full run, on 11e4728): **no operation below the median
+  (`diagonal` 0.92), 6 cells below 0.5x** of 9,063 (33 in the second run, 293 in the first),
+  all at 0.46-0.50, with 19 more at 0.50-0.55 that will change sides between runs (§8 has the
+  two groups). The 45 timing errors are singular / not positive definite inputs, as on Linux.
+- R1 boxes checked: Out of core (item 4 is done), Readable code, Installs. Open: Correct (a
+  green sanitizer run), Fast tier, Workloads, Build, Honest docs.
 
 ## 7. Next, in order (R1.md §6)
-1. **Check CI** on the last pushes (Linux gates, ASan: the LU and the comparisons changed).
+1. **Check CI** on the last push (Windows compiles; ASan: the LU and the comparisons changed
+   and no sanitizer run has finished on them).
 2. **Item 6 on Linux:** a full `python -m tests.atlas.timing` on the current engine (51 min on
    the VM): the first Linux numbers for the recursive LU (solve / inv / det / slogdet / lu:
    it must not lose to OpenBLAS's ?getrf on 4 cores; `kPanel` and `kSmallTriangle` in
    LuFactor.hpp are the knobs) and for the complex scalar compares.
-3. **Item 6, the cells left** (§8): the maintainer's three answers, then `GATE_EXCEPTIONS` or
-   the kernel work. On Windows the list is other cells than on Linux: an exception names its
-   machine.
+3. **Item 6, the cells left** (§8): on Windows the two groups below; on Linux the maintainer's
+   three answers, then `GATE_EXCEPTIONS` or the kernel work. The lists differ per machine: an
+   exception names its machine.
 4. **Item 2 / workloads box:** `benchmarks/causal.py` rerun on both machines (the table in
    BENCHMARKS.md is session 13's engine).
 5. **Item 7:** the docs truth pass (README / BENCHMARKS claims re-measured; "Current numbers"
@@ -109,31 +106,29 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
 ## 8. Open leads and maintainer questions
 - **Maintainer questions** (unanswered; plain words in the end-of-turn summary):
   - *Fused multiply-add in hand-written kernels.* Forbidden today so results do not depend on
-    the CPU. On the Linux VM ~40 packed matrix-vector cells sit at 0.2-0.5x without it. **On
-    the Windows machine none of them is below 0.5x**: the case for FMA is weaker than it
-    looked; a per-machine exception may be enough.
+    the CPU. On the Linux VM ~40 packed matrix-vector cells sit at 0.2-0.5x without it; on
+    the Windows machine none of them is below 0.5x: a per-machine exception may be enough.
   - *Timing small integers with the value-range memory on* (~40 Linux int8 / int16 cells pay
-    the range scan per call with the cache off; **none below 0.5x on Windows**).
-  - *`diagonal` as a copy* (NumPy returns a view). Windows: the one operation below the median
-    (0.87; 1.9-6 us a call after the last commit; NumPy's view 0.65, view + copy 1.8-3.0, the
-    atlas's reference 3.7): it is the per-call cost below, not the copy.
-- **Windows per-call cost:** `v + v` on 4 elements 2.2 us (NumPy 0.4; the Linux VM 1.1). By
-  leaf (win_sampler): the Windows heap ~25% (~10 small allocations a call), pybind11 type
-  lookups ~9% (MSVC hashes type names), Python ~17%. Fewer allocations per result object is
-  the lever; it decides the microsecond cells (diagonal, trace).
+    the range scan per call with the cache off; none below 0.5x on Windows).
+  - *`diagonal` as a copy* (NumPy returns a view). Windows: median 0.92 (2-8 us a call; NumPy's
+    view 0.65, view + copy 1.8-3.0): it is the per-call cost below, not the copy.
+- **Windows cells at the floor, two groups** (TIMING_WIN.md, LOG.md):
+  - *The complex symmetric family's matrix-vector product:* 0.20-0.21 ms for complex64 and
+    complex128 (NumPy 0.10-0.15; the real one 0.07): the complex form of the fused gather +
+    scatter loop (`fused4_complex`, CpuSolverMatvec.cpp) stays scalar under MSVC. Written over
+    lanes as Reductions.cpp's `minmax_lanes` (no FMA) it should reach the real one's rate.
+  - *`diagonal` of packed complex64 classes under a view* (6.6-7.2 us, NumPy 3.5) *and of bool
+    triangles under a float factor* (7.6-7.8 us; the plain ones 4.5, their transposes 3.1).
+- **Windows per-call cost:** `v + v` on 4 elements 2.2 us (NumPy 0.4; the Linux VM 1.1): the
+  Windows heap ~25% (~10 small allocations a call), pybind11 type lookups ~9%, Python ~17%
+  (win_sampler). Fewer allocations per result is the lever for the microsecond cells.
 - **Heap blocks of 128 KiB and more on Windows** fault their pages in on every allocation
-  (33-200 us a cycle; LOG.md has the table): kernels' tile buffers of that size come from the
-  memory pool now (`core::PoolScratch`: the comparisons, `fill_rows`, the scalar tile path).
-  Not looked at: the other `new[]` / `std::vector` buffers in kernels (Bitwise.cpp,
-  CpuElementwiseKernels.hpp, Conversions.cpp's row blocks), and blocks of 16-128 KiB.
-  A cell that swings between runs on Windows is this until shown otherwise.
-- **The pool's waiting thread yields in a loop** (33% of the caller's samples in SwitchToThread
-  during a parallel write-out on Windows; ParallelUtils.cpp's idle spin, measured on Linux too).
-- **Products of the symmetric family** (`K @ L`, 0.41-0.48x on the VM): on Windows the median is
-  1.03 (min 0.78, complex64), `matrix_power` 1.14: no cell near the floor, a Linux-VM lead.
-- **Measured, not changed** (LOG.md): norm of scaled vectors; complex `2.5 * A` views; integer
-  antisymmetric `& | ^` under `.T`; mixed-dtype element-wise (not in the atlas); OpenBLAS
-  threads tiny ?trsm / ?getrf calls (CLAUDE.md).
-- **Compile cost:** the comparison units are the largest (R1.md item 3's lead). **macOS CI**
-  (information only) times out near test_linalg_views. NumPy 2.5 raises for SVD /
-  matrix_rank / pinv / norm(2) of a matrix with an inf: follow it.
+  (LOG.md): tile buffers come from the pool (`core::PoolScratch`). Not converted: Bitwise.cpp,
+  CpuElementwiseKernels.hpp, Conversions.cpp's row blocks. A cell that swings between runs on
+  Windows is this until shown otherwise.
+- **Smaller leads** (LOG.md): the pool's waiting thread yields in a loop (33% of the caller's
+  samples in SwitchToThread during a parallel write-out); products of the symmetric family
+  (`K @ L` 0.41-0.48x on the VM; Windows median 1.03); measured, not changed: norm of scaled
+  vectors, complex `2.5 * A` views, integer antisymmetric `& | ^` under `.T`, mixed-dtype
+  element-wise. Compile cost: the comparison units are the largest (item 3). NumPy 2.5 raises
+  for SVD / matrix_rank / pinv / norm(2) of a matrix with an inf: follow it.

@@ -1149,6 +1149,48 @@ static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, c
     }
 }
 
+// Two bulk-readable operands of one integer or real float dtype T and the result's shape: a tile
+// of rows of each, read and compared in the dtype. `viewed` (float T under real, finite factors):
+// the tiles hold the stored values and each element goes through the view rule. A function
+// template with T as its parameter: as a loop inside the dtype and operator lambdas of
+// compare_kernels (T an alias of the outer lambda) it crashed the VS 18 compilers (C1001).
+template <typename T>
+static bool compare_same_tiles(const MatrixBase& a, const MatrixBase& b, CompareOp op, bool viewed, DenseMatrix<bool>& out) {
+    const uint64_t rows = out.rows(), cols = out.cols();
+    const std::complex<double> fa = a.get_scalar(), fb = b.get_scalar();
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
+    std::atomic<bool> ok{true};
+    with_op(op, [&](auto oc) {
+        constexpr CompareOp O = decltype(oc)::value;
+        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
+            const core::PoolScratch<T> xa(len);
+            const core::PoolScratch<T> xb(len);
+            if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
+                ok = false;
+                return;
+            }
+            for (uint64_t i = r0; i < r1; ++i) {
+                const T* x = xa.get() + (i - r0) * cols;
+                const T* y = xb.get() + (i - r0) * cols;
+                if constexpr (std::is_floating_point_v<T>) {
+                    if (viewed) {
+                        row_bits(words + i * stride, cols, [&](uint64_t j) {
+                            return cmp<O>(view_value(x[j], fa, false).real(), view_value(y[j], fb, false).real());
+                        });
+                        continue;
+                    }
+                }
+                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+            }
+        });
+        return 0;
+    });
+    return ok;
+}
+
 template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
@@ -1234,34 +1276,8 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
                                     (fa != std::complex<double>(1.0, 0.0) || fb != std::complex<double>(1.0, 0.0)) &&
                                     !(in_place(a) && in_place(b));
                 if (!tile::bulk_readable<T>(a, viewed) || !tile::bulk_readable<T>(b, viewed)) return;
-                uint64_t* words = out->data();
-                const uint64_t stride = out->stride_bytes() / 8;
-                const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
-                std::atomic<bool> ok{true};
-                with_op(op, [&](auto oc) {
-                    constexpr CompareOp O = decltype(oc)::value;
-                    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-                        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                        const core::PoolScratch<T> xa((r1 - r0) * cols), xb((r1 - r0) * cols);
-                        if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
-                            ok = false;
-                            return;
-                        }
-                        for (uint64_t i = r0; i < r1; ++i) {
-                            const T* x = xa.get() + (i - r0) * cols;
-                            const T* y = xb.get() + (i - r0) * cols;
-                            if (viewed) {
-                                row_bits(words + i * stride, cols, [&](uint64_t j) {
-                                    return cmp<O>(view_value(x[j], fa, false).real(), view_value(y[j], fb, false).real());
-                                });
-                            } else {
-                                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
-                            }
-                        }
-                    });
-                    return 0;
-                });
-                if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
+                if (!compare_same_tiles<T>(a, b, op, viewed, *out))
+                    throw std::logic_error("compare: a bulk-readable operand could not be read");
                 done = true;
             }
         });

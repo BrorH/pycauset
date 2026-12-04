@@ -2894,3 +2894,27 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   complex64 7.6 -> 4.1 (under conj 14 -> 5), complex128 6.0 -> 3.1; dense float32 3.96 -> 3.64,
   bool 4.11 -> 3.52, complex64 5.63 -> 4.88. An empty call (identity float64) is 1.9 us: the
   per-call cost above is what is left. Test: `test_identity_diagonals_are_one_value`.
+- **The third full Windows timing run** (the engine of 11e4728, TIMING_WIN.md): no operation
+  below the median (`diagonal` 0.87 -> 0.92) and **6 cells below 0.5x** of 9,063 (33 in the
+  second run, 293 in the first); 14,356 cells timed, 1,246 below 0.9 (1,342). The six are all
+  at 0.46-0.50: `diagonal` of a bool triangle / strict triangle / causal matrix under a float
+  factor (7.6-7.8 us, NumPy 3.6-3.8), `diagonal` of a complex64 Hermitian matrix and triangle
+  under a float factor (7.0 us, NumPy 3.5), and `matvec` of a complex64 skew-Hermitian matrix
+  (0.207 ms, NumPy 0.103). Next to them 19 cells at 0.50-0.55 (11 `diagonal`, mostly complex64
+  packed classes under a view at 6.6-7.2 us; the complex64 symmetric family's `matvec` at
+  0.52-0.55), which will change sides from run to run: the work list is those groups, not the
+  six. The complex symmetric family's matrix-vector product takes 0.20-0.21 ms for complex64
+  and complex128 alike (the real one 0.07, a complex triangle 0.09): the complex form of the
+  fused gather + scatter loop (CpuSolverMatvec.cpp) stays scalar under MSVC.
+- **Windows CI red on 11e4728: an internal compiler error.** CI's Windows runner compiles with
+  VS 18 (MSVC 14.52). The tile loop of `compare_kernels`' same-dtype path, changed in 11e4728,
+  crashed it (C1001 in msc1.cpp, reported at the function's first line; the instantiation
+  context named the operator lambda inside the dtype lambda, for int8). VS 2022's 19.44, this
+  machine's build, compiled it, so the local gates were green. Reproduced here with the VS 18
+  Build Tools (14.51; one unit, 8 s). The loop is now a function template,
+  `compare_same_tiles<T>` (CLAUDE.md's rule for MSVC and lambdas nested in generic lambdas);
+  a full build with the VS 18 toolset into `build/win_msvc18` (4 min) has no other failure.
+  No test can hold a compiler crash: the Windows CI job is the guard, and CLAUDE.md now says
+  to compile with VS 18 after a change to a kernel header. The push also cancelled the
+  sanitizer run of 4b3225e (a newer push cancels the run in progress), so no sanitizer run has
+  finished since 59b1b20.
