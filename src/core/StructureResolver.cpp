@@ -92,9 +92,12 @@ bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
     return !m.is_subview() && !m.is_transposed() && !is_integer_or_bit(dt) && std::isfinite(f.real()) &&
            std::isfinite(f.imag());
 }
-bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
+bool packed_pair(const MatrixBase& a, Structure ta, const MatrixBase& b, Structure tb, DataType dt) {
     return dt != DataType::COMPLEX_FLOAT16 &&  // its element-wise kernel writes dense results only
-           packed_operand(a, t, dt) && packed_operand(b, t, dt) && is_offered(t, dt);
+           packed_operand(a, ta, dt) && packed_operand(b, tb, dt) && is_offered(ta, dt) && is_offered(tb, dt);
+}
+bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
+    return packed_pair(a, t, b, t, dt);
 }
 
 }  // namespace
@@ -180,8 +183,14 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
         if ((is_symmetric_like(a) && is_antisymmetric(b)) || (is_antisymmetric(a) && is_symmetric_like(b))) {
             return of(Structure::ANTISYMMETRIC, dt);
         }
-        // The element-wise product of Hermitian matrices is Hermitian (conj(x) conj(y) = conj(xy)).
-        if (packed_same(a, b, Structure::HERMITIAN, dt)) return {Structure::HERMITIAN, false};
+        // The element-wise product of Hermitian matrices is Hermitian (conj(x) conj(y) = conj(xy)),
+        // of skew-Hermitian ones too ((-conj x)(-conj y)), and a Hermitian times a skew-Hermitian
+        // one is skew-Hermitian (the packed kernel writes either class from the stored triangles).
+        // S1 * S2 was dense, every element through the row reader (complex64 at n = 1024 3.1 ms,
+        // NumPy 0.92).
+        constexpr Structure H = Structure::HERMITIAN, SH = Structure::SKEW_HERMITIAN;
+        if (packed_same(a, b, H, dt) || packed_same(a, b, SH, dt)) return of(H, dt);
+        if (packed_pair(a, H, b, SH, dt) || packed_pair(a, SH, b, H, dt)) return of(SH, dt);
         return {};
     }
     // Division of symmetric by symmetric is symmetric: the same quotient below the diagonal (0 / 0

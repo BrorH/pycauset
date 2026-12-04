@@ -124,13 +124,16 @@ inline bool is_exact_int_factor(std::complex<double> s) {
            s.real() <= kMaxExactIntFactor && s.real() >= -kMaxExactIntFactor;
 }
 
-// x * k with NumPy's wrapping semantics for integer type U (mod 2^bits(U)).
+// x * k with NumPy's wrapping semantics for integer type U (mod 2^bits(U)), in unsigned
+// arithmetic of 32 bits for types up to 32 bits (the same residue; it vectorizes where the 64-bit
+// product does not), else 64.
 template <typename U>
 constexpr U wrap_scale(U x, int64_t k) {
     if constexpr (std::is_same_v<U, bool> || !std::is_integral_v<U>) {
         return x;  // only integer types carry integer view factors
     } else {
-        return static_cast<U>(static_cast<uint64_t>(static_cast<int64_t>(x)) * static_cast<uint64_t>(k));
+        using W = std::conditional_t<(sizeof(U) <= 4), uint32_t, uint64_t>;
+        return static_cast<U>(static_cast<W>(x) * static_cast<W>(k));
     }
 }
 

@@ -24,6 +24,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- The element-wise product of two `SkewHermitianMatrix` is a `HermitianMatrix`, and of a
+  `HermitianMatrix` and a `SkewHermitianMatrix` a `SkewHermitianMatrix` (both were
+  `DenseMatrix`; same values, computed over the stored triangle: complex64 n = 1024 3.1 ->
+  ~1.1 ms).
 - `eigvals_arnoldi(a, k, m=None, tol=1e-6)`: the subspace size `m` is optional, default
   max(2k + 1, 30), chosen by counting matrix-vector products (each one a pass over the file out
   of core) on Pauli-Jordan matrices of 4D causal sets: the top 10 at n = 400,000 take 31
@@ -45,7 +49,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   float or complex triangles runs `?gemm` over each block row of the product (about a third of
   a full product's flops) instead of `?trmm` or, for complex, a full product packed afterwards
   (float32 n = 2000 30.7 -> 20.6 ms, NumPy's dense product 31.5; complex64 n = 384 1.69 ->
-  1.07 ms, NumPy 1.08).
+  1.07 ms, NumPy 1.08). `+ - *` of symmetric, antisymmetric and (skew-)Hermitian matrices under
+  views (a factor, `conj`, `.T`), of mixed kinds too, run over the stored triangle (complex64
+  `2.5 * K + 2.5 * K` at n = 1024 3.5 -> ~0.8 ms), and a symmetric or antisymmetric matrix
+  under a factor compared with a scalar reads its stored rows (float32 `2.5 * S >= k`
+  0.75 -> 0.22 ms).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

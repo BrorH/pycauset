@@ -2481,3 +2481,35 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   2 MiB an operand, as the packed copy does. Real triangles below n = 128 keep the row kernel.
   Test: `test_triangle_products_through_gemm_by_block_rows` (n = 1, 2, 127-129, 300, 1100;
   four dtypes; every diagonal combination; factors).
+
+- **Item 6, element-wise ops and scalar comparisons of symmetric-family views.** (1) The packed
+  element-wise kernel (`CpuElementwiseKernels.hpp`) refused antisymmetric operands under a view
+  (their diagonal reads +0 whatever the factor) and operands of different symmetric-family
+  classes (S * K, H * S): those read every logical element through the row reader, the mirrored
+  half element by element (complex64 2.5 K + 2.5 K at n = 1024 3.5 ms, NumPy 1.0). The family
+  shares one packed layout, so the kernel now runs over the stored values for any mix of kinds
+  and then rewrites the diagonal slots a class fixes (an antisymmetric operand reads +0 there, an
+  antisymmetric result is +0). `.T` of these classes is a factor and a conjugation, never a
+  transposed layout, so no mirror pass is needed. (2) Structure rule: the element-wise product of
+  two skew-Hermitian matrices is Hermitian ((-conj x)(-conj y) = conj(xy)), a Hermitian times a
+  skew-Hermitian one skew-Hermitian (`StructureResolver.cpp`); S1 * S2 was dense (complex64
+  n = 1024 3.1 ms, NumPy 0.92; now ~1.1). (3) A symmetric / antisymmetric matrix under a factor
+  compared with a scalar (`compare_scalar`, CompareKernels.hpp) reads its stored rows as a plain
+  one does (the lower half by 64 x 64 bit transposes): a float factor that is a value of the
+  dtype (the product in the dtype is then the view rule's double product rounded once), an
+  integer factor wrapping as NumPy (K.T of an antisymmetric K is K * -1). It went through the
+  tile reader (float32 2.5 S >= k 0.75 ms, NumPy 0.19). `wrap_scale` (ScalarUtils.hpp, the
+  integer factor's one definition) multiplies in 32-bit unsigned arithmetic for types up to 32
+  bits (the same residue; the 64-bit product did not vectorize).
+  Atlas timing rerun (add sub mul div eq ge_scalar lt; cells below 0.5x before -> after):
+  add 10 -> 5, sub 8 -> 3, mul 12 -> 3, eq 11 -> 8, ge_scalar 19 -> 10, lt 7 -> 7, div 10 -> 12
+  (div's code is unchanged: noise around 0.45-0.5x); every median 1.6-2.4x. The cells left
+  are int8 / int16 dense at 0.03-0.1 ms, bool, and antisymmetric compares (two passes and a bit
+  transpose: int8 K >= k 0.19-0.22 ms, NumPy 0.05-0.08). The atlas snapshot regenerated in faf0768 (the first since 1e5b0d1) classifies the
+  bool comparisons of packed or transposed operands as written-out (they write the operand out
+  as bits, then compare words): 29 bool cells of eq / ge_scalar / lt left the timed fast tier
+  (eq bool symmetric 0.36x, dense T 0.49x among them), and 148 cells in all moved from fast to
+  written-out, 47 the other way. Tests: `test_elementwise_ops_of_symmetric_family_views_over_stored_values`
+  (n = 37, every pair of kinds, seven views, + - *, result classes),
+  `test_scalar_comparisons_of_symmetric_views_from_stored_rows` (int8 / int32 / float32 /
+  float64, factors incl. wrapping int8 * 100 and a non-float32 factor -0.7, four operators).

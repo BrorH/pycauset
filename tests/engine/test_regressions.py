@@ -6605,6 +6605,79 @@ def test_matmul_of_scaled_and_conjugated_packed_operands(cls):
             np.testing.assert_allclose(got, want, rtol=tol, atol=tol * np.abs(want).max(), err_msg=f"{dtype} {cls}")
 
 
+def test_elementwise_ops_of_symmetric_family_views_over_stored_values():
+    # Symmetric-family operands under views (a factor, conj, .T: a factor and conj on these
+    # classes) into a symmetric-family result run over the stored values, of mixed kinds too, an
+    # antisymmetric diagonal +0 whatever its view; they read whole rows, the mirrored half element
+    # by element (complex64 2.5 K + 2.5 K at n = 1024 3.5 ms, NumPy 1.0). S1 * S2 of two
+    # skew-Hermitian matrices is Hermitian and H * S skew-Hermitian (both were dense). Every pair
+    # of kinds, against NumPy on the exported views.
+    n = 37
+    rng = np.random.default_rng(11)
+    kinds = {"symmetric": pc.SymmetricMatrix, "antisymmetric": pc.AntiSymmetricMatrix,
+             "hermitian": pc.HermitianMatrix, "skew_hermitian": pc.SkewHermitianMatrix}
+    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+        cplx = dtype.startswith("complex")
+        mats = {}
+        for name, cls in kinds.items():
+            if name in ("hermitian", "skew_hermitian") and not cplx:
+                continue
+            a = np.asarray(rng.integers(-3, 4, (n, n)) + (1j * rng.integers(-3, 4, (n, n)) if cplx else 0),
+                           dtype=np.complex128)
+            if name == "hermitian":
+                a[np.diag_indices(n)] = a.diagonal().real
+            elif name == "skew_hermitian":
+                a[np.diag_indices(n)] = 1j * a.diagonal().imag
+            m = cls(n, dtype=dtype)
+            pc._native._debug_fill(m, a)
+            mats[name] = m
+        def views(m):
+            out = [m, m.T, m * 2.5, m.T * -0.5]
+            if cplx:
+                out += [m.conj(), m.conj().T * (1 - 2j), m * 1j]
+            return out
+        for ka, x in mats.items():
+            for kb, y in mats.items():
+                for p in views(x):
+                    for q in views(y):
+                        for op in (operator.add, operator.sub, operator.mul):
+                            r = op(p, q)
+                            herm = (pc.HermitianMatrix, pc.SkewHermitianMatrix)
+                            if op is operator.mul and type(p) in herm and type(q) in herm:
+                                want_cls = herm[type(p) is not type(q)]
+                                assert type(r) is want_cls, (dtype, ka, kb, type(r).__name__)
+                            got = to_np(r)
+                            want = op(to_np(p), to_np(q))
+                            tol = 1e-6 if dtype in ("float32", "complex_float32") else 1e-14
+                            np.testing.assert_allclose(got, want.astype(got.dtype), rtol=tol, atol=0,
+                                                       err_msg=f"{dtype} {ka} {kb} {op.__name__}")
+
+
+def test_scalar_comparisons_of_symmetric_views_from_stored_rows():
+    # A symmetric or antisymmetric matrix under a factor (.T of an antisymmetric one is a factor
+    # -1; float: real factors, integers: integer ones, wrapping) compared with a scalar reads its
+    # stored rows (the lower half by bit transposes), as a plain one did; it went through the tile
+    # reader, which mirrors element by element (float32 2.5 S >= k 0.75 ms at n = 1024, NumPy
+    # 0.19; int8 K.T >= k 0.17 ms, NumPy 0.05). The factor as the tile reader applies it.
+    n = 70
+    rng = np.random.default_rng(13)
+    for dtype in ("int8", "int32", "float32", "float64"):
+        for cls in (pc.SymmetricMatrix, pc.AntiSymmetricMatrix):
+            m = cls(n, dtype=dtype)
+            a = rng.integers(-4, 5, (n, n)).astype(np.float64) / (1 if dtype.startswith("int") else 3)
+            pc._native._debug_fill(m, a.astype(np.complex128))
+            views = [m, m.T, m * 3, m.T * -2, m * 100]  # int8 * 100 wraps, as NumPy's
+            if dtype.startswith("float"):
+                views = [m, m.T, m * 2.5, m.T * -0.7, m * -1.0]
+            for v in views:
+                x = to_np(v)
+                for k in (0, 1, -2, 0.5):
+                    for op in (operator.ge, operator.lt, operator.eq, operator.gt):
+                        np.testing.assert_array_equal(
+                            to_np(op(v, k)), op(x, k), err_msg=f"{dtype} {cls.__name__} {op.__name__} {k}"
+                        )
+
+
 def test_matmul_results_are_written_whole_over_reused_storage():
     # A float or complex product's result storage is no longer zeroed before BLAS (beta = 0
     # writes every element): over storage that held NaN, every shape (k = 0, a row, a column)

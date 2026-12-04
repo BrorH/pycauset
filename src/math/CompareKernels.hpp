@@ -380,17 +380,33 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                 // (uint64: the one storage-tier dtype that reaches the kernels, with values from 2^63.)
                 if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> &&
                               (!is_storage_tier_element_v<T> || std::is_same_v<T, uint64_t>)) {
-                    // A plain symmetric / antisymmetric matrix: its stored upper rows hold every
-                    // value. The upper triangle's bits from them, the lower one by 64 x 64 bit
-                    // transposes (antisymmetric: the mirrored values' bits first, transposed down,
-                    // then the upper rows'). Through the tile reader, which mirrors element by
-                    // element: 0.4-0.58x NumPy at n = 1024.
+                    // A symmetric / antisymmetric matrix, plain or under a factor (a real finite one on
+                    // float storage, an exact integer one on integer storage: m.T of an antisymmetric
+                    // matrix is m * -1): its stored upper rows hold every value. The upper triangle's
+                    // bits from them, the lower one by 64 x 64 bit transposes (antisymmetric: the
+                    // mirrored values' bits first, transposed down, then the upper rows'). Through the
+                    // tile reader, which mirrors element by element: 0.4-0.58x NumPy at n = 1024
+                    // (0.25x under a factor). The view rule's value as the tile reader's: the stored
+                    // value times the factor in double, then T, which is the product in T when the
+                    // factor is a T (the exact product of two floats fits a double: one rounding
+                    // either way; other factors take the tile reader); integers wrap (NumPy's). The
+                    // mirror commutes with either ((-v) f = -(v f), mod 2^bits too).
+                    const std::complex<double> fm = m.get_scalar();
+                    const bool unit_f = fm == std::complex<double>(1.0, 0.0);
+                    const bool int_f = std::is_integral_v<T> && scalar::is_exact_int_factor(fm);
+                    const bool real_f = std::is_floating_point_v<T> && fm.imag() == 0.0 && std::isfinite(fm.real()) &&
+                                        static_cast<double>(static_cast<T>(fm.real())) == fm.real();
                     if (const auto* sym = dynamic_cast<const SymmetricMatrix<T>*>(&m);
-                        sym && is_plain(m) && rows == cols &&
-                        (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC)) {
+                        sym && !m.is_subview() && !m.is_transposed() && rows == cols &&
+                        (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC) &&
+                        (unit_f || int_f || real_f)) {
+                        const bool anti = sym->kind() == Structure::ANTISYMMETRIC;
+                        [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
+                        [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
                         // The integer k the dtype holds compares in the dtype (as below: it vectorizes).
-                        auto with_k = [&](auto kk) {
-                            const bool anti = sym->kind() == Structure::ANTISYMMETRIC;
+                        // `at`: the logical value of a stored upper value at its own place (one
+                        // loop per form: the identity, a factor).
+                        auto with_k = [&](auto kk, auto at) {
                             const auto* base = static_cast<const char*>(sym->require_mapper()->get_data());
                             // Row i's bits from column i on, the bits below column i kept. (Inner
                             // lambdas take `auto`: MSVC mis-resolves T in lambdas nested in generic ones.)
@@ -408,7 +424,7 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                                 // The lower triangle: element (j, i) = mirror(stored(i, j)), j > i.
                                 ParallelFor(0, rows, [&](size_t i) {
                                     // (the antisymmetric mirror, as SymmetricMatrix::mirror; hoisted out of its switch)
-                                    upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return on_diag ? V(0) : static_cast<V>(-v); });
+                                    upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return on_diag ? V(0) : static_cast<V>(-at(v)); });
                                 });
                                 // Only the strict upper part is moved down: the diagonal is the upper pass's.
                                 for (uint64_t i = 0; i < rows; ++i) words[i * stride + i / 64] &= ~(uint64_t{1} << (i % 64));
@@ -422,15 +438,24 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                             }
                             // The antisymmetric diagonal is +0 whatever is stored.
                             ParallelFor(0, rows, [&](size_t i) {
-                                upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return anti && on_diag ? V(0) : v; });
+                                upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return anti && on_diag ? V(0) : at(v); });
                             });
                             if (!anti) mirror_upper_bits(words, stride, rows, par);
                         };
+                        auto with_at = [&](auto kk) {
+                            if (unit_f) {
+                                with_k(kk, [](auto v) { return v; });
+                            } else if constexpr (std::is_floating_point_v<T>) {
+                                with_k(kk, [ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
+                            } else {
+                                with_k(kk, [fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
+                            }
+                        };
                         bool done_k = false;
                         if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                            if (std::in_range<T>(k)) { with_k(static_cast<T>(k)); done_k = true; }
+                            if (std::in_range<T>(k)) { with_at(static_cast<T>(k)); done_k = true; }
                         }
-                        if (!done_k) with_k(k);
+                        if (!done_k) with_at(k);
                         debug_trace::set_last("cpu.compare.scalar_symmetric");
                         return 0;
                     }

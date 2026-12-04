@@ -12,6 +12,14 @@ the upper triangle; writing `A[i, j]` also sets `A[j, i] = -conj(value)`. Comple
 Writing a diagonal element with a non-zero real part raises `ValueError`. `A.T` is
 `-A.conj()` and `A.H` is `-A` (both O(1) views).
 
+## Results that keep a structure
+
+For two matrices of one dtype (views of a real, finite factor or a conjugation included), `S1 ± S2`
+is a `SkewHermitianMatrix`, the element-wise product `S1 * S2` a
+[[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]] (`(-conj x)(-conj y) =
+conj(xy)`) and `H * S` with a Hermitian `H` a `SkewHermitianMatrix`; each is computed over the
+stored triangle. Other combinations give a `DenseMatrix` with the same values.
+
 ## Methods
 
 Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus

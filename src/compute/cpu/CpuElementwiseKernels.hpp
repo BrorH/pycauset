@@ -472,16 +472,16 @@ namespace {
 
     // A float / complex packed operand whose logical stored elements are its stored values through
     // the view rule, element by element (a factor, conjugation; no window, not a transposed layout
-    // other than a symmetric or diagonal one). Finite factors only (a structural zero times inf),
-    // and not antisymmetric (its diagonal reads +0 whatever the factor).
+    // other than a symmetric or diagonal one). Finite factors only (a structural zero times inf).
+    // An antisymmetric operand's diagonal reads +0 whatever the factor (the packed kernel sets
+    // the diagonal slots again).
     bool stored_view(const MatrixBase& m) {
         if (m.is_subview() || is_integer_or_bit(m.get_data_type())) return false;
         const std::complex<double> f = m.get_scalar();
         if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
         const Structure s = m.get_structure();
         if (s == Structure::DIAGONAL || s == Structure::SYMMETRIC) return true;
-        return (s == Structure::TRIANGULAR || s == Structure::HERMITIAN || s == Structure::SKEW_HERMITIAN) &&
-               !m.is_transposed();
+        return (s == Structure::TRIANGULAR || is_symmetric_family(s)) && !m.is_transposed();
     }
 
     // The view rule's value of a stored element as T, as the general kernel reads it (the wide
@@ -912,8 +912,12 @@ namespace {
                 const auto* ca = dynamic_cast<const C*>(&a);
                 const auto* cb = dynamic_cast<const C*>(&b);
                 if (!res_c || !ca || !cb) return false;
-                if (a.get_structure() != result.get_structure() || b.get_structure() != result.get_structure())
-                    return false;  // e.g. an IdentityMatrix is a DiagonalMatrix without storage
+                // One class (e.g. an IdentityMatrix is a DiagonalMatrix without storage); the
+                // symmetric family shares one layout (antisymmetric storage keeps a diagonal slot).
+                const bool sym_family = is_symmetric_family(result.get_structure()) &&
+                                        is_symmetric_family(a.get_structure()) && is_symmetric_family(b.get_structure());
+                if (!sym_family && (a.get_structure() != result.get_structure() || b.get_structure() != result.get_structure()))
+                    return false;
                 if constexpr (requires { res_c->has_diagonal(); }) {
                     if (ca->has_diagonal() != res_c->has_diagonal() || cb->has_diagonal() != res_c->has_diagonal())
                         return false;
@@ -925,6 +929,22 @@ namespace {
                 const T* y = cb->data();
                 T* z = res_c->data();
                 debug_trace::set_last("cpu.elementwise.packed");
+                const Structure st_a = a.get_structure(), st_b = b.get_structure(), st_r = result.get_structure();
+                // The diagonal slots again where a class fixes them: an antisymmetric operand's
+                // diagonal reads +0 (its view and its slot aside), an antisymmetric result's is +0.
+                auto diagonal_slots = [&](auto value_a, auto value_b) {
+                    if constexpr (requires { res_c->get_row_offset(0); }) {
+                        if (!sym_family || (st_a != Structure::ANTISYMMETRIC && st_b != Structure::ANTISYMMETRIC &&
+                                            st_r != Structure::ANTISYMMETRIC))
+                            return;
+                        for (uint64_t i = 0; i < rows; ++i) {
+                            const uint64_t k = res_c->get_row_offset(i) / sizeof(T);
+                            const T dx = st_a == Structure::ANTISYMMETRIC ? T(0) : value_a(x[k]);
+                            const T dy = st_b == Structure::ANTISYMMETRIC ? T(0) : value_b(y[k]);
+                            z[k] = st_r == Structure::ANTISYMMETRIC ? T(0) : static_cast<T>(op(dx, dy));
+                        }
+                    }
+                };
                 if (sa_plain && sb_plain) {
                     ParallelForRange(0, bytes / sizeof(T), [&](size_t k0, size_t k1) {
                         const T* __restrict xr = x;
@@ -932,11 +952,12 @@ namespace {
                         T* __restrict zr = z;
                         for (size_t k = k0; k < k1; ++k) zr[k] = static_cast<T>(op(xr[k], yr[k]));
                     });
+                    diagonal_slots([](const T& v) { return v; }, [](const T& v) { return v; });
                     return true;
                 }
-                // Views (stored_view): each stored element through the view rule, then the op.
-                // They read every logical element through the wide row reader (complex64
-                // S * 2.5 + S * 2.5 at n = 1024 6.4 ms, NumPy 1.4).
+                // Views (stored_view): each stored element through the view rule, then the op. They
+                // read every logical element through the wide row reader (complex64 S * 2.5 + S * 2.5
+                // at n = 1024 6.4 ms, NumPy 1.4; 2.5 K + 2.5 K of antisymmetric K 3.5 ms, NumPy 1.0).
                 if constexpr (std::is_floating_point_v<T> || is_std_complex_v<T>) {
                     const std::complex<double> fa = a.get_scalar(), fb = b.get_scalar();
                     const bool ca = a.is_conjugated(), cb = b.is_conjugated();
@@ -944,6 +965,8 @@ namespace {
                         for (size_t k = k0; k < k1; ++k)
                             z[k] = static_cast<T>(op(viewed_as<T>(x[k], fa, ca), viewed_as<T>(y[k], fb, cb)));
                     });
+                    diagonal_slots([&](const T& v) { return viewed_as<T>(v, fa, ca); },
+                                   [&](const T& v) { return viewed_as<T>(v, fb, cb); });
                     return true;
                 }
                 return false;
