@@ -52,6 +52,36 @@ complex64 solve is no faster than its complex128 one, which makes the complex64 
 better than the routine is.) A real skew-symmetric solver (iD is i times a real
 antisymmetric matrix) is the planned step past it (review/R1.md).
 
+The same command on Linux: a 4-core cloud VM (Intel Sapphire Rapids, AVX-512, 15 GB), GCC 13
+build, NumPy 2.5.3 with its OpenBLAS, 2026-12-04.
+
+| operation | n = 2000 | n = 8000 | n = 20,000 |
+|---|---|---|---|
+| sprinkle | 92x | 255x | 328x |
+| relation count (Myrheim-Meyer's input) | 3.5x | 28x | 28x |
+| links | 85x | 162x | 230x |
+| `C @ C` (interval sizes) | 9.4x | 19x | 19x |
+| `C @ C @ C` (3-chains) | 8.3x | 13x | 12x |
+| future sizes (row sums) | 3.1x | 9.5x | 14x |
+| longest chain / layers | 12-16x | 14-19x | 28-30x |
+
+| Pauli-Jordan | n = 1000 | n = 3000 |
+|---|---|---|
+| build iD (a view over C's bits) | 309x | 2020x |
+| build iD, stored (packed antisymmetric) | 4.5x | 11x |
+| iD @ v | 0.4-0.7x | 2.7x |
+| eigvalsh, complex128 / complex64 | 0.88-0.97x / 2.1x | 0.92-1.02x / 1.8-2.2x |
+| eigh, complex128 / complex64 | 1.03x / 1.82x | 1.02x / 1.82x |
+| eigvals_skew (all) | 0.85-0.88x | 0.91-0.96x |
+| top 20 eigenvalues (Krylov on the bits) | 1.9x | 2.9x |
+
+Ranges are repeated runs. Four of the 42 rows are below NumPy here. The full complex128
+spectrum is the same LAPACK routine on both sides: within a few percent either way
+(`eigvalsh` 95.6 ms against 92.9 at n = 1000, best of 4), and `eigvals_skew` 5-15% behind
+it. `iD @ v` at n = 1000 is the one row NumPy wins clearly: its threaded AVX-512 gemv on a
+16 MB matrix that sits in the cores' caches takes 0.2 ms, the product over C's bits 0.35-0.45;
+from n = 3000 the bits are ahead.
+
 ## Bigger than RAM (R1)
 
 `python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain layers topk`

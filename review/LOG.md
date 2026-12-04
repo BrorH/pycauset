@@ -3203,3 +3203,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   and PyCauset's are SSE2 / AVX2 on four threads; none of them is below 0.5x on the Windows
   machine (AVX2, TIMING_WIN.md). Put to the maintainer: an exception for this CPU class, or
   AVX-512 copies of those kernels (after R1 by the feature freeze, unless decided otherwise).
+- **Workloads on Linux** (`benchmarks/causal.py --n 2000 8000 20000 --eig-n 1000 3000`, 9.6
+  min; BENCHMARKS.md has the table): 42 rows, geometric mean 10.5x, 38 ahead of NumPy. Order
+  rows all ahead (sprinkle 92-328x, links 85-230x, `C @ C` 9-19x, chains / layers 12-30x).
+  Below parity: `eigvalsh` complex128 at n = 1000 (0.88-0.92 in the script's single runs;
+  best of 4 with the cache off 95.6 ms against NumPy's 92.9, the same `?heevd`),
+  `eigvals_skew` (0.85-0.88 at n = 1000, 0.91-0.96 at 3000: 106 ms against 93), and `iD @ v`
+  at n = 1000 (0.42-0.70; 2.6-3.0x at n = 3000). complex64 spectra 1.8-2.2x. Nothing changed
+  for them (the real skew solver is after R1).
