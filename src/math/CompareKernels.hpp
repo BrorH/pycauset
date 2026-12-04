@@ -286,7 +286,20 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                     using T = typename decltype(tag)::type;
                     if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
                         const auto* t = dynamic_cast<const TriangularMatrix<T>*>(&m);
-                        if (!t || !is_plain(m) || t->has_diagonal() != diag) return;
+                        // Plain, or under a factor compare_scalar applies in its loop (an exact
+                        // integer one on integer storage, a real one a T holds on float storage): a
+                        // scaled triangle was compared dense, then packed (float32 (2.5 * T) >= k
+                        // at n = 1024 0.53 ms, NumPy 0.2).
+                        const std::complex<double> fm = m.get_scalar();
+                        const bool unit_f = fm == std::complex<double>(1.0, 0.0);  // (conjugation: real values)
+                        const bool int_f = std::is_integral_v<T> && scalar::is_exact_int_factor(fm);
+                        const bool real_f = std::is_floating_point_v<T> && fm.imag() == 0.0 && std::isfinite(fm.real()) &&
+                                            static_cast<double>(static_cast<T>(fm.real())) == fm.real();
+                        if (!t || m.is_subview() || m.is_transposed() || !(unit_f || int_f || real_f) ||
+                            t->has_diagonal() != diag)
+                            return;
+                        [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
+                        [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
                         auto out = std::make_unique<TriangularMatrix<bool>>(n, std::string(), diag);
                         const auto* src = static_cast<const char*>(t->require_mapper()->get_data());
                         auto* dst = reinterpret_cast<char*>(out->data());
@@ -297,19 +310,29 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                             in_t = std::in_range<T>(kv);
                             if (in_t) kk = static_cast<T>(kv);
                         }
-                        ParallelFor(0, n, [&](size_t i) {
-                            const uint64_t len = out->row_bits(i);
-                            if (!len) return;
-                            const T* r = reinterpret_cast<const T*>(src + t->get_row_offset(i));
-                            auto* w = reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i));
-                            if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                                if (in_t) {
-                                    row_bits(w, len, [&](uint64_t j) { return cmp<O>(r[j], kk); });
-                                    return;
+                        // (auto parameters: MSVC mis-resolves T in lambdas nested in generic ones.)
+                        auto with_at = [&](auto at) {
+                            ParallelFor(0, n, [&](size_t i) {
+                                const uint64_t len = out->row_bits(i);
+                                if (!len) return;
+                                const auto* r = reinterpret_cast<const decltype(kk)*>(src + t->get_row_offset(i));
+                                auto* w = reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i));
+                                if constexpr (std::is_integral_v<decltype(kk)> && std::is_integral_v<K>) {
+                                    if (in_t) {
+                                        row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kk); });
+                                        return;
+                                    }
                                 }
-                            }
-                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(r[j], kv); });
-                        });
+                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kv); });
+                            });
+                        };
+                        if (unit_f) {
+                            with_at([](auto v) { return v; });
+                        } else if constexpr (std::is_floating_point_v<T>) {
+                            with_at([ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
+                        } else {
+                            with_at([fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
+                        }
                         debug_trace::set_last("cpu.compare.scalar_triangle");
                         res = std::move(out);
                     }
@@ -396,13 +419,13 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                     const bool int_f = std::is_integral_v<T> && scalar::is_exact_int_factor(fm);
                     const bool real_f = std::is_floating_point_v<T> && fm.imag() == 0.0 && std::isfinite(fm.real()) &&
                                         static_cast<double>(static_cast<T>(fm.real())) == fm.real();
+                    [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
+                    [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
                     if (const auto* sym = dynamic_cast<const SymmetricMatrix<T>*>(&m);
                         sym && !m.is_subview() && !m.is_transposed() && rows == cols &&
                         (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC) &&
                         (unit_f || int_f || real_f)) {
                         const bool anti = sym->kind() == Structure::ANTISYMMETRIC;
-                        [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
-                        [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
                         // The integer k the dtype holds compares in the dtype (as below: it vectorizes).
                         // `at`: the logical value of a stored upper value at its own place (one
                         // loop per form: the identity, a factor).
@@ -462,22 +485,32 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                     std::unique_ptr<MatrixBase> h;
                     const T* x = nullptr;
                     const bool few_long = rows < 32 && cols >= (uint64_t{1} << 15);
-                    const bool tiled = !tile::plain_dense<T>(m) && tile::bulk_readable<T>(m) && !few_long;
+                    // Under a factor the symmetric branch applies (an exact integer one on integer
+                    // storage, a real one a T holds on float storage): read as stored, each value
+                    // scaled in the loop as there (`at`). The view was written out whole first
+                    // (float32 (2.5 * A) >= k at n = 1024 0.49 ms, NumPy 0.19; a triangle 0.53, a
+                    // 2^20-element vector 0.44).
+                    const bool scaled = !unit_f && (int_f || real_f) && !m.is_subview();
+                    const auto* dm = dynamic_cast<const DenseMatrix<T>*>(&m);
+                    const bool in_place = tile::plain_dense<T>(m) ||
+                                          (scaled && dm && !m.is_transposed() && m.rows() == m.base_rows() &&
+                                           m.cols() == m.base_cols());
+                    const bool tiled = !in_place && tile::bulk_readable<T>(m, scaled) && !few_long;
                     if (!tiled) {
-                        if (!tile::plain_dense<T>(m)) h = convert(m, dt);
+                        if (!in_place) h = convert(m, dt);
                         x = static_cast<const DenseMatrix<T>&>(h ? *h : m).data();
                     }
-                    // Row i's columns [j0, j1) (j0 a multiple of 64) from its values xr. An integer
-                    // scalar that fits the integer dtype compares in it (exact; the mixed
-                    // int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x NumPy). One
-                    // outside it gives every element the same answer.
-                    auto emit = [&](uint64_t i, const auto* xr, uint64_t j0, uint64_t j1) {  // (auto: MSVC mis-resolves T in a lambda nested in generic ones)
+                    // Row i's columns [j0, j1) (j0 a multiple of 64) from its values xr, viewed by
+                    // `at`. An integer scalar that fits the integer dtype compares in it (exact; the
+                    // mixed int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x NumPy).
+                    // One outside it gives every element the same answer.
+                    auto emit = [&](uint64_t i, const auto* xr, uint64_t j0, uint64_t j1, auto at) {  // (auto: MSVC mis-resolves T in a lambda nested in generic ones)
                         uint64_t* w = words + i * stride + j0 / 64;
                         const uint64_t len = j1 - j0;
                         if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
                             if (std::in_range<T>(k)) {
                                 const T kk = static_cast<T>(k);
-                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(xr[j0 + j], kk); });
+                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(xr[j0 + j]), kk); });
                             } else {
                                 const bool all = cmp<O>(std::numeric_limits<T>::min(), k);
                                 const uint64_t nw = (len + 63) / 64;
@@ -485,22 +518,31 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
                                 for (uint64_t q = 0; q < nw; ++q) w[q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
                             }
                         } else {
-                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(xr[j0 + j], k); });
+                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(xr[j0 + j]), k); });
                         }
                     };
-                    if (x) {
-                        tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) { emit(i, x + i * cols, j0, j1); });
-                        return 0;
+                    auto with_at = [&](auto at) {
+                        if (x) {
+                            tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) { emit(i, x + i * cols, j0, j1, at); });
+                            return;
+                        }
+                        const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
+                        std::atomic<bool> ok{true};
+                        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+                            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
+                            std::unique_ptr<T[]> buf(new T[(r1 - r0) * cols]);
+                            if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
+                            for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols, at);
+                        });
+                        if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
+                    };
+                    if (!scaled || h) {
+                        with_at([](auto v) { return v; });  // a written-out copy holds the viewed values
+                    } else if constexpr (std::is_floating_point_v<T>) {
+                        with_at([ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
+                    } else {
+                        with_at([fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
                     }
-                    const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
-                    std::atomic<bool> ok{true};
-                    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-                        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                        std::unique_ptr<T[]> buf(new T[(r1 - r0) * cols]);
-                        if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
-                        for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols);
-                    });
-                    if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
                 } else {
                     throw std::logic_error("compare: unexpected element type");
                 }

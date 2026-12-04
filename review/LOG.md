@@ -2646,3 +2646,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   vectors across the word and span boundaries, scalars real, negative, integer and complex,
   float / complex operands; NumPy's values with signed zeros). Gates: engine + blockmatrix
   7,369 passed / 7 skipped, lazy off 7,314 / 62, atlas 48, ruff, stub, mkdocs clean.
+- **Item 6, a scaled operand against a scalar.** `(2.5 * A) >= k` of a float32 dense matrix,
+  triangle or vector wrote the view out whole (`convert`), then compared; a triangle compared
+  dense and was packed afterwards. compare_scalar now reads the operand as stored (in place when
+  dense in its storage layout, else tiles through `tile::bulk_readable(m, as_stored)`) and scales
+  each value in the loop by the symmetric branch's rule (a real factor a T holds: the product in
+  T; an exact integer factor on integer storage: wrapped); compare_structured_scalar does the
+  same over a triangle's stored rows, so the triangle result is one pass. Other factors (0.1 on
+  float32) still write the view out. Cells at n = 1024 (ms, NumPy in brackets): float32 dense
+  0.49 -> 0.19 (0.18), triangle 0.53 -> 0.12, strict 0.62 -> 0.11, vector 0.44 -> 0.18, unit
+  vector 0.45 -> 0.18. Test: `test_scaled_operands_compare_with_a_scalar_as_stored` (float32 /
+  float64 / int8 / int32, dense, `.T`, vector, triangles, six operators, k in and out of the
+  dtype's range; the view's own values as the oracle; the triangle kept). Gates: engine +
+  blockmatrix 7,370 passed / 7 skipped, lazy off 7,315 / 62, atlas 48, ruff, stub, mkdocs clean.

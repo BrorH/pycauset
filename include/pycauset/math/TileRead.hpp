@@ -23,10 +23,11 @@ bool plain_dense(const MatrixBase& m) {
 }
 
 // An operand stored in T with no factor or conjugation, readable in bulk: rows are read tile by
-// tile, nothing is written out first.
+// tile, nothing is written out first. `as_stored`: any view, which the caller applies to the
+// stored values read_tile gives (the view rule's value, as compare_scalar's factor loop).
 template <typename T>
-bool bulk_readable(const MatrixBase& m) {
-    if (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated()) return false;
+bool bulk_readable(const MatrixBase& m, bool as_stored = false) {
+    if (!as_stored && (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated())) return false;
     bool ok = false;
     visit_matrix(m, [&](const auto& typed) {
         using M = std::decay_t<decltype(typed)>;

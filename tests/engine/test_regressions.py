@@ -6863,3 +6863,38 @@ def test_bool_operands_into_floats_pick_between_two_values_without_branches():
             va, vb = rng.random(length) < 0.5, rng.random(length) < 0.5
             same(pc.vector(va) / pc.vector(vb), va / vb, f"vector {length} /")
             same(pc.vector(va) * -2.5, va * -2.5, f"vector {length} * -2.5")
+
+
+def test_scaled_operands_compare_with_a_scalar_as_stored():
+    # (f * A) op k of a dense matrix, a triangle or a vector under a factor the loop applies (a
+    # real one the float dtype holds, an exact integer one on integer storage): read as stored and
+    # scaled per element by the view rule, no written-out copy (float32 (2.5 * A) >= k at n = 1024
+    # 0.49 ms, NumPy 0.19); a triangle keeps its structure in one pass when f(0, k) is False. The
+    # values are the view's own (np.asarray of the view), other factors (0.1 on float32) included.
+    rng = np.random.default_rng(17)
+    ops = (operator.ge, operator.lt, operator.eq, operator.ne, operator.gt, operator.le)
+    for dtype, factors, ks in (("float32", (2.5, -3.0, 0.1), (0.5, -1.25, 0)),
+                               ("float64", (2.5, -0.75), (0.5, 1e300)),
+                               ("int8", (3, -2), (2, -3, 0, 300)),
+                               ("int32", (7, -1), (5, -2**40))):
+        for n in (5, 70):
+            x = rng.integers(-6, 7, (n, n)).astype(dtype)
+            dense, vec = pc.matrix(x), pc.vector(x.ravel())
+            tris = []
+            for diag in (True, False):
+                t = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=diag)
+                pc._native._debug_fill(t, np.triu(x, 0 if diag else 1).astype(np.complex128))
+                tris.append(t)
+            for f in factors:
+                for m in (dense, dense.T, vec, *tris):
+                    v = m * f
+                    want_vals = to_np(v)
+                    for k in ks:
+                        for op in ops:
+                            with warnings.catch_warnings():
+                                warnings.simplefilter("ignore")
+                                got = op(v, k)
+                            what = f"{dtype} {n} {f} {k} {op}"
+                            np.testing.assert_array_equal(to_np(got), op(want_vals, k), err_msg=what)
+                            if any(m is t for t in tris) and not op(0, k) and type(v).__name__ == "TriangularMatrix":
+                                assert type(got).__name__ == "TriangularMatrix", (dtype, f, k, op)

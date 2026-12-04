@@ -61,7 +61,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   complex128 copy of the whole operand (complex64 `(2.5 * H) * 1j` at n = 1024 1.6 -> 1.0 ms).
   `A.T / B.T` of triangles is computed as `(A / B).T` (float32 n = 1024 1.35 -> 0.30 ms). Bool
   operands into float results run without a branch per element: `B * 2.5` at n = 1024 1.25 ->
-  0.39 ms, `B / B` 3.0 -> 0.38 ms (NumPy 0.65 / 1.2).
+  0.39 ms, `B / B` 3.0 -> 0.38 ms (NumPy 0.65 / 1.2). A matrix or vector under a factor compared
+  with a scalar is read as stored and scaled in the loop (float32 `(2.5 * A) >= k` at n = 1024
+  0.49 -> 0.19 ms; a triangle 0.53 -> 0.12 ms, its structure kept in one pass).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`
