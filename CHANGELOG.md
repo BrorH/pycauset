@@ -35,7 +35,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   first set and clear bit (like NumPy's bool reductions; 0.18x -> 1.2x NumPy), `diagonal` of
   them reads C's bits directly; unit vectors under `+ - * /` and scalar ops keep their
   shortcut when transposed, and two unit vectors compare without being written out (0.35x ->
-  20-70x NumPy at 2^20).
+  20-70x NumPy at 2^20). `diagonal(A, k)` of views (a factor, `conj`, `.T`) and of packed
+  matrices off the main diagonal reads the stored values in one pass and applies the view
+  once over them (complex views 0.2x -> 0.6-1x NumPy; the median diagonal cell 0.5x -> 1.05x).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

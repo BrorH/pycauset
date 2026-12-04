@@ -271,6 +271,10 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         using T = typename decltype(tag)::type;
         using W = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
                                      std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
+        if constexpr (std::is_same_v<T, W>) {  // the wide type is the dtype: straight into the result
+            if (n) read(static_cast<DenseMatrix<T>&>(*row).data());
+            return;
+        }
         std::vector<W> buf(n);
         if (n) read(buf.data());
         if constexpr (std::is_same_v<T, bool>) {

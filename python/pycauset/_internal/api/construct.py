@@ -900,11 +900,11 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     """
     if axis1 % 2 == axis2 % 2:
         raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
-    if isinstance(a, _native.VectorBase):
-        raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
-    if _ops._is_block(a):
-        raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
-    if not isinstance(a, _native.MatrixBase):
+    if not isinstance(a, _native.MatrixBase):  # (a matrix skips these: ~0.7 us of a 2 us call)
+        if isinstance(a, _native.VectorBase):
+            raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
+        if _ops._is_block(a):
+            raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(a)
         if arr.ndim < 2:
             raise ValueError("diag requires an array of at least two dimensions")

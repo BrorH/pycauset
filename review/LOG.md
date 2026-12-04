@@ -2366,6 +2366,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   10 minutes at ~65% of the suite on every run today (a937d8a, e40f662, bd35641): not a
   regression of tonight's commits; the hang is near test_linalg_views' trace / export cells
   (macOS is not an R1 platform; noted for after R1).
+- **CI wheels, second run (6edacc6):** both wheels built and repaired; Linux passed; the
+  Windows wheel ran the engine and block-matrix suites against the installed wheel: 7224
+  passed, 1 failed: `test_phase_4_2_init_is_a_facade` counts the functions in
+  `pycauset/__init__.py`, and delvewheel adds its DLL-directory patch function there. The test
+  now ignores `_delvewheel_patch*` (the next push of a build file reruns the wheels).
 - **Item 6: the full atlas timed on Linux (3930aaf, 4-core cloud VM), split by tier.** 14,576
   cells; fast tier 9,046. Gate FAIL: medians diagonal 0.51, matrix_power 0.77, matmul 0.86
   (every other op >= 0.94); 444 fast-tier cells below 0.5x. The 444 by cause: diagonal 100
@@ -2402,3 +2407,27 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   all but one, random; n = 2 and 70; eight views; every diagonal offset class),
   `test_unit_vector_operations_on_transposed_and_paired_operands` (shortcut = the dense
   vectors' result, shape and dtype included, = NumPy).
+- **Item 6, diagonal and trace (atlas timing rerun for both ops):** diagonal median 0.51 ->
+  1.05, cells below 0.5x 103 -> 2 (complex64 antisymmetric / skew-Hermitian under a factor,
+  0.47-0.50, ~4 us against NumPy's 2); trace 8 -> 0 below 0.5 (median 1.59). The fixes, all in
+  `diagonal_values` (ViewReadKernels.hpp) unless named:
+  - A view (factor, conjugation) applied the rule per element through a call (~40
+    instructions: complex symmetric / Hermitian under a view 7.5 us, plain 1.5): the stored
+    values are now gathered and the rule applied once over the span (`logical_span`, marked
+    flatten so the rule is inlined and its factor tests hoisted). Plain views of real, bool and
+    complex storage write straight through.
+  - Packed triangles and symmetric classes off the main diagonal read each element through
+    get() (bounds check, row lookup): a diagonal keeps c - r, so it lies wholly in the stored
+    part, a triangle's empty part or the mirrored half; one test, then a fixed offset into each
+    packed row. Bool symmetric matrices (byte storage) take the same path (0.43 -> 0.8x).
+  - complex64: GCC converted a local copy of the stored pair through the stack (two 4-byte
+    stores read back as one 8-byte load, a failed store forward: 7.5 us for 1023 elements,
+    complex128 1.5); the value is now passed by reference and loads straight into cvtps2pd.
+  - `C + C.T` off its diagonal: every cell of a diagonal is the same bit of its row's word
+    (c - r - 1), so the scan is one load and test per row (0.4 -> 0.9-1.0x).
+  - `diagonal_of` (VectorOps.cpp) reads straight into the result when the wide type is the
+    dtype (int64, float64, complex128), and `pc.diagonal` checks for a matrix first (the vector
+    / block checks cost ~0.7 us of a 2 us call).
+  Test: `test_diagonals_of_packed_matrices_under_views` (triangular, strict, symmetric,
+  antisymmetric, Hermitian, diagonal; bool, int32, float16-64, complex32-128; seven or eight
+  views; every offset; against NumPy and the exported view).

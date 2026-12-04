@@ -3817,7 +3817,8 @@ def test_phase_4_2_init_is_a_facade():
 
     src = Path(pc.__file__).read_text()
     defs = [n.name for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
-    assert defs == ["__getattr__"]
+    # (A Windows wheel's __init__.py also holds delvewheel's DLL-directory patch.)
+    assert [d for d in defs if not d.startswith("_delvewheel_patch")] == ["__getattr__"]
     assert len(src.splitlines()) < 400
     for name in ("matrix", "matmul", "save", "set_backing_dir", "diag", "plot_hasse"):
         assert inspect.getmodule(getattr(pc, name)).__name__.startswith("pycauset._internal.api.")
@@ -6434,3 +6435,51 @@ def test_unit_vector_operations_on_transposed_and_paired_operands(dtype):
                 got, want = g(x), g(dx)
                 assert got.shape == want.shape and got.dtype == want.dtype
                 np.testing.assert_array_equal(to_np(got), to_np(want))
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int32", "float32", "float64", "complex_float32", "complex_float64",
+                                   "float16", "complex_float16"])
+@pytest.mark.parametrize("cls", ["triangular", "strict", "symmetric", "antisymmetric", "hermitian", "diagonal"])
+def test_diagonals_of_packed_matrices_under_views(cls, dtype):
+    # diagonal(A, k) of a packed triangle or half off the main diagonal read each element through
+    # get() and the view rule one call at a time (complex symmetric under a view: 0.2x NumPy);
+    # it now reads the packed rows and applies the rule over the span. Every offset, every view.
+    n = 7
+    rng = np.random.default_rng(3)
+    np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+    if (cls == "hermitian" and np_dt.kind != "c") or (cls == "antisymmetric" and dtype == "bool"):
+        pytest.skip("not offered for the dtype")
+    a = rng.integers(-5, 6, (n, n)).astype(np_dt)
+    if np_dt.kind == "c":
+        a = a + 1j * rng.integers(-5, 6, (n, n)).astype(np_dt)
+    if cls == "triangular":
+        ref, m = np.triu(a), pc.TriangularMatrix(n, dtype=dtype, has_diagonal=True)
+    elif cls == "strict":
+        ref, m = np.triu(a, 1), pc.TriangularMatrix(n, dtype=dtype, has_diagonal=False)
+    elif cls == "symmetric":
+        ref, m = np.triu(a) + np.triu(a, 1).T, pc.SymmetricMatrix(n, dtype=dtype)
+    elif cls == "antisymmetric":
+        ref, m = np.triu(a, 1) - np.triu(a, 1).T, pc.AntiSymmetricMatrix(n, dtype=dtype)
+    elif cls == "hermitian":
+        u = np.triu(a, 1) + np.diag(np.diag(a).real).astype(np_dt)
+        ref, m = u + np.triu(u, 1).conj().T, pc.HermitianMatrix(n, dtype=dtype)
+    else:
+        ref, m = np.diag(np.diag(a)), pc.DiagonalMatrix(n, dtype=dtype)
+    for i in range(n):
+        for j in range(n):
+            stored = (i == j) if cls == "diagonal" else (j > i if cls in ("strict", "antisymmetric") else j >= i)
+            if stored and ref[i, j]:
+                m[i, j] = ref[i, j].item()
+    views = [(m, ref), (m.T, ref.T), (m.conj(), ref.conj()), (m.H, ref.conj().T), (m * 2.5, None), (m.T * 3, None)]
+    if dtype != "bool":
+        views.append((-m, -ref))
+    if np_dt.kind == "c":
+        views.append((m.conj() * 2j, ref.conj() * 2j))
+    for view, want in views:
+        dense = to_np(view)
+        if want is not None:
+            np.testing.assert_array_equal(dense, want.astype(dense.dtype))
+        for k in range(-(n - 1), n):
+            got = pc.diagonal(view, k)
+            assert got.dtype == view.dtype
+            np.testing.assert_array_equal(to_np(got), np.diagonal(dense, k))
