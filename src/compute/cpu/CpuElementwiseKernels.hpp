@@ -167,14 +167,14 @@ namespace {
 
     // Value bounds, measured while writing: an integer result's exact extremes, one
 // min / max per written block while it is in cache, kept with the result (derived-value cache) so
-// the next integer operation needs no scan. Only when the cache is on (nothing would keep them).
+// the next integer operation needs no scan. Only when value ranges are kept (derived_cache::ranges_on).
 template <typename T>
 struct BlockExtremes {
     std::vector<T> lo, hi;
     bool on = false;
     explicit BlockExtremes(size_t blocks) {
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
-            on = derived_cache::enabled().load(std::memory_order_relaxed) && blocks > 0;
+            on = derived_cache::ranges_on() && blocks > 0;
             if (on) { lo.resize(blocks); hi.resize(blocks); }
         }
     }

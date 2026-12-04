@@ -29,6 +29,10 @@ std::atomic<bool>& enabled() {
     static std::atomic<bool> e{true};
     return e;
 }
+std::atomic<bool>& ranges_kept() {
+    static std::atomic<bool> k{false};
+    return k;
+}
 }  // namespace derived_cache
 
 }  // namespace pycauset

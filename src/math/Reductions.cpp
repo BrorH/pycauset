@@ -1513,11 +1513,11 @@ Extremes extremes_compute(const MatrixBase& m) {
 }  // namespace
 
 Extremes extremes(const MatrixBase& m) {
-    return cached<Extremes>(m, "extremes", "", [&] { return extremes_compute(m); });
+    return cached_when<Extremes>(derived_cache::ranges_on(), m, "extremes", "", [&] { return extremes_compute(m); });
 }
 
 void record_extremes(const MatrixBase& m, const Extremes& e) {
-    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return;
+    if (!derived_cache::ranges_on() || m.is_subview()) return;
     if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return;
     const auto mapper = m.shared_mapper();
     if (!mapper) return;
@@ -1525,7 +1525,7 @@ void record_extremes(const MatrixBase& m, const Extremes& e) {
 }
 
 std::optional<Extremes> kept_extremes(const MatrixBase& m) {
-    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return std::nullopt;
+    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
     if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return std::nullopt;
     const auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;

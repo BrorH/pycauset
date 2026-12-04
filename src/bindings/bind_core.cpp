@@ -193,6 +193,9 @@ void bind_core_classes(py::module_& m) {
         return py::make_tuple(pycauset::derived_cache::hits().load(), pycauset::derived_cache::stores().load());
     });
     m.def("_set_derived_cache", [](bool on) { pycauset::derived_cache::enabled().store(on); }, py::arg("on"));
+    // With the cache off, still remember each object's value range (the integer dtype rule's
+    // input): an operation timed as it runs by default from its second call on an operand.
+    m.def("_keep_value_ranges", [](bool on) { pycauset::derived_cache::ranges_kept().store(on); }, py::arg("on"));
     // Saving derived values with a file (DERIVED_CACHE.md D.3): the scalar entries of the
     // object's storage as [key, kind, values...] (vector entries stay in memory), and back.
     m.def("_derived_cache_export", [](const pycauset::MatrixBase& mat) {

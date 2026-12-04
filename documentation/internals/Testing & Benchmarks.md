@@ -24,7 +24,10 @@ tools are `review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
 matter most: `python benchmarks/parity.py` (headline ops; CI runs it, report-only) and
 `python -m tests.atlas.timing [op ...]` (every atlas cell against NumPy, written to
 `review/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
-cells the same way and prints the kernels each one ran.
+cells the same way and prints the kernels each one ran. Both compute every result (the
+derived-value cache is off) but leave each operand's value range remembered, as it is by
+default (`_native._keep_value_ranges`): an integer operation's one-time scan of new data is
+not in its time; `max` and `min` are that scan and are timed without the memory.
 
 ## Protocol
 

@@ -7504,3 +7504,37 @@ def test_integer_storage_under_integer_factors_reads_by_span(dtype):
             for k in (0, 1, -1, 3, -(n - 1), n - 1):
                 np.testing.assert_array_equal(to_np(pc.diagonal(X, k)), np.diagonal(x, k), err_msg=f"{name} offset {k}")
             assert pc.sum(X) == x.sum(), name
+
+
+def test_value_ranges_stay_remembered_with_the_result_cache_off():
+    # The speed gate computes every result (the derived-value cache is off) but keeps the
+    # operands' value ranges remembered, as they are by default (maintainer, 2026-12-04): the
+    # integer dtype rule scans an operand once, not on every call (with the ranges dropped too,
+    # ~40 int8 / int16 cells of the timing table paid the scan per call). With the cache off and
+    # the ranges kept, a second integer addition reads the kept ranges and stores nothing new,
+    # and no result is kept; with both off nothing is read or kept.
+    native = pc._native
+    a = pc.matrix(np.arange(12, dtype=np.int8).reshape(3, 4))
+    b = pc.matrix(np.full((3, 4), 120, dtype=np.int8))
+    try:
+        native._set_derived_cache(False)
+        native._keep_value_ranges(True)
+        before = native._derived_cache_stats()
+        first = to_np(a + b)
+        scanned = native._derived_cache_stats()
+        assert scanned[1] > before[1]  # the operands' ranges were measured and kept
+        second = to_np(a + b)
+        reread = native._derived_cache_stats()
+        assert reread[1] == scanned[1] and reread[0] > scanned[0]  # read, not measured again
+        assert pc.sum(a) == 66 and pc.sum(a) == 66
+        assert native._derived_cache_stats()[1] == reread[1]  # a result is never kept
+        native._keep_value_ranges(False)
+        off = native._derived_cache_stats()
+        third = to_np(a + b)
+        assert native._derived_cache_stats() == off
+    finally:
+        native._set_derived_cache(True)
+        native._keep_value_ranges(False)
+    for got in (first, second, third):
+        assert got.dtype == np.int16  # 131 does not fit int8: the ranges decided
+        np.testing.assert_array_equal(got, np.arange(12).reshape(3, 4) + 120)

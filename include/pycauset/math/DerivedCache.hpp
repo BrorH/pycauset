@@ -33,6 +33,13 @@ namespace derived_cache {
 std::atomic<uint64_t>& hits();
 std::atomic<uint64_t>& stores();
 std::atomic<bool>& enabled();
+// With the cache off, an object's value range (its exact extremes: what the integer dtype rule
+// reads) is still remembered when this is set. For timing an operation as it runs by default
+// from its second call on an operand, without a cached result (tests/atlas/timing.py).
+std::atomic<bool>& ranges_kept();
+inline bool ranges_on() {
+    return enabled().load(std::memory_order_relaxed) || ranges_kept().load(std::memory_order_relaxed);
+}
 
 // The key names the matrix by what makes its values differ for the same storage: dtype,
 // structure (a C + C^T closure is int32 symmetric over C's bool triangular bits), a triangle's
@@ -53,10 +60,10 @@ inline std::string view_key(const MatrixBase& m, const char* quantity, const std
 }
 }  // namespace derived_cache
 
-// compute() through the cache of m's storage. V must be copyable.
+// compute() through the cache of m's storage when `on`. V must be copyable.
 template <typename V, typename F>
-V cached(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute) {
-    if (!derived_cache::enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
+V cached_when(bool on, const MatrixBase& m, const char* quantity, const std::string& params, F&& compute) {
+    if (!on || m.is_subview()) return compute();
     // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
     // its mapper, shared with C's other closures: no entry, or a write to one closure would
     // answer for every other.
@@ -76,6 +83,11 @@ V cached(const MatrixBase& m, const char* quantity, const std::string& params, F
     mapper->cache_put(key, version, std::any(value));
     derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
     return value;
+}
+template <typename V, typename F>
+V cached(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute) {
+    return cached_when<V>(derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, params,
+                          std::forward<F>(compute));
 }
 
 // Vector-valued results (eigenvalues): the cache holds one copy-on-write clone of the result

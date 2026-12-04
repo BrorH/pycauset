@@ -43,6 +43,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
   - Integer arithmetic never wraps. A result dtype widens when the values need it (`int8` 100 + 100 is `int16` 200, while 1 + 1 stays `int8`) and past 64 bits PyCauset raises `OverflowError`, so result dtypes can depend on the values: `C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size.
   - `bool` `+`, `-` and `@` count (`True + True` is 2); Python integers default to `int32`; `float32` with `float64` stays `float32` (with a warning).
   - The empty part of a triangular or diagonal matrix stays 0 when scaled by `inf` or `nan`.
+  - Results never share writes with their operands: `pc.diagonal(A)` is a copy and writing into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
   - Matrices and vectors only: no arrays beyond 2-D and no `reshape`, NumPy's ufuncs (`np.sin(M)`) do not apply, and PyCauset must be imported before NumPy.
 - **Bit-packed causal matrices.** One bit per relation (8x less than bytes); products, sums and closures run on the packed words.
 - **Structure-aware.** Triangular, symmetric, antisymmetric, Hermitian, diagonal and identity matrices store only what they need, and operations keep the structure when the result has it.

@@ -43,6 +43,15 @@ included. It is computed once, by one pass over the data (the same reduction as 
 any kind drops it, so it is never stale. `None` for complex dtypes, for an empty object and when
 an element is nan.
 
+**What it costs.** The pass reads every element once: about the work of one element-wise
+operation on the object, and far less than a matrix product or a decomposition of it. The first
+integer operation on an object pays it; later ones read the kept bounds, and an element-wise
+result carries bounds measured while it was written, so a chain of operations does not scan
+again. For `A + B` of two new 1024 x 1024 integer matrices the first call takes two to four
+times as long as later ones (int8: 0.09 ms, then 0.05; int32: 0.30 ms, then 0.08). The speed
+tables (`review/atlas/TIMING.md`) time operations with the bounds kept, as they are by
+default, so they show the later calls. `pc.max` and `pc.min` are timed as the pass itself.
+
 ## Differences from NumPy
 
 * The result dtype depends on the **values**, not only on the operand types: the same code can

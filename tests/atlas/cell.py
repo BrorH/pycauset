@@ -47,6 +47,7 @@ def main(argv=None) -> int:
                             with np.errstate(all="ignore"):
                                 op.ref(a, b)
 
+                        T.keep_ranges(name)  # as the timing run: value ranges remembered
                         t_np, t_pc = T._paired(run_np, lambda x=x, y=y: op.run(x, y))
                 except Exception as e:  # noqa: BLE001 - reported, never silent
                     print(f"{key}: {type(e).__name__}: {str(e)[:100]}")

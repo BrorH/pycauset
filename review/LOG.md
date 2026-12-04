@@ -3091,3 +3091,17 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   NumPy 0.15); 5 cells below 0.6, 63 below 0.7. Measured with the value-range memory off, the
   stricter way (the maintainer's decision of the same day times with it on; the harness
   follows). The sanitizer run of f7efa2a (the lanes, the diagonal reader) is green.
+- **The speed gate times with the value ranges remembered** (maintainer, 2026-12-04). The
+  harness switched the whole derived-value cache off, so an integer operation scanned its
+  operands for their range on every timed call. `derived_cache::ranges_kept()`
+  (`_native._keep_value_ranges`) keeps the extremes entries alive with the cache off: results
+  are still computed on every call. tests/atlas/timing.py and cell.py set it per cell, off
+  for `max` and `min` (they are the scan). ms at n = 1024, first call on new data -> later
+  calls (NumPy): int8 `A + B` 0.093 -> 0.046 (0.52), int16 0.152 -> 0.058 (0.64), int32 0.295
+  -> 0.075 (0.96), int64 0.81 -> 0.39 (1.8); `A * 3` of int16 and wider 0.04-0.09 -> 0.005
+  (an O(1) view once the range is known); `A >= 3` unchanged. One scan: 0.025-0.09 ms. Value
+  Bounds.md has the cost; the report's header says how the cells are timed. TIMING_WIN.md
+  (the fourth run) was measured the old way and passes; the next run on each machine uses
+  the new one. Test: `test_value_ranges_stay_remembered_with_the_result_cache_off`.
+  README: the differences list gains "results never share writes with their operands"
+  (`diagonal` is a copy, `A.T` does not follow later writes to `A`; checked on the engine).

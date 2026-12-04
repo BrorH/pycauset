@@ -33,8 +33,20 @@ import zlib
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
 
 # Time the computation, not the derived-value cache (a repeated det / sum / norm of the same
-# object is served from it).
+# object is served from it). An object's value range stays remembered, as it is by default
+# (maintainer, 2026-12-04): an integer operation scans an operand for it once, not on every
+# call, and the cells are timed that way. max and min are that scan: they are timed without
+# the memory (keep_ranges).
 pc._native._set_derived_cache(False)
+RANGE_OPS = {"max", "min"}
+
+
+def keep_ranges(op_name: str) -> None:
+    """Value ranges remembered while `op_name` is timed, except for the operations that are
+    the range scan itself."""
+    pc._native._keep_value_ranges(op_name not in RANGE_OPS)
+
+
 import numpy as np  # noqa: E402 (after pycauset and its set-up)
 
 from tests.atlas import atlas as A  # noqa: E402 (after pycauset and its set-up)
@@ -224,6 +236,7 @@ def main(argv=None) -> None:
                     with np.errstate(all="ignore"):
                         op.ref(a, b)
 
+                keep_ranges(c.op)
                 t_np, t_pc = _paired(run_np, lambda: op.run(x, y))
         except Exception as e:  # noqa: BLE001 - reported, never silent
             rows.append(dict(key=c.key(), op=c.op, dtype=c.dtype, structure=c.structure, view=c.view,
@@ -312,7 +325,10 @@ def render(rows, overhead=None) -> str:
            "Do not edit. Machine-dependent: compare runs on the same machine.", "",
            f"speed = NumPy time / PyCauset time on the same logical data and dtype (1.0 = parity, "
            f"target ≥ 0.9). Sizes: n = {N_QUADRATIC} for O(n²) operations, n = {N_CUBIC} for O(n³). "
-           f"Cells: the atlas's `fast` cells, RAM, views {', '.join(VIEWS)}.", "",
+           f"Cells: the atlas's `fast` cells, RAM, views {', '.join(VIEWS)}. Every call computes its result "
+           f"(the derived-value cache is off); an operand's value range stays remembered, as by default, so an "
+           f"integer operation's one-time scan of new data is not in its time (documentation/guides/Value "
+           f"Bounds.md). max and min are that scan and are timed without the memory.", "",
            f"{len(ok)} cells timed; {sum(r['speed'] < 0.9 for r in ok)} below 0.9; "
            f"{sum('no_numpy' in r for r in rows)} without a NumPy equivalent (e.g. bool - bool); "
            f"{sum('error' in r for r in rows)} errors.", "",
