@@ -89,7 +89,9 @@ jobs:
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is
         # for source-tree development): CI tests what pip built, without copying the extension
         # into the source tree (F-023). testpaths: tests/engine and tests/blockmatrix.
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEs
+        # faulthandler_timeout: a test that runs for 4 minutes prints every thread's stack, so
+        # a hang is a named test in the log and not only the step's timeout.
+        run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs
 
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
         env:

@@ -84,7 +84,14 @@ void flush_view(const View& v, bool resident) {
 // reserve, less what earlier views were given (their parts may not be in memory yet, so the
 // available figure still counts them). The rest stays free for the kernels'
 // own memory and the file cache of the streamed part.
+// Windows only: elsewhere the kernel's page cache decides what stays, and a pass releases
+// the whole view (a part kept out of the release there only holds memory the reserve needs).
 size_t resident_share(const State& s, size_t bytes) {
+#ifndef _WIN32
+    (void)s;
+    (void)bytes;
+    return 0;
+#else
     auto& gov = MemoryGovernor::instance();
     const uint64_t avail = gov.get_available_system_ram(), reserve = gov.get_safety_margin();
     if (reserve > gov.get_total_system_ram() / 2 || avail <= 2 * reserve) return 0;
@@ -92,6 +99,7 @@ size_t resident_share(const State& s, size_t bytes) {
     for (const View& v : s.views) given += v.keep;
     if (given >= budget) return 0;
     return static_cast<size_t>(std::min<uint64_t>(budget - given, bytes));
+#endif
 }
 
 // One pass over every registered view, holding the list lock.

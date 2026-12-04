@@ -1,9 +1,10 @@
-# NEXT: start here (handoff; rewritten the morning after session 14, 2026-12-04)
+# NEXT: start here (handoff; rewritten at the end of session 15, 2026-12-04, Windows)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~120 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
 Older handoffs are in git: sessions 10-12 `git show 4f3b2140:review/NEXT.md`; session 13
-`git show 9cedd39:review/NEXT.md` (machine notes, how to open the n = 10^6 file).
+`git show 9cedd39:review/NEXT.md` (machine notes, how to open the n = 10^6 file); session 14
+`git show ec51193:review/NEXT.md`.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`: build, test, the rules that are easy to break, the Windows rules.
@@ -28,10 +29,12 @@ looks. Product questions in plain, high-level words.
   **`build\win_msvc` fetched Eigen before:** CMake now prefers an installed Eigen 3.4; if one is
   found the include path changes and every unit recompiles once. To keep the fetched copy,
   configure with `-DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE`.
+  A full build takes 3.7 min, one .cpp ~1.5 min; `build\win_prof` has PDBs for the profiler.
+  **Unattended here: leave a few idle minutes between heavy runs and report the load**
+  (maintainer; the only temperature readable without admin rights is the board's thermal zone).
 - **Linux cloud VM** (nights): 4 cores (likely 2 x 2 hyperthreads), noisy timings (a full
   timing run 51 min), build 8-16 min. Setup: LOG.md, session 14's first entry.
-- **Needs Windows:** 4(d), the n = 10^6 and 200,000 out-of-core reruns, 4(b)'s optional check,
-  the Windows timing run of item 6.
+- **Needs Windows:** the Windows cells of item 6 (TIMING_WIN.md), the docs' Windows numbers.
 
 ## 4. Gates (before every commit)
 ```
@@ -54,78 +57,75 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
 - Every fix: a regression test in `tests/engine/test_regressions.py`; docs in the same commit;
   comments say what and why, never which session or review item. CLAUDE.md's rules (MSVC
   and generic lambdas, no silent fallbacks, one kernel per family); feature freeze (R1.md §7).
+- Windows: profile before guessing (`tools/win_sampler.py`; three wrong guesses in session 15).
+  Speed fixes found on one machine are checked on the other's table before the cell is closed.
 - One cell timed as the harness does, with its kernel trace: `python -m tests.atlas.cell op
   structures dtypes views`; a subset run (`python -m tests.atlas.timing op ...`) replaces
   those ops' rows in TIMING.md.
 
-## 6. State (end of session 14's night, Linux)
-- **CI:** e616317 green everywhere. **c190856 broke the Windows build** (MSVC read a nested
-  generic lambda's `decltype(kk)` as a reference: CLAUDE.md's rule); fixed in 8c3644a, whose CI
-  was still running at the handover. **First thing: check that the Windows job is green on
-  the latest commit.** macOS fails as on every run since a937d8a (information only).
-- **Tonight's commits after the handover e616317** (all item 6; LOG.md has each with numbers):
-  5bdc6ec complex symmetric-family views read the stored rows; 923fce2 `A.T / B.T` of triangles;
-  667f133 bool operands into floats without a branch per element (`select_by_bytes`);
-  c190856 a scaled operand compared with a scalar, as stored; 0cdc1ba complex views over spans
-  (`view_values`), symmetric-family view spans, antisymmetric and transposed-pair compares;
-  8c3644a conjugated complex triangle products (BLAS conj op), branch-free complex division
-  (`true_divide`: 3x faster on one thread), complex `A / k` computed as NumPy divides (the view
-  `A * (1/k)` differed in zero signs), the MSVC fix.
-- **Linux gates on 8c3644a:** engine + blockmatrix 7,377 passed / 7 skipped; lazy off
-  7,322 / 62; atlas 48; ruff, stub, mkdocs clean. **Not run on Windows yet.**
-- **Item 6 (TIMING.md):** every fast-tier median passes (lowest solve 0.92). Cells below 0.5x:
-  117 (444 in the baseline, 127 at the handover). The morning rerun was cut short: add ...
-  eq (14 ops) are re-timed on 8c3644a; the other 29 ops keep the handover run's rows, which
-  predate fixes measured since with the cell tool (ge_scalar scaled 0.38 -> ~1.0, lt / eq
-  antisymmetric 0.22-0.45 -> 0.6-1.4, matmul conj triangles 0.40 -> 1.08, rdiv_scalar complex
-  0.30 -> 1.5). Left, by cause: packed matvec / vecmat ~40 (FMA, §8); int8 / int16 cells
-  ~40, mostly the value-range scan the harness pays with the cache off (§8); products of
-  the symmetric family ~6 (write-out vs OpenBLAS's spinning workers, LOG.md); small calls
-  under 0.2 ms; a few 1-2 per operation.
-- R1 boxes checked: Readable code, Installs. Open: Correct, Fast tier, Workloads, Out of core,
-  Build, Honest docs.
+## 6. State (end of session 15, Windows)
+- **CI:** Linux was red from 06e65c7 to 59b1b20 (the 4(d) test asserted a resident part, which
+  only Windows has; ASan failed on the same test): fixed in the session's last commit, **check
+  that run**. Windows green throughout. macOS fails as on every run since a937d8a (information
+  only); its test step now prints the stacks of a test that runs 4 minutes.
+- **Session 15's commits** (LOG.md has each with numbers): edd2eed the MSVC build (a variable
+  named `small`); 06e65c7 item 4(d) and the out-of-core reruns; dc6203f the first Windows
+  timing run, the recursive LU (`LuFactor.hpp`), float min / max over lanes under MSVC; 59b1b20
+  the view rule inlined under MSVC, complex scalar compares, GetSystemInfo once, the profiler.
+- **Windows gates on 59b1b20:** engine + blockmatrix 7,378 passed / 13 skipped; lazy off
+  7,323 / 68; atlas 48; ruff, stub, mkdocs clean. **Linux gates: CI only** (not run on the VM).
+- **Item 4 (out of core) is done:** (d) on Windows releases read pages of every file mapping,
+  opened files included, and keeps a first part resident (Out of Core.md). n = 10^6: a pass
+  24-29 s, top-10 Pauli-Jordan 747 s (BENCHMARKS.md, README). R1's box is checked.
+- **Item 6, per machine:** Linux TIMING.md: medians pass, 117 cells below 0.5x (an upper bound,
+  29 of 43 ops not re-timed since the night's fixes; none of session 15's are in it).
+  Windows TIMING_WIN.md (full run on 59b1b20): **FAIL, 1 operation below the
+  median (`diagonal` 0.87), 33 cells below 0.5x** of 9,063 (293 in the first run): 15
+  `ge_scalar` (complex packed under a view), 14 `diagonal`, 4 float32 scaled triangles
+  (`eq`, `lt`). The 45 timing errors are singular / not positive definite inputs, as on Linux.
+- R1 boxes checked: Out of core, Readable code, Installs. Open: Correct (ASan on the last
+  pushes), Fast tier, Workloads, Build, Honest docs.
 
 ## 7. Next, in order (R1.md §6)
-1. **Windows first:** pull; check CI; rebuild (§3 on Eigen; `core/ScalarUtils.hpp` changed, so
-   every unit recompiles); the gates on this engine, the first Windows run of tonight's kernels.
-2. **The out-of-core reruns:** `benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations
-   future chain layers topk` (top-k uses the default subspace: expect 31 products, ~980 s,
-   against 36 / 1,137 s) and n = 200,000; update BENCHMARKS.md and the README sentence.
-3. **Item 4(d), 2 days max: RAM residency** (session-13 NEXT §7 item 3 has the probe and the
-   plan): first the trim of opened files' mappings (a read scan of an opened bigger-than-RAM
-   file squeezes the machine today; a regression test), then a resident part sized from
-   available memory minus the reserve, measured on the n = 10^6 run. Linux: record the mlock
-   limit gap. 4(b)'s optional C++ check (two windows in flight) only if time is left.
-4. **Item 6 on Windows:** `python -m tests.atlas.timing --tag win` (writes TIMING_WIN.md; 51
-   min on the 4-core VM, nothing else running), then compare with TIMING.md cell by cell; the gate is
-   per machine. Recheck there: the pool's idle spin and OpenBLAS's spinning workers around
-   structured products (§8).
-5. **Item 6, the cells left:** the maintainer's answers to §8, then `GATE_EXCEPTIONS`
-   (tests/atlas/timing.py) with the reasons, or the kernel work they call for.
-6. **Item 7:** the docs truth pass (README / BENCHMARKS claims re-measured). **Item 8:** the
-   release decision is the maintainer's (wheels are green in CI).
+1. **Check CI** on the last pushes (Linux gates, ASan: the LU and the comparisons changed).
+2. **Item 6 on Linux:** a full `python -m tests.atlas.timing` on the current engine (51 min on
+   the VM): the first Linux numbers for the recursive LU (solve / inv / det / slogdet / lu:
+   it must not lose to OpenBLAS's ?getrf on 4 cores; `kPanel` and `kSmallTriangle` in
+   LuFactor.hpp are the knobs) and for the complex scalar compares.
+3. **Item 6, the cells left** (§8): the maintainer's three answers, then `GATE_EXCEPTIONS` or
+   the kernel work. On Windows the list is other cells than on Linux: an exception names its
+   machine.
+4. **Item 2 / workloads box:** `benchmarks/causal.py` rerun on both machines (the table in
+   BENCHMARKS.md is session 13's engine).
+5. **Item 7:** the docs truth pass (README / BENCHMARKS claims re-measured; "Current numbers"
+   in BENCHMARKS.md is a 2026-11-27 Linux table). **Item 3:** compile cost (the comparison
+   units). **Item 8:** the release decision is the maintainer's.
 
 ## 8. Open leads and maintainer questions
-- **Maintainer questions** (plain words in the end-of-turn summary):
-  - *Fused multiply-add in hand-written kernels.* The build forbids it so results do not
-    depend on the compiler or CPU; BLAS uses it anyway. Allowed, packed symmetric / triangular
-    matrix-vector products at cache-resident sizes could pass the 0.5x floor (today ~0.2-0.5x:
-    twice NumPy's instructions without it); results would then differ in the last bits
-    between machines with and without FMA. Else: a written exception (~40 cells).
-  - *Timing small integers with the value-range memory on.* Small-integer results never wrap
-    (int8 100 + 100 is int16 200): each operand's exact range is checked, and remembered per
-    matrix in the derived-value cache. The harness turns that cache off, so every int8 / int16
-    cell pays a full scan per call (int8 `-(K.T)` 0.10 ms of which the scan is half). Time with
-    the cache on (the repeat-call case), or keep the first-call cost and write an exception?
-  - *`diagonal` as a copy:* NumPy returns a view (O(1)); ours copies. The cells left below
-    0.5x are complex64 calls of ~4-5 us against 2: a written exception unless views are wanted.
-- **Products of the symmetric family** (`K @ L`, `matrix_power(K.T, 3)`, 0.41-0.48x): both
-  operands are written out dense, then ?gemm (NumPy's time). On one OpenBLAS thread the
-  write-outs cost a copy; on four, twice that (the workers still spin from the last product on
-  the VM's shared cores). Measure on Windows before changing anything.
-- **Measured, not changed** (LOG.md): norm of scaled vectors; complex `2.5 * A` views
-  (0.6-0.9x); integer antisymmetric `& | ^` under `.T`; mixed-dtype element-wise (not in the
-  atlas); bool compares of packed operands; the pool's 200 us idle spin (ParallelUtils.cpp).
+- **Maintainer questions** (unanswered; plain words in the end-of-turn summary):
+  - *Fused multiply-add in hand-written kernels.* Forbidden today so results do not depend on
+    the CPU. On the Linux VM ~40 packed matrix-vector cells sit at 0.2-0.5x without it. **On
+    the Windows machine none of them is below 0.5x**: the case for FMA is weaker than it
+    looked; a per-machine exception may be enough.
+  - *Timing small integers with the value-range memory on* (~40 Linux int8 / int16 cells pay
+    the range scan per call with the cache off; **none below 0.5x on Windows**).
+  - *`diagonal` as a copy* (NumPy returns a view). Windows: the one operation below the median
+    (0.87; 2.0-14 us a call, NumPy 3.7): it is the per-call cost below, not the copy.
+- **Windows per-call cost:** `v + v` on 4 elements 2.2 us (NumPy 0.4; the Linux VM 1.1). By
+  leaf (win_sampler): the Windows heap ~25% (~10 small allocations a call), pybind11 type
+  lookups ~9% (MSVC hashes type names), Python ~17%. Fewer allocations per result object is
+  the lever; it decides the microsecond cells (diagonal, trace).
+- **Complex packed matrices under a view against a scalar** (`H.conj() >= k`, triangular /
+  symmetric / antisymmetric / Hermitian, 4.4-6.5 ms, NumPy 1.3-1.5): written out dense first
+  (LOG.md has the profile). Plain ones take convert.packed_dense (0.8-1.2 ms): the view could
+  be applied to that copy.
+- **The pool's waiting thread yields in a loop** (33% of the caller's samples in SwitchToThread
+  during a parallel write-out on Windows; ParallelUtils.cpp's idle spin, measured on Linux too).
+- **Products of the symmetric family** (`K @ L`, 0.41-0.48x on the VM): on Windows the median is
+  1.03 (min 0.78, complex64), `matrix_power` 1.14: no cell near the floor, a Linux-VM lead.
+- **Measured, not changed** (LOG.md): norm of scaled vectors; complex `2.5 * A` views; integer
+  antisymmetric `& | ^` under `.T`; mixed-dtype element-wise (not in the atlas); OpenBLAS
+  threads tiny ?trsm / ?getrf calls (CLAUDE.md).
 - **Compile cost:** the comparison units are the largest (R1.md item 3's lead). **macOS CI**
-  (information only) times out at ~65% of the suite near test_linalg_views on every run.
-  NumPy 2.5 raises for SVD / matrix_rank / pinv / norm(2) of a matrix with an inf: follow it.
+  (information only) times out near test_linalg_views. NumPy 2.5 raises for SVD /
+  matrix_rank / pinv / norm(2) of a matrix with an inf: follow it.

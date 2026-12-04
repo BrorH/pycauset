@@ -7050,8 +7050,12 @@ def test_opened_file_pages_are_released_and_values_kept(tmp_path):
     m = pc.load(tmp_path / "m.pycauset")
     try:
         np.testing.assert_array_equal(to_np(m), a)  # every page read
-        # A small file fits in the resident part whole: a pass keeps it.
-        assert native._resident_bytes() > 0 or native._get_ram_safety_margin() > 2**40
+        # A small file fits in the resident part whole: a pass keeps it (Windows; elsewhere the
+        # page cache decides, and no mapping has a resident part).
+        if sys.platform == "win32":
+            assert native._resident_bytes() > 0 or native._get_ram_safety_margin() > 2**40
+        else:
+            assert native._resident_bytes() == 0
         m[3, 4] = 7.5
         native._set_io_hints(True, True, False)  # no resident part: the pass releases every page
         before = psutil.Process().memory_info().rss

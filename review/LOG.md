@@ -2838,3 +2838,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   mirrored half gathered by columns 20%, the view 11%, the compare 23%, the calling thread
   yielding for the pool 33%); the plain ones take convert.packed_dense, 0.8-1.2 ms.
 
+- **The second full Windows timing run** (on 59b1b20, 61 minutes): 14,356 cells, 1,342 below
+  0.9x (Linux VM: 2,808), **1 operation below the median (`diagonal`, 0.87), 33 cells below
+  0.5x** of 9,063 fast-tier cells (293 in the first run, 106 after the LU and min / max): 15
+  `ge_scalar` (complex packed matrices under a view, above), 14 `diagonal` (2.0-14 us a call,
+  NumPy 3.7: the per-call cost; complex64 identity under conj 14 us), 2 + 2 float32 `eq` / `lt`
+  of scaled triangles. `solve` median 1.39, lowest median after `diagonal`: `eig` 1.16. No
+  int8 / int16 cell and no packed matrix-vector cell below 0.5x (the Linux VM's two groups);
+  products of the symmetric family median 1.03 (min 0.78). The 45 errors are singular and
+  not-positive-definite inputs, the same as on Linux.
+- **Linux CI was red from 06e65c7 to 59b1b20** (seen only at the end of the session: CI was
+  checked on the first push alone). The 4(d) test asserted a resident part for an opened file;
+  off Windows opened files are not registered. And the code gave file-backed results a
+  resident part there, against Out of Core.md (the page cache decides on Linux; never measured):
+  `resident_share` is 0 off Windows, the test asserts each platform's case. The macOS job
+  (information only) still times out between test_linalg_views and test_matmul_rules: the test
+  step has `faulthandler_timeout=240`, so the log names the test.
