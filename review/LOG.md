@@ -2613,3 +2613,17 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows` (four kinds, seven
   views, complex64 / complex128; + and - bit-equal to the dense route with signed zeros; a
   Hermitian kind times a complex scalar equal to the plain formula in the dtype).
+- **Item 6, division of transposed triangles.** `A.T / B.T` of two triangles (or a triangle and a
+  dense matrix) read the column-stored triangles row by row (float32 at n = 1024 1.35 ms,
+  `A / B` 0.32, NumPy 0.6). `transposed_pair` (LinearAlgebra.cpp: A^T op B^T = (A op B)^T,
+  computed in the storage's orientation and viewed transposed) took dense pairs only; for
+  division it now takes triangles too (the quotient is dense: 0 / 0 is nan in the empty part;
+  + - * keep the lower triangle through `lower_pair`). Cells: float32 triangular / strict `.T`
+  1.35-1.40 -> 0.30-0.36 ms (0.42-0.45x -> 2.0x), float64 2.0-2.1 -> 0.45 ms. Antisymmetric
+  pairs stay as they are: their quotient is dense by the documented rule (the sign of a zero
+  under negation), at 0.35-0.53x. Atlas `div` rerun: 12 cells below 0.5x (bool 6, next;
+  antisymmetric 4, the rule; float32 identity 2 at 0.48-0.50, which moved across the line between
+  runs); all fast-tier cells 127 (125 before: cells near 0.5 move with the VM's noise). Gates:
+  engine + blockmatrix 7,366 passed / 7 skipped, lazy off 7,311 / 62 (the Ctrl-C pair failed in
+  both loaded runs and passes alone in both modes), atlas 48, ruff, stub, mkdocs clean. Test:
+  `test_division_of_transposed_triangles_is_the_transposed_quotient`.

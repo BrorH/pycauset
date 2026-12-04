@@ -6789,3 +6789,33 @@ def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
                         sr, si = f(np.real(sc)), f(np.imag(sc))
                         want = (x.real * sr - x.imag * si) + 1j * (x.real * si + x.imag * sr)
                         np.testing.assert_array_equal(to_np(r), want.astype(x.dtype), err_msg=f"{dtype} {sc}")
+
+
+def test_division_of_transposed_triangles_is_the_transposed_quotient():
+    # A.T / B.T of two triangles (or a triangle and a dense matrix) is (A / B).T: computed in the
+    # storage's orientation and viewed transposed, as for dense pairs (it read the column-stored
+    # triangles row by row: float32 at n = 1024 1.35 ms, A / B 0.32). The quotient is dense
+    # (0 / 0 is nan in the empty part), with NumPy's values, nan and signed zeros included (integer
+    # operands: the dense route's, whose float dtype is PyCauset's).
+    rng = np.random.default_rng(73)
+    n = 70
+    for dtype in ("float32", "float64", "int16"):
+        np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+        for da, db in ((True, True), (False, True), (True, False)):
+            a = np.triu(rng.integers(-4, 5, (n, n)), 0 if da else 1).astype(np_dt)
+            b = np.triu(rng.integers(-4, 5, (n, n)), 0 if db else 1).astype(np_dt)
+            A = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=da)
+            B = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=db)
+            pc._native._debug_fill(A, a.astype(np.complex128))
+            pc._native._debug_fill(B, b.astype(np.complex128))
+            D = pc.matrix(b)
+            for x, y, wx, wy in ((A.T, B.T, a.T, b.T), (A.T * 2.5, B.T, a.T * 2.5, b.T), (A.T, D.T, a.T, b.T),
+                                 (D.T, A.T, b.T, a.T)):
+                with np.errstate(all="ignore"):
+                    want = wx / wy
+                if dtype == "int16":  # PyCauset's integer quotient dtype: the dense route's
+                    want = to_np(pc.matrix(np.ascontiguousarray(wx)) / pc.matrix(np.ascontiguousarray(wy)))
+                got = to_np(x / y)
+                assert got.dtype == want.dtype, (dtype, got.dtype, want.dtype)
+                np.testing.assert_array_equal(got, want, err_msg=f"{dtype} {da} {db}")
+                assert np.array_equal(np.signbit(got), np.signbit(want)), (dtype, da, db)

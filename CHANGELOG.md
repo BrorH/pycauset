@@ -59,6 +59,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   0.29 -> 0.12 ms, NumPy's bool `&` 0.11). A complex symmetric, antisymmetric or (skew-)Hermitian
   matrix under a view (a factor, `conj`, `.T`) with a scalar reads its stored rows instead of a
   complex128 copy of the whole operand (complex64 `(2.5 * H) * 1j` at n = 1024 1.6 -> 1.0 ms).
+  `A.T / B.T` of triangles is computed as `(A / B).T` (float32 n = 1024 1.35 -> 0.30 ms).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`
