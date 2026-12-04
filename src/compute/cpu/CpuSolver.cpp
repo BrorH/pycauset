@@ -350,10 +350,12 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
         const double af = std::abs(f);  // |f x| = |f| |x|: conjugation and the sign do not matter
         // Bits with factor 1: the root of the count of set bits (sum's popcount; the same value as
         // summing ones). The bulk path unpacked all n^2 bits: norm(C) at n = 4000 8.2 ms, NumPy's
-        // float32 2.3.
+        // float32 2.3. A bool symmetric matrix: sum's count of its stored bytes (it read every
+        // element through get(): 2.8 ms at n = 1024, NumPy 0.95).
         if constexpr (std::is_same_v<T, bool>) {
             if (af == 1.0 && !typed.is_subview() && rows == typed.base_rows() && cols == typed.base_cols() &&
-                (std::is_same_v<M, DenseMatrix<bool>> || std::is_same_v<M, TriangularMatrix<bool>>)) {
+                (std::is_same_v<M, DenseMatrix<bool>> || std::is_same_v<M, TriangularMatrix<bool>> ||
+                 std::is_same_v<M, SymmetricMatrix<bool>>)) {
                 const ReductionValue s = pycauset::sum(m);
                 if (s.kind == ReductionValue::Kind::Int) {
                     debug_trace::set_last("cpu.norm.bit_count");

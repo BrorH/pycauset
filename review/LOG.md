@@ -2513,3 +2513,32 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   (n = 37, every pair of kinds, seven views, + - *, result classes),
   `test_scalar_comparisons_of_symmetric_views_from_stored_rows` (int8 / int32 / float32 /
   float64, factors incl. wrapping int8 * 100 and a non-float32 factor -0.7, four operators).
+
+- **Item 6, sum and norm of a bool symmetric matrix from its stored bytes.** `C | C.T` stored as
+  a bool `SymmetricMatrix` (a byte per upper element): `sum` read every element through the row
+  reader (0.68 ms at n = 1024, NumPy 0.35) and `norm` every element through `get()` (2.8 ms,
+  NumPy 0.95). Now the count of non-zero stored bytes per row (the diagonal once, the rest twice),
+  added in row order (`sum.bool_symmetric`, Reductions.cpp); the norm is its root, as for bit
+  triangles. Cellprof: sum 0.47-0.52x -> 7.4x, norm 0.27-0.35x -> 20x. Test:
+  `test_sum_and_norm_of_bool_symmetric_matrices_from_stored_bytes`.
+- **Item 6, measured and not changed (leads for the next session):**
+  - *Packed matrix-vector products at n = 1024* (matvec 25 cells, vecmat 14 below 0.5x): the
+    kernel itself is the limit, not overhead. Standalone, the 4-row fused loop (one read of each
+    stored element for both halves) runs at 0.17 ns per stored element on one thread (n = 1024
+    float32 0.088 ms; the engine 0.11, 0.06 on four threads; NumPy's dense sgemv of the cached
+    4 MB matrix 0.015-0.02). Each stored element costs a multiply and an add for the gather and
+    again for the scatter; NumPy's OpenBLAS does one fused multiply-add per dense element (n^2 of
+    them), so at cache-resident sizes the packed kernel needs about twice NumPy's instructions
+    and cannot pass ~0.5x without FMA, which the build forbids (`-ffp-contract=off`, so results
+    do not depend on the compiler; BLAS keeps its FMA). Eight rows a pass was slower (0.23 ns).
+    Complex: the gather as two real dot products over the interleaved parts (no deinterleaving)
+    was 1.2-1.7x faster in isolation but 13% at n = 512 and nothing measurable at 1024 / 2048 in
+    the engine (thread overhead dominates there): reverted. Dense complex64 gemv cells timed
+    0.28x in the full run measure 0.8-1.0x alone (noise of the run). A maintainer question.
+  - *Norm of scaled vectors* (2^20 float64 `norm(2.5 * v)` 0.15 ms, NumPy 0.06-0.07): an AVX2
+    copy of the sum-of-squares loop (it vectorized, 32-byte) and contiguous runs of blocks per
+    task changed nothing: the plain BLAS-dot path is 0.10-0.11 ms too, ~80 GB/s on four threads
+    against OpenBLAS's ~120; one thread 0.35 ms. Bandwidth, not the loop: reverted.
+  - *Integer `-K.T`* (antisymmetric int8, timing's lazy off): 0.24 ms against `-K` 0.05: with
+    laziness off the negation of the factor view is computed eagerly by the integer scalar
+    kernels, which do not fold a view's factor into the operation for packed storage.

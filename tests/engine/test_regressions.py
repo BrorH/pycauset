@@ -6678,6 +6678,22 @@ def test_scalar_comparisons_of_symmetric_views_from_stored_rows():
                         )
 
 
+@pytest.mark.parametrize("n", [1, 2, 3, 64, 65, 300])
+def test_sum_and_norm_of_bool_symmetric_matrices_from_stored_bytes(n):
+    # A bool symmetric matrix's sum is the count of its stored bytes (the diagonal's once, the rest
+    # twice) and its norm the root of it; both read every element through the row reader / get()
+    # (n = 1024: sum 0.68 ms, NumPy 0.35; norm 2.8 ms, NumPy 0.95).
+    rng = np.random.default_rng(n)
+    for density in (0.0, 0.3, 1.0):
+        u = np.triu(rng.random((n, n)) < density)
+        x = u | u.T
+        m = pc.SymmetricMatrix(n, dtype="bool")
+        pc._native._debug_fill(m, x.astype(np.complex128))
+        for v in (m, m.T):
+            assert pc.sum(v) == int(x.sum())
+            assert pc.norm(v) == np.linalg.norm(x.astype(np.float64))
+
+
 def test_matmul_results_are_written_whole_over_reused_storage():
     # A float or complex product's result storage is no longer zeroed before BLAS (beta = 0
     # writes every element): over storage that held NaN, every shape (k = 0, a row, a column)

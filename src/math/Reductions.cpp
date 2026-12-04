@@ -507,6 +507,26 @@ static ReductionValue sum_compute(const MatrixBase& m) {
             out.i = count_ones(*d);
             return out;
         }
+        // A bool symmetric matrix (C | C.T) stores a byte per upper element: the diagonal's
+        // count once, the rest twice. Per-row counts, added in row order. It read all n^2
+        // elements through the row reader: 0.68 ms at n = 1024, NumPy 0.35.
+        if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m); sb && sb->kind() == Structure::SYMMETRIC) {
+            const uint64_t n = m.rows();
+            const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
+            std::vector<uint64_t> per_row(n, 0);
+            ParallelFor(0, n, [&](size_t i) {
+                const uint8_t* r = base + sb->get_row_offset(i);
+                uint64_t c = 0;
+                for (uint64_t j = 1; j < n - i; ++j) c += r[j] != 0;
+                per_row[i] = 2 * c + (r[0] != 0);
+            });
+            int128 total = 0;
+            for (const uint64_t c : per_row) total += c;
+            out.kind = ReductionValue::Kind::Int;
+            out.i = total;
+            debug_trace::set_last("sum.bool_symmetric");
+            return out;
+        }
     }
 
     // Integer / bit: exact, typed reads.
