@@ -2758,3 +2758,56 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **The n = 200,000 rerun** (all rows): sprinkle 3.7 s, links 20.6 s (27), `C @ C` into the
   76.8 GB int32 file 769 s (1,023, which overlapped a disk scan), top-10 11.2 s (19; 31
   products); the available memory never below 8.2 GB over the whole run.
+- **Item 6, the first Windows timing run** (`python -m tests.atlas.timing --tag win`, 62 min,
+  TIMING_WIN.md; the report was not written: `open(..., "w")` is cp1252 on Windows and the
+  page has a "≥"; timing.py and report.py now write UTF-8, the page was rendered from the saved
+  rows). 9,063 fast-tier cells: 2 medians below 0.9 (solve 0.48, diagonal 0.72), 293 cells
+  below 0.5: solve 95, min 48, max 48, diagonal 46, ge_scalar 37, trace 15, eq 2, lt 2. None of
+  Linux's packed matvec / vecmat or int8 / int16 cells: those lists are per machine.
+- **solve: OpenBLAS's threaded LU.** `pc.solve` at n = 384 float64 4.4 ms, NumPy 1.4. ?getrf of
+  scipy-openblas 0.3.34 by thread count (ms; 1 / 2 / 4 / 10 / 20 threads): n = 256 0.48 / 0.63
+  / 0.95 / 1.62 / 1.56; 384 1.42 / 1.41 / 1.66 / 4.37 / 6.29; 512 2.93 / 2.40 / 2.47 / 5.55 /
+  11.9; 768 8.0 / 5.8 / 4.8 / - / 8.3; 1024 17.3 / 11.6 / 9.8 / 11.4 / 23.5; 1536 52 / 33 / 24
+  / - / 21.5; 2048 118 / 72 / 50 / - / 50; 4096 900 / 505 / 319 / - / 288. NumPy's OpenBLAS
+  (0.3.30) takes the same time at every count (serial at these sizes). Lowering the count
+  around the call fixed it (1.37 ms) but breaks `test_6_2_blas_thread_count_is_set_once`: the
+  count is process-wide and another Python thread may be inside OpenBLAS (F-014). Dropped.
+  Instead the LU is the engine's now (`src/compute/cpu/LuFactor.hpp`): LAPACK ?getrf2's
+  recursion on ?trsm / ?gemm, column panels of 16 factored directly, ?getrf's pivots and
+  result; solve (so inv), det / slogdet and lu use it, the LAPACKE_?getrf declarations are
+  gone. Found on the way: ?trsm threads any triangle of order >= 8 and a 32 x 32 solve cost
+  tens of us (n = 64 at 0.4x NumPy), so triangles up to order 64 (32 for complex: the loop is
+  not vectorized for complex products) are solved by a loop. `solve`, nrhs = 1, ms (NumPy):
+  float64 n = 32 0.010 (0.014), 64 0.029 (0.032), 128 0.127 (0.108), 256 0.58 (0.54), 384 1.49
+  (1.52), 512 2.67 (3.11), 768 5.75 (8.29), 1024 12.8 (18.3), 2048 56.5 (146), 4096 307
+  (1,016); before at 10 threads: 384 4.37, 768 8.3, 1024 11.4, 2048 50, 4096 288. complex64:
+  64 0.064 (0.061), 128 0.33 (0.26), 256 1.21 (1.80), 1024 22.8 (62.6); complex128 96-192 at
+  0.64-0.77x, the lowest left. Kernel traces renamed (cpu.solve.lu_trsm, cpu.det.lu, cpu.lu).
+  The 4-core VM could not show any of it. Test: `test_recursive_lu_factors_as_getrf`.
+- **min / max of floats under MSVC.** The `omp simd` reduction loop of minmax_span stays scalar
+  (0.9 ns an element; integer dtypes vectorize): float32 max of 2^20 0.86 ms, NumPy 0.08.
+  `minmax_span_lanes` (Reductions.cpp, MSVC only): the same selects as MINPS / MAXPS over SSE2
+  or AVX lanes (AVX intrinsics need no /arch switch under MSVC; chosen at run time), two
+  accumulators, the nan test unchanged. float32 2^16 / 2^20: 0.059 -> 0.010, 0.864 -> 0.080 ms
+  (NumPy 0.006, 0.078); float64 0.058 -> 0.015 at 2^16. Test:
+  `test_float_extremes_over_lanes_match_numpy`.
+- **Re-timed (solve min max inv det slogdet):** solve median 1.14, 0 cells; min 0; max 4
+  (complex128 triangles at 0.46-0.49). Windows now: 1 median below 0.9 (diagonal 0.72), 106
+  cells below 0.5: diagonal 46, ge_scalar 37, trace 15, max 4, eq 2, lt 2.
+- **What is left on Windows, measured, not changed.** (1) Per-call cost: 4-element operands,
+  PyCauset / NumPy us: v + v 2.9 / 0.4, m + m 2.7 / 0.4, m * 2.0 1.4 / 0.6 (Linux VM: 1.1,
+  1.0, 0.6). A native call that does nothing 0.22 us, `m.T` 1.0, `m.copy()` 3.2,
+  `pc.diagonal(m)` 2.3, `pc.trace(m)` 1.0-1.1; the same for every dtype (uint8 v + v 6.4, bool
+  5.4); not lazy evaluation, the thread count, the I/O hints, or C++ exceptions (a vectored
+  handler counted 0 per call). It is in creating and dispatching on the result object;
+  suspects, unconfirmed: MSVC's dynamic_cast (322 sites; a failed cast compares decorated
+  names), pybind11's polymorphic return casts. Needs a sampling profile of a RelWithDebInfo
+  build (VSDiagnostics.exe is installed with the Build Tools). It decides diagonal (5-15 us
+  calls against NumPy's 4) and trace (11-12 us for complex views against 6). (2) Complex
+  views read a value at a time: diagonal of a scaled complex64 matrix 14 us (plain 7-8),
+  trace of conj 11 (plain 4). (3) ge_scalar of complex structured or transposed operands goes
+  through the general wide-tile kernel (complex128 at n = 1024: diagonal 6.0 ms, triangular
+  conj 6.4, dense.T 5.1, identity 2.5; NumPy 1.2-1.5; dense plain 0.25): the scalar fast paths
+  exclude complex dtypes. (4) float32 `(2.5 * T) == k` / `< k` of triangles 0.73-0.81 ms
+  (NumPy 0.29-0.31).
+

@@ -932,7 +932,8 @@ def bitwise_xnor(a: Any, b: Any) -> Any:
 def inv(a: Any) -> Any:
     """The inverse of a square matrix (NumPy's `linalg.inv`). `invert` is element-wise NOT.
 
-    NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves on A X = I).
+    NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
+    triangular solves on A X = I).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
     Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,
@@ -1673,7 +1674,8 @@ def lu(a: Any) -> Any:
 
     A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?getrf`.
+    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
     Parameters
     ----------
@@ -1706,7 +1708,8 @@ def lu(a: Any) -> Any:
 def solve(a: Any, b: Any) -> Any:
     """The solution X of `a @ X = b` (NumPy's `linalg.solve`).
 
-    NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves) in the operands'
+    NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
+    triangular solves) in the operands'
     common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
     structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.

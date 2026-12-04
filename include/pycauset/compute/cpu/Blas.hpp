@@ -5,7 +5,7 @@
 // (64-bit integers: no 2^31 dimension limits) and every symbol renamed `scipy_<name>64_`, so it
 // never clashes with another OpenBLAS in the process (NumPy's own copy).
 //
-// The kernels call the usual names (cblas_dgemm, LAPACKE_dgetrf, CblasRowMajor, lapack_int, ...):
+// The kernels call the usual names (cblas_dgemm, LAPACKE_dgesdd, CblasRowMajor, lapack_int, ...):
 // they are declared here, in namespace pycauset, as inline wrappers over the renamed symbols.
 // Do not include <cblas.h> or <lapacke.h> anywhere in the engine.
 

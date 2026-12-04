@@ -57,14 +57,25 @@ F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 | `eigh`, `eigvalsh` | `?syevd` / `?heevd` on `A^T`'s upper triangle (= `A`'s lower, NumPy's `UPLO`); vectors transposed (and conjugated) once |
 | `eig`, `eigvals` | `?geev` |
 | `svd` | `?gesdd` on `A^T` (job `N` without vectors): its `U` and `V^H` are `A`'s `V^H` and `U` |
-| `solve`, `inv` | `?getrf` on `A^T`, then two right-sided `?trsm` and the row interchanges on `B`'s buffer (the algorithm of `?gesv`; `inv` solves `A X = I`, as NumPy does) |
-| `determinant`, `slogdet` | `?getrf` on `A^T` (`det(A^T) = det(A)`) |
-| `lu` | `?getrf` (row-major: the factors of `A` itself are returned) |
+| `solve`, `inv` | the LU on `A^T`, then two right-sided `?trsm` and the row interchanges on `B`'s buffer (the algorithm of `?gesv`; `inv` solves `A X = I`, as NumPy does) |
+| `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
+| `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
 | `cholesky` | `?potrf('U')` on `A^T`: `L` lands in the buffer's lower triangle |
 | `qr` | `?gelqf` + `?orglq` / `?unglq` on `A^T`: the LQ of `A^T` is NumPy's QR of `A` transposed (same signs) |
 | `pinv` | via `svd` |
 | `lstsq` | `?gelsd` (NumPy's routine and cutoff), on column-major copies |
 | `eig`, `eigvals` | `?geev` (row-major: the transposes are small next to it) |
+
+The LU is PyCauset's own (`src/compute/cpu/LuFactor.hpp`): the recursive algorithm of LAPACK's
+`?getrf2` on OpenBLAS's `?trsm` and `?gemm`, giving `?getrf`'s factorization (the same pivot
+rule, unit lower `L`, 1-based interchanges). OpenBLAS's `?getrf` runs its threaded driver with
+the whole thread budget on every matrix above n = 100, and that loses to its serial one on
+small matrices (n = 384 on a 10-core CPU: 4.4 ms on ten threads, 1.4 ms on one); the thread
+count is process-wide and is never changed around a call (another Python thread may be inside
+OpenBLAS), so the factorization is split in the engine and the products pick their threads by
+size. Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
+threads for an order of 8. `solve` on that CPU, float64, ms (NumPy): n = 64 0.03 (0.03),
+384 1.5 (1.5), 1024 12.8 (18.3), 4096 307 (1,016).
 
 Structure shortcuts come first: the determinant of a triangular or diagonal matrix is the
 product of its diagonal, an identity's is `scale^n`, and so on.

@@ -7063,3 +7063,76 @@ def test_opened_file_pages_are_released_and_values_kept(tmp_path):
         np.testing.assert_array_equal(to_np(m), a)
     finally:
         native._set_io_hints(True, True, True)
+
+
+# ---------------------------------------------------------------- Windows timing run
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_float_extremes_over_lanes_match_numpy(dtype):
+    # MSVC left the float min / max loop scalar (float32 max of 2^20 elements 0.86 ms, NumPy
+    # 0.08): there it runs over SSE2 / AVX lanes. Every length around the lane counts, the
+    # extreme in every position, nan, infinities and signed values.
+    rng = np.random.default_rng(11)
+    for n in [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 1000, 70001]:
+        a = (rng.standard_normal(n) * 50).astype(dtype)
+        cases = [a]
+        for pos in sorted({0, n // 2, n - 1}):
+            for v in (1e6, -1e6, np.inf, -np.inf, np.nan):
+                b = a.copy()
+                b[pos] = v
+                cases.append(b)
+        for b in cases:
+            v = pc.vector(b)
+            with np.errstate(all="ignore"):
+                np.testing.assert_array_equal(float(pc.max(v)), b.max())
+                np.testing.assert_array_equal(float(pc.min(v)), b.min())
+    m = (rng.standard_normal((300, 300)) * 50).astype(dtype)
+    for x, ref in ((pc.matrix(m), m), (-2.5 * pc.matrix(m).T, dtype(-2.5) * m.T)):
+        assert float(pc.max(x)) == ref.max() and float(pc.min(x)) == ref.min()
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
+def test_recursive_lu_factors_as_getrf(dtype):
+    # OpenBLAS's threaded ?getrf lost to its serial one on small matrices (`solve` at n = 384 on
+    # a 10-core CPU: 4.4 ms, NumPy 1.4): the LU is the recursive ?getrf2 on ?trsm / ?gemm now
+    # (LuFactor.hpp). Sizes around its panel and small-triangle thresholds, tall and wide
+    # shapes, zero pivots, a singular matrix.
+    rng = np.random.default_rng(17)
+    real = np.dtype(dtype).kind == "f"
+    tol = 2e-3 if np.dtype(dtype).itemsize in (4, 8) and dtype in (np.float32, np.complex64) else 1e-9
+
+    def rand(m, n):
+        a = rng.standard_normal((m, n))
+        return (a if real else a + 1j * rng.standard_normal((m, n))).astype(dtype)
+
+    for m, n in [(1, 1), (2, 2), (15, 15), (16, 16), (17, 17), (33, 33), (64, 64), (65, 65), (66, 130), (130, 66),
+                 (129, 129), (200, 200), (5, 40), (40, 5), (17, 300), (300, 17)]:
+        a = rand(m, n)
+        p, l, u = (to_np(x) for x in pc.lu(pc.matrix(a)))
+        k = min(m, n)
+        assert l.shape == (m, k) and u.shape == (k, n)
+        assert np.array_equal(np.triu(l, 1), np.zeros_like(l)) and np.array_equal(np.diag(l), np.ones(k, dtype=l.dtype))
+        assert np.array_equal(np.tril(u, -1), np.zeros_like(u))
+        # Partial pivoting: |l| <= 1, or sqrt(2) for complex (getrf's pivot measure is |re| + |im|).
+        assert np.abs(l).max() <= (1.0 if real else np.sqrt(2.0)) + 1e-6
+        np.testing.assert_allclose(p @ l @ u, a, atol=tol * max(m, n))
+        if m == n:
+            b = rand(n, 3)
+            A = pc.matrix(a)
+            np.testing.assert_allclose(a @ to_np(pc.solve(A, pc.matrix(b))), b, atol=tol * n * 20)
+            sign, logdet = np.linalg.slogdet(a.astype(np.complex128 if not real else np.float64))
+            s2, l2 = pc.slogdet(A)
+            np.testing.assert_allclose(float(l2), logdet, rtol=0, atol=tol * n)
+            np.testing.assert_allclose(complex(s2), sign, atol=tol * n)
+    # A zero first column (a zero pivot at the start) and a zero pivot inside a later block.
+    for n, z in [(40, 0), (100, 70), (150, 149)]:
+        a = rand(n, n)
+        a[:, z] = 0
+        with pytest.raises(np.linalg.LinAlgError):
+            pc.solve(pc.matrix(a), pc.matrix(rand(n, 1)))
+        assert complex(pc.det(pc.matrix(a))) == 0
+        p, l, u = (to_np(x) for x in pc.lu(pc.matrix(a)))
+        np.testing.assert_allclose(p @ l @ u, a, atol=tol * n)
+    # The pivot is the first largest |a| (|re| + |im| for complex): the permutation of getrf.
+    a = np.array([[1, 2, 3], [4, 5, 6], [4, 9, 1]]).astype(dtype)
+    p = to_np(pc.lu(pc.matrix(a))[0])
+    np.testing.assert_array_equal(p[:, 0], [0, 1, 0])

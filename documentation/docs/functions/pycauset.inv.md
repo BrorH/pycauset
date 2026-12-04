@@ -7,7 +7,8 @@ pycauset.inv(a)
 
 The inverse of a square matrix (NumPy's `linalg.inv`). `invert` is element-wise NOT.
 
-NumPy's algorithm: LU with partial pivoting (`?getrf` and triangular solves on A X = I).
+NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
+triangular solves on A X = I).
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,

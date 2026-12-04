@@ -19,7 +19,7 @@ namespace pycauset {
 //   identity:            s^n (one pivot value repeated), O(1) work
 //   diagonal, triangular: the diagonal is the pivots (no factorisation), O(n) typed reads; a
 //                        strict triangle (no stored diagonal) is singular
-//   otherwise:           ?getrf in NumPy's LAPACK dtype (float16/float32 in single precision),
+//   otherwise:           LU (LuFactor.hpp) in NumPy's LAPACK dtype (float16/float32 in single precision),
 //                        after convert (the shared typed reader) for any other dtype, view or
 //                        structure.
 // Replaces a kernel that read every element through the virtual accessor into a float64 /

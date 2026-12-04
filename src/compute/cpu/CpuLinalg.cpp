@@ -25,6 +25,7 @@
 #include "pycauset/vector/DenseVector.hpp"
 
 #include "CpuKernelsCommon.hpp"
+#include "LuFactor.hpp"
 
 namespace pycauset {
 namespace {
@@ -245,7 +246,7 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     return true;
 }
 
-// --- LU with partial pivoting (?getrf): A = P L U, P m x m (real), L m x k unit lower, U k x n.
+// --- LU with partial pivoting (LuFactor.hpp, ?getrf's result): A = P L U, P m x m (real), L m x k unit lower, U k x n.
 // A singular A still factors (U has a zero pivot), as SciPy's lu.
 template <typename T>
 bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
@@ -255,14 +256,18 @@ bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
     const lapack_int k = std::min(m, n);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
-    debug_trace::set_last("cpu.lu.getrf");
+    debug_trace::set_last("cpu.lu");
     if (k > 0) {
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgetrf(LAPACK_ROW_MAJOR, m, n, a.data(), n, ipiv.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgetrf(LAPACK_ROW_MAJOR, m, n, a.data(), n, ipiv.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cgetrf(LAPACK_ROW_MAJOR, m, n, a.data(), n, ipiv.data());
-        else info = LAPACKE_zgetrf(LAPACK_ROW_MAJOR, m, n, a.data(), n, ipiv.data());
+        // The factorization works on columns: A's transpose in and out (as LAPACKE's row-major
+        // interface did), O(mn) next to the O(mn min(m, n)) factorization.
+        std::vector<T> c(a.size());
+        for (lapack_int i = 0; i < m; ++i)
+            for (lapack_int j = 0; j < n; ++j) c[static_cast<size_t>(j) * m + i] = a[static_cast<size_t>(i) * n + j];
+        info = lu_factor<T>(m, n, c.data(), m, ipiv.data());
+        for (lapack_int i = 0; i < m; ++i)
+            for (lapack_int j = 0; j < n; ++j) a[static_cast<size_t>(i) * n + j] = c[static_cast<size_t>(j) * m + i];
     }
-    if (info < 0) throw std::runtime_error("lu: illegal argument to ?getrf");
+    (void)info;  // a zero pivot: A is singular and still factored
     T* u = out_matrix<T>(um, "lu").data();
     for (lapack_int i = 0; i < k; ++i)
         for (lapack_int j = 0; j < n; ++j) u[i * n + j] = j >= i ? a[i * n + j] : T(0);
@@ -279,7 +284,7 @@ bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
     return true;
 }
 
-// --- LU pivots for det / slogdet (?getrf): the diagonal of U and the permutation's parity.
+// --- LU pivots for det / slogdet (LuFactor.hpp): the diagonal of U and the permutation's parity.
 template <typename T>
 bool pivots_t(const MatrixBase& in, LuPivots& out) {
     std::vector<T> a;
@@ -287,15 +292,12 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
     const lapack_int n = static_cast<lapack_int>(in.rows());
     std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
     lapack_int info = 0;
-    debug_trace::set_last("cpu.det.getrf");
+    debug_trace::set_last("cpu.det.lu");
     if (n > 0) {
         // The LU of A^T (column-major on the buffer): det(A^T) = det(A), no transposes.
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgetrf(LAPACK_COL_MAJOR, n, n, a.data(), n, ipiv.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgetrf(LAPACK_COL_MAJOR, n, n, a.data(), n, ipiv.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cgetrf(LAPACK_COL_MAJOR, n, n, a.data(), n, ipiv.data());
-        else info = LAPACKE_zgetrf(LAPACK_COL_MAJOR, n, n, a.data(), n, ipiv.data());
+        info = lu_factor<T>(n, n, a.data(), n, ipiv.data());
     }
-    if (info < 0) throw std::runtime_error("det: illegal argument to ?getrf");  // info > 0: an exact zero pivot
+    (void)info;  // > 0: an exact zero pivot, which the diagonal of U shows
     out.pivots.resize(n);
     out.odd_permutation = false;
     for (lapack_int i = 0; i < n; ++i) {

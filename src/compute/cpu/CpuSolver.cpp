@@ -56,6 +56,7 @@
 #endif
 
 #include "CpuKernelsCommon.hpp"
+#include "LuFactor.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -530,17 +531,14 @@ void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBa
 namespace {
 // A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
 // pivoting, NumPy's solve) without LAPACKE's row-major transposes of A, B and X. The row-major
-// A buffer is the column-major A^T: ?getrf factors it in place, A^T = P L U. Then
+// A buffer is the column-major A^T: the LU (LuFactor.hpp) factors it in place, A^T = P L U. Then
 // A X = B  <=>  X^T P L U = B^T, and the row-major B buffer is the column-major B^T (nrhs x n):
 // two right-sided triangular solves (U, then unit L) leave X^T P, and applying the row
-// interchanges in reverse gives X^T, i.e. X row-major. No copy besides A's (getrf
+// interchanges in reverse gives X^T, i.e. X row-major. No copy besides A's (the LU
 // overwrites it) and B's into X.
 template <typename T>
-lapack_int getrf_transposed(lapack_int n, T* a, lapack_int* ipiv) {
-    if constexpr (std::is_same_v<T, double>) return LAPACKE_dgetrf(LAPACK_COL_MAJOR, n, n, a, n, ipiv);
-    else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgetrf(LAPACK_COL_MAJOR, n, n, a, n, ipiv);
-    else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgetrf(LAPACK_COL_MAJOR, n, n, a, n, ipiv);
-    else return LAPACKE_cgetrf(LAPACK_COL_MAJOR, n, n, a, n, ipiv);
+lapack_int lu_transposed(lapack_int n, T* a, lapack_int* ipiv) {
+    return lu_factor<T>(n, n, a, n, ipiv);  // LuFactor.hpp: ?getrf's result
 }
 
 // B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n).
@@ -564,16 +562,15 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
     // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
-    debug_trace::set_last("cpu.solve.getrf_trsm");
+    debug_trace::set_last("cpu.solve.lu_trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
-    std::vector<T> wa(A->data(), A->data() + n * n);  // getrf overwrites A with its LU factors
+    std::vector<T> wa(A->data(), A->data() + n * n);  // the LU overwrites A with its factors
     std::vector<lapack_int> ipiv(std::max<uint64_t>(n, 1));
     T* xp = X->data();
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0) return true;
-    const lapack_int info = getrf_transposed<T>((lapack_int)n, wa.data(), ipiv.data());
+    const lapack_int info = lu_transposed<T>((lapack_int)n, wa.data(), ipiv.data());
     if (info > 0) throw pycauset::linalg_error("solve: matrix is singular (zero pivot at " + std::to_string(info) + ")");
-    if (info < 0) throw std::runtime_error("solve: illegal argument to getrf");
     if (nrhs == 0) return true;
     trsm_right<T>(CblasUpper, CblasNonUnit, (int)nrhs, (int)n, wa.data(), xp);
     trsm_right<T>(CblasLower, CblasUnit, (int)nrhs, (int)n, wa.data(), xp);

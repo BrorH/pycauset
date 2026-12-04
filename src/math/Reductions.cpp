@@ -2,6 +2,9 @@
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <immintrin.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -955,10 +958,109 @@ __attribute__((target("avx2"))) void minmax_span_avx2(const T* __restrict p, uin
     onan = onan || nan;
 }
 #endif
+#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
+#define PYCAUSET_HAS_LANE_MINMAX 1
+// MSVC leaves the floating-point loop of minmax_span scalar (0.9 ns an element: float32 max of
+// 2^20 elements 0.86 ms, NumPy 0.08), so there the same loop is written over SSE2 or AVX lanes
+// (MSVC compiles AVX intrinsics without an /arch switch; chosen at run time). MINPS(v, lo) is
+// `v < lo ? v : lo` and MAXPS(v, hi) is `v > hi ? v : hi`, lane by lane: the scalar loop's
+// selects, nan handling included.
+namespace minmax_lanes {
+struct Sse2F {
+    using T = float; using V = __m128; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm_loadu_ps(p); }
+    static void store(T* p, V a) { _mm_storeu_ps(p, a); }
+    static V set(T x) { return _mm_set1_ps(x); }
+    static V mn(V a, V b) { return _mm_min_ps(a, b); }
+    static V mx(V a, V b) { return _mm_max_ps(a, b); }
+    static V add(V a, V b) { return _mm_add_ps(a, b); }
+    static V sub(V a, V b) { return _mm_sub_ps(a, b); }
+};
+struct Sse2D {
+    using T = double; using V = __m128d; static constexpr uint64_t n = 2;
+    static V load(const T* p) { return _mm_loadu_pd(p); }
+    static void store(T* p, V a) { _mm_storeu_pd(p, a); }
+    static V set(T x) { return _mm_set1_pd(x); }
+    static V mn(V a, V b) { return _mm_min_pd(a, b); }
+    static V mx(V a, V b) { return _mm_max_pd(a, b); }
+    static V add(V a, V b) { return _mm_add_pd(a, b); }
+    static V sub(V a, V b) { return _mm_sub_pd(a, b); }
+};
+struct AvxF {
+    using T = float; using V = __m256; static constexpr uint64_t n = 8;
+    static V load(const T* p) { return _mm256_loadu_ps(p); }
+    static void store(T* p, V a) { _mm256_storeu_ps(p, a); }
+    static V set(T x) { return _mm256_set1_ps(x); }
+    static V mn(V a, V b) { return _mm256_min_ps(a, b); }
+    static V mx(V a, V b) { return _mm256_max_ps(a, b); }
+    static V add(V a, V b) { return _mm256_add_ps(a, b); }
+    static V sub(V a, V b) { return _mm256_sub_ps(a, b); }
+};
+struct AvxD {
+    using T = double; using V = __m256d; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm256_loadu_pd(p); }
+    static void store(T* p, V a) { _mm256_storeu_pd(p, a); }
+    static V set(T x) { return _mm256_set1_pd(x); }
+    static V mn(V a, V b) { return _mm256_min_pd(a, b); }
+    static V mx(V a, V b) { return _mm256_max_pd(a, b); }
+    static V add(V a, V b) { return _mm256_add_pd(a, b); }
+    static V sub(V a, V b) { return _mm256_sub_pd(a, b); }
+};
+}  // namespace minmax_lanes
+
+// minmax_span over the lanes of L, two accumulators of each kind; the tail and the lanes'
+// merge in the scalar form.
+template <typename L>
+void minmax_span_lanes(const typename L::T* p, uint64_t n, typename L::T& olo, typename L::T& ohi, bool& onan) {
+    using T = typename L::T;
+    T lo = olo, hi = ohi, bad = 0;
+    uint64_t k = 0;
+    if (n >= 2 * L::n) {
+        auto l0 = L::set(lo), l1 = l0, h0 = L::set(hi), h1 = h0, b0 = L::set(T(0)), b1 = b0;
+        for (; k + 2 * L::n <= n; k += 2 * L::n) {
+            const auto v0 = L::load(p + k), v1 = L::load(p + k + L::n);
+            l0 = L::mn(v0, l0);
+            l1 = L::mn(v1, l1);
+            h0 = L::mx(v0, h0);
+            h1 = L::mx(v1, h1);
+            b0 = L::add(b0, L::sub(v0, v0));
+            b1 = L::add(b1, L::sub(v1, v1));
+        }
+        T tl[8], th[8], tb[8];
+        L::store(tl, L::mn(l0, l1));
+        L::store(th, L::mx(h0, h1));
+        L::store(tb, L::add(b0, b1));
+        for (uint64_t j = 0; j < L::n; ++j) {
+            lo = tl[j] < lo ? tl[j] : lo;
+            hi = hi < th[j] ? th[j] : hi;
+            bad += tb[j];
+        }
+    }
+    for (; k < n; ++k) {
+        const T v = p[k];
+        lo = v < lo ? v : lo;
+        hi = hi < v ? v : hi;
+        bad += v - v;
+    }
+    bool nan = false;
+    if (bad != bad)
+        for (uint64_t j = 0; j < n && !nan; ++j) nan = p[j] != p[j];
+    olo = lo;
+    ohi = hi;
+    onan = onan || nan;
+}
+#endif
 template <typename T>
 auto pick_minmax_span() -> void (*)(const T*, uint64_t, T&, T&, bool&) {
 #ifdef PYCAUSET_HAS_AVX2_MINMAX
     if (cpu_detail::cpu_has_avx2()) return minmax_span_avx2<T>;
+#endif
+#ifdef PYCAUSET_HAS_LANE_MINMAX
+    if constexpr (std::is_same_v<T, float>) {
+        return cpu_detail::cpu_has_avx2() ? minmax_span_lanes<minmax_lanes::AvxF> : minmax_span_lanes<minmax_lanes::Sse2F>;
+    } else if constexpr (std::is_same_v<T, double>) {
+        return cpu_detail::cpu_has_avx2() ? minmax_span_lanes<minmax_lanes::AvxD> : minmax_span_lanes<minmax_lanes::Sse2D>;
+    }
 #endif
     return minmax_span<T>;
 }

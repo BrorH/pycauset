@@ -244,7 +244,7 @@ def main(argv=None) -> None:
             rows = [r for r in json.load(f) if r["op"] not in only] + rows
     with open(path, "w") as f:
         json.dump(rows, f, separators=(",", ":"))
-    with open(os.path.join(OUT, f"TIMING{tag.upper()}.md"), "w") as f:
+    with open(os.path.join(OUT, f"TIMING{tag.upper()}.md"), "w", encoding="utf-8") as f:
         f.write(render(rows, overhead))
     ok = [r for r in rows if "speed" in r]
     print(f"{len(ok)} timed, {sum(r['speed'] < 0.9 for r in ok)} below 0.9x NumPy, "

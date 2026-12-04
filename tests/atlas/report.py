@@ -34,7 +34,7 @@ def main(argv=None) -> None:
             f.write(snapshot.encode())
     with open(os.path.join(OUT, "atlas_full.json"), "w") as f:
         json.dump([dataclasses.asdict(c) for c in cells], f, separators=(",", ":"))
-    with open(os.path.join(OUT, "ATLAS.md"), "w") as f:
+    with open(os.path.join(OUT, "ATLAS.md"), "w", encoding="utf-8") as f:
         f.write(render(cells))
     print(summary_line(cells))
 

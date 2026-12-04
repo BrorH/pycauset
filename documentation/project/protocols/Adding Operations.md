@@ -101,7 +101,7 @@ there is no element-by-element path; a contract violation there is a `std::logic
   `convert(a, lapack_dtype(...))`; the kernel is one LAPACK template over float, double,
   complex<float>, complex<double> whose contract is "plain dense in the LAPACK dtype"
   (`compute/cpu/CpuLinalg.cpp` is the pattern: `?syevd`/`?heevd`, `?geev`, `?potrf`,
-  `?geqrf`, `?getrf`). Single precision stays single precision, as in NumPy.
+  `?gelqf`; the LU is `LuFactor.hpp`). Single precision stays single precision, as in NumPy.
 - Integer arithmetic: element-wise `+ - *` between arrays does not wrap (the value-bounds dtype,
   `math/ValueBounds.hpp`; DType System §5.1); reductions that change magnitude (matmul)
   raise `OverflowError` on overflow of the result dtype (DType System).
