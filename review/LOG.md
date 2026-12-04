@@ -3211,3 +3211,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `eigvals_skew` (0.85-0.88 at n = 1000, 0.91-0.96 at 3000: 106 ms against 93), and `iD @ v`
   at n = 1000 (0.42-0.70; 2.6-3.0x at n = 3000). complex64 spectra 1.8-2.2x. Nothing changed
   for them (the real skew solver is after R1).
+- **Item 7(b) started: 23 of the audit's 57 claims corrected** (Matrix Guide 11, Vector Guide
+  7, Linear Algebra Operations 5), each checked by running it first (rectangular identity,
+  `zeros` defaults to float64, causal @ causal is an int8 / int16 / int32 triangle, offset
+  views pass inv / matmul / qr / lu, `lu` of a 3 x 5 matrix, the `.part` staging file, vector
+  casts, `v.T` shares storage, integer dot raises past 64 bits, outer's dtypes,
+  `solve_triangular` is `solve`'s answer). The doc-snippet tests and mkdocs --strict pass.

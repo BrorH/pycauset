@@ -90,7 +90,9 @@ are timing-based: rerun them alone if they fail on a loaded machine.
   full spectrum at parity (0.85-1.02x, same LAPACK), `iD @ v` at n = 1000 0.4-0.7x
   (BENCHMARKS.md). Whether that meets R1's box is the maintainer's reading.
 - **Docs:** the sampled audit (LOG.md, "Documentation audit": 57 wrong or stale claims of 396
-  in 25 pages) is the work list of R1.md item 7; nothing of it is fixed. Left behind by
+  in 25 pages) is the work list of R1.md item 7. Fixed in session 16, each claim checked
+  against the engine first: the Matrix Guide (11), Vector Guide (7) and Linear Algebra
+  Operations (5); the other 34 listed claims and parts (a), (c)-(f) are open. Left behind by
   session 15: Compute Architecture (the lane kernels), Memory and Data (kernel scratch buffers
   from the pool). Session 16 left nothing behind (Build System.md and CLAUDE.md describe the
   comparison units as they are).
@@ -104,7 +106,7 @@ are timing-based: rerun them alone if they fail on a loaded machine.
 2. **The maintainer's two answers** (section 8), and what follows from them.
 3. **Item 7, the docs truth pass:** the largest piece left, about one session, on either
    machine; R1.md item 7 has its six parts in order ((a) the pages agents read first, (b) the
-   57 listed claims, (c) the unsampled pages, (d) what the internals pages do not describe,
+   57 listed claims (23 done), (c) the unsampled pages, (d) what the internals pages do not describe,
    (e) README / BENCHMARKS re-measured: "Current numbers" is a 2026-11-27 Linux table, (f)
    the release lines).
 4. **On the Windows machine, when a session is there:** a clean MSVC build timed (CPU-seconds,
