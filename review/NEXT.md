@@ -71,17 +71,19 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   changes the packed matrix-vector kernel and the diagonal reader. macOS is out of R1 (its
   job fails as on every run since a937d8a, information only).
 - **Session 15's commits:** `git log edd2eed^..` (LOG.md has each with its numbers).
-- **Windows gates on the last commit:** engine + blockmatrix 7,395 passed / 13 skipped; lazy
-  off (tests/engine) 7,267 / 68; atlas 48; ruff, stub, mkdocs clean; builds with VS 18 too.
-  **Linux gates: CI only**.
+- **Windows gates on the last commit:** engine + blockmatrix 7,400 passed / 13 skipped; lazy off (tests/engine)
+  7,272 / 68; atlas 48; ruff, stub, mkdocs clean; builds with VS 18 too. **Linux gates: CI only**.
 - **Item 6, per machine:** **Windows passes** (TIMING_WIN.md: no operation below the median,
   lowest `diagonal` 0.97; no fast-tier cell below 0.5x of 9,063; 293 in the first run). The
   table is a full run on 11e4728 with `diagonal`, `matvec`, `vecmat` re-timed on the last
-  commit; a full rerun would confirm it in one piece (62 min). Two cells sit at 0.52 (§8).
+  commit; a full rerun would confirm it in one piece (62 min). The lowest cell is at 0.52 (§8).
   Linux TIMING.md: medians pass, 117 cells below 0.5x (an upper bound: 29 of 43 ops not
   re-timed since session 14's fixes, none of session 15's work is in it).
+- **Workloads:** `benchmarks/causal.py` rerun here on f7efa2a (BENCHMARKS.md's table, the
+  README's range): 42 rows, none below NumPy, geometric mean 19x.
 - R1 boxes checked: Out of core (item 4 is done), Readable code, Installs. Open: Correct (a
-  green sanitizer run on the last commit), Fast tier (Linux), Workloads, Build, Honest docs.
+  green sanitizer run on the last commit), Fast tier (Linux), Workloads (Linux), Build, Honest
+  docs.
 
 ## 7. Next, in order (R1.md §6)
 1. **Check CI** on the last push (Windows compiles with VS 18; the sanitizers).
@@ -91,8 +93,8 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
    LuFactor.hpp are the knobs), the complex scalar compares, the diagonal reader. Then the
    cells left there: the maintainer's answers (§8), `GATE_EXCEPTIONS` (an exception names its
    machine) or kernel work.
-3. **Item 2 / workloads box:** `benchmarks/causal.py` rerun on both machines (BENCHMARKS.md's
-   table is the Windows machine on 2026-12-03; the Linux column does not exist yet).
+3. **Item 2 / workloads box:** `benchmarks/causal.py` on the Linux VM (BENCHMARKS.md's table
+   is the Windows machine, 2026-12-04; there is no Linux one yet).
 4. **Item 7:** the docs truth pass (README / BENCHMARKS claims re-measured; "Current numbers"
    in BENCHMARKS.md is a 2026-11-27 Linux table). **Item 3:** compile cost (the comparison
    units). **Item 8:** the release decision is the maintainer's.
@@ -107,9 +109,9 @@ are timing-based and fail on a loaded or slow VM: rerun them alone.
   - *`diagonal` as a copy* (NumPy returns a view). Windows: median 0.97 (2.5-6 us a call;
     NumPy's view 0.65, view + copy 1.8-3.0): what is left is the per-call cost below.
 - **Windows cells nearest the floor** (LOG.md; a rerun could move them): `diagonal(A.T, 1)` of
-  integer antisymmetric matrices 0.52-0.62 (the integer view rule per element under the
-  factor -1: decide the factor once per span, as the complex span form does) and `eigvals` of
-  a bool identity under a float factor 0.52 (1.3 ms at n = 384: it should be its diagonal).
+  integer antisymmetric matrices 0.52-0.62 (the mirror and the integer view rule per element
+  under the factor -1), int8 antisymmetric `eq` / `lt` 0.56-0.61, int64 `max` of triangles
+  and symmetric matrices 0.60-0.62. 7 cells below 0.6.
 - **MSVC leaves float reductions and interleaved complex loops scalar:** written over lanes
   where it mattered (`minmax_lanes`, `fused_lanes`: intrinsics, no FMA). A complex or
   reduction kernel at half NumPy's speed on Windows and not on Linux is this.

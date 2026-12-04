@@ -880,10 +880,12 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
 #undef PYCAUSET_TRY_DIAG
     // An identity under a zero-preserving op that is not a factor view (an integer identity
     // * 0.5 or / 2, float64; I + 0): the diagonal of n values. It was a dense n x n result
-    // (`pc.identity(n, dtype="int32") * 2` was 4 n^2 bytes).
+    // (`pc.identity(n, dtype="int32") * 2` was 4 n^2 bytes; a bool identity's stayed one after
+    // that: `pc.identity(n, dtype=bool) * 2.5` was 8 n^2 bytes).
 #define PYCAUSET_TRY_IDENT(T)                                                              \
     if (auto* m = dynamic_cast<const IdentityMatrix<T>*>(&a); m && plain && !a.is_subview())  \
         return run<R, T>(*m, a, op, s, false, false, keep_structure);
+    PYCAUSET_TRY_IDENT(bool)
     PYCAUSET_TRY_IDENT(int8_t) PYCAUSET_TRY_IDENT(int16_t) PYCAUSET_TRY_IDENT(int32_t) PYCAUSET_TRY_IDENT(int64_t)
     PYCAUSET_TRY_IDENT(float) PYCAUSET_TRY_IDENT(double)
     PYCAUSET_TRY_WIDENING(PYCAUSET_TRY_IDENT)

@@ -22,29 +22,29 @@ the same machine only; BLAS timings differ a lot between machines and OpenBLAS b
 ## Causal-set workloads (R1)
 
 `python benchmarks/causal.py --n 2000 8000 20000 --eig-n 1000 3000` on Windows 11, i9-10850K
-(10 cores, AVX2), 32 GB, MSVC build, NumPy 2.4.0 with its OpenBLAS, 2026-12-03. Order rows:
+(10 cores, AVX2), 32 GB, MSVC build, NumPy 2.4.0 with its OpenBLAS, 2026-12-04. Order rows:
 a causal set sprinkled into the 4D Minkowski diamond. Pauli-Jordan rows: iD = (i/2)(C - C^T)
 of a 2D sprinkle. Ratio = NumPy time / PyCauset time; best of 3 (eigensolvers: one run).
 
 | operation | n = 2000 | n = 8000 | n = 20,000 | NumPy route |
 |---|---|---|---|---|
-| sprinkle | 154x | 289x | 305x | rejection sampling, blocked broadcast |
-| relation count (Myrheim-Meyer's input) | 1.4x | 17x | 25x | `count_nonzero` on bool |
-| links | 70x | 194x | 340x | float32 sgemm, mask |
-| `C @ C` (interval sizes) | 21x | 34x | 39x | float32 sgemm |
-| `C @ C @ C` (3-chains) | 14x | 12x | 10x | float64 dgemm (counts pass 2^24) |
-| future sizes (row sums) | 15x | 47x | 62x | `sum(axis=1)` on bool |
-| longest chain / layers | 21-27x | 143-152x | 258-295x | loop of vector ops |
+| sprinkle | 129x | 290x | 341x | rejection sampling, blocked broadcast |
+| relation count (Myrheim-Meyer's input) | 1.9x | 24x | 24x | `count_nonzero` on bool |
+| links | 84x | 317x | 528x | float32 sgemm, mask |
+| `C @ C` (interval sizes) | 20x | 36x | 37x | float32 sgemm |
+| `C @ C @ C` (3-chains) | 14x | 16x | 12x | float64 dgemm (counts pass 2^24) |
+| future sizes (row sums) | 14x | 42x | 49x | `sum(axis=1)` on bool |
+| longest chain / layers | 22-26x | 132-143x | 214-231x | loop of vector ops |
 
 | Pauli-Jordan | n = 1000 | n = 3000 | NumPy route |
 |---|---|---|---|
-| build iD (a view over C's bits) | 263x | 1636x | dense complex128 |
-| build iD, stored (packed antisymmetric) | 21x | 15x | dense complex128 |
-| iD @ v | 1.9x | 9.6x | dense complex128 gemv |
-| eigvalsh, complex128 / complex64 | 1.31x / 1.70x | 1.16x / 2.12x | `np.linalg.eigvalsh` |
-| eigh, complex128 / complex64 | 1.31x / 1.63x | 1.06x / 2.16x | `np.linalg.eigh` |
-| eigvals_skew (all) | 1.41x | 1.17x | `np.linalg.eigvalsh(iD)` |
-| top 20 eigenvalues (Krylov on the bits) | 2.0x | 19x | `scipy.sparse.linalg.eigsh`, dense iD |
+| build iD (a view over C's bits) | 238x | 1631x | dense complex128 |
+| build iD, stored (packed antisymmetric) | 17x | 15x | dense complex128 |
+| iD @ v | 2.1x | 11x | dense complex128 gemv |
+| eigvalsh, complex128 / complex64 | 1.45x / 1.80x | 1.18x / 2.41x | `np.linalg.eigvalsh` |
+| eigh, complex128 / complex64 | 1.25x / 1.65x | 1.06x / 2.33x | `np.linalg.eigh` |
+| eigvals_skew (all) | 1.40x | 1.16x | `np.linalg.eigvalsh(iD)` |
+| top 20 eigenvalues (Krylov on the bits) | 2.8x | 17x | `scipy.sparse.linalg.eigsh`, dense iD |
 
 Where the ratios are near 1, both sides run the same LAPACK routine (`?heevd`): PyCauset's
 full Pauli-Jordan spectrum is at NumPy's speed, not beyond it. (On this machine NumPy's

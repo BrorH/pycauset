@@ -7417,3 +7417,60 @@ def test_complex64_diagonals_are_read_as_complex64():
                 np.testing.assert_array_equal(got, np.diagonal(whole, k),
                                               err_msg=f"{type(m).__name__} view {q} offset {k}")
             assert pc.trace(X) == pytest.approx(complex(np.trace(whole.astype(np.complex128))), rel=1e-5, abs=1e-5)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
+def test_eigvals_of_diagonal_classes_check_only_their_diagonal(dtype):
+    # eigvals of a float or complex diagonal or identity matrix read every row to look for an
+    # inf or nan before taking the diagonal (0.64-1.3 ms at n = 384, NumPy 0.5-0.9; the integer
+    # ones 3 us): such a matrix has no elements but its diagonal's, so only those are checked.
+    # Values under every view; a non-finite diagonal entry or factor still raises, as NumPy.
+    n = 41
+    rng = np.random.default_rng(53)
+    np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+    vals = rng.standard_normal(n).astype(np_dt)
+    if np_dt.kind == "c":
+        vals = (vals + 1j * rng.standard_normal(n)).astype(np_dt)
+    D = pc.DiagonalMatrix(n, dtype=dtype)
+    for i in range(n):
+        D[i, i] = vals[i].item()
+    eye = pc.IdentityMatrix(n, dtype=dtype)
+    views = [D, D.T, 2.5 * D, eye, 2.5 * eye, -eye] + ([D.conj(), (1 - 2j) * D, 2j * eye] if np_dt.kind == "c" else [])
+    for q, X in enumerate(views):
+        got = pc.eigvals(X)
+        assert pc._debug_last_kernel_trace() == "eigvals.diagonal", q
+        ref = np.diagonal(to_np(X))
+        assert got.dtype == ("complex_float32" if "32" in dtype else "complex_float64"), q
+        np.testing.assert_array_equal(to_np(got).ravel(), ref.astype(to_np(got).dtype), err_msg=f"view {q}")
+    for bad in (float("inf"), float("nan")):
+        B = pc.DiagonalMatrix(n, dtype=dtype)
+        for i in range(n):
+            B[i, i] = vals[i].item()
+        B[n // 2, n // 2] = bad
+        with pytest.raises(np.linalg.LinAlgError):
+            pc.eigvals(B)
+    for X in (float("inf") * D, float("inf") * eye):
+        with pytest.raises(np.linalg.LinAlgError):
+            pc.eigvals(X)
+
+
+def test_bool_identity_scalar_ops_keep_a_diagonal():
+    # A bool identity under a scalar op that keeps zeros (I * 2.5, I / 2, I * (1 + 2j)) was
+    # written out dense, 8 n^2 bytes, where the integer and float identities give a diagonal of n
+    # values (the rule listed every dtype but bool); eigvals of it was then a dense solve
+    # (1.3 ms at n = 384, NumPy 0.69). Classes and values; an op that fills the zeros is dense.
+    n = 9
+    eye, e = pc.IdentityMatrix(n, dtype=bool), np.eye(n, dtype=bool)
+    for q, (f, dt) in enumerate([(lambda m: m * 2.5, np.float64), (lambda m: 2.5 * m.T, np.float64),
+                                 (lambda m: m / 2, np.float64), (lambda m: m * (1 + 2j), np.complex128),
+                                 (lambda m: m * 0.0, np.float64)]):
+        got = f(eye)
+        assert isinstance(got, pc.DiagonalMatrix), (q, type(got).__name__)
+        assert to_np(got).dtype == dt, q
+        np.testing.assert_array_equal(to_np(got), f(e), err_msg=f"op {q}")
+    assert pc.eigvals(eye * 2.5).dtype == "complex_float64"
+    assert pc._debug_last_kernel_trace() == "eigvals.diagonal"
+    np.testing.assert_array_equal(to_np(pc.eigvals(eye * 2.5)).ravel(), np.full(n, 2.5 + 0j))
+    filled = eye + 1.5
+    assert isinstance(filled, pc.DenseMatrix)
+    np.testing.assert_array_equal(to_np(filled), e + 1.5)

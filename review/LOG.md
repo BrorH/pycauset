@@ -2965,3 +2965,25 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   element under the factor -1) and `eigvals` of a bool identity under a float factor 0.52
   (1.31 ms, NumPy 0.69, n = 384); then int8 antisymmetric `eq` / `lt` 0.56-0.61 and int64
   `max` of triangles and symmetric matrices 0.60-0.62. 8 cells below 0.6, 60 below 0.7.
+- **The causal-set workloads rerun on the Windows machine** (`benchmarks/causal.py --n 2000
+  8000 20000 --eig-n 1000 3000`, the engine of f7efa2a, 11 minutes): 42 rows, none below
+  NumPy, geometric mean 19x. BENCHMARKS.md's table is this run. Against the 2026-12-03 table:
+  links 70 / 194 / 340x -> 84 / 317 / 528x, relation count 1.4 / 17 / 25x -> 1.9 / 24 / 24x,
+  `iD @ v` 1.9 / 9.6x -> 2.1 / 11x, top-20 Krylov 2.0 / 19x -> 2.8 / 17x; sprinkle (129 /
+  290 / 341x), `C @ C` (20 / 36 / 37x), 3-chains (14 / 16 / 12x), row sums, chains and layers
+  within the run-to-run spread of the NumPy side. The README's range for the order rows was
+  10-340x: 10-500x now (lowest 11.6x, 3-chains at n = 20,000; highest 528x, links).
+- **`eigvals` of a diagonal or identity matrix checks only its diagonal.** The structure rule
+  (the eigenvalues are the diagonal) first scanned every row of a float or complex matrix for
+  an inf or nan, as the dense solve raises for one: n row reads, 0.64-1.3 ms at n = 384 (NumPy
+  0.5-0.9; the integer classes, which skip the scan, 3 us). A diagonal or identity matrix has
+  no other elements than its diagonal's (the off-diagonal zeros are structural: 0 under a
+  finite factor, and a non-finite factor is refused before), so the diagonal just read is
+  what is checked; a triangle keeps the scan. 5-6 us (130-370x NumPy), ~50 cells. Test:
+  `test_eigvals_of_diagonal_classes_check_only_their_diagonal`.
+- **A bool identity under a scalar op keeps a diagonal.** The scalar kernel's identity rule
+  (an op that keeps zeros and is not a factor view gives a diagonal of n values) listed every
+  dtype but bool: `pc.identity(n, dtype=bool) * 2.5` was a dense n x n float64 matrix, and
+  everything after it worked on that (`eigvals` 1.3 ms at n = 384, the cell at 0.52x). One
+  line; `I * 2.5`, `I / 2`, `I * (1 + 2j)` of a bool identity are DiagonalMatrix now (5 us for
+  `eigvals`). Test: `test_bool_identity_scalar_ops_keep_a_diagonal`.

@@ -555,24 +555,32 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         const Structure st = in.get_structure();
         const std::complex<double> f = in.get_scalar();
         // (Any inf / nan element raises, as NumPy and the dense solve: an O(n^2) scan of the
-        // logical elements for float and complex dtypes, which is still far below O(n^3).)
+        // logical elements of a float or complex triangle, which is still far below O(n^3).
+        // A diagonal or identity matrix has no other elements than its diagonal's, which
+        // `diagonal_finite` checks: the scan of its rows was the whole cost, 0.64-1.3 ms at
+        // n = 384, NumPy 0.5-0.9.)
+        const bool int_values = is_integer_or_bit(in.get_data_type());
+        auto finite = [](std::complex<double> z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); };
         auto all_finite = [&]() {
-            if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
-            if (is_integer_or_bit(in.get_data_type())) return true;
+            if (!finite(f)) return false;
+            if (int_values || st != Structure::TRIANGULAR) return true;
             const uint64_t rows = in.rows(), cols = in.cols();
             std::vector<std::complex<double>> buf(cols);
             for (uint64_t i = 0; i < rows; ++i) {
                 if (!read_rows(in, i, i + 1, buf.data())) return false;
                 for (const auto& z : buf)
-                    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return false;
+                    if (!finite(z)) return false;
             }
             return true;
+        };
+        auto diagonal_finite = [&](const std::vector<std::complex<double>>& d) {
+            return int_values || std::all_of(d.begin(), d.end(), finite);
         };
         if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) && !in.is_subview() &&
             all_finite()) {
             const uint64_t n = in.rows();
             std::vector<std::complex<double>> d(n);
-            if (n == 0 || read_diagonal(in, d.data())) {
+            if (n == 0 || (read_diagonal(in, d.data()) && diagonal_finite(d))) {
                 const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
                 auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
                 if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) {
