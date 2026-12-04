@@ -3175,3 +3175,31 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Test: `test_every_comparison_operator_through_every_row_kernel` (all six operators through
   each of the 15 kernel traces). Docs: Build System.md ("An operator in the row function"),
   CLAUDE.md (the rule). MSVC: not compiled here; the Windows CI job is its check.
+- **Sanitizers: 8071db0 green** (the run the handover started; finished before this session's
+  first push).
+- **Item 6, the packed matrix-vector cells, measured; nothing changed.** The VM's CPU is a
+  Sapphire Rapids Xeon: AVX-512 (NumPy reports X86_V4, AVX512_SPR; its OpenBLAS runs 512-bit
+  kernels), 2 MB of L2 per core. Symmetric `S @ v` against NumPy's dense gemv, best of 400,
+  microseconds (packed on 1 / 4 threads, NumPy):
+  float32 n = 512: 18 / 18, 10-14; n = 1024: 73-82 / 48, 14-30; n = 2048: 320-390 / 130-146,
+  169; n = 4096: 1,240-1,470 / 370-390, 690.
+  float64 n = 1024: 160-220 / 75-79, 41; n = 2048: 610 / 220, 335; n = 4096: 2,450-2,880 /
+  690-760, 1,440.
+  complex64 n = 1024: 363 / 191, 48; n = 2048: 1,240 / 461, 345; n = 4096: 4,410 / 1,333, 1,650.
+  So the atlas's n = 1024 is NumPy's best case here (float32 sgemv: 0.014 ns per element from
+  n = 724 to 1200, threaded, each thread's part in its own L2; 0.040 at n = 2048), and the
+  packed kernel is ahead from n = 2048 for real dtypes (1.2-1.9x) and from n = 4096 for
+  complex64. **Tried, as the handover asked: `target("avx2,fma")` and AVX-512 copies of
+  `fused4_real` / `fused4_complex`** (the same bodies, contraction on in those functions; the
+  512-bit code checked in the disassembly): complex64 20-35% faster at every size (n = 1024
+  191 -> 151, n = 4096 1,333 -> 1,070), real dtypes unchanged within the noise; no cell crosses
+  0.5x. Not kept (R1 first: it closes nothing and changes last digits). gdb samples of the
+  float32 kernel on one thread: 69% in the four-row loop, 14% in the driver (the groups'
+  corners), 5% in the merge of the chunk buffers; why a loop of 8 multiplies and 8 adds per
+  32 elements does not gain from fusing or widening is not explained (no `perf` on the VM).
+  The other real groups (int8 comparisons, `invert`, `outer`, `max` / `min`, `add` of bools,
+  `norm` under a factor: ~35 cells, 25-300 us a call) are operations where NumPy's own loops
+  run at memory speed with AVX-512 here (`max` of 2^20 int8: 12 us, 87 GB/s on one thread)
+  and PyCauset's are SSE2 / AVX2 on four threads; none of them is below 0.5x on the Windows
+  machine (AVX2, TIMING_WIN.md). Put to the maintainer: an exception for this CPU class, or
+  AVX-512 copies of those kernels (after R1 by the feature freeze, unless decided otherwise).
