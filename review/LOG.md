@@ -2810,4 +2810,31 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   conj 6.4, dense.T 5.1, identity 2.5; NumPy 1.2-1.5; dense plain 0.25): the scalar fast paths
   exclude complex dtypes. (4) float32 `(2.5 * T) == k` / `< k` of triangles 0.73-0.81 ms
   (NumPy 0.29-0.31).
+- **A sampling profiler for Windows** (`tools/win_sampler.py`): a second process suspends the
+  main thread every 2 ms and walks its stack with dbghelp (inside the process the sampler only
+  sees the GIL wait). With PDBs from a second build directory (`/Zi`, `/DEBUG /OPT:REF /OPT:ICF`:
+  Release code) it names the engine's functions. It settled the leads above:
+- **Per-call cost, part 1: GetSystemInfo on every new storage.** `MemoryMapper::open_file` asked
+  the allocation granularity each time, RAM storage included: two system calls, 16% of `v + v`
+  on 4-element vectors. Read once now. us per call, before -> after: v + v 2.77 -> 2.23,
+  m.copy() 3.16 -> 2.67, diagonal(m) 2.32 -> 1.84. What is left of `v + v` by leaf: the Windows
+  heap ~25% (RtlSizeHeap inside RtlAllocateHeap, RtlFreeHeap: ~10 small allocations a call),
+  pybind11's type lookups ~9% (`_std_type_info_hash`: MSVC hashes the type's name), Python
+  itself ~17%; `__RTDynamicCast` 1% (not the cause guessed above). Linux VM: 1.1 us.
+- **The view rule was a call per element under MSVC.** `logical_span` (ViewReadKernels.hpp)
+  relies on `__attribute__((flatten))`, which MSVC does not have: `view_value` was 41-47% of a
+  complex diagonal / trace under a factor or conjugation, its caller another 25%. `view_value`
+  and `complex_view` are `__forceinline` under MSVC only (`PYCAUSET_VIEW_INLINE`), and complex
+  spans go through `view_values` (the factor's case decided once). Build 224 s and core DLL
+  87.16 MB, both unchanged. us (NumPy): diagonal of 2.5 * complex64 14 -> 7 (4), complex128
+  trace of conj 11 -> 5-6 (6), float64 diagonals 5 -> 4 (4).
+- **Complex scalar comparisons.** `X.T >= k` of a complex dense matrix is `(X >= k).T` (it was
+  written out transposed as complex128 first): complex128 n = 1024 5.1 -> 0.25 ms (NumPy 1.45).
+  A complex diagonal or identity against a scalar is compared on its diagonal
+  (`compare_structured_scalar`'s diagonal case took real dtypes only): 6.0 / 2.5 -> 0.02 ms
+  (NumPy 1.2). Test: `test_complex_views_and_scalar_compares_match_numpy`. Left: complex packed
+  matrices (triangular, Hermitian, symmetric, antisymmetric) under conj / T / a factor against
+  a scalar, 4.4-6.5 ms (NumPy 1.3-1.5): the view is written out dense first (profile: the
+  mirrored half gathered by columns 20%, the view 11%, the compare 23%, the calling thread
+  yielding for the pool 33%); the plain ones take convert.packed_dense, 0.8-1.2 ms.
 

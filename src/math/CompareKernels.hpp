@@ -218,6 +218,18 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
             return r->transposed_clone();
         }
     }
+    // A transposed complex dense operand against a 1 x 1 one, the same way: X.T op k = (X op k)^T.
+    // (The scalar kernels read real dtypes transposed themselves; a complex one was written out
+    // transposed as complex128 first: complex128 X.T >= k at n = 1024 5.1 ms, X >= k 0.25.)
+    {
+        auto complex_t = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::DENSE && m.is_transposed() && !m.is_subview() && m.rows() * m.cols() > 1 &&
+                   is_complex_dtype(m.get_data_type());
+        };
+        auto one = [](const MatrixBase& m) { return m.rows() == 1 && m.cols() == 1; };
+        if (complex_t(a) && one(b)) return compare_unit(*a.transposed_clone(), b, op)->transposed_clone();
+        if (complex_t(b) && one(a)) return compare_unit(a, *b.transposed_clone(), op)->transposed_clone();
+    }
     if (auto t = compare_bit_triangles(a, b, op)) return t;
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };
@@ -285,35 +297,44 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
         return nullptr;
     } else {
     const DataType dt = m.get_data_type();
-    if (is_complex_dtype(dt) || dt == DataType::FLOAT16 || dt == DataType::BIT) return nullptr;
+    if (dt == DataType::FLOAT16 || dt == DataType::BIT) return nullptr;
+    // Complex values: the diagonal case only (a complex diagonal or identity >= k was compared
+    // dense, n^2 complex128 values, then packed: 6 ms at n = 1024, NumPy 1.2).
+    if (is_complex_dtype(dt) && (st != Structure::DIAGONAL || dt == DataType::COMPLEX_FLOAT16)) return nullptr;
     const MatrixBase* pk = nullptr;
     const auto hk = read_as(k, wide_dtype(k.get_data_type()), pk);
     const uint64_t n = m.rows();
     std::unique_ptr<MatrixBase> res;
+    if (st == Structure::DIAGONAL) {
+        // m's diagonal in its own wide type (uint64 through the int64 reader: the same bits),
+        // compared exactly with k (a complex side: NumPy's lexicographic order, cmp).
+        with_unit_k(pk->get_data_type(), [&](auto kt) {
+            const auto kv = static_cast<const DenseMatrix<decltype(kt)>&>(*pk).data()[0];
+            with_op(op, [&](auto oc) {
+                constexpr CompareOp O = decltype(oc)::value;
+                with_wide(wide_dtype(dt), [&](auto xt) {
+                    using X = decltype(xt);
+                    std::vector<X> d(n);
+                    using R = std::conditional_t<std::is_same_v<X, uint64_t>, int64_t, X>;
+                    if (!read_diagonal(m, reinterpret_cast<R*>(d.data()))) return 0;
+                    auto out = std::make_unique<DiagonalMatrix<bool>>(n, std::string());
+                    for (uint64_t i = 0; i < n; ++i) out->set(i, i, cmp<O>(d[i], kv));
+                    debug_trace::set_last("cpu.compare.scalar_diagonal");
+                    res = std::move(out);
+                    return 0;
+                });
+                return 0;
+            });
+            return 0;
+        });
+        return res;
+    }
     with_unit_k(pk->get_data_type(), [&](auto kt) {
         using K = decltype(kt);
         if constexpr (!std::is_same_v<K, std::complex<double>>) {
             const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
             with_op(op, [&](auto oc) {
                 constexpr CompareOp O = decltype(oc)::value;
-                if (st == Structure::DIAGONAL) {
-                    // m's diagonal in its own wide type (uint64 through the int64 reader: the same
-                    // bits), compared exactly with k.
-                    with_wide(wide_dtype(dt), [&](auto xt) {
-                        using X = decltype(xt);
-                        if constexpr (!std::is_same_v<X, std::complex<double>>) {
-                            std::vector<X> d(n);
-                            using R = std::conditional_t<std::is_same_v<X, uint64_t>, int64_t, X>;
-                            if (!read_diagonal(m, reinterpret_cast<R*>(d.data()))) return 0;
-                            auto out = std::make_unique<DiagonalMatrix<bool>>(n, std::string());
-                            for (uint64_t i = 0; i < n; ++i) out->set(i, i, cmp<O>(d[i], kv));
-                            debug_trace::set_last("cpu.compare.scalar_diagonal");
-                            res = std::move(out);
-                        }
-                        return 0;
-                    });
-                    return 0;
-                }
                 visit_dtype(dt, [&](auto tag) {
                     using T = typename decltype(tag)::type;
                     if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {

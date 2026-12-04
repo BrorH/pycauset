@@ -85,6 +85,11 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, W* __re
                 else out[c0 + q] = logical_of<W>(static_cast<double>(f[q]), s, conj);
             }
         }
+    } else if constexpr ((std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) &&
+                         std::is_same_v<W, std::complex<double>>) {
+        // The rule's span form: the factor's case and the conjugation decided once (the same
+        // operations per element; not every compiler hoists them out of the loop below).
+        view_values(src, 1, len, s, conj, out);
     } else {
         for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
     }

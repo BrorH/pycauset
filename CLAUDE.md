@@ -58,3 +58,8 @@ data needs `PYCAUSET_CORE_DATA`; `target("avx2")` loops are compiled out under M
 nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
 or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
 session 11). Take `auto` parameters, or move the work into a function template.
+MSVC has no `flatten` / `always_inline`: a per-element helper a loop relies on being inlined must
+say so (`PYCAUSET_SCALAR_INLINE`, `PYCAUSET_VIEW_INLINE`) or the loop must call the span form
+(`view_values`); float `min` / `max` reductions and `omp simd` float reductions stay scalar there.
+OpenBLAS threads tiny calls (`?trsm` from order 8, `?getrf` from n = 100) and its thread count
+is never changed around a call. Profiling on Windows: `tools/win_sampler.py`.

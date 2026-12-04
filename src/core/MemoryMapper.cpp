@@ -154,14 +154,19 @@ void MemoryMapper::adopt(MemoryMapper& src) {
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).
+// Read once: every new storage asks, RAM storage included, and GetSystemInfo is two system
+// calls (a sixth of `v + v` on 4-element vectors on Windows).
 static size_t get_granularity() {
+    static const size_t granularity = [] {
 #ifdef _WIN32
-    SYSTEM_INFO sysInfo;
-    GetSystemInfo(&sysInfo);
-    return sysInfo.dwAllocationGranularity;
+        SYSTEM_INFO sysInfo;
+        GetSystemInfo(&sysInfo);
+        return static_cast<size_t>(sysInfo.dwAllocationGranularity);
 #else
-    return sysconf(_SC_PAGE_SIZE);
+        return static_cast<size_t>(sysconf(_SC_PAGE_SIZE));
 #endif
+    }();
+    return granularity;
 }
 
 #ifdef _WIN32

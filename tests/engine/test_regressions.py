@@ -7136,3 +7136,39 @@ def test_recursive_lu_factors_as_getrf(dtype):
     a = np.array([[1, 2, 3], [4, 5, 6], [4, 9, 1]]).astype(dtype)
     p = to_np(pc.lu(pc.matrix(a))[0])
     np.testing.assert_array_equal(p[:, 0], [0, 1, 0])
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_complex_views_and_scalar_compares_match_numpy(dtype):
+    # Windows timing run: the view rule was a call per element under MSVC (complex diagonals and
+    # traces under a factor or conjugation), a transposed complex matrix against a scalar was
+    # written out transposed first, and a complex diagonal or identity against a scalar was
+    # compared dense. Values against NumPy for each of those paths.
+    rng = np.random.default_rng(29)
+    n = 37
+    z = (rng.integers(-2, 3, (n, n)) + 1j * rng.integers(-2, 3, (n, n))).astype(dtype)
+    Z = pc.matrix(z)
+    views = [(Z, z), (Z.T, z.T), (Z.conj(), z.conj()), (2.5 * Z, dtype(2.5) * z), (-Z, -z),
+             ((1 - 2j) * Z.conj(), dtype(1 - 2j) * z.conj())]
+    for X, x in views:
+        np.testing.assert_array_equal(to_np(pc.diagonal(X)), np.diagonal(x))
+        np.testing.assert_allclose(complex(pc.trace(X)), np.trace(x), rtol=1e-6)
+    ops = [operator.ge, operator.gt, operator.le, operator.lt, operator.eq, operator.ne]
+    for k in (0.5, -1, 0, 1 + 1j, -2j, 1):
+        for op in ops:
+            for X, x in views[:3]:
+                np.testing.assert_array_equal(to_np(op(X, k)), op(x, k), err_msg=f"{op.__name__} {k}")
+            np.testing.assert_array_equal(to_np(op(k, Z.T)), op(k, z.T), err_msg=f"r{op.__name__} {k}")
+    d = (rng.integers(-2, 3, n) + 1j * rng.integers(-2, 3, n)).astype(dtype)
+    D = pc.DiagonalMatrix(n, dtype=dtype)
+    for i in range(n):
+        D[i, i] = d[i].item()
+    dd = np.diag(d)
+    for k in (0.5, -1, 0, 1 + 1j, -2j, 1):
+        for op in ops:
+            for X, x in ((D, dd), (D.conj(), dd.conj()), (D.T, dd.T), (2.5 * D, dtype(2.5) * dd)):
+                np.testing.assert_array_equal(to_np(op(X, k)), op(x, k), err_msg=f"diagonal {op.__name__} {k}")
+    eye, e = pc.IdentityMatrix(n, dtype=dtype), np.eye(n, dtype=dtype)
+    for k in (0.5, 1, 1j, 0):
+        for op in ops:
+            np.testing.assert_array_equal(to_np(op(eye, k)), op(e, k), err_msg=f"identity {op.__name__} {k}")

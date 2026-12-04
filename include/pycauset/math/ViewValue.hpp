@@ -16,6 +16,15 @@ inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<floa
                                              std::is_same_v<T, std::complex<double>> ||
                                              std::is_same_v<T, complex_half>;
 
+// MSVC leaves the rule a call per element in the readers' loops (GCC and Clang inline it there,
+// asked by `flatten` where needed): a complex diagonal under a factor cost 9 ns an element. The
+// rule is forced inline under MSVC only; the other compilers keep their own choice.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PYCAUSET_VIEW_INLINE __forceinline
+#else
+#define PYCAUSET_VIEW_INLINE inline
+#endif
+
 // The one definition of an element's logical value (see ViewRead.hpp):
 //
 //     value = conj?(raw * factor)
@@ -37,7 +46,7 @@ inline int complex_factor_kind(std::complex<double> s) {
     return s == std::complex<double>(-1.0, 0.0) ? 1 : s != std::complex<double>(1.0, 0.0) ? 2 : 0;
 }
 template <int Kind, bool Conj>
-inline std::complex<double> complex_view(std::complex<double> z, std::complex<double> s) {
+PYCAUSET_VIEW_INLINE std::complex<double> complex_view(std::complex<double> z, std::complex<double> s) {
     if constexpr (Kind == 1) z = {-z.real(), -z.imag()};
     else if constexpr (Kind == 2) z = scalar::multiply(z, s);
     if constexpr (Conj) z = std::conj(z);
@@ -51,7 +60,7 @@ inline void complex_view_span(const T* raw, int64_t stride, uint64_t n, std::com
 }  // namespace detail
 
 template <typename T>
-inline std::complex<double> view_value(const T& raw, std::complex<double> s, bool conj) {
+PYCAUSET_VIEW_INLINE std::complex<double> view_value(const T& raw, std::complex<double> s, bool conj) {
     std::complex<double> z;
     if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
         if (s == std::complex<double>(1.0, 0.0)) z = {static_cast<double>(raw), 0.0};

@@ -127,6 +127,9 @@ We may keep convenience scripts like `tools/build.ps1`, but **they must remain w
 
 - Allowed: “one-liner wrappers” calling pip with standard args.
 - Not allowed: scripts that introduce separate build flags, separate output layouts, or separate dependency logic.
+- `tools/win_sampler.py` is a sampling profiler for the Windows build (a second process that
+  suspends one thread of a Python process and walks its stack with dbghelp; its docstring has
+  the build flags that give the engine PDBs at Release optimization).
 - `tools/build.sh` wraps the in-tree development build above (`cmake --build`, the configured
   flags, no flags of its own) and copies the two libraries into `python/pycauset/`.
 
