@@ -2659,3 +2659,26 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   float64 / int8 / int32, dense, `.T`, vector, triangles, six operators, k in and out of the
   dtype's range; the view's own values as the oracle; the triangle kept). Gates: engine +
   blockmatrix 7,370 passed / 7 skipped, lazy off 7,315 / 62, atlas 48, ruff, stub, mkdocs clean.
+- **Item 6, views over spans and antisymmetric compares.** Three groups. (1) Complex views
+  (a factor, `conj`) were applied per element through `view_value`, which classified the factor
+  (1, -1, other) and tested `conj` for every element. `ViewValue.hpp` now has `view_values`
+  (a span: the factor classified once, six loops with the view rule fixed at compile time, the
+  same per-element rule as `view_value`, which now uses the same pieces); the strided reader and
+  the scalar kernels' complex-view paths call it. complex64 `conj(A) + 1` at n = 1024 0.51 ->
+  0.31 ms (NumPy 0.63), `conj(A) - B` 1.25 -> 0.97; complex `2.5 * A` reads unchanged (the
+  product dominates). (2) Scalar ops of a real symmetric or antisymmetric matrix under a view
+  (`.T` of K is K under -1) went per element; they now run `apply_span` over each stored row
+  with the view's factor (int8 `-(K.T)` 0.24 -> 0.10 ms: the rest is the value-bounds scan, as
+  for every int8 op with the derived cache off). (3) Two antisymmetric matrices compared dense
+  (both written out); `compare_symmetric_pair` takes them now: below the diagonal -u op -v is
+  u op' v (op' the mirrored operator), so the upper triangle is compared once and mirrored with
+  the mirrored operator's bits, and the diagonal is op(0, 0). `A.T op B.T` of two dense matrices
+  is `(A op B).T`, as for element-wise ops. Cells at n = 1024 (ms, NumPy in brackets):
+  eq float32 antisymmetric scaled 1.54 -> 0.52 (0.32), lt 1.06 -> 0.53, float64 eq / lt
+  1.44-1.47 -> 0.48 (0.65). Tests: `test_scalar_ops_of_real_symmetric_family_views_run_over_spans`
+  (int8 / int16 / int32 / float32 / float64, symmetric and antisymmetric, views `.T`, factors,
+  `.T` with a factor; the dense route as the oracle; a factor of -4 not -3 on float32: a float
+  view's factors compose in one rounding, documented), `test_antisymmetric_and_transposed_pairs_compare_from_storage`
+  (n across word boundaries, NaN and signed zeros, scaled and `.T` pairs; transposed dense pairs
+  of several dtypes). Gates: engine + blockmatrix 7,372 passed / 7 skipped, lazy off 7,317 / 62,
+  atlas 48, ruff, stub, mkdocs clean.

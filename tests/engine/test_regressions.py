@@ -6898,3 +6898,73 @@ def test_scaled_operands_compare_with_a_scalar_as_stored():
                             np.testing.assert_array_equal(to_np(got), op(want_vals, k), err_msg=what)
                             if any(m is t for t in tris) and not op(0, k) and type(v).__name__ == "TriangularMatrix":
                                 assert type(got).__name__ == "TriangularMatrix", (dtype, f, k, op)
+
+
+def test_scalar_ops_of_real_symmetric_family_views_run_over_spans():
+    # A scalar op of a real or integer symmetric / antisymmetric matrix under a view (a factor,
+    # `.T` of an antisymmetric one) runs over the stored rows through the span loop, which applies
+    # the factor as the typed reader does (an op switch per element did not vectorize: int8 -K.T
+    # at n = 1024 0.24 ms, -K 0.05). Values and dtype equal the dense route's (the view's values
+    # written out, then the op); the structure is kept.
+    n = 75
+    rng = np.random.default_rng(23)
+    # (Factors of powers of two: a factor times a float view composes the two factors, one rounding,
+    # where the dense route rounds twice.)
+    ops = (operator.neg, lambda v: v + 3, lambda v: 2 - v, lambda v: v * 2, lambda v: v * -4, lambda v: v / 4)
+    for dtype in ("int8", "int16", "int32", "float32", "float64"):
+        for cls in (pc.SymmetricMatrix, pc.AntiSymmetricMatrix):
+            a = rng.integers(-100, 100, (n, n)).astype(np.float64)
+            if dtype.startswith("float"):
+                a = a + rng.standard_normal((n, n))
+            m = cls(n, dtype=dtype)
+            pc._native._debug_fill(m, a.astype(np.complex128))
+            views = (m.T, m * 3, m * -1, m.T * 2) if dtype.startswith("int") else (m.T, m * 2.5, m * -1, m.T * -0.5)
+            for v in views:
+                x = to_np(v)
+                d = pc.matrix(x)
+                for k, op in enumerate(ops):
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        r, w = op(v), op(d)
+                    got, want = to_np(r), to_np(w)
+                    assert got.dtype == want.dtype, (dtype, cls.__name__, k, got.dtype, want.dtype)
+                    np.testing.assert_array_equal(got, want, err_msg=f"{dtype} {cls.__name__} op {k}")
+                    if k != 5 and not (cls is pc.AntiSymmetricMatrix and k in (1, 2)):  # + / - k: not antisymmetric
+                        assert type(r).__name__ == cls.__name__, (dtype, cls.__name__, k, type(r).__name__)
+
+
+def test_antisymmetric_and_transposed_pairs_compare_from_storage():
+    # Two antisymmetric matrices (float storage under real factors, `.T` = factor -1; integer
+    # storage plain) compare from their stored rows: the lower triangle's bits are the upper
+    # values compared by the mirrored operator (-u op -v is v op u), moved down by bit transposes,
+    # the diagonal +0 op +0 (float32 2.5 K == 2.5 L at n = 1024 1.5 ms through the tiles, NumPy
+    # 0.34). Two transposed dense operands compare as (X op Y).T (complex64 X.T == Y.T 5.0 ms,
+    # X == Y 1.3). NumPy's answers on the views' own values, nan and signed zeros included.
+    rng = np.random.default_rng(29)
+    ops = (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge)
+    for n in (1, 2, 63, 64, 65, 130):
+        for dtype in ("float32", "float64", "int8", "int32"):
+            a = rng.integers(-3, 4, (n, n)).astype(np.float64)
+            b = rng.integers(-3, 4, (n, n)).astype(np.float64)
+            if dtype.startswith("float") and n > 2:
+                a[0, 2], b[1, 2], a[0, 1], b[0, 1] = np.nan, np.nan, -0.0, 0.0
+            K, L = pc.AntiSymmetricMatrix(n, dtype=dtype), pc.AntiSymmetricMatrix(n, dtype=dtype)
+            pc._native._debug_fill(K, a.astype(np.complex128))
+            pc._native._debug_fill(L, b.astype(np.complex128))
+            pairs = [(K, L), (K, K)]
+            if dtype.startswith("float"):
+                pairs += [(K * 2.5, L * 2.5), (K.T, L), (K * -0.5, L.T * 3)]
+            for x, y in pairs:
+                vx, vy = to_np(x), to_np(y)
+                for op in ops:
+                    got = to_np(op(x, y))
+                    np.testing.assert_array_equal(got, op(vx, vy), err_msg=f"{n} {dtype} {op}")
+            for dt in (dtype, "complex64", "bool"):
+                xs = rng.integers(-2, 3, (n, n + 3))
+                ys = rng.integers(-2, 3, (n, n + 3))
+                X, Y = pc.matrix(xs.astype(dt)), pc.matrix(ys.astype(dt))
+                for x, y in ((X.T, Y.T), (X.T * 2, Y.T), (X.T, X.T)):
+                    vx, vy = to_np(x), to_np(y)
+                    for op in ops:
+                        got = op(x, y)
+                        np.testing.assert_array_equal(to_np(got), op(vx, vy), err_msg=f"{n} {dt} .T {op}")

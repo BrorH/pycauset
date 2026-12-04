@@ -205,6 +205,19 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
             return r->transposed_clone();
         }
     }
+    // Two transposed dense operands of one shape (any dtype and view, no windows): X.T op Y.T =
+    // (X op Y)^T, computed on the stored layouts and returned as its transposed view (O(1)), as
+    // element-wise ops do. Both were read transposed through the wide tiles (complex64 X.T == Y.T
+    // at n = 1024 5.0 ms, X == Y 1.3; int8 X.T < Y.T 0.31 ms, NumPy 0.11).
+    {
+        auto dense_t = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::DENSE && m.is_transposed() && !m.is_subview() && m.rows() * m.cols() > 1;
+        };
+        if (dense_t(a) && dense_t(b) && a.rows() == b.rows() && a.cols() == b.cols()) {
+            auto r = compare_unit(*a.transposed_clone(), *b.transposed_clone(), op);
+            return r->transposed_clone();
+        }
+    }
     if (auto t = compare_bit_triangles(a, b, op)) return t;
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed(); };
@@ -699,6 +712,32 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const Mat
 // Float storage with real, finite factors too (2.5 S == 2.5 T): the viewed values, double(x) * f
 // (the view rule for real storage, ViewValue.hpp), compared in double as the tile reader compares
 // them (float32 at n = 1024 3.9 ms through the tiles, NumPy 0.35).
+// Two antisymmetric matrices likewise (`.T` is the factor -1): below the diagonal the values are
+// the negated upper ones, and -u op -v is v op u (u op' v, op' the mirrored operator: exact for
+// doubles, nan and signed zeros included), so the lower triangle is the transpose of the upper
+// rows compared by op'; the diagonal is +0 op +0 (the tile reader: float32 2.5 K == 2.5 L at
+// n = 1024 1.5 ms, NumPy 0.34). Integer antisymmetric pairs only without a factor (-(-128) wraps).
+// Row i of a symmetric pair's result from column i on, by operator P (the bits below i kept: an
+// antisymmetric lower part written before). `diag`: the diagonal's bit, 0 / 1 (an antisymmetric
+// diagonal is +0 op +0, not the stored values), or -1 for the stored values compared. Scaled: the
+// view rule's values for real storage, double(x) * f.
+template <CompareOp P, typename T>
+static void sym_pair_upper_row(const SymmetricMatrix<T>& sa, const SymmetricMatrix<T>& sb, const uint8_t* ab, const uint8_t* bb,
+                               uint64_t* w, uint64_t i, uint64_t n, bool scaled, double fa, double fb, int diag) {
+    const T* xr = reinterpret_cast<const T*>(ab + sa.get_row_offset(i));  // xr[j - i]: (i, j), j >= i
+    const T* yr = reinterpret_cast<const T*>(bb + sb.get_row_offset(i));
+    auto bit = [&](uint64_t j) {
+        if (diag >= 0 && j == i) return diag == 1;
+        if (scaled) return cmp<P>(static_cast<double>(xr[j - i]) * fa, static_cast<double>(yr[j - i]) * fb);
+        return cmp<P>(xr[j - i], yr[j - i]);
+    };
+    const uint64_t w0 = i / 64, e0 = std::min<uint64_t>(n, (w0 + 1) * 64);
+    uint64_t word = w[w0] & ((uint64_t{1} << (i % 64)) - 1);
+    for (uint64_t j = i; j < e0; ++j) word |= static_cast<uint64_t>(bit(j)) << (j % 64);
+    w[w0] = word;
+    if (e0 < n) row_bits(w + w0 + 1, n - e0, [&](uint64_t q) { return bit(e0 + q); });
+}
+
 template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     if constexpr (Unit) {
@@ -706,14 +745,18 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
     } else {
     const DataType dt = a.get_data_type();
     const bool fl = dt == DataType::FLOAT32 || dt == DataType::FLOAT64;
+    const Structure kind = a.get_structure();
     auto plain_sym = [&](const MatrixBase& m) {
         const std::complex<double> f = m.get_scalar();
         const bool factor_ok = f == std::complex<double>(1.0, 0.0) ||
                                (fl && f.imag() == 0.0 && std::isfinite(f.real()));
-        return m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && !m.is_conjugated() && factor_ok &&
-               m.get_data_type() == dt && m.rows() == a.rows() && m.cols() == a.cols() && m.rows() == m.cols();
+        return (kind == Structure::SYMMETRIC || kind == Structure::ANTISYMMETRIC) && m.get_structure() == kind &&
+               !(kind == Structure::ANTISYMMETRIC && m.is_transposed()) &&  // (transpose() folds -1 into the factor)
+               !m.is_subview() && !m.is_conjugated() && factor_ok && m.get_data_type() == dt && m.rows() == a.rows() &&
+               m.cols() == a.cols() && m.rows() == m.cols();
     };
     if (!plain_sym(a) || !plain_sym(b) || dt == DataType::FLOAT16 || is_complex_dtype(dt)) return nullptr;
+    const bool anti = kind == Structure::ANTISYMMETRIC;
     const double fa = a.get_scalar().real(), fb = b.get_scalar().real();
     const bool scaled = fa != 1.0 || fb != 1.0;
     std::unique_ptr<MatrixBase> out;
@@ -730,22 +773,29 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
             const auto* ab = static_cast<const uint8_t*>(sa->require_mapper()->get_data());
             const auto* bb = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
             debug_trace::set_last("cpu.compare.symmetric_pair");
+            auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
             with_op(op, [&](auto oc) {
                 constexpr CompareOp O = decltype(oc)::value;
-                ParallelFor(0, n, [&](size_t i) {
-                    const T* x = reinterpret_cast<const T*>(ab + sa->get_row_offset(i));  // x[j - i]: (i, j), j >= i
-                    const T* y = reinterpret_cast<const T*>(bb + sb->get_row_offset(i));
-                    if (scaled) {
-                        row_bits(words + i * stride, n, [&](uint64_t j) {
-                            return j >= i && cmp<O>(static_cast<double>(x[j - i]) * fa, static_cast<double>(y[j - i]) * fb);
-                        });
-                    } else {
-                        row_bits(words + i * stride, n, [&](uint64_t j) { return j >= i && cmp<O>(x[j - i], y[j - i]); });
-                    }
-                });
+                auto upper = [&](auto oc2, int diag) {
+                    ParallelFor(0, n, [&](size_t i) {
+                        sym_pair_upper_row<decltype(oc2)::value>(*sa, *sb, ab, bb, words + i * stride, i, n, scaled, fa, fb, diag);
+                    });
+                };
+                if (anti) {
+                    // The lower triangle: (j, i) = -(i, j) for j > i, so its bit is (i, j)'s by the
+                    // mirrored operator, moved down; then the upper rows by the operator.
+                    constexpr CompareOp M = O == CompareOp::Lt ? CompareOp::Gt : O == CompareOp::Gt ? CompareOp::Lt
+                                          : O == CompareOp::Le ? CompareOp::Ge : O == CompareOp::Ge ? CompareOp::Le : O;
+                    upper(std::integral_constant<CompareOp, M>{}, 0);
+                    mirror_upper_bits(words, stride, n, par);
+                    constexpr bool zero_op_zero = O == CompareOp::Eq || O == CompareOp::Le || O == CompareOp::Ge;
+                    upper(oc, zero_op_zero ? 1 : 0);
+                } else {
+                    upper(oc, -1);
+                    mirror_upper_bits(words, stride, n, par);
+                }
                 return 0;
             });
-            mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
             out = std::move(res);
         }
     });

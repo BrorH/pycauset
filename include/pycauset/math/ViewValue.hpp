@@ -24,7 +24,32 @@ inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<floa
 // factor multiplies in real arithmetic (0.0 * (-1 - 0j) must stay -0.0, as NumPy scales a
 // real array). The conjugation applies to the scaled value: a conj view with a complex
 // factor is NOT conj(raw) * factor (StridedReader did that: m.conj() * 2j + 0 gave -4-2j for
-// 4+2j). Every typed reader calls this; do not re-derive it.
+// 4+2j). Every typed reader calls this (or view_values, the same rule over a span); do not
+// re-derive it.
+namespace detail {
+// Complex storage, one value z (as complex128), the factor classified once: Kind 0 the factor 1;
+// 1 the factor -1, a componentwise negation (of the matrix, or an antisymmetric transpose), as
+// NumPy negates (-(inf + 0j) is -inf - 0j); 2 any other factor, which comes from a
+// multiplication: NumPy's complex product, the plain formula ((inf + 0j) * 2 is inf + nan j;
+// 2 * (inf + inf j) is nan + nan j, where std::complex's *= recovers infinities, C99 Annex G).
+// An explicit `A * -1` of an infinite element is therefore a negation here (documented).
+inline int complex_factor_kind(std::complex<double> s) {
+    return s == std::complex<double>(-1.0, 0.0) ? 1 : s != std::complex<double>(1.0, 0.0) ? 2 : 0;
+}
+template <int Kind, bool Conj>
+inline std::complex<double> complex_view(std::complex<double> z, std::complex<double> s) {
+    if constexpr (Kind == 1) z = {-z.real(), -z.imag()};
+    else if constexpr (Kind == 2) z = scalar::multiply(z, s);
+    if constexpr (Conj) z = std::conj(z);
+    return z;
+}
+template <int Kind, bool Conj, typename T, typename Out>
+inline void complex_view_span(const T* raw, int64_t stride, uint64_t n, std::complex<double> s, Out* out) {
+    for (uint64_t q = 0; q < n; ++q)
+        out[q] = static_cast<Out>(complex_view<Kind, Conj>(scalar::to_complex_double(raw[static_cast<int64_t>(q) * stride]), s));
+}
+}  // namespace detail
+
 template <typename T>
 inline std::complex<double> view_value(const T& raw, std::complex<double> s, bool conj) {
     std::complex<double> z;
@@ -38,17 +63,35 @@ inline std::complex<double> view_value(const T& raw, std::complex<double> s, boo
         const double r = scalar::to_complex_double(raw).real();
         z = s.imag() == 0.0 ? std::complex<double>(r * s.real(), 0.0) : r * s;
     } else {
-        // Complex storage. The factor -1 is a negation (of the matrix, or an antisymmetric
-        // transpose): componentwise, as NumPy negates (-(inf + 0j) is -inf - 0j). Any other factor
-        // comes from a multiplication: NumPy's complex product, the plain formula
-        // ((inf + 0j) * 2 is inf + nan j; 2 * (inf + inf j) is nan + nan j, where
-        // std::complex's *= recovers infinities, C99 Annex G). An explicit
-        // `A * -1` of an infinite element is therefore a negation here (documented).
+        // Complex storage: detail::complex_view.
         z = scalar::to_complex_double(raw);
-        if (s == std::complex<double>(-1.0, 0.0)) z = {-z.real(), -z.imag()};
-        else if (s != std::complex<double>(1.0, 0.0)) z = scalar::multiply(z, s);
+        switch (detail::complex_factor_kind(s)) {
+            case 1: return conj ? detail::complex_view<1, true>(z, s) : detail::complex_view<1, false>(z, s);
+            case 2: return conj ? detail::complex_view<2, true>(z, s) : detail::complex_view<2, false>(z, s);
+            default: return conj ? detail::complex_view<0, true>(z, s) : detail::complex_view<0, false>(z, s);
+        }
     }
     return conj ? std::conj(z) : z;
+}
+
+// The rule over a span: out[q] = Out(view_value(raw[q * stride], s, conj)) for q < n. For complex
+// storage the factor's case and the conjugation are decided once, not per element (the tests per
+// element kept the loops scalar: complex64 (2.5 * X) - (2.5 * Y) at n = 1024 2.9 ms, NumPy 1.0);
+// the same operations per element as view_value.
+template <typename T, typename Out>
+inline void view_values(const T* raw, int64_t stride, uint64_t n, std::complex<double> s, bool conj, Out* out) {
+    if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+        switch (detail::complex_factor_kind(s) * 2 + (conj ? 1 : 0)) {
+            case 0: detail::complex_view_span<0, false>(raw, stride, n, s, out); return;
+            case 1: detail::complex_view_span<0, true>(raw, stride, n, s, out); return;
+            case 2: detail::complex_view_span<1, false>(raw, stride, n, s, out); return;
+            case 3: detail::complex_view_span<1, true>(raw, stride, n, s, out); return;
+            case 4: detail::complex_view_span<2, false>(raw, stride, n, s, out); return;
+            default: detail::complex_view_span<2, true>(raw, stride, n, s, out); return;
+        }
+    } else {
+        for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<Out>(view_value(raw[static_cast<int64_t>(q) * stride], s, conj));
+    }
 }
 
 // The logical value of a structural zero: an element a class does not store (a diagonal

@@ -63,7 +63,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   operands into float results run without a branch per element: `B * 2.5` at n = 1024 1.25 ->
   0.39 ms, `B / B` 3.0 -> 0.38 ms (NumPy 0.65 / 1.2). A matrix or vector under a factor compared
   with a scalar is read as stored and scaled in the loop (float32 `(2.5 * A) >= k` at n = 1024
-  0.49 -> 0.19 ms; a triangle 0.53 -> 0.12 ms, its structure kept in one pass).
+  0.49 -> 0.19 ms; a triangle 0.53 -> 0.12 ms, its structure kept in one pass). Complex views
+  are applied over whole spans with the factor classified once (complex64 `conj(A) + 1` at
+  n = 1024 0.51 -> 0.31 ms); scalar ops of a real symmetric or antisymmetric matrix under a
+  view run over its stored rows. Two antisymmetric matrices compare over the stored triangle
+  (float32 `K == L` 1.5 -> 0.5 ms, float64 1.4 -> 0.5 ms), and `A.T op B.T` of two dense
+  matrices compares as `(A op B).T`.
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

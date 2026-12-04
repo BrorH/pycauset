@@ -221,9 +221,7 @@ namespace pycauset::cpu_detail {
                     return;
                 }
             }
-            for (uint64_t q = 0; q < n; ++q) {
-                out[q] = static_cast<T>(pycauset::view_value(src[static_cast<int64_t>(q) * sj], s, conj));
-            }
+            pycauset::view_values(src, sj, n, s, conj, out);
         } else if constexpr (std::is_integral_v<T>) {
             for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(src[static_cast<int64_t>(q) * sj]);
         } else {

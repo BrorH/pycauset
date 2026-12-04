@@ -198,17 +198,12 @@ inline constexpr bool is_diagonal_src_v<IdentityMatrix<T>> = true;  // read as t
 template <typename In>
 inline constexpr bool is_std_complex_v = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
 
-// The view (factor, conjugation) of complex storage applied in place over a span: the rule
-// (ViewValue.hpp) inlined into the loop, its factor tests hoisted. The value is rounded to In
-// once, as the wide reader's is when it is narrowed to the same type.
-#if defined(__GNUC__) || defined(__clang__)
-#define PYCAUSET_VIEW_SPAN_FLATTEN __attribute__((flatten))
-#else
-#define PYCAUSET_VIEW_SPAN_FLATTEN
-#endif
+// The view (factor, conjugation) of complex storage applied in place over a span (ViewValue.hpp's
+// view_values: the factor's case decided once). The value is rounded to In once, as the wide
+// reader's is when it is narrowed to the same type.
 template <typename In>
-PYCAUSET_VIEW_SPAN_FLATTEN inline void complex_view_span(In* __restrict p, uint64_t len, std::complex<double> s, bool conj) {
-    for (uint64_t q = 0; q < len; ++q) p[q] = static_cast<In>(view_value(p[q], s, conj));
+inline void complex_view_span(In* p, uint64_t len, std::complex<double> s, bool conj) {
+    view_values(p, 1, len, s, conj, p);
 }
 
 template <typename In, typename Src>
@@ -508,13 +503,27 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
             {
                 auto* out_base = static_cast<char*>(out->require_mapper()->get_data());
                 const auto* in_base = static_cast<const char*>(src.require_mapper()->get_data());
-                // The stored upper rows, each through the factor (read(i, j) per element, with its
-                // bounds and mirror checks, took 5 ms for a 1024 x 1024 bool symmetric + 1).
+                // The stored upper rows through apply_span, which applies the integer or real
+                // factor as read.scale does (an op switch per element did not vectorize: int8
+                // -K.T at n = 1024 0.24 ms, -K 0.05); complex storage under a view through
+                // view_values a span at a time (read.scale's rule), then the same span loop.
                 ParallelFor(0, rows, [&](size_t i) {
                     R* zr = reinterpret_cast<R*>(out_base + out->get_row_offset(i));  // zr[j - i] is (i, j)
                     const In* xr = reinterpret_cast<const In*>(in_base + src.get_row_offset(i));
-                    for (uint64_t j = anti ? i + 1 : i; j < cols; ++j)
-                        zr[j - i] = apply<R>(op, convert_in<R>(read.scale(xr[j - i])), sv);
+                    const uint64_t j0 = anti ? i + 1 : i;
+                    if (j0 >= cols) return;
+                    if constexpr (is_std_complex_v<In>) {
+                        if (read.complex_view()) {
+                            In buf[1024];
+                            for (uint64_t j = j0; j < cols; j += 1024) {
+                                const uint64_t len = std::min<uint64_t>(1024, cols - j);
+                                view_values(xr + (j - i), 1, len, read.cf, read.cj, buf);
+                                apply_span<R, In>(op, buf, zr + (j - i), len, sv, 1, 1.0);
+                            }
+                            return;
+                        }
+                    }
+                    apply_span<R, In>(op, xr + (j0 - i), zr + (j0 - i), cols - j0, sv, read.k, read.f);
                 });
             }
             return out;
@@ -678,7 +687,7 @@ std::unique_ptr<MatrixBase> run_complex_view(const DenseMatrix<In>& m, ScalarOpK
         R buf[kChunk];
         for (uint64_t q0 = begin; q0 < end; q0 += kChunk) {
             const uint64_t len = std::min(kChunk, end - q0);
-            for (uint64_t q = 0; q < len; ++q) buf[q] = static_cast<R>(view_value(p[q0 + q], f, cj));
+            view_values(p + q0, 1, len, f, cj, buf);
             apply_span<R, R>(op, buf, dst + q0, len, sv, 1, 1.0);
         }
     });
