@@ -317,6 +317,33 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + row)[bit >> 6];
             dst[i] = ((w >> (bit & 63)) & 1u) ? one : zero;
         }
+    } else if constexpr (is_bit_closure_v<Src>) {
+        // C +- C^T over C's strict bits: each cell from its bit's word, as base_get (get() per cell:
+        // diagonal(C + C.T, 1) at n = 1024 13 us, NumPy 2). Upper (i, j) is `one` / `zero` by
+        // C(i, j), lower its mirror (negated for C - C^T); the diagonal `zero`, or 0 for C - C^T.
+        const TriangularMatrix<bool>& b = typed.bits();
+        if (typed.is_materialized() || b.is_transposed() || b.has_diagonal()) {
+            for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
+            return;
+        }
+        const char* base = reinterpret_cast<const char*>(b.data());
+        const bool neg = typed.sign() < 0;
+        auto mirror = [&](In v) { return neg ? static_cast<In>(-v) : v; };
+        const W v1 = logical_of<W>(typed.one(), s, conj), v0 = logical_of<W>(typed.zero(), s, conj);
+        const W m1 = logical_of<W>(mirror(typed.one()), s, conj), m0 = logical_of<W>(mirror(typed.zero()), s, conj);
+        const W vd = anti ? W(0) : logical_of<W>(neg ? In(0) : typed.zero(), s, conj);
+        for (uint64_t i = 0; i < n; ++i) {
+            uint64_t r = r0 + i, c = c0 + i;
+            if (r == c) {
+                dst[i] = vd;
+                continue;
+            }
+            const bool lower = r > c;
+            if (lower) std::swap(r, c);
+            const uint64_t bit = c - b.first_col(r);
+            const bool set = (reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r))[bit >> 6] >> (bit & 63)) & 1u;
+            dst[i] = lower ? (set ? m1 : m0) : (set ? v1 : v0);
+        }
     } else {
         for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
     }

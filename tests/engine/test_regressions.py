@@ -6377,3 +6377,60 @@ def test_packed_matvec_is_deterministic(cls, dtype):
             np.testing.assert_array_equal(to_np(view @ x), ref)
     np.testing.assert_allclose(first, to_np(a) @ to_np(x), rtol=1e-5 if dtype == "float32" else 1e-12,
                                atol=1e-3 if dtype == "float32" else 1e-9)
+
+
+@pytest.mark.filterwarnings("ignore:pycauset subtract")  # documented: C - C.T counts its bits
+@pytest.mark.parametrize("fill", ["empty", "full", "random", "one_relation", "all_but_one"])
+@pytest.mark.parametrize("n", [2, 70])
+def test_extremes_and_diagonals_of_views_over_causal_bits(fill, n):
+    # max / min of C +- C^T and k C counted every bit of C (now a scan that stops once a set and a
+    # clear bit are seen), and diagonal(C + C.T, k) read each element through a bounds-checked
+    # get() (now from its bit's word): exact for causal sets with no relation, every relation,
+    # one, or all but one.
+    upper = np.triu(np.ones((n, n), dtype=bool), 1)
+    c = {"empty": np.zeros((n, n), dtype=bool), "full": upper,
+         "random": upper & (np.random.default_rng(1).random((n, n)) < 0.5),
+         "one_relation": np.zeros((n, n), dtype=bool), "all_but_one": upper.copy()}[fill]
+    if fill == "one_relation":
+        c[0, n - 1] = True
+    if fill == "all_but_one":
+        c[0, n - 1] = False
+    C = pc.causal_matrix(c)
+    ci = c.astype(np.int64)
+    views = [(C + C.T, ci + ci.T), (C - C.T, ci - ci.T), ((C - C.T).T, ci.T - ci), (0.5 * (C - C.T), 0.5 * (ci - ci.T)),
+             (3 * (C + C.T), 3 * (ci + ci.T)), (-2.5 * (C + C.T), -2.5 * (ci + ci.T)), (2 * C, 2 * ci),
+             (-1.5 * C, -1.5 * ci)]
+    for view, ref in views:
+        assert pc.max(view) == ref.max() and pc.min(view) == ref.min()
+        for k in sorted({-(n - 1), -2, -1, 0, 1, 2, n - 1}):
+            if abs(k) < n:
+                np.testing.assert_array_equal(to_np(pc.diagonal(view, k)), np.diagonal(ref, k))
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "int32", "float64", "complex_float64"])
+def test_unit_vector_operations_on_transposed_and_paired_operands(dtype):
+    # u.T + w.T wrote both unit vectors out (the shortcut wanted its proxy result transposed, which
+    # a proxy never is), and u == w had no shortcut (both wrote 2^20 elements: 0.3-0.5x NumPy).
+    # The shortcuts give what the dense vectors give, shape included.
+    n = 100
+    np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+    ops = [operator.eq, operator.ne, operator.lt, operator.ge, operator.add, operator.mul]
+    if dtype != "bool":
+        ops += [operator.sub]
+    for ka, kb in ((3, 70), (5, 5)):
+        a, b = np.zeros(n, dtype=np_dt), np.zeros(n, dtype=np_dt)
+        a[ka] = b[kb] = 1
+        u, w = pc.UnitVector(n, ka, dtype=dtype), pc.UnitVector(n, kb, dtype=dtype)
+        dense_u, dense_w = pc.vector(a, dtype=dtype), pc.vector(b, dtype=dtype)
+        for x, y, dx, dy in ((u, w, dense_u, dense_w), (u.T, w.T, dense_u.T, dense_w.T)):
+            for f in ops:
+                got, want = f(x, y), f(dx, dy)
+                assert got.shape == want.shape and got.dtype == want.dtype, (f, got.shape, want.shape)
+                np.testing.assert_array_equal(to_np(got), to_np(want))
+                if dtype != "bool" or f in (operator.eq, operator.ne, operator.lt, operator.ge):
+                    np.testing.assert_array_equal(to_np(got).ravel(), f(a, b))  # (bool + bool counts)
+            unary = [lambda v: v + 2, lambda v: 3 * v] + ([lambda v: -v, lambda v: 3 - v] if dtype != "bool" else [])
+            for g in unary:
+                got, want = g(x), g(dx)
+                assert got.shape == want.shape and got.dtype == want.dtype
+                np.testing.assert_array_equal(to_np(got), to_np(want))

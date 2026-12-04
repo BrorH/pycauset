@@ -120,13 +120,15 @@ std::unique_ptr<VectorBase> unit_proxy_of(const VectorBase& u, uint64_t len, uin
 }
 uint64_t active_of(const VectorBase& u) { return static_cast<const UnitVector&>(u).get_active_index(); }
 
-// A dense vector of n elements: rp[fill] everywhere, rp[pi] at fi for each (pi, fi). Null when
-// rp is not a plain dense vector of a byte-addressed dtype.
+// A dense vector of n elements, transposed or not: rp[fill] everywhere, rp[pi] at fi for each
+// (pi, fi). Null when rp is not a plain dense vector of a byte-addressed dtype. (rp, from the
+// proxies, is never transposed: requiring it to match sent every transposed unit vector to the
+// write-out, u.T + w.T at 2^20 0.4x NumPy.)
 std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fill,
                                    std::initializer_list<std::pair<uint64_t, uint64_t>> sets, bool transposed) {
     const DataType dt = rp.get_data_type();
     if (dt == DataType::BIT || rp.get_scalar() != std::complex<double>(1.0, 0.0) || rp.is_conjugated() ||
-        rp.is_transposed() != transposed)
+        rp.is_transposed())
         return nullptr;
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
@@ -172,28 +174,52 @@ std::unique_ptr<VectorBase> negate(const VectorBase& v) {
     return as_vector(negate(*row), v.is_transposed());
 }
 
+// A bool vector of n elements, transposed or not, from a 1 x len bool comparison result pr:
+// pr[fill] everywhere, pr[pi] at fi for each (pi, fi); a word fill (zero padding past n). Null
+// when pr is not that.
+static std::unique_ptr<VectorBase> unit_spread_bits(const MatrixBase& pr, uint64_t n, uint64_t fill,
+                                               std::initializer_list<std::pair<uint64_t, uint64_t>> sets, bool transposed) {
+    if (pr.rows() != 1 || pr.get_data_type() != DataType::BIT) return nullptr;
+    const uint64_t words = (n + 63) / 64;
+    auto out = std::make_unique<DenseVector<bool>>(n, std::string());
+    uint64_t* w = out->data();
+    const uint64_t f = pr.get_element_as_double(0, fill) != 0.0 ? ~uint64_t{0} : 0;
+    ParallelForRange(0, words, [&](size_t b, size_t e) { std::fill(w + b, w + e, f); });
+    if (n % 64) w[words - 1] &= (uint64_t{1} << (n % 64)) - 1;  // padding stays zero
+    for (const auto& [pi, k] : sets) {
+        if (pr.get_element_as_double(0, pi) != 0.0) w[k / 64] |= uint64_t{1} << (k % 64);
+        else w[k / 64] &= ~(uint64_t{1} << (k % 64));
+    }
+    out->set_transposed(transposed);
+    debug_trace::set_last("vector.unit_compare");
+    return out;
+}
+
 std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op) {
     // A unit vector against a scalar (1 x 1): the comparison of the length-2 proxy gives the
-    // active element's bit and every other one's; the result is a word fill (zero padding past n)
-    // with the active bit set or cleared. The n elements were written out first (2^20 elements:
-    // u >= k 0.37x NumPy).
+    // active element's bit and every other one's; the result is a word fill with the active bit
+    // set or cleared. The n elements were written out first (2^20 elements: u >= k 0.37x NumPy).
     if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2 || other.rows() != 1 || other.cols() != 1)
         return nullptr;
     const auto pr = compare(*as_row_matrix(*unit_proxy_of(v, 2, 0)), other, op);
-    if (pr->rows() != 1 || pr->cols() != 2 || pr->get_data_type() != DataType::BIT) return nullptr;
-    const bool on_active = pr->get_element_as_double(0, 0) != 0.0;
-    const bool on_rest = pr->get_element_as_double(0, 1) != 0.0;
-    const uint64_t n = v.size(), words = (n + 63) / 64, k = active_of(v);
-    auto out = std::make_unique<DenseVector<bool>>(n, std::string());
-    uint64_t* w = out->data();
-    const uint64_t fill = on_rest ? ~uint64_t{0} : 0;
-    ParallelForRange(0, words, [&](size_t b, size_t e) { std::fill(w + b, w + e, fill); });
-    if (n % 64) w[words - 1] &= (uint64_t{1} << (n % 64)) - 1;  // padding stays zero
-    if (on_active) w[k / 64] |= uint64_t{1} << (k % 64);
-    else w[k / 64] &= ~(uint64_t{1} << (k % 64));
-    out->set_transposed(v.is_transposed());
-    debug_trace::set_last("vector.unit_compare");
-    return out;
+    if (pr->cols() != 2) return nullptr;
+    return unit_spread_bits(*pr, v.size(), 1, {{0, active_of(v)}}, v.is_transposed());
+}
+
+std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const VectorBase& b, CompareOp op) {
+    // Two unit vectors of one length and orientation: as against a scalar, the comparison of
+    // proxies of length 2 (one active index) or 3 (two) gives the bits at the active indices and
+    // everywhere else (u == w at 2^20 wrote both out: 0.35x NumPy).
+    if (a.get_structure() != Structure::UNIT_VECTOR || b.get_structure() != Structure::UNIT_VECTOR || a.size() != b.size() ||
+        a.size() <= 3 || a.is_transposed() != b.is_transposed())
+        return nullptr;
+    const uint64_t ka = active_of(a), kb = active_of(b);
+    if (ka == kb) {
+        const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 2, 0)), *as_row_matrix(*unit_proxy_of(b, 2, 0)), op);
+        return pr->cols() == 2 ? unit_spread_bits(*pr, a.size(), 1, {{0, ka}}, a.is_transposed()) : nullptr;
+    }
+    const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 3, 0)), *as_row_matrix(*unit_proxy_of(b, 3, 1)), op);
+    return pr->cols() == 3 ? unit_spread_bits(*pr, a.size(), 2, {{0, ka}, {1, kb}}, a.is_transposed()) : nullptr;
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {

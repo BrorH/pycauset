@@ -33,6 +33,9 @@ std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v);
 // v op k for a unit vector v (longer than 2) and a 1 x 1 operand: a word fill plus the active
 // bit, read off the comparison of the length-2 proxy; null otherwise.
 std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op);
+// a op b for two unit vectors of one length (longer than 3) and orientation: the same, from
+// proxies of length 2 or 3; null otherwise.
+std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const VectorBase& b, CompareOp op);
 
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s);
 std::unique_ptr<VectorBase> negate(const VectorBase& v);

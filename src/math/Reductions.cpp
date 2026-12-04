@@ -76,6 +76,35 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
     }, int128(0), (n + 63) / 64 / 2 + 1);
 }
 
+// Whether rows of bits (row i: row_bits(i) bits from the word at row(i)) include a set one and a
+// clear one: a word scan that stops once both are seen, as NumPy's any / all stop (a popcount
+// reads every word: max of C + C^T at n = 1024 9 us, NumPy's 2).
+struct BitPresence {
+    bool one = false, zero = false;
+};
+template <typename Len, typename Row>
+static BitPresence bit_presence(uint64_t rows, Len row_bits, Row row, BitPresence p = {}) {
+    for (uint64_t i = 0; i < rows && !(p.one && p.zero); ++i) {
+        const uint64_t len = row_bits(i);
+        const uint64_t* w = row(i);
+        for (uint64_t k = 0; k * 64 < len && !(p.one && p.zero); ++k) {
+            const uint64_t bits = std::min<uint64_t>(64, len - k * 64);
+            const uint64_t mask = bits == 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
+            const uint64_t v = w[k] & mask;
+            p.one = p.one || v != 0;
+            p.zero = p.zero || v != mask;
+        }
+    }
+    return p;
+}
+// A bit triangle's stored bits.
+static BitPresence bit_presence(const TriangularMatrix<bool>& t, BitPresence p = {}) {
+    const char* base = reinterpret_cast<const char*>(t.data());
+    return bit_presence(
+        t.base_rows(), [&](uint64_t i) { return t.row_bits(i); },
+        [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(i)); }, p);
+}
+
 int128 count_ones(const DenseMatrix<bool>& m) {
     const uint64_t rows = m.base_rows(), cols = m.base_cols();
     const auto* base = reinterpret_cast<const char*>(m.data());
@@ -1092,16 +1121,23 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
         if (!scalar::is_exact_int_factor(f)) return std::nullopt;
     }
     const uint64_t n = m.rows();
-    const int128 pairs = static_cast<int128>(n) * (n - 1) / 2;
-    const int128 ones = n >= 2 ? count_ones(c->bits()) : 0;
+    // Which of a set and a clear bit occur among C's n (n - 1) / 2 (a scan that stops once both are
+    // seen; bits with a diagonal, which the closure does not read, by their count).
+    BitPresence seen;
+    if (n >= 2 && !c->bits().has_diagonal()) {
+        seen = bit_presence(c->bits());
+    } else if (n >= 2) {
+        const int128 pairs = static_cast<int128>(n) * (n - 1) / 2, ones = count_ones(c->bits());
+        seen = {ones > 0, ones < pairs};
+    }
     const int sg = c->sign();
     std::vector<T> raw;  // stored values (before the factor), each present one
     auto mirror = [&](T v) -> T {  // the lower triangle's stored value (wrapping, as base_get)
         if constexpr (std::is_integral_v<T>) return sg < 0 ? static_cast<T>(-static_cast<int64_t>(v)) : v;
         else return sg < 0 ? -v : v;
     };
-    if (ones > 0) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
-    if (ones < pairs) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
+    if (seen.one) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
+    if (seen.zero) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
     ReductionValue lo, hi;
     bool first = true;
     auto take = [&](ReductionValue v) {
@@ -1154,11 +1190,11 @@ static std::optional<Extremes> scaled_extremes(const MatrixBase& m, std::complex
     const auto& bits = v->bits();
     const int128 n = static_cast<int128>(m.rows());
     const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-    const int128 ones = cells > 0 ? count_ones(bits) : 0;
+    const BitPresence seen = cells > 0 ? bit_presence(bits) : BitPresence{};
     const int128 empty = n * n - cells - (v->diag() ? n : 0);
     std::vector<T> raw;
-    if (ones > 0) raw.push_back(v->one());
-    if (ones < cells) raw.push_back(v->zero());
+    if (seen.one) raw.push_back(v->one());
+    if (seen.zero) raw.push_back(v->zero());
     if (v->diag() && n > 0) raw.push_back(*v->diag());
     if (empty > 0) raw.push_back(T(0));
     if (raw.empty()) return std::nullopt;
@@ -1254,23 +1290,19 @@ Extremes extremes_compute(const MatrixBase& m) {
             const auto* db = dynamic_cast<const DenseMatrix<bool>*>(&m);
             const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&m);
             if (db || tb) {
-                const uint64_t srows = db ? (m.is_transposed() ? m.cols() : m.rows()) : m.rows();
-                const uint64_t scols = db ? (m.is_transposed() ? m.rows() : m.cols()) : 0;
-                const char* base = reinterpret_cast<const char*>(db ? db->data() : tb->data());
-                bool one = false, zero = tb && (m.rows() >= 2 || !tb->has_diagonal());
-                for (uint64_t i = 0; i < srows && !(one && zero); ++i) {
-                    const uint64_t len = db ? scols : tb->row_bits(i);
-                    const auto* w = reinterpret_cast<const uint64_t*>(base + (db ? i * db->stride_bytes() : tb->get_row_offset(i)));
-                    for (uint64_t k = 0; k * 64 < len && !(one && zero); ++k) {
-                        const uint64_t bits = std::min<uint64_t>(64, len - k * 64);
-                        const uint64_t mask = bits == 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
-                        const uint64_t v = w[k] & mask;
-                        one = one || v != 0;
-                        zero = zero || v != mask;
-                    }
+                BitPresence p;
+                if (tb) {
+                    p = bit_presence(*tb, {false, m.rows() >= 2 || !tb->has_diagonal()});
+                } else {
+                    const uint64_t srows = m.is_transposed() ? m.cols() : m.rows();
+                    const uint64_t scols = m.is_transposed() ? m.rows() : m.cols();
+                    const char* base = reinterpret_cast<const char*>(db->data());
+                    p = bit_presence(
+                        srows, [&](uint64_t) { return scols; },
+                        [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + i * db->stride_bytes()); });
                 }
                 debug_trace::set_last("extremes.bits");
-                return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
+                return {int_value(p.zero ? 0 : 1), int_value(p.one ? 1 : 0)};
             }
         }
         // A bool diagonal or identity: its diagonal bits and, past 1 x 1, the zeros off it, O(n)

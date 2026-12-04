@@ -28,6 +28,14 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   max(2k + 1, 30), chosen by counting matrix-vector products (each one a pass over the file out
   of core) on Pauli-Jordan matrices of 4D causal sets: the top 10 at n = 400,000 take 31
   products where m = 21 took 36; k = 4 takes 31 where m = 9 took 324.
+- Faster small operations and views over causal bits (no API change): the engine's worker
+  threads look for new work for 0.2 ms before sleeping, so back-to-back parallel loops (an
+  iterative solver's products, element-wise steps at n = 1024) no longer wait ~30 us to wake
+  them (20-40% faster there); `max` / `min` of `C + C.T`, `C - C.T` and `k * C` stop at the
+  first set and clear bit (like NumPy's bool reductions; 0.18x -> 1.2x NumPy), `diagonal` of
+  them reads C's bits directly; unit vectors under `+ - * /` and scalar ops keep their
+  shortcut when transposed, and two unit vectors compare without being written out (0.35x ->
+  20-70x NumPy at 2^20).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

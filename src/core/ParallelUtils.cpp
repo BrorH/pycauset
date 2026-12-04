@@ -1,5 +1,10 @@
 #include "pycauset/core/ParallelUtils.hpp"
 
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
+#include <chrono>
 #include <cstdlib>
 
 #include <fstream>
@@ -162,6 +167,23 @@ ThreadPool& ThreadPool::instance() {
     return *pool;
 }
 
+namespace {
+// A pause hint for spin loops (the core runs its sibling hyperthread meanwhile).
+inline void cpu_relax() {
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+    _mm_pause();
+#elif defined(__aarch64__) && !defined(_MSC_VER)
+    asm volatile("yield");
+#endif
+}
+
+// How long an idle worker looks for new work before it sleeps. Waking a sleeping worker takes
+// ~25-35 us, the whole of a parallel loop at n = 1024 (50-150 us): a loop that follows another
+// (an iterative solver's next product, element-wise steps in a row) found the workers asleep
+// and ran mostly on the calling thread. OpenBLAS's and OpenMP's workers spin the same way.
+constexpr auto kIdleSpin = std::chrono::microseconds(200);
+}  // namespace
+
 ThreadPool::ThreadPool(size_t threads) : stop(false) {
     // Ensure at least one thread
     if (threads == 0) threads = 1;
@@ -172,7 +194,13 @@ ThreadPool::ThreadPool(size_t threads) : stop(false) {
                 t_is_pool_worker = true;
                 for(;;) {
                     std::function<void()> task;
-
+                    if (this->queued.load(std::memory_order_acquire) == 0) {
+                        const auto until = std::chrono::steady_clock::now() + kIdleSpin;
+                        for (unsigned k = 1; this->queued.load(std::memory_order_acquire) == 0; ++k) {
+                            cpu_relax();
+                            if (k % 64 == 0 && std::chrono::steady_clock::now() >= until) break;
+                        }
+                    }
                     {
                         std::unique_lock<std::mutex> lock(this->queue_mutex);
                         this->condition.wait(lock,
@@ -183,6 +211,7 @@ ThreadPool::ThreadPool(size_t threads) : stop(false) {
                         
                         task = std::move(this->tasks.front());
                         this->tasks.pop();
+                        this->queued.fetch_sub(1, std::memory_order_relaxed);
                     }
 
                     task();

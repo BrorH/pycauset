@@ -63,6 +63,8 @@ private:
     std::mutex queue_mutex;
     std::condition_variable condition;
     bool stop;
+    // Tasks queued and not yet taken: an idle worker spins on it briefly before sleeping.
+    std::atomic<size_t> queued{0};
     
     // Concurrency setting (read concurrently by every ParallelFor caller)
     static std::atomic<size_t> global_num_threads;
@@ -103,6 +105,7 @@ auto ThreadPool::enqueue(F&& f, Args&&... args)
             throw std::runtime_error("enqueue on stopped ThreadPool");
 
         tasks.emplace([task](){ (*task)(); });
+        queued.fetch_add(1, std::memory_order_release);
     }
     condition.notify_one();
     return res;

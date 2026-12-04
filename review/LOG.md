@@ -2358,3 +2358,47 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   `publish.yml` calls it for every Python on Linux, Windows and macOS (its upload job and
   preflight unchanged). Dropped from the Linux before-all: `openblas-devel lapack-devel` (the
   engine uses scipy-openblas64). Release Process.md says how to run it.
+- **CI wheels, first run (bd35641):** the Linux wheel built (manylinux_2_28) and passed the
+  engine and block-matrix suites against the installed wheel; the Windows wheel failed at the
+  repair step: cibuildwheel's repair command has no `{project}` placeholder (passed through as
+  is; the same line was in publish.yml before, never run). Fixed (6edacc6: a relative path; the
+  command runs in the project directory). The macOS CI job (continue-on-error) times out after
+  10 minutes at ~65% of the suite on every run today (a937d8a, e40f662, bd35641): not a
+  regression of tonight's commits; the hang is near test_linalg_views' trace / export cells
+  (macOS is not an R1 platform; noted for after R1).
+- **Item 6: the full atlas timed on Linux (3930aaf, 4-core cloud VM), split by tier.** 14,576
+  cells; fast tier 9,046. Gate FAIL: medians diagonal 0.51, matrix_power 0.77, matmul 0.86
+  (every other op >= 0.94); 444 fast-tier cells below 0.5x. The 444 by cause: diagonal 100
+  (per-call cost: NumPy's copy of a 1023-element diagonal is 2 us), unit vectors 63, packed
+  matvec 50 / vecmat 38 (n = 1024: 0.05-0.1 ms against NumPy's 0.015-0.05 of a cached dense
+  gemv), matmul 37 (structured float32 / complex64 operands at n = 384), ge_scalar 21,
+  causal 15, then 1-9 per op (int8 at 0.03-0.05 ms, antisymmetric float32 / complex64 views).
+  Fixed so far (cellprof, the timing harness's measurement per cell, before -> after):
+  - Causal first: `max` / `min` of `C + C.T` (bool cells, an int8 closure) 0.18x -> 1.2-1.3x:
+    the closure and k C extremes counted every bit of C (`count_ones`); now `bit_presence`, the
+    word scan that stops once a set and a clear bit are seen (the scan `extremes.bits` already
+    used for causal matrices, now one function for both). `diagonal(C + C.T, 1)` 13 us ->
+    3 us (0.18x -> 0.6x; the rest is per-call cost): a closure branch in `diagonal_values`
+    reads each cell from its bit's word, as the k C branch does, instead of get() per element.
+  - Unit vectors: `u.T + w.T`, `-u.T`, `u.T + 2` (int8-int64, bool) 0.2-0.47x -> 1.2-4x: the
+    unit-vector shortcut (`spread`) required its proxy result to be transposed like the
+    operand, and a proxy never is, so every transposed unit vector was written out. `u == w`,
+    `u < w` (two unit vectors) 0.32-0.47x -> 19-77x: the comparison of length-2 / length-3
+    proxies spread into the bit result (`unit_vector_compare(a, b)`), as against a scalar.
+  - The thread pool: workers sleep on a condition variable and take ~25-35 us to wake, the
+    whole of a parallel loop at n = 1024. Now an idle worker spins (pause) on a `queued`
+    counter for 200 us before sleeping, as OpenBLAS's and OpenMP's workers do. A/B, best of
+    the harness's paired runs, two passes each (ms, spin / no spin): matvec float32 symmetric
+    0.058, 0.042 / 0.071, 0.094; float64 symmetric 0.086, 0.079 / 0.121, 0.154; float32
+    triangular 0.037, 0.030 / 0.050, 0.079; add_scalar int8 0.071, 0.058 / 0.104, 0.115; neg
+    int8 0.065, 0.051 / 0.096, 0.086; sum float64 0.108, 0.091 / 0.163, 0.130; solve float64
+    n = 384 1.18, 1.23 / 1.32, 1.31; eigvals 50, 54 / 53, 53. Structured matmul (our unpacking
+    loop, then OpenBLAS) within noise, possibly 10-20% slower (float32 symmetric 0.62, 0.71 /
+    0.63, 0.52): the spinning workers and OpenBLAS's threads share 4 cores for up to 0.2 ms. A
+    variant that yields every few microseconds gave structured matmul back (0.50, 0.54) but
+    most of the small-op gain away (matvec float64 symmetric 0.10, 0.17): pure spin kept; to
+    recheck on the Windows timing run (more cores).
+  Tests: `test_extremes_and_diagonals_of_views_over_causal_bits` (empty, full, one relation,
+  all but one, random; n = 2 and 70; eight views; every diagonal offset class),
+  `test_unit_vector_operations_on_transposed_and_paired_operands` (shortcut = the dense
+  vectors' result, shape and dtype included, = NumPy).

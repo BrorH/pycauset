@@ -76,7 +76,9 @@ file-backed matrices that do not fit in RAM.
 
 - **`ParallelFor`** (`include/pycauset/core/ParallelUtils.hpp`): a thread pool with dynamic
   chunks; threads take `range / (threads * 4)`-sized chunks from an atomic counter, so one
-  thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it.
+  thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
+  idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
+  takes ~30 us, the length of a whole parallel loop at n = 1024).
 - **SIMD:** dense float32 / float64 `+ - * /` have AVX2 kernels, chosen at run time
   (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
   `popcount` (AVX-512 VPOPCNTDQ or POPCNT copies). Half-precision storage converts in spans

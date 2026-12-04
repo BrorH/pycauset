@@ -340,6 +340,10 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
             (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
             fits = overflow == 0;
         }
+        if (py::isinstance<VectorBase>(other)) {  // two unit vectors: proxies again
+            if (auto u = pycauset::unit_vector_compare(v, other.cast<const VectorBase&>(), op))
+                return py::cast(std::shared_ptr<VectorBase>(u.release()));
+        }
         if (fits) {
             if (const auto b = compare_operand(other)) {
                 if (auto u = pycauset::unit_vector_compare(v, *b, op)) return py::cast(std::shared_ptr<VectorBase>(u.release()));
