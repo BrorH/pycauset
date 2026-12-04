@@ -10,7 +10,7 @@ Matrices can be created from data using **[[docs/functions/pycauset.matrix.md|py
 
 - **Dense numeric matrices are rectangular-aware**: for integer/float/complex dtypes you can allocate and operate on `(rows, cols)` shapes.
 - **Dense boolean/bit matrices are rectangular-aware**: `dtype="bool"` / `dtype="bit"` maps to `DenseMatrix` (dtype `bool`) and supports `(rows, cols)` shapes.
-- **Some matrix *types* are square-only by definition** (e.g. triangular/causal, identity, diagonal, symmetric/antisymmetric).
+- **Some matrix *types* are square-only by definition** (e.g. triangular/causal, diagonal, symmetric/antisymmetric). An identity matrix can be rectangular: `pc.identity((rows, cols))`.
 
 `pycauset.matrix(...)` is a data constructor (aligned with `np.array(...)` semantics). It does not interpret integers/tuples as shapes. When you want to allocate by shape, use `zeros/ones/empty` with an explicit `dtype`.
 
@@ -32,7 +32,6 @@ Notes:
 
 - `"int"` normalizes to `"int32"`; `"float"` normalizes to `"float64"`; `"uint"` normalizes to `"uint32"`.
 - Complex is limited to complex floats (no `complex int*` / `complex bit`).
-- Exact op coverage is declared in the support matrix (see `documentation/internals/DType System.md`).
 
 ```python
 import pycauset as pc
@@ -45,7 +44,7 @@ M1 = pc.matrix(((1, 2), (3, 4)))  # Creates DenseMatrix (int32)
 arr = np.random.rand(5, 5)
 M2 = pc.matrix(arr)               # Creates DenseMatrix (float64)
 
-# 3. Allocate by shape (dtype required)
+# 3. Allocate by shape (dtype defaults to float64)
 M3 = pc.zeros((100, 200), dtype=int)   # 100x200 DenseMatrix (int32) (zeros)
 M4 = pc.zeros((100, 100), dtype=bool)  # 100x100 DenseMatrix (bool) (zeros)
 
@@ -244,11 +243,6 @@ assert pc.sum(mask) == 2
 ### Unsupported (current build)
 
 * `None` / `newaxis` (matrices stay 2D-only).
-* Slicing structured/triangular types.
-
-### Kernel guardrails
-
-Views with storage offsets are rejected by `matmul`, `qr`, `lu`, and `inverse`; call `copy()` first.
 
 See also: [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]], [[project/protocols/NumPy Alignment Protocol.md|NumPy Alignment Protocol]], [[guides/Storage and Memory.md|Storage and Memory]]
 
@@ -256,7 +250,7 @@ See also: [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]], [[
 
 Matrix multiplication is performed using [[docs/functions/pycauset.matmul.md|pycauset.matmul]](A, B). It follows the standard shape rule: `A.cols() == B.rows()` and returns a matrix of shape `(A.rows(), B.cols())`.
 
-It supports many combinations of matrix types, automatically promoting the result to the most general required structure (Dense > TriangularFloat > Integer > Bit).
+It supports every combination of matrix types. The result keeps the structure the product has by construction (two upper triangles give an upper triangle) and is dense otherwise.
 
 | Operand A | Operand B | Result Type |
 | :--- | :--- | :--- |
@@ -266,17 +260,15 @@ It supports many combinations of matrix types, automatically promoting the resul
 | Triangular (Any) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) |
 | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) or [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
 | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
-| [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
+| [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] of counts: `int8`, `int16` or `int32`, the smallest that holds a count of up to n |
 | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
 
-**Note**: [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) is a **dense** matrix storing 32-bit integers, commonly returned for discrete path counting operations.
+**Note**: the product of two causal matrices counts paths: `(C @ C)[i, j]` is the number of elements between `i` and `j`. It stays a triangle, in the smallest integer dtype that holds the largest possible count.
 
 ### Implementation Details
-Operations use memory-mapped files to handle large matrices.
-- **Triangular Matrices**: Uses a row-addition algorithm exploiting the strictly upper triangular structure.
-- **Dense Matrices**: Uses a row-wise accumulation (IKJ) algorithm.
-- **Mixed Types**: Optimized to use the sparse structure of triangular matrices while producing dense results.
-- **Scalar Propagation**: $C.scalar = A.scalar \times B.scalar$.
+- **Dense numeric matrices**: the BLAS `gemm` routine (OpenBLAS).
+- **Causal (bit) matrices**: bit kernels that count over the packed rows; nothing is converted to a dense matrix first.
+- **Large results**: a result above the memory threshold is written to a memory-mapped file ([[guides/Storage and Memory.md|Storage and Memory]]).
 
 ## Element-wise Multiplication
 
@@ -325,7 +317,7 @@ By default, `pycauset` manages backing files automatically. Files are stored in 
 Temporary file types you may see in the backing directory:
 
 *   `.pycauset-tmp`: session-only backing files holding payload bytes of file-backed objects.
-*   `.raw_tmp` / `.part` (hidden, next to the saved file): staging files of a `save()` in progress.
+*   `.part` (hidden, next to the saved file): the staging file of a `save()` in progress.
 
 ### Saving a Matrix
 A matrix's backing file is temporary: it goes with the matrix. To permanently save a specific matrix, use [[pycauset.save]].
@@ -344,8 +336,8 @@ You can load any previously saved matrix file using [[pycauset.load]]. The funct
 matrix = pc.load("my_saved_matrix.pycauset")
 
 # Check the type
-print(type(matrix)) 
-# <class 'pycauset.TriangularMatrix (bool)'> (or DenseMatrix (int32), etc.)
+print(matrix)
+# <TriangularMatrix shape=(50, 50) dtype=bool> (or DenseMatrix ... dtype=int32, etc.)
 ```
 
 ### Temporary Files
@@ -401,16 +393,16 @@ For working with causal matrices (a backbone of the causal set theory), `Triangu
 
 # Performance & Parallelism
 
-For large matrices ($N > 5000$) PyCauset uses multiple CPU cores.
+PyCauset uses multiple CPU cores for every operation large enough to gain from it.
 
 ## Automatic Parallelization
 
 The library automatically detects the number of available CPU cores and parallelizes computationally intensive operations. No user configuration is required, but manual control is available.
 
-*   **Matrix Inversion**: Uses a parallel Block Gauss-Jordan algorithm.
-*   **Eigenvalues**: Uses a parallel QR algorithm with Hessenberg Reduction.
-*   **Matrix Multiplication**: Uses optimized parallel block multiplication.
-*   **Skew-Symmetric Solver**: Uses a parallel Block Skew-Lanczos algorithm.
+*   **Inversion and solves**: a blocked LU factorization and triangular solves.
+*   **Eigenvalues**: LAPACK through OpenBLAS (`eigvals`: `geev`; `eigh` / `eigvalsh`: `heevd`).
+*   **Matrix Multiplication**: OpenBLAS `gemm` for dense numeric matrices, parallel bit kernels for causal matrices.
+*   **Skew-symmetric spectra**: the full spectrum (`eigvals_skew`) through the dense Hermitian solver; the top k eigenvalues (`eigvals_arnoldi`) by a Krylov method whose products run on the causal bits.
 
 ### Controlling Thread Count
 

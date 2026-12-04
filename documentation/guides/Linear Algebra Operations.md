@@ -1,6 +1,6 @@
 # Linear Algebra Operations
 
-This guide shows how to use PyCauset’s linear algebra surface end-to-end: matrix math, solves/factorizations, spectral/SVD tools, stability utilities, and routing knobs.
+This guide shows how to use PyCauset’s linear algebra surface end-to-end: matrix math, solves/factorizations, spectral/SVD tools and stability utilities.
 
 ## Shapes, dtypes, and storage
 
@@ -64,7 +64,7 @@ x_ls = pc.lstsq(A_ls, b_ls)
 ```
 - `solve` requires square `A`; raises if singular/shape mismatch.
 - `lstsq` works for over/underdetermined systems; returns best-fit.
-- Triangular systems: use [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]] for faster/safer solves on claimed triangular matrices.
+- Triangular systems: `solve` recognises a triangular, diagonal or identity `A` by its class and does one triangular solve. [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]] gives the same answer and raises for any other class of `A`.
 - See [[docs/functions/pycauset.solve.md|pycauset.solve]], [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]].
 
 ## Factorizations
@@ -77,7 +77,7 @@ M = pc.matrix([ [1., 2.], [3., 4.] ], dtype="float64")
 P, L, U = pc.lu(M)   # returns (P, L, U)
 ```
 - `cholesky` expects Hermitian positive-definite; raises otherwise.
-- `lu` factors square matrices; returns `(P, L, U)`.
+- `lu` factors any `m x n` matrix; returns `(P, L, U)`.
 - See [[docs/functions/pycauset.cholesky.md|pycauset.cholesky]], [[docs/functions/pycauset.lu.md|pycauset.lu]].
 
 ## Spectral (eigen) and SVD
@@ -109,7 +109,7 @@ val, logabsdet = pc.slogdet(A)
 - `slogdet` returns `(sign, logabsdet)`; `cond` returns condition number.
 - See [[docs/functions/pycauset.inv.md|pycauset.inv]], [[docs/functions/pycauset.slogdet.md|pycauset.slogdet]], [[docs/functions/pycauset.cond.md|pycauset.cond]].
 
-## Dtype, precision, and device routing
+## Dtype and precision
 
 - Respect user dtype; no silent promotion except documented mixes (float32 with float64 →
   float32 with a `PyCausetDTypeWarning`, integer with float → a float wide enough for the
@@ -117,7 +117,7 @@ val, logabsdet = pc.slogdet(A)
 
 ## Indexing/slicing recap
 
-Dense matrices support NumPy-style indexing: basic slices are views; advanced (int/bool arrays) are copies; assignments broadcast and warn on dtype/overflow casts. Slices of structured types are dense copies. See [[guides/Matrix Guide.md|Matrix Guide]] and [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]].
+Dense matrices support NumPy-style indexing: basic slices are views; advanced (int/bool arrays) are copies; assignments broadcast and warn on dtype/overflow casts. A principal window of a structured matrix (the same rows and columns) keeps its class; other slices of structured types are dense copies. See [[guides/Matrix Guide.md|Matrix Guide]] and [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]].
 
 ## Persistence
 
@@ -137,7 +137,6 @@ of a file-backed matrix through matrix-vector products only.
 
 - Dtype cast warnings: `PyCausetDTypeWarning` when casting RHS arrays to a narrower/different dtype.
 - Overflow risk warnings: `PyCausetOverflowRiskWarning` for float→int or narrowing casts in assignment. Integer products widen to hold their values instead (value bounds; DType System §5.1).
-- Kernel guardrails: views with storage offsets are rejected by some kernels (`matmul`, `qr`, `lu`, `inverse`); materialize with `copy()` first.
 
 ## See also
 

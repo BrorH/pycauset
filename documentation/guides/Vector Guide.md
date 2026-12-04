@@ -20,7 +20,7 @@ Notes:
 
 - `"int"` normalizes to `"int32"`; `"float"` normalizes to `"float64"`; `"uint"` normalizes to `"uint32"`.
 - Complex is limited to complex floats.
-- For large NumPy inputs, you can pass `max_in_ram_bytes` to `pc.vector(...)` to force the constructor down the internal `native.asarray` import path once the estimated payload exceeds the cap, avoiding accidental full-RAM materialization when you prefer a backing file.
+- For large NumPy inputs, you can pass `max_in_ram_bytes` to `pc.vector(...)`: once the estimated payload exceeds the cap, the vector is written to a backing file instead of RAM.
 
 ```python
 import pycauset as pc
@@ -43,7 +43,7 @@ v3 = pc.vector([True, False, True, True])
 
 ## Typed NumPy Constructors
 
-If you already have a `numpy.ndarray` and want an explicitly-typed PyCauset vector, most concrete vector classes support a direct NumPy constructor.
+If you already have a `numpy.ndarray` and want an explicitly-typed PyCauset vector, pass `dtype` to `pc.vector`. (The vector classes themselves are constructed by size: `pc.DenseVector(n, dtype=...)`.)
 
 ```python
 import pycauset as pc
@@ -57,7 +57,7 @@ vi = pc.vector(np.array([1, 2, 3], dtype=np.int32), dtype="int32")
 **Requirements**:
 
 - The array must be 1D.
-- The dtype must match the target class (e.g. `DenseVector` (dtype `float32`) requires `np.float32`).
+- The array's dtype does not have to match: the values are cast to the requested `dtype`.
 
 ## Unit Vectors
 
@@ -72,8 +72,8 @@ u = pc.UnitVector(1000, 5)
 print(u[5]) # 1.0
 ```
 
-Storage is O(1) (the size and the index). Arithmetic with a unit vector writes it out as a
-dense float64 vector first, so it costs the same as with a dense vector.
+Storage is O(1) (the size and the index). Arithmetic with a unit vector gives a dense vector
+of the unit vector's dtype.
 
 ## Vector Arithmetic
 
@@ -138,7 +138,7 @@ v_orig = vt.T     # Back to column vector
 print(v_orig.shape) # (3,)
 ```
 
-**Note**: Transposing creates a new persistent object (a new file) with the `is_transposed` flag flipped. It does *not* modify the original vector.
+**Note**: Transposing gives a new object that shares the original's storage, with the `is_transposed` flag flipped. Nothing is copied, and the original vector is not modified.
 
 ### Inner Product (Dot Product)
 
@@ -156,8 +156,8 @@ scalar = v1 @ v2    # 32
 ```
 
 **Type Safety**:
-*   Integer or bool vectors (any widths) -> an exact Python `int` (128-bit accumulation;
-    `OverflowError` beyond that). Reductions never wrap silently.
+*   Integer or bool vectors (any widths) -> an exact Python `int`; `OverflowError` when the
+    sum does not fit 64 bits. Reductions never wrap silently.
 *   Any float operand -> `float`; any complex operand -> `complex`.
 
 ### Outer Product
@@ -179,7 +179,7 @@ M = v1 @ v2.T
 **Type Safety**:
 *   [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`) @ [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`).T -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) (Logical AND)
 *   [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `int32`) @ [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `int32`).T -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`)
-*   Others -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `float64`)
+*   Others -> the dtype NumPy's `multiply` gives for the two operands (`float32` with `float32` stays `float32`); integer results take the smallest dtype that holds the largest possible product (two `int8` vectors holding 100 give `int16`).
 
 ### Matrix-Vector Multiplication
 
