@@ -2370,7 +2370,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Windows wheel ran the engine and block-matrix suites against the installed wheel: 7224
   passed, 1 failed: `test_phase_4_2_init_is_a_facade` counts the functions in
   `pycauset/__init__.py`, and delvewheel adds its DLL-directory patch function there. The test
-  now ignores `_delvewheel_patch*` (the next push of a build file reruns the wheels).
+  now ignores `_delvewheel_patch*`.
+- **CI wheels, third run (0ddde80, dispatched by hand): green.** Windows wheel (delvewheel-
+  repaired, installed in a clean environment): 7282 passed, 13 skipped; Linux wheel
+  (manylinux_2_28): 7290 passed, 7 skipped; CI and the sanitizer job green on the same commit.
+  R1 item 8's CI half is done; the release decision is the maintainer's.
 - **Item 6: the full atlas timed on Linux (3930aaf, 4-core cloud VM), split by tier.** 14,576
   cells; fast tier 9,046. Gate FAIL: medians diagonal 0.51, matrix_power 0.77, matmul 0.86
   (every other op >= 0.94); 444 fast-tier cells below 0.5x. The 444 by cause: diagonal 100
@@ -2431,3 +2435,33 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   Test: `test_diagonals_of_packed_matrices_under_views` (triangular, strict, symmetric,
   antisymmetric, Hermitian, diagonal; bool, int32, float16-64, complex32-128; seven or eight
   views; every offset; against NumPy and the exported view).
+- **Item 6, matmul and matrix_power (atlas timing rerun for both): matmul median 0.87 -> 1.01,
+  cells below 0.5x 27 -> 8; matrix_power 0.84 -> 0.97, 4 below 0.5x.** Every op's median now
+  passes the gate on Linux (lowest: eig and solve 0.94); 188 fast-tier cells are below 0.5x.
+  The fixes:
+  - A packed matrix written out dense (a structured matmul operand, export, write_out) went
+    through the scalar kernel's row reader, which gathered each mirrored element from its own
+    packed row: float32 symmetric n = 384 85 us, NumPy's copy 14. `packed_dense_copy`
+    (Conversions.cpp) copies the stored rows (through the mirror when transposed), then the
+    mirrored half from the packed rows by 32 x 32 tiles through a small buffer. Written
+    directly, either side walks a row's stride: 4 KiB at n = 1024 float32, every line of a
+    tile in one L1 set (2.4 ms against a 0.3 ms copy). One thread below 2 MiB: at n = 384 four
+    threads took 140-270 us, one 55. Export (the dense copy, then NumPy's) of a float32
+    symmetric: 384 85 -> 57 us; 1024 1.0 ms on one thread, 0.5 on four (NumPy's own transposed
+    copy takes 9 ms).
+  - A packed operand's factor and conjugation stay on its dense copy for BLAS to apply
+    (`mm_dense_operand`, LinearAlgebra.cpp): scaled and conjugated packed operands were
+    written out through the view rule element by element (complex64 conj(T) @ conj(T) at
+    n = 384 2.1 ms, NumPy 1.0). Before, only float symmetric / antisymmetric operands with a
+    real factor had this.
+  - The product's result was zeroed before ?gemm, which overwrites it (beta = 0): 42 us of a
+    400 us float32 product at n = 384 (`mm_dense_result`). The dense cells 0.86-0.89 -> ~1.0.
+  - `dot` of two integer unit vectors wrote the proxies' product through the general integer
+    route (int8 at 2^20 1.8 ms, NumPy 0.44); the proxies now go through `int_dot`, its dtype
+    chosen for the full length (the proxies are short; the dtype depends on the length): 3 us,
+    every integer dtype. dot: 8 cells below 0.5x -> 0.
+  Tests: `test_packed_matrices_written_out_dense_by_tiles` (six classes, eight dtypes, n from 1
+  to 400 across the tile edges and the parallel threshold, m and m.T against NumPy, signed
+  zeros), `test_matmul_of_scaled_and_conjugated_packed_operands` (real and complex factors,
+  conjugation, transposition), `test_matmul_results_are_written_whole_over_reused_storage`
+  (storage that held NaN; k = 0, a row, a column), `test_dot_of_integer_unit_vectors_keeps_the_full_length_dtype`.

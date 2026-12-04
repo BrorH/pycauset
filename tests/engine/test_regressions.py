@@ -3786,8 +3786,9 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
     t = pc.TriangularMatrix(3, dtype="int8")
     t[0, 1], t[1, 2], t[0, 2] = 2, -3, 4
     x = np.array([1, 2j, 3])
-    np.testing.assert_allclose(to_np(t @ pc.vector(x)), to_np(t) @ x)
+    tx = to_np(t @ pc.vector(x))
     assert native._debug_last_kernel_trace() == "cpu.matvec.rows_c128"
+    np.testing.assert_allclose(tx, to_np(t) @ x)
     # lstsq in float32 and complex64 (?gelsd at the operands' precision).
     rng = np.random.default_rng(3)
     for dt in (np.float32, np.complex64):
@@ -6483,3 +6484,127 @@ def test_diagonals_of_packed_matrices_under_views(cls, dtype):
             got = pc.diagonal(view, k)
             assert got.dtype == view.dtype
             np.testing.assert_array_equal(to_np(got), np.diagonal(dense, k))
+
+
+@pytest.mark.parametrize("n", [1, 2, 31, 32, 33, 65, 130, 400])
+@pytest.mark.parametrize("cls", ["triangular", "strict", "symmetric", "antisymmetric", "hermitian", "skew_hermitian"])
+def test_packed_matrices_written_out_dense_by_tiles(cls, n):
+    # A packed class written out dense (export, write_out, a structured matmul operand) went
+    # through the scalar kernel's row reader, which gathered each mirrored element from its own
+    # packed row (a 384 float32 symmetric 85 us, NumPy's copy 14); it is now copied by rows and
+    # 32 x 32 tiles, in parallel from 2 MiB (n = 400 complex128). Every class, orientation and
+    # tile edge; the mirror's signed zeros (IEEE negation).
+    rng = np.random.default_rng(n)
+    dtypes = ("int8", "int64", "float32", "float64", "complex_float32", "complex_float64", "float16", "complex_float16")
+    for dtype in dtypes if n < 400 else ("float64", "complex_float64"):
+        np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+        cplx = np_dt.kind == "c"
+        if cls in ("hermitian", "skew_hermitian") and not cplx:
+            continue
+        a = rng.integers(-4, 5, (n, n)).astype(np_dt)
+        if cplx:
+            a = a + 1j * rng.integers(-4, 5, (n, n)).astype(np_dt)
+        a[rng.random((n, n)) < 0.2] = 0
+        if cls in ("triangular", "strict"):
+            ref = np.triu(a, 0 if cls == "triangular" else 1)
+            m = pc.TriangularMatrix(n, dtype=dtype, has_diagonal=cls == "triangular")
+        else:
+            d = np.diag(a)
+            u = np.triu(a, 1)
+            if cls == "symmetric":
+                d, mirror = d, lambda x: x
+            elif cls == "antisymmetric":
+                d, mirror = np.zeros_like(d), np.negative
+            elif cls == "hermitian":
+                d, mirror = d.real.astype(np_dt), np.conj
+            else:
+                d, mirror = (1j * d.imag).astype(np_dt), lambda x: np.negative(np.conj(x))
+            ref = mirror(u.T).astype(np_dt)  # the stored mirrored by placement: -0 below a stored 0
+            ref[np.triu_indices(n, 1)] = u[np.triu_indices(n, 1)]
+            ref[np.diag_indices(n)] = d
+            m = {"symmetric": pc.SymmetricMatrix, "antisymmetric": pc.AntiSymmetricMatrix,
+                 "hermitian": pc.HermitianMatrix, "skew_hermitian": pc.SkewHermitianMatrix}[cls](n, dtype=dtype)
+        if n < 400:
+            for i in range(n):
+                for j in range(i + (cls in ("strict", "antisymmetric")), n):
+                    if ref[i, j]:
+                        m[i, j] = ref[i, j].item()
+        else:
+            pc._native._debug_fill(m, ref.astype(np.complex128))
+        for view, want in ((m, ref), (m.T, ref.T)):
+            got = to_np(view)
+            np.testing.assert_array_equal(got, want.astype(got.dtype))
+            if np_dt.kind == "f":
+                assert np.array_equal(np.signbit(got), np.signbit(want.astype(got.dtype))), (dtype, cls)
+
+
+@pytest.mark.parametrize("cls", ["triangular", "strict", "symmetric", "antisymmetric", "hermitian", "skew_hermitian"])
+def test_matmul_of_scaled_and_conjugated_packed_operands(cls):
+    # A packed matmul operand with a factor or conjugated is written out from its stored values
+    # and keeps the factor and the conjugation as the dense operand's (the kernel folds them);
+    # they were applied element by element (complex64 conj(T) @ conj(T) at n = 384 2.1 ms,
+    # NumPy 1.0). Real and complex factors, conjugation, transposition, against NumPy.
+    n = 70
+    rng = np.random.default_rng(len(cls))
+    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+        cplx = dtype.startswith("complex")
+        if cls in ("hermitian", "skew_hermitian") and not cplx:
+            continue
+        mats = []
+        for seed in (0, 1):
+            m = {"triangular": lambda: pc.TriangularMatrix(n, dtype=dtype, has_diagonal=True),
+                 "strict": lambda: pc.TriangularMatrix(n, dtype=dtype, has_diagonal=False),
+                 "symmetric": lambda: pc.SymmetricMatrix(n, dtype=dtype),
+                 "antisymmetric": lambda: pc.AntiSymmetricMatrix(n, dtype=dtype),
+                 "hermitian": lambda: pc.HermitianMatrix(n, dtype=dtype),
+                 "skew_hermitian": lambda: pc.SkewHermitianMatrix(n, dtype=dtype)}[cls]()
+            a = np.asarray(rng.integers(-3, 4, (n, n)) + (1j * rng.integers(-3, 4, (n, n)) if cplx else 0),
+                           dtype=np.complex128)
+            if cls == "hermitian":
+                a[np.diag_indices(n)] = a.diagonal().real
+            elif cls == "skew_hermitian":
+                a[np.diag_indices(n)] = 1j * a.diagonal().imag
+            pc._native._debug_fill(m, a)
+            mats.append(m)
+        x, y = mats
+        factors = (2.5, -0.5) + (((2 - 1j), 1j) if cplx else ())
+        views = [(x * factors[0], y * factors[1]), (x.T * factors[1], y), (x, y.T * factors[0])]
+        if cplx:
+            views += [(x.conj(), y.conj()), (x.conj() * factors[2], y * factors[3]),
+                      (x.T.conj() * factors[3], y.conj().T)]
+        for p, q in views:
+            got = to_np(p @ q)
+            want = to_np(p) @ to_np(q)
+            tol = 1e-4 if dtype in ("float32", "complex_float32") else 1e-12
+            np.testing.assert_allclose(got, want, rtol=tol, atol=tol * np.abs(want).max(), err_msg=f"{dtype} {cls}")
+
+
+def test_matmul_results_are_written_whole_over_reused_storage():
+    # A float or complex product's result storage is no longer zeroed before BLAS (beta = 0
+    # writes every element): over storage that held NaN, every shape (k = 0, a row, a column)
+    # comes out NumPy's.
+    rng = np.random.default_rng(5)
+    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+        np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
+        for m, k, n in ((300, 300, 300), (300, 0, 300), (1, 300, 300), (300, 300, 1), (2, 1, 2)):
+            junk = pc.matrix(np.full((300, 300), np.nan, dtype=np_dt))
+            del junk  # its storage goes back to the pool
+            a = rng.integers(-3, 4, (m, k)).astype(np_dt)
+            b = rng.integers(-3, 4, (k, n)).astype(np_dt)
+            got = to_np(pc.matrix(a) @ pc.matrix(b))
+            np.testing.assert_array_equal(got, a @ b, err_msg=f"{dtype} {m}x{k}x{n}")
+
+
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64", "uint8"])
+def test_dot_of_integer_unit_vectors_keeps_the_full_length_dtype(dtype):
+    # dot(u, w) of two integer unit vectors wrote both out (2^20 elements: 1.8 ms, NumPy 0.4); it
+    # is now the dot of length-3 proxies, with the dtype the full length gives (an integer dot's
+    # dtype depends on the length: int8 at 2^20 is int32) and its value.
+    n = 1 << 12
+    for ka, kb in ((3, 70), (5, 5)):
+        u, w = pc.UnitVector(n, ka, dtype=dtype), pc.UnitVector(n, kb, dtype=dtype)
+        du, dw = pc.vector(to_np(u), dtype=dtype), pc.vector(to_np(w), dtype=dtype)
+        for x, y, dx, dy in ((u, w, du, dw), (u * 3, w * 2, du * 3, dw * 2), (u.T, w, du.T, dw)):
+            got, want = pc.dot(x, y), pc.dot(dx, dy)
+            assert got == want and type(got) is type(want), (got, want, type(got), type(want))
+            assert np.asarray(got).dtype == np.asarray(want).dtype

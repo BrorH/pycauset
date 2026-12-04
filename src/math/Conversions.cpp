@@ -137,6 +137,110 @@ std::unique_ptr<MatrixBase> packed_cast(const MatrixBase& a) {
     return out;
 }
 
+// A packed class (a triangle or the symmetric family; no factor, no conjugation, no window, any
+// orientation) in its own dtype, written out dense. The symmetric family: each stored row copied
+// into its result row (through the mirror when transposed: (S^T)(i, j) = S(j, i) is the mirror of
+// the stored (i, j); the diagonal as stored), then the half below the diagonal from the packed
+// rows, 32 x 32 tiles of the result (through the mirror, -v, conj v, -conj v, when not
+// transposed). A triangle: its rows, or transposed its packed rows read a tile at a time, and
+// zeros elsewhere. The general path (the
+// scalar kernel's row reader, A * 1) gathered each mirrored element from its own packed row and
+// made a second pass: a 384 x 384 float32 symmetric 85 us against NumPy's 14 us copy, twice for
+// every structured matmul.
+template <typename T, Structure K>
+void packed_dense_rows(const TriangularMatrixBase& src, bool tri, uint64_t skip, bool tr, T* dst, uint64_t n) {
+    using Sym = SymmetricMatrix<T>;
+    const char* base = static_cast<const char*>(src.require_mapper()->get_data());
+    auto row = [&](uint64_t r) { return reinterpret_cast<const T*>(base + src.get_row_offset(r)); };  // columns r + skip ..
+    // On one thread below 2 MiB: a 384 x 384 float32 (576 KiB) took 55 us on one, 140-270 on
+    // four (each worker's wake-up, the lines it writes moved to the next reader).
+    const bool parallel = n * n * sizeof(T) >= (size_t{2} << 20);
+    auto loop = [&](size_t count, auto&& f) {
+        if (parallel) ParallelFor(0, count, f);
+        else for (size_t k = 0; k < count; ++k) f(k);
+    };
+    constexpr uint64_t B = 32;
+    const uint64_t nb = (n + B - 1) / B;
+    // Tile t of the nb (nb + 1) / 2 on and below the diagonal: (bi, bj), bj <= bi, row by row.
+    auto lower_tile = [](uint64_t t) {
+        uint64_t bi = static_cast<uint64_t>((std::sqrt(8.0 * static_cast<double>(t) + 1.0) - 1.0) / 2.0);
+        while (bi * (bi + 1) / 2 > t) --bi;
+        while ((bi + 1) * (bi + 2) / 2 <= t) ++bi;
+        return std::pair<uint64_t, uint64_t>{bi, t - bi * (bi + 1) / 2};
+    };
+    // The lower half's elements (i, j), i >= j + lo, of every tile: packed row j holds them in a
+    // run (i - j - skip from its start), read whole into a buffer, the buffer written out by result
+    // rows. Either directly would walk a stride of a row: 4 KiB at n = 1024 float32, every line
+    // of a tile in one L1 set (2.4 ms against a 0.3 ms copy).
+    auto lower_tiles = [&](uint64_t lo, bool mirror) {
+        loop(nb * (nb + 1) / 2, [&](size_t t) {
+            const auto [bi, bj] = lower_tile(t);
+            const uint64_t i0 = bi * B, i1 = std::min(n, i0 + B), j0 = bj * B, j1 = std::min(n, j0 + B);
+            alignas(64) unsigned char raw[B * (B + 1) * sizeof(T)];
+            T* buf = reinterpret_cast<T*>(raw);  // buf[(j - j0) (B + 1) + i - i0]
+            for (uint64_t j = j0; j < j1; ++j) {
+                const uint64_t from = std::max(i0, j + lo);
+                if (from >= i1) continue;
+                const T* sp = row(j) + (from - j - skip);
+                T* b = buf + (j - j0) * (B + 1) + (from - i0);
+                if (mirror) for (uint64_t k = 0; k < i1 - from; ++k) b[k] = Sym::template mirror_as<K>(sp[k]);
+                else std::copy(sp, sp + (i1 - from), b);
+            }
+            for (uint64_t i = i0; i < i1; ++i) {
+                T* d = dst + i * n;
+                const uint64_t jend = std::min(j1, i + 1 - lo);  // j <= i - lo
+                for (uint64_t j = j0; j < jend; ++j) d[j] = buf[(j - j0) * (B + 1) + (i - i0)];
+            }
+        });
+    };
+    if (tri && tr) {
+        // (i, j) = T(j, i): row i holds columns j <= i - skip, read from packed rows j.
+        loop(n, [&](size_t i) {
+            const uint64_t z = i + 1 >= skip ? i + 1 - skip : 0;  // first column past the stored part
+            std::fill(dst + i * n + z, dst + (i + 1) * n, T(0));
+        });
+        lower_tiles(skip, false);
+        return;
+    }
+    loop(n, [&](size_t r) {
+        T* d = dst + r * n;
+        const uint64_t first = std::min<uint64_t>(r + skip, n);
+        if (tri) std::fill(d, d + first, T(0));
+        if (first == n) return;
+        const T* sp = row(r);
+        if (!tr) std::copy(sp, sp + (n - first), d + first);
+        else for (uint64_t k = 0; k < n - first; ++k) d[first + k] = Sym::template mirror_as<K>(sp[k]);
+        if (!tri) d[r] = K == Structure::ANTISYMMETRIC ? T(0) : sp[0];  // the diagonal as stored
+    });
+    // (i, j) below the diagonal: the mirror of the stored (j, i), or transposed the stored value.
+    if (!tri) lower_tiles(1, !tr);
+}
+
+template <typename T>
+std::unique_ptr<MatrixBase> packed_dense_copy(const MatrixBase& a) {
+    const auto* tm = dynamic_cast<const TriangularMatrix<T>*>(&a);
+    const auto* sm = dynamic_cast<const SymmetricMatrix<T>*>(&a);
+    if (!tm && !sm) return nullptr;
+    const uint64_t n = a.rows();
+    const TriangularMatrixBase& src = tm ? static_cast<const TriangularMatrixBase&>(*tm) : *sm;
+    const uint64_t skip = tm && !tm->has_diagonal() ? 1 : 0;  // row r stores columns r + skip ..
+    std::unique_ptr<DenseMatrix<T>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseMatrix<T>>(n, n, std::string());
+    }
+    T* dst = out->data();
+    const bool tr = a.is_transposed();
+    switch (sm ? sm->kind() : Structure::SYMMETRIC) {
+        case Structure::ANTISYMMETRIC: packed_dense_rows<T, Structure::ANTISYMMETRIC>(src, !sm, skip, tr, dst, n); break;
+        case Structure::HERMITIAN: packed_dense_rows<T, Structure::HERMITIAN>(src, !sm, skip, tr, dst, n); break;
+        case Structure::SKEW_HERMITIAN: packed_dense_rows<T, Structure::SKEW_HERMITIAN>(src, !sm, skip, tr, dst, n); break;
+        default: packed_dense_rows<T, Structure::SYMMETRIC>(src, !sm, skip, tr, dst, n); break;
+    }
+    debug_trace::set_last("convert.packed_dense");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> packed_half_cast(const MatrixBase& a, DataType dt) {
     if (a.is_subview() || a.rows() != a.cols() || a.rows() == 0) return nullptr;
     const Structure st = a.get_structure();
@@ -476,6 +580,17 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
         std::vector<uint64_t> all(rows);
         for (uint64_t i = 0; i < rows; ++i) all[i] = i;
         if (auto w = window_copy(a, all, 0, cols)) return w;
+    }
+    // A packed class written out in its own dtype (write_out, export, a structured matmul operand).
+    if (dt == in && keep == Keep::Dense && dt != DataType::BIT && !a.is_subview() && a.rows() == a.cols() &&
+        a.get_scalar() == std::complex<double>(1.0, 0.0) && !(a.is_conjugated() && is_complex_dtype(in)) &&
+        (a.get_structure() == Structure::TRIANGULAR || is_symmetric_family(a.get_structure()))) {
+        std::unique_ptr<MatrixBase> r;
+        visit_dtype(in, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (!std::is_same_v<T, bool>) r = packed_dense_copy<T>(a);
+        });
+        if (r) return r;
     }
     // Multiplying by one in the target type is an exact conversion (ints, floats, complex).
     return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1), keep == Keep::Structure);

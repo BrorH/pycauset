@@ -38,6 +38,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   20-70x NumPy at 2^20). `diagonal(A, k)` of views (a factor, `conj`, `.T`) and of packed
   matrices off the main diagonal reads the stored values in one pass and applies the view
   once over them (complex views 0.2x -> 0.6-1x NumPy; the median diagonal cell 0.5x -> 1.05x).
+  Products with symmetric-family or triangular operands write them out dense in one tiled
+  pass and leave their factor and conjugation to BLAS, and no product result is zeroed before
+  BLAS overwrites it (the median matmul cell at n = 384 0.87x -> 1.01x NumPy); the dot of two
+  integer unit vectors no longer writes them out (1.8 ms -> 3 us at 2^20).
 - Integer `+ - *` (between matrices or vectors, and with a scalar) and `-A` no longer wrap: when
   the result could leave NumPy's dtype (judged from the operands' exact value ranges), it gets
   the smallest wider integer dtype that holds it (`int8` 100 + 100 is `int16` 200; `uint8 - uint8`

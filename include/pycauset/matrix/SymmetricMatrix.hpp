@@ -109,11 +109,19 @@ public:
     // The value of the lower triangle given the stored upper value (see the table above).
     T mirror(T v) const {
         switch (kind_) {
-            case Structure::ANTISYMMETRIC: return negate(v);
-            case Structure::HERMITIAN: return conj_of(v);
-            case Structure::SKEW_HERMITIAN: return negate(conj_of(v));
+            case Structure::ANTISYMMETRIC: return mirror_as<Structure::ANTISYMMETRIC>(v);
+            case Structure::HERMITIAN: return mirror_as<Structure::HERMITIAN>(v);
+            case Structure::SKEW_HERMITIAN: return mirror_as<Structure::SKEW_HERMITIAN>(v);
             default: return v;
         }
+    }
+    // The mirror of kind K, chosen at compile time (a loop over many elements picks the kind once).
+    template <Structure K>
+    static T mirror_as(T v) {
+        if constexpr (K == Structure::ANTISYMMETRIC) return negate(v);
+        else if constexpr (K == Structure::HERMITIAN) return conj_of(v);
+        else if constexpr (K == Structure::SKEW_HERMITIAN) return negate(conj_of(v));
+        else return v;
     }
 
     void set(uint64_t i, uint64_t j, T value) {

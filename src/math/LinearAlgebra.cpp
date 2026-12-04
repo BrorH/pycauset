@@ -765,12 +765,13 @@ static DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64
 // parallel, read in place for two plain dense vectors of one dtype and through the typed reader
 // otherwise; int64 accumulation where the bound fits int64, 128 bits elsewhere. As a 1 x n @
 // n x 1 product it wrote the transposed column out and ran the general integer kernel: 0.04x
-// NumPy at n = 2^20.
-static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase& b, DataType r) {
+// NumPy at n = 2^20. `length`, when given, is the length the dtype is chosen for (unit vectors'
+// short proxies stand for the full vectors: the same values, the full length's dtype).
+static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase& b, DataType r, uint64_t length = 0) {
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
     const uint64_t n = a.size();
-    const DataType target = product_int_dtype(*ra, *rb, n, r);
+    const DataType target = product_int_dtype(*ra, *rb, length ? length : n, r);
     const bool fits64 = bounded_int_dtype(range_scale(range_mul(*ra, *rb), n), DataType::INT64).has_value();
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
     constexpr uint64_t kBlock = uint64_t{1} << 14;
@@ -960,23 +961,24 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
 
 std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     if (a.size() != b.size()) throw std::invalid_argument("dot: vector sizes differ");
-    // Two unit vectors with a float / complex result: the dot of one-hot proxies of length 3 (the
-    // same dtype and views: the same products; the other terms are exact zeros, which add
-    // nothing). Both were written out first (2^20 elements: 6 ms for complex128, NumPy 0.3).
-    // Integer results keep the general path: their dtype depends on the length.
+    // Two unit vectors: the dot of one-hot proxies of length 3 (the same dtype and views: the same
+    // products; the other terms are exact zeros, which add nothing). Both were written out first
+    // (2^20 elements: 6 ms for complex128, NumPy 0.3; int8 1.8 ms, NumPy 0.4). An integer
+    // result's dtype depends on the length: the proxies' dot takes the full length's.
     if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR && a.size() > 3) {
         const DataType r0 = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
-        if (is_real_float_dtype(r0) || is_complex_dtype(r0)) {
-            auto proxy = [](const VectorBase& u, uint64_t idx) {
-                auto p = std::make_unique<UnitVector>(3, idx, std::string(), u.get_data_type());
-                p->set_scalar(u.get_scalar());
-                p->set_conjugated(u.is_conjugated());
-                return p;
-            };
-            const uint64_t ka = static_cast<const UnitVector&>(a).get_active_index();
-            const uint64_t kb = static_cast<const UnitVector&>(b).get_active_index();
-            return dot(*proxy(a, 0), *proxy(b, ka == kb ? 0 : 1));
-        }
+        auto proxy = [](const VectorBase& u, uint64_t idx) {
+            auto p = std::make_unique<UnitVector>(3, idx, std::string(), u.get_data_type());
+            p->set_scalar(u.get_scalar());
+            p->set_conjugated(u.is_conjugated());
+            return p;
+        };
+        const uint64_t ka = static_cast<const UnitVector&>(a).get_active_index();
+        const uint64_t kb = static_cast<const UnitVector&>(b).get_active_index();
+        const auto pa = proxy(a, 0), pb = proxy(b, ka == kb ? 0 : 1);
+        if (is_real_float_dtype(r0) || is_complex_dtype(r0)) return dot(*pa, *pb);
+        if (is_int_dtype(r0) && !(a.get_data_type() == DataType::BIT && b.get_data_type() == DataType::BIT))
+            if (auto out = int_dot(*pa, *pb, r0, a.size())) return out;
     }
     // One rule with matmul (three implementations; the integer one in the
     // binding returned exact Python ints past int64 where matmul raises, and bool . bool was
@@ -1623,6 +1625,48 @@ bool mm_dense_ready(const MatrixBase& m, DataType c) {
     return m.get_structure() == Structure::DENSE && m.get_data_type() == c && !m.is_subview() && (mm_factor_ok(m) || conj_ok);
 }
 
+// An operand as DenseMatrix<c> for the dense kernel: nullptr when it is one already. A packed
+// operand (a triangle, the symmetric family) of dtype c with a finite factor (real for a real
+// dtype) or conjugated is written out from its stored values (the one-pass rule, convert's
+// packed copy) and keeps the factor and the conjugation as the dense view's, folded by the
+// kernel as a dense operand's are; applying them element by element took the generic route
+// (float32 (2.5 S) @ (2.5 S) at n = 384 1.1 ms, NumPy 0.32; complex64 conj(T) @ conj(T) 2.1 ms,
+// NumPy 1.0).
+static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataType c) {
+    if (mm_dense_ready(x, c)) return nullptr;
+    const Structure st = x.get_structure();
+    const std::complex<double> f = x.get_scalar();
+    const bool cx = is_complex_dtype(c);
+    const bool conj = cx && x.is_conjugated();
+    if ((st == Structure::TRIANGULAR || is_symmetric_family(st)) && x.get_data_type() == c &&
+        (cx || is_real_float_dtype(c)) && !x.is_subview() && std::isfinite(f.real()) && std::isfinite(f.imag()) &&
+        (cx || f.imag() == 0.0) && (f != std::complex<double>(1.0, 0.0) || conj)) {
+        auto cl = x.clone();
+        std::unique_ptr<MatrixBase> raw(static_cast<MatrixBase*>(cl.release()));
+        raw->set_scalar(1.0);
+        raw->set_conjugated(false);
+        auto d = convert(*raw, c);
+        if (d->get_structure() == Structure::DENSE && d->get_scalar() == std::complex<double>(1.0, 0.0) &&
+            !d->is_conjugated()) {
+            d->set_scalar(f);
+            d->set_conjugated(conj);
+            if (mm_dense_ready(*d, c)) return d;
+        }
+    }
+    return convert(x, c);
+}
+
+// The dense kernel's result, m x n of dtype c. A BLAS product (float and complex, m, n > 1,
+// k > 0: ?gemm with beta = 0) writes every element: RAM storage is not zeroed first (42 us of a
+// 400 us float32 product at n = 384; NumPy's result is not zeroed either).
+static std::unique_ptr<MatrixBase> mm_dense_result(uint64_t m, uint64_t n, uint64_t k, DataType c, const std::string& saveas) {
+    const bool blas = (is_real_float_dtype(c) && c != DataType::FLOAT16) ||
+                      c == DataType::COMPLEX_FLOAT32 || c == DataType::COMPLEX_FLOAT64;
+    std::optional<UninitializedStorage> u;
+    if (blas && m > 1 && n > 1 && k > 0) u.emplace();
+    return ObjectFactory::create_matrix(m, n, c, Structure::DENSE, saveas);
+}
+
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above.
 bool mm_triangular_ready(const MatrixBase& m, DataType r) {
     // A cast view k * C is triangular but not the kernels' TriangularMatrix<r>: converted first.
@@ -2028,11 +2072,17 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // (NumPy's values; it was returned dense, twice the memory of the result).
     if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && is_complex_dtype(r) && r != DataType::COMPLEX_FLOAT16 &&
         !a.is_transposed() && !b.is_transposed() && !a.is_subview() && !b.is_subview() && m == n) {
-        auto ha = convert(a, r);
-        auto hb = convert(b, r);
-        auto dense = ObjectFactory::create_matrix(m, n, r, Structure::DENSE, std::string());
-        device->matmul(*ha, *hb, *dense);
+        auto ha = mm_dense_operand(a, r);
+        auto hb = &a == &b ? nullptr : mm_dense_operand(b, r);
+        const MatrixBase& A = *ha;
+        const MatrixBase& B = hb ? *hb : A;
+        auto dense = mm_dense_result(m, n, a.cols(), r, std::string());
+        device->matmul(A, B, *dense);
+        // The kernel's factor (the operands' folded) stays the result's: the stored product packed.
+        const std::complex<double> f = dense->get_scalar();
+        dense->set_scalar(1.0);
         auto res = pack_as(*dense, Structure::TRIANGULAR, mm_has_diagonal(a) && mm_has_diagonal(b));
+        res->set_scalar(f);
         debug_trace::set_last("cpu.matmul.complex_triangular");
         return res;
     }
@@ -2169,35 +2219,14 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
                      : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
                      : r;
-    // Operands as DenseMatrix<c>. A symmetric-family operand of dtype c with a real, finite factor
-    // is written out from its stored values (the one-pass rule) and keeps the factor as the dense
-    // view's, folded by the kernel as a dense operand's is; applying it element by element took
-    // the generic route (float32 (2.5 S) @ (2.5 S) at n = 384 1.1 ms, NumPy 0.32).
-    // One operand used twice (A @ A) is written out once.
-    auto ready = [&](const MatrixBase& x) -> std::unique_ptr<MatrixBase> {
-        if (mm_dense_ready(x, c)) return nullptr;
-        const Structure st = x.get_structure();
-        const std::complex<double> f = x.get_scalar();
-        if ((st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC) && x.get_data_type() == c &&
-            (c == DataType::FLOAT32 || c == DataType::FLOAT64) && !x.is_subview() && f.imag() == 0.0 &&
-            std::isfinite(f.real()) && f.real() != 1.0) {
-            auto cl = x.clone();
-            std::unique_ptr<MatrixBase> raw(static_cast<MatrixBase*>(cl.release()));
-            raw->set_scalar(1.0);
-            auto d = convert(*raw, c);
-            if (d->get_structure() == Structure::DENSE && d->get_scalar() == std::complex<double>(1.0, 0.0)) {
-                d->set_scalar(f.real());
-                if (mm_dense_ready(*d, c)) return d;
-            }
-        }
-        return convert(x, c);
-    };
+    // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
+    // out once.
     const bool same = &a == &b;
-    std::unique_ptr<MatrixBase> ha = ready(a);
-    std::unique_ptr<MatrixBase> hb = same ? nullptr : ready(b);
+    std::unique_ptr<MatrixBase> ha = mm_dense_operand(a, c);
+    std::unique_ptr<MatrixBase> hb = same ? nullptr : mm_dense_operand(b, c);
     const MatrixBase& A = ha ? *ha : a;
     const MatrixBase& B = same ? A : (hb ? *hb : b);
-    auto res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE, c == r ? saveas : std::string());
+    auto res = mm_dense_result(m, n, a.cols(), c, c == r ? saveas : std::string());
     device->matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
