@@ -22,9 +22,11 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 - No silent fallbacks, no NumPy behind a PyCauset call, no result caching outside the
   derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `review/features/DERIVED_CACHE.md`). Structure is the
   class (there is no assertion/flag store). Guesses (sampling, heuristics) may warn, never decide.
-- One code path per operation; one templated kernel per family, not per dtype.
+- One code path per operation; one templated kernel per family, not per dtype. An operator or
+  mode that would multiply a whole kernel is a template argument of the innermost loop's
+  function only, picked once per call (CompareKernels.hpp's row functions; Build System.md).
 - A header compiled into several units with different settings (CompareKernels.hpp: one
-  operator per unit) keeps every function in it static or in an anonymous namespace: an
+  kind of right-hand side per unit) keeps every function in it static or in an anonymous namespace: an
   external template instantiation is shared by all the units, with one unit's settings.
 
 ## Build and test

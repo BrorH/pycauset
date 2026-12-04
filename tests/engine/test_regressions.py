@@ -7538,3 +7538,102 @@ def test_value_ranges_stay_remembered_with_the_result_cache_off():
     for got in (first, second, third):
         assert got.dtype == np.int16  # 131 does not fit int8: the ranges decided
         np.testing.assert_array_equal(got, np.arange(12).reshape(3, 4) + 120)
+
+
+def test_every_comparison_operator_through_every_row_kernel():
+    # The comparison kernels are compiled once per kind of right-hand side, the operator only in
+    # their row functions, picked by the runtime operator (they were compiled once per operator:
+    # 18 units). The atlas checks ==, < and >= against a scalar; here all six operators go
+    # through each kernel (named by its trace) for pairs and scalars, plain and viewed, sizes
+    # around the 64-bit words, against NumPy on the operands' own values.
+    rng = np.random.default_rng(41)
+    ops = (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge)
+    seen = set()
+
+    def check(x, y, what):
+        vx = to_np(x) if not np.isscalar(x) else x
+        vy = to_np(y) if not np.isscalar(y) else y
+        for op in ops:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                native._debug_kernel_log_start()
+                got = to_np(op(x, y))
+                seen.update(native._debug_kernel_log_stop())
+                want = op(vx, vy)
+            np.testing.assert_array_equal(got, want, err_msg=f"{what} {op.__name__}")
+
+    def filled(cls, n, dtype, lo=-3, hi=4):
+        m = cls(n, dtype=dtype)
+        native._debug_fill(m, rng.integers(lo, hi, (n, n)).astype(np.complex128))
+        return m
+
+    for n in (3, 64, 67, 130):
+        for dtype in ("int8", "int32", "int64", "float32", "float64"):
+            fl = dtype.startswith("float")
+            a = rng.integers(-3, 4, (n, n + 2)).astype(dtype)
+            b = rng.integers(-3, 4, (n, n + 2)).astype(dtype)
+            if fl:
+                a[0, 1], b[1, 1], a[0, 0], b[0, 0] = np.nan, np.nan, -0.0, 0.0
+            A, B = pc.matrix(a), pc.matrix(b)
+            scalars = [0, 2, -1, 1000, 2.5, float("nan"), 1 + 0j, 2**40]
+            # Dense: in place, viewed, tiles (a transpose against a plain operand), broadcast rows.
+            check(A, B, f"dense {dtype} {n}")
+            check(A, pc.matrix(b[:1]), f"dense row {dtype} {n}")
+            check(A, pc.matrix(b[:, :1]), f"dense column {dtype} {n}")
+            check(A * 2, B * 3, f"dense scaled {dtype} {n}")
+            check(pc.matrix(a[:, :n]).T, pc.matrix(b[:, :n]), f"dense T {dtype} {n}")
+            check(A, pc.matrix(b.astype("complex64")), f"dense mixed {dtype} {n}")
+            for k in scalars:
+                check(A, k, f"dense {dtype} {n} k={k}")
+                check(A * 2, k, f"dense scaled {dtype} {n} k={k}")
+                check(A.T, k, f"dense T {dtype} {n} k={k}")
+            # The symmetric family: pairs and scalars from the stored rows.
+            for cls in (pc.SymmetricMatrix, pc.AntiSymmetricMatrix):
+                S, U = filled(cls, n, dtype), filled(cls, n, dtype)
+                check(S, U, f"{cls.__name__} {dtype} {n}")
+                if fl:
+                    check(S * 2.5, U * -0.5, f"{cls.__name__} scaled {dtype} {n}")
+                for k in scalars:
+                    check(S, k, f"{cls.__name__} {dtype} {n} k={k}")
+                    check(S * 2, k, f"{cls.__name__} scaled {dtype} {n} k={k}")
+                    check(S.T, k, f"{cls.__name__} T {dtype} {n} k={k}")
+            # Triangles and diagonals: a structured result, or the dense fill.
+            T1, T2 = filled(pc.TriangularMatrix, n, dtype), filled(pc.TriangularMatrix, n, dtype)
+            D1, D2 = filled(pc.DiagonalMatrix, n, dtype), filled(pc.DiagonalMatrix, n, dtype)
+            check(T1, T2, f"triangles {dtype} {n}")
+            check(D1, D2, f"diagonals {dtype} {n}")
+            for k in scalars:
+                check(T1, k, f"triangle {dtype} {n} k={k}")
+                check(T1 * 2, k, f"triangle scaled {dtype} {n} k={k}")
+                check(D1, k, f"diagonal {dtype} {n} k={k}")
+        # Complex operands: the view rule per element, and the general kernel.
+        for dtype in ("complex64", "complex128"):
+            z = (rng.integers(-2, 3, (n, n)) + 1j * rng.integers(-2, 3, (n, n))).astype(dtype)
+            w = (rng.integers(-2, 3, (n, n)) + 1j * rng.integers(-2, 3, (n, n))).astype(dtype)
+            Z, W = pc.matrix(z), pc.matrix(w)
+            check(Z, W, f"complex {dtype} {n}")
+            check(Z.conj(), W * 2, f"complex views {dtype} {n}")
+            check(Z, pc.matrix(w.real.astype("int32")), f"complex with int {dtype} {n}")
+            for k in (0, 1 - 1j, 2.5):
+                check(Z, k, f"complex {dtype} {n} k={k}")
+        # Bits: dense bool pairs and scalars, causal triangles, closures over them.
+        p, q = rng.random((n, n + 2)) < 0.5, rng.random((n, n + 2)) < 0.5
+        check(pc.matrix(p), pc.matrix(q), f"bool {n}")
+        C, E = pc.causal_matrix(n, populate=True, seed=3), pc.causal_matrix(n, populate=True, seed=4)
+        check(C, E, f"causal {n}")
+        check(C.T, E.T, f"causal T {n}")
+        check(C + C.T, E + E.T, f"closures {n}")
+        for k in (0, 1, 2, 0.5, -1):
+            check(pc.matrix(p), k, f"bool {n} k={k}")
+            check(C, k, f"causal {n} k={k}")
+            check((C + C.T) * 2.5, k, f"closure {n} k={k}")
+            check(C - C.T, k, f"antisymmetric closure {n} k={k}")
+    wanted = {
+        "cpu.compare", "cpu.compare.same", "cpu.compare.tiles", "cpu.compare.views", "cpu.compare.wide_tiles",
+        "cpu.compare.scalar", "cpu.compare.scalar_symmetric", "cpu.compare.scalar_triangle",
+        "cpu.compare.scalar_diagonal", "cpu.compare.symmetric_pair", "cpu.compare.diagonal_pair",
+        "cpu.compare.bits", "cpu.compare.triangular_bits", "cpu.compare.closure_pair", "cpu.compare.closure_scalar",
+    }
+    if not native._get_lazy():  # a closure is computed when it is made: its kernels are not reached
+        wanted -= {"cpu.compare.closure_pair", "cpu.compare.closure_scalar"}
+    assert wanted <= seen, sorted(wanted - seen)

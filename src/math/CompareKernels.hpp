@@ -8,11 +8,18 @@
 //               (complex64 as itself: the kernel widens each value)
 //   kernel:     one templated loop over the (row-broadcast) result, comparing exactly; against a
 //               1 x 1 operand the matrix is read in its own dtype (compare_scalar)
-// Internal to src/math: the kernels, compiled once per operator (Compare{Eq,Ne,Lt,Le,Gt,Ge}.cpp).
-// Each defines `compiled_op(op)` before including this file; with_op instantiates only that
-// operator. The entry, compare() in Compare.cpp, moves a 1 x 1 operand to the right first (so no
-// unit needs the mirrored operator). One file for all six took 381 s and 6.8 GB to compile, three
-// pairs 130 s and 2.8 GB each.
+// Internal to src/math: the kernels, compiled once per kind of right-hand side (ComparePair.cpp:
+// two matrices; CompareScalar.cpp: a float or complex 1 x 1 operand; CompareScalarInt.cpp: an
+// integer one; split for compile memory). Each defines `kCompareUnit` and `kScalarUnit` before
+// including this file. The entry, compare() in Compare.cpp, moves a 1 x 1 operand to the right
+// first.
+//
+// The operator is a template argument only of the row functions (scalar_row, pair_row,
+// view_pair_row, bits_row, sym_pair_upper_row: a few lines around row_bits and cmp<O>). A kernel
+// picks its row function once per call, by the runtime operator, and calls it per row or tile
+// through the pointer: the readers, tile loops and structure rules around it are compiled once
+// per dtype, not once per operator. (With the operator a template argument of whole kernels, six
+// units per kind of right-hand side cost six times one: 18 units, 1.4 GB of object files.)
 #pragma once
 #include "pycauset/math/Compare.hpp"
 
@@ -102,20 +109,41 @@ inline bool cmp(X x, Y y) {
     }
 }
 
-// (Only the operators this translation unit compiles, `compiled_op`; the entry routes each
-// operator to its unit.)
-template <typename F>
-int with_op(CompareOp op, F&& f) {
-    using C = CompareOp;
+// x op y for an operator known at run time: single values only (a kernel's constants, a
+// diagonal); loops call a row function picked by the *_row_fn tables below.
+template <typename X, typename Y>
+bool cmp_rt(CompareOp op, X x, Y y) {
     switch (op) {
-#define PYCAUSET_CMP_CASE(X) \
-        case C::X: if constexpr (compiled_op(C::X)) return f(std::integral_constant<C, C::X>{}); break;
-        PYCAUSET_CMP_CASE(Eq) PYCAUSET_CMP_CASE(Ne) PYCAUSET_CMP_CASE(Lt)
-        PYCAUSET_CMP_CASE(Le) PYCAUSET_CMP_CASE(Gt) PYCAUSET_CMP_CASE(Ge)
-#undef PYCAUSET_CMP_CASE
+        case CompareOp::Eq: return cmp<CompareOp::Eq>(x, y);
+        case CompareOp::Ne: return cmp<CompareOp::Ne>(x, y);
+        case CompareOp::Lt: return cmp<CompareOp::Lt>(x, y);
+        case CompareOp::Le: return cmp<CompareOp::Le>(x, y);
+        case CompareOp::Gt: return cmp<CompareOp::Gt>(x, y);
+        default: return cmp<CompareOp::Ge>(x, y);
     }
-    throw std::logic_error("compare: operator routed to the wrong unit");
 }
+
+// The operator of the swapped operands: x op y is y mirrored_op(op) x.
+constexpr CompareOp mirrored_op(CompareOp op) {
+    switch (op) {
+        case CompareOp::Lt: return CompareOp::Gt;
+        case CompareOp::Le: return CompareOp::Ge;
+        case CompareOp::Gt: return CompareOp::Lt;
+        case CompareOp::Ge: return CompareOp::Le;
+        default: return op;
+    }
+}
+
+// PYCAUSET_CMP_PICK(op, F, ...): the function F<O, ...> of the runtime operator `op`.
+#define PYCAUSET_CMP_PICK(op, F, ...) \
+    switch (op) { \
+        case CompareOp::Eq: return &F<CompareOp::Eq, __VA_ARGS__>; \
+        case CompareOp::Ne: return &F<CompareOp::Ne, __VA_ARGS__>; \
+        case CompareOp::Lt: return &F<CompareOp::Lt, __VA_ARGS__>; \
+        case CompareOp::Le: return &F<CompareOp::Le, __VA_ARGS__>; \
+        case CompareOp::Gt: return &F<CompareOp::Gt, __VA_ARGS__>; \
+        default: return &F<CompareOp::Ge, __VA_ARGS__>; \
+    }
 
 // Bits of one row: w[j / 64] gets bit j % 64 when f(j). Whole words, written once. A full word:
 // 64 results as 0 / 1 bytes (a loop the compiler vectorizes), then eight bytes packed into eight
@@ -142,6 +170,91 @@ inline void row_bits(uint64_t* w, uint64_t cols, F&& f) {
     }
 }
 
+// ---- The row functions: the only code compiled per operator. ----
+
+// How a row function reads a stored value: as stored, times a float factor the dtype holds
+// (float storage), or times an exact integer factor, wrapping (integer storage).
+enum class RowAt { Plain, Float, Int };
+
+template <RowAt A, bool Neg, typename T>
+PYCAUSET_SCALAR_INLINE T row_value(T v, [[maybe_unused]] T ft, [[maybe_unused]] int64_t fi) {
+    T r;
+    if constexpr (A == RowAt::Plain) r = v;
+    else if constexpr (A == RowAt::Float) r = static_cast<T>(v * ft);
+    else r = scalar::wrap_scale<T>(v, fi);
+    if constexpr (Neg) return static_cast<T>(-r);
+    else return r;
+}
+
+// `len` values of a row against k into the row's bits (w: whole words, row_bits): bit j is
+// value(x[j]) O k, the value read by A (ft / fi: its factor) and negated for Neg (the mirrored
+// half of an antisymmetric matrix).
+template <CompareOp O, RowAt A, bool Neg, typename T, typename KK>
+void scalar_row(uint64_t* w, const T* x, uint64_t len, KK k, T ft, int64_t fi) {
+    row_bits(w, len, [&](uint64_t j) { return cmp<O>(row_value<A, Neg, T>(x[j], ft, fi), k); });
+}
+template <typename T, typename KK>
+using ScalarRowFn = void (*)(uint64_t*, const T*, uint64_t, KK, T, int64_t);
+
+template <RowAt A, bool Neg, typename T, typename KK>
+ScalarRowFn<T, KK> scalar_row_pick(CompareOp op) {
+    PYCAUSET_CMP_PICK(op, scalar_row, A, Neg, T, KK);
+}
+template <typename T, typename KK>
+ScalarRowFn<T, KK> scalar_row_fn(CompareOp op, RowAt at, bool neg) {
+    switch (at) {
+        case RowAt::Plain:
+            return neg ? scalar_row_pick<RowAt::Plain, true, T, KK>(op) : scalar_row_pick<RowAt::Plain, false, T, KK>(op);
+        case RowAt::Float:
+            if constexpr (std::is_floating_point_v<T>)
+                return neg ? scalar_row_pick<RowAt::Float, true, T, KK>(op) : scalar_row_pick<RowAt::Float, false, T, KK>(op);
+            break;
+        case RowAt::Int:
+            if constexpr (std::is_integral_v<T>)
+                return neg ? scalar_row_pick<RowAt::Int, true, T, KK>(op) : scalar_row_pick<RowAt::Int, false, T, KK>(op);
+            break;
+    }
+    throw std::logic_error("compare: no row function for this view of the dtype");
+}
+
+// `len` values of two rows into the row's bits: bit j is x[j] O y[j]. Broadcast: an operand
+// with one column (xb / yb) gives its value to every j.
+template <CompareOp O, bool Broadcast, typename X, typename Y>
+void pair_row(uint64_t* w, const X* x, const Y* y, uint64_t len, [[maybe_unused]] bool xb, [[maybe_unused]] bool yb) {
+    if constexpr (Broadcast) row_bits(w, len, [&](uint64_t j) { return cmp<O>(x[xb ? 0 : j], y[yb ? 0 : j]); });
+    else row_bits(w, len, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
+}
+template <typename X, typename Y>
+using PairRowFn = void (*)(uint64_t*, const X*, const Y*, uint64_t, bool, bool);
+template <bool Broadcast, typename X, typename Y>
+PairRowFn<X, Y> pair_row_pick(CompareOp op) {
+    PYCAUSET_CMP_PICK(op, pair_row, Broadcast, X, Y);
+}
+template <typename X, typename Y>
+PairRowFn<X, Y> pair_row_fn(CompareOp op, bool broadcast) {
+    return broadcast ? pair_row_pick<true, X, Y>(op) : pair_row_pick<false, X, Y>(op);
+}
+
+// Two rows of stored values of one dtype, each through the view rule (factor, conjugation):
+// complex storage compares the viewed values, real storage their real parts (float64).
+template <CompareOp O, typename T>
+void view_pair_row(uint64_t* w, const T* x, const T* y, uint64_t len, std::complex<double> sa, bool ca,
+                   std::complex<double> sb, bool cb) {
+    row_bits(w, len, [&](uint64_t j) {
+        if constexpr (is_complex_storage_v<T>) {
+            return cmp<O>(view_value(x[j], sa, ca), view_value(y[j], sb, cb));
+        } else {
+            return cmp<O>(view_value(x[j], sa, ca).real(), view_value(y[j], sb, cb).real());
+        }
+    });
+}
+template <typename T>
+using ViewPairRowFn = void (*)(uint64_t*, const T*, const T*, uint64_t, std::complex<double>, bool, std::complex<double>, bool);
+template <typename T>
+ViewPairRowFn<T> view_pair_row_fn(CompareOp op) {
+    PYCAUSET_CMP_PICK(op, view_pair_row, T);
+}
+
 template <typename F>
 auto with_wide(DataType dt, F&& f) {
     switch (dt) {
@@ -163,7 +276,7 @@ auto with_read(DataType dt, F&& f) {
 }
 
 // with_wide for the 1 x 1 operand of a scalar unit: only the scalar types the unit compiles
-// (kCompareUnit 1: float / complex k, CompareXxScalar.cpp; 2: integer k, CompareXxScalarInt.cpp;
+// (kCompareUnit 1: float / complex k, CompareScalar.cpp; 2: integer k, CompareScalarInt.cpp;
 // split for compile memory).
 template <typename F>
 auto with_unit_k(DataType dt, F&& f) {
@@ -200,7 +313,7 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                                                               bool diag);
 
 static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
-    // A matrix against a 1 x 1 operand: the operator's scalar unit (CompareXxScalar.cpp; the units
+    // A matrix against a 1 x 1 operand: the scalar units (CompareScalar[Int].cpp; the units
     // are split for compile memory, each compiling half of the kernels).
     if constexpr (!kScalarUnit) {
         if ((a.rows() == 1 && a.cols() == 1) != (b.rows() == 1 && b.cols() == 1)) return scalar_unit(a, b, op);
@@ -280,23 +393,22 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
     return pack_as(*out, st, diag);
 }
 
-// One stored row of a triangle (`row`: its bytes, `len` values of T) against k into the row's
-// bits, each value read through `at` (the view's factor). An integer k the dtype holds (`in_t`)
-// compares in the dtype as kk (vectorizes), as compare_scalar. A function template, not code in
-// compare_structured_scalar's nested lambdas: MSVC resolved T there from another instantiation
+// The stored rows of a triangle against k into the rows of the bool triangle `out` (the same
+// layout), each value read by `at` (ft / fi: the view's factor). A function template, not code
+// in compare_structured_scalar's nested lambdas: MSVC resolved T there from another instantiation
 // (CLAUDE.md).
-template <CompareOp O, typename T, typename K, typename At>
-static void triangle_scalar_row(const char* row, uint64_t* w, uint64_t len, bool in_t, T kk, K kv, const At& at) {
-    const T* r = reinterpret_cast<const T*>(row);
-    if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-        if (in_t) {
-            row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kk); });
-            return;
-        }
-    }
-    (void)in_t;
-    (void)kk;
-    row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(r[j]), kv); });
+template <typename T, typename KK>
+static void triangle_scalar_rows(const TriangularMatrix<T>& t, TriangularMatrix<bool>& out, CompareOp op, RowAt at, KK k,
+                                 T ft, int64_t fi) {
+    const auto row = scalar_row_fn<T, KK>(op, at, false);
+    const auto* src = static_cast<const char*>(t.require_mapper()->get_data());
+    auto* dst = reinterpret_cast<char*>(out.data());
+    ParallelFor(0, t.rows(), [&](size_t i) {
+        const uint64_t len = out.row_bits(i);
+        if (!len) return;
+        row(reinterpret_cast<uint64_t*>(dst + out.get_row_offset(i)), reinterpret_cast<const T*>(src + t.get_row_offset(i)),
+            len, k, ft, fi);
+    });
 }
 
 // m (an upper triangle or a diagonal / identity, as decided above) op the 1 x 1 k, into the
@@ -323,19 +435,15 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
         // compared exactly with k (a complex side: NumPy's lexicographic order, cmp).
         with_unit_k(pk->get_data_type(), [&](auto kt) {
             const auto kv = static_cast<const DenseMatrix<decltype(kt)>&>(*pk).data()[0];
-            with_op(op, [&](auto oc) {
-                constexpr CompareOp O = decltype(oc)::value;
-                with_wide(wide_dtype(dt), [&](auto xt) {
-                    using X = decltype(xt);
-                    std::vector<X> d(n);
-                    using R = std::conditional_t<std::is_same_v<X, uint64_t>, int64_t, X>;
-                    if (!read_diagonal(m, reinterpret_cast<R*>(d.data()))) return 0;
-                    auto out = std::make_unique<DiagonalMatrix<bool>>(n, std::string());
-                    for (uint64_t i = 0; i < n; ++i) out->set(i, i, cmp<O>(d[i], kv));
-                    debug_trace::set_last("cpu.compare.scalar_diagonal");
-                    res = std::move(out);
-                    return 0;
-                });
+            with_wide(wide_dtype(dt), [&](auto xt) {
+                using X = decltype(xt);
+                std::vector<X> d(n);
+                using R = std::conditional_t<std::is_same_v<X, uint64_t>, int64_t, X>;
+                if (!read_diagonal(m, reinterpret_cast<R*>(d.data()))) return 0;
+                auto out = std::make_unique<DiagonalMatrix<bool>>(n, std::string());
+                for (uint64_t i = 0; i < n; ++i) out->set(i, i, cmp_rt(op, d[i], kv));
+                debug_trace::set_last("cpu.compare.scalar_diagonal");
+                res = std::move(out);
                 return 0;
             });
             return 0;
@@ -346,8 +454,7 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
         using K = decltype(kt);
         if constexpr (!std::is_same_v<K, std::complex<double>>) {
             const K kv = static_cast<const DenseMatrix<K>&>(*pk).data()[0];
-            with_op(op, [&](auto oc) {
-                constexpr CompareOp O = decltype(oc)::value;
+            {
                 visit_dtype(dt, [&](auto tag) {
                     using T = typename decltype(tag)::type;
                     if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !is_storage_tier_element_v<T>) {
@@ -367,44 +474,127 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
                         [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
                         [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
                         auto out = std::make_unique<TriangularMatrix<bool>>(n, std::string(), diag);
-                        const auto* src = static_cast<const char*>(t->require_mapper()->get_data());
-                        auto* dst = reinterpret_cast<char*>(out->data());
+                        const RowAt at = unit_f ? RowAt::Plain : std::is_floating_point_v<T> ? RowAt::Float : RowAt::Int;
                         // An integer k the dtype holds compares in the dtype (vectorizes), as compare_scalar.
-                        bool in_t = true;
-                        T kk{};
+                        // (The rows in a function template, T deduced from the triangle: MSVC
+                        // mis-resolves T in lambdas nested in generic ones.)
+                        bool in_t = false;
                         if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                            in_t = std::in_range<T>(kv);
-                            if (in_t) kk = static_cast<T>(kv);
+                            if (std::in_range<T>(kv)) {
+                                triangle_scalar_rows(*t, *out, op, at, static_cast<T>(kv), ft, fi);
+                                in_t = true;
+                            }
                         }
-                        // (The row in a function template, T deduced from kk: MSVC mis-resolves T in
-                        // lambdas nested in generic ones.)
-                        auto with_at = [&](auto at) {
-                            ParallelFor(0, n, [&](size_t i) {
-                                const uint64_t len = out->row_bits(i);
-                                if (!len) return;
-                                triangle_scalar_row<O>(src + t->get_row_offset(i),
-                                                       reinterpret_cast<uint64_t*>(dst + out->get_row_offset(i)), len,
-                                                       in_t, kk, kv, at);
-                            });
-                        };
-                        if (unit_f) {
-                            with_at([](auto v) { return v; });
-                        } else if constexpr (std::is_floating_point_v<T>) {
-                            with_at([ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
-                        } else {
-                            with_at([fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
-                        }
+                        if (!in_t) triangle_scalar_rows(*t, *out, op, at, kv, ft, fi);
                         debug_trace::set_last("cpu.compare.scalar_triangle");
                         res = std::move(out);
                     }
                 });
-                return 0;
-            });
+            }
         }
         return 0;
     });
     return res;
     }
+}
+
+// A symmetric / antisymmetric matrix's stored upper rows against k into the dense result's bits
+// (`words`, `stride` words a row): the upper triangle's bits from the rows, the lower one by
+// 64 x 64 bit transposes (antisymmetric: the mirrored values' bits first, transposed down, then
+// the upper rows'). Each stored value is read by `at` (ft / fi: the view's factor).
+template <typename T, typename KK>
+static void symmetric_scalar(const SymmetricMatrix<T>& sym, uint64_t* words, uint64_t stride, CompareOp op, RowAt at, KK k,
+                             T ft, int64_t fi) {
+    const uint64_t n = sym.rows();
+    const bool anti = sym.kind() == Structure::ANTISYMMETRIC;
+    const auto* base = static_cast<const char*>(sym.require_mapper()->get_data());
+    // The antisymmetric diagonal is +0 whatever is stored.
+    const bool zero_bit = cmp_rt(op, T(0), k);
+    // Row i's bits from column i on by `row`, the bits below column i kept. The first, partial
+    // word is computed from bit 0 and shifted into place.
+    auto upper_row = [&](size_t i, ScalarRowFn<T, KK> row) {
+        const T* r = reinterpret_cast<const T*>(base + sym.get_row_offset(i));  // columns i ..
+        uint64_t* w = words + i * stride;
+        const uint64_t w0 = i / 64, e0 = std::min<uint64_t>(n, (w0 + 1) * 64);
+        uint64_t head = 0;
+        row(&head, r, e0 - i, k, ft, fi);
+        if (anti) head = (head & ~uint64_t{1}) | static_cast<uint64_t>(zero_bit);
+        w[w0] = (w[w0] & ((uint64_t{1} << (i % 64)) - 1)) | (head << (i % 64));
+        if (e0 < n) row(w + w0 + 1, r + (e0 - i), n - e0, k, ft, fi);
+    };
+    auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
+    if (anti) {
+        // The lower triangle: element (j, i) = -(the value of stored (i, j)), j > i.
+        const auto mirrored_row = scalar_row_fn<T, KK>(op, at, true);
+        ParallelFor(0, n, [&](size_t i) { upper_row(i, mirrored_row); });
+        // Only the strict upper part is moved down: the diagonal is the upper pass's.
+        for (uint64_t i = 0; i < n; ++i) words[i * stride + i / 64] &= ~(uint64_t{1} << (i % 64));
+        mirror_upper_bits(words, stride, n, par);
+        for (uint64_t i = 0; i < n; ++i) {  // the upper bits are rewritten below
+            uint64_t* w = words + i * stride;
+            const uint64_t w0 = i / 64;
+            w[w0] &= (uint64_t{1} << (i % 64)) - 1;
+            for (uint64_t q = w0 + 1; q < (n + 63) / 64; ++q) w[q] = 0;
+        }
+    }
+    const auto stored_row = scalar_row_fn<T, KK>(op, at, false);
+    ParallelFor(0, n, [&](size_t i) { upper_row(i, stored_row); });
+    if (!anti) mirror_upper_bits(words, stride, n, par);
+}
+
+// The rows of m (dtype T) against k into the dense result: from `x` (rows * cols values in place
+// or written out) or, when x is null, a tile of rows at a time through the bulk reader. Each
+// value is read by `at` (ft / fi: the view's factor). An integer k that fits the integer dtype
+// compares in it (exact; the mixed int8-with-int64 compare did not vectorize: int8 A >= 2 at
+// 0.25x NumPy). One outside it gives every element the same answer.
+template <typename T, typename K>
+static void dense_scalar(const MatrixBase& m, const T* x, DenseMatrix<bool>& out, CompareOp op, RowAt at, K k, T ft,
+                         int64_t fi) {
+    const uint64_t rows = out.rows(), cols = out.cols();
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    bool constant = false, all = false;
+    T kk{};
+    ScalarRowFn<T, T> in_row = nullptr;
+    ScalarRowFn<T, K> k_row = nullptr;
+    if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+        if (std::in_range<T>(k)) {
+            kk = static_cast<T>(k);
+            in_row = scalar_row_fn<T, T>(op, at, false);
+        } else {
+            constant = true;
+            all = cmp_rt(op, std::numeric_limits<T>::min(), k);
+        }
+    } else {
+        k_row = scalar_row_fn<T, K>(op, at, false);
+    }
+    // Row i's columns [j0, j1) (j0 a multiple of 64) from its values xr.
+    auto emit = [&](uint64_t i, const T* xr, uint64_t j0, uint64_t j1) {
+        uint64_t* w = words + i * stride + j0 / 64;
+        const uint64_t len = j1 - j0;
+        if (constant) {
+            const uint64_t nw = (len + 63) / 64;
+            const uint64_t tail = len % 64 ? (uint64_t{1} << (len % 64)) - 1 : ~uint64_t{0};
+            for (uint64_t q = 0; q < nw; ++q) w[q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
+        } else if (in_row) {
+            in_row(w, xr + j0, len, kk, ft, fi);
+        } else {
+            k_row(w, xr + j0, len, k, ft, fi);
+        }
+    };
+    if (x) {
+        tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) { emit(i, x + i * cols, j0, j1); });
+        return;
+    }
+    const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
+    std::atomic<bool> ok{true};
+    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
+        const core::PoolScratch<T> buf((r1 - r0) * cols);
+        if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
+        for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols);
+    });
+    if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
 }
 
 // A matrix against a 1 x 1 operand k, read in the matrix's own dtype (no widened copy): a bool
@@ -420,7 +610,6 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
     if (sa || !sb) return nullptr;  // (a 1 x 1 left operand is swapped to the right by compare())
     const MatrixBase& m = a;
     const MatrixBase& s = b;
-    const CompareOp o = op;  // m o k
     const DataType dt = m.get_data_type();
     if (is_complex_dtype(dt) || dt == DataType::FLOAT16) return nullptr;
     const MatrixBase* ps = nullptr;
@@ -433,182 +622,93 @@ static std::unique_ptr<MatrixBase> compare_scalar(const MatrixBase& a, const Mat
     with_unit_k(ps->get_data_type(), [&](auto kt) {
         using K = decltype(kt);
         const K k = static_cast<const DenseMatrix<K>&>(*ps).data()[0];
-        with_op(o, [&](auto oc) {
-            constexpr CompareOp O = decltype(oc)::value;
-            if (dt == DataType::BIT) {
-                const bool f0 = cmp<O>(int64_t{0}, k), f1 = cmp<O>(int64_t{1}, k);
-                if (!f0 && !f1) return 0;  // the new storage is zero
-                std::unique_ptr<MatrixBase> h;
-                const MatrixBase* pm = &m;
-                if (!(dynamic_cast<const DenseMatrix<bool>*>(&m) && is_plain(m) && m.rows() == m.base_rows() &&
-                      m.cols() == m.base_cols())) {
-                    h = write_out(m);
-                    pm = h.get();
-                }
-                const uint64_t* src = static_cast<const DenseMatrix<bool>&>(*pm).data();
-                const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
-                const uint64_t nw = (cols + 63) / 64;
-                ParallelFor(0, rows, [&](size_t i) {
-                    const uint64_t* x = src + i * stride;
-                    uint64_t* w = words + i * stride;
-                    for (uint64_t q = 0; q < nw; ++q) {
-                        uint64_t v = (f1 ? x[q] : 0) | (f0 ? ~x[q] : 0);
-                        if (q + 1 == nw) v &= tail;  // padding stays zero
-                        w[q] = v;
-                    }
-                });
-                return 0;
+        if (dt == DataType::BIT) {
+            const bool f0 = cmp_rt(op, int64_t{0}, k), f1 = cmp_rt(op, int64_t{1}, k);
+            if (!f0 && !f1) return 0;  // the new storage is zero
+            std::unique_ptr<MatrixBase> h;
+            const MatrixBase* pm = &m;
+            if (!(dynamic_cast<const DenseMatrix<bool>*>(&m) && is_plain(m) && m.rows() == m.base_rows() &&
+                  m.cols() == m.base_cols())) {
+                h = write_out(m);
+                pm = h.get();
             }
-            visit_dtype(dt, [&](auto tag) {
-                using T = typename decltype(tag)::type;
-                // (uint64: the one storage-tier dtype that reaches the kernels, with values from 2^63.)
-                if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> &&
-                              (!is_storage_tier_element_v<T> || std::is_same_v<T, uint64_t>)) {
-                    // A symmetric / antisymmetric matrix, plain or under a factor (a real finite one on
-                    // float storage, an exact integer one on integer storage: m.T of an antisymmetric
-                    // matrix is m * -1): its stored upper rows hold every value. The upper triangle's
-                    // bits from them, the lower one by 64 x 64 bit transposes (antisymmetric: the
-                    // mirrored values' bits first, transposed down, then the upper rows'). Through the
-                    // tile reader, which mirrors element by element: 0.4-0.58x NumPy at n = 1024
-                    // (0.25x under a factor). The view rule's value as the tile reader's: the stored
-                    // value times the factor in double, then T, which is the product in T when the
-                    // factor is a T (the exact product of two floats fits a double: one rounding
-                    // either way; other factors take the tile reader); integers wrap (NumPy's). The
-                    // mirror commutes with either ((-v) f = -(v f), mod 2^bits too).
-                    const std::complex<double> fm = m.get_scalar();
-                    const bool unit_f = fm == std::complex<double>(1.0, 0.0);
-                    const bool int_f = std::is_integral_v<T> && scalar::is_exact_int_factor(fm);
-                    const bool real_f = std::is_floating_point_v<T> && fm.imag() == 0.0 && std::isfinite(fm.real()) &&
-                                        static_cast<double>(static_cast<T>(fm.real())) == fm.real();
-                    [[maybe_unused]] const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
-                    [[maybe_unused]] const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
-                    if (const auto* sym = dynamic_cast<const SymmetricMatrix<T>*>(&m);
-                        sym && !m.is_subview() && !m.is_transposed() && rows == cols &&
-                        (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC) &&
-                        (unit_f || int_f || real_f)) {
-                        const bool anti = sym->kind() == Structure::ANTISYMMETRIC;
-                        // The integer k the dtype holds compares in the dtype (as below: it vectorizes).
-                        // `at`: the logical value of a stored upper value at its own place (one
-                        // loop per form: the identity, a factor).
-                        auto with_k = [&](auto kk, auto at) {
-                            const auto* base = static_cast<const char*>(sym->require_mapper()->get_data());
-                            // Row i's bits from column i on, the bits below column i kept. (Inner
-                            // lambdas take `auto`: MSVC mis-resolves T in lambdas nested in generic ones.)
-                            auto upper_row = [&](size_t i, auto value) {
-                                const T* r = reinterpret_cast<const T*>(base + sym->get_row_offset(i));  // columns i ..
-                                uint64_t* w = words + i * stride;
-                                const uint64_t w0 = i / 64, e0 = std::min<uint64_t>(cols, (w0 + 1) * 64);
-                                uint64_t word = w[w0] & ((uint64_t{1} << (i % 64)) - 1);
-                                for (uint64_t j = i; j < e0; ++j) word |= static_cast<uint64_t>(cmp<O>(value(r[j - i], j == i), kk)) << (j % 64);
-                                w[w0] = word;
-                                if (e0 < cols) row_bits(w + w0 + 1, cols - e0, [&](uint64_t q) { return cmp<O>(value(r[e0 + q - i], false), kk); });
-                            };
-                            auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
-                            if (anti) {
-                                // The lower triangle: element (j, i) = mirror(stored(i, j)), j > i.
-                                ParallelFor(0, rows, [&](size_t i) {
-                                    // (the antisymmetric mirror, as SymmetricMatrix::mirror; hoisted out of its switch)
-                                    upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return on_diag ? V(0) : static_cast<V>(-at(v)); });
-                                });
-                                // Only the strict upper part is moved down: the diagonal is the upper pass's.
-                                for (uint64_t i = 0; i < rows; ++i) words[i * stride + i / 64] &= ~(uint64_t{1} << (i % 64));
-                                mirror_upper_bits(words, stride, rows, par);
-                                for (uint64_t i = 0; i < rows; ++i) {  // the upper bits are rewritten below
-                                    uint64_t* w = words + i * stride;
-                                    const uint64_t w0 = i / 64;
-                                    w[w0] &= (uint64_t{1} << (i % 64)) - 1;
-                                    for (uint64_t q = w0 + 1; q < (cols + 63) / 64; ++q) w[q] = 0;
-                                }
-                            }
-                            // The antisymmetric diagonal is +0 whatever is stored.
-                            ParallelFor(0, rows, [&](size_t i) {
-                                upper_row(i, [&](auto v, bool on_diag) { using V = decltype(v); return anti && on_diag ? V(0) : at(v); });
-                            });
-                            if (!anti) mirror_upper_bits(words, stride, rows, par);
-                        };
-                        auto with_at = [&](auto kk) {
-                            if (unit_f) {
-                                with_k(kk, [](auto v) { return v; });
-                            } else if constexpr (std::is_floating_point_v<T>) {
-                                with_k(kk, [ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
-                            } else {
-                                with_k(kk, [fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
-                            }
-                        };
-                        bool done_k = false;
-                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                            if (std::in_range<T>(k)) { with_at(static_cast<T>(k)); done_k = true; }
-                        }
-                        if (!done_k) with_at(k);
-                        debug_trace::set_last("cpu.compare.scalar_symmetric");
-                        return 0;
-                    }
-                    std::unique_ptr<MatrixBase> h;
-                    const T* x = nullptr;
-                    const bool few_long = rows < 32 && cols >= (uint64_t{1} << 15);
-                    // Under a factor the symmetric branch applies (an exact integer one on integer
-                    // storage, a real one a T holds on float storage): read as stored, each value
-                    // scaled in the loop as there (`at`). The view was written out whole first
-                    // (float32 (2.5 * A) >= k at n = 1024 0.49 ms, NumPy 0.19; a triangle 0.53, a
-                    // 2^20-element vector 0.44).
-                    const bool scaled = !unit_f && (int_f || real_f) && !m.is_subview();
-                    const auto* dm = dynamic_cast<const DenseMatrix<T>*>(&m);
-                    const bool in_place = tile::plain_dense<T>(m) ||
-                                          (scaled && dm && !m.is_transposed() && m.rows() == m.base_rows() &&
-                                           m.cols() == m.base_cols());
-                    const bool tiled = !in_place && tile::bulk_readable<T>(m, scaled) && !few_long;
-                    if (!tiled) {
-                        if (!in_place) h = convert(m, dt);
-                        x = static_cast<const DenseMatrix<T>&>(h ? *h : m).data();
-                    }
-                    // Row i's columns [j0, j1) (j0 a multiple of 64) from its values xr, viewed by
-                    // `at`. An integer scalar that fits the integer dtype compares in it (exact; the
-                    // mixed int8-with-int64 compare did not vectorize: int8 A >= 2 at 0.25x NumPy).
-                    // One outside it gives every element the same answer.
-                    auto emit = [&](uint64_t i, const auto* xr, uint64_t j0, uint64_t j1, auto at) {  // (auto: MSVC mis-resolves T in a lambda nested in generic ones)
-                        uint64_t* w = words + i * stride + j0 / 64;
-                        const uint64_t len = j1 - j0;
-                        if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
-                            if (std::in_range<T>(k)) {
-                                const T kk = static_cast<T>(k);
-                                row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(xr[j0 + j]), kk); });
-                            } else {
-                                const bool all = cmp<O>(std::numeric_limits<T>::min(), k);
-                                const uint64_t nw = (len + 63) / 64;
-                                const uint64_t tail = len % 64 ? (uint64_t{1} << (len % 64)) - 1 : ~uint64_t{0};
-                                for (uint64_t q = 0; q < nw; ++q) w[q] = all ? (q + 1 == nw ? tail : ~uint64_t{0}) : 0;
-                            }
-                        } else {
-                            row_bits(w, len, [&](uint64_t j) { return cmp<O>(at(xr[j0 + j]), k); });
-                        }
-                    };
-                    auto with_at = [&](auto at) {
-                        if (x) {
-                            tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) { emit(i, x + i * cols, j0, j1, at); });
-                            return;
-                        }
-                        const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
-                        std::atomic<bool> ok{true};
-                        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-                            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl);
-                            const core::PoolScratch<T> buf((r1 - r0) * cols);
-                            if (!tile::read_tile<T>(m, r0, r1, buf.get())) { ok = false; return; }
-                            for (uint64_t i = r0; i < r1; ++i) emit(i, buf.get() + (i - r0) * cols, 0, cols, at);
-                        });
-                        if (!ok) throw std::logic_error("compare: a bulk-readable operand could not be read");
-                    };
-                    if (!scaled || h) {
-                        with_at([](auto v) { return v; });  // a written-out copy holds the viewed values
-                    } else if constexpr (std::is_floating_point_v<T>) {
-                        with_at([ft](auto v) { using V = decltype(v); return static_cast<V>(v * static_cast<V>(ft)); });
-                    } else {
-                        with_at([fi](auto v) { using V = decltype(v); return scalar::wrap_scale<V>(v, fi); });
-                    }
-                } else {
-                    throw std::logic_error("compare: unexpected element type");
+            const uint64_t* src = static_cast<const DenseMatrix<bool>&>(*pm).data();
+            const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
+            const uint64_t nw = (cols + 63) / 64;
+            ParallelFor(0, rows, [&](size_t i) {
+                const uint64_t* x = src + i * stride;
+                uint64_t* w = words + i * stride;
+                for (uint64_t q = 0; q < nw; ++q) {
+                    uint64_t v = (f1 ? x[q] : 0) | (f0 ? ~x[q] : 0);
+                    if (q + 1 == nw) v &= tail;  // padding stays zero
+                    w[q] = v;
                 }
-                return 0;
             });
+            return 0;
+        }
+        visit_dtype(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            // (uint64: the one storage-tier dtype that reaches the kernels, with values from 2^63.)
+            if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool> &&
+                          (!is_storage_tier_element_v<T> || std::is_same_v<T, uint64_t>)) {
+                // The view's factor, where a row function applies it: a real finite one a T holds
+                // on float storage, an exact integer one on integer storage (m.T of an
+                // antisymmetric matrix is m * -1). The view rule's value as the tile reader's:
+                // the stored value times the factor in double, then T, which is the product in T
+                // when the factor is a T (the exact product of two floats fits a double: one
+                // rounding either way; other factors take the tile reader); integers wrap
+                // (NumPy's).
+                const std::complex<double> fm = m.get_scalar();
+                const bool unit_f = fm == std::complex<double>(1.0, 0.0);
+                const bool int_f = std::is_integral_v<T> && scalar::is_exact_int_factor(fm);
+                const bool real_f = std::is_floating_point_v<T> && fm.imag() == 0.0 && std::isfinite(fm.real()) &&
+                                    static_cast<double>(static_cast<T>(fm.real())) == fm.real();
+                const T ft = real_f ? static_cast<T>(fm.real()) : T(1);
+                const int64_t fi = int_f ? static_cast<int64_t>(fm.real()) : 1;
+                const RowAt factor_at = std::is_floating_point_v<T> ? RowAt::Float : RowAt::Int;
+                // A symmetric / antisymmetric matrix, plain or under such a factor: its stored
+                // upper rows hold every value (symmetric_scalar; the antisymmetric mirror commutes
+                // with the factor: (-v) f = -(v f), mod 2^bits too). Through the tile reader,
+                // which mirrors element by element: 0.4-0.58x NumPy at n = 1024 (0.25x under a
+                // factor).
+                if (const auto* sym = dynamic_cast<const SymmetricMatrix<T>*>(&m);
+                    sym && !m.is_subview() && !m.is_transposed() && rows == cols &&
+                    (sym->kind() == Structure::SYMMETRIC || sym->kind() == Structure::ANTISYMMETRIC) &&
+                    (unit_f || int_f || real_f)) {
+                    const RowAt at = unit_f ? RowAt::Plain : factor_at;
+                    // The integer k the dtype holds compares in the dtype (it vectorizes).
+                    bool in_t = false;
+                    if constexpr (std::is_integral_v<T> && std::is_integral_v<K>) {
+                        if (std::in_range<T>(k)) {
+                            symmetric_scalar(*sym, words, stride, op, at, static_cast<T>(k), ft, fi);
+                            in_t = true;
+                        }
+                    }
+                    if (!in_t) symmetric_scalar(*sym, words, stride, op, at, k, ft, fi);
+                    debug_trace::set_last("cpu.compare.scalar_symmetric");
+                    return 0;
+                }
+                std::unique_ptr<MatrixBase> h;
+                const T* x = nullptr;
+                const bool few_long = rows < 32 && cols >= (uint64_t{1} << 15);
+                // Under such a factor: read as stored, each value scaled in the row function. The
+                // view was written out whole first (float32 (2.5 * A) >= k at n = 1024 0.49 ms,
+                // NumPy 0.19; a triangle 0.53, a 2^20-element vector 0.44).
+                const bool scaled = !unit_f && (int_f || real_f) && !m.is_subview();
+                const auto* dm = dynamic_cast<const DenseMatrix<T>*>(&m);
+                const bool in_place = tile::plain_dense<T>(m) ||
+                                      (scaled && dm && !m.is_transposed() && m.rows() == m.base_rows() &&
+                                       m.cols() == m.base_cols());
+                const bool tiled = !in_place && tile::bulk_readable<T>(m, scaled) && !few_long;
+                if (!tiled) {
+                    if (!in_place) h = convert(m, dt);
+                    x = static_cast<const DenseMatrix<T>&>(h ? *h : m).data();
+                }
+                // (A written-out copy holds the viewed values.)
+                dense_scalar(m, x, *out, op, (!scaled || h) ? RowAt::Plain : factor_at, k, ft, fi);
+            } else {
+                throw std::logic_error("compare: unexpected element type");
+            }
             return 0;
         });
         return 0;
@@ -629,6 +729,22 @@ inline uint64_t bit_cmp(uint64_t u, uint64_t v) {
     else if constexpr (O == CompareOp::Gt) return u & ~v;
     else return u | ~v;
 }
+// nw words of two bit rows (the caller masks a last word's padding).
+template <CompareOp O>
+static void bits_row(uint64_t* __restrict z, const uint64_t* __restrict x, const uint64_t* __restrict y, uint64_t nw) {
+    for (uint64_t k = 0; k < nw; ++k) z[k] = bit_cmp<O>(x[k], y[k]);
+}
+using BitsRowFn = void (*)(uint64_t*, const uint64_t*, const uint64_t*, uint64_t);
+static BitsRowFn bits_row_fn(CompareOp op) {
+    switch (op) {
+        case CompareOp::Eq: return &bits_row<CompareOp::Eq>;
+        case CompareOp::Ne: return &bits_row<CompareOp::Ne>;
+        case CompareOp::Lt: return &bits_row<CompareOp::Lt>;
+        case CompareOp::Le: return &bits_row<CompareOp::Le>;
+        case CompareOp::Gt: return &bits_row<CompareOp::Gt>;
+        default: return &bits_row<CompareOp::Ge>;
+    }
+}
 
 static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const auto& A = static_cast<const DenseMatrix<bool>&>(a);
@@ -641,21 +757,14 @@ static std::unique_ptr<MatrixBase> compare_bits(const MatrixBase& a, const Matri
     uint64_t* z = out->data();
     const uint64_t tail = cols % 64 ? (uint64_t{1} << (cols % 64)) - 1 : ~uint64_t{0};
     debug_trace::set_last("cpu.compare.bits");
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        ParallelForRange(0, rows, [&](size_t i0, size_t i1) {
-            for (size_t i = i0; i < i1; ++i) {
-                const uint64_t* xr = x + i * sa;
-                const uint64_t* yr = y + i * sb;
-                uint64_t* zr = z + i * so;
-                for (uint64_t k = 0; k < nw; ++k) {
-                    const uint64_t w = bit_cmp<O>(xr[k], yr[k]);
-                    zr[k] = k + 1 == nw ? (w & tail) : w;
-                }
-            }
-        }, 64);
-        return 0;
-    });
+    const BitsRowFn row = bits_row_fn(op);
+    ParallelForRange(0, rows, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) {
+            uint64_t* zr = z + i * so;
+            row(zr, x + i * sa, y + i * sb, nw);
+            if (nw) zr[nw - 1] &= tail;
+        }
+    }, 64);
     return out;
 }
 
@@ -684,16 +793,8 @@ static std::unique_ptr<MatrixBase> compare_bit_triangles(const MatrixBase& a, co
     const uint64_t* y = tb->data();
     uint64_t* z = out->data();
     debug_trace::set_last("cpu.compare.triangular_bits");
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        ParallelForRange(0, words, [&](size_t w0, size_t w1) {
-            const uint64_t* __restrict xr = x;
-            const uint64_t* __restrict yr = y;
-            uint64_t* __restrict zr = z;
-            for (size_t w = w0; w < w1; ++w) zr[w] = bit_cmp<O>(xr[w], yr[w]);
-        });
-        return 0;
-    });
+    const BitsRowFn row = bits_row_fn(op);
+    ParallelForRange(0, words, [&](size_t w0, size_t w1) { row(z + w0, x + w0, y + w0, w1 - w0); });
     return out;
     }
 }
@@ -786,6 +887,41 @@ static void sym_pair_upper_row(const SymmetricMatrix<T>& sa, const SymmetricMatr
     if (e0 < n) row_bits(w + w0 + 1, n - e0, [&](uint64_t q) { return bit(e0 + q); });
 }
 
+template <typename T>
+using SymPairRowFn = void (*)(const SymmetricMatrix<T>&, const SymmetricMatrix<T>&, const uint8_t*, const uint8_t*, uint64_t*,
+                              uint64_t, uint64_t, bool, double, double, int);
+template <typename T>
+static SymPairRowFn<T> sym_pair_row_fn(CompareOp op) {
+    PYCAUSET_CMP_PICK(op, sym_pair_upper_row, T);
+}
+
+// The dense result (`res`, n x n) of two symmetric (or two antisymmetric: `anti`) matrices of
+// dtype T from their stored upper rows, as described above.
+template <typename T>
+static void symmetric_pair_rows(const SymmetricMatrix<T>& sa, const SymmetricMatrix<T>& sb, DenseMatrix<bool>& res,
+                                CompareOp op, bool anti, bool scaled, double fa, double fb) {
+    const uint64_t n = res.rows();
+    uint64_t* words = res.data();
+    const uint64_t stride = res.stride_bytes() / 8;
+    const auto* ab = static_cast<const uint8_t*>(sa.require_mapper()->get_data());
+    const auto* bb = static_cast<const uint8_t*>(sb.require_mapper()->get_data());
+    auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
+    auto upper = [&](SymPairRowFn<T> row, int diag) {
+        ParallelFor(0, n, [&](size_t i) { row(sa, sb, ab, bb, words + i * stride, i, n, scaled, fa, fb, diag); });
+    };
+    if (anti) {
+        // The lower triangle: (j, i) = -(i, j) for j > i, so its bit is (i, j)'s by the
+        // mirrored operator, moved down; then the upper rows by the operator.
+        upper(sym_pair_row_fn<T>(mirrored_op(op)), 0);
+        mirror_upper_bits(words, stride, n, par);
+        const bool zero_op_zero = op == CompareOp::Eq || op == CompareOp::Le || op == CompareOp::Ge;
+        upper(sym_pair_row_fn<T>(op), zero_op_zero ? 1 : 0);
+    } else {
+        upper(sym_pair_row_fn<T>(op), -1);
+        mirror_upper_bits(words, stride, n, par);
+    }
+}
+
 template <bool Unit = kScalarUnit>
 static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     if constexpr (Unit) {
@@ -816,34 +952,8 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
             if (!sa || !sb) return;
             const uint64_t n = a.rows();
             auto res = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
-            uint64_t* words = res->data();
-            const uint64_t stride = res->stride_bytes() / 8;
-            const auto* ab = static_cast<const uint8_t*>(sa->require_mapper()->get_data());
-            const auto* bb = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
             debug_trace::set_last("cpu.compare.symmetric_pair");
-            auto par = [](size_t count, auto&& f) { ParallelFor(0, count, f); };
-            with_op(op, [&](auto oc) {
-                constexpr CompareOp O = decltype(oc)::value;
-                auto upper = [&](auto oc2, int diag) {
-                    ParallelFor(0, n, [&](size_t i) {
-                        sym_pair_upper_row<decltype(oc2)::value>(*sa, *sb, ab, bb, words + i * stride, i, n, scaled, fa, fb, diag);
-                    });
-                };
-                if (anti) {
-                    // The lower triangle: (j, i) = -(i, j) for j > i, so its bit is (i, j)'s by the
-                    // mirrored operator, moved down; then the upper rows by the operator.
-                    constexpr CompareOp M = O == CompareOp::Lt ? CompareOp::Gt : O == CompareOp::Gt ? CompareOp::Lt
-                                          : O == CompareOp::Le ? CompareOp::Ge : O == CompareOp::Ge ? CompareOp::Le : O;
-                    upper(std::integral_constant<CompareOp, M>{}, 0);
-                    mirror_upper_bits(words, stride, n, par);
-                    constexpr bool zero_op_zero = O == CompareOp::Eq || O == CompareOp::Le || O == CompareOp::Ge;
-                    upper(oc, zero_op_zero ? 1 : 0);
-                } else {
-                    upper(oc, -1);
-                    mirror_upper_bits(words, stride, n, par);
-                }
-                return 0;
-            });
+            symmetric_pair_rows(*sa, *sb, *res, op, anti, scaled, fa, fb);
             out = std::move(res);
         }
     });
@@ -892,11 +1002,10 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
     const auto* ab = reinterpret_cast<const uint8_t*>(ca->bits->data());
     const auto* bb = reinterpret_cast<const uint8_t*>(cb->bits->data());
     debug_trace::set_last("cpu.compare.closure_pair");
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        const uint64_t t00 = cmp<O>(ca->zero, cb->zero) ? ~uint64_t{0} : 0, t01 = cmp<O>(ca->zero, cb->one) ? ~uint64_t{0} : 0;
-        const uint64_t t10 = cmp<O>(ca->one, cb->zero) ? ~uint64_t{0} : 0, t11 = cmp<O>(ca->one, cb->one) ? ~uint64_t{0} : 0;
-        const bool diag = cmp<O>(ca->zero, cb->zero);  // C + C^T has `zero` on its diagonal
+    {
+        const uint64_t t00 = cmp_rt(op, ca->zero, cb->zero) ? ~uint64_t{0} : 0, t01 = cmp_rt(op, ca->zero, cb->one) ? ~uint64_t{0} : 0;
+        const uint64_t t10 = cmp_rt(op, ca->one, cb->zero) ? ~uint64_t{0} : 0, t11 = cmp_rt(op, ca->one, cb->one) ? ~uint64_t{0} : 0;
+        const bool diag = cmp_rt(op, ca->zero, cb->zero);  // C + C^T has `zero` on its diagonal
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t fc = i + 1, len = ca->bits->row_bits(i), sw = (len + 63) / 64;
             const auto* wa = reinterpret_cast<const uint64_t*>(ab + ca->bits->get_row_offset(i));
@@ -921,8 +1030,7 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
             }
             if (diag) o[i / 64] |= uint64_t{1} << (i % 64);
         });
-        return 0;
-    });
+    }
     mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
     return out;
     }
@@ -937,8 +1045,9 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
 // conversion as 0 * inf = nan (review NEXT §6: the two disagree; this rule does not decide it).
 // (A function template per wide-type pair, not lambdas nested in the dtype visits: MSVC and
 // Clang resolved the inner one's types from another instantiation; CLAUDE.md. Static, as every
-// function here: each unit compiles its own operator, and one shared instantiation would serve
-// every unit's calls with the operator of whichever unit the linker kept.)
+// function here: each unit compiles this header with its own settings (kScalarUnit,
+// kCompareUnit), and one shared instantiation would serve every unit's calls with the settings
+// of whichever unit the linker kept.)
 template <typename X, typename Y>
 static std::unique_ptr<MatrixBase> diagonal_pair_t(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     const uint64_t n = a.rows();
@@ -953,12 +1062,8 @@ static std::unique_ptr<MatrixBase> diagonal_pair_t(const MatrixBase& a, const Ma
     const uint64_t tail = n % 64 ? (uint64_t{1} << (n % 64)) - 1 : ~uint64_t{0};
     uint64_t fill = 0;
     std::vector<uint8_t> on(n);
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        fill = cmp<O>(xr[1], yr[1]) ? ~uint64_t{0} : 0;  // (0, 1): off the diagonal
-        for (uint64_t i = 0; i < n; ++i) on[i] = cmp<O>(xd[i], yd[i]) ? 1 : 0;
-        return 0;
-    });
+    fill = cmp_rt(op, xr[1], yr[1]) ? ~uint64_t{0} : 0;  // (0, 1): off the diagonal
+    for (uint64_t i = 0; i < n; ++i) on[i] = cmp_rt(op, xd[i], yd[i]) ? 1 : 0;
     ParallelFor(0, n, [&](size_t i) {
         uint64_t* w = words + i * stride;
         if (fill) {
@@ -1020,23 +1125,17 @@ static bool compare_wide_tiles_t(const MatrixBase& a, const MatrixBase& b, Compa
     const uint64_t stride = out.stride_bytes() / 8;
     const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
     std::atomic<bool> ok{true};
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
-            const core::PoolScratch<X> xa(len);
-            const core::PoolScratch<Y> xb(len);
-            if (!read_rows(a, r0, r1, xa.get()) || !read_rows(b, r0, r1, xb.get())) {
-                ok = false;
-                return;
-            }
-            for (uint64_t i = r0; i < r1; ++i) {
-                const X* x = xa.get() + (i - r0) * cols;
-                const Y* y = xb.get() + (i - r0) * cols;
-                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
-            }
-        });
-        return 0;
+    const auto row = pair_row_fn<X, Y>(op, false);
+    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
+        const core::PoolScratch<X> xa(len);
+        const core::PoolScratch<Y> xb(len);
+        if (!read_rows(a, r0, r1, xa.get()) || !read_rows(b, r0, r1, xb.get())) {
+            ok = false;
+            return;
+        }
+        for (uint64_t i = r0; i < r1; ++i)
+            row(words + i * stride, xa.get() + (i - r0) * cols, xb.get() + (i - r0) * cols, cols, false, false);
     });
     return ok;
 }
@@ -1108,11 +1207,7 @@ static std::unique_ptr<MatrixBase> closure_compare_scalar(const MatrixBase& a, c
             } else if constexpr (std::is_integral_v<K>) {
                 if (kv > (uint64_t{1} << 53)) return 0;
             }
-            with_op(op, [&](auto oc) {
-                constexpr CompareOp O = decltype(oc)::value;
-                r1 = cmp<O>(v1, kv), r0 = cmp<O>(v0, kv), s1 = cmp<O>(w1, kv), s0 = cmp<O>(w0, kv), rd = cmp<O>(vd, kv);
-                return 0;
-            });
+            r1 = cmp_rt(op, v1, kv), r0 = cmp_rt(op, v0, kv), s1 = cmp_rt(op, w1, kv), s0 = cmp_rt(op, w0, kv), rd = cmp_rt(op, vd, kv);
             ok = true;
         }
         return 0;
@@ -1162,33 +1257,63 @@ static bool compare_same_tiles(const MatrixBase& a, const MatrixBase& b, Compare
     const uint64_t stride = out.stride_bytes() / 8;
     const uint64_t tl = std::clamp<uint64_t>(rows / 32, 1, 32);
     std::atomic<bool> ok{true};
-    with_op(op, [&](auto oc) {
-        constexpr CompareOp O = decltype(oc)::value;
-        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-            const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
-            const core::PoolScratch<T> xa(len);
-            const core::PoolScratch<T> xb(len);
-            if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
-                ok = false;
-                return;
-            }
-            for (uint64_t i = r0; i < r1; ++i) {
-                const T* x = xa.get() + (i - r0) * cols;
-                const T* y = xb.get() + (i - r0) * cols;
-                if constexpr (std::is_floating_point_v<T>) {
-                    if (viewed) {
-                        row_bits(words + i * stride, cols, [&](uint64_t j) {
-                            return cmp<O>(view_value(x[j], fa, false).real(), view_value(y[j], fb, false).real());
-                        });
-                        continue;
-                    }
-                }
-                row_bits(words + i * stride, cols, [&](uint64_t j) { return cmp<O>(x[j], y[j]); });
-            }
-        });
-        return 0;
+    const auto row = pair_row_fn<T, T>(op, false);
+    ViewPairRowFn<T> view_row = nullptr;
+    if constexpr (std::is_floating_point_v<T>) {
+        if (viewed) view_row = view_pair_row_fn<T>(op);
+    }
+    ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
+        const uint64_t r0 = t * tl, r1 = std::min(rows, r0 + tl), len = (r1 - r0) * cols;
+        const core::PoolScratch<T> xa(len);
+        const core::PoolScratch<T> xb(len);
+        if (!tile::read_tile<T>(a, r0, r1, xa.get()) || !tile::read_tile<T>(b, r0, r1, xb.get())) {
+            ok = false;
+            return;
+        }
+        for (uint64_t i = r0; i < r1; ++i) {
+            const T* x = xa.get() + (i - r0) * cols;
+            const T* y = xb.get() + (i - r0) * cols;
+            if (view_row) view_row(words + i * stride, x, y, cols, fa, false, fb, false);
+            else row(words + i * stride, x, y, cols, false, false);
+        }
     });
     return ok;
+}
+
+// Two operands' values in place (x: ac columns a row, one row when `ar`; y likewise) into the
+// dense result, rows in parallel, written as packed words (a row of a bit matrix is whole words;
+// the new storage is zero). `set` would bump the storage version per element.
+template <typename X, typename Y>
+static void compare_rows(const X* x, const Y* y, uint64_t ac, uint64_t bc, bool ar, bool br, CompareOp op,
+                         DenseMatrix<bool>& out) {
+    const uint64_t rows = out.rows(), cols = out.cols();
+    const bool acb = ac == 1, bcb = bc == 1;
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    const bool one_column = (acb || bcb) && cols > 1;
+    const auto row = pair_row_fn<X, Y>(op, one_column);
+    tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
+        const X* xr = x + (ar ? 0 : i) * ac;
+        const Y* yr = y + (br ? 0 : i) * bc;
+        row(words + i * stride + j0 / 64, xr + (acb ? 0 : j0), yr + (bcb ? 0 : j0), j1 - j0, acb, bcb);
+    });
+}
+
+// Two dense operands of one dtype in their storage layout, each element through the view rule
+// straight from storage (compare_kernels' "views" rule).
+template <typename T>
+static void compare_view_rows(const DenseMatrix<T>& ma, const DenseMatrix<T>& mb, CompareOp op, DenseMatrix<bool>& out) {
+    const uint64_t rows = out.rows(), cols = out.cols();
+    const T* x = ma.data();
+    const T* y = mb.data();
+    const std::complex<double> sa = ma.get_scalar(), sb = mb.get_scalar();
+    const bool ca = ma.is_conjugated(), cb = mb.is_conjugated();
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    const auto row = view_pair_row_fn<T>(op);
+    tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
+        row(words + i * stride + j0 / 64, x + i * cols + j0, y + i * cols + j0, j1 - j0, sa, ca, sb, cb);
+    });
 }
 
 template <bool Unit>
@@ -1215,25 +1340,11 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
         return compare_bits(ha ? *ha : a, hb ? *hb : b, op);
     }
     auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
-    // Rows in parallel, written as packed words (a row of a bit matrix is whole words; the new
-    // storage is zero). `set` would bump the storage version per element.
     auto run = [&](const auto* x, const auto* y, uint64_t ac, uint64_t bc, bool ar, bool br) {
-        const bool acb = ac == 1, bcb = bc == 1;
-        uint64_t* words = out->data();
-        const uint64_t stride = out->stride_bytes() / 8;
-        with_op(op, [&](auto oc) {
-            constexpr CompareOp O = decltype(oc)::value;
-            tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
-                const auto* xr = x + (ar ? 0 : i) * ac;
-                const auto* yr = y + (br ? 0 : i) * bc;
-                row_bits(words + i * stride + j0 / 64, j1 - j0,
-                         [&](uint64_t j) { return cmp<O>(xr[acb ? 0 : j0 + j], yr[bcb ? 0 : j0 + j]); });
-            });
-            return 0;
-        });
+        compare_rows(x, y, ac, bc, ar, br, op, *out);
     };
     (void)same;
-    // Two matrices of one shape (the scalar unit, CompareXxScalar.cpp, has a 1 x 1 operand: none
+    // Two matrices of one shape (a scalar unit, CompareScalar[Int].cpp, has a 1 x 1 operand: none
     // of these apply there and they are not compiled into it, to save compile memory).
     if constexpr (!Unit) {
     // Two plain dense operands of one integer or real float dtype compare in their own type
@@ -1303,27 +1414,7 @@ static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const Ma
                 const auto* ma = dynamic_cast<const DenseMatrix<T>*>(&a);
                 const auto* mb = dynamic_cast<const DenseMatrix<T>*>(&b);
                 if (!ma || !mb) return;
-                const T* x = ma->data();
-                const T* y = mb->data();
-                const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
-                const bool ca = a.is_conjugated(), cb = b.is_conjugated();
-                uint64_t* words = out->data();
-                const uint64_t stride = out->stride_bytes() / 8;
-                with_op(op, [&](auto oc) {
-                    constexpr CompareOp O = decltype(oc)::value;
-                    tile::row_spans(rows, cols, [&](uint64_t i, uint64_t j0, uint64_t j1) {
-                        const T* xr = x + i * cols + j0;
-                        const T* yr = y + i * cols + j0;
-                        row_bits(words + i * stride + j0 / 64, j1 - j0, [&](uint64_t j) {
-                            if constexpr (is_complex_storage_v<T>) {
-                                return cmp<O>(view_value(xr[j], sa, ca), view_value(yr[j], sb, cb));
-                            } else {
-                                return cmp<O>(view_value(xr[j], sa, ca).real(), view_value(yr[j], sb, cb).real());
-                            }
-                        });
-                    });
-                    return 0;
-                });
+                compare_view_rows(*ma, *mb, op, *out);
                 done = true;
             }
         });

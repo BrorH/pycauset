@@ -276,24 +276,9 @@ set(PYCAUSET_SOURCES
     src/math/ViewReadComplex128.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
-    src/math/CompareEq.cpp
-    src/math/CompareNe.cpp
-    src/math/CompareLt.cpp
-    src/math/CompareLe.cpp
-    src/math/CompareGt.cpp
-    src/math/CompareGe.cpp
-    src/math/CompareEqScalar.cpp
-    src/math/CompareNeScalar.cpp
-    src/math/CompareLtScalar.cpp
-    src/math/CompareLeScalar.cpp
-    src/math/CompareGtScalar.cpp
-    src/math/CompareGeScalar.cpp
-    src/math/CompareEqScalarInt.cpp
-    src/math/CompareNeScalarInt.cpp
-    src/math/CompareLtScalarInt.cpp
-    src/math/CompareLeScalarInt.cpp
-    src/math/CompareGtScalarInt.cpp
-    src/math/CompareGeScalarInt.cpp
+    src/math/ComparePair.cpp
+    src/math/CompareScalar.cpp
+    src/math/CompareScalarInt.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp

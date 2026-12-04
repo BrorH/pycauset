@@ -82,8 +82,8 @@ everything needs both time and memory. Session 11 measured every unit alone (GCC
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
 a header of templates compiled by small units, split along the dimension that multiplies the
 work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: two integer result dtypes, or one float or
-complex one, per unit), `CompareKernels.hpp` (one operator per `Compare{Eq,Ne,Lt,Le,Gt,Ge}.cpp`;
-`compare()` moves a 1 x 1 operand to the right, so no unit needs the mirrored operator),
+complex one, per unit), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
+`CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
 integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
 `ViewRead*.cpp`). Every unit now needs at most 2.35 GB. Measured after the split (4 jobs):
@@ -103,18 +103,31 @@ known at compile time instantiates only its kernels).
 Session 12 grew two of them past the rule with new kernels (the integer element-wise units to
 3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
 `CpuElementwise{Add,Subtract,Multiply}IntWide.cpp` take the 32 / 64-bit integer results
-(`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and each comparison operator is three
-units, `Compare{Op}.cpp` for two matrices, `Compare{Op}Scalar.cpp` for a matrix against a float or
-complex 1 x 1 operand and `Compare{Op}ScalarInt.cpp` against an integer or bool one (`kCompareUnit`;
-the matrix-pair unit forwards the scalar cases, and the kernels of the other kinds are templates
-on the unit compiled out by `if constexpr`). Measured: integer element-wise 1.9 / 2.1 GB, compare
-1.3 / 2.1 / 2.1 GB per unit. The scalar-op kernels likewise (3.4-3.7 GB per unit): one integer
+(`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and the comparisons are three kinds of
+unit, for two matrices, for a matrix against a float or complex 1 x 1 operand and against an
+integer or bool one (`kCompareUnit`; the matrix-pair unit forwards the scalar cases, and the
+kernels of the other kinds are templates on the unit compiled out by `if constexpr`). Measured:
+integer element-wise 1.9 / 2.1 GB. The scalar-op kernels likewise (3.4-3.7 GB per unit): one integer
 result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / complex result types in
 two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
 structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
 source's structure): 2.1 GB, 1.2 / 2.6 GB. `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
 products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. Every unit is now at most
 2.64 GB.
+
+**An operator in the row function.** The comparisons were those three kinds of unit once per
+operator (18 units, each compiling every reader, tile loop and structure rule for its own
+operator: 33 / 71 / 90 CPU-seconds and 1.2 / 2.2 / 3.3 GB with GCC 13, about 1,160 CPU-seconds
+and 160 MB of object files for the six). Now the operator is a template argument only of the row
+functions (`scalar_row`, `pair_row`, `view_pair_row`, `bits_row`, `sym_pair_upper_row` in
+`CompareKernels.hpp`: a few lines around one loop), a kernel picks its row function once per
+call by the runtime operator and calls it per row or tile through the pointer, and everything
+around it is compiled once per dtype: `ComparePair.cpp`, `CompareScalar.cpp`,
+`CompareScalarInt.cpp`, 38 / 55 / 60 CPU-seconds, 1.3 / 1.9 / 2.0 GB, 16.5 MB of object files;
+a change to `CompareKernels.hpp` rebuilds in 1.1 minutes on 4 cores, and the stripped core
+library went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` did not move.
+Do the same where an operator or mode multiplies a whole kernel: keep it out of everything but
+the innermost loop's function.
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and

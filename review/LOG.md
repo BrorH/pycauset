@@ -3127,3 +3127,51 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   CPU-seconds, and the object code with it. Speed: one indirect call per row of 1024
   elements. The atlas times and checks `eq`, `lt` and `ge_scalar`; the other three operators
   share the machinery after the change, and each row function needs its own check.
+
+## Session 16 (2026-12-04, evening, Linux cloud VM): gates and timing on Linux, item 3
+
+- **VM setup.** apt as NEXT.md lists after `apt-get update`; pip `pybind11==2.12.0`, the pinned
+  `scipy-openblas64`, the test and docs requirements. CMake's download of pybind11 is refused
+  here: configure with `-Dpybind11_DIR=$(python -m pybind11 --cmakedir)`. `tools/build.sh all`
+  from scratch: 45.5 CPU-minutes. `ctest` finds no tests in this build (no gtest sources here);
+  the C++ unit tests run in CI.
+- **CI on 8071db0** (the handover): Linux, Windows, C++ unit tests, ruff, docs green.
+- **Gates on the VM, first Linux run since session 14** (8071db0): engine + blockmatrix 7,413
+  passed / 7 skipped; lazy off 7,285 / 62; atlas 48; ruff, stub, mkdocs clean.
+- **Item 6, the full atlas timing on Linux** (8071db0, 43.9 min, the first with the value
+  ranges remembered and session 15's kernels): every fast-tier median passes (lowest: solve
+  0.92, eig 0.94, lstsq 0.97, matrix_power 0.98); **74 fast-tier cells below 0.5x** of 9,063
+  (117 in session 14's table); 2,238 of 14,356 cells below 0.9 (2,808). The LU family holds on
+  4 cores (inv 2.29, det and slogdet far above 1; solve's two cells are complex128
+  antisymmetric `.T`). Each of the 74 timed again alone (`tests.atlas.cell`), by cause:
+  - packed matrix-vector products, 36 (matvec 26, vecmat 10): real, 0.24-0.5x (complex64 and
+    float32 0.25-0.3x, float64 0.4-0.5x). Not real: `matvec/int32/dense/scaled_float` 0.15,
+    `matvec/complex_float32/dense/plain` 0.20 (above 0.6 alone).
+  - int8 symmetric / antisymmetric comparisons, 8 (`ge_scalar` 0.25-0.5, `eq` / `lt` of
+    antisymmetric pairs 0.35-0.42): real.
+  - `invert` int8, 4 (0.38-0.46); `outer` int8, 4 (0.39-0.43); `add` bool, 3 (0.37-0.47);
+    `max` / `min` int8, 6 (0.46-0.55: 24 us against 12); `norm` under a factor, 7 (0.38-0.59):
+    real, all of them tens of microseconds against NumPy at memory speed.
+  - `solve` / `det` complex128 antisymmetric `.T`, 3 (0.46-0.53): real, at the floor.
+  - noise of the run: `cholesky/float64/symmetric/plain` (0.22 in the run, 1.72 alone),
+    `div/float32/antisymmetric/T`, `sum/complex_float32/hermitian/scaled_float`.
+- **Item 3: the comparison units, the operator only in the row functions.** As designed in
+  session 15's entry. `CompareKernels.hpp`: `with_op` and `compiled_op` are gone; the operator
+  is a template argument of `scalar_row` (values of a row against k, the view's factor and
+  the antisymmetric mirror as template arguments too), `pair_row`, `view_pair_row`,
+  `bits_row`, `sym_pair_upper_row`; `*_row_fn(op, ...)` picks one per call; single values go
+  through `cmp_rt`. The loops that lived in operator lambdas are function templates
+  (`symmetric_scalar`, `dense_scalar`, `triangle_scalar_rows`, `symmetric_pair_rows`,
+  `compare_rows`, `compare_view_rows`), which is also what CLAUDE.md's MSVC rule asks for. The
+  symmetric scalar kernel's first, partial word is computed from bit 0 by the row function and
+  shifted into place (it was a bit loop per operator). Units: `ComparePair.cpp`,
+  `CompareScalar.cpp`, `CompareScalarInt.cpp` replace 18. Measured with GCC 13 on the VM, one
+  unit at a time: before, one operator 33 / 71 / 90 CPU-seconds, 1.2 / 2.2 / 3.3 GB (the
+  integer-scalar unit was over the 2.5 GB rule), 4.0 / 10.0 / 12.9 MB of objects, so ~1,160
+  CPU-seconds and 161 MB for the six; after, 38 / 55 / 60 CPU-seconds, 1.3 / 1.9 / 2.0 GB,
+  16.5 MB. **About 1,000 of the VM's ~2,700 CPU-seconds of a clean build**; the stripped core
+  library 112.7 -> 68.7 MB. Speed: `eq`, `lt`, `ge_scalar` timed again, medians 2.79 / 2.81 /
+  2.58 (2.51 / 3.05 / 2.57 before: within the run's noise), the same cells below 0.5x.
+  Test: `test_every_comparison_operator_through_every_row_kernel` (all six operators through
+  each of the 15 kernel traces). Docs: Build System.md ("An operator in the row function"),
+  CLAUDE.md (the rule). MSVC: not compiled here; the Windows CI job is its check.
