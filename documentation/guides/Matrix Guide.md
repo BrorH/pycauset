@@ -252,37 +252,28 @@ Matrix multiplication is performed using [[docs/functions/pycauset.matmul.md|pyc
 
 It supports every combination of matrix types. The result keeps the structure the product has by construction (two upper triangles give an upper triangle) and is dense otherwise.
 
-| Operand A | Operand B | Result Type |
+| Operand A | Operand B | Result |
 | :--- | :--- | :--- |
-| [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `float64`) (Dense) | Any | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `float64`) |
-| Any | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `float64`) (Dense) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `float64`) |
-| [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) | Triangular (Any) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) |
-| Triangular (Any) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `float64`) |
-| [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) or [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
-| [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
-| [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] of counts: `int8`, `int16` or `int32`, the smallest that holds a count of up to n |
-| [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`) |
+| dense | any | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] |
+| upper triangular | upper triangular | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] |
+| triangular | a transposed (lower) triangular | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] |
+| `int32` dense | `bool` triangular (a causal matrix), either order | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (`int32`) |
 
-**Note**: the product of two causal matrices counts paths: `(C @ C)[i, j]` is the number of elements between `i` and `j`. It stays a triangle, in the smallest integer dtype that holds the largest possible count.
-
-### Implementation Details
-- **Dense numeric matrices**: the BLAS `gemm` routine (OpenBLAS).
-- **Causal (bit) matrices**: bit kernels that count over the packed rows; nothing is converted to a dense matrix first.
-- **Large results**: a result above the memory threshold is written to a memory-mapped file ([[guides/Storage and Memory.md|Storage and Memory]]).
-
-## Element-wise Multiplication
-
-Use the standard `*` operator: `C = A * B`.
--   $C_{ij} = A_{ij} \times B_{ij}$
--   For [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] (dtype `bool`), this is equivalent to bitwise AND.
--   Returns a new matrix of the same type as the operands.
+The result's dtype follows the promotion rules of the operands' dtypes, not the classes:
+float64 with complex128 is complex128, float64 with float32 is float32 (with a
+`PyCausetDTypeWarning`; [[guides/Numpy Integration.md|NumPy Integration]] lists the differences from NumPy).
 
 ## Scalar Multiplication
 
-Scalar multiplication is supported for all matrix types and is **lazily evaluated**: `C = 0.5 * A`.
+Scalar multiplication is supported for all matrix types: `C = 0.5 * A`. When the result keeps
+`A`'s dtype (a float matrix times a real number, an integer matrix times an integer that
+fits) it is **lazily evaluated**:
 -   The operation is $O(1)$ and does not iterate over data.
 -   It updates an internal `scalar` field.
 -   Values are multiplied on-the-fly when accessed or converted to numpy.
+
+When the dtype changes (`0.5 * A` of an integer or bool matrix is float64) the result is
+computed. The rules are in [[guides/Lazy Evaluation.md|Lazy Evaluation]].
 
 ## Vector-Matrix Multiplication
 

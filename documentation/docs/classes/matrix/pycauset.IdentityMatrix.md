@@ -13,7 +13,8 @@ A scalar multiple `k * I` (and `-I`) that keeps the dtype is an identity with a 
 stored elements (an integer identity times an integer stays integer, as NumPy, widening when
 the value needs it: `300 * I` of an int8 identity is an int16 identity). An operation that
 changes the dtype but keeps zeros (`I * 0.5` or `I / 2` of an integer identity, float64;
-`I.astype(dtype)`; a factor on a `bool` or unsigned identity) gives a
+`I.astype(dtype)`; a small factor on a `bool` identity, `2 * I` being int8; a factor that
+widens an unsigned identity, or `-I` of one) gives a
 [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] of `n` values for a square
 identity and a `DenseMatrix` for a rectangular one (a `DiagonalMatrix` is square); `I + 1` is
 dense, and so are complex results of the half-precision dtypes.

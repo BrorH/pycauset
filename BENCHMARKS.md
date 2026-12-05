@@ -13,8 +13,8 @@ numbers are the honest state, not a goal.
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
 
-Every script imports pycauset before NumPy and refuses to run otherwise (NumPy's own timings are
-otherwise skewed by its spinning BLAS threads, Performance Guide).
+Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
+spinning BLAS threads, Performance Guide); `parity.py` and `causal.py` refuse to run otherwise.
 
 Ratios are `numpy_time / pycauset_time`: above 1 means PyCauset is faster. Compare runs on
 the same machine only; BLAS timings differ a lot between machines and OpenBLAS builds.
@@ -84,7 +84,7 @@ from n = 3000 the bits are ahead.
 
 ## Bigger than RAM (R1)
 
-`python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain layers topk`
+`python benchmarks/out_of_core.py --dir <scratch directory> --n 1000000 --ops sprinkle relations future chain layers topk`
 on the machine above (32 GB RAM, 26 GB available at the start; files on the internal Samsung
 970 EVO NVMe, rated 3.4 GB/s sequential read), 2026-12-04. A 4D Minkowski diamond of
 n = 1,000,000: the causal matrix is a 58.2 GiB file, about twice the RAM. "Private" is the
@@ -166,5 +166,5 @@ BLAS calls); and the LU is PyCauset's own recursive one on OpenBLAS's level-3 ke
   lazy `C + C.T` is never written out.
 - **Past RAM:** NumPy holds every array in RAM (a float64 matrix on a 16 GB machine stops
   near 46,000 x 46,000). PyCauset memory-maps matrices above its threshold to disk and
-  streams matmul and element-wise operations tile by tile (`bench_ram.py`: a 1.07 GB matrix
-  with a 256 MB budget).
+  its kernels work on the mapped files, the operating system paging them in and out
+  (`bench_ram.py`: a 1.07 GB matrix with a 256 MB budget).

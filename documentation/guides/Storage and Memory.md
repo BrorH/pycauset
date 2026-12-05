@@ -322,7 +322,7 @@ pc.convert_file("A.npy", "A_roundtrip.pycauset")
 Routing rules and guardrails:
 
 - `.npy`/`.npz` exports honor the same size guard as `np.asarray` (pass `allow_huge=True` to build the array in RAM anyway; otherwise the export raises).
-- `.npz` imports default to the alphabetically first key; set `npz_key` to pick a named entry.
+- `.npz` imports default to the alphabetically first key; pick a named entry with `key=` (`pc.load_npz`) or `npz_key=` (`pc.convert_file`).
 - `pc.convert_file(src, dst, ...)` infers formats from suffixes and converts between `.pycauset` and `.npy`/`.npz` without you having to write load/save boilerplate.
 
 Formats we are considering (not implemented in R1): MatrixMarket `.mtx`, MATLAB `.mat`, Parquet/Arrow/CSV for tabular interop. These remain future work until documented otherwise.

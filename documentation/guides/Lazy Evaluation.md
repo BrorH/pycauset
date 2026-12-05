@@ -9,7 +9,7 @@ laziness only changes speed and memory.
 
 | expression | cost | stored |
 |---|---|---|
-| `k * A`, `-A` (every dtype but bool, every matrix structure and vectors; `-A` of an unsigned matrix is computed, in the next wider signed dtype), `A / k` for `k` a power of two (float dtypes: an integer quotient is computed as float64, a complex one as NumPy divides) | O(1) | the factor `k`; `A`'s storage is shared |
+| `k * A`, `-A` (every dtype but bool, every matrix structure and vectors; `-A` of an unsigned matrix first copies it into the next wider signed dtype), `A / k` for `k` a power of two (float dtypes: an integer quotient is computed as float64, a complex one as NumPy divides) | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
 | `k * C`, `C / k` for a causal matrix `C` (an integer result in the smallest dtype that holds it, or float64: `2 * C` is int8, `300 * C` int16, `0.5 * C` and `C / 3` float64), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
 | `K - K.T` for `K = k * C` (with `K = 0.5 * C`: the retarded minus the advanced propagator). `K` must be one object: `0.5 * C - (0.5 * C).T` builds two and is computed densely | O(1) | nothing: computed from `C`'s bits |

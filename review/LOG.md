@@ -3373,3 +3373,30 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   are done; (f) is for the release; one more sampled check of the corrected pages is open.
 - **Gates on the final tree** (VM): engine + block matrix 7,445 passed / 7 skipped (as four
   processes, 55 s); lazy off 7,317 / 62; atlas 48; ruff, stub check, mkdocs strict clean.
+- **The sampled check of the corrected pages** (one read-only reviewer, about 380 statements in
+  25 pages settled against the code or by running it): **8 false or stale (2%; the first audit
+  found 57 of 396, 14%)**, corrected: the Matrix Guide's product table (result dtypes are
+  promoted, a triangle times a transposed triangle is dense) and "scalar multiplication is
+  lazy" (only when the dtype is kept); IdentityMatrix (which factors give a DiagonalMatrix);
+  Memory and Data (the block layer discards intermediates, not leaves); Storage and Memory
+  (`load_npz` takes `key`, `convert_file` `npz_key`); BENCHMARKS.md (two of the scripts refuse
+  to run with NumPy first, not all; `out_of_core.py` needs `--dir`; no tiled streaming: the
+  kernels work on the mapped files). Not settled by the reviewer: `-A` of an unsigned matrix
+  (a widened copy that carries a factor of -1), which operations release the GIL, the file
+  descriptor of a mapped file.
+- **CI on 746358e:** green on Linux and Windows (the Windows job compiled and linked
+  `LAPACKE_?laswp_work`; macOS fails as before). With the compiler cache half warm (the BLAS
+  header changed): the Linux test job's build 7 min 45 s (11 min 48 s cold), the C++ unit
+  tests' 11 min 30 s (20 min 42 s). **Sanitizers: build 23 min cold** (`-g1`, three at a time;
+  47 before; no out-of-memory), **but the tests ran past 45 minutes and the run was replaced
+  by the next push.** Cause, read from the previous run's log: one test printed "done in 11
+  min 10 s". Three tests of `test_long_runs.py` multiply a causal matrix of fixed order
+  16,000-24,000 (something long to interrupt and to report progress on); an instrumented bit
+  product is ~70 times slower, so they were about 20 of the 21 test minutes of every sanitizer
+  run, and half of the suite's time everywhere else (51 of 105 s here). Sharing four cores
+  with three other processes made them slower still. They now choose the order at which
+  `C @ C` takes about two seconds on the machine and build (a probe at n = 2,000, the cubic
+  law, at most the old order). Here: the engine and block-matrix suites 105 -> 61 s in one
+  process, 55 -> 31 s as four; lazy off 110 -> 61 s. The lesson for the estimate above: the
+  time was read per step, not per test; `--durations` on the sanitized run would have shown
+  it on the first day.

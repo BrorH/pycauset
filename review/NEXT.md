@@ -42,14 +42,14 @@ work for its own sake.
 
 ## 4. Gates (before every commit)
 ```
-PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # engine + blockmatrix, 55 s
+PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # engine + blockmatrix, 31 s
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
 PYTHONPATH=python python -m pytest tests/atlas -q -p no:cacheprovider
 ruff check python tests benchmarks tools
 PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
-(`pytest tests/engine tests/blockmatrix` in one process, 110 s, is the same gate.) A test that
+(`pytest tests/engine tests/blockmatrix` in one process, 61 s, is the same gate.) A test that
 asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard script).
 
 ## 5. Working rules (learned the hard way)
@@ -72,20 +72,21 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
 - **Session 16** (`git log 8071db0..`, LOG.md): the VM's gates and timing; the comparison
   units (item 3); the Linux workload table; the docs truth pass, parts (a)-(e); five engine
   fixes the docs reviewers' reading turned up; the LU's row exchanges; the CI time work.
-- **CI:** eae6a49 green (CI on Linux and Windows; sanitizers, 68 minutes on a cold compiler
-  cache). **The push after it is the one to read first:** it carries engine changes
-  (`LuFactor.hpp`: `LAPACKE_?laswp_work`, new in `BlasFunctions.def`, so the Windows job is
-  its first MSVC compile and link; `ScalarKernels.hpp`; the bindings) and the new sanitizer
-  job (`-g1`, three compiles at a time, tests as four processes through
-  `tools/pytest_shards.py`). Its sanitizer run is cold again (the flags changed): expected
-  about 35 minutes; a build that runs out of memory there means `CMAKE_BUILD_PARALLEL_LEVEL`
-  back to 2 in `asan.yml`. The Correct box (R1.md) is read on that push.
+- **CI:** 746358e green on Linux and Windows (the engine changes: the LU's `?laswp`, the
+  rectangular identity, the bindings). Its sanitizer run built in 23 minutes (cold, `-g1`,
+  three compiles at a time) but its tests ran past 45 minutes: three tests of
+  `test_long_runs.py` were about 20 of the 21 test minutes of every sanitizer run (LOG.md);
+  they size themselves by the build's speed now. **Read the sanitizer run of the push after
+  746358e first:** it is the first complete one on the new job (expected: a few minutes of
+  tests) and the one the Correct box (R1.md) needs. If the four test processes fail there
+  where one passed, put `python -m pytest -o pythonpath= -q -s -x` back in `asan.yml`.
 - **Item 6 (speed gate): passes on the VM** (`review/atlas/TIMING.md`: PASS, 67 cells under
   the AVX-512 exception the maintainer accepted). Passed on Windows in session 15, before the
   comparison units and the LU change: **one full timing run on the Windows machine closes
   the box** (`python -m tests.atlas.timing`, writing TIMING_WIN.md as session 15 did), and
   with it the check of the LU change there: `solve` / `det` / `inv` of general (not
-  diagonally dominant) matrices at n = 64-1024 against session 15's numbers. If `?laswp`
+  diagonally dominant) matrices at n = 64-1024 against session 15's numbers
+  (`benchmarks/parity.py` has the rows `solve general` and `det general` at N = 1024 now). If `?laswp`
   costs there (ten threads woken for a small exchange), raise `kSmallSwap` in LuFactor.hpp.
 - **Item 3 (build):** open only: the MSVC numbers after the comparison units (clean build
   CPU-seconds, DLL size), on the Windows machine; then the maintainer reads the Build box.
@@ -94,19 +95,18 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
   not said yet whether that meets the Workloads box.
 - **Docs (item 7):** (a)-(e) done: about 140 statements corrected in 65 pages, each checked
   against the engine; BENCHMARKS.md's "Current numbers" and the Performance Guide's table are
-  `benchmarks/parity.py` on the VM, 2026-12-04. Open: one more sampled check of the corrected
-  pages; (f) the release lines (CHANGELOG "R1 corresponds to v0.6.1", `pip install pycauset`
+  `benchmarks/parity.py` on the VM, 2026-12-04; a sampled re-check (380 statements) found 8
+  wrong, 2%, corrected. Open: (f) the release lines (CHANGELOG "R1 corresponds to v0.6.1", `pip install pycauset`
   in Quickstart and Installation) at the release. No page is known to be behind the code.
 - R1 boxes checked: Correct (to be re-read on the next push), Out of core, Readable code,
   Installs. Open: Fast tier (the Windows run), Workloads (the maintainer's reading), Build
-  (the MSVC numbers), Honest docs (the sampled check, the release lines).
+  (the MSVC numbers), Honest docs (the release lines).
 
 ## 7. Next, in order (R1.md §6)
 1. **CI and the sanitizer run of the last push** (section 6). Red comes first.
-2. **Item 7:** the sampled check of the corrected pages (read-only reviewers, as part (c)).
-3. **On the Windows machine, when a session is there:** the gates; a clean MSVC build timed
+2. **On the Windows machine, when a session is there:** the gates; a clean MSVC build timed
    (Build box); one full timing run (Fast-tier box, the LU check).
-4. **The maintainer's readings:** the Workloads box on the Linux table; then item 8, the
+3. **The maintainer's readings:** the Workloads box on the Linux table; then item 8, the
    release decision ((f) of item 7 with it).
 
 ## 8. Decisions in force, and open leads

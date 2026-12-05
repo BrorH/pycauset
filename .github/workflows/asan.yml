@@ -26,7 +26,7 @@ jobs:
   asan:
     name: ASan + UBSan · Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 150  # a cold build is about 25 minutes, the tests about 10
+    timeout-minutes: 120  # a cold build is about 25 minutes, the tests a few
 
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +101,11 @@ jobs:
           # -s disables pytest's fd capture: ASan writes its report directly to fd 2,
           # and with capture on the report is swallowed when ASan calls _exit(1).
           # `-o pythonpath=`: the installed (instrumented) package, not the source tree (F-023).
-          # Four pytest processes side by side, one per core, each a quarter of the tests (one
-          # process took 17-22 minutes); the tests that assert a wall-clock bound run after
-          # them, alone (tools/pytest_shards.py).
-          python tools/pytest_shards.py 4 -o pythonpath= -q -s -x
+          # Four pytest processes side by side, one per core, each a quarter of the tests; the
+          # tests that assert a wall-clock bound run after them, alone (tools/pytest_shards.py).
+          # (The 17-22 minutes one process took were three tests that multiplied a causal matrix
+          # of fixed order 16,000-24,000; they choose the order by the build's speed now,
+          # tests/engine/test_long_runs.py.)
+          # --durations: the slowest tests of each process, so that a test that is slow only when
+          # instrumented shows in the log.
+          python tools/pytest_shards.py 4 -o pythonpath= -q -s -x --durations=8

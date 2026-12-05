@@ -2,9 +2,10 @@
 
     python tools/pytest_shards.py N [pytest arguments ...]
 
-The sanitizer job's tests took 17-22 minutes in one process on a four-core runner. pytest-xdist
-is not used for them: the sanitizers write their report to the process's own stderr and end
-the process, which a worker's output capture and restart would hide. Here every process is a
+For the sanitizer job and for a quick local run of the gates (the engine and block-matrix
+suites: a minute in one process, half of that in four). pytest-xdist is not used for the
+sanitized build: the sanitizers write their report to the process's own stderr and end the
+process, which a worker's output capture and restart would hide. Here every process is a
 plain `pytest` with its own log, so `-s` and `-x` mean what they mean for one process.
 
 Process i of N runs every N-th test of the collection, starting at the i-th (`--shard i/N`,

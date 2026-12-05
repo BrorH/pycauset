@@ -4,6 +4,7 @@ chunks on the thread that started the operation."""
 from __future__ import annotations
 
 import _thread
+import functools
 import threading
 import time
 
@@ -15,8 +16,28 @@ import pytest
 native = pc._native
 
 
-def _long_causal(n=24000):
+def _causal(n):
     return pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=11).C
+
+
+@functools.cache
+def _long_n(limit):
+    """The order at which C @ C takes about two seconds on this machine and build, at most
+    `limit`: long enough to interrupt and to report progress, and no longer. With fixed orders
+    (16,000 and 24,000) these three tests were half of the suite's time, and 20 of the 21
+    minutes of the sanitizer run's tests (an instrumented bit product is ~70 times slower)."""
+    probe = _causal(2000)
+    best = float("inf")
+    for _ in range(3):
+        t0 = time.perf_counter()
+        pc.materialize(probe @ probe)
+        best = min(best, time.perf_counter() - t0)
+    n = int(2000 * (2.0 / max(best, 1e-4)) ** (1 / 3))  # the bit product is O(n^3)
+    return max(2000, min(limit, n // 64 * 64))
+
+
+def _long_causal(limit=24000):
+    return _causal(_long_n(limit))
 
 
 @pytest.mark.timed
