@@ -135,7 +135,7 @@ def test_hermitian_of_real_input_is_complex():
 @pytest.mark.parametrize("fn", [pc.matrix, pc.vector])
 @pytest.mark.parametrize("bad", [5, 2.0])
 def test_constructors_take_data_not_sizes(fn, bad):
-    with pytest.raises(TypeError, match="constructs from data"):
+    with pytest.raises(TypeError, match="constructs? from data"):
         fn(bad)
 
 
@@ -191,9 +191,22 @@ def test_matrix_of_existing_objects():
     assert pc.matrix(m) is m
     with pytest.raises(TypeError, match="already a matrix"):
         pc.matrix(m, dtype="int32")
-    with pytest.raises(TypeError, match="1D or 2D"):
+    with pytest.raises(TypeError, match="1-D or 2-D"):
         pc.matrix(np.zeros((2, 2, 2)).tolist())
-    assert isinstance(pc.matrix([1.0, 2.0]), pc.VectorBase)  # 1-D data: a vector, as np.array
+    # 1-D data: pc.array follows the dimension as np.array does; pc.matrix is 2-D only (it
+    # returned a vector).
+    assert isinstance(pc.array([1.0, 2.0]), pc.VectorBase) and pc.array([[1.0, 2.0]]).shape == (1, 2)
+    assert isinstance(pc.array(np.arange(3)), pc.VectorBase) and pc.array(np.eye(2)).shape == (2, 2)
+    assert pc.array([1, 2], dtype="float32").dtype == "float32"
+    for one_d in ([1.0, 2.0], np.arange(3), pc.vector([1.0, 2.0]), []):
+        with pytest.raises(TypeError, match="2-D"):
+            pc.matrix(one_d)
+    assert pc.matrix([[1.0, 2.0]]).shape == (1, 2)
+
+
+def test_causet_takes_n_positionally():
+    assert pc.causet(40, seed=1).n == pc.CausalSet(40, seed=1).n == 40
+    assert np.array_equal(to_np(pc.causet(40, seed=1).C), to_np(pc.causet(n=40, seed=1).C))
 
 
 def test_causal_matrix_of_a_size_without_population():

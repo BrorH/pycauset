@@ -45,11 +45,11 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 | 8 | U | `pc.matrix([[2**40, 1]])` raises OverflowError (lists are int32 and do not widen; `pc.asarray` of the same list is int64); `pc.matrix([[None]])` is nan. | open |
 | 27 | F | After a write into a lazy integer multiple of a causal matrix (`K = 3 * C; K[0, 1] = 5`), comparisons, `any / all(axis)` and bitwise-with-scalar raise "a bulk-readable operand could not be read". `fuzz/r10` | open |
 | 28 | F | A real dense matrix times inf or nan: `sum(axis)`, `mean(axis)` and `@ vector` raise "dense_gemv: complex factor on real storage". `fuzz/r24` | open |
-| 29 | F | bool matrix `@` integer vector raises OverflowError when the counts leave the vector's dtype (`ones((2, 3), bool) @ int8 [100, 100, 100]`; a (3, 1) matrix in its place gives int16 [300, 300]). `fuzz/r07` | open |
+| 29 | F | bool matrix `@` integer vector raises OverflowError when the counts leave the vector's dtype (`ones((2, 3), bool) @ int8 [100, 100, 100]`; a (3, 1) matrix in its place gives int16 [300, 300]). `fuzz/r07` | fixed (the vector is widened to the dtype the sums need; the bit kernel still runs): `test_bit_matrix_times_integer_vector_widens` |
 | 30 | F | Assigning an ndarray or a matrix of another dtype into a slice of a float16 / complex_float16 matrix raises "NumPy type info missing for struct pycauset::float16_t". `fuzz/r01` | open |
-| 31 | F | bool * bool with broadcasting raises "no element-wise kernel for bool" (equal shapes work). `fuzz/r03` | open |
+| 31 | F | bool * bool with broadcasting raises "no element-wise kernel for bool" (equal shapes work). `fuzz/r03` | fixed: `test_bool_times_bool_with_broadcasting` |
 | 32 | F | AntiSymmetric * Symmetric of different float dtypes with inf / nan on the symmetric diagonal raises "Diagonal of an antisymmetric matrix must be zero". `fuzz/r11` | open |
-| 33 | F | `mean(axis)` of int64 values near 2**62 raises OverflowError (NumPy: floats); `mean()` of an empty matrix raises ZeroDivisionError (NumPy: nan). `fuzz/r05` | open |
+| 33 | F | `mean(axis)` of int64 values near 2**62 raises OverflowError (NumPy: floats); `mean()` of an empty matrix raises ZeroDivisionError (NumPy: nan). `fuzz/r05` | fixed: `test_mean_of_nothing_and_of_large_integers` |
 | 34 | F | An empty integer / bool operand with a Python int outside its dtype raises "zero-size array to reduction operation maximum". `fuzz/r15` | open |
 | 35 | F | `pc.identity(3, dtype="bool").copy()` is a DiagonalMatrix of int8; pickling a complex_float16 identity gives complex_float32; `copy()` of a view of a structured matrix is sometimes dense although the docs say copy keeps the class. `fuzz/r02`, `r14`, `r17` | open |
 | 36 | F | Small API gaps: no unary `+` on vectors; `pc.materialize(vector)` raises; `M @ v.T` ignores the row orientation; `v.dot(M)` raises; `norm(empty, inf)` raises; `M == None` is False. `fuzz/r17` | open |
@@ -70,7 +70,7 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 | # | Source | What | State |
 |---|---|---|---|
 | 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | decided 2026-12-05: float16 / complex32 with a wider float follow NumPy (to do); float32 with float64 stays float32 with its warning (accepted) |
-| 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | decided 2026-12-05: `pc.array` added, `pc.matrix` 2-D only, `pc.causet(100)` accepted (to do); the rest accepted as documented |
+| 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | done 2026-12-05: `pc.array` (a vector or a matrix by the data's dimension), `pc.matrix` 2-D only, `pc.causet(100)` (`test_matrix_of_existing_objects`, `test_causet_takes_n_positionally`); the rest accepted as documented |
 
 ## Speed outside the gate (the user trial's rough timings, 20 threads)
 Slower than NumPy: single-element reads and writes 6-13x; fancy indexing `A[idx][:, idx]` 5-20x;
@@ -87,7 +87,7 @@ a 2 x 2 5.5x; everything at 2 x 2 2-15x (microseconds a call). To be measured pr
 ## The large-size pass (`python -m tests.atlas.large`, 2026-12-05, n = 1030 / 386)
 25,386 cells: 16,417 ok, 164 wrong, 1,086 raise as NumPy does, the rest not offered. The 164,
 each group examined by hand:
-- `det` 120: finding 2 (nan); all give NumPy's value with the fix.
+- `det` 120: finding 2 (nan). Re-run on the fixed build: 14 left, all determinants beyond double range where both libraries give inf with an imaginary part whose sign is rounding noise (the sign's 1e-19 imaginary part times inf), or NumPy's float32 det overflows where PyCauset's is finite (4e153). Not defects; open (the pass).
 - `eigvals` 6: ill-conditioned test matrices (entry 26, withdrawn). Not a defect; open (the pass).
 - `pinv` 23 and `lstsq` 10, all strict triangles: the test matrix has singular values decaying
   smoothly to 1e-13, so its numerical rank depends on the cutoff (PyCauset's Moore-Penrose

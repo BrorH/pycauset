@@ -2681,7 +2681,7 @@ def test_3_8_C19_C20_constructors_and_len_as_numpy():
     assert pc.causal_matrix(np.int64(4)).shape == (4, 4)
     with pytest.raises(TypeError):
         pc.causal_matrix(4.0)
-    e = pc.matrix([])
+    e = pc.array([])
     assert e.shape == np.asarray([]).shape and e.dtype == "float64"
     assert pc.matrix([[]]).shape == np.zeros((1, 0)).shape
     with pytest.raises(ValueError):
@@ -2874,7 +2874,7 @@ def test_6_5_bit_matvec_sums_over_the_packed_bits(n, dense):
     """C @ v, C.T @ v, v @ C and v @ C.T of a bit matrix (causal triangular or dense) sum v over
     the packed bits for every integer / float result dtype: the bits were converted to an n x n
     matrix of the result dtype first (65x NumPy's float32 gemv at n = 256, PLAN 6.5). Integer
-    results are exact and raise when they do not fit the dtype."""
+    results are exact, in a wider dtype when the sums do not fit the vector's."""
     rng = np.random.default_rng(n)
     bits = rng.random((n, n)) < 0.4
     if dense:
@@ -2893,20 +2893,15 @@ def test_6_5_bit_matvec_sums_over_the_packed_bits(n, dense):
                 pc._debug_clear_kernel_trace()
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    try:
-                        r = v @ M if left else M @ v
-                    except OverflowError:
-                        assert dt in ("int8", "uint8", "int16", "uint16"), dt
-                        exact = (
-                            x.astype(np.int64) @ R.astype(np.int64) if left else R.astype(np.int64) @ x.astype(np.int64)
-                        )
-                        info = np.iinfo(dt)
-                        assert exact.min() < info.min or exact.max() > info.max
-                        continue
+                    r = v @ M if left else M @ v
                 assert pc._debug_last_kernel_trace() == "cpu.matvec.bit", (dt, left)
                 xf, Rf = x.astype(np.float64), R.astype(np.float64)  # exact here; NumPy's bool @ bool is logical
                 expected = xf @ Rf if left else Rf @ xf
-                assert r.dtype == ("int32" if dt == "bool" else dt)
+                if dt == "bool" or dt.startswith("float"):
+                    assert r.dtype == ("int32" if dt == "bool" else dt)
+                else:  # an integer result is in the vector's dtype, or wider when the sums need it
+                    assert str(r.dtype).lstrip("u").startswith("int")
+                    assert np.dtype(str(r.dtype)).itemsize >= np.dtype(dt).itemsize
                 np.testing.assert_allclose(np.asarray(r), expected, rtol=1e-6, err_msg=dt)
 
 
@@ -7966,3 +7961,58 @@ def test_a_causal_set_tells_its_seed():
     import pycauset.synthetic as synthetic
 
     assert synthetic.chain(5).seed is None and "seed" not in repr(synthetic.chain(5))
+
+
+@pytest.mark.parametrize("other", [(3, 1), (1, 4), (3, 4), "vector", "triangular"])
+def test_bool_times_bool_with_broadcasting(other):
+    # bool * bool of different shapes raised "CpuSolver::mul: no element-wise kernel for bool"
+    # (equal dense shapes take the AND of the packed words).
+    rng = np.random.default_rng(2)
+    a = rng.random((3, 4)) < 0.6
+    A = pc.matrix(a)
+    if other == "vector":
+        b = rng.random(4) < 0.6
+        B = pc.vector(b)
+    elif other == "triangular":
+        a = rng.random((4, 4)) < 0.6
+        A = pc.matrix(a)
+        b = np.triu(rng.random((4, 4)) < 0.6, 1)
+        B = pc.causal_matrix(b)
+    else:
+        b = rng.random(other) < 0.6
+        B = pc.matrix(b)
+    got = A * B
+    assert str(got.dtype) == "bool"
+    assert np.array_equal(to_np(got), a & b)
+    assert np.array_equal(to_np(B * A), a & b)
+
+
+@pytest.mark.parametrize("dtype", ["int8", "int16", "uint8", "int32"])
+@pytest.mark.parametrize("shape", [(2, 3), (70, 300), (5, 5)])
+def test_bit_matrix_times_integer_vector_widens(dtype, shape):
+    # ones((2, 3), bool) @ int8 [100, 100, 100] raised "Integer matmul overflow": the bit rule
+    # computed in the vector's dtype (a (3, 1) matrix in the vector's place gave int16 300).
+    rows, cols = shape
+    a = np.ones(shape, bool)
+    top = int(np.iinfo(dtype).max) - 3
+    v = np.full(cols, top, dtype)
+    got = pc.matrix(a) @ pc.vector(v)
+    assert [int(x) for x in to_np(got)] == [cols * top] * rows
+    if rows == cols:
+        t = pc.causal_matrix(np.triu(a, 1))
+        want = np.triu(a, 1).astype(object) @ v.astype(object)
+        assert [int(x) for x in to_np(t @ pc.vector(v))] == [int(x) for x in want]
+
+
+def test_mean_of_nothing_and_of_large_integers():
+    # mean() of an empty matrix raised ZeroDivisionError (NumPy: nan); mean(axis) of int64
+    # values whose column sums pass 64 bits raised OverflowError (NumPy: float64).
+    assert np.isnan(pc.zeros((0, 0)).mean()) and np.isnan(pc.zeros((0, 3)).mean())
+    assert np.isnan(pc.vector(np.zeros(0)).mean())
+    a = np.full((4, 3), 2**62, np.int64)
+    m = pc.matrix(a)
+    assert m.mean() == 2.0**62
+    for axis in (0, 1):
+        np.testing.assert_allclose(to_np(m.mean(axis=axis)), a.astype(np.float64).mean(axis=axis))
+    u = np.full((3, 2), 2**64 - 1, np.uint64)
+    np.testing.assert_allclose(to_np(pc.matrix(u).mean(axis=0)), u.astype(np.float64).mean(axis=0))

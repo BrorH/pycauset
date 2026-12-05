@@ -123,11 +123,70 @@ def vector(
 
 
 def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
-    """A matrix from 2-D data (NumPy's `np.array`), or a block matrix from a grid of matrices.
+    """A matrix from 2-D data, or a block matrix from a grid of matrices.
 
-    2-D data gives a `DenseMatrix`; 1-D data a vector (as `vector`). Bool data is stored as bits.
-    A 2-D grid whose elements are all matrices gives a `BlockMatrix` (block rows share a height,
-    block columns a width); a grid mixing matrices and numbers raises.
+    2-D data gives a `DenseMatrix`; bool data is stored as bits. A 2-D grid whose elements are
+    all matrices gives a `BlockMatrix` (block rows share a height, block columns a width); a
+    grid mixing matrices and numbers raises. 1-D data raises `TypeError`: a matrix has two
+    dimensions (`vector` makes a vector, `array` follows the data's dimension as `np.array`
+    does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
+
+    Parameters
+    ----------
+    source : sequence, numpy.ndarray or matrix
+        Nested lists / tuples, a 2-D NumPy array, a grid of matrices, or a PyCauset matrix
+        (returned as it is).
+    dtype : str, type or None
+        The element type. Without it a NumPy array keeps its dtype and Python ints are int32
+        (NumPy: int64; DType System §3.2).
+    storage : str or None
+        `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
+        unless it is above the memory threshold or does not fit in free RAM.
+    max_in_ram_bytes : int or None
+        An object larger than this goes to a file.
+
+    Returns
+    -------
+    DenseMatrix or BlockMatrix
+        By the input.
+
+    Raises
+    ------
+    TypeError
+        Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, an unknown dtype,
+        or `dtype` / placement with a matrix or a block grid as input.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    m = pc.matrix(((1, 2), (3, 4)))                  # int32
+    f = pc.matrix(((1, 2), (3, 4)), dtype="float32")
+    A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
+    BM = pc.matrix(((A, A), (A, A)))                 # a 4 x 4 BlockMatrix
+    assert BM.shape == (4, 4)
+
+    See Also
+    --------
+    array : a vector or a matrix by the data's dimension
+    vector : 1-D data
+    zeros : allocate by shape
+    [[internals/Block Matrices.md|Block Matrices]]
+    """
+    out = array(source, dtype, storage=storage, max_in_ram_bytes=max_in_ram_bytes)
+    if isinstance(out, _native.VectorBase):
+        raise TypeError(
+            "matrix(...) takes 2-D data and got 1-D: use pycauset.vector for a vector, pycauset.array to "
+            "follow the data's dimension, or [[...]] for a matrix of one row")
+    return out
+
+
+def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
+    """A vector from 1-D data or a matrix from 2-D data (NumPy's `np.array`).
+
+    The general constructor: 1-D data gives a `DenseVector` (as `vector`), 2-D data a
+    `DenseMatrix` (as `matrix`); bool data is stored as bits. A 2-D grid whose elements are all
+    matrices gives a `BlockMatrix`. PyCauset has no arrays of other dimensions.
 
     Parameters
     ----------
@@ -158,23 +217,21 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     --------
     import pycauset as pc
 
-    m = pc.matrix(((1, 2), (3, 4)))                  # int32
-    f = pc.matrix(((1, 2), (3, 4)), dtype="float32")
-    A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
-    BM = pc.matrix(((A, A), (A, A)))                 # a 4 x 4 BlockMatrix
-    assert BM.shape == (4, 4)
+    v = pc.array([1.0, 2.0, 3.0])                    # a vector
+    m = pc.array([ [1, 2], [3, 4] ], dtype="float32")  # a matrix
+    assert v.shape == (3,) and m.shape == (2, 2)
 
     See Also
     --------
-    vector : 1-D data
-    asarray : NumPy's asarray
+    matrix : 2-D data only
+    vector : 1-D data only
+    asarray : no copy of a PyCauset object; Python ints as NumPy's (int64)
     zeros : allocate by shape
-    [[internals/Block Matrices.md|Block Matrices]]
     """
     kwargs = _placement(storage, max_in_ram_bytes)
     if _is_scalar_0d(source):
         raise TypeError(
-            "matrix(...) constructs from data; shape allocation uses zeros/ones/empty. "
+            "array(...) / matrix(...) construct from data; shape allocation uses zeros/ones/empty. "
             "Scalars/0D are not supported."
         )
 
@@ -186,7 +243,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
             return _matrix_api.Matrix(source, dtype=dtype, **kwargs)
         if source.ndim == 1:
             return vector(source, dtype=dtype, **kwargs)
-        raise TypeError("matrix(...) expects 1D or 2D input")
+        raise TypeError("array(...) expects 1-D or 2-D input")
 
     # Already a matrix or vector (engine objects and the internal block / view / thunk
     # matrices): returned as they are.
@@ -210,7 +267,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
         if _is_sequence_like(first):
             # Reject higher-rank nested sequences deterministically.
             if len(first) > 0 and _is_sequence_like(first[0]):
-                raise TypeError("matrix(...) expects 1D or 2D input")
+                raise TypeError("array(...) expects 1-D or 2-D input")
 
             # Block-grid construction:
             # - All elements are matrices -> BlockMatrix
@@ -256,7 +313,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
             return _matrix_api.Matrix(source, dtype=dtype, **kwargs)
         return vector(source, dtype=dtype, **kwargs)
 
-    raise TypeError("matrix(...) expects 1D or 2D input")
+    raise TypeError("array(...) expects 1-D or 2-D input")
 
 
 def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) -> Any:
@@ -475,8 +532,8 @@ causal_matrix.random = TriangularMatrix.random
 
 
 def causet(
-    *,
     n: int | None = None,
+    *,
     density: float | None = None,
     spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
     seed: int | str | None = None,

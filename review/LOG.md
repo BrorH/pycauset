@@ -3595,3 +3595,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   main work now, repeated; float16 mixes as in NumPy, float32 with float64 stays float32;
   single precision stays single in `eig` (the session's decision on the maintainer's brief);
   `pc.array`, `pc.matrix` 2-D only, `pc.causet(100)`; R2 gets a poset builder (Roadmap).
+- **Fourth batch.** Fixed (VERIFY 29, 31, 33): a bit matrix times an integer vector widens
+  its result (the vector is converted to the dtype the sums need and the bit kernel runs in
+  it; an older test expected the OverflowError and is changed); bool * bool with broadcasting
+  (taken in int8 and compared with 0; it raised "no element-wise kernel for bool"); `mean()`
+  of nothing is nan and `mean(axis)` of integers whose sums pass 64 bits is float64.
+  **API (maintainer's decisions):** `pc.array` (the old `pc.matrix` body: a vector for 1-D
+  data, a matrix for 2-D), `pc.matrix` raises for 1-D data, `pc.causet(100)` takes n
+  positionally. Gates: 7,494 / 13, lazy off 7,366 / 68, atlas 48, stub, ruff, mkdocs.
+- **The large-size pass re-run on the fixed build** (25,386 cells): 58 wrong, none a defect
+  when examined: 14 `det` (determinants beyond double range: inf with a noise-signed
+  imaginary part on both sides, or NumPy's float32 overflow where PyCauset's value is
+  finite), 33 `pinv` / `lstsq` and 6 `eigvals` (ill-conditioned test matrices), 5 float16
+  `dot`. The pass's operands and oracle need fixing there before it can be a gate.
+- **Second round of independent trials started** (large sizes with every thread count and
+  file-backed operands; the causal-set layer, spectral tools and block matrices), each on a
+  snapshot copy of the package with memory limits and the no-window rule.

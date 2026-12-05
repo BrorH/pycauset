@@ -1,3 +1,4 @@
+#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"
@@ -495,6 +496,14 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         a.rows() == b.rows() && a.cols() == b.cols()) {
         if ((op == Ew::Add || op == Ew::Sub) && res_dtype == DataType::INT8) return bit_counts(a, b, op == Ew::Add ? 1 : -1);
         if (op == Ew::Mul && res_dtype == DataType::BIT) return bitwise(a, b, BitwiseOp::And);
+    }
+    // Any other bool product (operands that broadcast, a structured result): the element-wise
+    // kernels have no bit result, so the product is taken in int8 (0 or 1) and packed. It raised
+    // "no element-wise kernel for bool".
+    if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN && result_file.empty()) {
+        auto counted = elementwise_entry(op, a, b, "", DataType::INT8);
+        const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT8, Structure::DENSE, "");  // one 0
+        return compare(*counted, *zero, CompareOp::Ne);
     }
 
     std::unique_ptr<MatrixBase> result;
@@ -1302,6 +1311,20 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
 }
 
 std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd) {
+    // Bits times an integer vector whose sums may leave the vector's dtype (three ones times
+    // int8 100): the rule sums in `rd` and raised "Integer matmul overflow". The vector is
+    // widened to the dtype the product's bound needs, as every other integer product is
+    // (n values), and the sums are taken in that.
+    if (m0.get_data_type() == DataType::BIT && is_int_dtype(v.get_data_type()) && is_int_dtype(rd)) {
+        const auto ra = int_range(m0), rb = int_range(v);
+        if (ra && rb) {
+            const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
+            if (target != rd && is_int_dtype(target) && target != v.get_data_type()) {
+                const auto wide = as_vector(convert(*as_row_matrix(v), target), false);
+                return bit_matvec_rule(m0, *wide, target);
+            }
+        }
+    }
     if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m0);
         sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
         m0.rows() > 0) {

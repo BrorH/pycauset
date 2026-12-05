@@ -88,8 +88,15 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
     _unsupported("mean", dtype=dtype, out=out, keepdims=keepdims, where=where)
     if axis is None:
         n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
+        if n == 0:
+            return float("nan")  # NumPy's mean of nothing (it raised ZeroDivisionError)
         return sum(self) / n
-    s = sum(self, axis=axis)
+    try:
+        s = sum(self, axis=axis)
+    except OverflowError:
+        # Integer column sums past 64 bits have no integer dtype; the mean is a float anyway
+        # (NumPy's is float64 too).
+        s = sum(_native._cast(self, "float64"), axis=axis)
     n = (self.size if isinstance(self, _native.VectorBase) else self.shape[int(axis) % 2])
     return s / n
 

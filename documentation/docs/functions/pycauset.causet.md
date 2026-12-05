@@ -2,7 +2,7 @@
 # pycauset.causet
 
 ```python
-pycauset.causet(*, n=None, density=None, spacetime=None, seed=None, matrix=None)
+pycauset.causet(n=None, *, density=None, spacetime=None, seed=None, matrix=None)
 ```
 
 A causal set: sprinkled into a spacetime region, or built from a causal matrix.

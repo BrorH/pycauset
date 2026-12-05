@@ -82,6 +82,7 @@ from ._internal.api.compute import (  # noqa: A004 (NumPy's names: sum, max, min
 )
 from ._internal.api.construct import (
     antisymmetric,
+    array,
     asarray,
     causal_matrix,
     causet,
@@ -278,6 +279,7 @@ _extra_exports = [
     "UnitVector",
     "matmul",
     "dot",
+    "array",
     "asarray",
     "add",
     "subtract",
