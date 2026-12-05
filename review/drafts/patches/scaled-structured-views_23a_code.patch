@@ -1,0 +1,83 @@
+diff --git a/documentation/docs/classes/matrix/pycauset.DiagonalMatrix.md b/documentation/docs/classes/matrix/pycauset.DiagonalMatrix.md
+index 1dd3e55..5defc64 100644
+--- a/documentation/docs/classes/matrix/pycauset.DiagonalMatrix.md
++++ b/documentation/docs/classes/matrix/pycauset.DiagonalMatrix.md
+@@ -16,7 +16,7 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
+ `D * X` (element-wise, `X` of `D`'s shape) is a `DiagonalMatrix`: the off-diagonal zeros stay 0 even where `X`
+ holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), as for structured matmul. The same
+ holds for a view: `D * np.inf` keeps its off-diagonal zeros 0 however it is read (export,
+-`M[i, j]`, comparisons, sums, every result).
++`M[i, j]`, rows, columns, slices, iteration, comparisons, sums, every result).
+ 
+ ## Example
+ 
+diff --git a/documentation/docs/classes/matrix/pycauset.TriangularMatrix.md b/documentation/docs/classes/matrix/pycauset.TriangularMatrix.md
+index 7e8c515..42dda60 100644
+--- a/documentation/docs/classes/matrix/pycauset.TriangularMatrix.md
++++ b/documentation/docs/classes/matrix/pycauset.TriangularMatrix.md
+@@ -43,9 +43,10 @@ other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), and a stru
+ computed structured result is `+0.0` (NumPy's `0 * -1.5` is `-0.0`, which only a later division
+ by it, or `copysign`, can tell apart). The same holds for views: a structural zero (a diagonal
+ matrix's off-diagonal, a triangle's empty part, an identity's zeros) under an `inf` or `nan`
+-factor is 0, not NumPy's `nan`, whichever way it is read (export, `M[i, j]`, comparisons, sums
+-and every result): `(pc.identity(3) * np.inf)[0, 1]` is `0.0`. 0 times anything is 0 for an
+-element that is not stored; this keeps the classes and their dtypes small.
++factor is 0, not NumPy's `nan`, whichever way it is read (export, `M[i, j]`, rows, columns,
++slices, iteration, comparisons, sums and every result): `(pc.identity(3) * np.inf)[0, 1]` is
++`0.0`. 0 times anything is 0 for an element that is not stored; this keeps the classes and
++their dtypes small.
+ 
+ ## Example
+ 
+diff --git a/documentation/guides/User Guide.md b/documentation/guides/User Guide.md
+index 4851e66..eb98fbc 100644
+--- a/documentation/guides/User Guide.md	
++++ b/documentation/guides/User Guide.md	
+@@ -68,9 +68,10 @@ other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), and a stru
+ computed structured result is `+0.0` (NumPy's `0 * -1.5` is `-0.0`, which only a later division
+ by it, or `copysign`, can tell apart). The same holds for views: a structural zero (a diagonal
+ matrix's off-diagonal, a triangle's empty part, an identity's zeros) under an `inf` or `nan`
+-factor is 0, not NumPy's `nan`, whichever way it is read (export, `M[i, j]`, comparisons, sums
+-and every result): `(pc.identity(3) * np.inf)[0, 1]` is `0.0`. 0 times anything is 0 for an
+-element that is not stored; this keeps the classes and their dtypes small.
++factor is 0, not NumPy's `nan`, whichever way it is read (export, `M[i, j]`, rows, columns,
++slices, iteration, comparisons, sums and every result): `(pc.identity(3) * np.inf)[0, 1]` is
++`0.0`. 0 times anything is 0 for an element that is not stored; this keeps the classes and
++their dtypes small.
+ 
+ ## Views
+ 
+diff --git a/src/bindings/matrix_indexing.hpp b/src/bindings/matrix_indexing.hpp
+index ef608a3..e44afb6 100644
+--- a/src/bindings/matrix_indexing.hpp
++++ b/src/bindings/matrix_indexing.hpp
+@@ -921,6 +921,11 @@ E chunk_value(const ValueChunk& c, size_t t) {
+ }
+ 
+ // Reads positions [k0, k1) of `sel` from any matrix through its view (the one view rule).
++// Integers exactly (wrapping integer factors); floats and complex values through the class's
++// own element reader, which knows the elements the class does not store: a structural zero is
++// 0 under an infinite or nan factor (ViewValue.hpp's structural_zero) and an antisymmetric
++// diagonal +0.0. The stored value times the factor read (identity(3) * inf)[1] as
++// [nan, inf, nan] where export and M[1, 0] give 0, and (A * -2.0)[1] with a -0.0 diagonal.
+ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0, uint64_t k1, ValueChunk& out) {
+     out.ints.clear();
+     out.values.clear();
+@@ -933,14 +938,10 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
+             const auto [i, j] = sel.at(k);
+             if constexpr (std::is_same_v<E, bool>) {
+                 out.ints.push_back(typed.get(i, j) ? 1 : 0);  // bit matrices carry no factor
++            } else if constexpr (std::is_integral_v<E>) {
++                out.ints.push_back(static_cast<int64_t>(viewed_element(typed, i, j, s, conj)));
+             } else {
+-                const auto v = viewed_element(typed, i, j, s, conj);
+-                using V = std::decay_t<decltype(v)>;
+-                if constexpr (std::is_integral_v<V>) out.ints.push_back(static_cast<int64_t>(v));
+-                else if constexpr (std::is_same_v<V, std::complex<double>> || std::is_same_v<V, std::complex<float>> ||
+-                                   std::is_same_v<V, pycauset::complex_half>)
+-                    out.values.emplace_back(static_cast<std::complex<double>>(v));
+-                else out.values.emplace_back(static_cast<double>(v), 0.0);
++                out.values.push_back(mat.get_element_as_complex(i, j));
+             }
+         }
+     });

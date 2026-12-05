@@ -1,0 +1,1 @@
+In the combined patch: the eigvals_arnoldi docstring (python/pycauset/_internal/api/compute.py), the regenerated page documentation/docs/functions/pycauset.eigvals_arnoldi.md (rendered with tools/gen_api_docs.render on the edited docstring; the page for HEAD's docstring renders identical to the committed page), and a CHANGELOG.md entry under Fixed.

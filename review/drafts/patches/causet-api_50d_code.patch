@@ -1,0 +1,69 @@
+diff --git a/python/pycauset/__init__.pyi b/python/pycauset/__init__.pyi
+index 88b5f69..3353b26 100644
+--- a/python/pycauset/__init__.pyi
++++ b/python/pycauset/__init__.pyi
+@@ -1061,7 +1061,7 @@ def plot_hasse(causet: Any, **kwargs: Any) -> Any: ...
+ def plot_causal_matrix(causet: Any, **kwargs: Any) -> Any: ...
+ def show(causet: Any) -> Any: ...
+ 
+-def causet(n: int | None = ..., *, density: float | None = ..., spacetime: Any = ..., seed: int | str | None = ..., matrix: Any = ...) -> Any: ...
++def causet(n: int | None = ..., *, density: float | None = ..., spacetime: Any = ..., seed: int | str | None = ..., matrix: Any = ..., validate: builtins.bool = ...) -> Any: ...
+ 
+ # --- Generated from the module's signatures (session 9, F-007); kept complete by
+ # tests/engine/test_api_surface.py::test_stub_declares_every_public_name.
+diff --git a/python/pycauset/_internal/api/construct.py b/python/pycauset/_internal/api/construct.py
+index 69d26ea..d351175 100644
+--- a/python/pycauset/_internal/api/construct.py
++++ b/python/pycauset/_internal/api/construct.py
+@@ -538,6 +538,7 @@ def causet(
+     spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
+     seed: int | str | None = None,
+     matrix=None,
++    validate: bool = True,
+ ) -> CausalSet:
+     """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
+ 
+@@ -553,15 +554,32 @@ def causet(
+     spacetime : MinkowskiDiamond or None
+         The region; the 2-D causal diamond by default.
+     seed : int, str or None
+-        The sprinkling's seed (a string is hashed).
++        The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
++        With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
+     matrix : causal matrix or None
+-        Build the set from this causal matrix instead (no coordinates).
++        Build the set from this causal matrix instead (no coordinates): a PyCauset matrix of
++        dtype bool, `pc.causal_matrix(data)` makes one. Its size is the set's; `density` does
++        not apply.
++    validate : bool
++        With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
++        transitive; O(n^3) bit operations). False trusts it.
+ 
+     Returns
+     -------
+     CausalSet
+         The causal set.
+ 
++    Raises
++    ------
++    TypeError
++        `n`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
++    ValueError
++        A negative `n`, `n` and `density` together, a density not positive and finite, a seed
++        out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a
++        strict partial order.
++    MemoryError
++        A sprinkle too large for the machine (the message gives the bytes it needs).
++
+     Examples
+     --------
+     import pycauset as pc
+@@ -573,7 +591,7 @@ def causet(
+     --------
+     causal_matrix : the matrix alone
+     """
+-    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix)
++    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix, validate=validate)
+ 
+ 
+ def asarray(a: Any, dtype: Any = None) -> Any:

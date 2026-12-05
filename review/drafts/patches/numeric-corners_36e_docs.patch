@@ -1,0 +1,27 @@
+diff --git a/python/pycauset/_internal/api/compute.py b/python/pycauset/_internal/api/compute.py
+index 29e99f6..b71f55a 100644
+--- a/python/pycauset/_internal/api/compute.py
++++ b/python/pycauset/_internal/api/compute.py
+@@ -466,7 +466,8 @@ def norm(x: Any, ord: Any = None) -> float:
+     ------
+     ValueError
+         An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1`
+-        with no columns, `-inf` with no rows) of an empty matrix.
++        with no columns, `-inf` with no rows) of an empty matrix, and `-inf` of an empty vector
++        (its `inf` norm is 0).
+ 
+     Examples
+     --------
+diff --git a/documentation/docs/functions/pycauset.norm.md b/documentation/docs/functions/pycauset.norm.md
+index 5b3e770..9fffb81 100644
+--- a/documentation/docs/functions/pycauset.norm.md
++++ b/documentation/docs/functions/pycauset.norm.md
+@@ -18,7 +18,7 @@ The norm of a vector or matrix with NumPy's `ord` values, computed in the engine
+ 
+ ## Raises
+ 
+-* **ValueError**: An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1` with no columns, `-inf` with no rows) of an empty matrix.
++* **ValueError**: An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1` with no columns, `-inf` with no rows) of an empty matrix, and `-inf` of an empty vector (its `inf` norm is 0).
+ 
+ ## Examples
+ 

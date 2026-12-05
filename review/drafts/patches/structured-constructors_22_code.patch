@@ -1,0 +1,163 @@
+diff --git a/documentation/docs/classes/matrix/pycauset.AntiSymmetricMatrix.md b/documentation/docs/classes/matrix/pycauset.AntiSymmetricMatrix.md
+--- a/documentation/docs/classes/matrix/pycauset.AntiSymmetricMatrix.md
++++ b/documentation/docs/classes/matrix/pycauset.AntiSymmetricMatrix.md
+@@ -6,6 +6,9 @@ class pycauset.AntiSymmetricMatrix(n, dtype="float64")
+ 
+ An `n × n` antisymmetric matrix (`A == -A.T`, zero diagonal) that stores only the upper
+ triangle (`n(n+1)/2` elements, the diagonal as zeros); writing `A[i, j]` also sets `A[j, i] = -value`. Supports the signed dtypes (integers, floats, complex); unsigned and `bool` storage cannot hold `-value`.
++For the same reason an integer matrix refuses its dtype's most negative value (-128 in int8, whose
++negative is not an int8): writing it, or building from data holding it with
++[[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]], raises `OverflowError`.
+ The Pauli–Jordan operator is antisymmetric; its spectrum is computed by
+ [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]. See also
+ [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]].
+diff --git a/documentation/docs/functions/pycauset.antisymmetric.md b/documentation/docs/functions/pycauset.antisymmetric.md
+--- a/documentation/docs/functions/pycauset.antisymmetric.md
++++ b/documentation/docs/functions/pycauset.antisymmetric.md
+@@ -8,7 +8,9 @@ pycauset.antisymmetric(data, *, rtol=None, atol=None)
+ An `AntiSymmetricMatrix` (A = -A.T; the strict upper triangle stored) in the input's dtype.
+ 
+ Signed integer, float and complex dtypes (unsigned and bool cannot be negated). Checked as
+-`symmetric` does; the diagonal must be zero.
++`symmetric` does; the diagonal must be zero. An integer element must have a negative in its
++dtype: the most negative value (-128 in int8) has none, so it is refused, as an element write
++refuses it (NumPy's wrapping `-a` finds `[ [0, -128], [-128, 0] ]` antisymmetric).
+ 
+ ## Parameters
+ 
+@@ -23,6 +25,7 @@ Signed integer, float and complex dtypes (unsigned and bool cannot be negated).
+ ## Raises
+ 
+ * **ValueError**: Non-square or non-antisymmetric input, a non-zero diagonal, or an unsigned / bool dtype.
++* **OverflowError**: An integer input holding its dtype's most negative value off the diagonal.
+ 
+ ## Examples
+ 
+diff --git a/python/pycauset/_internal/api/construct.py b/python/pycauset/_internal/api/construct.py
+--- a/python/pycauset/_internal/api/construct.py
++++ b/python/pycauset/_internal/api/construct.py
+@@ -770,7 +770,9 @@ def antisymmetric(data: Any, *, rtol: float | None = None, atol: float | None =
+     """An `AntiSymmetricMatrix` (A = -A.T; the strict upper triangle stored) in the input's dtype.
+ 
+     Signed integer, float and complex dtypes (unsigned and bool cannot be negated). Checked as
+-    `symmetric` does; the diagonal must be zero.
++    `symmetric` does; the diagonal must be zero. An integer element must have a negative in its
++    dtype: the most negative value (-128 in int8) has none, so it is refused, as an element write
++    refuses it (NumPy's wrapping `-a` finds `[ [0, -128], [-128, 0] ]` antisymmetric).
+ 
+     Parameters
+     ----------
+@@ -790,6 +792,8 @@ def antisymmetric(data: Any, *, rtol: float | None = None, atol: float | None =
+     ------
+     ValueError
+         Non-square or non-antisymmetric input, a non-zero diagonal, or an unsigned / bool dtype.
++    OverflowError
++        An integer input holding its dtype's most negative value off the diagonal.
+ 
+     Examples
+     --------
+diff --git a/review/VERIFY.md b/review/VERIFY.md
+--- a/review/VERIFY.md
++++ b/review/VERIFY.md
+@@ -30,7 +30,7 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
+ | 19 | F | `v[:] = [2**64 - 1, 2**63 + 5, 7]` on a uint64 vector stores 2**63 for the first two, silently (scalar writes, ndarray right-hand sides and matrix rows are right). `fuzz/r13` | fixed (the list went through `np.asarray`, float64): `test_slice_assignment_from_a_list_keeps_large_uint64_values` |
+ | 20 | F | `pc.norm` of a float32 / complex64 operand with 32 or more elements overflows to inf where the norm is representable (3e19, 4e19: inf, not 5e19); the DType System page promises this example stays finite. `fuzz/r23` | fixed; also wrong for small values (1,000 values of 1e-25: a tenth of the norm): OpenBLAS's `dsdot` multiplies in single precision. `test_single_precision_norm_is_computed_in_double` |
+ | 21 | F | float16 / complex_float16 structured matrix `@` a 32 / 64-bit integer vector: the result is float64 with values computed in single precision (16777216 where 16777217 is right; the dense float16 class and the float32 structured class are right). `fuzz/r09` | open |
+-| 22 | F | `AntiSymmetricMatrix` accepts the dtype's most negative integer (-128 in int8), whose mirror does not exist: export shows -128 on both sides, `A - 1` treats the mirror as +128, `A.max()` is 0. Should raise OverflowError on the write. `fuzz/r12` | fixed for element writes (OverflowError): `test_antisymmetric_refuses_the_value_without_a_negative`. open: the same value arriving through `pc.antisymmetric(array)` |
++| 22 | F | `AntiSymmetricMatrix` accepts the dtype's most negative integer (-128 in int8), whose mirror does not exist: export shows -128 on both sides, `A - 1` treats the mirror as +128, `A.max()` is 0. Should raise OverflowError on the write. `fuzz/r12` | fixed for element writes and `pc.antisymmetric(array)` (OverflowError): `test_antisymmetric_refuses_the_value_without_a_negative`, `test_antisymmetric_constructor_refuses_the_value_without_a_negative`. open: the same value arriving through `astype` to a narrower integer (int16 `[[0, 128], [-128, 0]]`.astype("int8") stores -128, structure kept) and through load |
+ | 23 | F | Structural zeros of an inf / nan-scaled structured view read as **nan** through `I[1]`, `I[:, 0]`, slices and iteration, and as 0 through export and `I[1, 0]` (the class pages: 0 "whichever way it is read"). `fuzz/r22` | open |
+ | 24 | F | A write into a scaled view of a Hermitian / skew-Hermitian matrix with an infinite element raises, **and the view has then lost its factor** (its values changed though the write failed); pickling the view raises too. `fuzz/r08` | open |
+ | 25 | F | `>`, `<`, `>=`, `<=` on complex elements with a nan imaginary part give True where NumPy gives False. `fuzz/r06` | open |
+diff --git a/src/math/Conversions.cpp b/src/math/Conversions.cpp
+--- a/src/math/Conversions.cpp
++++ b/src/math/Conversions.cpp
+@@ -705,7 +705,8 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
+     const uint64_t n = a.rows();
+     std::atomic<bool> ok{true};
+     if (is_integer_or_bit(dt)) {
+-        // Exact, in the dtype's own wrapping arithmetic (NumPy's -A of int8 -128 is -128).
++        // Exact, in the dtype's own wrapping arithmetic (NumPy's -A of int8 -128 is -128; packing
++        // such a matrix as antisymmetric then raises OverflowError, pack_as).
+         const uint64_t mask = int_width(dt) == 64 ? ~uint64_t{0} : (uint64_t{1} << int_width(dt)) - 1;
+         const bool anti = s == Structure::ANTISYMMETRIC;
+         return for_row_and_column_blocks<int64_t>(a, [&](uint64_t i0, uint64_t i1, const int64_t* r, const int64_t* c) {
+@@ -894,6 +895,32 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
+     return out;
+ }
+ 
++namespace {
++
++// An antisymmetric integer element needs a negative in its dtype: the most negative value has
++// none (-(-128) is not an int8), and SymmetricMatrix::set refuses it. pack_as copies stored
++// rows without set(), so it checks them here: p row-major, `cols` wide, the strict upper
++// triangle of its first n rows.
++template <typename T>
++void require_negatable_upper(const T* p, uint64_t n, uint64_t cols) {
++    if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
++        constexpr T lowest = std::numeric_limits<T>::min();
++        std::atomic<bool> found{false};
++        ParallelFor(0, n, [&](size_t i) {
++            const T* row = p + i * cols;
++            unsigned hit = 0;  // no early exit: the loop vectorises
++            for (uint64_t j = i + 1; j < cols; ++j) hit |= static_cast<unsigned>(row[j] == lowest);
++            if (hit) found.store(true, std::memory_order_relaxed);
++        });
++        if (found.load())
++            throw std::overflow_error("antisymmetric matrix: the negative of this value does not fit the dtype");
++    } else {
++        (void)p, (void)n, (void)cols;
++    }
++}
++
++}  // namespace
++
+ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal) {
+     MatrixOptions opts;
+     opts.has_diagonal = has_diagonal;
+@@ -997,6 +1024,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
+                     }
+                 } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
+                     const T* sp = srcd.data();
++                    if constexpr (S == Structure::ANTISYMMETRIC) require_negatable_upper(sp, n, cols);
+                     char* base = reinterpret_cast<char*>(dst.data());
+                     ParallelFor(0, n, [&](size_t i) {
+                         const uint64_t first = (S == Structure::TRIANGULAR && !diag) ? i + 1 : i;
+diff --git a/tests/engine/test_regressions.py b/tests/engine/test_regressions.py
+--- a/tests/engine/test_regressions.py
++++ b/tests/engine/test_regressions.py
+@@ -1444,9 +1444,10 @@ def test_3_8_C4_structured_constructors_validate_in_the_engine():
+         pc.symmetric(pc.matrix(np.array([[1, 2], [3, 1]], dtype=np.int16)))
+     with pytest.raises(ValueError, match="non-zero diagonal"):
+         pc.antisymmetric(np.array([[1, 2], [-2, 0]], dtype=np.int8))
+-    # int8 wraps as NumPy's -A: -(-128) is -128
+-    a = pc.antisymmetric(np.array([[0, -128], [-128, 0]], dtype=np.int8))
+-    np.testing.assert_array_equal(np.asarray(a), np.array([[0, -128], [-128, 0]], dtype=np.int8))
++    # int8 wraps as NumPy's -A (-(-128) is -128), but an antisymmetric matrix cannot hold -128
++    # (its mirror is not an int8): refused as an element write refuses it
++    with pytest.raises(OverflowError):
++        pc.antisymmetric(np.array([[0, -128], [-128, 0]], dtype=np.int8))
+     for dt in (np.uint8, np.bool_):
+         with pytest.raises(ValueError, match="signed dtype"):
+             pc.antisymmetric(np.zeros((2, 2), dtype=dt))
+@@ -7892,6 +7893,21 @@ def test_antisymmetric_refuses_the_value_without_a_negative(dtype):
+     assert to_np(a)[1, 0] == -(low + 1) and to_np(a)[0, 1] == low + 1
+ 
+ 
++@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64"])
++def test_antisymmetric_constructor_refuses_the_value_without_a_negative(dtype):
++    # pc.antisymmetric(array) stored the dtype's most negative value (NumPy's wrapping -A finds
++    # [[0, -128], [-128, 0]] antisymmetric in int8), which an element write refuses: the
++    # mirrored element read -128 in an export and +128 in A - 1.
++    low = np.iinfo(dtype).min
++    a = np.array([[0, 1, low], [-1, 0, 2], [low, -2, 0]], dtype=dtype)
++    for x in (a, pc.matrix(a)):
++        with pytest.raises(OverflowError):
++            pc.antisymmetric(x)
++    b = a.copy()
++    b[0, 2], b[2, 0] = low + 1, -(low + 1)
++    np.testing.assert_array_equal(to_np(pc.antisymmetric(b)), b)
++
++
+ @pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+ def test_hermitian_accepts_a_diagonal_real_within_rounding(dtype):
+     # pc.hermitian(G @ G.conj().T) raised "Diagonal of a Hermitian matrix must be real": the

@@ -1,0 +1,58 @@
+diff --git a/python/pycauset/causet.py b/python/pycauset/causet.py
+index e343bc1..17164d2 100644
+--- a/python/pycauset/causet.py
++++ b/python/pycauset/causet.py
+@@ -426,11 +426,13 @@ class CausalSet:
+         stream as the sprinkle), time-labelled like the matrix.
+ 
+         Args:
+-            indices: List of element indices to retrieve. If None, retrieves all (subject to safety limits).
++            indices: List of element indices to retrieve, by the rules of `past` (integers,
++                negative ones from the end; anything else TypeError, out of range IndexError).
++                If None, retrieves all (subject to safety limits).
+             force: If True, bypasses safety limits for large sets.
+ 
+         Returns:
+-            numpy.ndarray: Array of shape (K, D) where K is number of indices.
++            numpy.ndarray: Array of shape (K, D) where K is number of indices (K = 0 too).
+         """
+         if not self._embedded:
+             raise ValueError(
+@@ -444,13 +446,13 @@ class CausalSet:
+                 "Use 'indices' to select a subset or set 'force=True' to proceed anyway."
+             )
+ 
+-        if indices is None:
+-            indices = list(range(self.n))
+-
+-        indices = [int(i) for i in indices]
++        # Each index is an element (int(i) truncated 0.9 to 0 and read a bool mask as 0 / 1; the
++        # engine dropped an index out of range and a negative one raised the binding's message).
++        indices = list(range(self.n)) if indices is None else [self._element(i) for i in indices]
+         coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
+ 
+-        return _np.array(coords)
++        # (K, d) for K = 0 too (np.array of no rows has shape (0,)).
++        return _np.array(coords, dtype=float).reshape(len(indices), self._spacetime.dimension())
+ 
+     def save(self, path: str | os.PathLike):
+         """Save the CausalSet to the single-file `.pycauset` container."""
+diff --git a/src/causet/Sprinkler.cpp b/src/causet/Sprinkler.cpp
+index b196952..36508bd 100644
+--- a/src/causet/Sprinkler.cpp
++++ b/src/causet/Sprinkler.cpp
+@@ -124,9 +124,12 @@ std::vector<std::vector<double>> Sprinkler::make_coordinates(
+     std::vector<std::vector<double>> results;
+     results.reserve(indices.size());
+     for (const uint64_t idx : indices) {
+-        if (idx < n) {
+-            results.push_back(coords[order[idx]]);
++        // An index out of range was dropped silently (three asked, two rows returned).
++        if (idx >= n) {
++            throw std::out_of_range("element " + std::to_string(idx) + " is out of range for a causal set of " +
++                                    std::to_string(n) + " elements");
+         }
++        results.push_back(coords[order[idx]]);
+     }
+     return results;
+ }

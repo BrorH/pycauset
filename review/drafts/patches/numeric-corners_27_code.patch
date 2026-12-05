@@ -1,0 +1,56 @@
+diff --git a/include/pycauset/math/RawRows.hpp b/include/pycauset/math/RawRows.hpp
+index dbe65c6..a285159 100644
+--- a/include/pycauset/math/RawRows.hpp
++++ b/include/pycauset/math/RawRows.hpp
+@@ -257,6 +257,19 @@ void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1,
+     }
+ }
+ 
++// Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
++// write has made it a packed copy (materialized), not a window, and for a closure only over a
++// strict, untransposed C. Every other class answers by its class alone. The one test of
++// raw_rows below and of tile::bulk_readable, which answered by class and so promised a written
++// view (K = 3 * C; K[0, 1] = 5) its comparisons and bitwise operations then could not read.
++template <typename Src>
++bool bit_view_rows_readable(const Src& m) {
++    if constexpr (is_bit_scaled_v<Src>) return !m.is_materialized() && !m.is_subview();
++    else if constexpr (is_bit_closure_v<Src>)
++        return !m.is_materialized() && !m.is_subview() && !m.bits().is_transposed() && !m.bits().has_diagonal();
++    else return true;
++}
++
+ template <typename T, typename Src>
+ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
+     if constexpr (!has_raw_rows_v<T, Src>) {
+@@ -267,7 +280,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
+         if constexpr (is_bit_scaled_v<Src>) {
+             // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
+             const auto& c = m.bits();
+-            if (m.is_materialized() || m.is_subview()) return false;
++            if (!bit_view_rows_readable(m)) return false;
+             const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
+             auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
+             const T one = m.one(), zero = m.zero();
+@@ -305,7 +318,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
+             // upper (i, j) is one where C(i, j) is set; lower (i, j) mirrors (j, i), negated for
+             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).
+             const auto& c = m.bits();
+-            if (m.is_materialized() || m.is_subview() || c.is_transposed() || c.has_diagonal()) return false;
++            if (!bit_view_rows_readable(m)) return false;
+             const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
+             auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
+             const bool anti = m.sign() < 0;
+diff --git a/include/pycauset/math/TileRead.hpp b/include/pycauset/math/TileRead.hpp
+index c1e7483..c1b0404 100644
+--- a/include/pycauset/math/TileRead.hpp
++++ b/include/pycauset/math/TileRead.hpp
+@@ -32,7 +32,8 @@ bool bulk_readable(const MatrixBase& m, bool as_stored = false) {
+     visit_matrix(m, [&](const auto& typed) {
+         using M = std::decay_t<decltype(typed)>;
+         using In = std::decay_t<decltype(typed.get(0, 0))>;
+-        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>) ok = !m.is_subview() || std::is_same_v<M, DenseMatrix<T>>;
++        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>)
++            ok = (!m.is_subview() || std::is_same_v<M, DenseMatrix<T>>) && bit_view_rows_readable(typed);
+     });
+     return ok;
+ }

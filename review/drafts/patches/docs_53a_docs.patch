@@ -1,0 +1,31 @@
+diff --git a/documentation/docs/classes/spacetime/pycauset.CausalSet.md b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+index 07e9a712..272d2486 100644
+--- a/documentation/docs/classes/spacetime/pycauset.CausalSet.md
++++ b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+@@ -160,7 +160,7 @@ The fraction of element pairs that are causally related (`R / C(n, 2)`).
+ def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
+ ```
+ 
+-The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`. Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
++The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
+ 
+ ### save / load
+ 
+diff --git a/python/pycauset/causet.py b/python/pycauset/causet.py
+index 392db58e..8254d23c 100644
+--- a/python/pycauset/causet.py
++++ b/python/pycauset/causet.py
+@@ -331,8 +331,11 @@ class CausalSet:
+ 
+         Uses ``f(d) = Γ(d+1) Γ(d/2) / (2 Γ(3d/2))``, the fraction of
+         comparable pairs in d-dimensional Minkowski (f(1)=1, f(2)=1/2, f(4)=1/10) -
+-        and bisects on the measured relation fraction. Unbiased for a sprinkled Minkowski
+-        diamond in any dimension (statistical error ~ 1/sqrt(n)).
++        and bisects on the measured relation fraction. For a sprinkled Minkowski diamond the
++        relation fraction is an unbiased estimate of f(d); the dimension, f inverted, has a small
++        positive bias at small n (f is convex: d = 4 gives 4.03 on average at n = 100, a bias
++        within the statistical error by n = 400). The statistical error shrinks like 1/sqrt(n)
++        (d = 4: a standard deviation of 0.24 at n = 100).
+ 
+         The estimate is searched for between ``dmin`` and ``dmax``. When the measured fraction
+         corresponds to no dimension in that range (a set with no relations at all, a set

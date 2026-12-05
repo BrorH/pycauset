@@ -1,0 +1,80 @@
+diff --git a/documentation/docs/functions/pycauset.array.md b/documentation/docs/functions/pycauset.array.md
+index 1df8167..2b724fd 100644
+--- a/documentation/docs/functions/pycauset.array.md
++++ b/documentation/docs/functions/pycauset.array.md
+@@ -24,7 +24,7 @@ matrices gives a `BlockMatrix`. PyCauset has no arrays of other dimensions.
+ 
+ ## Raises
+ 
+-* **TypeError**: Scalar or 3-D input, a grid mixing matrices and numbers, an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
++* **TypeError**: Scalar or 3-D input, a grid mixing matrices and numbers, a grid of NumPy arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
+ 
+ ## Examples
+ 
+diff --git a/documentation/docs/functions/pycauset.matrix.md b/documentation/docs/functions/pycauset.matrix.md
+index 77e9819..119ff5f 100644
+--- a/documentation/docs/functions/pycauset.matrix.md
++++ b/documentation/docs/functions/pycauset.matrix.md
+@@ -26,7 +26,7 @@ does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
+ 
+ ## Raises
+ 
+-* **TypeError**: Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
++* **TypeError**: Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
+ 
+ ## Examples
+ 
+diff --git a/documentation/guides/Matrix Guide.md b/documentation/guides/Matrix Guide.md
+index 109f9ea..e01dae9 100644
+--- a/documentation/guides/Matrix Guide.md
++++ b/documentation/guides/Matrix Guide.md
+@@ -100,6 +100,8 @@ For 2D nested sequences:
+ - If **every** element is matrix-like: constructs a block matrix.
+ - If **no** elements are matrices: constructs a dense native matrix (normal `pycauset.matrix` behavior).
+ - If you **mix** matrices and scalars: raises `TypeError` (ambiguous; no implicit lifting).
++- NumPy arrays as elements raise `TypeError`: make each block a PyCauset matrix
++  (`pc.matrix(a)`), or assemble one dense matrix with `np.block`.
+ 
+ Block-grid input rejects `dtype` and `**kwargs`.
+ 
+diff --git a/documentation/internals/Block Matrices.md b/documentation/internals/Block Matrices.md
+index 4e10f8d..deb11ea 100644
+--- a/documentation/internals/Block Matrices.md
++++ b/documentation/internals/Block Matrices.md
+@@ -34,6 +34,8 @@ Invariants enforced at construction:
+ - Grid must be rectangular (every block-row has the same number of block-cols).
+ - All blocks in a **block-row** share the same height.
+ - All blocks in a **block-col** share the same width.
++- The elements are matrices, not NumPy arrays: `pycauset.matrix` refuses a grid of NumPy
++  arrays with `TypeError` (`BlockMatrix(...)` itself imports an ndarray leaf).
+ 
+ The container exposes:
+ 
+diff --git a/python/pycauset/_internal/api/construct.py b/python/pycauset/_internal/api/construct.py
+index d62e7aa..1dc832f 100644
+--- a/python/pycauset/_internal/api/construct.py
++++ b/python/pycauset/_internal/api/construct.py
+@@ -153,8 +153,9 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
+     Raises
+     ------
+     TypeError
+-        Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, an unknown dtype,
+-        or `dtype` / placement with a matrix or a block grid as input.
++        Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy
++        arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with
++        a matrix or a block grid as input.
+ 
+     Examples
+     --------
+@@ -210,8 +211,9 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
+     Raises
+     ------
+     TypeError
+-        Scalar or 3-D input, a grid mixing matrices and numbers, an unknown dtype, or `dtype` /
+-        placement with a matrix or a block grid as input.
++        Scalar or 3-D input, a grid mixing matrices and numbers, a grid of NumPy arrays (make
++        each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a
++        block grid as input.
+ 
+     Examples
+     --------

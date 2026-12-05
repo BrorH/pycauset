@@ -1,0 +1,13 @@
+diff --git a/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md b/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+index f0f7f2d..22573a6 100644
+--- a/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
++++ b/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+@@ -14,7 +14,7 @@ implementation (`include/pycauset/causet/Spacetime.hpp`) does both.
+ 
+ ## Parameters
+ 
+-*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions).
++*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too): a float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
+ 
+ ## Methods
+ 

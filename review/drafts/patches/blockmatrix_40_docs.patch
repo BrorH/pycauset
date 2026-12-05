@@ -1,0 +1,44 @@
+diff --git a/documentation/guides/Matrix Guide.md b/documentation/guides/Matrix Guide.md
+index f250aaf..109f9ea 100644
+--- a/documentation/guides/Matrix Guide.md
++++ b/documentation/guides/Matrix Guide.md
+@@ -68,6 +68,8 @@ C = pc.causal_matrix(100)
+ 
+ Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it, so they agree with the same operations on the assembled matrix.
+ 
++Integer results follow the engine's rule (DType System §5.1): they never wrap, and a block whose values need it evaluates in a wider dtype (int8 blocks of 100: `B + B` is int16, 200). Before a result is evaluated, its `dtype` is the one its operands' dtypes give; once evaluated (an element read, `np.asarray`, `pc.save`) it is the dtype of its blocks, which may be wider.
++
+ ### Minimal example
+ 
+ ```python
+diff --git a/documentation/internals/Block Matrices.md b/documentation/internals/Block Matrices.md
+index 2b18102..4e10f8d 100644
+--- a/documentation/internals/Block Matrices.md
++++ b/documentation/internals/Block Matrices.md
+@@ -122,6 +122,16 @@ tile beside a float32 one computes in float32). The export (`np.asarray`, `to_nu
+ grid's dtype. A grid with a matrix-like leaf that has no PyCauset dtype is `"mixed"`, and its
+ tiles keep their own operations.
+ 
++Integer results: the engine chooses an integer result's dtype by its values (DType System
++§5.1), which the block layer does not know before evaluation. A `ThunkBlock`'s dtype is the
++one resolved from the operands' dtypes until it is evaluated, then its result's dtype, which
++may be wider (int8 blocks of 100: `B + B` is int8 before and int16 after). A leaf is cast
++to the operation's dtype only when that dtype holds the leaf's (the engine's promotion of the
++two is the operation's dtype); a wider leaf (an evaluated result) goes into the operation as
++it is. So no block result wraps: elements, the export and a save / load agree. (Results were
++cast and exported in the narrower dtype: `B + B` exported -56, and the 9th power of a block
++`chain(100)` was wrong in its elements.)
++
+ ### Evaluation triggers (semi-lazy)
+ 
+ - Trigger evaluation of the minimal required block(s): element access, crossing the compute boundary, dense conversion (`np.asarray`), or persistence (`pycauset.save`).
+@@ -135,7 +145,8 @@ compute once and reuse the cached block.
+ 
+ - Fixed `k` order for `Σ_k A_ik @ B_kj`.
+ - The result dtype is the engine's matmul dtype of the two grids' dtypes (see above); every
+-  term computes in it, so the sum is in it too.
++  term computes in it (or wider, for an integer term whose values need it), and the sum is
++  the engine's addition of the terms.
+ 
+ ## IO accelerator integration
+ 

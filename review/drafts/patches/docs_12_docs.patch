@@ -1,0 +1,376 @@
+diff --git a/README.md b/README.md
+index d01b2cc9..aeaea7d3 100644
+--- a/README.md
++++ b/README.md
+@@ -39,7 +39,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
+ 
+ ## Features
+ 
+-- **NumPy-like, with deliberate differences.** Same shapes, operators, broadcasting and linear-algebra conventions; mix PyCauset matrices with NumPy arrays freely. Every operation, in every dtype, structure and view, is compared with NumPy (the operation atlas: about 70,000 combinations, none wrong). Where PyCauset differs, it is on purpose ([DType System](documentation/internals/DType%20System.md)):
++- **NumPy-like, with deliberate differences.** Same shapes, operators, broadcasting and linear-algebra conventions; mix PyCauset matrices with NumPy arrays freely. Every operation, in every dtype, structure and view, is compared with NumPy (the operation atlas: about 70,000 combinations, none wrong). Where PyCauset differs, it is on purpose ([Differences from NumPy](https://brorh.github.io/pycauset/guides/Differences%20from%20NumPy/), which also lists what NumPy has and PyCauset does not yet):
+   - Integer arithmetic never wraps. A result dtype widens when the values need it (`int8` 100 + 100 is `int16` 200, while 1 + 1 stays `int8`) and past 64 bits PyCauset raises `OverflowError`, so result dtypes can depend on the values: `C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size.
+   - `bool` `+`, `-` and `@` count (`True + True` is 2; the first such call prints a `PyCausetDTypeWarning`, silenced with `warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)`); Python integers default to `int32`; `float32` with `float64` stays `float32` (with a warning).
+   - The empty part of a triangular or diagonal matrix stays 0 when scaled by `inf` or `nan`.
+@@ -47,8 +47,8 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
+   - Matrices and vectors only: no arrays beyond 2-D and no `reshape`, NumPy's ufuncs (`np.sin(M)`) do not apply, and PyCauset must be imported before NumPy.
+ - **Bit-packed causal matrices.** One bit per relation (8x less than bytes); products, sums and closures run on the packed words.
+ - **Structure-aware.** Triangular, symmetric, antisymmetric, Hermitian, diagonal and identity matrices store only what they need, and operations keep the structure when the result has it.
+-- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the mapped files (the OS pages); results that do not fit in RAM go to files too. On a 32 GB machine, a causal set of 1,000,000 elements (a 58 GB causal matrix) sprinkles in under 4 minutes, its relation count, future sizes, longest chain and layers take 24-29 s each, and its 10 largest Pauli-Jordan eigenvalues 12.5 minutes, with the process itself using under 2 GB ([BENCHMARKS.md](BENCHMARKS.md)).
+-- **Fast where causal-set work needs it.** At 2,000-20,000 elements, sprinkling, links, path counts, longest chains and layers run 10-500x faster than the best NumPy route, and building and multiplying the Pauli-Jordan matrix 2-1,600x ([BENCHMARKS.md](BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at its speed, full Pauli-Jordan eigendecompositions included; some rare dtype and structure combinations are slower than NumPy (`review/atlas/TIMING.md`).
++- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the mapped files (the OS pages); results that do not fit in RAM go to files too. On a 32 GB machine, a causal set of 1,000,000 elements (a 58 GB causal matrix) sprinkles in under 4 minutes, its relation count, future sizes, longest chain and layers take 24-29 s each, and its 10 largest Pauli-Jordan eigenvalues 12.5 minutes, with the process itself using under 2 GB ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)).
++- **Fast where causal-set work needs it.** At 2,000-20,000 elements, sprinkling, links, path counts, longest chains and layers run 10-500x faster than the best NumPy route, and building and multiplying the Pauli-Jordan matrix 2-1,600x ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at its speed, full Pauli-Jordan eigendecompositions included; some rare dtype and structure combinations are slower than NumPy ([the timing tables](https://github.com/BrorH/pycauset/blob/main/review/atlas/TIMING.md)).
+ 
+ - **Causal sets.** Sprinkle into the Minkowski diamond in any dimension, read links, chains, layers and intervals off the order, estimate the dimension, or build synthetic orders. Plot causal sets with Plotly (`pc.vis`). Fields and the wider spacetime library are parked in `experimental/physics` while R1 completes the engine.
+ 
+@@ -88,7 +88,7 @@ is the time to set it up; `pc.materialize(pc.matmul(A, A))` computes it.
+ 
+ ## Status
+ 
+-Pre-alpha, no backwards compatibility between versions. R1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support (`experimental/cuda`) and the rest of the physics layer (`experimental/physics`) are parked until it is complete. The ongoing review and its plan are in `review/`.
++Pre-alpha, no backwards compatibility between versions. R1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support (`experimental/cuda`) and the rest of the physics layer (`experimental/physics`) are parked until it is complete. The ongoing review and its plan are in the repository's [`review/`](https://github.com/BrorH/pycauset/tree/main/review) folder.
+ 
+ ## Documentation
+ 
+diff --git a/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md b/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+index f0f7f2de..382f78b5 100644
+--- a/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
++++ b/documentation/docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+@@ -10,7 +10,7 @@ Coordinates are $(t, x_1, \dots, x_{d-1})$.
+ 
+ Sprinkling is uniform in the diamond (rejection sampling from its bounding box), and
+ $u \prec v$ exactly when $t_v > t_u$ and $(t_v - t_u)^2 > |\vec x_v - \vec x_u|^2$. One native
+-implementation (`include/pycauset/causet/Spacetime.hpp`) does both.
++implementation does both.
+ 
+ ## Parameters
+ 
+diff --git a/documentation/docs/functions/pycauset.eigvals_arnoldi.md b/documentation/docs/functions/pycauset.eigvals_arnoldi.md
+index 4add0ef0..4c2c8bd6 100644
+--- a/documentation/docs/functions/pycauset.eigvals_arnoldi.md
++++ b/documentation/docs/functions/pycauset.eigvals_arnoldi.md
+@@ -15,7 +15,7 @@ small for a Krylov method use a dense solver.
+ 
+ The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
+ once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
+-causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
++causal set take 31 products at n = 20,000-400,000.
+ 
+ ## Parameters
+ 
+diff --git a/documentation/guides/Differences from NumPy.md b/documentation/guides/Differences from NumPy.md
+new file mode 100644
+index 00000000..91983110
+--- /dev/null
++++ b/documentation/guides/Differences from NumPy.md
+@@ -0,0 +1,143 @@
++# Differences from NumPy
++
++PyCauset follows NumPy: the same shapes, operators, broadcasting, result dtypes and
++linear-algebra conventions, and every operation is compared with NumPy for every dtype,
++structure and view. This page lists where it differs on purpose, and what NumPy has that
++PyCauset does not have (yet). The complete dtype rules are in [[internals/DType System|DType
++System]]. Every block runs as written.
++
++## Deliberate differences
++
++### Result dtypes
++
++* **Integer arithmetic never wraps.** A result dtype widens when the values need it, so it can
++  depend on the values, not only on the operand types: `int8` 100 + 100 is `int16` 200 (NumPy:
++  `int8` -56), while 1 + 1 stays `int8`. Past 64 bits PyCauset raises `OverflowError`. The same
++  holds for products (`C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size), for
++  a Python integer outside the dtype (`int8 M + 300` is `int16`; NumPy raises `OverflowError`),
++  for `uint8 - uint8` that can go negative (`int16`; NumPy wraps), and for `uint64` with a
++  signed operand (exact, or `OverflowError`; NumPy gives `float64`). See
++  [[guides/Value Bounds|Value Bounds]].
++* **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`; the first such
++  call emits a `PyCausetDTypeWarning`. `bool * bool` stays bool, as in NumPy.
++* **Python integers default to `int32`** (`pc.matrix([[1, 2]])`, `pc.vector([1, 2])`, the dtype
++  `int`); NumPy uses `int64`. Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
++* **`float32` with `float64` stays `float32`**, and `complex64` with `float64` is `complex64`,
++  with a `PyCausetDTypeWarning`; NumPy widens. The same for a NumPy `float32` scalar:
++  `float64 M * np.float32(2)` is `float32`. Half precision (`float16`, `complex_float16`) with a
++  wider float widens, as in NumPy.
++* **Integer / integer of 8 or 16 bits is `float32`** (which holds both operands exactly); NumPy
++  gives `float64`. With a 32 or 64-bit integer, or a Python `int`, it is `float64`,
++  as in NumPy.
++
++```python
++import pycauset as pc
++import numpy as np
++import warnings
++
++warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
++
++a = np.array([[100]], dtype=np.int8)
++assert (pc.matrix(a) + pc.matrix(a)).dtype == "int16"        # NumPy: int8 (-56)
++assert pc.matrix([[1, 2]]).dtype == "int32"                    # NumPy: int64
++x32 = pc.matrix(np.ones((2, 2), dtype=np.float32))
++assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
++```
++
++### Linear algebra
++
++* **Single-precision input is solved in single precision** (`solve`, `inv`, `eigh`, `eig`,
++  `svd`, ...): float16 / float32 in float32, complex64 in complex64. The result dtype is NumPy's,
++  but NumPy computes in double and rounds the result, so its float32 results are 10-100x closer
++  to the exact ones. Convert first, `pc.solve(A.astype("float64"), b)`, for NumPy's digits.
++* **`norm` of single-precision input sums in double**: `norm([3e19, 4e19])` in float32 is 5e19
++  (NumPy: `inf`).
++* **`pinv` treats singular values up to `max(m, n) * eps * max(s)` as zero**: NumPy's
++  `pinv(a, rtol=None)`. NumPy's own default (`rcond=1e-15`) keeps more of them, which matters
++  for single-precision input.
++* **`qr` of a complex matrix** can give a row of R (and the matching column of Q) of the
++  opposite sign to NumPy's; `Q @ R` is the same.
++
++### Values and views
++
++* **The empty part of a triangular or diagonal matrix stays 0** when the matrix is scaled by
++  `inf` or `nan` (NumPy: `0 * inf` is `nan`).
++* **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
++  into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
++
++```python
++A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
++At = A.T
++A[0, 1] = 9.0
++assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
++```
++
++### Objects
++
++* **Matrices and vectors only**: no arrays beyond 2-D and no `reshape`. `pc.matrix` takes 2-D
++  input, `pc.vector` 1-D, `pc.array` either. A vector is not a 1 x n matrix, and `v @ w.T` of two
++  vectors is their outer product.
++* **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
++  `np.asarray(M)` first.
++* **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
++  `TypeError`; `pc.add(A, [1, 2])` works.
++* **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each
++  other down ([[guides/Performance Guide|Performance Guide]]).
++
++## What PyCauset does not have (yet)
++
++Checked on the current release; each raises (no silent substitute). The right column is the way
++round it.
++
++| NumPy | PyCauset | instead |
++|---|---|---|
++| `abs(M)`, `np.abs(M)` | `TypeError` | `pc.matrix(np.abs(np.asarray(M)))` |
++| `M ** 2` | `TypeError` | `M * M` (element-wise), `pc.matrix_power(M, 2)` (the matrix power) |
++| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
++| `M.max(axis=0)`, `M.min(axis=1)`, `pc.max(M, axis=0)` | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
++| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
++| `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
++| `float(M)`, `M.item()` of a 1 x 1 matrix | `TypeError`, `AttributeError` | `M[0, 0]` |
++| `x in M` of a matrix | `ValueError` (a vector works) | `x in np.asarray(M)` |
++| `np.eye(n)` | no `pc.eye` | `pc.identity(n)` (an `IdentityMatrix`; `dtype=` as usual) |
++| `np.arange(n)` | no `pc.arange` | `pc.vector(np.arange(n))` |
++| random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |
++| `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
++| `print(v)` of a vector | shows its shape and dtype, not its values (a matrix prints them) | `print(np.asarray(v))` |
++
++```python
++M = pc.matrix([[1.0, -2.0], [3.0, 4.0]])
++assert np.array_equal(np.abs(np.asarray(M)), [[1.0, 2.0], [3.0, 4.0]])
++assert M.max() == 4.0 and np.array_equal(np.asarray(M.sum(axis=0)), [4.0, 2.0])
++assert M[0, 0] == 1.0
++I3 = pc.identity(3)
++v = pc.vector(np.arange(5))
++```
++
++### A causal set from a matrix
++
++`pc.causet(matrix=M)` (and `pc.CausalSet(n, matrix=M)`) takes a PyCauset matrix that is a strict
++partial order: square, zero diagonal, antisymmetric and transitive (the closure, not only the
++links). `pc.causal_matrix(array)` makes one from a bool array. A NumPy array or a list is
++refused: convert it with `pc.causal_matrix` first. Give a **bool** matrix: a matrix of another
++dtype is not refused yet, and its values, not only its non-zero pattern, then enter the counts
++(`relation_fraction()` of `3 * C` is 3.0). Such a set was not sprinkled: it has no coordinates
++(`plot_embedding` and `plot_hasse` raise; `plot_causal_matrix` works), its `seed` is `None`, and
++its `spacetime` and `density` are placeholders.
++
++```python
++C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))   # a 4-element chain
++c = pc.causet(matrix=C)
++assert len(c) == 4 and c.relation_fraction() == 1.0 and c.seed is None
++```
++
++### Block matrices
++
++A block matrix (`pc.matrix(((A, B), (B, A)))`, [[guides/Matrix Guide|Matrix Guide]]) supports
++`+`, `-`, `*`, `/` (with a matrix or a scalar), `-A`, `@` with another matrix, `.T`, `.conj()`,
++`.H`, comparisons, `A[i, j]`, `A[r0:r1, c0:c1]`, `np.asarray`, `pc.solve`, `pc.lstsq`, `pc.svd`,
++`pc.matrix_power`, `pc.save` and `pc.load`. It does not have element assignment, `A[i]` (a row),
++`len`, `copy`, `astype`, `sum`, `max` / `min`, or `@` with a vector (use an n x 1 matrix); and
++`trace`, `det`, `slogdet`, `inv`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `eigvals_arnoldi`,
++`norm`, `qr`, `lu`, `cholesky`, `pinv`, `cond`, `matrix_rank` and `materialize` raise
++`TypeError`. For those, assemble it: `pc.matrix(np.asarray(A))`.
+diff --git a/documentation/guides/Examples.md b/documentation/guides/Examples.md
+index 510ac554..c0d29850 100644
+--- a/documentation/guides/Examples.md
++++ b/documentation/guides/Examples.md
+@@ -1,7 +1,7 @@
+ # Examples
+ 
+-Short, copy-paste recipes. Every block on this page runs as written, top to bottom
+-(`tests/engine/test_doc_snippets.py`).
++Short, copy-paste recipes. Every block on this page runs as written, top to bottom (the
++project's tests run them).
+ 
+ ```python
+ import pycauset as pc
+diff --git a/documentation/guides/Matrix Guide.md b/documentation/guides/Matrix Guide.md
+index f250aaf7..b2cc2213 100644
+--- a/documentation/guides/Matrix Guide.md
++++ b/documentation/guides/Matrix Guide.md
+@@ -415,7 +415,7 @@ print(pycauset.get_num_threads())
+ 
+ ## Performance Expectations
+ 
+-Performance depends heavily on CPU, memory bandwidth, storage speed, and dtype. Use the scripts under `benchmarks/` to measure performance on your target machine.
++Performance depends heavily on CPU, memory bandwidth, storage speed, and dtype. Use the scripts in the repository's [`benchmarks/`](https://github.com/BrorH/pycauset/tree/main/benchmarks) folder (a source checkout; they are not in the pip package) to measure performance on your target machine.
+ 
+ ## See also
+ 
+diff --git a/documentation/guides/Numpy Integration.md b/documentation/guides/Numpy Integration.md
+index 09a42114..1e054dc0 100644
+--- a/documentation/guides/Numpy Integration.md
++++ b/documentation/guides/Numpy Integration.md
+@@ -142,7 +142,7 @@ pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
+ 
+ You can perform arithmetic operations directly between `pycauset` objects and NumPy arrays. `pycauset` handles the interoperability automatically.
+ 
+-Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (promotion, underpromotion, overflow). See `documentation/internals/DType System.md`.
++Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (promotion, underpromotion, overflow). See [[guides/Differences from NumPy|Differences from NumPy]] and [[internals/DType System|DType System]].
+ 
+ ### Vector + NumPy Array
+ 
+diff --git a/documentation/guides/Performance Guide.md b/documentation/guides/Performance Guide.md
+index 0b2f4f02..e79bbbb0 100644
+--- a/documentation/guides/Performance Guide.md
++++ b/documentation/guides/Performance Guide.md
+@@ -35,7 +35,8 @@ package); `pycauset._numpy_imported_first` tells whether this process is affecte
+ 
+ ## How fast, compared with NumPy
+ 
+-Measured on a 4-vCPU Linux machine (`benchmarks/parity.py`, float64, N = 1024, 2026-12-04;
++Measured on a 4-vCPU Linux machine (the repository's
++[`benchmarks/parity.py`](https://github.com/BrorH/pycauset/blob/main/benchmarks/parity.py), float64, N = 1024, 2026-12-04;
+ ratios vary by about ±10% between runs):
+ 
+ | operation | PyCauset vs NumPy |
+diff --git a/documentation/guides/Quickstart.md b/documentation/guides/Quickstart.md
+index 4fa3d90c..56e62420 100644
+--- a/documentation/guides/Quickstart.md
++++ b/documentation/guides/Quickstart.md
+@@ -29,8 +29,8 @@ np.asarray(A)      # back to NumPy (one copy)
+ ```
+ 
+ Results follow NumPy: `pc.matrix(np.ones((2, 2), np.float32)) + 1` is float32. The documented
+-differences (Python integers default to int32; float32 with float64 stays float32; half precision widens as in NumPy) are in
+-[[internals/DType System|DType System]].
++differences (Python integers default to int32; float32 with float64 stays float32; integer
++arithmetic never wraps) are in [[guides/Differences from NumPy|Differences from NumPy]].
+ 
+ ## 2. A causal matrix
+ 
+diff --git a/documentation/guides/User Guide.md b/documentation/guides/User Guide.md
+index 4851e66a..3f90f3cc 100644
+--- a/documentation/guides/User Guide.md
++++ b/documentation/guides/User Guide.md
+@@ -1,8 +1,8 @@
+ # User Guide
+ 
+ A guided tour of the engine: how PyCauset thinks about a matrix, and what that buys you.
+-Read it once and the rest of the guides fall into place. Every block runs as written
+-(`tests/engine/test_doc_snippets.py`).
++Read it once and the rest of the guides fall into place. Every block runs as written (the
++project's tests run them).
+ 
+ ## The mental model
+ 
+@@ -21,8 +21,8 @@ with four things NumPy does not have:
+    memory-mapped files, and operations run on them (the OS pages).
+ 
+ NumPy is the reference: every operation is checked against it for every dtype, structure
+-and view (the operation atlas). Where PyCauset deliberately differs, the
+-[[internals/DType System|DType System]] page says so.
++and view (the operation atlas). Where PyCauset deliberately differs, and what it does not have
++yet, is in [[guides/Differences from NumPy|Differences from NumPy]].
+ 
+ ## Make matrices
+ 
+diff --git a/documentation/guides/Value Bounds.md b/documentation/guides/Value Bounds.md
+index c00140cc..5f6e734e 100644
+--- a/documentation/guides/Value Bounds.md
++++ b/documentation/guides/Value Bounds.md
+@@ -49,7 +49,8 @@ integer operation on an object pays it; later ones read the kept bounds, and an
+ result carries bounds measured while it was written, so a chain of operations does not scan
+ again. For `A + B` of two new 1024 x 1024 integer matrices the first call takes two to four
+ times as long as later ones (int8: 0.09 ms, then 0.05; int32: 0.30 ms, then 0.08). The speed
+-tables (`review/atlas/TIMING.md`) time operations with the bounds kept, as they are by
++tables ([TIMING.md](https://github.com/BrorH/pycauset/blob/main/review/atlas/TIMING.md) in the
++repository) time operations with the bounds kept, as they are by
+ default, so they show the later calls. `pc.max` and `pc.min` are timed as the pass itself.
+ 
+ ## Differences from NumPy
+diff --git a/documentation/guides/Vector Guide.md b/documentation/guides/Vector Guide.md
+index 8721b3e6..e5db4e77 100644
+--- a/documentation/guides/Vector Guide.md
++++ b/documentation/guides/Vector Guide.md
+@@ -80,7 +80,7 @@ of the unit vector's dtype.
+ Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the same length, a
+ 1-D NumPy array, or a scalar, on either side) and unary `-`. A vector behaves exactly like a
+ 1 x n matrix: the same kernels and the same result-dtype rules
+-(`documentation/internals/DType System.md`), which follow NumPy:
++([[internals/DType System|DType System]]), which follow NumPy:
+ 
+ * integer op Python int keeps the integer dtype when the result's values fit it (`int8` stays
+   `int8`), and otherwise widens: PyCauset does not wrap (value bounds, DType System §5.1);
+@@ -238,7 +238,7 @@ v_loaded = pc.load("my_vector.pycauset")
+ 
+ ## Mixed Types
+ 
+-Operations between different vector dtypes (e.g., integer + float) are supported. The result kind follows the fundamental-kind rule from `documentation/internals/DType System.md` (if a float participates, the result kind is float).
++Operations between different vector dtypes (e.g., integer + float) are supported. The result kind follows the fundamental-kind rule of [[internals/DType System|DType System]] (if a float participates, the result kind is float).
+ 
+ ```python
+ v_int = pc.vector([1, 2], dtype=pc.int32)
+diff --git a/documentation/guides/index.md b/documentation/guides/index.md
+index 41a3d59b..35104192 100644
+--- a/documentation/guides/index.md
++++ b/documentation/guides/index.md
+@@ -29,6 +29,7 @@ flowchart LR
+ 
+ - **[[guides/Saving and Loading Data|Saving and Loading Data]]** — save, load, and convert `.pycauset` / `.npy` / `.npz`.
+ - **[[guides/Numpy Integration|NumPy Integration]]** — moving data between PyCauset and NumPy.
++- **[[guides/Differences from NumPy|Differences from NumPy]]** — where PyCauset differs on purpose, and what it does not have yet.
+ - **[[guides/Storage and Memory|Storage and Memory]]** — when objects live in RAM or in files, and how to control it.
+ 
+ ## The matrix engine
+diff --git a/mkdocs.yml b/mkdocs.yml
+index 9d489a89..42bee152 100644
+--- a/mkdocs.yml
++++ b/mkdocs.yml
+@@ -104,6 +104,7 @@ nav:
+     - Data in and out:
+       - Saving and Loading Data: guides/Saving and Loading Data.md
+       - NumPy Integration: guides/Numpy Integration.md
++      - Differences from NumPy: guides/Differences from NumPy.md
+       - Storage and Memory: guides/Storage and Memory.md
+     - The matrix engine:
+       - Matrix Guide: guides/Matrix Guide.md
+diff --git a/python/pycauset/_internal/api/compute.py b/python/pycauset/_internal/api/compute.py
+index 29e99f6d..7797f457 100644
+--- a/python/pycauset/_internal/api/compute.py
++++ b/python/pycauset/_internal/api/compute.py
+@@ -1203,7 +1203,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) ->
+ 
+     The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
+     once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
+-    causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
++    causal set take 31 products at n = 20,000-400,000.
+ 
+     Parameters
+     ----------

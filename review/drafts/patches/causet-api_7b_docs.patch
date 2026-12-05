@@ -1,0 +1,12 @@
+diff --git a/documentation/docs/functions/pycauset.matrix_power.md b/documentation/docs/functions/pycauset.matrix_power.md
+index 6918b35..a3e5f37 100644
+--- a/documentation/docs/functions/pycauset.matrix_power.md
++++ b/documentation/docs/functions/pycauset.matrix_power.md
+@@ -22,6 +22,7 @@ the power of the inverse. A float or complex power is a tree of lazy products, s
+ 
+ ## Raises
+ 
++* **TypeError**: `n` is not an integer (NumPy's message, "exponent must be an integer").
+ * **numpy.linalg.LinAlgError**: Non-square `a`, or `n < 0` with a singular `a`.
+ 
+ ## Examples

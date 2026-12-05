@@ -1,0 +1,68 @@
+diff --git a/review/VERIFY.md b/review/VERIFY.md
+--- a/review/VERIFY.md
++++ b/review/VERIFY.md
+@@ -37,7 +37,7 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
+ | 26 | L | ~~General eigenvalues of bool and uint32 matrices computed in single precision~~ **Withdrawn (my error).** They are computed in double (`lapack_dtype`). The large pass's test matrices (sparse 0 / 1 plus 3 I) have ill-conditioned eigenvalues: NumPy's own float64 `eigvals(a.T)` differs from `eigvals(a)` by 1e-2 on the uint32 one, and a 1e-15 relative change of the input moves them by 4e-4. The pass needs matrices with well-conditioned eigenvalues there. | not a defect; open (the pass) |
+ 
+ | 40 | C | **BlockMatrix integer arithmetic wraps silently**: a grid's dtype is fixed at construction and results are cast into it (int8 blocks of 100: `B + B` exports -56, `B * B` 16, `B @ B` 32; int32 2**30 * 3 wraps; powers of a block grid of `chain(100).C` wrong from the 8th). Element reads, export and save / load give different answers. `causet/r_block_int8.py`, `r_block_wrap2.py` | open |
+-| 41 | C | **`pc.symmetric` / `pc.hermitian` / `pc.antisymmetric` misread a structured input**: the mirrored half is read as a copy of the stored half. `pc.symmetric(0.5 * (C - C.T))` is accepted and returns a symmetric matrix; `pc.hermitian(0.5j * (C - C.T))` (the Pauli-Jordan matrix) is refused as "not Hermitian". Dense input is right. `causet/r_structured_from_lazy.py` | open |
++| 41 | C | **`pc.symmetric` / `pc.hermitian` / `pc.antisymmetric` misread a structured input**: the mirrored half is read as a copy of the stored half. `pc.symmetric(0.5 * (C - C.T))` is accepted and returns a symmetric matrix; `pc.hermitian(0.5j * (C - C.T))` (the Pauli-Jordan matrix) is refused as "not Hermitian". Dense input is right. `causet/r_structured_from_lazy.py` | fixed (the check reads the class's own transpose): `test_structured_constructors_read_the_mirrored_half_of_a_structured_input` |
+ | 42 | C | **`CausalSet(matrix=M)` accepts any matrix whose non-zero pattern is an order** (`3 * C`, `C + C`, float, dense bool) and computes on the values: `relation_fraction()` 3.0, -1.0; `links()` then raises an internal TypeError. `causet/r_causet_nonbool_matrix.py` | open |
+ | 43 | C | `coordinates(indices)` silently drops out-of-range indices (`[0, 7, 1]` on 5 elements gives 2 rows), truncates floats, takes a bool mask as 0 / 1, refuses negatives with pybind's dump; `coordinates([])` and n = 0 give shape (0,) not (0, d). `causet/r_coordinates_indices.py` | open |
+ | 44 | C | `eigvals_arnoldi(C, k)` of the (nilpotent) causal matrix returns "converged" values of modulus 0.09-6.4 where every eigenvalue is 0; on a zero matrix of n >= 3 it raises "TridiagEigen: eigen decomposition failed". `causet/r_arnoldi.py` | open |
+diff --git a/src/math/Conversions.cpp b/src/math/Conversions.cpp
+--- a/src/math/Conversions.cpp
++++ b/src/math/Conversions.cpp
+@@ -657,7 +657,10 @@ bool for_row_and_column_blocks(const MatrixBase& a, F&& f) {
+     const uint64_t n = a.rows();
+     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 17) / std::max<uint64_t>(n, 1));
+     std::vector<W> r(std::min(block, std::max<uint64_t>(n, 1)) * n), c(r.size());
+-    auto t = a.transposed_clone();
++    // The class's own transpose (O(1) for every class): the symmetric family and C +- C.T hold
++    // theirs as a factor and a conjugation, and their readers do not read the transposed flag
++    // that transposed_clone() toggles (A.T of an antisymmetric matrix read as A).
++    auto t = a.transpose();
+     if (n > 0 && !(read_rows(a, 0, 1, r.data()) && read_rows(*t, 0, 1, c.data()))) {
+         auto d = write_out(a);
+         return for_row_and_column_blocks<W>(*d, std::forward<F>(f));
+diff --git a/tests/engine/test_regressions.py b/tests/engine/test_regressions.py
+--- a/tests/engine/test_regressions.py
++++ b/tests/engine/test_regressions.py
+@@ -8033,3 +8033,37 @@ def test_half_precision_mixed_with_a_wider_float_widens():
+     assert (ch + pc.matrix(np.ones((3, 3), np.float32))).dtype == "complex_float32"
+     assert (pc.matrix(np.ones((3, 3), np.float32)) + pc.matrix(np.ones((3, 3)))).dtype == "float32"
+     assert (pc.matrix(h) * 1.5).dtype == "float16"  # a Python float stays weak
++
++
++def test_structured_constructors_read_the_mirrored_half_of_a_structured_input():
++    # pc.symmetric / antisymmetric / hermitian compared a structured input with its transpose
++    # read through the transposed flag, which the symmetric family and C +- C.T do not read
++    # (their transpose is a factor and a conjugation): the mirrored half was read as a copy of
++    # the stored half. pc.symmetric(0.5 * (C - C.T)) returned a SymmetricMatrix;
++    # pc.hermitian(0.5j * (C - C.T)) and pc.antisymmetric(C - C.T) were refused.
++    with warnings.catch_warnings():
++        warnings.simplefilter("ignore")
++        c = pc.causet(n=5, seed=1).C
++        d = c - c.T
++        big = pc.causet(n=400, seed=2).C  # more rows than one block of the check
++        k = np.array([[0.0, 2.0, -1.0], [-2.0, 0.0, 3.0], [1.0, -3.0, 0.0]])
++        h = np.array([[1.0, 2 + 1j], [2 - 1j, 3.0]])
++        s = np.array([[1.0, 2.0], [2.0, 3.0]])
++        inputs = [d, 0.5 * d, 0.5j * d, c + c.T, pc.materialize(d), big - big.T, big + big.T,
++                  pc.antisymmetric(k), pc.antisymmetric(k).T, pc.hermitian(h), pc.hermitian(h).T,
++                  pc.hermitian(h).conj(), pc.symmetric(s), pc.symmetric(s.astype(np.complex128)) * 1j]
++        for x in inputs:
++            v = to_np(x)  # small integers, halves and imaginary units: NumPy's checks are exact
++            for f, holds, cls in ((pc.symmetric, np.array_equal(v, v.T), pc.SymmetricMatrix),
++                                  (pc.antisymmetric, np.array_equal(v, -v.T), pc.AntiSymmetricMatrix),
++                                  (pc.hermitian, np.array_equal(v, v.conj().T), pc.HermitianMatrix)):
++                if not holds:
++                    with pytest.raises(ValueError):
++                        f(x)
++                    continue
++                got = f(x)
++                assert type(got) is cls, (f.__name__, x)
++                assert f is pc.hermitian or got.dtype == x.dtype, (f.__name__, x)
++                np.testing.assert_array_equal(to_np(got), v)
++    with pytest.raises(ValueError, match="not symmetric"):
++        pc.symmetric(0.5 * d)

@@ -1,0 +1,1 @@
+In 44a's combined patch: Raises ValueError now says 'Non-square `a`, k / m below 1, k above n, or `tol` not positive and finite.'

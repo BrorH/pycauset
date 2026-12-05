@@ -1,0 +1,20 @@
+diff --git a/python/pycauset/_internal/api/construct.py b/python/pycauset/_internal/api/construct.py
+index 69d26ea..d62e7aa 100644
+--- a/python/pycauset/_internal/api/construct.py
++++ b/python/pycauset/_internal/api/construct.py
+@@ -293,6 +293,15 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
+                     all_matrix = False
+                     continue
+                 for item in row:
++                    if isinstance(item, _np.ndarray) and item.ndim > 0:
++                        # An array as an element: NumPy's "cannot reshape" or "inhomogeneous
++                        # shape" (blocks of NumPy arrays), or "mixes matrices and scalars".
++                        if item.ndim == 2:
++                            raise TypeError(
++                                "matrix(...): a grid of NumPy arrays is not a block grid; make each "
++                                "block a PyCauset matrix (pc.matrix(a)) for a BlockMatrix, or "
++                                "assemble one dense matrix with np.block")
++                        raise TypeError("array(...) expects 1-D or 2-D input")
+                     is_m = _is_matrix_obj(item)
+                     any_matrix = any_matrix or is_m
+                     all_matrix = all_matrix and is_m

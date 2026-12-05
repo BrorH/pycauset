@@ -1,0 +1,498 @@
+Byte-exact CRLF copy: C:\Users\ireal\AppData\Local\Temp\claude\s\082580099183\scratchpad\wf_fix\causet-io-review\p46c.diff. Apply after p45c. Checked: p45c, p46c, p47c apply in order to a HEAD (b1015e38) export, and the result is identical to my edited tree. The draft's p46 is unchanged except: convert_file's Raises ValueError (docstring and convert_file.md), and the new test (offset read from the slot, plus a convert_file case).
+
+diff --git a/documentation/docs/classes/spacetime/pycauset.CausalSet.md b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+index 2b61f25..9042db8 100644
+--- a/documentation/docs/classes/spacetime/pycauset.CausalSet.md
++++ b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+@@ -171,10 +171,13 @@ The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`),
+ ```py
+ def save(self, path) -> None
+ @staticmethod
+-def load(path) -> CausalSet
++def load(path, *, verify=True) -> CausalSet
+ ```
+ 
+-Save/load to/from the single-file `.pycauset` container.
++Save/load to/from the single-file `.pycauset` container. `load` checks the causal matrix
++against the checksum saved with it and raises `ValueError` for a file changed or damaged since
++(one flipped bit is another order); `verify=False` skips that read of the file, as
++[[docs/functions/pycauset.load.md|pycauset.load]].
+ 
+ ### plot_embedding, plot_hasse, plot_causal_matrix
+ 
+diff --git a/documentation/docs/functions/pycauset.convert_file.md b/documentation/docs/functions/pycauset.convert_file.md
+index 394658d..168a0cc 100644
+--- a/documentation/docs/functions/pycauset.convert_file.md
++++ b/documentation/docs/functions/pycauset.convert_file.md
+@@ -22,7 +22,7 @@ Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
+ 
+ ## Raises
+ 
+-* **ValueError**: A format is not one of the three, or cannot be inferred from the suffix.
++* **ValueError**: A format is not one of the three, or cannot be inferred from the suffix, or a `.pycauset` source fails `load`'s checks (its payload does not match its checksum, as `load`).
+ * **TypeError**: `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype).
+ 
+ ## Examples
+diff --git a/documentation/docs/functions/pycauset.load.md b/documentation/docs/functions/pycauset.load.md
+index 8e03b40..4350927 100644
+--- a/documentation/docs/functions/pycauset.load.md
++++ b/documentation/docs/functions/pycauset.load.md
+@@ -2,27 +2,35 @@
+ # pycauset.load
+ 
+ ```python
+-pycauset.load(path)
++pycauset.load(path, *, verify=True)
+ ```
+ 
+ Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
+ 
+-The values are memory-mapped copy-on-write from the file, so loading is O(1) and the file is
+-never changed: writing into the loaded object changes the object, not the file (save it to
+-keep the change). Derived values saved with the file come back with it.
++The values are memory-mapped copy-on-write from the file, and the file is never changed:
++writing into the loaded object changes the object, not the file (save it to keep the
++change). Derived values saved with the file come back with it. The values are checked
++against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
++bit) raises instead of loading as another matrix.
+ 
+ ## Parameters
+ 
+ * **path** (*str or Path*): The file.
++* **verify** (*bool*): Check the values against their checksum: one sequential read of the whole payload (pages that fit in RAM stay cached for what follows). `False` skips it and opens the file in O(1) time, for a file larger than RAM of which only a part will be read; a damaged payload then loads as it is.
+ 
+ ## Returns
+ 
+ * **matrix, vector, BlockMatrix or CausalSet**: The saved object, of the saved class, dtype and view.
+ 
++## Raises
++
++* **ValueError**: The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not match its checksum, or it has none (written by an earlier build).
++
+ ## Notes
+ 
+ A block matrix's children are read from the directory its manifest names; a missing child,
+-or one whose payload id is not the pinned one, raises (snapshots are never mixed).
++or one whose payload id is not the pinned one, raises (snapshots are never mixed). `verify`
++applies to every child.
+ 
+ ## Examples
+ 
+@@ -32,6 +40,7 @@ import pycauset as pc
+ pc.save(pc.matrix(((1.0, 2.0), (3.0, 4.0))), "A.pycauset")
+ A2 = pc.load("A.pycauset")
+ assert A2.shape == (2, 2)
++A3 = pc.load("A.pycauset", verify=False)  # O(1): the payload is not read
+ ```
+ 
+ ## See also
+diff --git a/documentation/guides/Causal Sets.md b/documentation/guides/Causal Sets.md
+index c26c864..905d931 100644
+--- a/documentation/guides/Causal Sets.md	
++++ b/documentation/guides/Causal Sets.md	
+@@ -141,6 +141,11 @@ c.save("my_simulation.pycauset")
+ c_loaded = pycauset.CausalSet.load("my_simulation.pycauset")
+ ```
+ 
++Load checks the causal matrix against the checksum saved with it, so a file damaged since it
++was saved raises `ValueError` instead of loading as another order. That reads the file once;
++`CausalSet.load(path, verify=False)` skips it, for a file larger than RAM of which you read
++only a part.
++
+ ## Analyzing the causal structure
+ 
+ The causal set is a partial order; its structure methods are first-class on `CausalSet`:
+diff --git a/documentation/guides/Quickstart.md b/documentation/guides/Quickstart.md
+index 4fa3d90..9c2b861 100644
+--- a/documentation/guides/Quickstart.md
++++ b/documentation/guides/Quickstart.md
+@@ -78,7 +78,8 @@ The full list is [[Linear Algebra Operations]].
+ ```python
+ pc.set_memory_threshold(256 * 1024**2)   # matrices above 256 MB are backed by files
+ pc.save(A, "a.pycauset")
+-B = pc.load("a.pycauset")                # memory-mapped: O(1) to open
++B = pc.load("a.pycauset")                # memory-mapped; reads the file once to check it
++C = pc.load("a.pycauset", verify=False)  # O(1) to open (a file larger than RAM)
+ ```
+ 
+ Matrices that do not fit in RAM live in memory-mapped files and operations run on them; see [[Storage and Memory]].
+diff --git a/documentation/guides/Saving and Loading Data.md b/documentation/guides/Saving and Loading Data.md
+index 559eee3..e8e5a14 100644
+--- a/documentation/guides/Saving and Loading Data.md	
++++ b/documentation/guides/Saving and Loading Data.md	
+@@ -24,6 +24,11 @@ v2 = pc.load("v.pycauset")
+ `pc.load` detects the type from the file header, so you get back the same object kind
+ you saved.
+ 
++`pc.load` also checks the values against a checksum `pc.save` wrote with them: a file changed
++or damaged since (one flipped bit) raises `ValueError` rather than loading as another matrix.
++That reads the file once; `pc.load(path, verify=False)` skips it (O(1)), for a file larger than
++RAM of which you read only a part.
++
+ ## Convert between formats
+ 
+ `pc.convert_file` moves data between `.pycauset` and NumPy's `.npy`/`.npz`:
+diff --git a/documentation/guides/Storage and Memory.md b/documentation/guides/Storage and Memory.md
+index 798cabb..5e53477 100644
+--- a/documentation/guides/Storage and Memory.md	
++++ b/documentation/guides/Storage and Memory.md	
+@@ -207,6 +207,12 @@ This is intentionally NumPy-like: `np.load(...)` gives you an array in memory; m
+ 
+ Why this exists: it protects expensive “baseline” snapshots from accidental overwrite during exploratory work.
+ 
++`pc.save` writes a checksum of the values into the file, and `pc.load` checks it: a file
++changed or damaged since it was saved (one flipped bit on a disk or in a copy) raises
++`ValueError` instead of loading as a different matrix. The check reads the whole file once,
++sequentially. For a file larger than RAM of which you will read only a part,
++`pc.load(path, verify=False)` skips it and opens the file in O(1) time.
++
+ ## Computed values are remembered until the matrix changes
+ 
+ `pc.determinant`, `pc.slogdet`, `pc.trace`, `pc.sum`, `pc.norm` (the matrix norms of order 1,
+@@ -235,10 +241,11 @@ bits. The derived answer is then stored for that view, so asking again returns t
+ brings them back: a determinant that took an hour is there again after loading. A write to the
+ loaded matrix discards them as usual (the file itself never changes). They are only brought
+ back by the same PyCauset build that saved them (another version may compute differently),
+-and only for the payload they were computed from: load checks a checksum of the payload, so
+-after an edit by another tool (e.g. `np.memmap` on the `.pycauset` file) they are dropped, with
+-a `PyCausetStorageWarning`, and recomputed when asked for. The check reads the payload once
+-(O(n²), against the O(n³) of a determinant).
++and only for the payload they were computed from: after an edit by another tool (e.g.
++`np.memmap` on the `.pycauset` file) `pc.load` raises (the checksum above), and
++`pc.load(path, verify=False)` loads the file with them dropped, with a
++`PyCausetStorageWarning`, recomputed when asked for. Under `verify=False` a file with saved
++values still has its payload read once for this (O(n²), against the O(n³) of a determinant).
+ 
+ ```python
+ import pycauset as pc
+diff --git a/documentation/internals/PyCauset Container Format.md b/documentation/internals/PyCauset Container Format.md
+index f69aec5..99f74e3 100644
+--- a/documentation/internals/PyCauset Container Format.md	
++++ b/documentation/internals/PyCauset Container Format.md	
+@@ -112,6 +112,9 @@ Reserved namespaces:
+ - identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`,
+   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
+   on load)
++- `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
++  lanes; `_payload_checksum` in `bind_core.cpp`), written by every save. Not a CRC of the
++  file: it covers exactly the `payload_length` bytes at `payload_offset`.
+ - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
+ - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`
+ - block matrices: `block_manifest` (partitions and child files with their `payload_uuid`)
+@@ -120,10 +123,9 @@ Reserved namespaces:
+   dtype, structure and view it was computed for (`include/pycauset/math/DerivedCache.hpp`).
+   `kind` is `complex`, `slogdet`, `real`, `int` or `reduction` (an integer sum carries its
+   128-bit value as decimal text). `derived_engine` names the build that computed them; load
+-  imports them only into the same build. `payload_checksum` (16 hex digits, a 64-bit hash of
+-  the payload bytes) is written with them; load imports them only when the loaded payload
+-  hashes the same, so a payload changed by another program drops them (with a
+-  `PyCausetStorageWarning`).
++  imports them only into the same build, and only when the loaded payload hashes to
++  `payload_checksum`, so a payload changed by another program drops them (with a
++  `PyCausetStorageWarning`, under `verify=False`; verified, load raises first).
+ 
+ Readers ignore unknown keys.
+ 
+@@ -136,13 +138,22 @@ directory fsynced. An object loaded from the old file keeps reading its mapping
+ code appends metadata to an existing file or flips slots in place; the two-slot header
+ leaves room for that (an O(1) metadata update) if it is ever needed.
+ 
+-Load does not read the payload: pick the valid slot with the highest generation, check its
+-pointers and CRCs, read the metadata, map the payload at `payload_offset` copy-on-write. The
+-exception is a file that carries derived values (a saved determinant, norms, ...; metadata
+-keys `derived`, `derived_objects`, written by this engine build): load reads the payload once
+-to compare its checksum with the saved `payload_checksum`, and takes the values over only if
+-they match (a payload edited outside PyCauset would otherwise serve the old determinant);
+-on a mismatch they are dropped with a `PyCausetStorageWarning`.
++Save computes `payload_checksum` from the object's storage right after writing it (one more
++read of the payload, from RAM or the page cache). A write into the object by another thread
++during the save can make the file differ from it; load then reports the mismatch.
++
++Load: pick the valid slot with the highest generation, check its pointers and CRCs, read the
++metadata, map the payload at `payload_offset` copy-on-write, then (`verify=True`, the default)
++read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
++without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
++silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
++no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file
++larger than RAM (a causal matrix of 10^6 elements is 62.5 GB) of which only a part will be
++read. Under `verify=False` a file that carries derived values (a saved determinant, norms,
++...; metadata keys `derived`, `derived_objects`, written by this engine build) still has its
++payload read once to compare with `payload_checksum`, and the values are taken over only if
++they match (a payload edited outside PyCauset would otherwise serve the old determinant); on a
++mismatch they are dropped with a `PyCausetStorageWarning`.
+ 
+ ## Debugging notes
+ 
+@@ -155,6 +166,8 @@ on a mismatch they are dropped with a `PyCausetStorageWarning`.
+ 	- alignments satisfied?
+ 	- which slot is active?
+ 3) Validate the metadata block framing and CRC.
++4) Compare the payload's hash with `payload_checksum` (`pc.load(path, verify=False)` opens a
++   file that fails only this check, to inspect it).
+ 
+ `load` checks all of this in one reader (`persistence._read_active_slot_and_typed_metadata`)
+ and raises `ValueError` naming the first check that failed (`invalid file: ...`,
+diff --git a/python/pycauset/__init__.pyi b/python/pycauset/__init__.pyi
+index 88b5f69..3ff9908 100644
+--- a/python/pycauset/__init__.pyi
++++ b/python/pycauset/__init__.pyi
+@@ -1003,7 +1003,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: str | None = None, max_
+ def empty(shape: Any, *, dtype: Any = "float64", storage: str | None = None, max_in_ram_bytes: int | None = None) -> Any: ...
+ 
+ 
+-def load(path: str | os.PathLike[str]) -> Any: ...
++def load(path: str | os.PathLike[str], *, verify: builtins.bool = True) -> Any: ...
+ 
+ def save(obj: Any, path: str | os.PathLike) -> None: ...
+ 
+@@ -1104,7 +1104,7 @@ class CausalSet:
+     def plot_hasse(self, **kwargs: Any) -> Any: ...
+     def save(self, path: str | os.PathLike[str]) -> None: ...
+     @staticmethod
+-    def load(path: str | os.PathLike[str]) -> CausalSet: ...
++    def load(path: str | os.PathLike[str], *, verify: builtins.bool = True) -> CausalSet: ...
+     def validate(self) -> None: ...
+     def __len__(self) -> int: ...
+ I = IdentityMatrix
+diff --git a/python/pycauset/_internal/api/io.py b/python/pycauset/_internal/api/io.py
+index f395fad..6d97b1f 100644
+--- a/python/pycauset/_internal/api/io.py
++++ b/python/pycauset/_internal/api/io.py
+@@ -153,27 +153,41 @@ def save(obj: Any, path: str | Path) -> None:
+         return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS)
+ 
+ 
+-def load(path: str | Path) -> Any:
++def load(path: str | Path, *, verify: bool = True) -> Any:
+     """Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
+ 
+-    The values are memory-mapped copy-on-write from the file, so loading is O(1) and the file is
+-    never changed: writing into the loaded object changes the object, not the file (save it to
+-    keep the change). Derived values saved with the file come back with it.
++    The values are memory-mapped copy-on-write from the file, and the file is never changed:
++    writing into the loaded object changes the object, not the file (save it to keep the
++    change). Derived values saved with the file come back with it. The values are checked
++    against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
++    bit) raises instead of loading as another matrix.
+ 
+     Parameters
+     ----------
+     path : str or Path
+         The file.
++    verify : bool
++        Check the values against their checksum: one sequential read of the whole payload
++        (pages that fit in RAM stay cached for what follows). `False` skips it and opens the
++        file in O(1) time, for a file larger than RAM of which only a part will be read; a
++        damaged payload then loads as it is.
+ 
+     Returns
+     -------
+     matrix, vector, BlockMatrix or CausalSet
+         The saved object, of the saved class, dtype and view.
+ 
++    Raises
++    ------
++    ValueError
++        The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not
++        match its checksum, or it has none (written by an earlier build).
++
+     Notes
+     -----
+     A block matrix's children are read from the directory its manifest names; a missing child,
+-    or one whose payload id is not the pinned one, raises (snapshots are never mixed).
++    or one whose payload id is not the pinned one, raises (snapshots are never mixed). `verify`
++    applies to every child.
+ 
+     Examples
+     --------
+@@ -182,6 +196,7 @@ def load(path: str | Path) -> Any:
+     pc.save(pc.matrix(((1.0, 2.0), (3.0, 4.0))), "A.pycauset")
+     A2 = pc.load("A.pycauset")
+     assert A2.shape == (2, 2)
++    A3 = pc.load("A.pycauset", verify=False)  # O(1): the payload is not read
+ 
+     See Also
+     --------
+@@ -190,7 +205,7 @@ def load(path: str | Path) -> Any:
+     """
+     _debug(f"load {path}")
+     with _debug_time(f"load <- {path}"):
+-        return _persistence.load(path, deps=_PERSISTENCE_DEPS)
++        return _persistence.load(path, deps=_PERSISTENCE_DEPS, verify=verify)
+ 
+ 
+ def _array_to_pycauset(arr: Any) -> Any:
+@@ -410,7 +425,8 @@ def convert_file(
+     Raises
+     ------
+     ValueError
+-        A format is not one of the three, or cannot be inferred from the suffix.
++        A format is not one of the three, or cannot be inferred from the suffix, or a `.pycauset`
++        source fails `load`'s checks (its payload does not match its checksum, as `load`).
+     TypeError
+         `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype).
+ 
+diff --git a/python/pycauset/_internal/persistence.py b/python/pycauset/_internal/persistence.py
+index 86dfb1a..3d295ba 100644
+--- a/python/pycauset/_internal/persistence.py
++++ b/python/pycauset/_internal/persistence.py
+@@ -563,9 +563,10 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
+             meta.pop("derived", None)
+             del meta["derived_engine"]
+             derived_objects = []
+-        if "derived_engine" in meta:
+-            # The payload's checksum: load trusts the derived values only for these bytes.
+-            meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
++        # The payload's checksum, in every file: load verifies the payload against it (a flipped
++        # bit loaded silently as another matrix, or another causal set), and trusts the derived
++        # values only for these bytes. One read of the payload just written.
++        meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
+         if derived_objects:
+             end = payload_offset + payload_length
+             entries = []
+@@ -655,8 +656,9 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
+                 pass
+ 
+ 
+-def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
+-    """Load a matrix or vector from a file (new single-file container only)."""
++def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = True) -> Any:
++    """Load a matrix or vector from a file (new single-file container only); `verify` checks
++    the payload against its saved checksum (one read of it)."""
+     path = Path(path)
+     if not path.exists():
+         raise FileNotFoundError(f"File not found: {path}")
+@@ -673,7 +675,7 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
+ 
+     if matrix_type == "BLOCK":
+         from .blockmatrix import BlockMatrix
+-        return _load_blockmatrix(path, metadata, deps=deps, BlockMatrix=BlockMatrix)
++        return _load_blockmatrix(path, metadata, deps=deps, BlockMatrix=BlockMatrix, verify=verify)
+ 
+     if "rows" not in metadata or "cols" not in metadata:
+         raise ValueError("invalid file: missing rows/cols in typed metadata")
+@@ -730,6 +732,21 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
+     if is_conjugated:  # _open_storage applies the transpose (and factor) itself
+         obj._restore_conjugated()
+ 
++    # The payload against the checksum saved with it: one flipped bit loaded without error as
++    # another matrix (a causal set: another, usually not transitive, order). One read of the
++    # payload; verify=False skips it (a file larger than RAM, opened for a few rows). Identity
++    # matrices and unit vectors have no payload (their metadata has its CRC).
++    saved = metadata.get("payload_checksum")
++    checksum = None
++    if verify and structure not in ("identity", "unit_vector"):
++        if not isinstance(saved, str):
++            raise ValueError(f"invalid file: {path} has no payload checksum (written by an earlier build); "
++                             "load(path, verify=False) opens it unchecked")
++        checksum = format(int(deps.native._payload_checksum(obj)), "016x")
++        if checksum != saved:
++            raise ValueError(f"invalid file: the payload of {path} does not match its checksum (changed or "
++                             "damaged since it was saved); load(path, verify=False) opens it as it is")
++
+     derived = metadata.get("derived")
+     derived_objects = metadata.get("derived_objects")
+     if (
+@@ -738,10 +755,12 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
+         and metadata.get("derived_engine") == _engine_stamp(deps.native)
+     ):
+         # Only for the bytes they were computed from: a payload edited outside PyCauset (an
+-        # np.memmap in r+ mode) served the old determinant. One O(n^2) read,
+-        # against the O(n^3) a saved determinant spares; files without a checksum are not trusted.
+-        saved = metadata.get("payload_checksum")
+-        if saved is not None and saved == format(int(deps.native._payload_checksum(obj)), "016x"):
++        # np.memmap in r+ mode) served the old determinant. One O(n^2) read (none more when
++        # verified above), against the O(n^3) a saved determinant spares; files without a
++        # checksum are not trusted.
++        if checksum is None and saved is not None:
++            checksum = format(int(deps.native._payload_checksum(obj)), "016x")
++        if saved is not None and saved == checksum:
+             if derived:
+                 deps.native._derived_cache_import(obj, derived)
+             # Sections: each part mapped and checked against its own checksum; an
+@@ -949,7 +968,8 @@ def _blocks_dir_of(path: Path, manifest: dict[str, Any]) -> Path:
+     return path.parent / name
+ 
+ 
+-def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: PersistenceDeps, BlockMatrix: Any) -> Any:
++def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: PersistenceDeps, BlockMatrix: Any,
++                      verify: bool) -> Any:
+     manifest = metadata.get("block_manifest")
+     if not isinstance(manifest, dict):
+         raise ValueError("invalid BLOCK file: missing block_manifest")
+@@ -993,7 +1013,7 @@ def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: Persistence
+                 if actual_uuid != expected_uuid:
+                     raise ValueError("invalid BLOCK file: child payload_uuid mismatch (snapshot violated)")
+ 
+-            out_row.append(load(child_path, deps=deps))
++            out_row.append(load(child_path, deps=deps, verify=verify))
+         grid.append(out_row)
+ 
+     obj = BlockMatrix(grid)
+diff --git a/python/pycauset/causet.py b/python/pycauset/causet.py
+index a449c96..9dde6b9 100644
+--- a/python/pycauset/causet.py
++++ b/python/pycauset/causet.py
+@@ -435,10 +435,11 @@ class CausalSet:
+         _pycauset.save(self, Path(path))
+ 
+     @staticmethod
+-    def load(path: str | os.PathLike) -> 'CausalSet':
+-        """Load a CausalSet from the single-file `.pycauset` container."""
++    def load(path: str | os.PathLike, *, verify: bool = True) -> 'CausalSet':
++        """Load a CausalSet from the single-file `.pycauset` container (`verify`: as
++        `pycauset.load`, the causal matrix checked against the checksum saved with it)."""
+         import pycauset as _pycauset
+-        obj = _pycauset.load(Path(path))
++        obj = _pycauset.load(Path(path), verify=verify)
+         if not isinstance(obj, CausalSet):
+             raise ValueError("file did not contain a CausalSet")
+         return obj
+diff --git a/tests/engine/test_regressions.py b/tests/engine/test_regressions.py
+index cf75f5b..c04816d 100644
+--- a/tests/engine/test_regressions.py
++++ b/tests/engine/test_regressions.py
+@@ -2793,8 +2793,10 @@ def test_3_9_C3_saved_derived_values_are_checked_against_the_payload(tmp_path):
+     mm[0, 0] = 1000.0
+     mm.flush()
+     del mm
++    with pytest.raises(ValueError, match="does not match its checksum"):
++        pc.load(p)  # verified by default
+     with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):
+-        B = pc.load(p)
++        B = pc.load(p, verify=False)
+     a[0, 0] = 1000.0
+     with warnings.catch_warnings():
+         warnings.simplefilter("error")
+@@ -8069,3 +8071,31 @@ def test_links_of_an_order_that_is_not_transitive_raise():
+     c.C[int(i), int(j)] = False
+     with pytest.raises(ValueError, match="not transitive"):
+         c.links()
++
++
++def test_load_checks_the_payload_against_its_checksum(tmp_path):
++    # One flipped bit of a .pycauset payload loaded without error as another matrix (a causal
++    # set: another, usually not transitive, order); only the header and metadata had CRCs.
++    # save writes a checksum of the payload, load checks it; verify=False opens it unchecked.
++    from pycauset._internal import persistence
++
++    c = pc.causet(n=200, seed=4)
++    p = tmp_path / "c.pycauset"
++    c.save(p)
++    ref = to_np(c.C)
++    offset = persistence._read_active_slot_and_typed_metadata(p)[0]["payload_offset"]
++    raw = bytearray(p.read_bytes())
++    raw[offset + 5] ^= 0x10  # row 0's sixth byte: one relation of element 0
++    p.write_bytes(bytes(raw))
++    for load in (pc.load, pc.CausalSet.load):
++        with pytest.raises(ValueError, match="does not match its checksum"):
++            load(p)
++    with pytest.raises(ValueError, match="does not match its checksum"):
++        pc.convert_file(p, tmp_path / "c2.pycauset")
++    bad = pc.CausalSet.load(p, verify=False)
++    assert (to_np(bad.C) != ref).sum() == 1
++    for obj in (pc.matrix(np.arange(12.0).reshape(3, 4)), pc.vector([1, 2, 3]), pc.IdentityMatrix(3),
++                pc.TriangularMatrix(5, dtype="int16"), pc.matrix(np.ones((3, 3)) * (1 + 1j)).T):
++        q = tmp_path / "m.pycauset"
++        pc.save(obj, q)
++        np.testing.assert_array_equal(to_np(pc.load(q)), to_np(obj))

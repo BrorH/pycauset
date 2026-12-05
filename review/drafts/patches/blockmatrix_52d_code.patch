@@ -1,0 +1,126 @@
+diff --git a/documentation/guides/Matrix Guide.md b/documentation/guides/Matrix Guide.md
+index a5cbed7..a7d3f3b 100644
+--- a/documentation/guides/Matrix Guide.md
++++ b/documentation/guides/Matrix Guide.md
+@@ -64,10 +64,10 @@ C = pc.causal_matrix(100)
+ 
+ ## Block matrices
+ 
+-> **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
+-> `@`, transposes, slicing, `svd` and save / load, but they are not tested to the standard of
+-> the rest of the library: most linear algebra, reductions, comparisons and `copy` / `astype`
+-> are absent. Use a plain matrix for results you rely on.
++> **Experimental in Release 1.** Block matrices work for construction, element access,
++> `+ - * /`, `@`, comparisons, transposes, slicing and save / load, but they are not tested to
++> the standard of the rest of the library: linear algebra, reductions and `copy` / `astype` are
++> absent (the list is below). Use a plain matrix for results you rely on.
+ 
+ ### Goal
+ 
+@@ -134,6 +134,24 @@ is `IndexError`.
+ - Staleness: thunks pin their inputs (a leaf's storage version, a grid's `set_block` count);
+   writing a leaf or calling `set_block` makes them stale. Stale thunks raise on access (no
+   auto-recompute).
++- Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) give a bool block matrix, element by element.
++
++### What a block matrix does not do
++
++A block matrix offers only the operations above. Not offered (each raises):
++
++- the linear algebra and reduction functions: `eigh`, `eig`, `eigvals`, `svd`, `svdvals`,
++  `det`, `slogdet`, `inv`, `pinv`, `solve`, `lstsq`, `qr`, `lu`, `cholesky`, `cond`,
++  `matrix_rank`, `trace`, `norm`, `sum`, `min`, `max`, `materialize` and the other functions
++  that take one matrix raise `TypeError` ("does not take a BlockMatrix"): a block matrix is
++  never densified behind your back. Convert it explicitly when it fits in memory:
++  `pc.matrix(np.asarray(BM))`. `outer`, `cross` and `vecdot` take vectors and raise for it as
++  for any matrix (`pc.matrix_power(BM, k)` does work: repeated block `@`);
++- element and slice assignment (`BM[i, j] = x`; replace a whole block with `set_block`);
++- the methods of the engine's matrices: `copy`, `astype`, `sum`, `max`, `min`, `trace`,
++  `fill`, `len(BM)`, iteration, `abs(BM)`, `BM ** k`, `&` / `|` / `^` / `~`, `BM[i]` and
++  `BM[i, :]` (index both axes with slices: `BM[i:i + 1, :]`);
++- vector operands (`BM @ v` raises `TypeError`; use an n x 1 matrix).
+ 
+ ### Saving and loading
+ 
+diff --git a/documentation/internals/Block Matrices.md b/documentation/internals/Block Matrices.md
+index 46721b7..38e3cd6 100644
+--- a/documentation/internals/Block Matrices.md
++++ b/documentation/internals/Block Matrices.md
+@@ -163,6 +163,15 @@ compute once and reuse the cached block.
+   term computes in it (or wider, for an integer term whose values need it), and the sum is
+   the engine's addition of the terms.
+ 
++### What is not offered
++
++The functions that take one matrix (linear algebra, reductions, `materialize`) and `svd`,
++`svdvals`, `solve`, `lstsq` refuse a `BlockMatrix` with `TypeError` (`ops._refuse_block`):
++it is never densified implicitly. `outer`, `cross` and `vecdot` refuse it as a matrix. No
++element or slice assignment, `copy`, `astype`, reductions as methods, `len`, iteration,
++`abs`, `**`, bitwise operators, or vector operands. The user-facing list is in the
++[[guides/Matrix Guide|Matrix Guide]].
++
+ ## IO accelerator integration
+ 
+ Orchestrated evaluation performs best-effort IO hints:
+diff --git a/python/pycauset/_internal/ops.py b/python/pycauset/_internal/ops.py
+index d81dc4f..ed890a4 100644
+--- a/python/pycauset/_internal/ops.py
++++ b/python/pycauset/_internal/ops.py
+@@ -183,6 +183,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
+     dtype, structure and view (it was pinv(a) @ b: the same answer, 1.5x slower; before that
+     the normal equations).
+     """
++    _refuse_block(a, b)
+     native = (deps.native.MatrixBase, deps.native.VectorBase)
+     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
+     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
+@@ -232,14 +233,19 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
+     the caller converts it explicitly."""
+     if isinstance(a, deps.native.MatrixBase):
+         return a
+-    from .blockmatrix import BlockMatrix
++    _refuse_block(a)
++    return deps.Matrix(deps.np_module.asarray(a))
++
+ 
+-    if isinstance(a, BlockMatrix):
++def _refuse_block(*operands: Any) -> None:
++    """A BlockMatrix operand raises TypeError: it is not converted behind the caller's back (it
++    may be far larger than RAM). svd, svdvals, solve and lstsq densified one through
++    np.asarray while the other functions refused it."""
++    if any(_is_block(x) for x in operands):
+         raise TypeError(
+             "this operation does not take a BlockMatrix; convert it explicitly with "
+             "pc.matrix(np.asarray(block_matrix)) if it fits in memory"
+         )
+-    return deps.Matrix(deps.np_module.asarray(a))
+ 
+ 
+ # Eigen decompositions, Cholesky, QR and pinv run in the engine (math/LinearAlgebra.cpp,
+@@ -433,7 +439,7 @@ def _engine_vector(x: Any, *, deps: OpsDeps) -> Any:
+     matrix raises: outer/cross/vecdot take vectors."""
+     if isinstance(x, deps.native.VectorBase):
+         return x
+-    if isinstance(x, deps.native.MatrixBase):
++    if isinstance(x, deps.native.MatrixBase) or _is_block(x):  # a BlockMatrix was flattened
+         raise TypeError("expected a vector, got a matrix")
+     import pycauset  # the public constructor (every dtype); the package is loaded by now
+ 
+@@ -481,8 +487,7 @@ def qr(a: Any, mode: str = 'reduced', *, deps: OpsDeps) -> Any:
+ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, deps: OpsDeps) -> Any:
+     """SVD with NumPy's signature and shapes, computed by the engine (?gesdd) for every dtype,
+     structure and view; no NumPy fallback."""
+-    if not isinstance(a, deps.native.MatrixBase):
+-        a = deps.Matrix(deps.np_module.asarray(a))
++    a = _engine_matrix(a, deps=deps)
+     u, s, vt = deps.native.svd(a, bool(full_matrices), bool(compute_uv))
+     if not compute_uv:  # singular values only (?gesdd job 'N')
+         return s
+@@ -502,6 +507,7 @@ def solve(a: Any, b: Any, *, deps: OpsDeps) -> Any:
+     The engine writes structured/viewed operands out and runs LAPACK ?gesv. There is
+     no NumPy fallback: an engine error is the answer.
+     """
++    _refuse_block(a, b)
+     native = (deps.native.MatrixBase, deps.native.VectorBase)
+     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
+     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)

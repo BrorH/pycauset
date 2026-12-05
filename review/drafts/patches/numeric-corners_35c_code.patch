@@ -1,0 +1,49 @@
+diff --git a/src/math/Conversions.cpp b/src/math/Conversions.cpp
+--- a/src/math/Conversions.cpp
++++ b/src/math/Conversions.cpp
+@@ -267,7 +267,7 @@
+ }
+ }  // namespace
+ 
+-std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
++static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt, Keep keep) {
+     const uint64_t rows = a.rows(), cols = a.cols();
+     // An unmaterialized real closure into a dense real result: from the bits (closure_dense).
+     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
+@@ -621,7 +621,36 @@
+     // Multiplying by one in the target type is an exact conversion (ints, floats, complex).
+     return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1), keep == Keep::Structure);
+ }
+ 
++// Keep::Structure keeps the class of a packed source (a triangle, the symmetric family, a
++// diagonal; not a window, whose values need not have it, nor an identity, which stores nothing).
++// The conversions above without a typed structured kernel wrote it out dense: every
++// half-precision target, and the complex views of the packed classes (2 * D of a complex
++// diagonal, T.T of a complex_float16 triangle, every view of a Hermitian matrix), so copy(),
++// materialize() and astype() lost the class. A packed class's logical values have its structure
++// (the class invariant): the dense result is packed back into the class (a transposed triangle as
++// the upper one of its transpose, then the flag). Only where the target dtype has the class: the
++// source's own dtype, complex to complex, real float to real float.
++std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
++    auto out = convert_body(a, dt, keep);
++    const Structure st = a.get_structure();
++    const DataType in = a.get_data_type();
++    const bool has_class = dt == in || (is_complex_dtype(dt) && is_complex_dtype(in)) ||
++                           (is_real_float_dtype(dt) && is_real_float_dtype(in));
++    if (keep != Keep::Structure || !out || !has_class || dt == DataType::BIT || out->get_structure() == st ||
++        st == Structure::DENSE || st == Structure::IDENTITY || a.is_subview() ||
++        dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr)
++        return out;
++    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&a);
++    const bool hd = st == Structure::TRIANGULAR && tri && tri->has_diagonal();
++    if (st == Structure::TRIANGULAR && a.is_transposed()) {
++        auto packed = pack_as(*out->transpose(), st, hd);
++        packed->set_transposed(true);
++        return packed;
++    }
++    return pack_as(*out, st, hd);
++}
++
+ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
+     debug_trace::set_last("write_out");
+     return convert(a, a.get_data_type(), Keep::Dense);

@@ -1,0 +1,28 @@
+diff --git a/python/pycauset/_internal/blockmatrix.py b/python/pycauset/_internal/blockmatrix.py
+index 00d39a9..d575265 100644
+--- a/python/pycauset/_internal/blockmatrix.py
++++ b/python/pycauset/_internal/blockmatrix.py
+@@ -407,10 +407,23 @@ class BlockMatrix:
+     def version(self) -> int:
+         return int(self._version)
+ 
++    def _block_index(self, r: Any, c: Any) -> tuple[int, int]:
++        """A block's (row, column) in the grid, negative from the end as for elements. Out of
++        range is IndexError naming the grid (it was Python's "list index out of range")."""
++        if isinstance(r, bool) or isinstance(c, bool):
++            raise IndexError("boolean block indices are not supported")
++        r, c = operator.index(r), operator.index(c)
++        nr, nc = self.block_rows, self.block_cols
++        if not (-nr <= r < nr and -nc <= c < nc):
++            raise IndexError(f"block index ({r}, {c}) is out of range for a {nr} x {nc} block grid")
++        return r % nr, c % nc
++
+     def get_block(self, r: int, c: int) -> Any:
++        r, c = self._block_index(r, c)
+         return self._blocks[r][c]
+ 
+     def set_block(self, r: int, c: int, block: Any) -> None:
++        r, c = self._block_index(r, c)
+         shape = _safe_rows_cols(block)
+         if shape is None:
+             raise TypeError("set_block expects a matrix-like block")

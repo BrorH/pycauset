@@ -1,0 +1,338 @@
+diff --git a/documentation/docs/classes/spacetime/pycauset.CausalSet.md b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+index 07e9a71..9badb67 100644
+--- a/documentation/docs/classes/spacetime/pycauset.CausalSet.md
++++ b/documentation/docs/classes/spacetime/pycauset.CausalSet.md
+@@ -60,7 +60,7 @@ The spacetime used for sprinkling.
+ def seed(self) -> int | None
+ ```
+ 
+-The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. `None` for a set built from a matrix alone. The repr shows it.
++The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. For a random synthetic order (`pc.synthetic.transitive_percolation`, `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again (not kept by `save` / `load`). `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
+ 
+ ## Methods
+ 
+diff --git a/documentation/docs/functions/pycauset.synthetic.md b/documentation/docs/functions/pycauset.synthetic.md
+index bf9c360..1534e92 100644
+--- a/documentation/docs/functions/pycauset.synthetic.md
++++ b/documentation/docs/functions/pycauset.synthetic.md
+@@ -9,7 +9,6 @@ from pycauset import synthetic
+ c = synthetic.chain(100)            # the total order
+ c = synthetic.antichain(100)        # the empty order
+ c = synthetic.transitive_percolation(0.4, 100, seed=1)
+-c = synthetic.random_dag_order(0.4, 100, seed=1)
+ c = synthetic.product_order((2, 3)) # a grid poset
+ c = synthetic.poset([(0, 1), (1, 2)])
+ ```
+@@ -20,13 +19,33 @@ c = synthetic.poset([(0, 1), (1, 2)])
+ | :-- | :-- |
+ | `chain(n)` | The total order `0 < 1 < … < n-1`. |
+ | `antichain(n)` | The empty order (no relations). |
+-| `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order. |
+-| `random_dag_order(p, n, seed=None)` | Random acyclic upper-triangular edges + transitive closure. |
+-| `product_order(dims)` | The grid poset (product of chains). |
+-| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`. |
++| `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order: every pair `i < j` related with probability `p`, independently, then transitively closed. |
++| `random_dag_order(p, n, seed=None)` | Another name for `transitive_percolation` (the same model, also called the random graph order): the same arguments give the same set. |
++| `product_order(dims)` | The grid poset (product of chains): an element per grid point, labelled in row-major order, `a < b` when every coordinate of `a` is at most that of `b`. `product_order(())` is the one-element set. |
++| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`, an index that is not an integer (a bool included) `TypeError`. |
+ 
+ Each generator applies the transitive closure internally and returns a validated `CausalSet`.
+ 
++## Arguments
++
++- Sizes (`n`, the entries of `dims`) are non-negative integers: a negative one raises
++  `ValueError`, a float or a bool `TypeError`.
++- `p` is a probability: outside `[0, 1]` or nan raises `ValueError`, a non-number `TypeError`.
++- `seed` is taken as by [[docs/functions/pycauset.causet.md|pycauset.causet]]: an integer
++  (`0 .. 2**64 - 1`, Python's or NumPy's), a string (hashed) or `None` (a fresh one, drawn from
++  Python's `random`). The set keeps the integer as `c.seed`, so
++  `transitive_percolation(p, n, seed=c.seed)` makes it again.
++
++## Cost
++
++Every generator but `antichain` builds its order as a dense `n x n` NumPy bool array (`n²`
++bytes: 100 MB at `n = 10,000`, 10 GB at `n = 100,000`) before the engine stores it as bits, and
++the result is validated (its length-2 paths counted, a product of the order with itself). The
++transitive closure takes `O(n · relations drawn)` steps (`transitive_percolation(0.01, 5000)`:
++about 0.4 s; with `p = 0.3`: about 10 s). The generators are meant for orders of up to some
++thousands of elements; larger causal sets come from sprinkling
++([[docs/functions/pycauset.causet.md|pycauset.causet]]).
++
+ ## See also
+ 
+ - [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]
+diff --git a/python/pycauset/causet.py b/python/pycauset/causet.py
+index 392db58..e61b372 100644
+--- a/python/pycauset/causet.py
++++ b/python/pycauset/causet.py
+@@ -74,6 +74,21 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
+         )
+ 
+ 
++def _resolve_seed(seed) -> int:
++    """The integer a seed stands for (one rule for sprinkling and the random synthetic orders):
++    an integer as it is (0 .. 2**64 - 1; a NumPy integer too), None a fresh one from `random`,
++    anything else `random` takes (a string, bytes, a float) hashed to one."""
++    if isinstance(seed, _np.integer):
++        seed = int(seed)  # `random` refuses NumPy integers (the synthetic orders took them)
++    if isinstance(seed, int):
++        if not isinstance(seed, bool) and not 0 <= seed < 2**64:
++            raise ValueError(f"an integer seed must be between 0 and 2**64 - 1, got {seed}")
++        return seed
++    if seed is None:
++        return random.randint(0, 2**63 - 1)
++    return random.Random(seed).randint(0, 2**63 - 1)
++
++
+ class CausalSet:
+     def __init__(
+         self,
+@@ -113,6 +128,7 @@ class CausalSet:
+         # matrix alone has none: its coordinates were regenerated from a random seed and the
+         # default diamond, unrelated to the order.
+         self._embedded = matrix is None or (spacetime is not None and seed is not None)
++        self._seed_kept = self._embedded  # also True for a random synthetic order (its generator's seed)
+ 
+         # Arguments are checked here, in words: a float n was truncated, a string converted, a
+         # density next to n ignored, and a negative n or seed surfaced as the binding's
+@@ -132,22 +148,15 @@ class CausalSet:
+                 raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
+         if density is not None and not (isinstance(density, (int, float)) and 0 < density < float("inf")):
+             raise ValueError(f"density must be a positive finite number, got {density!r}")
+-        if isinstance(seed, int) and not isinstance(seed, bool) and not 0 <= seed < 2**64:
+-            raise ValueError(f"an integer seed must be between 0 and 2**64 - 1, got {seed}")
+-
+-        # --- Spacetime Setup ---
+-        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
+ 
+         # --- Seed Setup ---
+         if seed is None and matrix is not None:
+             self._seed = 0  # nothing to seed (and the user's `random` stream stays untouched)
+-        elif seed is None:
+-            self._seed = random.randint(0, 2**63 - 1)
+-        elif isinstance(seed, int):
+-            self._seed = seed
+         else:
+-            rng = random.Random(seed)
+-            self._seed = rng.randint(0, 2**63 - 1)
++            self._seed = _resolve_seed(seed)
++
++        # --- Spacetime Setup ---
++        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
+ 
+         # --- N / Density Setup ---
+         if n is None and density is None and matrix is not None and hasattr(matrix, "rows"):
+@@ -216,8 +225,10 @@ class CausalSet:
+     def seed(self):
+         """The integer seed of the sprinkle (the one given, the one a string seed stands for,
+         or the one drawn when none was given): `pc.causet(n=..., spacetime=..., seed=c.seed)`
+-        makes the same set again. None for a set built from a matrix alone."""
+-        return self._seed if self._embedded else None
++        makes the same set again. For a random synthetic order (`pycauset.synthetic`), its
++        generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
++        a set built from a matrix alone and for the other synthetic orders."""
++        return self._seed if self._seed_kept else None
+ 
+     def validate(self) -> None:
+         """Validate that the causal order is a strict partial order.
+@@ -381,7 +392,7 @@ class CausalSet:
+         return plot_causal_matrix(self, **kwargs)
+ 
+     def __repr__(self):
+-        seed = f" seed={self._seed}" if self._embedded else ""
++        seed = f" seed={self._seed}" if self._seed_kept else ""
+         return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"
+ 
+     def __len__(self):
+diff --git a/python/pycauset/synthetic.py b/python/pycauset/synthetic.py
+index 1f86c46..3439ec4 100644
+--- a/python/pycauset/synthetic.py
++++ b/python/pycauset/synthetic.py
+@@ -3,90 +3,151 @@
+ These build valid causal orders directly (no continuum geometry), for testing,
+ pedagogy, and null models. Every generator returns a `CausalSet` whose order passes
+ `validate()` (reflexive-free, antisymmetric, transitive).
++
++Cost: every generator but `antichain` builds its order as a dense n x n NumPy bool array
++(n^2 bytes: 100 MB at n = 10,000, 10 GB at n = 100,000) before the engine stores it as bits,
++and the order is validated (its length-2 paths counted). They are meant for orders of up to
++some thousands of elements; sprinkle (`pycauset.causet`) for larger sets.
+ """
+ 
+ from __future__ import annotations
+ 
++import math
++import numbers
+ import operator
+ 
+ import numpy as np
+ 
+-from .causet import CausalSet
++from .causet import CausalSet, _resolve_seed
++
++
++def _size(n, what: str = "n") -> int:
++    """A size argument: a non-negative integer, checked here so the message names the argument
++    (NumPy's would be "negative dimensions are not allowed")."""
++    if isinstance(n, (bool, np.bool_)):
++        raise TypeError(f"{what} must be an integer, not bool ({n!r})")
++    try:
++        n = operator.index(n)
++    except TypeError:
++        raise TypeError(f"{what} must be an integer, not {type(n).__name__} ({n!r})") from None
++    if n < 0:
++        raise ValueError(f"{what} must not be negative, got {n}")
++    return n
++
++
++def _probability(p) -> float:
++    """A probability: a real number in [0, 1] (unchecked, p = 2 would relate every pair and
++    p = -1 or nan none)."""
++    if isinstance(p, (bool, np.bool_)) or not isinstance(p, numbers.Real):
++        raise TypeError(f"p must be a real number, not {type(p).__name__} ({p!r})")
++    if not 0.0 <= p <= 1.0:  # nan fails both comparisons
++        raise ValueError(f"p must be a probability between 0 and 1, got {p!r}")
++    return float(p)
+ 
+ 
+ def _transitive_closure(C: np.ndarray) -> np.ndarray:
+-    """Reflexive-free transitive closure of an upper-triangular boolean matrix."""
+-    out = np.asarray(C, dtype=bool).copy()
+-    n = out.shape[0]
+-    for k in range(n):
+-        out |= out[:, k, None] & out[None, k, :]
+-    return np.triu(out, 1)
++    """Transitive closure of a strictly upper-triangular boolean matrix of direct relations.
++
++    Rows from the last up: row i's closure is its direct successors and their (already closed)
++    rows, O(n * relations) where Floyd-Warshall takes O(n^3).
++    """
++    C = np.asarray(C, dtype=bool)
++    out = C.copy()
++    for i in range(C.shape[0] - 2, -1, -1):
++        succ = np.flatnonzero(C[i])
++        if succ.size:
++            out[i] |= out[succ].any(axis=0)
++    return out
+ 
+ 
+-def _causet(C: np.ndarray) -> CausalSet:
+-    """Wrap a dense (n, n) upper-triangular boolean order in a validated CausalSet."""
++def _causet(C: np.ndarray, seed: int | None = None) -> CausalSet:
++    """Wrap a dense (n, n) upper-triangular boolean order in a validated CausalSet; a random
++    order keeps its generator's seed (`CausalSet.seed`)."""
+     import pycauset as pc
+ 
+     C = np.asarray(C, dtype=bool)
+     n = C.shape[0]
+-    return CausalSet(n=n, matrix=pc.causal_matrix(C), validate=True)
++    c = CausalSet(n=n, matrix=pc.causal_matrix(C), validate=True)
++    if seed is not None:
++        c._seed, c._seed_kept = seed, True
++    return c
+ 
+ 
+ def chain(n: int) -> CausalSet:
+     """The total order ``0 < 1 < ... < n-1``."""
++    n = _size(n)
+     return _causet(np.triu(np.ones((n, n), dtype=bool), 1))
+ 
+ 
+ def antichain(n: int) -> CausalSet:
+     """The empty order (no relations)."""
+-    return _causet(np.zeros((n, n), dtype=bool))
+-
++    import pycauset as pc
+ 
+-def _random_dag(p: float, n: int, seed) -> CausalSet:
+-    rng = np.random.default_rng(seed)
+-    C = np.zeros((n, n), dtype=bool)
+-    for i in range(n):
+-        for j in range(i + 1, n):
+-            if rng.random() < p:
+-                C[i, j] = True
+-    return _causet(_transitive_closure(C))
++    n = _size(n)
++    # The empty bit triangle (n^2 / 8 bytes; no NumPy array), an order by definition.
++    return CausalSet(n=n, matrix=pc.causal_matrix(n, populate=False), validate=False)
+ 
+ 
+ def transitive_percolation(p: float, n: int, seed=None) -> CausalSet:
+-    """Random causet from bond percolation on a total order (the classical model)."""
+-    return _random_dag(p, n, seed)
++    """Random causet from bond percolation on a total order (the classical model).
++
++    Every pair ``i < j`` of ``0 .. n - 1`` is related with probability ``p``, independently,
++    then the order is transitively closed. ``seed`` is an integer (0 .. 2**64 - 1, Python's or
++    NumPy's), a string (hashed, as `pycauset.causet` does) or None (a fresh one); the set keeps
++    it as ``seed``, so ``transitive_percolation(p, n, seed=c.seed)`` makes ``c`` again.
++    """
++    p, n, seed = _probability(p), _size(n), _resolve_seed(seed)
++    rng = np.random.default_rng(seed)
++    C = np.zeros((n, n), dtype=bool)
++    for i in range(n):  # row by row: the same draws, in the same order, as pair by pair
++        C[i, i + 1:] = rng.random(n - i - 1) < p
++    return _causet(_transitive_closure(C), seed=seed)
+ 
+ 
+ def random_dag_order(p: float, n: int, seed=None) -> CausalSet:
+-    """Random acyclic upper-triangular edges + transitive closure (the raw random causet)."""
+-    return _random_dag(p, n, seed)
++    """Random acyclic upper-triangular edges + transitive closure (the raw random causet).
++
++    The same model as `transitive_percolation` (also called the random graph order): the same
++    arguments give the same set.
++    """
++    return transitive_percolation(p, n, seed)
+ 
+ 
+ def product_order(dims) -> CausalSet:
+-    """The grid poset (product of chains)."""
+-    dims = tuple(int(d) for d in dims)
+-    n = int(np.prod(dims))
+-    coords = np.array(np.unravel_index(np.arange(n), dims)).T
+-    C = np.zeros((n, n), dtype=bool)
+-    for i in range(n):
+-        for j in range(i + 1, n):
+-            if np.all(coords[i] <= coords[j]) and np.any(coords[i] < coords[j]):
+-                C[i, j] = True
++    """The grid poset (product of chains): one element per point of the grid
++    ``range(dims[0]) x range(dims[1]) x ...``, labelled in row-major order, and ``a < b`` when
++    every coordinate of ``a`` is ``<=`` that of ``b`` (and ``a != b``). ``product_order(())`` is
++    the one-element set (the empty product)."""
++    dims = tuple(_size(d, "a chain length in dims") for d in dims)
++    n = math.prod(dims)
++    C = np.ones((n, n), dtype=bool)
++    if dims:
++        for x in np.unravel_index(np.arange(n), dims):  # one coordinate at a time
++            C &= x[:, None] <= x[None, :]
++    np.fill_diagonal(C, False)  # row-major labels: a < b implies label a < label b
+     return _causet(C)
+ 
+ 
++def _label(x) -> int:
++    """An element index in a relation: an integer, not a bool (operator.index takes True as 1)."""
++    if isinstance(x, (bool, np.bool_)):
++        raise TypeError(f"poset: an element is an integer index, not bool ({x!r})")
++    return operator.index(x)
++
++
+ def poset(relations, n=None) -> CausalSet:
+     """An explicit user order from a list of ``(i, j)`` pairs (transitively closed).
+ 
+     A pair ``(i, j)`` says element ``i`` precedes element ``j``. The labels must already be in
+     an order compatible with the relations: ``i < j`` in every pair (a causal matrix is
+     strictly upper triangular). A pair with ``i >= j``, or an index outside ``0 .. n - 1``,
+-    raises ``ValueError``; nothing is dropped.
++    raises ``ValueError``; nothing is dropped. An index that is not an integer (a bool
++    included) raises ``TypeError``.
+     """
+-    relations = [(operator.index(i), operator.index(j)) for i, j in relations]
++    relations = [(_label(i), _label(j)) for i, j in relations]
+     if n is None:
+         n = max((max(pair) for pair in relations), default=-1) + 1
+-    n = operator.index(n)
++    n = _size(n)
+     C = np.zeros((n, n), dtype=bool)
+     for i, j in relations:
+         if not (0 <= i < n and 0 <= j < n):

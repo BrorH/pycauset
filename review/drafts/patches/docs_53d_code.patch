@@ -1,0 +1,18 @@
+diff --git a/python/pycauset/__init__.py b/python/pycauset/__init__.py
+index d5ec802b..038c6c20 100644
+--- a/python/pycauset/__init__.py
++++ b/python/pycauset/__init__.py
+@@ -211,6 +211,13 @@ def __getattr__(name):
+         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
+ 
+ 
++def __dir__():
++    # dir() lists a module's globals; the native names reached through __getattr__ above
++    # (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) were missing from it, and
++    # so from tab completion, although __all__ names them.
++    return sorted(set(globals()) | set(__all__))
++
++
+ # Native symbols that are internal machinery, not public API. They stay reachable
+ # as `pycauset.<name>` (via __getattr__) but are excluded from `__all__` so
+ # `from pycauset import *` does not surface implementation details.

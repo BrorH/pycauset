@@ -1,0 +1,13 @@
+diff --git a/python/pycauset/_internal/api/methods.py b/python/pycauset/_internal/api/methods.py
+index eeb77e1..5ffd8cc 100644
+--- a/python/pycauset/_internal/api/methods.py
++++ b/python/pycauset/_internal/api/methods.py
+@@ -134,6 +134,8 @@ def _method_copy(self: Any) -> Any:
+     """An independent copy with the elements stored, the class kept (NumPy's ndarray.copy)."""
+     structure = _native._structure_of(self)
+     if structure in ("identity", "unit_vector"):  # stores nothing: a new view (its factor is its value)
++        if str(self.dtype) == "bool":  # `* 1` is int8 there; bool has no factor (the identity is I)
++            return IdentityMatrix(self.rows(), self.cols(), dtype="bool") if structure == "identity" else self & True
+         return self * 1
+     if isinstance(self, _native.VectorBase):
+         return _native._cast(self, str(self.dtype)) if str(self.dtype) != "bool" else self & True

@@ -1,0 +1,153 @@
+diff --git a/documentation/guides/Matrix Guide.md b/documentation/guides/Matrix Guide.md
+index a0895e6..0da5146 100644
+--- a/documentation/guides/Matrix Guide.md
++++ b/documentation/guides/Matrix Guide.md
+@@ -66,13 +66,14 @@ C = pc.causal_matrix(100)
+ 
+ > **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
+ > `@`, transposes, slicing, `svd` and save / load, but they are not tested to the standard of
+-> the rest of the library: integer results can wrap where a plain matrix widens or raises,
+-> and most linear algebra, reductions, comparisons and `copy` / `astype` are absent. Use a
+-> plain matrix for results you rely on.
++> the rest of the library: most linear algebra, reductions, comparisons and `copy` / `astype`
++> are absent. Use a plain matrix for results you rely on.
+ 
+ ### Goal
+ 
+-Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results can wrap, see the note above).
++Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results follow the engine's rule, below).
++
++Integer results follow the engine's rule (DType System §5.1): they never wrap, and a block whose values need it evaluates in a wider dtype (int8 blocks of 100: `B + B` is int16, 200). A result's `dtype` is the one its operands' dtypes give until it is evaluated (an element read, `np.asarray`, `pc.save`), then the promotion of its blocks' dtypes, which may be wider (each block's integer dtype is sized by that block's values). An operation with a float32 grid takes such a result in the dtype it had when the operation was created: `(B @ B) + F` with a float32 `F` computes in float32 if `B @ B` was not evaluated yet, in float64 if it was and its blocks are int32 or wider.
+ 
+ ### Minimal example
+ 
+diff --git a/documentation/internals/Block Matrices.md b/documentation/internals/Block Matrices.md
+index 7bfdb28..a0278d2 100644
+--- a/documentation/internals/Block Matrices.md
++++ b/documentation/internals/Block Matrices.md
+@@ -1,7 +1,7 @@
+ ﻿# Block Matrices
+ 
+-**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps and the
+-integer wrap are in review/VERIFY.md (entries 40, 52) and the Matrix Guide says so to users.
++**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps are in
++review/VERIFY.md (entry 52) and the Matrix Guide says so to users.
+ 
+ Block matrices provide a **storage-first** way to represent a large matrix as a 2D grid of smaller matrices (“blocks”), potentially with heterogeneous dtypes.
+ 
+@@ -125,6 +125,21 @@ tile beside a float32 one computes in float32). The export (`np.asarray`, `to_nu
+ grid's dtype. A grid with a matrix-like leaf that has no PyCauset dtype is `"mixed"`, and its
+ tiles keep their own operations.
+ 
++Integer results: the engine chooses an integer result's dtype by its values (DType System
++§5.1), which the block layer does not know before evaluation. A `ThunkBlock`'s dtype is the
++one resolved from the operands' dtypes until it is evaluated, then its result's dtype, which
++may be wider (int8 blocks of 100: `B + B` is int8 before and int16 after); a grid's dtype
++promotes over these. An integer leaf is cast to an integer operation dtype only when that
++dtype holds it (the engine's promotion of the two is the operation's dtype); a wider leaf (an
++evaluated result) goes into the operation as it is. Float leaves and casts to a float dtype
++are unchanged: the float promotion is not monotone (float32 with int32 is float64, float32
++with float64 is float32), so skipping those casts put a float32 tile in a float64 grid. So no
++block result wraps: elements, the export and a save / load agree. (Results were cast and
++exported in the narrower dtype: `B + B` exported -56, and the 9th power of a block
++`chain(100)` was wrong in its elements.) An operation's dtype is resolved when it is created,
++from its operands' dtypes then: whether an integer operand was already evaluated can change
++it (`(B @ B) + F`, `F` float32: float32 if `B @ B` was not evaluated, float64 if it was int32).
++
+ ### Evaluation triggers (semi-lazy)
+ 
+ - Trigger evaluation of the minimal required block(s): element access, crossing the compute boundary, dense conversion (`np.asarray`), or persistence (`pycauset.save`).
+@@ -138,7 +153,8 @@ compute once and reuse the cached block.
+ 
+ - Fixed `k` order for `Σ_k A_ik @ B_kj`.
+ - The result dtype is the engine's matmul dtype of the two grids' dtypes (see above); every
+-  term computes in it, so the sum is in it too.
++  term computes in it (or wider, for an integer term whose values need it), and the sum is
++  the engine's addition of the terms.
+ 
+ ## IO accelerator integration
+ 
+diff --git a/python/pycauset/_internal/blockmatrix.py b/python/pycauset/_internal/blockmatrix.py
+index 7e7b0e3..83f0a80 100644
+--- a/python/pycauset/_internal/blockmatrix.py
++++ b/python/pycauset/_internal/blockmatrix.py
+@@ -49,6 +49,7 @@ def _leaf_operand(x: Any) -> Any:
+ 
+ _DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16",
+            "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
++_INTEGER_DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
+ 
+ 
+ def _np() -> Any:
+@@ -81,10 +82,20 @@ def _cast_leaf(x: Any, dtype: str | None) -> Any:
+     """An engine leaf converted to the operation's result dtype, in the engine (cast_to). Every
+     tile computes in the grid's result dtype, so a block result equals the same operation on the
+     assembled matrices; tiles promoted on their own (an int8 tile wrapped at 200 where the grid is
+-    float32). Nested grids cast their own leaves."""
++    float32). Nested grids cast their own leaves.
++
++    An integer leaf is never cast to an integer dtype that does not hold it: the engine widens
++    an integer result by its values (DType System §5.1), so an evaluated block can be wider than
++    the dtype resolved from the operands' dtypes; such a leaf goes in as it is and the engine's
++    rule applies to it (it was cast down and wrapped: the 9th power of a block chain(100)).
++    Only integer to integer: the float promotion is not monotone (float32 with int32 is
++    float64, float32 with float64 float32), so a float32 leaf of a float64 grid is cast up."""
+     pc = _get_pycauset()
+     if dtype is None or not isinstance(x, pc.MatrixBase) or x.dtype == dtype:
+         return x
++    leaf = str(x.dtype)
++    if leaf in _INTEGER_DTYPES and dtype in _INTEGER_DTYPES and _promote("add", leaf, dtype) != dtype:
++        return x
+     return pc._native._cast(x, dtype)
+ 
+ 
+@@ -255,7 +266,10 @@ class BlockMatrix:
+     @property
+     def dtype(self) -> str:
+         """One dtype for the grid: the engine's promotion over its leaves (as for the operands of
+-        an addition). It was "mixed", and every tile promoted on its own."""
++        an addition). It was "mixed", and every tile promoted on its own. An evaluated block
++        counts with its result's dtype; one not yet evaluated with the dtype its operation
++        resolves from the operands' dtypes, which the engine's integer rule may widen on
++        evaluation (DType System §5.1)."""
+         out: str | None = None
+         for row in self._blocks:
+             for blk in row:
+diff --git a/python/pycauset/_internal/thunks.py b/python/pycauset/_internal/thunks.py
+index dc523dc..2bc2756 100644
+--- a/python/pycauset/_internal/thunks.py
++++ b/python/pycauset/_internal/thunks.py
+@@ -35,7 +35,8 @@ class _VersionPin:
+ class ThunkBlock:
+     """Lazy block that evaluates to a concrete matrix-like object.
+ 
+-    - Its shape (and dtype) is known at construction.
++    - Its shape is known at construction; its dtype too, except that an integer result can
++      evaluate wider (`dtype`).
+     - It evaluates once (under a lock) and keeps the result.
+     - Staleness: the versions of its sources (engine storage versions, a grid's set_block count)
+       are pinned at construction; a changed one raises StaleThunkError.
+@@ -62,7 +63,7 @@ class ThunkBlock:
+         self._cols = int(cols)
+         self._compute = compute
+         self._label = str(label)
+-        self._dtype = dtype  # the operation's result dtype, known before evaluation
++        self._dtype = dtype  # the dtype resolved from the operands' dtypes, before evaluation
+ 
+         pins: list[_VersionPin] = []
+         for src in sources_for_staleness:
+@@ -91,6 +92,14 @@ class ThunkBlock:
+ 
+     @property
+     def dtype(self) -> str:
++        """The result's dtype once evaluated; before, the dtype the operation resolves from its
++        operands' dtypes. They differ for an integer result the engine widens by its values
++        (DType System §5.1: int8 100 + 100 is int16); the block layer cast and exported such a
++        result in the narrower dtype, so it wrapped."""
++        if self._cache is not None:
++            d = getattr(self._cache, "dtype", None)
++            if d is not None and not callable(d):
++                return str(d)
+         return self._dtype if self._dtype is not None else self._label
+ 
+     def _check_stale(self) -> None:

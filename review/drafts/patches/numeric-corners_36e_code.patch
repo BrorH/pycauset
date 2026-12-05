@@ -1,0 +1,17 @@
+diff --git a/src/math/Decompositions.cpp b/src/math/Decompositions.cpp
+index f84054f..cec4cfe 100644
+--- a/src/math/Decompositions.cpp
++++ b/src/math/Decompositions.cpp
+@@ -494,7 +494,11 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
+ double vector_norm(const VectorBase& v, double p) {
+     const auto x = abs_values(*as_row_matrix(v));
+     if (std::isinf(p)) {
+-        if (x.empty()) throw std::invalid_argument("norm: empty vector");
++        // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises (it raised for both).
++        if (x.empty()) {
++            if (p < 0) throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
++            return 0.0;
++        }
+         if (std::any_of(x.begin(), x.end(), [](double t) { return std::isnan(t); })) return std::nan("");  // as NumPy's max
+         return p > 0 ? *std::max_element(x.begin(), x.end()) : *std::min_element(x.begin(), x.end());
+     }
