@@ -1004,7 +1004,19 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                         std::memcpy(base + dst.get_row_offset(i), sp + i * cols + first, (cols - first) * sizeof(T));
                     });
                     if constexpr (S != Structure::TRIANGULAR) {
-                        for (uint64_t i = 0; i < n; ++i) dst.set(i, i, src.get(i, i));  // the diagonal checks
+                        for (uint64_t i = 0; i < n; ++i) {
+                            T d = src.get(i, i);
+                            // A Hermitian diagonal is real and a skew-Hermitian one imaginary. The
+                            // caller found the matrix to have the structure, within its tolerance
+                            // (pc.hermitian: the diagonal of G @ G.conj().T has imaginary parts of
+                            // rounding size); the part the structure excludes is dropped, as the
+                            // lower triangle is.
+                            if constexpr (requires { d.imag(); }) {
+                                if constexpr (S == Structure::HERMITIAN) d = T(std::complex<double>(static_cast<double>(d.real()), 0.0));
+                                if constexpr (S == Structure::SKEW_HERMITIAN) d = T(std::complex<double>(0.0, static_cast<double>(d.imag())));
+                            }
+                            dst.set(i, i, d);  // the diagonal checks
+                        }
                     }
                 } else {
                     for (uint64_t i = 0; i < n; ++i)

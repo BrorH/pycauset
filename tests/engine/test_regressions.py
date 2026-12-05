@@ -4579,7 +4579,8 @@ def test_symmetric_family_scalar_comparisons_from_the_stored_rows(dt):
             if kind == "antisymmetric" and dt.startswith("uint"):
                 continue
             M = pc.SymmetricMatrix(n, dtype=dt) if kind == "symmetric" else pc.AntiSymmetricMatrix(n, dtype=dt)
-            lo = -128 if dt == "int8" else (0 if dt.startswith("uint") else -50)
+            # (an antisymmetric matrix refuses the int8 minimum: it has no negative)
+            lo = (-128 if kind == "symmetric" else -127) if dt == "int8" else (0 if dt.startswith("uint") else -50)
             for i in range(n):
                 for j in range(i if kind == "symmetric" else i + 1, n):
                     v = rng.integers(lo, 50).item()
@@ -7880,3 +7881,74 @@ def test_slice_assignment_from_a_list_keeps_large_uint64_values():
     f = pc.vector(np.zeros(3))
     f[:] = [1.5, 2, True]
     assert to_np(f).tolist() == [1.5, 2.0, 1.0]
+
+
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64"])
+def test_antisymmetric_refuses_the_value_without_a_negative(dtype):
+    # The most negative integer has no negative in its dtype. An antisymmetric matrix stored
+    # it, and the mirrored element was -128 in an export, +128 in A - 1 and absent from max().
+    low = int(np.iinfo(dtype).min)
+    a = pc.AntiSymmetricMatrix(3, dtype=dtype)
+    with pytest.raises(OverflowError):
+        a[0, 1] = low
+    with pytest.raises(OverflowError):
+        a[2, 0] = low
+    a[0, 1] = low + 1
+    assert to_np(a)[1, 0] == -(low + 1) and to_np(a)[0, 1] == low + 1
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_hermitian_accepts_a_diagonal_real_within_rounding(dtype):
+    # pc.hermitian(G @ G.conj().T) raised "Diagonal of a Hermitian matrix must be real": the
+    # product's diagonal has imaginary parts of rounding size, the off-diagonal check had a
+    # tolerance and the diagonal none.
+    rng = np.random.default_rng(1)
+    g = (rng.standard_normal((40, 40)) + 1j * rng.standard_normal((40, 40))).astype(dtype)
+    h = g @ g.conj().T
+    h[3, 3] += 1e-6j * abs(h[3, 3])  # within the default rtol
+    m = pc.hermitian(h)
+    assert type(m).__name__ == "HermitianMatrix"
+    got = to_np(m)
+    assert np.all(got.diagonal().imag == 0)
+    want = np.triu(h, 1) + np.triu(h, 1).conj().T + np.diag(h.diagonal().real)
+    np.testing.assert_array_equal(got, want.astype(dtype))
+    bad = h.copy()
+    bad[5, 5] += 1j * abs(bad[5, 5])
+    with pytest.raises(ValueError, match="not Hermitian"):
+        pc.hermitian(bad)
+    s = pc._native._pack_as(pc.matrix(1j * h), "skew_hermitian") if hasattr(pc._native, "_pack_as") else None
+    assert s is None or np.all(to_np(s).diagonal().real == 0)
+
+
+def test_causal_set_arguments_are_checked_in_words():
+    # n = 2.5 was 2, n = "10" was 10, a density next to n was ignored, and a negative n or seed
+    # printed the binding's "incompatible function arguments"; past(50.7) was past(50) and
+    # is_chain([500]) on 100 elements was True.
+    for bad in (2.5, "10", None.__class__):
+        with pytest.raises(TypeError, match="n must be an integer"):
+            pc.causet(n=bad, seed=1)
+    with pytest.raises(ValueError, match="negative"):
+        pc.causet(n=-5, seed=1)
+    with pytest.raises(ValueError, match="not both"):
+        pc.causet(n=10, density=5.0, seed=1)
+    for bad in (-1.0, 0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="density"):
+            pc.causet(density=bad, seed=1)
+    for bad in (-1, 2**70):
+        with pytest.raises(ValueError, match="seed"):
+            pc.causet(n=10, seed=bad)
+    with pytest.raises(TypeError, match="spacetime"):
+        pc.causet(n=10, spacetime=4, seed=1)
+    with pytest.raises(TypeError, match="PyCauset matrix"):
+        pc.CausalSet(4, matrix=np.zeros((4, 4), bool))
+    cs = pc.causet(n=np.int64(100), seed=1)
+    assert cs.n == 100
+    assert np.array_equal(cs.past(-1), cs.past(99))
+    for call in (lambda: cs.past(50.7), lambda: cs.future("3")):
+        with pytest.raises(TypeError, match="integer index"):
+            call()
+    for call in (lambda: cs.past(100), lambda: cs.is_chain([500]), lambda: cs.is_antichain([0, 600]),
+                 lambda: cs.interval(0, 100)):
+        with pytest.raises(IndexError, match="out of range"):
+            call()
+    assert pc.causet(n=0, seed=1).n == 0

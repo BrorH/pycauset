@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 
 #include <algorithm>
 #include <complex>
@@ -127,6 +128,7 @@ public:
     void set(uint64_t i, uint64_t j, T value) {
         ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+        check_mirror(value);
         if (i == j) {
             check_diagonal(value);
         } else if (i > j) {
@@ -243,6 +245,15 @@ private:
             return T(conj(v));
         } else {
             return v;
+        }
+    }
+    // An antisymmetric integer element must have a negative in its dtype: the most negative
+    // value has none (-(-128) is not an int8), and the two triangles then disagreed by route.
+    void check_mirror(T v) const {
+        if constexpr (std::is_integral_v<T> && std::is_signed_v<T> && !std::is_same_v<T, bool>) {
+            if (kind_ == Structure::ANTISYMMETRIC && v == std::numeric_limits<T>::min()) {
+                throw std::overflow_error("antisymmetric matrix: the negative of this value does not fit the dtype");
+            }
         }
     }
     void check_diagonal(T v) const {

@@ -3576,3 +3576,13 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   values at a time in single precision (inf from 32 elements of 1e19, a tenth of the norm for
   1,000 values of 1e-25): widened to double, then `ddot` (norm float32 at n = 1024 still
   1.3-1.6x NumPy). Gates: 7,466 / 13, lazy off 7,338 / 68, atlas 48. Sanitizers green on 1f2a378.
+- **Third batch** (VERIFY 5, 6, 7, 22): `pc.hermitian` stores a diagonal that is real within
+  its tolerance as real (`pack_as`); the causal set's constructor and its element-taking
+  methods check their arguments in words (`n = 2.5`, `n = "10"`, a negative n or seed,
+  density next to n, a non-spacetime, an ndarray as `matrix`, an index out of range all
+  raised nothing or the binding's dump); an antisymmetric matrix refuses the dtype's most
+  negative integer in an element write (an older test stored it on purpose and is changed).
+  **Entry 26 withdrawn: my error.** The bool / uint32 eigenvalue differences of the large pass
+  are ill-conditioned test matrices (NumPy's `eigvals(a.T)` differs from `eigvals(a)` by 1e-2
+  there), not single precision; the maintainer was told the wrong thing in one report.
+  CI on 970c908 green, sanitizers included.

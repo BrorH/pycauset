@@ -13,6 +13,7 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 """
 
 
+import operator
 import os
 import random
 from collections.abc import Sequence
@@ -113,6 +114,27 @@ class CausalSet:
         # default diamond, unrelated to the order.
         self._embedded = matrix is None or (spacetime is not None and seed is not None)
 
+        # Arguments are checked here, in words: a float n was truncated, a string converted, a
+        # density next to n ignored, and a negative n or seed surfaced as the binding's
+        # "incompatible function arguments".
+        if spacetime is not None and not hasattr(spacetime, "volume"):
+            raise TypeError(
+                f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
+                f"not {type(spacetime).__name__}")
+        if n is not None:
+            try:
+                n = operator.index(n)
+            except TypeError:
+                raise TypeError(f"n must be an integer, not {type(n).__name__} ({n!r})") from None
+            if n < 0:
+                raise ValueError(f"n must not be negative, got {n}")
+            if density is not None:
+                raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
+        if density is not None and not (isinstance(density, (int, float)) and 0 < density < float("inf")):
+            raise ValueError(f"density must be a positive finite number, got {density!r}")
+        if isinstance(seed, int) and not isinstance(seed, bool) and not 0 <= seed < 2**64:
+            raise ValueError(f"an integer seed must be between 0 and 2**64 - 1, got {seed}")
+
         # --- Spacetime Setup ---
         self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
 
@@ -147,7 +169,9 @@ class CausalSet:
                         f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
                     )
             else:
-                raise TypeError("matrix must be a square matrix")
+                raise TypeError(
+                    f"matrix must be a PyCauset matrix (a strictly upper triangular bool matrix, "
+                    f"e.g. pc.TriangularMatrix), not {type(matrix).__name__}; convert an array with pc.matrix first")
             self._matrix = matrix
             if validate:
                 validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
@@ -207,13 +231,23 @@ class CausalSet:
         # memory of the bits, n^2 bytes).
         return _native._transitive_reduction(self._matrix)
 
+    def _element(self, x) -> int:
+        """`x` as an element's index: an integer in 0 .. n - 1 (negative counts from the end)."""
+        try:
+            i = operator.index(x)
+        except TypeError:
+            raise TypeError(f"an element is an integer index, not {type(x).__name__} ({x!r})") from None
+        if not -self._n <= i < self._n:
+            raise IndexError(f"element {i} is out of range for a causal set of {self._n} elements")
+        return i % self._n if self._n else i
+
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""
-        return _np.flatnonzero(_np.asarray(self._matrix[:, int(x)]))
+        return _np.flatnonzero(_np.asarray(self._matrix[:, self._element(x)]))
 
     def future(self, x):
         """Indices ``j`` with ``x \u227a j`` (row x of the causal matrix, O(n))."""
-        return _np.flatnonzero(_np.asarray(self._matrix[int(x), :]))
+        return _np.flatnonzero(_np.asarray(self._matrix[self._element(x), :]))
 
     def interval(self, x, y):
         """Alexandrov interval ``I(x, y) = future(x) \u2229 past(y)``."""
@@ -221,7 +255,7 @@ class CausalSet:
 
     def is_chain(self, elements) -> bool:
         """True if every pair in `elements` is comparable."""
-        elements = [int(e) for e in elements]
+        elements = [self._element(e) for e in elements]
         C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
@@ -232,7 +266,7 @@ class CausalSet:
 
     def is_antichain(self, elements) -> bool:
         """True if no pair in `elements` is comparable."""
-        elements = [int(e) for e in elements]
+        elements = [self._element(e) for e in elements]
         C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
