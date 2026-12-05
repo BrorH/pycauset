@@ -1,119 +1,117 @@
-# NEXT: start here (session 17, 2026-12-05, Windows machine: the testing phase)
+# NEXT: start here (handover to the Linux cloud VM for the nightly run; written at the end of session 17, 2026-12-05, on the Windows machine)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
-~120 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): sessions 10-12 4f3b2140;
-session 13 9cedd39 (how to open the n = 10^6 file); session 14 ec51193; session 15's Windows
-handoff b9d661d (its open leads on Windows); session 16's handoffs efcb2d9 (VM) and ac3a84e
-(to the Windows machine: what changed in the engine in session 16).
+~130 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 15's Windows handoff
+b9d661d; session 16's efcb2d9 (VM) and ac3a84e (to Windows).
 
 ## 1. Read, in this order
-1. `CLAUDE.md`: build, test, the rules that are easy to break, **the Windows rules**.
-2. **`review/R1.md`: what R1 is, the definition of done, the work queue.** It wins over
-   everything else in `review/`. §7 is the after-R1 list: do not start anything on it.
-3. This file. 4. Only for an item you pick up: the protocols (`Adding Operations.md`,
-   `Adding Types.md`), `documentation/internals/Architecture.md`, the item's LOG.md entries
-   (session 17 starts at "Session 17 (2026-12-05, Windows)").
+1. `CLAUDE.md`: build, test, the rules that are easy to break.
+2. **`review/R1.md`**: what R1 is, the definition of done, the queue, **§8 decisions** (nine
+   new ones on 2026-12-05). It wins over everything else in `review/`.
+3. This file. 4. **`review/VERIFY.md`**: every finding of the verification phase, with its
+   state. 5. **`review/drafts/INDEX.md`**: drafted fixes for the open entries, not applied.
+6. LOG.md from "Session 17 (2026-12-05, Windows)" for the detail.
 
 ## 2. Where R1 stands
-Seven of the eight boxes of R1.md §5's original list are checked (Build and Fast tier closed in
-session 17 on the Windows machine). **R1 is not released:** on 2026-12-05 the maintainer added
-two boxes, *Verified beyond its own tests* and *The five additions* (R1.md §5, queue items 9 and
-10). **The phase now is testing** ("random tests over and over, larger sizes, weird
-combinations"): independent trials that may not read the tests or sources, large-size passes,
-deliberate bugs to check the suite can fail. Every finding is in `review/VERIFY.md` (fixed,
-open, or accepted by the maintainer); reproducers in `review/verify_repro/`.
+- **Deadline 2026-12-24** (the maintainer's subscription ends on the 25th). Calendar (R1.md
+  §8): from 2026-12-18 only wrong results and crashes in core cells are fixed; last code
+  changes 2026-12-21; release candidate and the maintainer's check 22nd-23rd; release 24th.
+  **R1 ships when two testing rounds in a row find no wrong result in a core cell.**
+- **Core cells** (maintainer): the fast-tier dtypes (bool, int8-int64, float32, float64,
+  complex64, complex128) in dense, triangular (incl. the causal bits), symmetric,
+  antisymmetric, Hermitian, diagonal, identity, vectors, and their views. Niche cells
+  (unsigned / half dtypes, skew-Hermitian) fixed when cheap, else deferred in VERIFY.md.
+  **BlockMatrix is experimental in R1** (docs say so; no further work on it).
+- Boxes checked: Correct, Fast tier (Windows run of session 17), Workloads, Out of core,
+  Build (core 105 -> 19 MB), Readable code, Installs. **Open:** Honest docs (f), *Verified
+  beyond its own tests*, *the additions* (now four: named Pauli-Jordan function, Hermitian
+  stays packed, NumPy 2.5's inf errors, Windows export list; the skew solver is after R1),
+  *speed where it costs seconds* (per-element access and iteration within ~2-3x NumPy:
+  fundamental, people loop; dense row gather `A[idx]` 6x slow at n = 8000).
+- Today's API changes (maintainer): `pc.array` (vector or matrix by dimension), `pc.matrix`
+  2-D only, `pc.causet(n)` positional, float16 with a wider float widens as NumPy.
 
-## 3. Work, in order
-1. **CI** (`gh run list`): red comes first.
-2. **VERIFY.md's open entries.** A workflow reproduces each open entry on the current build,
-   drafts a patch and a regression test, and a second agent reviews the draft; drafts are
-   applied in the main checkout one at a time, with a build each (C++) and the gates. Product
-   questions from the drafts go to the maintainer.
-3. **The deliberate-bug run** (mutation testing in the detached worktree
-   `C:/Users/ireal/Documents/Projects/pycauset_mutants`, never committed): every missed mutant
-   becomes a test. Builds on this machine take the lock file `build.lock` in the session's
-   scratchpad (one build at a time).
-4. **More random rounds**, new seeds, sizes and scopes, each on a snapshot copy of the package,
-   with the rules: no windows, at most 2 workers, memory capped. Still to cover: out-of-RAM
-   sizes, the bindings' error paths, pickling / multiprocessing, long runs with Ctrl-C.
-5. `python -m tests.atlas.large` and `python -m pytest tests/scale` before a push that touches
-   kernels (not in the default gate: 36 and 9 minutes). The large pass's remaining "wrong"
-   cells are its own weaknesses (VERIFY, "The large-size pass"): fix its operands.
-6. **The five additions** (R1.md §5), small ones first, once the wrong-value entries are
-   closed. **Deadline 2026-12-24** (the maintainer's subscription ends on the 25th: release,
-   docs and handover by then); from the 18th only core-cell wrong results and crashes are
-   fixed; last code changes the 21st; release when two rounds in a row find none (R1.md §8).
+## 3. Tonight's work, in order (the VM: build with tools/build.sh, GCC)
+1. **CI** (`gh run list`): red first. efbfce4 carries the float16 promotion change (C++):
+   check its run.
+2. **Apply the drafted fixes** (`review/drafts/INDEX.md`, 124 rows, patches in
+   `review/drafts/patches/`, full drafts and reviews in `verify_fixes.json`). Each was drafted
+   on a9339992 by one agent and reviewed by another. Per entry: use the reviewer's corrected
+   patch when there is one ("changes" in the index; read its listed problems in the JSON and
+   check they are addressed); `git apply --check` first (drafted on a CRLF checkout: add
+   `--ignore-whitespace` if needed); some entries say "code is in NN's combined patch" (42 for
+   50a-50n, 44a for 44b-44e, 51a for 51b-51g): apply the combined one once. Append the
+   `_test.py` file to tests/engine/test_regressions.py, check it FAILS before the code change
+   and passes after, build, gates, mark the VERIFY entry fixed with the test's name, commit
+   in batches of a few entries. **Where a draft is needs-maintainer or carries a maintainer
+   question, apply the conservative choice it drafted and list the question in VERIFY.md
+   under a new heading "Questions for the maintainer"** (the main ones: 24b, 38, 42, 46, 47,
+   49; the index's last section has all 42). Order: wrong values first (40, 41, 23, 24a, 32,
+   48, 21, 25, 22), then calls that raise (27, 28, 30, 34, 35, 36, 43, 44), then arguments
+   and messages (42, 50, 51, 6, 7), then docs (12-15, 37, 39, 45, 53). **49 (a new sampler:
+   every seeded set changes) and 46 (checksum verification on load) change what users see:
+   leave them drafted until the maintainer answers.**
+3. **Speed designs** (`review/drafts/speed_designs.json`: per-element access through a
+   CPython slot fast path, and save; the fancy-indexing design was still running at handover:
+   if absent, design the row gather yourself: one memcpy per selected row of a dense matrix).
+   Implement per-element access and iteration (`for x in v`, `for row in M`, so `enumerate`)
+   with a correctness test over every core dtype, class and view; Windows timing is the
+   Windows session's.
+4. **More random testing rounds** (the main work of the phase): independent agents that may
+   not read tests/ or the C++ sources, each on a snapshot copy of the package (not the
+   working tree), new seeds, sizes and scopes. Not yet covered: out-of-RAM sizes, pickling /
+   multiprocessing, the bindings' error paths, Ctrl-C during long runs, Linux at 4 threads.
+   Earlier testers' code to borrow: `review/verify_repro/` (fuzz/fz.py, causet/).
+5. `python -m tests.atlas.large` (36 min on Windows; now judges its ill-conditioned cells by
+   residuals) and `python -m pytest tests/scale` (9 min) after kernel changes.
 
-## 4. Branch, pushing, the maintainer
-Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks.
-**Push rarely, in batches.** Before a push, look for a sanitizer run in progress: a push
-cancels it. A push that changes only prose (`review/`, `documentation/`, `*.md`) or another
-workflow starts no sanitizer run. **Look at CI after every push:** about 6 minutes when few
-sources changed; about 35 when a header every unit includes changed. macOS is not supported
-in R1. No PyPI uploads until the release. **Deadline: 2026-12-24.** **Keep working
-without being told to continue** (maintainer, 2026-12-05): while a run is going, do what does
-not disturb it; stop only for a decision that is theirs. At the end of every turn: what was
-done, what is next, how the plan looks. Product questions in plain, high-level words.
-**R1 first:** once a gate passes, no speed work for its own sake; feature freeze (R1.md §7).
+## 4. Still running on the Windows machine at handover (results come later)
+- **Deliberate-bug run** (mutation testing) in the detached worktree
+  `C:/Users/ireal/Documents/Projects/pycauset_mutants`; its missed mutants become tests.
+- **The large-size random tester** (200-6000, every thread count, file-backed).
+- **The speed-design workflow** (fancy indexing, and the reviews of the other designs).
+The Windows session records their results in VERIFY.md / LOG.md and pushes: **pull before
+starting and before every push** (`git pull --rebase`); keep commits small.
 
-## 5. Gates (before every commit; PowerShell: `$env:PYTHONPATH = "python"` first)
+## 5. Branch, pushing, the maintainer
+Work on `main`, commit and push to `main`; no pull requests. **Push rarely, in batches.**
+Before a push, look for a sanitizer run in progress: a push cancels it. A prose-only push
+starts no sanitizer run. Look at CI after every push (~6 min; ~35 when a header every unit
+includes changed). No PyPI uploads until the release. **Keep working without being told to
+continue**; stop only for a decision that is the maintainer's. At the end of a turn: what was
+done, what is next, how the plan looks, in plain words; product questions high level; say
+plainly when the maintainer is wrong. **Never open a plot or browser window** (figures go
+to files; tell agents the same). **Absolute time is what counts** for speed (microseconds
+and milliseconds on small inputs do not matter; seconds do), except per-element access and
+iteration, which must be fast because people loop.
+
+## 6. Gates (before every commit)
 ```
-python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
-$env:PYCAUSET_LAZY = "0"; python -m pytest tests/engine -q -p no:cacheprovider; Remove-Item Env:PYCAUSET_LAZY
-python -m pytest tests/atlas -q -p no:cacheprovider
+PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
+PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
+PYTHONPATH=python python -m pytest tests/atlas -q -p no:cacheprovider
 ruff check python tests benchmarks tools
-python tools/gen_stub.py --check
-$env:NO_MKDOCS_2_WARNING = "1"; mkdocs build --strict      # never -q
+PYTHONPATH=python python tools/gen_stub.py --check
+NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
-Windows, last run: 7,438 passed / 13 skipped; lazy off 7,310 / 68; atlas 48.
-**Ruff on the Windows machine** reports 206 errors from 48 untracked
-`benchmarks/benchmark_*.py` scripts of December 2025 that exist only in that checkout
-(removed from git in a326d097); every tracked file passes
-(`ruff check python tests tools (git ls-files benchmarks | ? { $_ -like "*.py" })`). The
-maintainer decides whether they go.
+Windows, last run (a9339992): 7,498 passed / 13 skipped; lazy off 7,370 / 68; atlas 48.
+After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
 
-## 6. The Windows machine, and working rules
-- i9-10850K (10 cores / 20 threads, AVX2), 32 GB; MSVC 19.44 + Ninja, Python 3.12; VS 18
-  Build Tools too (`build\win_msvc18`). Each compiler's `vcvars64.bat` is under
-  `C:\Program Files (x86)\Microsoft Visual Studio\{2022,18}\BuildTools\VC\Auxiliary\Build`.
-  Configure with `-DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=TRUE`. `build\win_tests` is configured
-  with `-DBUILD_TESTS=ON` (the C++ tests; the OpenBLAS DLL's directory on PATH to run them).
-- **The copy of `_pycauset.pyd` / `pycauset_core.dll` fails while any Python process has the
-  package loaded: compare the DLL times before measuring.** Unattended: leave a few idle
-  minutes between heavy runs and report the load and temperature.
-- One build at a time; time nothing while a build or a test run is going. Import pycauset
-  before NumPy when timing. Profile or bisect before guessing (`tools/win_sampler.py`).
-- `python -m tests.atlas.timing` has no `--help`: any other argument is an operation name,
-  and a run with no known operation rewrites `review/atlas/TIMING.md` empty (restore it with
-  git). A full run takes 62 minutes; `--tag win` writes `TIMING_WIN.md`.
-- Its tables (`TIMING_WIN.md`, the dated Windows tables in BENCHMARKS.md) are this machine's;
-  `TIMING.md` and BENCHMARKS.md's "Current numbers" are the VM's.
-- Every fix: a regression test in `tests/engine/test_regressions.py` and its docs in the same
-  commit; comments say what and why, never which session. A test that changes a process-wide
-  setting restores it; one that asserts a wall-clock bound carries `@pytest.mark.timed`.
-- Log what was done and found in LOG.md; a handover names every page left behind the code.
-  Session 17 left none: Build System.md, R1.md, BENCHMARKS.md and CHANGELOG.md carry its change.
+## 7. Working rules
+- Every fix: a regression test in `tests/engine/test_regressions.py` (it must fail before the
+  fix: check it) and its docs in the same commit; comments say what and why, never which
+  session. A test that changes a process-wide setting restores it; one that asserts a
+  wall-clock bound carries `@pytest.mark.timed`.
+- No finding is explained away: fixed, deferred (niche cell, listed) or accepted by the
+  maintainer. A finding that was the tester's (or your) mistake is withdrawn in VERIFY.md
+  with the evidence (entry 26 is the example).
+- Profile or bisect before guessing. Log what was done and found in LOG.md.
+- The Windows machine's tables (`TIMING_WIN.md`, the dated Windows tables in BENCHMARKS.md)
+  are its own; the VM's are `TIMING.md` and "Current numbers".
 
-## 7. Decisions in force, and leads that are not R1
-- **Maintainer, 2026-12-05:** the Linux workload table meets the Workloads box; macOS support
-  ends for R1; keep iterating without being asked.
-- **Maintainer, 2026-12-04** (R1.md §8): R1 before further speed work; fused multiply-add
-  allowed; the gate times with the value-range memory on; `diagonal` as a view after R1; the
-  AVX-512 cells on Linux accepted; push rarely, no sanitizer run for prose.
-- **Leads, not R1** (LOG.md; b9d661d's section 8 for the older Windows ones):
-  - Build: the core exports every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`: 27,700 exports, 5.6
-    of the 19 MB are their names), and the extension and the C++ tests import 170 of them.
-    Measured: the same objects linked with only those 170 exported give a 12.1 MB library
-    (the linker drops what nothing reaches). Needs an explicit export list (a macro on the
-    public functions and classes, or a generated .def); the bindings are 212 of the 1,351
-    CPU-seconds; CpuIterative.cpp 56 s for 13 kB of source (Eigen / Spectra); the
-    element-wise units as three. Look for other type-erased wrappers built from template
-    arguments the way this one was found (Build System.md).
-  - Speed: Windows cells nearest the floor; the Windows per-call cost (~2 us); the Hermitian
-    classes become dense in `.astype(complex)` and in `.copy()` of a view; float32 `dot` runs
-    `sgemv`; the atlas times LU on matrices that never exchange rows; complex128 LU at
-    n = 384 on 4 cores is 1.5x OpenBLAS's `zgetrf`; `save` 0.85x NumPy's in parity.py (the
-    atomic write); NumPy 2.5 raises for SVD / matrix_rank / pinv / norm(2) of a matrix with
-    an inf: follow it.
-  - The timing tool takes `--help` as an operation and overwrites TIMING.md (section 6).
+## 8. Leads that are not R1 (details in LOG.md, R1.md §7)
+The read path without memory mapping (~1.7x on every out-of-core pass; the maintainer wants
+disk-bound work to count: decide after the bug list whether it fits before the 21st); the
+real skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset builder
+(Roadmap); BlockMatrix beyond experimental; resume after power loss.
