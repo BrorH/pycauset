@@ -49,9 +49,11 @@ b9d661d; session 16's efcb2d9 (VM) and ac3a84e (to Windows).
    under a new heading "Questions for the maintainer"** (the main ones: 24b, 38, 42, 46, 47,
    49; the index's last section has all 42). Order: wrong values first (40, 41, 23, 24a, 32,
    48, 21, 25, 22), then calls that raise (27, 28, 30, 34, 35, 36, 43, 44), then arguments
-   and messages (42, 50, 51, 6, 7), then docs (12-15, 37, 39, 45, 53). **49 (a new sampler:
-   every seeded set changes) and 46 (checksum verification on load) change what users see:
-   leave them drafted until the maintainer answers.**
+   and messages (42, 50, 51, 6, 7), then docs (12-15, 37, 39, 45, 53). **The maintainer answered the main ones
+   (R1.md §8, 2026-12-05 night): 47 raise, 46 verify on load by default (apply the draft),
+   42 refuse, 38 one rounded value by every route (needs code: the draft is analysis only),
+   24b stays Hermitian with the diagonal's imaginary part a structural zero (needs code),
+   49 deferred (docs: state the practical dimension limit; do not change the sampler).**
 3. **Speed designs** (`review/drafts/speed_designs.json`: per-element access through a
    CPython slot fast path, and save; the fancy-indexing design was still running at handover:
    if absent, design the row gather yourself: one memcpy per selected row of a dense matrix).
