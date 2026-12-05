@@ -3568,3 +3568,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   showed 70 failures in that window and none after. Listed as unexplained in VERIFY.md.
 - Gates on the four fixes: engine + block-matrix 7,444 / 13, lazy off 7,316 / 68, atlas 48,
   scale 132, ruff, stub, mkdocs.
+- **Three more wrong-value findings fixed** (VERIFY 18-20), each with a regression test:
+  `~A` and `fill(True)` of a bit matrix cleared the padding in the row's last word only (a
+  row is padded to 64 bytes: up to seven words), so `(~A) @ (~A).T` counted it (455 for 7);
+  a slice assignment from a list with an integer >= 2^63 went through `np.asarray` (float64)
+  and stored 2^63; the float32 / complex64 norm used OpenBLAS's `dsdot`, which multiplies 32
+  values at a time in single precision (inf from 32 elements of 1e19, a tenth of the norm for
+  1,000 values of 1e-25): widened to double, then `ddot` (norm float32 at n = 1024 still
+  1.3-1.6x NumPy). Gates: 7,466 / 13, lazy off 7,338 / 68, atlas 48. Sanitizers green on 1f2a378.

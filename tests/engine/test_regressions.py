@@ -7811,3 +7811,72 @@ def test_dimension_estimate_never_returns_a_search_bound():
     assert synthetic.chain(10).myrheim_meyer_dimension() == pytest.approx(1.0, abs=1e-9)
     with pytest.raises(ValueError, match="fewer than two"):
         synthetic.chain(1).myrheim_meyer_dimension()
+
+
+@pytest.mark.parametrize("cols", [1, 7, 63, 64, 65, 129, 511, 512, 513, 600])
+def test_bit_matrix_padding_stays_zero_after_not_and_fill(cols):
+    # A bit row is padded to 64 bytes. ~A and fill(True) cleared the padding only in the row's
+    # last word, so every earlier padding bit was set, and a kernel that counts whole words
+    # counted them: (~A) @ (~A).T of a 2 x 7 matrix of zeros was 455 where 7 is right.
+    rng = np.random.default_rng(cols)
+    z = rng.random((5, cols)) < 0.4
+    n = ~pc.matrix(z)
+    ref = (~z).astype(np.int64)
+    assert np.array_equal(to_np(n @ n.T).astype(np.int64), ref @ ref.T)
+    assert np.array_equal(to_np(n.T @ n).astype(np.int64), ref.T @ ref)
+    assert int(pc.sum(n)) == int(ref.sum())
+    for name, np_fn in (("bitwise_nand", lambda a, b: ~(a & b)), ("bitwise_nor", lambda a, b: ~(a | b)),
+                        ("bitwise_xnor", lambda a, b: ~(a ^ b))):
+        m = getattr(pc, name)(pc.matrix(z), pc.matrix(z.copy()))
+        r = np_fn(z, z).astype(np.int64)
+        assert np.array_equal(to_np(m @ m.T).astype(np.int64), r @ r.T), name
+    ones = pc.ones((5, cols), dtype="bool")
+    assert np.array_equal(to_np(ones @ ones.T).astype(np.int64), np.full((5, 5), cols))
+    full = pc.matrix(z)
+    full.fill(True)
+    assert np.array_equal(to_np(full @ full.T).astype(np.int64), np.full((5, 5), cols))
+
+
+def test_not_of_a_causal_matrix_times_its_transpose():
+    cs = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4)
+    c = to_np(cs.C).astype(bool)
+    n = ~cs.C
+    ref = (~c).astype(np.int64)
+    assert np.array_equal(to_np(n @ n.T).astype(np.int64), ref @ ref.T)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "complex64"])
+@pytest.mark.parametrize("n", [31, 32, 64, 1000, 20000])
+def test_single_precision_norm_is_computed_in_double(dtype, n):
+    # The norm of float32 / complex64 storage summed its squares with BLAS dsdot, whose
+    # OpenBLAS kernel multiplies 32 values at a time in single precision: from 32 elements
+    # the norm of (3e19, 4e19, 0, ...) was inf, and of n values of 1e-25 zero or a fraction
+    # of the right one.
+    big = np.zeros(n, dtype)
+    big[0], big[1] = 3e19, 4e19
+    assert pc.norm(pc.vector(big)) == pytest.approx(5e19, rel=1e-6)
+    tiny = np.full(n, 1e-25, dtype)
+    want = np.linalg.norm(tiny.astype(np.complex128))
+    assert pc.norm(pc.vector(tiny)) == pytest.approx(want, rel=1e-6)
+    assert pc.norm(pc.matrix(tiny.reshape(1, n))) == pytest.approx(want, rel=1e-6)
+
+
+def test_slice_assignment_from_a_list_keeps_large_uint64_values():
+    # v[:] = [2**64 - 1, 2**63 + 5, 7] went through np.asarray(list), which is float64 for such
+    # a list: the uint64 vector stored 2**63 twice, without a word.
+    want = [2**64 - 1, 2**63 + 5, 7]
+    v = pc.vector(np.zeros(3, np.uint64))
+    v[:] = want
+    assert [int(x) for x in to_np(v)] == want
+    v = pc.vector(np.zeros(5, np.uint64))
+    v[1:4] = tuple(want)
+    assert [int(x) for x in to_np(v)] == [0] + want + [0]
+    w = pc.vector(np.zeros(3, np.int64))
+    w[:] = [2**62 + 1, -(2**63), 3]
+    assert [int(x) for x in to_np(w)] == [2**62 + 1, -(2**63), 3]
+    m = pc.matrix(np.zeros((2, 3), np.uint64))
+    m[0, :] = want
+    assert [int(x) for x in to_np(m)[0]] == want
+    f = pc.vector(np.zeros(3))
+    f[:] = [1.5, 2, True]
+    assert to_np(f).tolist() == [1.5, 2.0, 1.0]

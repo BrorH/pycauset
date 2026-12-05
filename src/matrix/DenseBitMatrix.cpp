@@ -93,11 +93,14 @@ void DenseMatrix<bool>::fill(bool value) {
         dst[idx] = fill_word;
     }
 
+    // Padding stays zero (see bitwise_not): past the last column, to the end of the 64-byte row.
     const uint64_t tail_bits = base_cols() % 64;
-    if (value && tail_bits != 0) {
-        const uint64_t mask = (1ULL << tail_bits) - 1ULL;
+    const uint64_t used_words = (base_cols() + 63) / 64;
+    if (value) {
         for (uint64_t i = 0; i < base_rows(); ++i) {
-            dst[i * words_per_row + (words_per_row - 1)] &= mask;
+            uint64_t* row = dst + i * words_per_row;
+            if (tail_bits != 0) row[used_words - 1] &= (1ULL << tail_bits) - 1ULL;
+            for (uint64_t w = used_words; w < words_per_row; ++w) row[w] = 0;
         }
     }
 
@@ -168,14 +171,16 @@ std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::bitwise_not(const std::str
         dst[i] = ~src[i];
     }
 
-    // Mask out padding bits in the last word of each row.
+    // Padding stays zero: the bits past the last column in its word, and every word after it
+    // (a row is padded to 64 bytes, so there are up to seven). Kernels that count whole words
+    // rely on it; masking only the row's last word left `(~A) @ (~A).T` counting the padding.
     const uint64_t tail_bits = base_cols() % 64;
-    if (tail_bits != 0) {
-        const uint64_t mask = (1ULL << tail_bits) - 1ULL;
-        const uint64_t words_per_row = stride_bytes_ / 8;
-        for (uint64_t i = 0; i < base_rows(); ++i) {
-            dst[i * words_per_row + (words_per_row - 1)] &= mask;
-        }
+    const uint64_t used_words = (base_cols() + 63) / 64;
+    const uint64_t words_per_row = stride_bytes_ / 8;
+    for (uint64_t i = 0; i < base_rows(); ++i) {
+        uint64_t* row = dst + i * words_per_row;
+        if (tail_bits != 0) row[used_words - 1] &= (1ULL << tail_bits) - 1ULL;
+        for (uint64_t w = used_words; w < words_per_row; ++w) row[w] = 0;
     }
     
     result->set_scalar(scalar_);

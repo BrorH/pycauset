@@ -232,7 +232,21 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     }
     const std::vector<uint64_t> pos = slice_positions(s);
     py::list flat;
-    if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
+    // A flat list or tuple of Python numbers is taken as it is: through NumPy, a list holding
+    // an integer of 2^63 or more next to a small one became float64, and a uint64 vector
+    // stored 2^63 for it.
+    bool plain_sequence = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value);
+    if (plain_sequence) {
+        for (const py::handle item : value) {
+            if (!(py::isinstance<py::int_>(item) || py::isinstance<py::float_>(item) || PyComplex_Check(item.ptr()))) {
+                plain_sequence = false;
+                break;
+            }
+        }
+    }
+    if (plain_sequence) {
+        flat = py::list(value);
+    } else if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
         py::isinstance<MatrixBase>(value) || py::isinstance<VectorBase>(value)) {
         py::array arr = py::module_::import("numpy").attr("asarray")(value);
         const bool one_row = v.is_transposed() && arr.ndim() == 2 && arr.shape(0) == 1;  // v.T[:, 1:3] = [[a, b]]

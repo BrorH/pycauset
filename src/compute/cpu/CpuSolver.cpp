@@ -304,8 +304,22 @@ template <typename T>
 double block_sum_squares(const T* p, uint64_t len, double k) {
     const int n = static_cast<int>(len);  // len <= kDotBlock
     if (k == 1.0) {
+        // Single precision: widened to double first, then ddot. (dsdot is specified as a
+        // double-precision sum of single products, but OpenBLAS's kernel multiplies and adds 32
+        // values at a time in single precision: from 32 elements the norm of (3e19, 4e19, 0...)
+        // was inf and the norm of values near 1e-25 was 0 or a tenth of the right one.)
+        auto widened_dot = [](const float* x, int m) {
+            double wide[1024];
+            double sum = 0.0;
+            for (int o = 0; o < m; o += 1024) {
+                const int c = std::min(1024, m - o);
+                for (int i = 0; i < c; ++i) wide[i] = static_cast<double>(x[o + i]);
+                sum += cblas_ddot(c, wide, 1, wide, 1);
+            }
+            return sum;
+        };
         if constexpr (std::is_same_v<T, double>) return cblas_ddot(n, p, 1, p, 1);
-        else if constexpr (std::is_same_v<T, float>) return cblas_dsdot(n, p, 1, p, 1);
+        else if constexpr (std::is_same_v<T, float>) return widened_dot(p, n);
         else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
             // sum |z|^2 = re . re + im . im: the dot of the interleaved parts, as NumPy's norm. (zdotc
             // gave nan for an infinite element: conj(z) z mixes inf - inf into the sum.)
@@ -314,7 +328,7 @@ double block_sum_squares(const T* p, uint64_t len, double k) {
             const R* q = reinterpret_cast<const R*>(p);
             auto half = [&](const R* x, int m) {
                 if constexpr (std::is_same_v<R, double>) return cblas_ddot(m, x, 1, x, 1);
-                else return cblas_dsdot(m, x, 1, x, 1);
+                else return widened_dot(x, m);
             };
             return half(q, n) + half(q + n, n);
         }
