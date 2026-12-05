@@ -3527,3 +3527,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   1.06); the table is left as it is, with a line saying it was run again.
 - Gates before the commit: engine + block-matrix 7,438 / 13, lazy off 7,310 / 68, atlas 48,
   ruff (tracked files), stub, mkdocs strict.
+- **The export lead, measured (no change made):** the 19.0 MB core exports 27,700 symbols
+  (5.6 MB of names in `.rdata`; Eigen internals, lambdas' call operators, `make_unique`
+  instantiations); `_pycauset.pyd` and `test_parallel_utils.exe` import 170. The same object
+  files linked by hand with a .def of those 170: **12.1 MB**. After R1, with an explicit
+  export list.
+- **CI on f5ebce8: green everywhere**, every unit recompiled (the change is in
+  ParallelUtils.hpp): Linux test job 11 min (19 for the last full recompile, 38a8b71), C++
+  unit tests 9 min (18), Windows 14.5 min (17), **sanitizers 19 min (35 to build alone
+  before)**. The Correct box holds on it.

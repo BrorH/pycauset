@@ -32,9 +32,8 @@ machine:
 item 8). Both wait for the maintainer's decision.**
 
 ## 3. Next work, in order
-1. **CI on this session's push** (`gh run list`): the change is in a header every unit
-   includes, so every job recompiled (Linux, Windows, sanitizers ~35 min). Red comes first.
-   The C++ `test_parallel_utils` passed here (7 tests) and runs on Linux in CI.
+1. **CI** (`gh run list`): f5ebce8, the engine change, is green everywhere (Linux, Windows,
+   C++ unit tests, sanitizers). Red comes first.
 2. **The maintainer's release decision.** With a yes: part (f) of item 7 (CHANGELOG's
    Unreleased section becomes v0.6.1; `pip install pycauset` in Quickstart and Installation
    is true from then) and `documentation/project/protocols/Release Process.md`; the wheels
@@ -102,9 +101,11 @@ maintainer decides whether they go.
   allowed; the gate times with the value-range memory on; `diagonal` as a view after R1; the
   AVX-512 cells on Linux accepted; push rarely, no sanitizer run for prose.
 - **Leads, not R1** (LOG.md; b9d661d's section 8 for the older Windows ones):
-  - Build: the core exports every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`; counted on the 65 MB
-    library: 29,580 exports and 7.7 MB of names, the extension imports ~400), which also
-    keeps the linker from dropping unused functions; the bindings are 212 of the 1,351
+  - Build: the core exports every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`: 27,700 exports, 5.6
+    of the 19 MB are their names), and the extension and the C++ tests import 170 of them.
+    Measured: the same objects linked with only those 170 exported give a 12.1 MB library
+    (the linker drops what nothing reaches). Needs an explicit export list (a macro on the
+    public functions and classes, or a generated .def); the bindings are 212 of the 1,351
     CPU-seconds; CpuIterative.cpp 56 s for 13 kB of source (Eigen / Spectra); the
     element-wise units as three. Look for other type-erased wrappers built from template
     arguments the way this one was found (Build System.md).
