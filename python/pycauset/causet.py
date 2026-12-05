@@ -212,6 +212,13 @@ class CausalSet:
     def spacetime(self):
         return self._spacetime
 
+    @property
+    def seed(self):
+        """The integer seed of the sprinkle (the one given, the one a string seed stands for,
+        or the one drawn when none was given): `pc.causet(n=..., spacetime=..., seed=c.seed)`
+        makes the same set again. None for a set built from a matrix alone."""
+        return self._seed if self._embedded else None
+
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
 
@@ -374,7 +381,8 @@ class CausalSet:
         return plot_causal_matrix(self, **kwargs)
 
     def __repr__(self):
-        return f"<CausalSet n={self._n} spacetime={self._spacetime}>"
+        seed = f" seed={self._seed}" if self._embedded else ""
+        return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"
 
     def __len__(self):
         return self._n

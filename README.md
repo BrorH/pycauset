@@ -41,7 +41,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
 
 - **NumPy-like, with deliberate differences.** Same shapes, operators, broadcasting and linear-algebra conventions; mix PyCauset matrices with NumPy arrays freely. Every operation, in every dtype, structure and view, is compared with NumPy (the operation atlas: about 70,000 combinations, none wrong). Where PyCauset differs, it is on purpose ([DType System](documentation/internals/DType%20System.md)):
   - Integer arithmetic never wraps. A result dtype widens when the values need it (`int8` 100 + 100 is `int16` 200, while 1 + 1 stays `int8`) and past 64 bits PyCauset raises `OverflowError`, so result dtypes can depend on the values: `C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size.
-  - `bool` `+`, `-` and `@` count (`True + True` is 2); Python integers default to `int32`; `float32` with `float64` stays `float32` (with a warning).
+  - `bool` `+`, `-` and `@` count (`True + True` is 2; the first such call prints a `PyCausetDTypeWarning`, silenced with `warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)`); Python integers default to `int32`; `float32` with `float64` stays `float32` (with a warning).
   - The empty part of a triangular or diagonal matrix stays 0 when scaled by `inf` or `nan`.
   - Results never share writes with their operands: `pc.diagonal(A)` is a copy and writing into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
   - Matrices and vectors only: no arrays beyond 2-D and no `reshape`, NumPy's ufuncs (`np.sin(M)`) do not apply, and PyCauset must be imported before NumPy.
@@ -68,17 +68,23 @@ pip install .
 
 ### Debug mode
 
-Set `pycauset.debug_mode = True` (default `False`) to print diagnostics to stderr:
-matrix shape/dtype and whether each is in RAM or in a file, operation timings
-(`matmul`, `@`, `invert`, `solve`, …), storage configuration changes, and file I/O. Every line is prefixed `[pycauset]`.
+Set `pycauset.debug_mode = True` (default `False`) to print diagnostics to stderr, each line
+prefixed `[pycauset]`: the functions `pc.matmul`, `pc.inv`, `pc.solve`, `pc.save` and `pc.load`
+with their operands (shape, dtype, RAM or file) and their wall time, and changes to the storage
+settings. Operators (`A @ B`, `A + B`) and constructors print nothing.
 
 ```python
 import pycauset as pc
 pc.debug_mode = True
 
-A = pc.zeros((2000, 2000), dtype=pc.float64)   # [pycauset] allocated DenseMatrix (float64) 2000x2000 float64 RAM
-C = A @ A                                       # [pycauset] matmul ... : 1.2s
+A = pc.ones((2000, 2000))
+x = pc.solve(A + pc.identity(2000), pc.ones(2000))
+# [pycauset] solve DenseMatrix 2000x2000 float64 RAM with RHS DenseVector 2000 float64 RAM
+# [pycauset] solve: 0.05s
 ```
+
+A product is computed when its values are first needed, so the time printed for `pc.matmul`
+is the time to set it up; `pc.materialize(pc.matmul(A, A))` computes it.
 
 ## Status
 

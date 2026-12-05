@@ -23,7 +23,7 @@ c = synthetic.poset([(0, 1), (1, 2)])
 | `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order. |
 | `random_dag_order(p, n, seed=None)` | Random acyclic upper-triangular edges + transitive closure. |
 | `product_order(dims)` | The grid poset (product of chains). |
-| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs, transitively closed. |
+| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`. |
 
 Each generator applies the transitive closure internally and returns a validated `CausalSet`.
 

@@ -3586,3 +3586,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   are ill-conditioned test matrices (NumPy's `eigvals(a.T)` differs from `eigvals(a)` by 1e-2
   there), not single precision; the maintainer was told the wrong thing in one report.
   CI on 970c908 green, sanitizers included.
+- **Docs findings** (VERIFY 9-11): the README's debug-mode section shows what is printed;
+  README and Quickstart say that the headline `C @ C` warns once and how to silence it; a
+  causal set has a `seed` property and shows the seed in its repr (the guide said it held
+  one); the class page documents the dimension estimate's and the element methods' errors,
+  the synthetic page `poset`'s rule.
+- **Maintainer, 2026-12-05 (night)** (R1.md section 8): random and large-size testing is the
+  main work now, repeated; float16 mixes as in NumPy, float32 with float64 stays float32;
+  single precision stays single in `eig` (the session's decision on the maintainer's brief);
+  `pc.array`, `pc.matrix` 2-D only, `pc.causet(100)`; R2 gets a poset builder (Roadmap).

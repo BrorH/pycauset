@@ -7952,3 +7952,17 @@ def test_causal_set_arguments_are_checked_in_words():
         with pytest.raises(IndexError, match="out of range"):
             call()
     assert pc.causet(n=0, seed=1).n == 0
+
+
+def test_a_causal_set_tells_its_seed():
+    # The guide said a CausalSet holds its seed; there was no way to read it, so a sprinkle
+    # made without a seed could not be made again.
+    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2))
+    again = pc.causet(n=200, spacetime=c.spacetime, seed=c.seed)
+    assert np.array_equal(to_np(c.C), to_np(again.C)) and f"seed={c.seed}" in repr(c)
+    assert pc.causet(n=10, seed=7).seed == 7
+    named = pc.causet(n=50, seed="run A")
+    assert np.array_equal(to_np(named.C), to_np(pc.causet(n=50, seed=named.seed).C))
+    import pycauset.synthetic as synthetic
+
+    assert synthetic.chain(5).seed is None and "seed" not in repr(synthetic.chain(5))

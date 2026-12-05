@@ -49,6 +49,15 @@ spacetimes) and large propagator experiments. The code and its design documents 
 `experimental/physics/` (plans in `experimental/physics/docs/plans/`); they come back into the
 package after Release 1.
 
+**A poset builder** (maintainer, 2026-12-05; design first, nothing built yet): creating a
+causal set by hand, element by element and relation by relation ("A is in the causal past of
+B"), in a notation that is quick to write and read. Today `pycauset.synthetic.poset` takes a
+list of index pairs whose labels must already be in a compatible order; the builder should
+take named elements in any order, close the relations transitively, refuse a cycle with a
+message that names it, and give back a `CausalSet`. Open: the notation itself (chained
+comparisons such as `a < b < c`, a small text form such as `"a<b, a<c, b<d"`, or a
+Hasse-diagram description).
+
 ## Later
 
 The list is `review/R1.md` §7; nothing on it is started before Release 1 is out.

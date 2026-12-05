@@ -53,6 +53,15 @@ def spacetime(self) -> MinkowskiDiamond
 
 The spacetime used for sprinkling.
 
+### seed
+
+```py
+@property
+def seed(self) -> int | None
+```
+
+The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. `None` for a set built from a matrix alone. The repr shows it.
+
 ## Methods
 
 ### validate
@@ -114,6 +123,8 @@ def is_antichain(self, elements) -> bool
 
 Whether the given elements are pairwise comparable / pairwise incomparable.
 
+Elements are integer indices in `0 .. n - 1` (negative ones count from the end), here and in `past`, `future` and `interval`; anything else raises `TypeError`, an index out of range `IndexError`.
+
 ### longest_chain
 
 ```py
@@ -149,7 +160,7 @@ The fraction of element pairs that are causally related (`R / C(n, 2)`).
 def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
 ```
 
-The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`.
+The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`. Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
 
 ### save / load
 

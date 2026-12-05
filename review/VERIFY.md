@@ -57,9 +57,9 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 ## Documentation
 | # | Source | What | State |
 |---|---|---|---|
-| 9 | U | README "Debug mode": `pc.zeros(...)` and `A @ A` are shown printing a line; nothing is printed (only `pc.matmul` prints, and its time is of a deferred product). | open |
-| 10 | U | The headline examples (`C @ C`, `C + C.T` in README, Quickstart, Examples, User Guide) emit `PyCausetDTypeWarning` and no page says so. | open |
-| 11 | U | The Causal Sets guide says a CausalSet holds its seed; there is no `seed` attribute and the repr omits it. | open |
+| 9 | U | README "Debug mode": `pc.zeros(...)` and `A @ A` are shown printing a line; nothing is printed (only `pc.matmul` prints, and its time is of a deferred product). | fixed (the README shows what is printed; checked by running it) |
+| 10 | U | The headline examples (`C @ C`, `C + C.T` in README, Quickstart, Examples, User Guide) emit `PyCausetDTypeWarning` and no page says so. | documented in README and Quickstart. open for the maintainer: should the library warn on its own headline operation at all? |
+| 11 | U | The Causal Sets guide says a CausalSet holds its seed; there is no `seed` attribute and the repr omits it. | fixed: a `seed` property and the seed in the repr (`test_a_causal_set_tells_its_seed`) |
 | 12 | U | User-facing pages point to files a pip user does not have (internals/DType System for the list of differences from NumPy, `review/atlas/TIMING.md`, `tests/...`, `benchmarks/...`, a C++ header). | open |
 | 13 | U | No guide page for the Pauli-Jordan matrix, the headline workload (goes with the named function, R1.md section 5). | open |
 | 14 | U | Not listed anywhere as absent: `abs(M)`, `M**2`, `//`, `%`, `min` / `max` with `axis=`, `std`, `cumsum`, `flatten`, `float(M)` of 1 x 1, `x in M`; no `pc.eye` / `pc.arange` / `pc.array` / random float matrix; `print(vector)` shows no values; what `pc.causet(matrix=...)` accepts; which operations a BlockMatrix lacks. | open |
@@ -69,8 +69,8 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 ## Design choices to confirm (documented, surprising to a NumPy user)
 | # | Source | What | State |
 |---|---|---|---|
-| 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | maintainer to confirm |
-| 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | maintainer to confirm |
+| 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | decided 2026-12-05: float16 / complex32 with a wider float follow NumPy (to do); float32 with float64 stays float32 with its warning (accepted) |
+| 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | decided 2026-12-05: `pc.array` added, `pc.matrix` 2-D only, `pc.causet(100)` accepted (to do); the rest accepted as documented |
 
 ## Speed outside the gate (the user trial's rough timings, 20 threads)
 Slower than NumPy: single-element reads and writes 6-13x; fancy indexing `A[idx][:, idx]` 5-20x;
@@ -82,7 +82,7 @@ a 2 x 2 5.5x; everything at 2 x 2 2-15x (microseconds a call). To be measured pr
 | # | Source | What | State |
 |---|---|---|---|
 | 38 | F | A lazily scaled float16 / float32 view answers differently by route: export rounds factor * element to the dtype, `M[i]`, `max()`, comparisons and wider consumers use the unrounded product (`fuzz/r18`). Python scalars are used exactly where NumPy 2 first rounds them to the array's dtype (`fuzz/r19`; PyCauset's answers are the mathematically right ones). | maintainer to confirm |
-| 39 | L | `eigvals` / `eig` of float32 input run in single precision (`sgeev`); NumPy computes every general eigenproblem in double and rounds the result, so its float32 eigenvalues are ~100x closer to the true ones (1e-6 against 1e-4 at n = 256-700). | maintainer to confirm |
+| 39 | L | `eigvals` / `eig` of float32 input run in single precision (`sgeev`); NumPy computes every general eigenproblem in double and rounds the result, so its float32 eigenvalues are ~100x closer to the true ones (1e-6 against 1e-4 at n = 256-700). | accepted 2026-12-05: single precision for single-precision input (the eig pages to say so: to do) |
 
 ## The large-size pass (`python -m tests.atlas.large`, 2026-12-05, n = 1030 / 386)
 25,386 cells: 16,417 ok, 164 wrong, 1,086 raise as NumPy does, the rest not offered. The 164,
