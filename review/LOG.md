@@ -3455,5 +3455,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   new build (Ninja, MSVC environment, sccache): green, 17.5 min with the cache empty** (compile
   13.5 min; sccache: 81 compile requests, all cacheable, no errors, 77 MiB stored and saved).
   The wheels workflow (started by the CMake and pyproject changes): Linux and Windows wheels
-  built and tested, green. The Windows job's time with the cache filled is read on the push
-  after this one.
+  built and tested, green. **With the cache filled (c6fc619, a prose push: no sanitizer run):
+  the Windows build 78 s (14 min before), the Windows job 6 min 21 s (18 min)**; Linux 3 min.
+  A push that changes a few sources now has every check back in about 6 minutes; one that
+  changes a header every unit includes, in about 35 (the sanitized rebuild).

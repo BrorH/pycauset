@@ -77,8 +77,8 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
   threads each; a change to a header every unit includes costs a 35-minute build). 38a8b71
   fixed the defect the sanitizer run on e180011 found (Ctrl-C did nothing on one engine
   thread; LOG.md). The Windows test job builds with sccache since 9d54798 (Ninja in the MSVC
-  environment): 17.5 min with the cache empty; **read the Windows job's time on the next push**
-  (expected: a few minutes). There is no macOS job.
+  environment): the job is 6 min with the cache filled (build 78 s), 17.5 min with it empty.
+  There is no macOS job. c6fc619 (prose) green.
 - **Item 6 (speed gate): passes on the VM** (`review/atlas/TIMING.md`: PASS, 67 cells under
   the AVX-512 exception the maintainer accepted). Passed on Windows in session 15, before the
   comparison units and the LU change: **one full timing run on the Windows machine closes
