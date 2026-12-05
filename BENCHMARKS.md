@@ -51,6 +51,8 @@ full Pauli-Jordan spectrum is at NumPy's speed, not beyond it. (On this machine 
 complex64 solve is no faster than its complex128 one, which makes the complex64 ratios look
 better than the routine is.) A real skew-symmetric solver (iD is i times a real
 antisymmetric matrix) is the planned step past it (review/R1.md).
+Run again on 2026-12-05 on the engine as released (42 rows, none below NumPy, geometric mean
+19.7x): every row within run-to-run variation of the table above.
 
 The same command on Linux: a 4-core cloud VM (Intel Sapphire Rapids, AVX-512, 15 GB), GCC 13
 build, NumPy 2.5.3 with its OpenBLAS, 2026-12-04.

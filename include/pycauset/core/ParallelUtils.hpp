@@ -34,6 +34,9 @@ public:
     auto enqueue(F&& f, Args&&... args) 
         -> std::future<typename std::invoke_result<F, Args...>::type>;
 
+    // Queue a task nobody waits for through a future (it must not throw).
+    void post(std::function<void()> task);
+
     // Destructor
     ~ThreadPool();
 
@@ -97,17 +100,7 @@ auto ThreadPool::enqueue(F&& f, Args&&... args)
     );
         
     std::future<return_type> res = task->get_future();
-    {
-        std::unique_lock<std::mutex> lock(queue_mutex);
-
-        // Don't allow enqueueing after stopping
-        if(stop)
-            throw std::runtime_error("enqueue on stopped ThreadPool");
-
-        tasks.emplace([task](){ (*task)(); });
-        queued.fetch_add(1, std::memory_order_release);
-    }
-    condition.notify_one();
+    post([task](){ (*task)(); });
     return res;
 }
 
@@ -118,8 +111,26 @@ auto ThreadPool::enqueue(F&& f, Args&&... args)
 template <typename Func>
 void ParallelForRange(size_t start, size_t end, Func func, size_t block = size_t{1} << 14);
 
+namespace detail {
+// func(j) for j in [begin, end): the one function a parallel loop compiles per call site.
+// `ctx` is the caller's `func`.
+using ChunkFn = void (*)(const void* ctx, size_t begin, size_t end);
+template <typename Func>
+void run_chunk(const void* ctx, size_t begin, size_t end) {
+    const Func& f = *static_cast<const Func*>(ctx);
+    for (size_t j = begin; j < end; ++j) f(j);
+}
+// The loop over [start, end) once it is known not to run inline: on one thread in 16 parts,
+// else in chunks on the pool and the calling thread. Not a template: compiled per call site
+// (some 4,600 instantiations, each with its own task, bound call, future and shared state),
+// this loop was 46 of the Windows core library's 65 MB (24 MB of it the type names of those
+// classes) and over half of the build's compile time.
+void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx);
+}  // namespace detail
+
 // ParallelFor Helper
-// Executes func(i) for i in [start, end) in parallel
+// Executes func(i) for i in [start, end) in parallel. `func` is called through a const
+// reference, from several threads at once.
 template<typename Func>
 void ParallelFor(size_t start, size_t end, Func func) {
     size_t range = end - start;
@@ -140,105 +151,8 @@ void ParallelFor(size_t start, size_t end, Func func) {
         }
         return;
     }
-    if (num_threads == 1) {
-        // One thread (set_num_threads(1), OMP_NUM_THREADS=1): the same loop in 16 parts, with
-        // the check for Ctrl-C and the progress report between parts, as the calling thread
-        // of the parallel loop below does after each of its chunks (core/LongRun.hpp). Without
-        // it a long call on one thread could not be stopped. While the parts are short the
-        // clock is read once per ~25 ms of them: a loop of microseconds reads it twice.
-        using clock = std::chrono::steady_clock;
-        constexpr int64_t kQuietNs = 25'000'000;
-        const size_t part = range / 16;  // range >= 32
-        const auto started = clock::now();
-        bool reported = false;
-        size_t quiet = 0;  // parts to run before the next clock read
-        for (size_t at = start;;) {
-            const size_t stop = end - at < 2 * part ? end : at + part;
-            for (size_t i = at; i < stop; ++i) func(i);
-            at = stop;
-            if (at == end) break;
-            if (quiet != 0) {
-                --quiet;
-                continue;
-            }
-            const auto now = clock::now();
-            const int64_t per_part = std::chrono::duration_cast<std::chrono::nanoseconds>(now - started).count() /
-                                     static_cast<int64_t>((at - start) / part);
-            if (per_part < kQuietNs) quiet = static_cast<size_t>(std::min<int64_t>(16, kQuietNs / std::max<int64_t>(per_part, 1))) - 1;
-            pycauset::core::long_run_tick(now, at - start, range, started, reported);
-        }
-        if (reported) pycauset::core::long_run_finish(started);
-        return;
-    }
-
-    // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
-    // does not stall the rest), ~4 per thread. The calling thread takes chunks too and waits
-    // only for chunks in flight, not for every worker's future: a worker wakes ~25-35 us after
-    // the hand-off, and waiting for all of them put that latency on every parallel
-    // loop (an n = 1024 element-wise op is 50-150 us). A worker that wakes once every chunk is
-    // claimed leaves without calling `func`, so nothing touches the caller's stack after this
-    // returns (`func` usually captures it by reference).
-    // ~16 chunks per thread: the calling thread checks for Ctrl-C and reports progress after
-    // each of its chunks (core/LongRun.hpp), so a chunk is the latency of both (4 per thread
-    // made a chunk ~13 s in C @ C at n = 200,000). A claim is one atomic add.
-    const size_t grain_size = std::max(size_t(1), range / (num_threads * 16));
-    const auto started = std::chrono::steady_clock::now();
-    bool reported = false;
-    struct Shared {
-        std::atomic<size_t> next;
-        std::atomic<size_t> in_flight{0};  // workers between a claim attempt and its chunk's end
-        std::atomic<size_t> done{0};       // items finished (progress)
-        std::atomic<bool> failed{false};
-        std::mutex error_mutex;
-        std::exception_ptr error;
-    };
-    auto shared = std::make_shared<Shared>();
-    shared->next.store(start);
-    // One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
-    // after the caller saw no worker in flight also sees every chunk claimed, or `failed`.
-    // `reported`: the calling thread's (it ticks); null for workers.
-    auto run_chunks = [shared, grain_size, start, end, started](const Func& f, bool* reported) {
-        Shared& st = *shared;
-        for (;;) {
-            // Below the memory reserve, wait for the write-behind before taking more work
-            // (core/WriteBehind.hpp: the machine stays responsive under results larger than RAM).
-            if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
-            st.in_flight.fetch_add(1);
-            if (st.failed.load()) {
-                st.in_flight.fetch_sub(1);
-                return;
-            }
-            const size_t chunk_start = st.next.fetch_add(grain_size);
-            if (chunk_start >= end) {
-                st.in_flight.fetch_sub(1);
-                return;
-            }
-            const size_t chunk_end = std::min(end, chunk_start + grain_size);
-            try {
-                for (size_t j = chunk_start; j < chunk_end; ++j) f(j);
-                const size_t done = st.done.fetch_add(chunk_end - chunk_start) + (chunk_end - chunk_start);
-                if (reported) pycauset::core::long_run_tick(std::chrono::steady_clock::now(), done, end - start, started, *reported);
-            } catch (...) {
-                {
-                    std::lock_guard<std::mutex> lock(st.error_mutex);
-                    if (!st.error) st.error = std::current_exception();
-                }
-                st.failed.store(true);
-            }
-            st.in_flight.fetch_sub(1);
-        }
-    };
-    for (size_t i = 0; i + 1 < num_threads; ++i) {
-        ThreadPool::instance().enqueue([run_chunks, func]() { run_chunks(func, nullptr); });  // (its future is not waited for)
-    }
-    run_chunks(func, &reported);
-    // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere.
-    while (shared->in_flight.load() != 0) std::this_thread::yield();
-    if (reported) pycauset::core::long_run_finish(started);
-    if (shared->failed.load()) {
-        std::lock_guard<std::mutex> lock(shared->error_mutex);
-        std::rethrow_exception(shared->error);
-    }
+    // The rest is compiled once (ParallelUtils.cpp): only the chunk's loop knows `func`.
+    detail::parallel_for_chunks(start, end, num_threads, &detail::run_chunk<Func>, &func);
 }
 
 // memcpy of `bytes` on about one worker per 2 MiB (at most the budget), each copying one

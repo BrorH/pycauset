@@ -129,6 +129,24 @@ library went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` d
 Do the same where an operator or mode multiplies a whole kernel: keep it out of everything but
 the innermost loop's function.
 
+**A parallel loop compiled once.** `ParallelFor` (core/ParallelUtils.hpp) is called from some
+4,600 template instantiations of the kernels. It was a template in whole: every call site
+compiled its own chunk scheduler, and with it its own task (`std::packaged_task`, `std::bind`,
+a `std::future`, a `std::shared_ptr` control block, two `std::function` wrappers), each a class
+with a vtable and a type name of about a kilobyte. Measured with VS 2022 on the 10-core
+Windows machine: 24 MB of the 65 MB core library were those type names (its `.data`
+section), and most of its code was the schedulers. Now the template keeps only the inline
+loop for short ranges and one function per call site, `detail::run_chunk<Func>` (the loop
+over one chunk, so `func` is still inlined into it); the scheduler
+(`detail::parallel_for_chunks`, ParallelUtils.cpp) takes that function as a pointer and
+queues one small task type through `ThreadPool::post`. One indirect call per chunk (about 16
+chunks a thread). Clean build 2,909 -> 1,351 CPU-seconds (174 -> 81 s wall), the core
+library 65.1 -> 19.0 MB, the extension 11.9 -> 5.3 MB. The rule: a template that every kernel
+instantiates holds only what depends on its argument; a type-erased wrapper
+(`std::function`, `std::packaged_task`) built from a template argument is one class per
+instantiation. To look for the next one: the sizes of the library's sections
+(`dumpbin /headers`) and the strings in `.data` (type names start with `.?AV`).
+
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and
 at RelWithDebInfo (`-O2`) GCC leaves loops that need a runtime alias check scalar, so

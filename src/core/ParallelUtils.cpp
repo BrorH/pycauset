@@ -220,6 +220,142 @@ ThreadPool::ThreadPool(size_t threads) : stop(false) {
         );
 }
 
+void ThreadPool::post(std::function<void()> task) {
+    {
+        std::unique_lock<std::mutex> lock(queue_mutex);
+
+        // Don't allow enqueueing after stopping
+        if(stop)
+            throw std::runtime_error("enqueue on stopped ThreadPool");
+
+        tasks.emplace(std::move(task));
+        queued.fetch_add(1, std::memory_order_release);
+    }
+    condition.notify_one();
+}
+
+namespace detail {
+namespace {
+using SteadyClock = std::chrono::steady_clock;
+
+// One thread (set_num_threads(1), OMP_NUM_THREADS=1): the loop in 16 parts, with the check
+// for Ctrl-C and the progress report between parts, as the calling thread of the parallel
+// loop does after each of its chunks (core/LongRun.hpp). Without it a long call on one thread
+// could not be stopped. While the parts are short the clock is read once per ~25 ms of them:
+// a loop of microseconds reads it twice.
+void one_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx) {
+    constexpr int64_t kQuietNs = 25'000'000;
+    const size_t range = end - start;
+    const size_t part = range / 16;  // range >= 32
+    const auto started = SteadyClock::now();
+    bool reported = false;
+    size_t quiet = 0;  // parts to run before the next clock read
+    for (size_t at = start;;) {
+        const size_t stop = end - at < 2 * part ? end : at + part;
+        chunk(ctx, at, stop);
+        at = stop;
+        if (at == end) break;
+        if (quiet != 0) {
+            --quiet;
+            continue;
+        }
+        const auto now = SteadyClock::now();
+        const int64_t per_part = std::chrono::duration_cast<std::chrono::nanoseconds>(now - started).count() /
+                                 static_cast<int64_t>((at - start) / part);
+        if (per_part < kQuietNs) quiet = static_cast<size_t>(std::min<int64_t>(16, kQuietNs / std::max<int64_t>(per_part, 1))) - 1;
+        pycauset::core::long_run_tick(now, at - start, range, started, reported);
+    }
+    if (reported) pycauset::core::long_run_finish(started);
+}
+
+// What the calling thread and the workers of one loop share. The workers hold it alive; `ctx`
+// is the caller's and is only reached for a claimed chunk, which the caller waits for.
+struct Shared {
+    std::atomic<size_t> next;
+    std::atomic<size_t> in_flight{0};  // threads between a claim attempt and its chunk's end
+    std::atomic<size_t> done{0};       // items finished (progress)
+    std::atomic<bool> failed{false};
+    std::mutex error_mutex;
+    std::exception_ptr error;
+    size_t start, end, grain_size;
+    SteadyClock::time_point started;
+    ChunkFn chunk;
+    const void* ctx;
+};
+
+// One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
+// after the caller saw no worker in flight also sees every chunk claimed, or `failed`.
+// `reported`: the calling thread's (it ticks); null for workers.
+void run_chunks(Shared& st, bool* reported) {
+    for (;;) {
+        // Below the memory reserve, wait for the write-behind before taking more work
+        // (core/WriteBehind.hpp: the machine stays responsive under results larger than RAM).
+        if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
+        st.in_flight.fetch_add(1);
+        if (st.failed.load()) {
+            st.in_flight.fetch_sub(1);
+            return;
+        }
+        const size_t chunk_start = st.next.fetch_add(st.grain_size);
+        if (chunk_start >= st.end) {
+            st.in_flight.fetch_sub(1);
+            return;
+        }
+        const size_t chunk_end = std::min(st.end, chunk_start + st.grain_size);
+        try {
+            st.chunk(st.ctx, chunk_start, chunk_end);
+            const size_t done = st.done.fetch_add(chunk_end - chunk_start) + (chunk_end - chunk_start);
+            if (reported) pycauset::core::long_run_tick(SteadyClock::now(), done, st.end - st.start, st.started, *reported);
+        } catch (...) {
+            {
+                std::lock_guard<std::mutex> lock(st.error_mutex);
+                if (!st.error) st.error = std::current_exception();
+            }
+            st.failed.store(true);
+        }
+        st.in_flight.fetch_sub(1);
+    }
+}
+}  // namespace
+
+void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
+    if (num_threads == 1) {
+        one_thread(start, end, chunk, ctx);
+        return;
+    }
+    // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
+    // does not stall the rest). The calling thread takes chunks too and waits only for chunks
+    // in flight, not for every worker: a worker wakes ~25-35 us after the hand-off, and
+    // waiting for all of them put that latency on every parallel loop (an n = 1024
+    // element-wise op is 50-150 us). A worker that wakes once every chunk is claimed leaves
+    // without calling `chunk`, so nothing touches the caller's stack after this returns
+    // (`ctx` is the caller's function object, which usually captures its stack by reference).
+    // ~16 chunks per thread: the calling thread checks for Ctrl-C and reports progress after
+    // each of its chunks (core/LongRun.hpp), so a chunk is the latency of both (4 per thread
+    // made a chunk ~13 s in C @ C at n = 200,000). A claim is one atomic add.
+    const size_t range = end - start;
+    auto shared = std::make_shared<Shared>();
+    shared->next.store(start);
+    shared->start = start;
+    shared->end = end;
+    shared->grain_size = std::max(size_t(1), range / (num_threads * 16));
+    shared->started = SteadyClock::now();
+    shared->chunk = chunk;
+    shared->ctx = ctx;
+    bool reported = false;
+    ThreadPool& pool = ThreadPool::instance();
+    for (size_t i = 0; i + 1 < num_threads; ++i) pool.post([shared] { run_chunks(*shared, nullptr); });
+    run_chunks(*shared, &reported);
+    // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere.
+    while (shared->in_flight.load() != 0) std::this_thread::yield();
+    if (reported) pycauset::core::long_run_finish(shared->started);
+    if (shared->failed.load()) {
+        std::lock_guard<std::mutex> lock(shared->error_mutex);
+        std::rethrow_exception(shared->error);
+    }
+}
+}  // namespace detail
+
 ThreadPool::~ThreadPool() {
     {
         std::unique_lock<std::mutex> lock(queue_mutex);

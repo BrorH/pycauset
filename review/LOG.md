@@ -3464,3 +3464,66 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   full timing run with the LU and comparison cells read first (Fast-tier box), the workload
   script once on the final engine, then the release decision. NEXT.md section 5 lists what
   changed in the engine since that machine last built it.
+
+## Session 17 (2026-12-05, Windows): the Build box, the last timing run
+
+- **CI on ac3a84e:** green (Linux, Windows). Pulled; nothing red.
+- **Clean VS 2022 build of ac3a84e** (MSVC 19.44, Ninja, 20 jobs, idle machine, the ninja
+  log's unit durations summed as in sessions 13 and 15): **2,909 CPU-seconds, 174 s wall,
+  `pycauset_core.dll` 65.1 MB, `_pycauset.pyd` 11.9 MB** (baseline 4,604 / 105 MB; session 13
+  4,005 / 72.9). By family: Compare* 1,405 -> 227, ScalarKernels* 715, CpuElementwise* 636,
+  ViewRead* 319. Largest units: Conversions 111 s, ViewRead{Float64,Int64,Complex128}
+  97-102, CpuSolver 91, CpuElementwiseAddFloat 90, CompareScalarInt 86, CpuIterative 81.
+  VS 18 (MSVC 14.51) builds it too (175 s). Gates on it: engine + block-matrix 7,438 passed /
+  13 skipped, lazy off 7,310 / 68, atlas 48, stub, mkdocs strict.
+- **Ruff on this machine:** `ruff check python tests benchmarks tools` reports 206 errors, all
+  in 48 untracked `benchmarks/benchmark_*.py` scripts of December 2025 that exist only in
+  this checkout (removed from git in a326d097). Every tracked file passes. Left for the
+  maintainer to delete or keep.
+- **Where the library's size was** (`dumpbin /headers`, then the section's bytes): `.text`
+  26 MB, `.rdata` 12 MB, **`.data` 26 MB, 98% non-zero: 23,511 type names** (`.?AV...`, about
+  1 kB each): 8,901 `std::_Func_impl_no_alloc<...>`, 4,672 `std::_Ref_count_obj2<...>`, 4,664
+  `std::_Binder<...>`, 4,235 lambdas. All from `ThreadPool::enqueue` instantiated inside the
+  `ParallelFor` template: each of ~4,650 call sites compiled its own scheduler, packaged
+  task, bound call, future, control block and two `std::function` wrappers.
+- **`ParallelFor`'s parallel part compiled once.** The template keeps the inline loop for
+  short ranges and `detail::run_chunk<Func>` (the loop over one chunk); the scheduler and the
+  one-thread loop are `detail::parallel_for_chunks` in ParallelUtils.cpp, the workers' task is
+  one type queued with `ThreadPool::post` (no future: the scheduler catches). Same chunking,
+  same seq-cst protocol, same Ctrl-C and progress points; a worker still never touches the
+  caller's function object unless it claimed a chunk the caller waits for. **Clean VS 2022
+  build: 1,351 CPU-seconds, 81 s wall, core 19.0 MB, extension 5.3 MB** (29% and 18% of the
+  baseline: the Build box is checked). By family: ScalarKernels* 282, bindings 212,
+  CpuElementwise* 194, Compare* 130, ViewRead* 90; largest unit CpuIterative 56 s. VS 18:
+  85 s, core 18.7 MB. Gates: engine + block-matrix 7,438 / 13, lazy off 7,310 / 68, atlas 48;
+  the C++ `test_parallel_utils` (nesting, exceptions, interrupt on one and two threads)
+  7 passed. Not yet measured with GCC (CI builds it; the VM's numbers in Build System.md are
+  from before).
+- **A slip:** `python -m tests.atlas.timing --help` takes `--help` as an operation name and
+  writes an empty `review/atlas/TIMING.md`; restored from git. The first timing run of this
+  session (on the 65 MB engine) was stopped after 8 minutes: the change above touches every
+  parallel kernel, so the run that counts is the one after it.
+- **Leads for the build, not R1:** the core exports every symbol
+  (`WINDOWS_EXPORT_ALL_SYMBOLS`: 29,580 exports, 7.7 MB of names in the 65 MB library, most
+  of them template instantiations nobody imports; the extension imports ~400), which also
+  keeps the linker from dropping unused functions; the bindings are 212 CPU-seconds
+  (pybind11); CpuIterative.cpp 56 s for 13 kB of source (Eigen / Spectra).
+- **The full Windows timing run on the final engine** (`--tag win`, 62 minutes, 14:18-15:21,
+  28 C and 6-15% load at the start, a browser open): **PASS.** 14,356 cells timed, 9,063
+  fast-tier; no operation below the median, no cell below the floor outside the bool
+  products' exception; 970 cells below 0.9 over all dtypes (1,160 in session 15's run), 280
+  of them fast-tier. Lowest medians: `diagonal` 0.97, `solve` 1.19 (1.38 in session 15: its
+  dense plain cells 0.89-1.34), `eig` 1.19. The operations whose kernels changed: `eq` 2.49
+  (2.08), `lt` 4.44 (3.57), `ge_scalar` 3.51 (3.22), `inv` 6.94 (7.57), `det` / `slogdet` as
+  before. The 45 errors are the 45 of every run (`solve` / `inv` / `cholesky` of singular
+  cells: NumPy raises LinAlgError). **The Fast-tier box is checked.**
+- **`benchmarks/parity.py`:** 22 of 23; `solve general` 2.27x, `det general` 2.56x (matrices
+  that exchange rows: `?laswp` costs nothing on 10 cores, `kSmallSwap` stays); `save` 0.84-0.85x
+  as in every earlier run on this disk.
+- **`benchmarks/causal.py --n 2000 8000 20000 --eig-n 1000 3000`:** 42 rows, 0 below parity,
+  geometric mean 19.71 (session 15: none below). Every row within run-to-run variation of
+  BENCHMARKS.md's Windows table (e.g. links 94 / 339 / 575x against 84 / 317 / 528; `iD @ v`
+  at n = 1000 1.7x against 2.1x, a 0.4 ms call; eigh complex128 1.32 / 1.02x against 1.25 /
+  1.06); the table is left as it is, with a line saying it was run again.
+- Gates before the commit: engine + block-matrix 7,438 / 13, lazy off 7,310 / 68, atlas 48,
+  ruff (tracked files), stub, mkdocs strict.

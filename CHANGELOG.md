@@ -24,6 +24,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- The Windows binaries are a third of their size (the core library 65 -> 19 MB, the extension
+  12 -> 5 MB) and a clean build takes under half the time: a parallel loop's scheduler is
+  compiled once, not once per kernel.
 - Complex `A / k` for `k` a power of two is computed as NumPy divides (Smith's method) instead
   of being the view `A * (1/k)`, whose zero signs differ: `(-0 + 0j) / 2` is `0j`, as in NumPy.
   Real dtypes keep the O(1) view.
