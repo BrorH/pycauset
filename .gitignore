@@ -135,3 +135,4 @@ third_party/
 /pin2.log
 /pin7.log
 /*.pdf
+review/atlas/large_*.json

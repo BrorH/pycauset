@@ -7,6 +7,8 @@ pedagogy, and null models. Every generator returns a `CausalSet` whose order pas
 
 from __future__ import annotations
 
+import operator
+
 import numpy as np
 
 from .causet import CausalSet
@@ -74,14 +76,27 @@ def product_order(dims) -> CausalSet:
 
 
 def poset(relations, n=None) -> CausalSet:
-    """An explicit user order from a list of ``(i, j)`` pairs (transitively closed)."""
-    relations = list(relations)
+    """An explicit user order from a list of ``(i, j)`` pairs (transitively closed).
+
+    A pair ``(i, j)`` says element ``i`` precedes element ``j``. The labels must already be in
+    an order compatible with the relations: ``i < j`` in every pair (a causal matrix is
+    strictly upper triangular). A pair with ``i >= j``, or an index outside ``0 .. n - 1``,
+    raises ``ValueError``; nothing is dropped.
+    """
+    relations = [(operator.index(i), operator.index(j)) for i, j in relations]
     if n is None:
         n = max((max(pair) for pair in relations), default=-1) + 1
+    n = operator.index(n)
     C = np.zeros((n, n), dtype=bool)
     for i, j in relations:
-        if 0 <= i < n and 0 <= j < n and i < j:
-            C[i, j] = True
+        if not (0 <= i < n and 0 <= j < n):
+            raise ValueError(f"poset: the pair ({i}, {j}) names an element outside 0 .. {n - 1}")
+        if i >= j:
+            raise ValueError(
+                f"poset: the pair ({i}, {j}) has i >= j. Elements are labelled so that every relation "
+                "goes from a smaller to a larger label (relabel the elements in an order compatible "
+                "with the relations, for example a topological order)")
+        C[i, j] = True
     return _causet(_transitive_closure(C))
 
 

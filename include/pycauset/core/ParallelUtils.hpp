@@ -167,7 +167,10 @@ inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
         std::memcpy(dst, src, bytes);
         return;
     }
-    const size_t slice = ((bytes / workers) + 63) & ~size_t{63};
+    // Rounded up twice: to cover `bytes` (a floored bytes / workers that was already a multiple
+    // of 64 left the last `bytes % workers` bytes uncopied: the last element of a matrix), then
+    // to a cache line.
+    const size_t slice = (((bytes + workers - 1) / workers) + 63) & ~size_t{63};
     std::vector<std::future<void>> futures;
     futures.reserve(workers - 1);
     for (size_t w = 1; w < workers; ++w) {

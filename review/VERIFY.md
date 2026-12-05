@@ -1,0 +1,110 @@
+# VERIFY: findings from checks the project's own tests did not make
+
+R1.md queue item 9. One list. Every entry is **fixed** (with its regression test), **open**,
+or **accepted** by the maintainer (with the date). Nothing is explained away: a surprise is a
+defect in the code or in the docs until one of those three words stands next to it.
+
+Sources: **L** the large-size passes (`tests/atlas/large.py`, `tests/scale/`), **U** the
+docs-only user trial (an agent that read only the user-facing docs; scripts in the session's
+scratchpad, not kept), **F** the random comparison against NumPy, **M** the maintainer's own
+use, **T** deliberately broken kernels (does the suite notice).
+
+## What the existing tests did and did not cover (found 2026-12-05)
+- The atlas (every operation x dtype x structure x view, "about 70,000 combinations, none
+  wrong") compares values on **16 x 16** operands with integers 1..4 and floats in eighths.
+- The timing pass runs the same cells at n = 1024 / 384 and **never compares the values**.
+- `benchmarks/causal.py` (the 42 workload rows) times results and **never compares them**.
+- Out-of-core tests run on 64 x 64 and 97 x 53 matrices.
+- The speed gate times same-dtype operands at two sizes only.
+So nothing compared values at the sizes the project makes its claims for. `tests/atlas/large.py`
+and `tests/scale/` now do; they are not in the default gate (minutes) and run before a release.
+
+## Wrong results
+| # | Source | What | State |
+|---|---|---|---|
+| 1 | L, U | **The last element of a large matrix became 0** on import (`pc.matrix(ndarray)`, `pc.vector`), `.copy()`, export and everything built on an internal copy (`A @ A` at n = 1547: ~3,000 wrong values). `ParallelCopy` cut the bytes into one slice a worker and lost `bytes % workers` bytes when `bytes / workers` was a multiple of 64. First sizes: 1547 x 1547 float64 on 9+ threads, 3001 x 3001 complex128 on 20. Found independently by the large-size test and by the user trial within the same hour; in the engine since the threaded copy was written, so also in every earlier timing and benchmark run at such sizes. | fixed: `test_a_large_copy_on_several_threads_keeps_its_last_bytes` |
+| 2 | U | `pc.det` gave **nan** where the determinant is finite or +-inf (`diag(1e200, 1e200, 1e-200, 1e-200, 3)`: nan, NumPy 3.0; any random matrix from n ~ 400: nan, NumPy -inf): the running product of pivots left double range. `slogdet` was right. | fixed: `test_det_beyond_double_range_is_not_nan` |
+| 3 | U | `synthetic.poset` **dropped every pair with i >= j or an index out of range, silently**: `poset([(2, 1), (1, 0)])` was three unrelated elements; a cycle was accepted. | fixed (raises ValueError): `test_poset_refuses_pairs_it_cannot_represent` |
+| 4 | U | `myrheim_meyer_dimension` **returned a search bound as an estimate**: 8.0 for a set with no relations, 3.0 for a 2D sprinkle with `dmin=3`, 5.0 for `dmin=5, dmax=2`. | fixed (raises ValueError): `test_dimension_estimate_never_returns_a_search_bound` |
+| 18 | F | **A bit matrix after NOT, times its own transpose, counts the row padding**: `N = ~pc.matrix(zeros((2, 7), bool)); N @ N.T` is 455 where 7 is right (n + 448 for n <= 64); also after `bitwise_nand / nor / xnor`, and for `~C` of a causal matrix. Needs the same object on both sides. `fuzz/r21` | open |
+| 19 | F | `v[:] = [2**64 - 1, 2**63 + 5, 7]` on a uint64 vector stores 2**63 for the first two, silently (scalar writes, ndarray right-hand sides and matrix rows are right). `fuzz/r13` | open |
+| 20 | F | `pc.norm` of a float32 / complex64 operand with 32 or more elements overflows to inf where the norm is representable (3e19, 4e19: inf, not 5e19); the DType System page promises this example stays finite. `fuzz/r23` | open |
+| 21 | F | float16 / complex_float16 structured matrix `@` a 32 / 64-bit integer vector: the result is float64 with values computed in single precision (16777216 where 16777217 is right; the dense float16 class and the float32 structured class are right). `fuzz/r09` | open |
+| 22 | F | `AntiSymmetricMatrix` accepts the dtype's most negative integer (-128 in int8), whose mirror does not exist: export shows -128 on both sides, `A - 1` treats the mirror as +128, `A.max()` is 0. Should raise OverflowError on the write. `fuzz/r12` | open |
+| 23 | F | Structural zeros of an inf / nan-scaled structured view read as **nan** through `I[1]`, `I[:, 0]`, slices and iteration, and as 0 through export and `I[1, 0]` (the class pages: 0 "whichever way it is read"). `fuzz/r22` | open |
+| 24 | F | A write into a scaled view of a Hermitian / skew-Hermitian matrix with an infinite element raises, **and the view has then lost its factor** (its values changed though the write failed); pickling the view raises too. `fuzz/r08` | open |
+| 25 | F | `>`, `<`, `>=`, `<=` on complex elements with a nan imaginary part give True where NumPy gives False. `fuzz/r06` | open |
+| 26 | L | **General eigenvalues of bool and uint32 matrices are computed in single precision and returned as complex128**: errors 1e-5 to 2e-2 at n = 256-386 where NumPy (and PyCauset for int8 / uint8 / int64) is exact to 1e-12. Invisible at 16 x 16. | open |
+
+## Errors where the call should work
+| # | Source | What | State |
+|---|---|---|---|
+| 5 | U | `pc.hermitian(G @ G.conj().T)` raises "Diagonal of a Hermitian matrix must be real": the off-diagonal check has a tolerance (1e-5), the diagonal's imaginary part must be exactly 0 (here 9e-16, rounding). | open |
+| 6 | U | Bad arguments accepted silently: `pc.causet(n=2.5)` is n = 2, `n='10'` is 10, `MinkowskiDiamond(2.5)` is 2; `past(50.7)` is 50; `pc.causet(n=10, density=5.0)` ignores density; `is_chain([500])` on 100 elements is True; `transitive_percolation(2, 30)` takes p = 2; `set_num_threads(0)` sets 1; `astype("int32")` of nan / inf gives -2147483648 without a warning. | open |
+| 7 | U | Errors that show internals: `pc.causet(n=-5)`, a negative or huge `seed`, `set_num_threads(-2)` print pybind's "incompatible function arguments"; `density=-1`: "lam < 0 or lam is NaN"; `spacetime=4`: an AttributeError; `matrix_power(A, 0.5)`: "unsupported operand type(s) for &"; the transitivity error contains characters a cp1252 Windows console cannot print (UnicodeEncodeError). | open |
+| 8 | U | `pc.matrix([[2**40, 1]])` raises OverflowError (lists are int32 and do not widen; `pc.asarray` of the same list is int64); `pc.matrix([[None]])` is nan. | open |
+| 27 | F | After a write into a lazy integer multiple of a causal matrix (`K = 3 * C; K[0, 1] = 5`), comparisons, `any / all(axis)` and bitwise-with-scalar raise "a bulk-readable operand could not be read". `fuzz/r10` | open |
+| 28 | F | A real dense matrix times inf or nan: `sum(axis)`, `mean(axis)` and `@ vector` raise "dense_gemv: complex factor on real storage". `fuzz/r24` | open |
+| 29 | F | bool matrix `@` integer vector raises OverflowError when the counts leave the vector's dtype (`ones((2, 3), bool) @ int8 [100, 100, 100]`; a (3, 1) matrix in its place gives int16 [300, 300]). `fuzz/r07` | open |
+| 30 | F | Assigning an ndarray or a matrix of another dtype into a slice of a float16 / complex_float16 matrix raises "NumPy type info missing for struct pycauset::float16_t". `fuzz/r01` | open |
+| 31 | F | bool * bool with broadcasting raises "no element-wise kernel for bool" (equal shapes work). `fuzz/r03` | open |
+| 32 | F | AntiSymmetric * Symmetric of different float dtypes with inf / nan on the symmetric diagonal raises "Diagonal of an antisymmetric matrix must be zero". `fuzz/r11` | open |
+| 33 | F | `mean(axis)` of int64 values near 2**62 raises OverflowError (NumPy: floats); `mean()` of an empty matrix raises ZeroDivisionError (NumPy: nan). `fuzz/r05` | open |
+| 34 | F | An empty integer / bool operand with a Python int outside its dtype raises "zero-size array to reduction operation maximum". `fuzz/r15` | open |
+| 35 | F | `pc.identity(3, dtype="bool").copy()` is a DiagonalMatrix of int8; pickling a complex_float16 identity gives complex_float32; `copy()` of a view of a structured matrix is sometimes dense although the docs say copy keeps the class. `fuzz/r02`, `r14`, `r17` | open |
+| 36 | F | Small API gaps: no unary `+` on vectors; `pc.materialize(vector)` raises; `M @ v.T` ignores the row orientation; `v.dot(M)` raises; `norm(empty, inf)` raises; `M == None` is False. `fuzz/r17` | open |
+
+## Documentation
+| # | Source | What | State |
+|---|---|---|---|
+| 9 | U | README "Debug mode": `pc.zeros(...)` and `A @ A` are shown printing a line; nothing is printed (only `pc.matmul` prints, and its time is of a deferred product). | open |
+| 10 | U | The headline examples (`C @ C`, `C + C.T` in README, Quickstart, Examples, User Guide) emit `PyCausetDTypeWarning` and no page says so. | open |
+| 11 | U | The Causal Sets guide says a CausalSet holds its seed; there is no `seed` attribute and the repr omits it. | open |
+| 12 | U | User-facing pages point to files a pip user does not have (internals/DType System for the list of differences from NumPy, `review/atlas/TIMING.md`, `tests/...`, `benchmarks/...`, a C++ header). | open |
+| 13 | U | No guide page for the Pauli-Jordan matrix, the headline workload (goes with the named function, R1.md section 5). | open |
+| 14 | U | Not listed anywhere as absent: `abs(M)`, `M**2`, `//`, `%`, `min` / `max` with `axis=`, `std`, `cumsum`, `flatten`, `float(M)` of 1 x 1, `x in M`; no `pc.eye` / `pc.arange` / `pc.array` / random float matrix; `print(vector)` shows no values; what `pc.causet(matrix=...)` accepts; which operations a BlockMatrix lacks. | open |
+| 15 | U | The Visualization guide's snippets call `.show()` and open browser tabs when run as written (documented; the trial opened six on the maintainer's machine). The doc-snippet test must never display. | open (check the test) |
+| 37 | F | `qr`'s doc says "with NumPy's signs": for complex matrices R's diagonal sign differs from NumPy's in ~8% of random cases (Q R = A always holds). `pinv`'s doc names NumPy's default cutoff; NumPy 2.4's default is rcond = 1e-15 and PyCauset uses max(m, n) * eps (the better one): the sentence is wrong. `fuzz/r16`, `r20` | open |
+
+## Design choices to confirm (documented, surprising to a NumPy user)
+| # | Source | What | State |
+|---|---|---|---|
+| 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | maintainer to confirm |
+| 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | maintainer to confirm |
+
+## Speed outside the gate (the user trial's rough timings, 20 threads)
+Slower than NumPy: single-element reads and writes 6-13x; fancy indexing `A[idx][:, idx]` 5-20x;
+`A.T @ A` at n = 2000 1.6x; `A > B` at n = 200 4.7x; `sum(axis=0)` at n = 200 3.3x; save + load of
+a 2 x 2 5.5x; everything at 2 x 2 2-15x (microseconds a call). To be measured properly (item
+9(d)) before any is acted on.
+
+## Also to confirm (from the random trial)
+| # | Source | What | State |
+|---|---|---|---|
+| 38 | F | A lazily scaled float16 / float32 view answers differently by route: export rounds factor * element to the dtype, `M[i]`, `max()`, comparisons and wider consumers use the unrounded product (`fuzz/r18`). Python scalars are used exactly where NumPy 2 first rounds them to the array's dtype (`fuzz/r19`; PyCauset's answers are the mathematically right ones). | maintainer to confirm |
+| 39 | L | `eigvals` / `eig` of float32 input run in single precision (`sgeev`); NumPy computes every general eigenproblem in double and rounds the result, so its float32 eigenvalues are ~100x closer to the true ones (1e-6 against 1e-4 at n = 256-700). | maintainer to confirm |
+
+## The large-size pass (`python -m tests.atlas.large`, 2026-12-05, n = 1030 / 386)
+25,386 cells: 16,417 ok, 164 wrong, 1,086 raise as NumPy does, the rest not offered. The 164,
+each group examined by hand:
+- `det` 120: finding 2 (nan); all give NumPy's value with the fix.
+- `eigvals` 6: finding 26.
+- `pinv` 23 and `lstsq` 10, all strict triangles: the test matrix has singular values decaying
+  smoothly to 1e-13, so its numerical rank depends on the cutoff (PyCauset's Moore-Penrose
+  residual 1e-5, NumPy's 5e-4). Not a defect; the pass needs a singular matrix with a clear
+  gap there. open (the pass).
+- `dot` 5, float16: PyCauset -168.25, NumPy's float16 accumulation -168.2, exact -168.266.
+  PyCauset is the closer one. Not a defect; the pass's oracle is too coarse there. open (the pass).
+
+## Unexplained, to reproduce
+- The engine suite once showed 70 failures (bulk readers, vector views, copies) while another
+  process had exhausted the machine's memory (the random tester, 52 GB committed), and none
+  in the next run. The tests may assert RAM placement that changes under memory pressure, or
+  the engine may misbehave there. open: run the suite with memory deliberately short.
+
+## Not found
+The random trial (about 135,000 programs of 2-6 steps, sizes mostly 0-7 plus block boundaries
+up to 1025): no interpreter crash, no hang, no nondeterminism, no operation that modified its
+input, no result aliasing its source; 6,000 derived-cache cases and 4,000 structured-write
+cases clean. The user trial: every snippet of 17 guides runs; causal-set results (n = 1500)
+and Pauli-Jordan spectra (n = 1200) agree with NumPy recomputation.

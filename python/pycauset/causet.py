@@ -292,11 +292,27 @@ class CausalSet:
         comparable pairs in d-dimensional Minkowski (f(1)=1, f(2)=1/2, f(4)=1/10) -
         and bisects on the measured relation fraction. Unbiased for a sprinkled Minkowski
         diamond in any dimension (statistical error ~ 1/sqrt(n)).
+
+        The estimate is searched for between ``dmin`` and ``dmax``. When the measured fraction
+        corresponds to no dimension in that range (a set with no relations at all, a set
+        denser than ``dmin`` allows), this raises ``ValueError``: a search bound is never
+        returned as if it were an estimate.
         """
         import math
 
-        f = self.relation_fraction()
+        def fraction(d):
+            return math.gamma(d + 1) * math.gamma(d / 2) / (2.0 * math.gamma(3 * d / 2))
+
         lo, hi = float(dmin), float(dmax)
+        if not 0.0 < lo < hi:
+            raise ValueError(f"myrheim_meyer_dimension: need 0 < dmin < dmax, got dmin={dmin}, dmax={dmax}")
+        if self._n < 2:
+            raise ValueError("myrheim_meyer_dimension: a set of fewer than two elements has no relation fraction")
+        f = self.relation_fraction()
+        if not fraction(hi) * (1 - 1e-12) <= f <= fraction(lo) * (1 + 1e-12):  # a chain is exactly dmin = 1
+            raise ValueError(
+                f"myrheim_meyer_dimension: the relation fraction {f:.6g} corresponds to no dimension between "
+                f"dmin={dmin} (fraction {fraction(lo):.6g}) and dmax={dmax} (fraction {fraction(hi):.6g})")
         for _ in range(200):
             mid = (lo + hi) / 2.0
             fmid = math.gamma(mid + 1) * math.gamma(mid / 2) / (2.0 * math.gamma(3 * mid / 2))

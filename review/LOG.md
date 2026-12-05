@@ -3536,3 +3536,35 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   ParallelUtils.hpp): Linux test job 11 min (19 for the last full recompile, 38a8b71), C++
   unit tests 9 min (18), Windows 14.5 min (17), **sanitizers 19 min (35 to build alone
   before)**. The Correct box holds on it.
+- **Maintainer, 2026-12-05 (evening):** R1 is not released yet. More tests first ("odd
+  things, weird things", large sizes above all: "speed and stability at high matrix size" is
+  the promise); then five items join R1 (a named Pauli-Jordan function, Hermitian classes
+  staying packed, NumPy 2.5's inf errors, the Windows export list, the real skew-symmetric
+  solver). No plot or browser windows on their machine (a trial agent ran the Visualization
+  guide's `.show()` snippets: six tabs). R1.md sections 5, 6 (items 9, 10) and 8.
+- **What the tests had not covered** (review/VERIFY.md, top): the atlas compares values on
+  16 x 16 operands only; the timing pass (n = 1024 / 384) and `benchmarks/causal.py` never
+  compare values; out-of-core tests are 64 x 64.
+- **New passes:** `tests/atlas/large.py` (the atlas's check on the timing pass's operands,
+  n = 1030 / 386, 36 minutes) and `tests/scale/` (the workload rows' answers at the benchmark's
+  sizes against NumPy, with the causal matrix recomputed from the coordinates; dense and
+  structured matrices at n = 3001 and 2503 x 3109 with untidy values, mixed dtypes, views,
+  linear algebra on matrices that pivot, results in files: 132 tests, 9 minutes). Neither is
+  in the default gate.
+- **Two independent trials** (agents that could not read tests or sources): a user with only
+  the user-facing docs (300+ checks), and random programs against NumPy (~135,000 programs).
+  Their reproducers and the random tester are in `review/verify_repro/`.
+- **Found: 39 entries in VERIFY.md.** The worst: the last element of a large matrix became 0
+  on import, copy and export (`ParallelCopy` lost `bytes % workers` bytes when bytes / workers
+  was a multiple of 64: 1547 x 1547 float64 on 9+ threads), found by the scale test and the
+  user trial independently. Fixed with three more (`det` nan beyond double range, `poset`
+  dropping pairs silently, the dimension estimate returning its search bound), each with a
+  regression test. Open: 8 wrong-value findings of the random trial (a bit matrix after NOT
+  times its own transpose counts the padding; a uint64 slice assignment from a list; float32
+  norm overflow from 32 elements; ...), single-precision eigenvalues of bool / uint32
+  matrices returned as complex128, about 12 calls that raise where they should work, and the
+  documentation entries.
+- The random tester exhausted the machine's memory twice (its own bug); the engine suite
+  showed 70 failures in that window and none after. Listed as unexplained in VERIFY.md.
+- Gates on the four fixes: engine + block-matrix 7,444 / 13, lazy off 7,316 / 68, atlas 48,
+  scale 132, ruff, stub, mkdocs.

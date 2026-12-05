@@ -7729,3 +7729,85 @@ def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
             wsign, wlogdet = np.linalg.slogdet(a.astype("complex128" if npdt.startswith("complex") else "float64"))
             np.testing.assert_allclose(logdet, wlogdet, rtol=tol)
             np.testing.assert_allclose(sign, wsign, atol=tol * 50)
+
+
+@pytest.mark.parametrize("threads", [9, 12, 20])
+def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
+    # The threaded memcpy cut `bytes` into one slice a worker, each bytes / workers rounded up
+    # to a cache line. When that quotient was already a multiple of 64 and the division had a
+    # remainder, the last `bytes % workers` bytes were never copied: the last element of an
+    # imported or copied matrix was 0 (1547 x 1547 float64 on 9 or more threads). Sizes chosen
+    # so that it happens for this thread count.
+    before = pc.get_num_threads()
+    pc.set_num_threads(threads)
+    try:
+        per_worker = (2 << 20) + 64 * 5                # a multiple of 64, at least 2 MiB
+        for dtype, extra in (("float64", 8), ("int64", 8), ("complex128", 16 if threads > 16 else 8)):
+            item = np.dtype(dtype).itemsize
+            if extra % item:
+                continue
+            n = (threads * per_worker + extra) // item
+            a = np.arange(1, n + 1).astype(dtype)
+            v = pc.vector(a)
+            assert to_np(v)[-1] == a[-1] and np.array_equal(to_np(v), a)
+            assert np.array_equal(to_np(v.copy()), a)
+            m = pc.matrix(a.reshape(1, n))
+            assert np.array_equal(to_np(m), a.reshape(1, n))
+            assert np.array_equal(to_np(m.copy()), a.reshape(1, n))
+    finally:
+        pc.set_num_threads(before)
+
+
+def test_det_beyond_double_range_is_not_nan():
+    # The determinant was the running product of the LU pivots: a product that left double
+    # range on the way gave nan (inf * 1e-200 * ...; any complex product with an infinite
+    # part), where the determinant is finite or +-inf. NumPy: sign * exp(log|det|).
+    a = np.diag([1e200, 1e200, 1e-200, 1e-200, 3.0])
+    assert pc.det(pc.matrix(a)) == pytest.approx(3.0, rel=1e-12)
+    assert pc.det(pc.matrix(a.astype(complex) * 1j)) == pytest.approx(3.0j, rel=1e-12)
+    big = np.random.default_rng(0).standard_normal((400, 400))
+    with np.errstate(all="ignore"):
+        want = np.linalg.det(big)
+    assert np.isinf(want) and pc.det(pc.matrix(big)) == want
+    tiny = big * 1e-3
+    assert pc.det(pc.matrix(tiny)) == 0.0 == np.linalg.det(tiny)
+    c = big + 1j * np.random.default_rng(1).standard_normal((400, 400))
+    got = complex(pc.det(pc.matrix(c)))
+    assert not np.isnan(got.real) and not np.isnan(got.imag) and np.isinf(abs(got))
+    assert pc.det(pc.matrix(np.zeros((3, 3)))) == 0.0
+    assert np.isnan(pc.det(pc.matrix(np.array([[np.nan, 1.0], [2.0, 3.0]]))))
+
+
+def test_poset_refuses_pairs_it_cannot_represent():
+    # poset() dropped every pair with i >= j or an index out of range without a word:
+    # poset([(2, 1), (1, 0)]) was three unrelated elements, a cycle was accepted.
+    import pycauset.synthetic as synthetic
+
+    assert to_np(synthetic.poset([(0, 1), (1, 2)]).C).astype(int).tolist() == [[0, 1, 1], [0, 0, 1], [0, 0, 0]]
+    assert synthetic.poset([], n=3).n == 3
+    for bad in ([(2, 1), (1, 0)], [(0, 1), (1, 0)], [(0, 0)]):
+        with pytest.raises(ValueError, match="i >= j"):
+            synthetic.poset(bad)
+    with pytest.raises(ValueError, match="outside"):
+        synthetic.poset([(0, 5)], n=3)
+    with pytest.raises(ValueError, match="outside"):
+        synthetic.poset([(-1, 2)])
+
+
+def test_dimension_estimate_never_returns_a_search_bound():
+    # The bisection returned dmin or dmax when the relation fraction had no root between
+    # them: 8.0 for a set with no relations, 3.0 for a 2D sprinkle searched from dmin = 3.
+    import pycauset.synthetic as synthetic
+
+    cs = pc.causet(n=800, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    assert cs.myrheim_meyer_dimension() == pytest.approx(2.0, abs=0.2)
+    assert cs.myrheim_meyer_dimension(dmin=1.5, dmax=2.5) == pytest.approx(cs.myrheim_meyer_dimension(), abs=1e-9)
+    with pytest.raises(ValueError, match="no dimension between"):
+        cs.myrheim_meyer_dimension(dmin=3)
+    with pytest.raises(ValueError, match="dmin < dmax"):
+        cs.myrheim_meyer_dimension(dmin=5, dmax=2)
+    with pytest.raises(ValueError, match="no dimension between"):
+        synthetic.antichain(10).myrheim_meyer_dimension()
+    assert synthetic.chain(10).myrheim_meyer_dimension() == pytest.approx(1.0, abs=1e-9)
+    with pytest.raises(ValueError, match="fewer than two"):
+        synthetic.chain(1).myrheim_meyer_dimension()

@@ -51,7 +51,22 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
     const LuPivots lu = pivots_of(matrix);
     std::complex<double> det = lu.odd_permutation ? -1.0 : 1.0;
     for (const auto& p : lu.pivots) det *= p;
-    return det;
+    if (std::isfinite(det.real()) && std::isfinite(det.imag()) && det != std::complex<double>(0.0, 0.0)) return det;
+    // The running product left double range on the way (1e200 * 1e200 * 1e-200 * 1e-200 is
+    // inf, then nan; a complex product with an infinite part is nan at once), or reached 0.
+    // The answer may still be finite: sign * exp(sum of logs), as NumPy computes every
+    // determinant. Where it is not, this gives +-inf or 0, never nan from the overflow.
+    std::complex<double> sign = lu.odd_permutation ? -1.0 : 1.0;
+    double logabs = 0.0;
+    for (const auto& p : lu.pivots) {
+        const double a = std::abs(p);
+        if (a == 0.0) return {0.0, 0.0};
+        if (!std::isfinite(a)) return det;  // a nan or inf pivot: the product stands
+        sign *= p / a;
+        logabs += std::log(a);
+    }
+    const double magnitude = std::exp(logabs);
+    return {sign.real() == 0.0 ? 0.0 : sign.real() * magnitude, sign.imag() == 0.0 ? 0.0 : sign.imag() * magnitude};
 }
 
 std::complex<double> determinant(const MatrixBase& matrix) {

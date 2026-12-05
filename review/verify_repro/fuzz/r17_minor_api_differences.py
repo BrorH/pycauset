@@ -1,0 +1,20 @@
+from _h import *
+v = pc.vector(np.array([1.0, 2.0, 3.0])); M = pc.matrix(np.arange(9.0).reshape(3, 3))
+show("+v                      (matrices support unary +)", lambda: +v)
+show("pc.materialize(v)       (documented for 'A')", lambda: pc.materialize(v))
+show("M @ v.T   (3,3)@(1,3): NumPy raises", lambda: M @ v.T)
+show("pc.matrix(ones(3,1)) @ v.T   (3,1)@(1,3): NumPy gives 3x3", lambda: pc.matrix(np.ones((3, 1))) @ v.T)
+show("v.dot(M)                (NumPy: v @ M)", lambda: v.dot(M))
+show("pc.norm(empty vector, inf)   (NumPy 2.4: 0.0)", lambda: pc.norm(pc.vector(np.zeros(0)), np.inf))
+show("np.linalg.norm(np.zeros(0), np.inf)", lambda: np.linalg.norm(np.zeros(0), np.inf))
+show("pc.matrix_rank(0x0)     (NumPy raises ValueError)", lambda: pc.matrix_rank(pc.matrix(np.zeros((0, 0)))))
+show("M == None               (NumPy: array of False)", lambda: M == None)
+D = pc.diag(pc.vector(np.array([1 + 1j, 2])))
+show("type((2*D).copy())      (docs: copy keeps the class)", lambda: type((2 * D).copy()).__name__)
+A = pc.AntiSymmetricMatrix(2, dtype="complex_float64"); A[0, 1] = 1j
+show("type((2*A).copy())", lambda: type((2 * A).copy()).__name__)
+T = pc.TriangularMatrix(2, dtype="complex_float16"); T[0, 1] = 1j
+show("type(T.T.copy())", lambda: type(T.T.copy()).__name__)
+s = np.array([[np.nan, 1.0], [1.0, 2.0]])
+show("pc.symmetric(matrix with nan on the diagonal)", lambda: pc.symmetric(s))
+show("pc.symmetric(np.array([[1.,2.],[2.,3.]]))", lambda: type(pc.symmetric(np.array([[1., 2.], [2., 3.]]))).__name__)
