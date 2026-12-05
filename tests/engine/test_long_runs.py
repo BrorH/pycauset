@@ -41,20 +41,29 @@ def _long_causal(limit=24000):
 
 
 @pytest.mark.timed
-def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on():
+@pytest.mark.parametrize("threads", [None, 1])
+def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on(threads):
+    """On one thread too (set_num_threads(1), OMP_NUM_THREADS=1): the loop ran without a
+    single check there, and Ctrl-C arrived when the product was complete."""
     C = _long_causal()
-    t0 = time.perf_counter()
-    pc.materialize(C @ C)  # the uninterrupted time, for the comparison below
-    full = time.perf_counter() - t0
-    if full < 0.6:
-        pytest.skip(f"C @ C took {full:.2f} s here: too quick to interrupt reliably")
-    timer = threading.Timer(0.15, _thread.interrupt_main)
-    timer.start()
-    t0 = time.perf_counter()
-    with pytest.raises(KeyboardInterrupt):
-        pc.materialize(C @ C)
-    stopped = time.perf_counter() - t0
-    timer.cancel()
+    previous = pc.get_num_threads()
+    if threads is not None:
+        pc.set_num_threads(threads)
+    try:
+        t0 = time.perf_counter()
+        pc.materialize(C @ C)  # the uninterrupted time, for the comparison below
+        full = time.perf_counter() - t0
+        if full < 0.6:
+            pytest.skip(f"C @ C took {full:.2f} s here: too quick to interrupt reliably")
+        timer = threading.Timer(0.15, _thread.interrupt_main)
+        timer.start()
+        t0 = time.perf_counter()
+        with pytest.raises(KeyboardInterrupt):
+            pc.materialize(C @ C)
+        stopped = time.perf_counter() - t0
+        timer.cancel()
+    finally:
+        pc.set_num_threads(previous)
     assert stopped < 0.8 * full, (stopped, full)
     small = pc.causal_matrix(50, seed=1)
     s = np.asarray(small).astype(np.int64)

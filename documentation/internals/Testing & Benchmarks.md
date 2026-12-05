@@ -24,6 +24,10 @@ the processes and run afterwards alone. A new test with a deadline gets the mark
 sanitizer workflow (`.github/workflows/asan.yml`: ASan + UBSan, `-O2 -g1`, three compiles at
 a time, a compiler cache) runs its tests this way with N = 4; pytest-xdist is not used there,
 because a sanitizer report goes to the failing process's own stderr and ends the process.
+Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, which the engine
+reads for its own count as well), so the parallel loops are sanitized too. A test that changes
+a process-wide setting (the thread count, the memory threshold, lazy evaluation) restores it:
+tests after it must not depend on which test ran before.
 The workflow does not start for a push that changes only prose (`review/`, `documentation/`,
 Markdown files).
 

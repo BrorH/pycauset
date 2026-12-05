@@ -87,7 +87,10 @@ jobs:
           # test_repeated_large_allocations_do_not_accumulate failed (+150-220 MB; it passes with
           # 0 or 128 under the same preloaded runtime; session 12). Smaller chunks are still held.
           ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:verify_asan_link_order=0:quarantine_size_mb=128"
-          OPENBLAS_NUM_THREADS: "1"
+          # The engine takes its own thread count from this variable too. Two threads a
+          # process: the parallel loops and their hand-off to the pool run under the
+          # sanitizers (with 1 every loop ran in its caller), four test processes on four cores.
+          OPENBLAS_NUM_THREADS: "2"
         run: |
           LIBSTDCXX="$(find /usr/lib /lib -name 'libstdc++.so.6' 2>/dev/null | head -n1)"
           # Preload libstdc++ BEFORE libasan. Python is a C binary, so libstdc++ is

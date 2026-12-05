@@ -2,7 +2,8 @@
 // Long calls: Ctrl-C and progress (maintainer, 2026-12-03).
 //
 // Every long kernel runs its work through ParallelFor, whose calling thread processes chunks
-// too. After each of its chunks it calls `tick`, which at most every 100 ms
+// too (on one thread: the loop itself, in 16 parts). After each of its chunks it calls `tick`,
+// which at most every 100 ms
 // - asks the registered poll function whether an interrupt is pending (the bindings register
 //   one that checks Python's signals); if so it throws pycauset::interrupted, which stops the
 //   other chunks through ParallelFor's error path and reaches Python as KeyboardInterrupt;
@@ -26,10 +27,11 @@ void set_progress_report(ProgressReport report);
 // Seconds a loop runs before it reports progress (default 5; tests lower it).
 void set_progress_after(double seconds);
 
-// ParallelFor's calling thread, after one of its chunks: `done` of `total` items finished, the
-// loop started at `started`. Rate-limited; throws pycauset::interrupted on a pending interrupt.
-// `reported` is the loop's own flag: set once a progress line was shown.
-void long_run_tick(size_t done, size_t total, std::chrono::steady_clock::time_point started, bool& reported);
+// ParallelFor's calling thread, after one of its chunks, at time `now`: `done` of `total` items
+// finished, the loop started at `started`. Rate-limited; throws pycauset::interrupted on a
+// pending interrupt. `reported` is the loop's own flag: set once a progress line was shown.
+void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_t total,
+                   std::chrono::steady_clock::time_point started, bool& reported);
 // At the end of a loop that reported progress: closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 

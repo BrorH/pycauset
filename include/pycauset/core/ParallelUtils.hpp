@@ -134,10 +134,40 @@ void ParallelFor(size_t start, size_t end, Func func) {
     // wake-up per worker: ~10-20 us) than the work. Callers that loop over
     // heavy items in small numbers block them coarser (rows, not elements).
     constexpr size_t kMinParallelRange = 32;
-    if (range < std::max(num_threads, kMinParallelRange) || num_threads == 1 || ThreadPool::on_worker_thread()) {
+    if (range < std::max(num_threads, kMinParallelRange) || ThreadPool::on_worker_thread()) {
         for (size_t i = start; i < end; ++i) {
             func(i);
         }
+        return;
+    }
+    if (num_threads == 1) {
+        // One thread (set_num_threads(1), OMP_NUM_THREADS=1): the same loop in 16 parts, with
+        // the check for Ctrl-C and the progress report between parts, as the calling thread
+        // of the parallel loop below does after each of its chunks (core/LongRun.hpp). Without
+        // it a long call on one thread could not be stopped. While the parts are short the
+        // clock is read once per ~25 ms of them: a loop of microseconds reads it twice.
+        using clock = std::chrono::steady_clock;
+        constexpr int64_t kQuietNs = 25'000'000;
+        const size_t part = range / 16;  // range >= 32
+        const auto started = clock::now();
+        bool reported = false;
+        size_t quiet = 0;  // parts to run before the next clock read
+        for (size_t at = start;;) {
+            const size_t stop = end - at < 2 * part ? end : at + part;
+            for (size_t i = at; i < stop; ++i) func(i);
+            at = stop;
+            if (at == end) break;
+            if (quiet != 0) {
+                --quiet;
+                continue;
+            }
+            const auto now = clock::now();
+            const int64_t per_part = std::chrono::duration_cast<std::chrono::nanoseconds>(now - started).count() /
+                                     static_cast<int64_t>((at - start) / part);
+            if (per_part < kQuietNs) quiet = static_cast<size_t>(std::min<int64_t>(16, kQuietNs / std::max<int64_t>(per_part, 1))) - 1;
+            pycauset::core::long_run_tick(now, at - start, range, started, reported);
+        }
+        if (reported) pycauset::core::long_run_finish(started);
         return;
     }
 
@@ -187,7 +217,7 @@ void ParallelFor(size_t start, size_t end, Func func) {
             try {
                 for (size_t j = chunk_start; j < chunk_end; ++j) f(j);
                 const size_t done = st.done.fetch_add(chunk_end - chunk_start) + (chunk_end - chunk_start);
-                if (reported) pycauset::core::long_run_tick(done, end - start, started, *reported);
+                if (reported) pycauset::core::long_run_tick(std::chrono::steady_clock::now(), done, end - start, started, *reported);
             } catch (...) {
                 {
                     std::lock_guard<std::mutex> lock(st.error_mutex);

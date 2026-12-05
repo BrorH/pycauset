@@ -3400,3 +3400,31 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   process, 55 -> 31 s as four; lazy off 110 -> 61 s. The lesson for the estimate above: the
   time was read per step, not per test; `--durations` on the sanitized run would have shown
   it on the first day.
+- **The first complete sanitizer run on the new job (e180011) failed, and the failure was an
+  engine defect: on one thread a long call could not be stopped.** The run itself: the
+  sanitized build 57 s with the compiler cache warm, the four test processes 77-79 s (7,440
+  tests), then the timed tests alone, where
+  `test_ctrl_c_stops_a_long_product_and_the_engine_goes_on` failed: the interrupted product
+  took as long as the whole one (1.98 s of 1.98 s). Cause: the job sets
+  `OPENBLAS_NUM_THREADS=1`, which the engine reads for its own thread count, and
+  `ParallelFor` with one thread ran the loop in its caller without a single call of
+  `long_run_tick`: no check for Ctrl-C, no progress line (`set_num_threads(1)` and
+  `OMP_NUM_THREADS=1` the same; reproduced here with the variable set). The test passed in
+  every earlier sanitizer run by accident: two documentation pages call `set_num_threads` (4,
+  then 2), `test_doc_snippets.py` did not restore the count, and every test after it in the
+  one process ran on two threads. Fixed: (1) `ParallelFor` on one thread runs the loop in 16
+  parts with the tick after each (17 clock reads a loop of 32 items or more; small one-thread
+  operations timed before and after, below); (2) the Ctrl-C test runs on the default count
+  and on one thread; (3) the doc-snippet test restores the thread count; (4) the sanitizer job
+  sets two threads a process on purpose, so the parallel loops stay under the sanitizers (they
+  were by the accident above). The "~70 times slower" of the entry above was this too: the
+  instrumented product ran on two threads next to nothing else, not on four. The cost of the
+  one-thread parts: a first version read the clock after each of the 16 parts (+0.3-0.5 us on
+  a 1.5-3 us call); the parts now read it once per ~25 ms of work, so a loop of microseconds
+  reads it twice: one-thread `add`, `lt`, `C & C`, `C @ C`, `sum` at n = 32 and 64 timed
+  equal to before within the noise (1.4-15 us). A test-order check over the whole suite (the
+  thread count, lazy evaluation, memory threshold, storage root, debug mode, progress: read
+  after every test) found no other test that leaves a setting changed. Gates: 7,446 passed in
+  one process; four processes on one engine thread each 7,440 + the 6 timed alone, 22 s.
+- **CI on e180011:** green on Linux (test job 3 min, C++ unit tests 40 s, both with the cache
+  warm) and Windows (18 min); macOS fails as before.

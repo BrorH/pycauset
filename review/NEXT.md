@@ -72,14 +72,12 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
 - **Session 16** (`git log 8071db0..`, LOG.md): the VM's gates and timing; the comparison
   units (item 3); the Linux workload table; the docs truth pass, parts (a)-(e); five engine
   fixes the docs reviewers' reading turned up; the LU's row exchanges; the CI time work.
-- **CI:** 746358e green on Linux and Windows (the engine changes: the LU's `?laswp`, the
-  rectangular identity, the bindings). Its sanitizer run built in 23 minutes (cold, `-g1`,
-  three compiles at a time) but its tests ran past 45 minutes: three tests of
-  `test_long_runs.py` were about 20 of the 21 test minutes of every sanitizer run (LOG.md);
-  they size themselves by the build's speed now. **Read the sanitizer run of the push after
-  746358e first:** it is the first complete one on the new job (expected: a few minutes of
-  tests) and the one the Correct box (R1.md) needs. If the four test processes fail there
-  where one passed, put `python -m pytest -o pythonpath= -q -s -x` back in `asan.yml`.
+- **CI:** 746358e and e180011 green on Linux and Windows. The sanitizer run on e180011 (the
+  first complete one on the new job: build 57 s with the cache warm, four test processes 79 s)
+  failed on the Ctrl-C test: on one engine thread (the job set `OPENBLAS_NUM_THREADS=1`, which
+  the engine reads too) `ParallelFor` never checked for Ctrl-C. Fixed in the push after it
+  (LOG.md); the job now runs two engine threads a process. **Read that push's sanitizer run
+  first** (expected: a few minutes in all); it is the one the Correct box (R1.md) needs.
 - **Item 6 (speed gate): passes on the VM** (`review/atlas/TIMING.md`: PASS, 67 cells under
   the AVX-512 exception the maintainer accepted). Passed on Windows in session 15, before the
   comparison units and the LU change: **one full timing run on the Windows machine closes

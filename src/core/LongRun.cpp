@@ -22,9 +22,8 @@ void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
 void set_progress_report(ProgressReport report) { g_report.store(report); }
 void set_progress_after(double seconds) { g_report_after.store(seconds); }
 
-void long_run_tick(size_t done, size_t total, std::chrono::steady_clock::time_point started, bool& reported) {
-    using clock = std::chrono::steady_clock;
-    const auto now = clock::now();
+void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_t total,
+                   std::chrono::steady_clock::time_point started, bool& reported) {
     const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
     int64_t last = g_last_ns.load(std::memory_order_relaxed);
     if (now_ns - last < kTickNs) return;

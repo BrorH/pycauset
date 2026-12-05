@@ -76,8 +76,10 @@ checks Python's signals (taking the GIL only for that), and a pending interrupt 
 `pycauset::interrupted` through ParallelFor's error path (the other chunks stop; the binding
 raises `KeyboardInterrupt`); loops running longer than 5 s report their fraction of items done
 and the time left to the progress function (one stderr line; `pycauset.set_progress`). Chunks
-are ~16 per thread, so a chunk bounds both latencies. Work outside ParallelFor (a LAPACK call,
-a serial loop) is not interruptible.
+are ~16 per thread, so a chunk bounds both latencies. On one thread (`set_num_threads(1)`,
+`OMP_NUM_THREADS=1`) the loop runs in the caller in 16 parts with the same call after each.
+Loops of fewer than 32 items and work outside ParallelFor (a LAPACK call, a serial loop) are
+not interruptible.
 
 ## Hints
 
