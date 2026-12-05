@@ -3450,3 +3450,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   unit recompiled: the fix is in `ParallelUtils.hpp`), Windows 17 min, **sanitizers green:
   build 35 min (the same full recompile, three at a time), tests 91 s** as four processes with
   two engine threads each, the timed tests alone after them. The Correct box holds on it.
+- **CI on 9d54798: green everywhere, and short.** Sanitizers 3.5 min in all (build 66 s with
+  the cache warm, tests 111 s). Linux test job 3 min, C++ unit tests 1 min. **Windows with the
+  new build (Ninja, MSVC environment, sccache): green, 17.5 min with the cache empty** (compile
+  13.5 min; sccache: 81 compile requests, all cacheable, no errors, 77 MiB stored and saved).
+  The wheels workflow (started by the CMake and pyproject changes): Linux and Windows wheels
+  built and tested, green. The Windows job's time with the cache filled is read on the push
+  after this one.

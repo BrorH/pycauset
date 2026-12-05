@@ -1,4 +1,4 @@
-# NEXT: start here (handoff; written at the end of session 16's night, 2026-12-05, Linux cloud VM)
+# NEXT: start here (handoff; written at the end of session 16, the morning of 2026-12-05, Linux cloud VM)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~120 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
@@ -72,15 +72,13 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
 - **Session 16** (`git log 8071db0..`, LOG.md): the VM's gates and timing; the comparison
   units (item 3); the Linux workload table; the docs truth pass, parts (a)-(e); five engine
   fixes the docs reviewers' reading turned up; the LU's row exchanges; the CI time work.
-- **CI:** 38a8b71 is green everywhere: Linux, Windows, and the sanitizer run (the first
-  complete one on the new job; two engine threads a process; tests 91 s; its build 35 min
-  because the fix changed `ParallelUtils.hpp`, which every unit includes: 1-25 min otherwise).
-  It carries the fix for the defect the run on e180011 found (Ctrl-C did nothing on one engine
-  thread; LOG.md). The commit after it gives the Windows test job a compiler cache (sccache,
-  Ninja in the MSVC environment) and removes the macOS job: **read its Windows job** (first
-  run cold, about the old 18 minutes; the run after it should build in a few). If sccache
-  cannot work there, put the Windows job back on a plain `pip install ".[test]"` step and say
-  so in LOG.md.
+- **CI:** 9d54798 is green everywhere: Linux, Windows, wheels, and the sanitizer run (3.5
+  min with the compiler cache warm: build 66 s, tests 111 s as four processes with two engine
+  threads each; a change to a header every unit includes costs a 35-minute build). 38a8b71
+  fixed the defect the sanitizer run on e180011 found (Ctrl-C did nothing on one engine
+  thread; LOG.md). The Windows test job builds with sccache since 9d54798 (Ninja in the MSVC
+  environment): 17.5 min with the cache empty; **read the Windows job's time on the next push**
+  (expected: a few minutes). There is no macOS job.
 - **Item 6 (speed gate): passes on the VM** (`review/atlas/TIMING.md`: PASS, 67 cells under
   the AVX-512 exception the maintainer accepted). Passed on Windows in session 15, before the
   comparison units and the LU change: **one full timing run on the Windows machine closes
@@ -96,12 +94,12 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
   `benchmarks/parity.py` on the VM, 2026-12-04; a sampled re-check (380 statements) found 8
   wrong, 2%, corrected. Open: (f) the release lines (CHANGELOG "R1 corresponds to v0.6.1", `pip install pycauset`
   in Quickstart and Installation) at the release. No page is known to be behind the code.
-- R1 boxes checked: Correct (38a8b71), Workloads, Out of core,
+- R1 boxes checked: Correct (38a8b71, 9d54798), Workloads, Out of core,
   Readable code, Installs. Open: Fast tier (the Windows run), Build (the MSVC numbers),
   Honest docs (the release lines).
 
 ## 7. Next, in order (R1.md §6)
-1. **CI and the sanitizer run of the last push** (section 6). Red comes first.
+1. **CI of the last push** (section 6). Red comes first.
 2. **On the Windows machine, when a session is there:** the gates; a clean MSVC build timed
    (Build box); one full timing run (Fast-tier box, the LU check).
 3. **The maintainer:** item 8, the release decision ((f) of item 7 with it).
