@@ -3257,3 +3257,119 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   extras, the newer math units' names. Open in (d): value-bounds dtype selection and the
   tiers on an internals page (DType System.md to be checked), `Normaliser` and `Decompositions`
   beyond a name.
+- **Two decisions from the maintainer (2026-12-04, night; R1.md §8).** (1) The Linux cells
+  below the floor on an AVX-512 CPU are accepted: no AVX-512 kernels before R1, one short
+  mention in the docs (Performance Guide), the kernels on the after-R1 list. The timing gate
+  (`tests/atlas/timing.py`) lists those cells as exceptions when NumPy reports AVX-512F
+  (`_avx512_exception`: packed `matvec` / `vecmat`, `norm`, and the int8 / bool row loops of the
+  comparisons, `~`, `outer`, `max` / `min`, `add`); on a CPU without AVX-512 they are gated as
+  before. Of the 73 cells below 0.5x in the stored run, 67 are that exception; six are not
+  ("The six other cells", below). (2) Push rarely and in batches, shorten the sanitizer run, and no
+  sanitizer run for prose-only pushes.
+- **Item 7(c): the unsampled pages, read by four reviewers** (read-only agents, each claim
+  checked against the code or by running it; every finding re-checked here before the page was
+  changed). About 85 more false or stale statements in 40 pages, corrected:
+  the internals pages (Algorithms 5, Bindings & Dispatch 5, Python Internals 2, DType System 9,
+  Warnings & Exceptions 6, Square-only Assumptions 1, Build System 3, Out of Core 2, Testing &
+  Benchmarks 3, index 2), the project pages (Philosophy 1, Adding Operations 8, Release Process
+  1; MACOS_WHEEL_PORTABILITY rewritten as what it is: the state of a platform outside R1),
+  `tests/README.md`, twelve class pages (the Hermitian pair's default dtype, UnitVector,
+  VectorBase, MatrixBase, the matrix index, AntiSymmetric, Symmetric, Triangular, Identity,
+  Dense, Diagonal, CausalSet), and the guides (Advanced Usage 3: no "device backend", the trace
+  is off by default, the four storage values; Lazy Evaluation 6: `K - K.T` is a closure for
+  one object `K` only, `A + A.T` is dense for float16 / uint8 / uint64 and for slices, `A / k`
+  is a view for float dtypes only, `-A` of an unsigned matrix is computed, what a save writes
+  for a view, bits are read for a real vector only; Storage and Memory 9: no `.raw_tmp` files,
+  the Frobenius norm is not cached, eigenvalues and inverses are saved, the `.npy` export
+  builds the array in RAM, a save replaces the whole file (no "active slot" update in place),
+  the `.npz` default key; User Guide 1; `debug_mode` 1). No false statement found in Examples,
+  Value Bounds, Visualization and the three index pages. Of part (d): the tiers and the
+  value-bounds dtype choice are on DType System.md (§1, §5.1), checked by its reviewer.
+- **Engine defects the reviewers' reading turned up, fixed with tests:**
+  - `ndarray(1-D) @ M` went through its own conversion and product call, without the dtype
+    warnings every other spelling of vector @ matrix gives (float32 @ float64, bool @ bool).
+    One function now (`vecmat`, numpy_import.hpp) for the vector operator and the matrix's
+    reflected one. Test: `test_a_1d_ndarray_times_a_matrix_warns_like_every_other_spelling`.
+  - `pc.HermitianMatrix(n)` and `pc.SkewHermitianMatrix(n)` raised: the shared constructor's
+    default dtype was float64, which they do not have. The default is complex128 for the two.
+    Test: `test_hermitian_classes_default_to_complex128`.
+  - `slogdet`, `compute_k`, `eigvals_skew`, `eig_skew` wrote no IO trace (the page lists every
+    `pc.<op>` of the Python layer). Test: `test_slogdet_compute_k_and_the_skew_solvers_are_traced`.
+  - A rectangular `IdentityMatrix` lost its shape in scalar operations: `IdentityMatrix(2, 3)
+    * 0.5`, `/ k`, `-I`, `astype`, the comparisons with a scalar gave a square `DiagonalMatrix`
+    of order `rows` (the scalar kernel's diagonal branch; a sweep of 1,900 expressions against
+    `np.eye(r, c)` had 836 wrong shapes or values). The branch is for square sources now; a
+    rectangular identity takes the dense path. The sweep afterwards: only the deliberate
+    differences are left (integer results that widen where NumPy wraps or raises). Test:
+    `test_a_rectangular_identity_keeps_its_shape_under_scalar_operations`.
+  Found and left (feature freeze; in NEXT.md): the Hermitian classes become dense in
+  `.astype(complex64 / complex128)` and in `.copy()` of a view; float32 `dot` runs `sgemv` and
+  can differ from NumPy's `sdot` in the last digits.
+- **The six other cells, and a real cost in the LU.** Re-timed alone: `cholesky` float64
+  symmetric (1.75x) and `sum` complex64 Hermitian (0.83x) were noise. `solve` / `det` of a
+  complex128 antisymmetric or skew-Hermitian matrix (0.47-0.50x) were not, and not the
+  unpacking either: **these are the only LU cells whose matrix exchanges rows.** The atlas's
+  dense, symmetric and Hermitian linear-algebra operands have n on the diagonal, so their LU
+  never pivots; an antisymmetric matrix (zero diagonal) and any general matrix do in every
+  column. A timed copy of `LuFactor.hpp` (complex128, n = 384, 4 OpenBLAS threads, ms):
+  dominant 2.4 (exchanges 0.2), general 3.8 (exchanges 1.7, 45% of the factorization); with
+  OpenBLAS on one thread the same exchange loop took 0.11 ms at n = 256 against 0.41 on four.
+  Cause: after a threaded `?gemm` the trailing block's cache lines are in the worker cores'
+  caches and the one thread exchanging rows fetches each from another core. Fix: exchanges of
+  4,096 elements or more go to `?laswp` (`LAPACKE_?laswp_work`), which shares the columns
+  among the same threads; smaller ones stay in the loop (the sizes below which the level's
+  `?trsm` is the engine's loop too, so no OpenBLAS thread is woken for them). LU alone, general
+  matrix, ms before -> after: complex128 n = 256 1.43 -> 1.16, 384 3.53 -> 2.83, 1024 27.4 ->
+  21.8; float64 384 1.31 -> 1.02, 1024 12.1 -> 8.7, 2000 52.9 -> 39.7; no change below n = 192.
+  `pc.determinant` of a general float64 matrix at n = 384: 1.47 -> 1.23 ms (NumPy 1.40);
+  complex128 4.2 -> 3.4 (NumPy 2.5: OpenBLAS's own threaded `zgetrf` is 1.9 ms on this 4-core
+  machine, the case the engine's LU gives up for the 10-core one, LuFactor.hpp). The cells:
+  0.57-0.68x. Test: `test_lu_of_matrices_that_need_row_exchanges_at_every_block_size` (zero
+  diagonal, four dtypes, square and rectangular, `P L U`, `solve`, `slogdet`). **Not measured on
+  Windows** (`?laswp`'s threads there, 10 cores): the Windows session times `solve` / `det` /
+  `inv` of general matrices at n = 64-1024 against session 15's engine. Lead for the harness
+  (not R1): time the LU operations on matrices that pivot.
+  `div` of float32 antisymmetric matrices (0.38-0.56x): computed densely on purpose (the sign of
+  a quotient by a structural zero; StructureResolver.cpp), both operands written out, against
+  NumPy's 16-wide float32 division here (0.45 ns an element; float64 1.26, whose cells are at
+  0.95x; the Windows table has the cell above the floor). Listed with the AVX-512 exception.
+- **The Linux speed gate passes** (`review/atlas/TIMING.md`, regenerated for `cholesky`, `sum`,
+  `solve`, `det`, `inv`, `slogdet`, `lu`, `div`): 0 operations below the median, 0 cells below
+  the floor, 67 cells listed under the AVX-512 exception.
+- **CI on eae6a49** (the first run with the compiler cache, cold): CI green on Linux and
+  Windows (macOS fails as before, outside R1); **sanitizers green in 68 minutes** (build 47,
+  tests 21: the cold cache made the build slower, not faster). The cache is stored now.
+- **Where the sanitizer run's time goes, measured here** (GCC 13, the job's flags, every unit
+  compiled alone; `-O2 -g -fsanitize=address,undefined`): 5,244 CPU-seconds over 81 units.
+  The largest, CPU-seconds / peak GB: Conversions.cpp 351 / 6.6; ViewReadComplex128 214 / 5.1;
+  CpuSolver 201 / 4.4; ViewReadInt64 196 / 4.6; Reductions 194 / 4.2; ViewReadFloat64 192 /
+  4.6; the eleven CpuElementwise units 1,259 together (the float ones 171-186 / 3.8-4.0 each);
+  bind_matrix 183 / 3.7; the four comparison units 440; the sixteen ScalarKernels units
+  1,181; the four ViewRead units 607. With `-g1` (function names and line tables, which is what a sanitizer report
+  prints): Conversions 279 / 4.9, ViewReadComplex128 180 / 3.5, CpuElementwiseDivide 142 /
+  2.9 (-16 to -24% time, -25% memory); `-g0` gains nothing more; `-O1` another third of the
+  compile time but slower tests and code further from the wheels': not taken.
+  Changed in `asan.yml`: `-g1`; three units at a time instead of two (the three largest
+  together stay under 12 GB of the runner's 16); the tests as four pytest processes
+  (`tools/pytest_shards.py`: process i runs every fourth test of the collection, `--shard i/4`
+  in tests/conftest.py; the five tests that assert a wall-clock bound are marked `timed` and
+  run afterwards alone; here 55 s against 110 s for the engine and block-matrix suites, all
+  7,445 passing). pytest-xdist is not used: a sanitizer report goes to the process's own
+  stderr and ends the process. Expected for a cold run: about 25 minutes of build and 8-10 of
+  tests, against 39-47 and 17-21; less with a warm cache when few units changed. The first
+  run after this push is cold (the flags changed): read its times.
+  The next lever, not taken (R1 first; it rewrites the hottest kernels and Windows speed cannot
+  be re-measured from the VM): the element-wise units carry the operator through ~20
+  loops of the ~600-line `binary_op_impl<T, Op>`; with the operator a template argument of
+  the row functions only (as CompareKernels.hpp) they would be three units, about 900
+  CPU-seconds less in a sanitized build.
+- **Item 7(e): the published numbers re-measured.** BENCHMARKS.md's "Current numbers" was a
+  2026-11-27 table against the system OpenBLAS 0.3.26 with rows no script produced.
+  `benchmarks/parity.py` gained those rows (general `solve` and `slogdet`, `cholesky`,
+  `eigvalsh`, `qr`, `svd`, `svdvals`, `pinv`, `matrix_rank`, `eig`, `lstsq`; 23 rows, 22 at or
+  above 0.9x on the VM, `dot` 0.40-0.48x as documented), the table is two runs of it today, the
+  atlas paragraph is the current TIMING.md (14,356 cells, 2,191 below 0.9x, 1,246 of them
+  storage-tier), and the Performance Guide's table follows. With this, parts (a)-(e) of item 7
+  are done; (f) is for the release; one more sampled check of the corrected pages is open.
+- **Gates on the final tree** (VM): engine + block matrix 7,445 passed / 7 skipped (as four
+  processes, 55 s); lazy off 7,317 / 62; atlas 48; ruff, stub check, mkdocs strict clean.

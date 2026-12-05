@@ -19,7 +19,6 @@ Warnings are for cases where execution can continue correctly, but the user shou
   int8 where NumPy keeps bool). Internal details that don't change the result
   (e.g. which accumulator a reduction uses) are not warned about.
 - **Lossy assignments** (e.g., narrowing or float→int casts)
-- **Advisory risk estimates** (e.g., the int32 matmul overflow estimate from sampled entries)
 
 Guesses may inform, never decide: a warning may be based on sampling or a heuristic,
 but no result (values, dtype, success/failure) may depend on one.
@@ -38,7 +37,7 @@ Exceptions are for correctness and contract failures.
 
 - **Invalid arguments / shape mismatches**
 - **Unsupported dtype/structure combinations** (unless there is an explicit, documented fallback)
-- **Integer overflow past 64 bits** (`OverflowError`): integer arithmetic does not wrap; element-wise results and products (`matmul`, `dot`) widen to hold their values (value bounds, DType System §5.1) and raise only when an element does not fit int64 / uint64.
+- **Integer overflow past 64 bits** (`OverflowError`): integer arithmetic does not wrap; element-wise results and products (`matmul`, `dot`) widen to hold their values (value bounds, DType System §5.1) and raise only when an element does not fit the operands' 64-bit family (int64, or uint64 for unsigned operands).
 
 Exceptions must be **deterministic** and should include stable, specific messages.
 
@@ -50,8 +49,7 @@ Defined in `python/pycauset/_internal/warnings.py` and re-exported from `pycause
 
 - `pycauset.PyCausetWarning` (base)
 - `pycauset.PyCausetDTypeWarning` (result dtypes that differ from NumPy's)
-- `pycauset.PyCausetOverflowRiskWarning` (narrowing or float→int casts on assignment;
-  advisory int32 matmul overflow estimate)
+- `pycauset.PyCausetOverflowRiskWarning` (narrowing or float→int casts on assignment)
 - `pycauset.PyCausetPerformanceWarning` (slow-path / performance notifications)
 - `pycauset.PyCausetStorageWarning` (storage/mmap/cache notifications)
 
@@ -67,7 +65,7 @@ Warnings should follow this format:
 
 - Start with `pycauset <op> ...`
 - Include **operation name** (e.g., `matmul`, `dot`)
-- Include **relevant dtypes / structures** (even if the current engine is only int32/float32/float64)
+- Include **relevant dtypes / structures** (the names users pass: `int32`, `float32`, `triangular`)
 - State what was changed (output dtype/storage behavior)
 - State the reason (e.g., “reduction-aware integer width”, “heuristic bound indicates plausible overflow”)
 - Provide a mitigation hint when reasonable (e.g., scale inputs, use float output)
@@ -97,7 +95,8 @@ Rationale:
 - The kernel should remain tight; warnings there have no useful stack level and may hurt performance.
 
 **The engine never prints.** No `std::cout` / `std::cerr` in `src/`: information is a
-warning, an exception, the IO trace (`pc.last_io_trace`) or `pc.debug_mode` output.
+warning, an exception, the IO trace (`pc.last_io_trace`), `pc.debug_mode` output or the
+progress line of a long call (`pc.set_progress`), which the binding writes to Python's stderr.
 
 ## Exception conventions
 
@@ -146,6 +145,6 @@ Policy notes:
 - a float or complex result narrower than one of its float / complex operands (`float32` with
   `float64`, `float16` with either, `complex64` with `complex128` or `float64`):
   `PyCausetDTypeWarning`, from the matrix operators and `matmul`. Integer division's float32
-  (NumPy: float64) follows the documented rule and is not warned.
+  for 8 / 16-bit operands (NumPy: float64) is warned the same way (`maybe_warn_narrow_division`).
 - narrowing / float→int cast on assignment (`PyCausetOverflowRiskWarning`)
 

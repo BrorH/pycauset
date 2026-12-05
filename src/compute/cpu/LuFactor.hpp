@@ -91,10 +91,27 @@ static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, con
     }
 }
 
+// Row exchanges of at least this many elements go to ?laswp: the sizes at which the level's
+// triangular solve and product already run on OpenBLAS's threads (a 64 x 64 block).
+constexpr int64_t kSmallSwap = 4096;
+
 // Rows i and ipiv[i] - 1 of the `cols` columns at `a` exchanged for i = k0 .. k1 - 1, in that
-// order (?laswp), a column at a time.
+// order (?laswp). Large exchanges are ?laswp's, which shares the columns among OpenBLAS's
+// threads: after a threaded ?gemm the block's cache lines are in the worker cores' caches, and
+// one thread exchanging the rows fetched every line from another core (a complex128 LU at
+// n = 384 on 4 threads: 1.5 of its 3.5 ms; the same loop took a quarter of that with OpenBLAS
+// on one thread). Small ones are exchanged here, a column at a time.
 template <typename T>
 static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, int64_t k0, int64_t k1) {
+    if (cols * (k1 - k0) >= kSmallSwap) {
+        const lapack_int n = static_cast<lapack_int>(cols), ld = static_cast<lapack_int>(lda);
+        const lapack_int first = static_cast<lapack_int>(k0 + 1), last = static_cast<lapack_int>(k1);  // 1-based, inclusive
+        if constexpr (std::is_same_v<T, double>) LAPACKE_dlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        else if constexpr (std::is_same_v<T, float>) LAPACKE_slaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        else if constexpr (std::is_same_v<T, std::complex<double>>) LAPACKE_zlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        else LAPACKE_claswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        return;
+    }
     for (int64_t c = 0; c < cols; ++c) {
         T* col = a + c * lda;
         for (int64_t i = k0; i < k1; ++i) {

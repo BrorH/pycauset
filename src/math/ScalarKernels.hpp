@@ -416,8 +416,10 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
 
     // Diagonal input: a zero-preserving op (k * D, -D, D / k) keeps the diagonal, as the lazy
     // integer view does; it went dense (the eager class must be the lazy one, LAZY.md section 2;
-    // found by the lazy / eager class sweep).
-    if constexpr (is_diagonal_src_v<Src>) if (keep_structure && preserves_zero(op, s)) {
+    // found by the lazy / eager class sweep). Square sources only: a DiagonalMatrix is n x n, and
+    // a rectangular identity came out as a square diagonal of order `rows` (the wrong shape); it
+    // takes the dense path below.
+    if constexpr (is_diagonal_src_v<Src>) if (keep_structure && preserves_zero(op, s) && rows == cols) {
         auto out = std::make_unique<DiagonalMatrix<R>>(rows, std::string());
         const uint64_t n = std::min(rows, cols);
         for (uint64_t i = 0; i < n; ++i) out->set_diagonal(i, apply<R>(op, convert_in<R>(read(i, i)), sv));

@@ -21,9 +21,13 @@ Writing a diagonal element with a non-zero imaginary part raises `ValueError`. `
 dtype are `HermitianMatrix` (computed over the stored triangle), also when an operand is a view
 that is still Hermitian (`H.T`, `H.conj()`, `2.5 * H`: a real, finite factor); so is the
 element-wise product `S1 * S2` of two `SkewHermitianMatrix`, while `S1 ± S2` and `H * S` are
-`SkewHermitianMatrix`. Mixed dtypes, windows and other operands give a `DenseMatrix`
-with the same values. For `complex_float16` both operands must be the same class with no
-transposed view (`H1 + H2`, `2.5 * H1 + H2.conj()`); otherwise the result is dense.
+`SkewHermitianMatrix`. Principal windows (`H[1:4, 1:4]`) keep the class too, and the
+element-wise product with a `DiagonalMatrix` is a `DiagonalMatrix`. Mixed dtypes and other
+operands give a `DenseMatrix` with the same values.
+
+`H.astype(dtype)` to `complex_float32` or `complex_float64` and `.copy()` of a view (`H.conj()`,
+`2 * H`, `S.T` of a skew-Hermitian `S`) give a `DenseMatrix` with the same values; `H.copy()` of
+a plain matrix keeps the class.
 
 ## Methods
 

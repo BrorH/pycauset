@@ -76,7 +76,7 @@ element that is not stored; this keeps the classes and their dtypes small.
 
 ```python
 At = A.T                 # shares A's storage
-Ac = (A * 2j).conj()     # scaled and conjugated, still no copy
+Ac = (2 * A).conj()      # scaled and conjugated, still no copy
 W = A[0:1, :]            # a window
 At @ A                   # kernels read the views directly
 ```

@@ -864,7 +864,7 @@ class SymmetricMatrix(MatrixBase):
         ...
 class AntiSymmetricMatrix(MatrixBase):
     """
-    Antisymmetric matrix, A == -A.T (packed strict upper triangle; signed dtypes).
+    Antisymmetric matrix, A == -A.T (packed upper triangle, the diagonal stored as zeros; signed dtypes).
     """
 
     @staticmethod
@@ -898,7 +898,7 @@ class HermitianMatrix(MatrixBase):
         Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
         ...
 
     def __reduce__(self) -> typing.Any:
@@ -923,7 +923,7 @@ class SkewHermitianMatrix(MatrixBase):
         Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
         ...
 
     def __reduce__(self) -> typing.Any:

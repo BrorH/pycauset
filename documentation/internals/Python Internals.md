@@ -23,8 +23,9 @@ Nothing in `_internal/` should be treated as a public API.
 | `context.py` | loading the extension once and the shared objects (`OpsDeps`, the IO observer) |
 | `debug.py` | `pc.debug_mode` lines (read at each call) |
 | `native.py` | importing the extension (Windows DLL paths); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
+| `fs.py` | replacing a file that is memory-mapped (Windows: a rename with POSIX semantics) |
 | `runtime.py` | backing-directory roots and temporary-file cleanup at exit |
-| `ops.py` | the glue of the linear algebra entry points (`solve`, `lstsq`, `pinv`, `norm`, ...), each traced for `last_io_trace` |
+| `ops.py` | the glue of the linear algebra entry points (`solve`, `lstsq`, `pinv`, `norm`, ...), each traced for `last_io_trace` (`solve_triangular` as the `solve` it calls) |
 | `matrix_api.py`, `factories.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data, dtype tokens |
 | `formatting.py` | `repr` / `str` added to the native classes |
 | `export_guard.py`, `native_threshold.py` | export to NumPy and its size guard; scoped memory-threshold changes |

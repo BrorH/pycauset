@@ -387,10 +387,7 @@ void bind_matrix_classes(py::module_& m) {
             // ndarray @ matrix: NumPy defers (`__array_ufunc__ = None`). A 1-D array is a row
             // vector (NumPy's vector @ matrix), returned as a vector.
             [](const MatrixBase& a, const py::array& b) -> py::object {
-                if (b.ndim() == 1) {
-                    // 1-D, as NumPy
-                    return py::cast(std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(*vector_from_numpy(b), a).release()));
-                }
+                if (b.ndim() == 1) return py::cast(vecmat(*vector_from_numpy(b), a));  // 1-D, as NumPy
                 if (b.ndim() == 2) return py::cast(matmul_mm(*matrix_from_numpy(b), a));
                 throw py::value_error("Unsupported array rank for matmul");
             },
@@ -589,14 +586,16 @@ void bind_matrix_classes(py::module_& m) {
     // Every SymmetricMatrix<T> derives all four C++ markers; Python keeps the classes unrelated
     // (an antisymmetric matrix is not symmetric; a complex symmetric matrix is not Hermitian),
     // hence MatrixBase as the base. The structure picks the class (bindings_common.hpp).
+    // `default_dtype`: float64, and complex_float64 for the Hermitian kinds (there is no real
+    // Hermitian class, so `HermitianMatrix(n)` with a float64 default raised).
     auto bind_symmetric_kind = [&](auto marker, const char* name, pycauset::Structure kind, const char* doc,
-                                   const char* from_doc) {
+                                   const char* from_doc, const char* default_dtype = "float64") {
         using B = typename decltype(marker)::type;
         py::class_<B, MatrixBase, std::shared_ptr<B>>(m, name, doc)
             .def(py::init([kind](int64_t n, const py::object& dtype) {
                      return make_structure<B>(dim_arg(n), dim_arg(n), kind, dtype);
                  }),
-                 py::arg("n"), py::arg("dtype") = "float64")
+                 py::arg("n"), py::arg("dtype") = default_dtype)
             .def_static("from_triangular", [kind](const MatrixBase& source) { return symmetric_from_triangular(source, kind); },
                         py::arg("source"), from_doc);
     };
@@ -605,18 +604,18 @@ void bind_matrix_classes(py::module_& m) {
                         "Symmetric matrix whose upper triangle is `source`'s.");
     bind_symmetric_kind(pycauset::type_tag<pycauset::AntiSymmetricMatrixBase>{}, "AntiSymmetricMatrix",
                         pycauset::Structure::ANTISYMMETRIC,
-                        "Antisymmetric matrix, A == -A.T (packed strict upper triangle; signed dtypes).",
+                        "Antisymmetric matrix, A == -A.T (packed upper triangle, the diagonal stored as zeros; signed dtypes).",
                         "Antisymmetric matrix whose strict upper triangle is `source`'s.");
     bind_symmetric_kind(pycauset::type_tag<pycauset::HermitianMatrixBase>{}, "HermitianMatrix",
                         pycauset::Structure::HERMITIAN,
                         "Hermitian matrix, A == A.conj().T (packed upper triangle, real diagonal; complex dtypes). "
                         "Not the same as a complex SymmetricMatrix (A == A.T).",
-                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).");
+                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).", "complex_float64");
     bind_symmetric_kind(pycauset::type_tag<pycauset::SkewHermitianMatrixBase>{}, "SkewHermitianMatrix",
                         pycauset::Structure::SKEW_HERMITIAN,
                         "Skew-Hermitian matrix, A == -A.conj().T (packed upper triangle, imaginary diagonal; "
                         "complex dtypes).",
-                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).");
+                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
 
     // --- Re-open stored data (persistence.load) ---------------------------------------------
     m.def(

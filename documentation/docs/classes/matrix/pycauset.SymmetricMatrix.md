@@ -12,7 +12,8 @@ An `n × n` symmetric matrix (`A == A.T`) that stores only the upper triangle; w
 
 Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
 `SymmetricMatrix.from_triangular(T)`: the symmetric matrix whose upper triangle is that of
-the `TriangularMatrix` `T`.
+the `TriangularMatrix` `T` (upper, and not `bool`: a causal matrix raises `TypeError`, a lower
+triangle, `T.T`, `ValueError`; `C + C.T` is the symmetric matrix of a causal matrix `C`).
 
 Element-wise results: `S + S`, `S - S` and `S * S` are symmetric, and so is `S / S` of two
 symmetric (or diagonal and symmetric) real matrices, `nan` where both are zero included (the

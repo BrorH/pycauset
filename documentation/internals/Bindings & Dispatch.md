@@ -12,13 +12,13 @@ kernel) is [[internals/Compute Architecture]].
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, memory threshold, `sum`, the lazy switch, kernel / IO / access traces |
-| `bind_matrix.cpp` | the matrix classes, operators, NumPy export |
+| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces |
+| `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
 | `matrix_indexing.hpp` | matrix indexing: subscript parsing, slicing, element get / set through views, `__getitem__` / `__setitem__` |
 | `bind_vector.cpp` | the vector classes |
-| `bind_math.cpp` | linear algebra and reductions |
+| `bind_math.cpp` | `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
 | `bind_causet.cpp` | the Minkowski diamond and the sprinkler |
-| `numpy_import.hpp` | NumPy arrays as operands (one importer for every binding) |
+| `numpy_import.hpp` | NumPy arrays as operands (one importer for every binding), the dtype warnings and the vector @ matrix helper shared by the matrix and vector classes |
 | `numpy_export_guard.hpp` | the size guard on export to NumPy |
 
 ## Rules
@@ -29,7 +29,8 @@ kernel) is [[internals/Compute Architecture]].
 - **NumPy operands are imported, never computed with.** `numpy_import.hpp` turns an array
   into an engine matrix or vector; the engine computes.
 - **Public or internal by name.** Every native name without a leading underscore is
-  public: `pycauset.__all__` lists it and it needs a page under `documentation/docs/`
+  public (two pieces of engine machinery excepted, `_INTERNAL_NATIVE_EXPORTS` in
+  `__init__.py`: `MemoryGovernor`, `set_storage_root`): `pycauset.__all__` lists it and it needs a page under `documentation/docs/`
   (`tests/engine/test_api_surface.py` checks). Helpers the Python layer calls
   (`_sprinkle`, `_matrix_norm`, ...) start with an underscore.
 - **No fallbacks.** If Python needs a native symbol, the build provides it; a missing

@@ -97,6 +97,7 @@ def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
     return deps.Matrix(arr)
 
 
+@_traced("compute_k")
 def compute_k(matrix: Any, a: float, *, deps: OpsDeps) -> Any:
     return deps.native._compute_k_matrix(_engine_matrix(matrix, deps=deps), float(a))
 
@@ -189,6 +190,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     return result
 
 
+@_traced("slogdet")
 def slogdet(a: Any, *, deps: OpsDeps) -> tuple[Any, float]:
     """(sign, log|det|) from the engine's LU pivots, as NumPy: no overflow for large n, a
     complex unit sign for complex matrices, (0, -inf) when singular."""
@@ -290,6 +292,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     return deps.native.eigvals_arnoldi(a, k, m, float(tol))
 
 
+@_traced("eigvals_skew")
 def eigvals_skew(a: Any, k: int, *, deps: OpsDeps) -> Any:
     """Top-k (by magnitude) eigenvalues of a real skew-symmetric matrix.
 
@@ -301,6 +304,7 @@ def eigvals_skew(a: Any, k: int, *, deps: OpsDeps) -> Any:
     return deps.native.eigvals_skew(_engine_matrix(a, deps=deps), k)
 
 
+@_traced("eig_skew")
 def eig_skew(a: Any, k: int, *, deps: OpsDeps) -> tuple[Any, Any]:
     """Top-k eigenvalues + eigenvectors of a real skew-symmetric matrix.
 

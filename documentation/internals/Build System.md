@@ -19,7 +19,7 @@ That means:
 ## Where compiler flags and warnings live
 
 - **Compiler flags / warning suppressions / link settings** live in `CMakeLists.txt`.
-- When we migrate scripts (e.g., `build.ps1`) to be pip wrappers, **we are not losing these flags**: pip → scikit-build-core → CMake uses them.
+- The scripts add none of their own: `tools/build.ps1` calls pip (pip → scikit-build-core → CMake uses the flags of `CMakeLists.txt`), `tools/build.sh` runs `cmake --build` on the configured tree.
 
 ## Developer workflows
 
@@ -81,8 +81,8 @@ everything needs both time and memory. Session 11 measured every unit alone (GCC
 
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
 a header of templates compiled by small units, split along the dimension that multiplies the
-work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: two integer result dtypes, or one float or
-complex one, per unit), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
+work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: one integer result dtype per unit, a float or
+complex one in two; below), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
 `CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
 integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
@@ -136,10 +136,10 @@ element-wise kernels measure several times slower than what users get.
 
 ## Wrapper scripts policy
 
-We may keep convenience scripts like `tools/build.ps1`, but **they must remain wrappers** around the canonical pip-based commands.
+Convenience scripts **remain wrappers**: `tools/build.ps1` around the pip commands, `tools/build.sh` around the in-tree CMake build that CLAUDE.md gives.
 
-- Allowed: “one-liner wrappers” calling pip with standard args.
-- Not allowed: scripts that introduce separate build flags, separate output layouts, or separate dependency logic.
+- Allowed: wrappers calling pip or `cmake --build` with standard arguments.
+- Not allowed: scripts that introduce their own compiler flags or dependency logic.
 - `tools/win_sampler.py` is a sampling profiler for the Windows build (a second process that
   suspends one thread of a Python process and walks its stack with dbghelp; its docstring has
   the build flags that give the engine PDBs at Release optimization).

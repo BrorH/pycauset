@@ -34,8 +34,10 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
 
 ## How to release
 
-1. Make sure CI is green on `main` (`ci.yml`: the suites on Linux, Windows and macOS, the C++
-   tests; the sanitizers), the operation atlas has no wrong cells, and `CHANGELOG.md`'s
+1. Make sure CI is green on `main`: `ci.yml` (the suites on Linux and Windows, the C++ tests;
+   its macOS job may fail without failing the run, macOS being outside Release 1) and the
+   sanitizers (`asan.yml`, a separate workflow that does not run for a push of prose only: look
+   at the run of the last commit that changed code), the operation atlas has no wrong cells, and `CHANGELOG.md`'s
    Unreleased section has become the new version's section.
 2. Check the wheels: the "Wheels" workflow (`.github/workflows/wheels.yml`) builds the Linux
    and Windows wheels for Python 3.12 and runs the engine and block-matrix suites against each

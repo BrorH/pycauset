@@ -75,7 +75,12 @@ small matrices (n = 384 on a 10-core CPU: 4.4 ms on ten threads, 1.4 ms on one);
 count is process-wide and is never changed around a call (another Python thread may be inside
 OpenBLAS), so the factorization is split in the engine and the products pick their threads by
 size. Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
-threads for an order of 8. `solve` on that CPU, float64, ms (NumPy): n = 64 0.03 (0.03),
+threads for an order of 8. Row exchanges of 4,096 elements or more go to `?laswp`, which shares
+the columns among OpenBLAS's threads: after a threaded `?gemm` the block is in the worker
+cores' caches, and one thread exchanging the rows fetched every cache line from another core
+(a complex128 LU at n = 384 on 4 threads: 1.5 of 3.5 ms; with `?laswp` 2.8 ms in all). Only a
+matrix that needs pivoting pays this: the timing atlas's dense cells are diagonally dominant
+and never exchange a row. `solve` on that CPU, float64, ms (NumPy): n = 64 0.03 (0.03),
 384 1.5 (1.5), 1024 12.8 (18.3), 4096 307 (1,016).
 
 Structure shortcuts come first: the determinant of a triangular or diagonal matrix is the

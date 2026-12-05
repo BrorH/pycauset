@@ -9,18 +9,18 @@ laziness only changes speed and memory.
 
 | expression | cost | stored |
 |---|---|---|
-| `k * A`, `-A` (every dtype but bool, every matrix structure and vectors), `A / k` for `k` a power of two (real dtypes: a complex quotient is computed, as NumPy divides) | O(1) | the factor `k`; `A`'s storage is shared |
+| `k * A`, `-A` (every dtype but bool, every matrix structure and vectors; `-A` of an unsigned matrix is computed, in the next wider signed dtype), `A / k` for `k` a power of two (float dtypes: an integer quotient is computed as float64, a complex one as NumPy divides) | O(1) | the factor `k`; `A`'s storage is shared |
 | `A.T`, `A.H`, `A.conj()`, slices `A[i:j, k:l]` | O(1) | a view of `A`'s storage |
 | `k * C`, `C / k` for a causal matrix `C` (an integer result in the smallest dtype that holds it, or float64: `2 * C` is int8, `300 * C` int16, `0.5 * C` and `C / 3` float64), and real multiples and quotients of them | O(1) | nothing: computed from `C`'s bits |
-| `K - K.T` for `K = k * C` (`0.5 * C - (0.5 * C).T`, the retarded minus the advanced propagator) | O(1) | nothing: computed from `C`'s bits |
+| `K - K.T` for `K = k * C` (with `K = 0.5 * C`: the retarded minus the advanced propagator). `K` must be one object: `0.5 * C - (0.5 * C).T` builds two and is computed densely | O(1) | nothing: computed from `C`'s bits |
 | `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real or complex multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`, `0.5j * (C - C.T)`) | O(1) | nothing: computed from `C`'s bits |
-| `A + A.T`, `A - A.T` (any matrix) | one pass | the packed symmetric / antisymmetric result (half the memory) |
+| `A + A.T`, `A - A.T` (a whole matrix, not a slice; float16, uint8 and uint64 sums and float16 and uint64 differences are computed densely) | one pass | the packed symmetric / antisymmetric result (half the memory) |
 | `A @ B` for float32 / float64 / complex64 / complex128 dense matrices, and the path count `C @ C` of a causal matrix (at least 16 x 16 and 65,536 elements) | O(1) until read | nothing: `A` and `B` are kept until the product is first read |
 
 `0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
 `AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64
-result, and its matrix-vector products (so `eigvals_arnoldi`) read the bits. (`eigvals_skew` and
+result, and its products with a real vector (so `eigvals_arnoldi`) read the bits. (`eigvals_skew` and
 `eig_skew` solve the full dense problem with LAPACK, which needs the n x n matrix in memory.)
 The Pauli-Jordan operator `i a (C - C.T)` (`0.5j * (C - C.T)` in 2D) is a complex128
 `AntiSymmetricMatrix` over `C`'s bits too (at n = 2,000: 0.26 MB, where the packed complex
@@ -45,8 +45,9 @@ is computed, as the result is not triangular.
 `A / k` for other `k` is computed element by element: `A * (1/k)` is not the rounded quotient
 (`49 / 49` would be `0.9999999999999999`), and division must give NumPy's values.
 
-Chains fold: `2 * (3 * A)` stores one factor, 6. Matrix-vector products on `C - C.T` read the
-bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the full matrix.
+Chains fold: `2 * (3 * A)` stores one factor, 6. Products of `C - C.T` with a real vector read
+the bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the full matrix (a
+complex vector goes through the dense product).
 
 ### Products
 
@@ -94,7 +95,9 @@ True until the product is computed.
 * **No aliasing.** Writing into `A` never changes an earlier `B = 2 * A` or `A.T` (unlike
   NumPy, where `a.T` shares memory with `a`). Writing into a lazy result is allowed; it is
   stored at that point.
-* **Saving** stores the computed result, so files never depend on other files.
+* **Saving** never makes a file depend on another file: a scaled, transposed or conjugated
+  view is written as its source's data with the view's factor and flags; a matrix computed from
+  a causal matrix's bits, and a product not read yet, are computed for the save.
 
 ## Inspecting and controlling it
 

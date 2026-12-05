@@ -61,6 +61,7 @@ def test_sprinkle_kernel_matches_the_interval_bit_for_bit(d, n, threads):
         np.testing.assert_array_equal(got[rows], want)
 
 
+@pytest.mark.timed
 def test_sprinkle_releases_the_gil_and_stops_on_ctrl_c():
     """The sprinkle runs without the GIL (another thread keeps going) and polls Ctrl-C between
     rounds of rows, on the calling thread."""

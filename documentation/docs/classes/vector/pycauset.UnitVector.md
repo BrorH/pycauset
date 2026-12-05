@@ -1,11 +1,12 @@
 # pycauset.UnitVector
 
 ```python
-class pycauset.UnitVector(n, active_index)
+class pycauset.UnitVector(n, active_index, dtype="float64")
 ```
 
-The standard basis vector `e_k` of length `n` (1.0 at `active_index`, 0.0 elsewhere).
-Stores no elements and is read-only; dtype `float64`.
+The standard basis vector `e_k` of length `n` (one at `active_index`, zero elsewhere), in any
+dtype. Stores no elements and is read-only; `.copy()` and `.astype(dtype)` give a
+`DenseVector`.
 
 ## Example
 

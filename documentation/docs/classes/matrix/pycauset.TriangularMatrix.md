@@ -34,7 +34,7 @@ dense result: 0/0 is NaN):
 |---|---|
 | `U + U`, `U - U` | `TriangularMatrix`, with a diagonal if either operand has one |
 | `U ± DiagonalMatrix / IdentityMatrix` | `TriangularMatrix` with a diagonal |
-| `U * X` (`X` anything but a lower triangle) | `TriangularMatrix`, with a diagonal only if both can be non-zero there |
+| `U * X` (`X` anything but a lower triangle) | `TriangularMatrix`, with a diagonal only if both can be non-zero there (`DiagonalMatrix` when `X` is a `DiagonalMatrix` or `IdentityMatrix`) |
 | `L` lower (`U.T`, `C.T * 2`) in any of the rows above, with no upper operand (`L + L`, `L ± DiagonalMatrix`, `L * X`) | `TriangularMatrix` viewed transposed (lower), by the same rules |
 | `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix) |
 

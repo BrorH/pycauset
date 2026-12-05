@@ -57,20 +57,10 @@ inline bool u64_to_py_ssize(uint64_t v, Py_ssize_t* out) {
 // a Python scalar.
 // The products' dtype warnings, as the matrix bindings' (v @ M, dot and the
 // NumPy-operand products did not warn about a float32 result of float32 and float64 operands).
-inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
-    maybe_warn_float_underpromotion(name, op, da, db);
-    maybe_warn_bit_promotes_to_int32(name, op, da, db);
-}
-
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
     warn_product("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
     const auto r = pycauset::dot(a, b);
     return pycauset_bindings::indexing::element_get(*r, 0, 0);
-}
-
-inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
-    warn_product("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
-    return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
 }
 
 // ---------------------------------------------------------------------------------------

@@ -1496,6 +1496,7 @@ def test_3_8_C4_diagonal_of_a_vector_builds_no_square_array():
     assert pc.diag(pc.vector([1 + 2j, 3j])).dtype == "complex_float64"
 
 
+@pytest.mark.timed
 def test_3_8_C4_causal_matrix_of_data_is_packed_in_the_engine():
     """Review 3.8 C-4: pc.causal_matrix(1500 x 1500) set each bit from Python (154 ms)."""
     import time
@@ -1800,6 +1801,7 @@ def test_4_1e_complex_float16_is_one_generic_class(tmp_path):
     np.testing.assert_array_equal(np.asarray(pc.load(path)), q)
 
 
+@pytest.mark.timed
 def test_F142_complex_float16_import_is_one_engine_conversion():
     """F-142: pc.matrix(complex64 ndarray, dtype="complex_float16") set each element from Python
     (0.8 s for 1024^2); it imports as complex64 and converts once in the engine now, same values."""
@@ -2523,6 +2525,7 @@ def test_3_7_C11_first_write_into_a_scale_view_folds_in_place():
     np.testing.assert_array_equal(np.asarray(W)[:2, :2], np.array([[0.0, 0.0], [4.0, 8.0]]))
 
 
+@pytest.mark.timed
 def test_3_7_C12_one_numpy_importer_for_every_path():
     """Five per-dtype ladders had diverged; the operand path set bool bits one call at a time (40x)."""
     import time
@@ -7637,3 +7640,92 @@ def test_every_comparison_operator_through_every_row_kernel():
     if not native._get_lazy():  # a closure is computed when it is made: its kernels are not reached
         wanted -= {"cpu.compare.closure_pair", "cpu.compare.closure_scalar"}
     assert wanted <= seen, sorted(wanted - seen)
+
+
+def test_a_1d_ndarray_times_a_matrix_warns_like_every_other_spelling():
+    """`ndarray @ M` for a 1-D array called the engine's vector-matrix product directly, past the
+    binding helper the other spellings share: a float32 array with a float64 matrix gave float32
+    (the documented under-promotion) without the PyCausetDTypeWarning that says so."""
+    m = np.arange(6.0).reshape(2, 3)
+    v32 = np.array([1.0, 2.0], dtype=np.float32)
+    M = pc.matrix(m)
+    for spell in (lambda: v32 @ M, lambda: pc.vector(v32) @ M, lambda: pc.matmul(v32, M)):
+        with pytest.warns(pc.PyCausetDTypeWarning, match="float32"):
+            r = spell()
+        assert r.dtype == "float32" and r.shape == (3,)
+        np.testing.assert_allclose(np.asarray(r), v32 @ m, rtol=1e-6)
+    B = pc.matrix(np.array([[True, False], [True, True]]))
+    with pytest.warns(pc.PyCausetDTypeWarning, match="bit operands"):
+        r = np.array([True, True]) @ B
+    np.testing.assert_array_equal(np.asarray(r), [2, 1])
+    with warnings.catch_warnings():  # same dtypes: nothing to say
+        warnings.simplefilter("error")
+        r = np.array([1.0, 2.0]) @ M
+    np.testing.assert_array_equal(np.asarray(r), np.array([1.0, 2.0]) @ m)
+
+
+def test_hermitian_classes_default_to_complex128():
+    # HermitianMatrix(n) and SkewHermitianMatrix(n) raised: the shared constructor's default
+    # dtype was float64, which neither class has.
+    for cls in (pc.HermitianMatrix, pc.SkewHermitianMatrix):
+        m = cls(3)
+        assert type(m) is cls and m.dtype == "complex_float64" and m.shape == (3, 3)
+        assert not to_np(m).any()
+    assert pc.SymmetricMatrix(3).dtype == "float64"  # the real classes keep float64
+    assert pc.AntiSymmetricMatrix(3).dtype == "float64"
+
+
+@pytest.mark.parametrize("shape", [(2, 3), (3, 2), (1, 4), (4, 1)])
+@pytest.mark.parametrize("dtype", ["bool", "int32", "uint8", "float16", "float64", "complex_float64"])
+def test_a_rectangular_identity_keeps_its_shape_under_scalar_operations(shape, dtype):
+    # k * I, I / k, -I, astype and the comparisons of a rectangular IdentityMatrix gave a square
+    # DiagonalMatrix of order `rows` (IdentityMatrix(2, 3) * 0.5 had shape (2, 2)): the scalar
+    # kernel's diagonal branch built a DiagonalMatrix, which is always n x n.
+    ident = pc.IdentityMatrix(*shape, dtype=dtype)
+    eye = np.eye(*shape, dtype={"complex_float64": "complex128"}.get(dtype, dtype))
+    cases = [
+        ("I * 0.5", lambda m: m * 0.5), ("2 * I", lambda m: 2 * m), ("I * 1j", lambda m: m * 1j),
+        ("I / 2", lambda m: m / 2), ("I / 3", lambda m: m / 3), ("I * 0", lambda m: m * 0),
+        ("I + 1", lambda m: m + 1), ("I == 1", lambda m: m == 1), ("I < 1", lambda m: m < 1),
+        ("float32", lambda m: m.astype("float32")), ("int64", lambda m: m.astype("int64")),
+        ("bool", lambda m: m.astype("bool")),
+    ]
+    if dtype not in ("bool", "uint8"):  # (-bool raises as in NumPy; -uint8 widens where NumPy wraps)
+        cases.append(("-I", lambda m: -m))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, f in cases:
+            got, want = to_np(f(ident)), f(eye)
+            assert got.shape == want.shape, (name, got.shape)
+            np.testing.assert_allclose(got, want, err_msg=name)
+    # A square identity still keeps the O(n) class.
+    assert type(pc.IdentityMatrix(3, 3, dtype="int32") * 0.5) is pc.DiagonalMatrix
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
+def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
+    # The LU hands row exchanges of 4096 elements or more to ?laswp and does smaller ones
+    # itself; both must give ?getrf's factorization. A matrix with a zero diagonal exchanges
+    # rows in every column (the suite's dominant matrices never do).
+    npdt = {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dtype, dtype)
+    rng = np.random.default_rng(7)
+    tol = 2e-3 if "32" in dtype else 1e-9
+    for shape in ((40, 40), (150, 150), (300, 300), (260, 140), (140, 260)):
+        a = rng.standard_normal(shape)
+        if npdt.startswith("complex"):
+            a = a + 1j * rng.standard_normal(shape)
+        a = a.astype(npdt)
+        np.fill_diagonal(a, 0)
+        m = pc.matrix(a)
+        p, lo, up = pc.lu(m)
+        np.testing.assert_allclose(to_np(p) @ to_np(lo) @ to_np(up), a, atol=tol * 10, err_msg=str(shape))
+        # Partial pivoting by ?getrf's measure, |re| + |im|: no multiplier's modulus above sqrt(2).
+        assert np.abs(to_np(lo)).max() <= (2 ** 0.5 if npdt.startswith("complex") else 1) + 1e-6
+        if shape[0] == shape[1]:
+            b = rng.standard_normal((shape[0], 3)).astype(npdt)
+            want = np.linalg.solve(a.astype("complex128" if npdt.startswith("complex") else "float64"), b)
+            np.testing.assert_allclose(to_np(pc.solve(m, pc.matrix(b))), want, rtol=tol * 50, atol=tol * 50)
+            sign, logdet = pc.slogdet(m)
+            wsign, wlogdet = np.linalg.slogdet(a.astype("complex128" if npdt.startswith("complex") else "float64"))
+            np.testing.assert_allclose(logdet, wlogdet, rtol=tol)
+            np.testing.assert_allclose(sign, wsign, atol=tol * 50)

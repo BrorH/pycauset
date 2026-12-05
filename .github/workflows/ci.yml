@@ -132,7 +132,7 @@ jobs:
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW,
-    # CPU worker contract. Built with warnings on.
+    # the 128-bit integer. Built with warnings on.
     name: C++ unit tests · Linux
     runs-on: ubuntu-latest
     timeout-minutes: 90  # a full build at -j 1 took ~38 minutes before the split units

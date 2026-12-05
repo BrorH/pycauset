@@ -10,10 +10,22 @@ The strategy is `review/TESTS.md`.
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is the CI gate, `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
-| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (one `test_F<id>` per fixed bug), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_streaming` (forced out-of-core), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (CLAUDE.md; CI's workflows run `testpaths` only, not the atlas), `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
+| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (one `test_F<id>` per fixed bug), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
 | `tests/blockmatrix/` | the BlockMatrix feature (construction, views, refinement, lazy thunks, persistence) | examples |
-| `tests/*.cpp` | gtest: MemoryGovernor, IO accelerator, CoW, ParallelUtils, CPU worker contract | unit |
+| `tests/*.cpp` | gtest: MemoryGovernor, IO accelerator, CoW, ParallelUtils, the 128-bit integer | unit |
+
+**Several processes at once.** `python tools/pytest_shards.py N [pytest arguments]` runs the
+suite as N plain pytest processes side by side: process i takes every N-th test of the
+collection (`--shard i/N`, an option of `tests/conftest.py`), so files and slow tests are
+spread evenly. Tests marked `@pytest.mark.timed` assert a wall-clock bound (an interrupt
+arriving within a deadline, a call that must not go element by element); they are left out of
+the processes and run afterwards alone. A new test with a deadline gets the mark. The
+sanitizer workflow (`.github/workflows/asan.yml`: ASan + UBSan, `-O2 -g1`, three compiles at
+a time, a compiler cache) runs its tests this way with N = 4; pytest-xdist is not used there,
+because a sanitizer report goes to the failing process's own stderr and ends the process.
+The workflow does not start for a push that changes only prose (`review/`, `documentation/`,
+Markdown files).
 
 Coverage-based retirement of the old `tests/python/` suite (TESTS.md §4) is complete; the
 tools are `review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.

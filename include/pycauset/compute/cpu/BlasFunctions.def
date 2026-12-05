@@ -62,6 +62,10 @@ PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cheevd, (int l, char jobz, char uplo, lapac
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zheevd, (int l, char jobz, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, double* w), (l, jobz, uplo, n, a, lda, w))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_spotrf, (int l, char uplo, lapack_int n, float* a, lapack_int lda), (l, uplo, n, a, lda))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dpotrf, (int l, char uplo, lapack_int n, double* a, lapack_int lda), (l, uplo, n, a, lda))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_slaswp_work, (int l, lapack_int n, float* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, lapack_int incx), (l, n, a, lda, k1, k2, ipiv, incx))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dlaswp_work, (int l, lapack_int n, double* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, lapack_int incx), (l, n, a, lda, k1, k2, ipiv, incx))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_claswp_work, (int l, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, lapack_int incx), (l, n, a, lda, k1, k2, ipiv, incx))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zlaswp_work, (int l, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, lapack_int incx), (l, n, a, lda, k1, k2, ipiv, incx))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cpotrf, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda), (l, uplo, n, a, lda))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zpotrf, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda), (l, uplo, n, a, lda))
 

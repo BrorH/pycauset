@@ -14,7 +14,7 @@ for them, and so do their Python constructors. Identity matrices are shape-flexi
 
 `determinant`, `slogdet`, `inv`, `solve` (its `A`), `cholesky`, `eig`, `eigh` and
 the other eigen problems, `matrix_power`.
-They raise `ValueError` for a rectangular operand. `svd`, `qr`, `lu`, `pinv`, `lstsq`,
+They raise for a rectangular operand: `numpy.linalg.LinAlgError` (a `ValueError`, NumPy's class and message), plain `ValueError` from the iterative solvers (`eigvals_arnoldi`, `eigvals_skew`, `eig_skew`). `svd`, `qr`, `lu`, `pinv`, `lstsq`,
 `matrix_rank`, `norm` and `trace` take rectangular matrices, as in NumPy.
 
 ## Where rectangular shapes are carried

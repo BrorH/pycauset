@@ -19,6 +19,7 @@ def _long_causal(n=24000):
     return pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=11).C
 
 
+@pytest.mark.timed
 def test_ctrl_c_stops_a_long_product_and_the_engine_goes_on():
     C = _long_causal()
     t0 = time.perf_counter()

@@ -20,8 +20,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
 
 * `A[i, j]`, `A.get(i, j)`: a Python `bool`, `int`, `float` or `complex`. Integers are exact.
 * `A[i, j] = v`, `A.set(i, j, v)`: NumPy assignment rules. An integer that doesn't fit the
-  dtype raises `OverflowError`; a float assigned to an integer dtype is truncated; writing
-  outside the stored part of a structure (e.g. below the diagonal of a
+  dtype raises `OverflowError`; a float assigned to an integer dtype is truncated; writing a
+  non-zero value outside the stored part of a structure (e.g. below the diagonal of a
   `TriangularMatrix`) raises `ValueError`.
 * NumPy's indexing for every structure: `A[0]` (a row), slices, index arrays and boolean
   masks (`A[A > 5]`), for reading and assignment: `A[0:2, 1:3] = 0`,
@@ -31,8 +31,11 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * `A.fill(v)`: set every stored element (dense matrices).
 * NumPy's `A.max()` and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.diagonal(offset=0)`,
   `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
-  `A.astype(dtype)` (the class kept; to bool is `A != 0`), `A.copy()` (an independent copy, the
-  class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  `A.astype(dtype)` (the class kept where the target dtype has it: an `IdentityMatrix` becomes a
+  `DiagonalMatrix`, a Hermitian or skew-Hermitian matrix converted to `complex_float32` /
+  `complex_float64` a `DenseMatrix`, an antisymmetric matrix to an unsigned dtype raises; to bool
+  is `A != 0`), `A.copy()` (an independent copy, the class kept; of a view of a Hermitian or
+  skew-Hermitian matrix a `DenseMatrix`), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 

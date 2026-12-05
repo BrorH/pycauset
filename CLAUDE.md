@@ -39,6 +39,7 @@ tools/build.sh all                                    # every target (ctest's bi
 # No translation unit should need more than ~2.5 GB to compile (split heavy template files, as
 # ScalarKernels*.cpp / CompareKernels.hpp; documentation/internals/Build System.md).
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
+PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # the same, as four processes
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
 PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x structure x view
 PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md

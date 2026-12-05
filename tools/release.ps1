@@ -5,7 +5,7 @@ param(
 
 # Tags a release version and pushes the tag. A tag publishes nothing by itself: the release
 # workflow (publish.yml) runs on a published GitHub Release, which the last step creates (see
-# documentation/project/Release Process.md). Every git call is checked (review 3.15 C-17: a
+# documentation/project/protocols/Release Process.md). Every git call is checked (review 3.15 C-17: a
 # failed tag or push still ended in "Done!").
 Set-Location (Join-Path $PSScriptRoot '..')
 function Invoke-Git {

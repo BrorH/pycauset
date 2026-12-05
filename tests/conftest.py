@@ -20,6 +20,29 @@ pc._native._set_lazy(LAZY)
 requires_lazy = pytest.mark.skipif(not LAZY, reason="asserts a lazy result; PYCAUSET_LAZY=0")
 
 
+def pytest_configure(config):
+    # A test that asserts a wall-clock bound (an interrupt arriving in time, a call that must not
+    # go element by element through Python). tools/pytest_shards.py runs these after the parallel
+    # groups, with the machine to themselves.
+    config.addinivalue_line("markers", "timed: asserts a wall-clock bound; run without other load")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", default=None, metavar="I/N",
+                     help="run every N-th collected test, starting at the I-th (0-based); tools/pytest_shards.py")
+
+
+def pytest_collection_modifyitems(config, items):
+    # One of N processes running the suite side by side takes every N-th test in collection
+    # order, so each process gets the same mix of files and of slow tests.
+    shard = config.getoption("--shard")
+    if shard:
+        i, n = (int(x) for x in shard.split("/"))
+        dropped = [item for k, item in enumerate(items) if k % n != i]
+        items[:] = items[i::n]
+        config.hook.pytest_deselected(items=dropped)
+
+
 @pytest.fixture(autouse=True)
 def _derived_cache_per_suite(request):
     """The derived cache is on, as for users, except in tests/atlas, whose calls must reach the

@@ -127,15 +127,15 @@ deleted), and a call whose main loop runs longer than 5 seconds shows one updati
 stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
 or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.
 
-- A `.pycauset-tmp` file holds the **payload bytes only**; the live Python object keeps its metadata.
+- A `.pycauset-tmp` file holds a 64-byte header and the **payload bytes**; the live Python object keeps its metadata.
 - It is not a `.pycauset` snapshot: to keep the data, call `save()`.
 
-## `.pycauset-tmp` vs `.raw_tmp` vs `.pycauset`
+## `.pycauset-tmp` vs `.part` vs `.pycauset`
 
 You may see these extensions in your backing directory:
 
 - `.pycauset-tmp`: temporary backing files that hold **payload bytes** during a session (objects placed in a file at creation). Their names carry the process id, so several processes can share one backing directory.
-- `.<name>.XXXX.raw_tmp` / `.part` (hidden, next to the file being saved, not in the backing directory): staging files of a `save()` in progress. The finished container replaces the target in one rename; a save that was killed can leave them behind, and they can be deleted.
+- `.<name>.<random>.part` (hidden, next to the file being saved, not in the backing directory): the staging file of a `save()` in progress. The finished container replaces the target in one rename; a save that was killed can leave one behind, and it can be deleted.
 - `.pycauset`: a **snapshot container** you created explicitly via `save()`.
 
 ## NumPy conversion safety: when materialization is allowed
@@ -209,7 +209,8 @@ Why this exists: it protects expensive “baseline” snapshots from accidental 
 
 ## Computed values are remembered until the matrix changes
 
-`pc.determinant`, `pc.slogdet`, `pc.trace`, `pc.sum`, `pc.norm` (matrix norms),
+`pc.determinant`, `pc.slogdet`, `pc.trace`, `pc.sum`, `pc.norm` (the matrix norms of order 1,
+`inf`, 2, -2 and `'nuc'`; the default Frobenius norm is one pass and is not kept),
 `pc.matrix_rank`, `pc.eigvals` and `pc.eigvalsh` keep their result with the matrix's storage. Asking again for the same
 matrix (and the same view of it: `A`, `A.T` and `2 * A` are separate entries) returns the
 stored value at once. Any write to the matrix (`A[i, j] = x`, a slice assignment, `fill`,
@@ -219,7 +220,7 @@ the one a fresh computation would give. Slices (`A[1:4, 2:6]`) are not cached.
 A scaled, transposed or conjugated view of the same storage is answered from a stored value
 without recomputing, where the quantity follows from it: with `det(A)` stored,
 `det(2.5 * A)` is `2.5**n * det(A)`, `pc.eigvals(-1j * A)` is `-1j * eigvals(A)` (in the
-same order), `pc.inv(A.T)` is a transposed view of the stored inverse and `pc.norm(A.T, 1)` is
+same order; for a complex128 `A`, whose multiple is a view), `pc.inv(A.T)` is a transposed view of the stored inverse and `pc.norm(A.T, 1)` is
 `pc.norm(A, np.inf)`. This covers `determinant`, `slogdet`, `trace`, `sum`, matrix norms,
 `matrix_rank` (default tolerance), `eigvals`, `eigvalsh` (real factors; reversed for a negative
 one; a transposition only for symmetric, Hermitian, diagonal and identity matrices),
@@ -230,7 +231,7 @@ differ from a fresh computation in the last digits (one or two roundings: `2.5**
 product), as NumPy's own results for `A` and `2.5 * A` do; a transposition alone gives the same
 bits. The derived answer is then stored for that view, so asking again returns the same value.
 
-`pc.save` writes the stored values (not the eigenvalue vectors) into the file, and `pc.load`
+`pc.save` writes the stored values (eigenvalues and a stored inverse included) into the file, and `pc.load`
 brings them back: a determinant that took an hour is there again after loading. A write to the
 loaded matrix discards them as usual (the file itself never changes). They are only brought
 back by the same PyCauset build that saved them (another version may compute differently),
@@ -310,7 +311,7 @@ PyCauset ships one canonical snapshot format and a minimal NumPy bridge for pipe
 - `.pycauset`: canonical snapshot container (always supported).
 - `.npy` / `.npz`: import/export supported via `pc.convert_file`, `pc.load_npy`, `pc.load_npz`, `pc.save_npy`, `pc.save_npz`.
 
-Example (convert snapshot → npy → snapshot without materializing into Python first):
+Example (snapshot → npy → snapshot; the `.npy` export builds the whole NumPy array in RAM first):
 
 ```python
 pc.save(pc.zeros((3, 3)), "A.pycauset")
@@ -320,8 +321,8 @@ pc.convert_file("A.npy", "A_roundtrip.pycauset")
 
 Routing rules and guardrails:
 
-- `.npy`/`.npz` exports honor the same size guard as `np.asarray` (`allow_huge=True` to opt out` to load into RAM; otherwise export raises.
-- `.npz` imports default to the first key; set `npz_key` to pick a named entry.
+- `.npy`/`.npz` exports honor the same size guard as `np.asarray` (pass `allow_huge=True` to build the array in RAM anyway; otherwise the export raises).
+- `.npz` imports default to the alphabetically first key; set `npz_key` to pick a named entry.
 - `pc.convert_file(src, dst, ...)` infers formats from suffixes and converts between `.pycauset` and `.npy`/`.npz` without you having to write load/save boilerplate.
 
 Formats we are considering (not implemented in R1): MatrixMarket `.mtx`, MATLAB `.mat`, Parquet/Arrow/CSV for tabular interop. These remain future work until documented otherwise.
@@ -384,6 +385,6 @@ See [[guides/Numpy Integration.md|Numpy Integration]] for details.
 
 PyCauset employs several mechanisms to minimize data loss in the event of a power failure or crash:
 
-1.  **Atomic Metadata Updates**: .pycauset files use double-buffered metadata slots. Updates are written to a new slot, flushed to disk, and then the "Active Slot" pointer is updated atomically.
+1.  **Whole-file replacement**: every `save()` writes a complete new file (payload and both metadata slots) next to the target and renames it over the target, so a reader sees the old file or the new one, never a mixture.
 2.  **Explicit Flushes**: `save()` fsyncs the container before renaming it into place, and the directory after.
 3.  **Header Protection**: All backing files include a versioned header to prevent partial or corrupt files from being misinterpreted as valid data.

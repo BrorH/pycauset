@@ -5,18 +5,21 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 
 ## Matrix multiplication
 
-- **float32 / float64 / complex:** BLAS `?gemm` (OpenBLAS), called directly for in-memory
-  operands; out-of-core operands are tiled by the [[internals/Out of Core|Out of Core]].
+- **float32 / float64 / complex:** BLAS `?gemm` (OpenBLAS), called on the operands'
+  storage, in RAM or a mapped file (out of core the OS pages: [[internals/Out of Core|Out of Core]]).
 - **Integers:** exact through float64 `dgemm` when the measured operand bounds guarantee
   every partial sum is an integer below 2^53 (F-055); otherwise integer loops parallelised
   with `ParallelFor`. Overflow of the result dtype raises.
-- **Bit matrices** (`bool`): each entry of `C @ C` is a popcount of `row_i AND column_j` over
-  64-bit words: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else the
+- **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
+  of row i of the left operand, the right operand's bit row into row i of the result
+  (`cpu.matmul.bit_triangular`). A dense bit product is a popcount of `row_i AND column_j` over
+  64-bit words per entry: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else the
   `POPCNT` instruction (a target copy; the baseline build would call libgcc per word). Each
   dot product reads only the overlap of the two rows' set-word ranges (a causal triangle's
   rows and columns are empty on one side of the diagonal), and `M @ M.T` / `M.T @ M` of one
   stored bit matrix compute the symmetric half over one set of packed rows. The result counts
-  paths (int32), as NumPy's integer matmul does.
+  paths: int32 for dense bit operands, int8 / int16 / int32 by n for `C @ C` (a count is at
+  most n - 2; DType System §5.1).
 - **Bit matrix times a vector:** above ~5% set bits, byte tables (the "four Russians" method):
   `C @ x` looks up, per row byte, the sum of x over that byte's set bits (a 256-entry table
   per 8 columns); `x @ C` adds x_i into the bucket of each row byte, per 64-column chunk, then
@@ -34,8 +37,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 
 ## Eigenvalues
 
-- **Dense:** LAPACK `?syevd` / `?heevd` for symmetric and Hermitian input, `?geev`
-  otherwise, in the operand's precision.
+- **Dense:** by function, not by the operand's class: `eigh` / `eigvalsh` call LAPACK `?syevd` /
+  `?heevd`, `eig` / `eigvals` call `?geev` (also for a `SymmetricMatrix` or `HermitianMatrix`:
+  the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
+  diagonal or identity matrix is its diagonal.
 - **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude through Spectra's
   restarted Krylov solvers (Lanczos for symmetric input, Arnoldi otherwise). It needs only
   matrix-vector products, so `a` may be file-backed: the product count is the cost (one read
@@ -62,13 +67,13 @@ diagonal or identity by class and then runs `solve`.
 
 Structure is the class, so a shortcut can never disagree with the values: identity and
 diagonal matmul / inverse / determinant are O(N) or O(1), a triangular determinant is the
-product of its diagonal, Hermitian and symmetric eigen problems use `?heevd` / `?syevd`. Each
+product of its diagonal, `eigvals` of a triangular or diagonal matrix is its diagonal. Each
 operation's entry function lists its structure rules
 ([[project/protocols/Adding Operations|Adding Operations]] §3).
 
 ## Sprinkling
 
-`pc.causet(n, spacetime=MinkowskiDiamond(d), seed)` (`src/causet/Sprinkler.cpp`):
+`pc.causet(n=..., spacetime=MinkowskiDiamond(d), seed=...)` (keyword arguments; `src/causet/Sprinkler.cpp`):
 
 1. Points are drawn in blocks of 10,000; block `b` has its own generator seeded by a hash
    of `(seed, b)` (SplitMix64), so the points depend only on `(spacetime, n, seed)`.

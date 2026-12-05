@@ -35,17 +35,26 @@ package); `pycauset._numpy_imported_first` tells whether this process is affecte
 
 ## How fast, compared with NumPy
 
-Measured on a 4-vCPU Linux machine (`benchmarks/parity.py`, float64, N = 1024; ratios
-vary by about ±10% between runs):
+Measured on a 4-vCPU Linux machine (`benchmarks/parity.py`, float64, N = 1024, 2026-12-04;
+ratios vary by about ±10% between runs):
 
 | operation | PyCauset vs NumPy |
 |---|---|
-| `A @ B`, export to NumPy, `eigh`, `qr`, `eig` | at parity (0.9–1.05×) |
-| `dot` of two 10^6-element vectors | about 0.5× (sums in fixed blocks, so the result does not depend on the thread count) |
-| `A + B`, `A * B` | 2.7–3.2× faster (multithreaded) |
-| `solve`, `inv`, `det`, `slogdet` | 1.6–1.8× faster |
-| `cholesky` | 2.4× faster |
-| `svd`, `pinv`, `matrix_rank`, `lstsq` | 1.2–1.3× faster |
+| `A @ B`, `svd`, `pinv`, `matrix_rank`, `eig`, `lstsq` | at parity (1.0–1.1×) |
+| `eigh`, `eigvalsh`, `qr` | 1.1–1.2× faster |
+| `dot` of two 10^6-element vectors | 0.4–0.5× (sums in fixed blocks, so the result does not depend on the thread count) |
+| `A + B`, `A * B` | 2.7–4.2× faster (multithreaded) |
+| `solve`, `inv`, `det`, `slogdet` | 1.5–1.9× faster |
+| `cholesky` | 3.6–3.9× faster |
+| import from and export to NumPy | 2–3.4× faster |
+
+**CPUs with AVX-512** (recent Intel server chips, AMD from Zen 4): NumPy and its OpenBLAS use
+512-bit instructions there and PyCauset's kernels stop at AVX2, so a few operations on
+matrices around 1,000 x 1,000 run at a fifth to a half of NumPy's speed on such a machine:
+matrix-vector products of the packed classes (symmetric, triangular), comparisons, `~`,
+`outer`, `max` / `min` of int8 and bool data, and norms of a scaled matrix. Every operation's
+typical case is still at NumPy's speed or better, and the packed matrix-vector products are
+ahead again from n = 2,000 (real) to 4,000 (complex64). AVX-512 kernels are planned after Release 1.
 
 Where PyCauset is structurally ahead:
 

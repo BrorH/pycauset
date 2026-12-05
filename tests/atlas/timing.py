@@ -66,6 +66,34 @@ GATE_EXCEPTIONS = {("matvec", "bool"): _BOOL_PRODUCT, ("vecmat", "bool"): _BOOL_
                    ("matmul", "bool"): _BOOL_PRODUCT, ("matrix_power", "bool"): _BOOL_PRODUCT,
                    ("dot", "bool"): _BOOL_PRODUCT}
 
+# On a CPU where NumPy runs AVX-512 loops (its own for integers and comparisons, OpenBLAS's
+# for gemv and nrm2), these operations' cells may fall below the floor: the engine's kernels
+# are SSE2 / AVX2 in R1 (maintainer, 2026-12-04: accepted; AVX-512 copies come after R1). The
+# medians are held there as everywhere. Measured on a Sapphire Rapids Xeon: NumPy's sgemv at
+# n = 1024 takes 0.014 ns an element, its int8 max 12 us for 2^20 values.
+_AVX512_OPS = {"matvec", "vecmat", "norm"}
+_AVX512_NARROW_OPS = {"eq", "ne", "lt", "le", "gt", "ge", "eq_scalar", "ne_scalar", "lt_scalar", "le_scalar",
+                      "gt_scalar", "ge_scalar", "invert", "outer", "max", "min", "add"}
+
+
+def _numpy_has_avx512() -> bool:
+    try:
+        from numpy._core._multiarray_umath import __cpu_features__ as features
+    except ImportError:
+        return False
+    return bool(features.get("AVX512F"))
+
+
+def _avx512_exception(r) -> bool:
+    # float32 antisymmetric / antisymmetric: computed densely on purpose (the sign of a quotient
+    # by a structural zero, StructureResolver.cpp), both operands written out first; NumPy
+    # divides 16 float32 at a time there (0.45 ns an element against 1.26 for float64, whose
+    # cells stand at 0.95).
+    if r["op"] == "div" and r["dtype"] == "float32" and r["structure"] == "antisymmetric":
+        return True
+    return r["op"] in _AVX512_OPS or (r["op"] in _AVX512_NARROW_OPS and r["dtype"] in ("int8", "bool"))
+
+
 SKIP_GROUPS = {"io"}  # export / getitem / save_load: no NumPy operation to compare with
 SKIP_OPS = {"qr", "lu"}  # no NumPy value reference in the atlas
 
@@ -295,6 +323,8 @@ def _gate(ok) -> list[str]:
     for r in fast:
         by_op[r["op"]].append(r)
     low = [r for r in fast if r["speed"] < GATE_FLOOR and (r["op"], r["dtype"]) not in GATE_EXCEPTIONS]
+    avx512 = [r for r in low if _avx512_exception(r)] if _numpy_has_avx512() else []
+    low = [r for r in low if r not in avx512]
     failing = [op for op, rs in by_op.items() if statistics.median(r["speed"] for r in rs) < GATE_MEDIAN]
     out = ["## R1 speed gate (fast-tier dtypes)", "",
            f"Each operation's median >= {GATE_MEDIAN}x NumPy, and no cell below {GATE_FLOOR}x outside the "
@@ -315,6 +345,12 @@ def _gate(ok) -> list[str]:
                 for r in sorted(low, key=lambda r: r["speed"])]
     out += ["", "Exceptions:", ""]
     out += [f"* {op} / {dt}: {why}" for (op, dt), why in sorted(GATE_EXCEPTIONS.items())] + [""]
+    if _numpy_has_avx512():
+        out += [f"* This CPU has AVX-512 and NumPy uses it: {len(avx512)} cells below {GATE_FLOOR}x are excepted "
+                f"(matrix-vector products and norms; comparisons, `invert`, `outer`, `max` / `min`, `add` of "
+                f"int8 and bool). PyCauset's kernels are SSE2 / AVX2 in R1; the medians hold.", ""]
+        by = collections.Counter((r["op"], r["dtype"]) for r in avx512)
+        out += ["  " + ", ".join(f"{op} {dt} ({n})" for (op, dt), n in sorted(by.items())), ""]
     return out
 
 

@@ -1,7 +1,7 @@
 # Advanced Usage & Tuning
 
-These are the knobs you reach for when you need to control memory, threads, storage
-location, or the device backend. Most runs do not need any of them.
+These are the knobs you reach for when you need to control memory, threads or storage
+location. Most runs do not need any of them.
 
 > **Warning**: These controls are for power users. Changing them can make things
 > slower or less stable if you do not know why you are changing them.
@@ -60,8 +60,10 @@ computation.
 
 ## 4. IO traces
 
-Each traced `pc.<op>(...)` call records its operands (shape, dtype, storage) and the kernels
-the engine ran, with each operand's storage (memory or file).
+Tracing is off by default; `pc.set_io_trace(True)` turns it on. Each traced `pc.<op>(...)` call
+then records its operands (shape, dtype, storage) and the kernels the engine ran. An operand's
+storage is `"memory"`, `"file"`, `"temp"` (a temporary backing file) or `"pending"` (a product
+not computed yet).
 
 ```python
 pc.last_io_trace()          # most recent trace, or None

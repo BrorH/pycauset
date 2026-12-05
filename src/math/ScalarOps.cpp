@@ -125,7 +125,8 @@ static DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
 DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s) {
     // The matrix rules (promotion::resolve) with the scalar as an operand: within-float
     // under-promotion applies to NumPy scalars too (a scalar never widens a matrix:
-    // float16 M + np.float32(1) is float16), signed (+) uint64 raises, and integer
+    // float16 M + np.float32(1) is float16), signed (+) uint64 is exact in int64 or uint64 (value
+    // bounds; an element that fits neither raises), and integer
     // division gives float32 for 8/16-bit operands (int8 M / 1 was float64).
     const DataType b = scalar_operand_dtype(a, s);
     using promotion::BinaryOp;

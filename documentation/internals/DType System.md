@@ -134,8 +134,9 @@ Where applicable, BLAS-backed complex kernels are used.
 
 `complex_float16` is supported as a first-class dtype, stored as interleaved float16 pairs (real, imaginary: 4 bytes per element) in every structure. Element-wise `+ - *` of two `complex_float16` operands of one packed class (triangular,
 diagonal, the symmetric family; plain, or a view of a finite factor or conjugation that keeps
-the layout) keep that structure and run over the stored halves; other structured operands give
-a dense result.
+the layout) keep that structure and run over the stored halves; mixed classes follow the structure rules
+of the other dtypes (a triangle with a diagonal matrix stays triangular; a symmetric with a
+triangular or Hermitian operand is dense).
 
 ### 4.3 Promotion with complex operands
 
@@ -170,9 +171,10 @@ Overflow behavior depends on the operation class:
   when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider
   integer dtype that holds it. A result that needs a sign gets a signed dtype that also holds
   NumPy's type's range (`uint8 - uint8` with a negative possible is `int16`). Past 64 bits the
-  result is computed exactly in int64 / uint64 and raises `OverflowError` if an element does not
-  fit. So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
-  values, not only the input dtypes. bool + bool counts into int8 (§2.5).
+  result is computed exactly in the operands' 64-bit family (int64 for signed operands, uint64
+  for unsigned ones) and raises `OverflowError` if an element does not fit (so two int64
+  matrices whose sum reaches 2^63 raise, although uint64 would hold it). So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
+  values, not only the input dtypes. bool + bool counts into int8 (§2, rule 6).
   With a scalar the same rule reads the scalar's value: `int8 A * 3` stays int8 when A's values
   allow (an O(1) factor view), `int8 A + 300` is int16 (NumPy raises for a Python int outside
   the dtype), `-A` of an unsigned matrix with a non-zero element is signed (NumPy wraps).
@@ -182,12 +184,10 @@ Overflow behavior depends on the operation class:
   the values need; it never wraps). The kernels accumulate exactly; past 64 bits an element that
   does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). A causal
   matrix product `C @ C` (strict triangles) counts paths, at most n - 2: int8 for n <= 129, int16
-  up to 32,769, int32 beyond; other bool @ bool products count in int32 (§2.5).
+  up to 32,769, int32 beyond; other bool @ bool products count in int32 (§2, rule 6).
 
 (The sampled int32 matmul overflow estimate, an advisory `PyCausetOverflowRiskWarning`, is gone:
 the value bounds decide exactly.)
-
-Reduction-aware accumulator widening is a dtype-policy event (see `PyCausetDTypeWarning`).
 
 ### 5.2 Float overflow
 
@@ -196,11 +196,12 @@ Float overflow is possible (e.g., float32 can overflow to `inf`). PyCauset follo
 Optional “strict” validation (e.g., finiteness checks) can exist, but it is not the default because scanning 100GB+ outputs is expensive.
 
 Single-precision accumulation (a deliberate difference from NumPy): `norm` of a float32 /
-complex64 operand and the triangular and structured float32 products accumulate in double,
-then round once. So they are at least as accurate as NumPy's float32 sums, which differ in the
+complex64 operand and float32 triangular products below n = 128 (the row loop; larger ones and
+the other packed classes go through `sgemm`) accumulate in double, then round once. So they are at least as accurate as NumPy's float32 sums, which differ in the
 last ulps, and `norm` stays finite where NumPy's float32 square sum overflows
-(`norm([3e19, 4e19])` is 5e19, NumPy `inf`). `norm` returns a Python float. `dot` and dense
-float32 products use `sdot` / `sgemm` as NumPy does, and match it.
+(`norm([3e19, 4e19])` is 5e19, NumPy `inf`). `norm` returns a Python float. Dense float32
+products use `sgemm` as NumPy does, and match it; a float32 `dot` is the 1 x n by n x 1 product
+(`sgemv`, where NumPy calls `sdot`) and can differ from NumPy's in the last digits.
 
 ## 6) Bit is special (scale-first rules)
 
@@ -244,8 +245,8 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
   "strong" scalars). Within-float under-promotion applies to it too: a scalar never widens a
   float matrix (`float16 M + np.float32(1)` is float16, `float64 M * np.float32(2)` float32);
   NumPy would widen. Whenever a result is narrower than NumPy's, one `PyCausetDTypeWarning`
-  says so. This holds for every operand kind (matrices, vectors, NumPy scalars, matrix-vector
-  products) in either order.
+  says so. This holds for every operand kind (matrices, vectors, NumPy arrays and scalars,
+  matrix-vector products) in either order.
 - A **bool** (`True`, `np.True_`) is a bool operand: `B * True` is bool (as `B * B`), `B + True`
   counts in int8 (as `B + B`), `int8 M * True` is int8, as in NumPy.
 - A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
@@ -253,7 +254,8 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
   integer matrix raises `OverflowError`, as NumPy 2), a `float` the matrix's float dtype (float64 with an integer matrix), a
   `complex` the complex of the matrix's precision (complex128 with an integer matrix).
 - Division by a Python `int` is float64 (§2.5, as NumPy; `int8 M / np.int8(1)` is float32), and an integer matrix with a NumPy
-  scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) raises (§7).
+  scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) follows §7: the
+  exact result in int64 when it fits (here), uint64 when non-negative, else `OverflowError`.
 - A Python int that does not fit the matrix's integer dtype widens the result (value bounds,
   §5.1: `int8 M + 300` is int16); NumPy raises `OverflowError`.
 

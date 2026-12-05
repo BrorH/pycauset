@@ -49,8 +49,8 @@ This is an explicit full write. On very large disk-backed vectors, this can be a
 v.dot(other) -> int | float | complex
 ```
 
-Computes the dot product: an exact `int` for integer/bool vectors (`OverflowError` beyond
-128 bits), a `float` for real float vectors, a `complex` if either is complex.
+Computes the dot product: an exact `int` for integer/bool vectors (`OverflowError` when the result
+does not fit 64 bits), a `float` for real float vectors, a `complex` if either is complex.
 
 Notes:
 

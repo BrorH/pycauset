@@ -10,6 +10,7 @@
 #include "numpy_dtypes.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Compare.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -118,6 +119,19 @@ inline void maybe_warn_bit_promotes_to_int32(const char* op_name, promotion::Bin
     message += ": bit operands are counted in an integer dtype (NumPy keeps bool, where True + True is True).";
 
     bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+}
+
+inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
+    maybe_warn_float_underpromotion(name, op, da, db);
+    maybe_warn_bit_promotes_to_int32(name, op, da, db);
+}
+
+// vector @ matrix, the one binding path: the vector classes' `__matmul__` and the matrix
+// classes' `__rmatmul__` for a 1-D ndarray (which called the engine directly and so gave a
+// result narrower than NumPy's without the dtype warning).
+inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
+    warn_product("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
+    return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
 }
 
 // --- NumPy -> engine: one importer -------------------------------------

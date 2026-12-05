@@ -24,12 +24,12 @@ entry function (one per operation)    src/math/*.cpp   e.g. elementwise_entry, d
    3. structure rules (declared list, see §3)
    4. normaliser: bring each operand to a kernel contract         (math/Normaliser.hpp, §4)
         │
-kernel(s) with a written contract     src/compute/cpu/CpuSolver.cpp
+kernel(s) with a written contract     src/compute/cpu/ (CpuMatmul.cpp, CpuElementwiseKernels.hpp, ...)
    accept exactly what the contract says; throw on anything else
 ```
 
 Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
-(`src/compute/cpu/CpuSolver.cpp`), review F-080: five rules and four kernel contracts replaced
+(`src/compute/cpu/CpuMatmul.cpp`), review F-080: five rules and four kernel contracts replaced
 ~25 front-end branches and 9 device fallbacks. `elementwise_entry` and `binary_op_impl`
 (`src/compute/cpu/CpuElementwiseKernels.hpp`), review N.1b: the entry normalises both operands once
 (`rows_operand`), and the device lists its eight kernels with their contracts at the top of the
@@ -41,7 +41,7 @@ function; no kernel reads element by element.
 
 - What NumPy returns for the same logical arrays: values, result dtype, and where it raises.
   PyCauset matches NumPy unless a documented PyCauset rule says otherwise (bit operands
-  counting in int32, integer matmul raising on overflow); such rules live in
+  counting: `bool + bool` is int8, `bool @ bool` int32; integer matmul raising on overflow); such rules live in
   [[internals/DType System|DType System]].
 - The result dtype comes from `promotion::resolve` (`core/PromotionResolver`). If the op
   needs a new rule, add it there, not in the op.
@@ -83,7 +83,7 @@ The normaliser (`include/pycauset/math/Normaliser.hpp`, design in
   because the readers apply transposition, factors and conjugation themselves. Pass
   `keep_bit_views` when a kernel reads the bits directly (two closures).
 - A dtype step where the operation compares or combines in a common dtype: convert only the
-  operand whose every value the other dtype holds (`widens_exactly` in `Compare.cpp`), keeping
+  operand whose every value the other dtype holds (`widens_exactly` in `CompareKernels.hpp`), keeping
   its structure; never widen both to 64 bits.
 
 A kernel then states its contract and declines (returns false / falls through) outside it.
@@ -114,22 +114,23 @@ there is no element-by-element path; a contract violation there is a `std::logic
 entry point for the same operation (one path for `+` and `+=`, F-086); no NumPy; no
 no result caching.
 
-### Step 6: the gates (all must pass before merging)
+### Step 6: the gates (all must pass before the commit)
 
 | Gate | Command | Requirement |
 |---|---|---|
 | Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `review/atlas/atlas.json.gz` |
 | Paths | `python -m tests.atlas.report` | ○ generic only where a finding explains it |
-| Speed | `python -m tests.atlas.timing <op>` | ≥ 0.9× NumPy per fast cell, or a finding |
-| Suites | `pytest` (testpaths: engine, physics, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
+| Speed | `python -m tests.atlas.timing <op>` | the operation's median over its fast-tier cells ≥ 0.9× NumPy, and no fast-tier cell below 0.5× outside the written exceptions (`GATE_EXCEPTIONS`; the report's gate section says PASS or FAIL) |
+| Suites | `pytest` (testpaths: engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
 | Regressions | `tests/engine/test_regressions.py` | one `test_F<id>_...` per bug fixed |
 
 Commit the regenerated `review/atlas/ATLAS.md`, `atlas.json.gz` and `TIMING.md` with the op.
 
 ### Step 7: documentation
 
-- API page in `documentation/docs/functions/` or the class page: semantics, result dtype,
-  result structure, raises.
+- The function's docstring (semantics, result dtype, result structure, raises), then
+  `python tools/gen_api_docs.py`: the page in `documentation/docs/functions/` is generated
+  from it. A method is described on its class page, by hand.
 - `CHANGELOG.md` for user-visible behaviour.
 - If the op needed a new structure rule or kernel family, say so in the entry function's
   comment block (it is the operation's specification).
@@ -217,7 +218,7 @@ as storage (a temporary matrix), so it is placed like one. See
 
 - [ ] Semantics written down (NumPy reference; any deviation documented).
 - [ ] Atlas entry; `pytest tests/atlas` passes (0 ✗, no regression).
-- [ ] Generic cells explained by findings; timing ≥ 0.9× NumPy or a finding.
+- [ ] Generic cells explained by findings; the timing gate passes for the op (median ≥ 0.9× NumPy, no fast-tier cell below 0.5×).
 - [ ] Entry function with structure rules + normaliser; kernels with written contracts.
 - [ ] No forbidden pattern (§5).
 - [ ] Suites pass in both lazy modes; regression tests for bugs found.

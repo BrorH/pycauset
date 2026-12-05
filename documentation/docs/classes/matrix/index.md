@@ -8,7 +8,7 @@ PyCauset has one class per **storage structure**. The element type is an attribu
 | [[docs/classes/matrix/pycauset.DenseMatrix.md|DenseMatrix]] | all `rows × cols` elements | all 15 |
 | [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]] | the upper triangle (causal matrices: dtype `bool`) | all 15 |
 | [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]] | the upper triangle, `A == A.T` | all 15 |
-| [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]] | the strict upper triangle, `A == -A.T` | signed: integers, floats, complex |
+| [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]] | the upper triangle (the diagonal stored as zeros), `A == -A.T` | signed: integers, floats, complex |
 | [[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]] | the upper triangle, `A == A.conj().T` | complex dtypes |
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | the upper triangle, `A == -A.conj().T` | complex dtypes |
 | [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | the diagonal | all 15 |
@@ -28,7 +28,7 @@ or the class constructors.
 
 | dtype | element | bytes per element |
 |---|---|---|
-| `bool` | bit (0/1) | 1/8 |
+| `bool` | bit (0/1) | 1/8 (`DenseMatrix`, `TriangularMatrix`, vectors); 1 in a `SymmetricMatrix` or `DiagonalMatrix` |
 | `int8`, `int16`, `int32`, `int64` | signed integer | 1, 2, 4, 8 |
 | `uint8`, `uint16`, `uint32`, `uint64` | unsigned integer | 1, 2, 4, 8 |
 | `float16`, `float32`, `float64` | IEEE float | 2, 4, 8 |

@@ -26,7 +26,7 @@ jobs:
   asan:
     name: ASan + UBSan · Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 240  # sanitized builds are slow (two units at a time)
+    timeout-minutes: 150  # a cold build is about 25 minutes, the tests about 10
 
     steps:
       - uses: actions/checkout@v4
@@ -63,11 +63,13 @@ jobs:
           # LD_PRELOAD below.
           # UBSan is fatal (-fno-sanitize-recover): non-fatal UB reports are easy to miss
           # because pytest captures stderr (review/FINDINGS.md F-027).
-          # Two units at a time: a sanitized unit needed ~9 GB before the template-heavy units were
-          # split (session 11: <= ~2.4 GB unsanitized, more with ASan and debug info); one at a
-          # time took hours.
-          CMAKE_BUILD_PARALLEL_LEVEL: "2"
-          CMAKE_ARGS: '-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address,undefined"'
+          # -g1 (function names and line tables: what a sanitizer report prints; no local
+          # variables): with -g the heaviest unit (Conversions.cpp) took 351 CPU-seconds and
+          # 6.6 GB, with -g1 279 and 4.9 GB; the whole build was 5,240 CPU-seconds with -g.
+          # Three units at a time: the three largest together stay under 12 GB of the runner's
+          # 16 (four would not); two at a time took 39-47 minutes.
+          CMAKE_BUILD_PARALLEL_LEVEL: "3"
+          CMAKE_ARGS: '-DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g1 -DNDEBUG" -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g1 -DNDEBUG" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="-fsanitize=address,undefined"'
           SKBUILD_BUILD_DIR: build/asan
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: "true"
@@ -99,4 +101,7 @@ jobs:
           # -s disables pytest's fd capture: ASan writes its report directly to fd 2,
           # and with capture on the report is swallowed when ASan calls _exit(1).
           # `-o pythonpath=`: the installed (instrumented) package, not the source tree (F-023).
-          python -m pytest -o pythonpath= -q -s -x
+          # Four pytest processes side by side, one per core, each a quarter of the tests (one
+          # process took 17-22 minutes); the tests that assert a wall-clock bound run after
+          # them, alone (tools/pytest_shards.py).
+          python tools/pytest_shards.py 4 -o pythonpath= -q -s -x

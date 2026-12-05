@@ -8,7 +8,7 @@ The `CausalSet` class represents a causal set, a discrete partial order. It is t
 
 ## Parameters
 
-*   **n** (*int, optional*): The number of elements to sprinkle. Either `n` or `density` is required.
+*   **n** (*int, optional*): The number of elements to sprinkle. Either `n` or `density` is required, unless `matrix` is given.
 *   **density** (*float, optional*): The sprinkling density; `n` is drawn as `Poisson(density × volume)`.
 *   **spacetime** (*[[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], optional*): the region to sprinkle into. Defaults to the 2D diamond.
 *   **seed** (*int | str, optional*): The random seed. Defaults to a random seed.
@@ -71,7 +71,7 @@ def coordinates(self, indices=None, force=False) -> np.ndarray
 
 Returns the spacetime coordinates of the elements, `(n, d)`, regenerated from `(spacetime, seed)` (the sprinkle's RNG stream) and time-labelled like the matrix. Raises `ValueError` above 100,000 elements unless `force=True`.
 
-A causal set built from a matrix (`CausalSet(n, matrix=M)`, `pc.synthetic`) has no coordinates:
+A causal set built from a matrix (`CausalSet(n, matrix=M)`, `pc.synthetic`) without both a `spacetime` and a `seed` has no coordinates:
 there is no sprinkling to regenerate them from, so this raises `ValueError` (and so do
 `plot_embedding` and `plot_hasse`; `plot_causal_matrix` works). A loaded causal set keeps what it
 had when saved.
@@ -146,10 +146,10 @@ The fraction of element pairs that are causally related (`R / C(n, 2)`).
 ### myrheim_meyer_dimension
 
 ```py
-def myrheim_meyer_dimension(self) -> float
+def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
 ```
 
-The Myrheim–Meyer dimension estimate, inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`.
+The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`.
 
 ### save / load
 

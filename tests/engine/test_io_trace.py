@@ -128,3 +128,21 @@ def test_3_8_C8_star_import_keeps_the_builtins():
     ns: dict = {}
     exec("from pycauset import *", ns)
     assert ns.get("bool", bool) is bool
+
+
+def test_slogdet_compute_k_and_the_skew_solvers_are_traced():
+    # These four went through the Python layer without a trace, so last_io_trace() after one of
+    # them still described the call before it.
+    a = pc.matrix(np.array([[2.0, 1.0], [1.0, 3.0]]))
+    pc.slogdet(a)
+    assert pc.last_io_trace()["op"] == "slogdet"
+    c = pc.causal_matrix(np.triu(np.ones((6, 6), dtype=bool), 1))
+    pc.compute_k(c, 0.5)
+    assert pc.last_io_trace()["op"] == "compute_k"
+    s = np.triu(np.arange(1.0, 37.0).reshape(6, 6), 1)
+    skew = pc.matrix(s - s.T)
+    pc.eigvals_skew(skew, 2)
+    assert pc.last_io_trace()["op"] == "eigvals_skew"
+    pc.eig_skew(skew, 2)
+    assert pc.last_io_trace()["op"] == "eig_skew"
+    assert pc.last_io_trace("slogdet")["operands"][0]["shape"] == (2, 2)

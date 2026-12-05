@@ -41,8 +41,9 @@ fills the free memory, and then every program waits for the disk: `C @ C` at n =
 placement margin, 10% of RAM, at most 2 GiB): while the mapped files could fill the memory left
 above the reserve, a background thread writes their dirty pages to disk every half second and
 releases them from the process (they stay in the system's file cache, reusable without a disk
-wait); below the reserve, kernels also pause between chunks, at most a second at a time (other
-programs may hold that memory). With it the same run kept at least 14.5 GB available throughout
+wait); below the reserve, kernels also pause between chunks: a pause ends after a second
+without the available memory improving, and after five seconds in any case (other programs
+may hold that memory). With it the same run kept at least 14.5 GB available throughout
 and finished in 258 s. Values never depend on it.
 
 Reading fills the memory the same way: pages read through a mapping stay in the process until
@@ -81,7 +82,10 @@ a serial loop) is not interruptible.
 ## Hints
 
 Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
-block-matrix layer prefetches and drops leaves. The engine's kernels issue no hints.
+block-matrix layer prefetches and drops leaves. No kernel issues a `MemoryHint`; two kernels
+that scan a file-backed causal matrix row by row ask for read-ahead of the rows to come
+(`core::read_ahead`: the bit matrix-vector product in `CpuSolverMatvec.cpp`, the row scans of
+`CausalMatrix.cpp`).
 
 ## Observing it
 

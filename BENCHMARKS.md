@@ -111,48 +111,50 @@ per result, after R1 (review/R1.md): explicit reads instead of the mapping (the 
 
 ## Current numbers
 
-4-vCPU Linux container, system OpenBLAS 0.3.26 (NumPy 2.x with its bundled OpenBLAS
-0.3.34), float64, N = 1024 (n = 512 for `eig`), best of 4, 2026-11-27, PyCauset imported
-first. `benchmarks/parity.py` (2026-11-28, session 10: 9 of its 12 rows at or above 0.90x; below:
-`dot` 0.44x, `save` 0.81x, `matmul` 0.85-1.2x between runs).
+`python benchmarks/parity.py` on a 4-vCPU Linux machine (Intel Sapphire Rapids), 2026-12-04:
+float64, N = 1024 (512 for `eig`), the best of 3 to 9 runs, PyCauset imported first; both
+sides use OpenBLAS 0.3.34 (NumPy 2.5 its bundled copy, PyCauset the `scipy-openblas64`
+package). Two runs; ratios move by about 10% between runs.
 
 | op | NumPy | PyCauset | ratio |
 |---|---|---|---|
-| `A @ B` | 7.5 ms | 8.1 ms | 0.90-0.93x |
-| `A + B`, `A * B` | 1.3 ms | 0.45 ms | 2.7-3.2x |
-| `dot` (10^6 float64) | 0.05-0.1 ms | 0.2 ms | 0.36-0.5x (fixed-block sums: thread-count independent) |
-| export to NumPy | 0.6 ms | 0.7 ms | 0.96x |
-| import from NumPy (`pc.matrix(ndarray)`) | 0.6 ms | 0.3 ms | 2.2x (2048^2: 4.5 vs 3-5 ms) |
-| `save` (both fsync'd) / `load` + a full read | 8.4 / 1.4 ms | 9.9 / 0.3 ms | 0.81-0.85x / 4.4x (`save` is crash-safe: staging file, rename, directory fsync; NumPy doing the same takes 13.7 ms against PyCauset's 15.4 ms, NumPy's plain save 11.2 ms) |
-| `solve` (matrix right-hand side) | 16 ms | 9.4 ms | 1.7x |
-| `solve` (vector) | 17 ms | 11 ms | 1.6x |
-| `inv` | 40 ms | 25 ms | 1.6x |
-| `determinant` / `slogdet` | 15-17 ms | 8.5-9.6 ms | 1.8x |
-| `cholesky` | 26 ms | 11 ms | 2.4x |
-| `eigh` / `eigvalsh` | 110 / 49 ms | 115 / 47 ms | 0.96-1.05x |
-| `qr` | 126 ms | 123 ms | 1.0x |
-| `svd` / values only | 436 / 219 ms | 343 / 166 ms | 1.3x |
-| `pinv`, `matrix_rank` | 425 / 181 ms | 354 / 145 ms | 1.2x |
-| `eig` (n = 512) | 207 ms | 211 ms | 1.0x |
-| `lstsq` (vector) | 253 ms | 210 ms | 1.2x |
+| `A @ B` | 7.2-10 ms | 7.3 ms | 1.0-1.4x |
+| `A + B`, `A * B` | 0.9-1.2 ms | 0.3 ms | 2.7-4.2x |
+| `dot` (10^6 float64) | 0.04 ms | 0.1 ms | 0.40-0.48x (sums in fixed blocks: the result does not depend on the thread count) |
+| export to NumPy | 0.6 ms | 0.2-0.3 ms | 2.2-3.4x |
+| import from NumPy (`pc.matrix(ndarray)`) | 0.6 ms | 0.2-0.3 ms | 2.0-2.7x |
+| `save` (both fsync'd) / `load` + a full read | 8.9 / 1.4 ms | 7.7-9.0 / 0.3 ms | 0.98-1.13x / 4.1-4.8x (`save` is crash-safe: staging file, rename, directory fsync) |
+| `solve` (positive definite matrix, vector right-hand side) | 15 ms | 10 ms | 1.5x |
+| `solve` (general matrix, matrix right-hand side) | 50 ms | 27 ms | 1.8-1.9x |
+| `inv` | 39 ms | 25 ms | 1.6x |
+| `det` (positive definite) / `slogdet` (general) | 15 / 16-18 ms | 9.0 / 10-11.5 ms | 1.5-1.7x |
+| `cholesky` | 23 ms | 5.9-6.5 ms | 3.6-3.9x |
+| `eigh` / `eigvalsh` | 113 / 47-49 ms | 93 / 41-43 ms | 1.2x / 1.1x |
+| `qr` | 120 ms | 105 ms | 1.15x |
+| `svd` / values only | 395 / 216-220 ms | 350 / 205-215 ms | 1.1x / 1.0x |
+| `pinv`, `matrix_rank` | 400 / 201-224 ms | 364-391 / 191-222 ms | 1.0-1.1x |
+| `eig` (n = 512) | 196 ms | 194-197 ms | 1.0x |
+| `lstsq` (vector) | 238 ms | 234-240 ms | 1.0x |
 
 Across the whole operation atlas (`review/atlas/TIMING.md`: every op x dtype x structure x
-view, 11,598 cells) 4,533 cells are below 0.9x, down from 8,445 at the start of this round and
-6,057 before the last passes (bulk reads of structured, transposed and bit storage, chunked sums,
-unit-vector dot, structured and symmetric matvec, element-wise rows without copies, tiled
-bitwise reads, inlined scalar arithmetic, vector views). What is left is mostly
-per-call overhead on small and O(1) operations (`trace`: ~2 us of Python layers per call),
-structured division, complex32 (software float16 conversions, as in NumPy's float16), and
-small structured matrix-vector products. The 87 remaining error cells are intended raises (singular
-systems, integer overflow, non-positive-definite input). The derived-value cache is off for
-timing (a repeated determinant of the same matrix is otherwise a lookup).
+view on the same machine; 14,356 cells timed) 2,191 cells are below 0.9x. Every fast-tier
+operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x except the 67
+listed there that meet NumPy's AVX-512 loops (PyCauset's kernels stop at AVX2 in Release 1:
+matrix-vector products of the packed classes, norms, and a few int8 / bool operations; the
+Windows table, `review/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
+storage-tier dtypes (unsigned integers, float16, complex32: computed through a wider type, as
+NumPy's float16 is); the 945 fast-tier ones are mostly products (`matmul`, `matrix_power`,
+matrix-vector) and factorizations (`eig`, `solve`) of complex and of packed (symmetric-family,
+triangular) matrices at 0.5-0.9x, and `max` / `min`. The 45 error cells are intended raises
+(singular systems, integer overflow, non-positive-definite input). The derived-value cache is
+off for timing (a repeated determinant of the same matrix is otherwise a lookup).
 
-Two fixes got the LAPACK operations here from 0.5-0.7x (review F-108): LAPACK is called
-column-major on the row-major buffers (LAPACKE's row-major interface transposed every
-operand in and out), and OpenBLAS threads spin for about 0.1 ms after a call instead of
-going to sleep at once (`OPENBLAS_THREAD_TIMEOUT=18`; factorizations are many small BLAS
-calls, and waking the threads for each one cost 2x). Small operations elsewhere in the
-atlas timing are still below parity (per-call overhead).
+Why the LAPACK operations are ahead or level, with the same library underneath: LAPACK is
+called column-major on the row-major buffers (LAPACKE's row-major interface transposes every
+operand in and out); OpenBLAS's threads spin for about 0.1 ms after a call instead of going
+to sleep at once (`OPENBLAS_THREAD_TIMEOUT=18`, set at import: a factorization is many small
+BLAS calls); and the LU is PyCauset's own recursive one on OpenBLAS's level-3 kernels
+(documentation/internals/Compute Architecture.md).
 
 ## Where PyCauset is ahead by construction
 

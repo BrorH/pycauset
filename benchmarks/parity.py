@@ -68,10 +68,10 @@ def main() -> None:
         # separately ("export" row) instead of inside every op.
         return pc.materialize(x) if getattr(x, "is_lazy", False) else x
 
-    def run(name, np_fn, pc_fn):
-        np_t = best_time(np_fn)
+    def run(name, np_fn, pc_fn, repeats=9):
+        np_t = best_time(np_fn, repeats)
         # Force materialization so lazy PyCauset results are actually computed.
-        pc_t = best_time(lambda: _materialize(pc_fn()))
+        pc_t = best_time(lambda: _materialize(pc_fn()), repeats)
         ratio = np_t / pc_t if pc_t > 0 else float("inf")
         verdict = "PASS" if ratio >= 0.90 else "FAIL"
         rows.append((name, ratio, verdict))
@@ -92,6 +92,21 @@ def main() -> None:
     run("multiply", lambda: A_np * B_np, lambda: A * B)
     run("determinant", lambda: np.linalg.det(spd_np), lambda: pc.det(spd))
     run("eigh", lambda: np.linalg.eigh(spd_np), lambda: pc.eigh(spd))
+    # The other LAPACK operations (the slow ones three times each). `solve` and `determinant`
+    # above factor a positive definite matrix, which never exchanges rows; these two a general one.
+    run("solve general", lambda: np.linalg.solve(A_np, B_np), lambda: pc.solve(A, B), 5)
+    run("det general", lambda: np.linalg.slogdet(A_np), lambda: pc.slogdet(A), 5)
+    run("cholesky", lambda: np.linalg.cholesky(spd_np), lambda: pc.cholesky(spd), 5)
+    run("eigvalsh", lambda: np.linalg.eigvalsh(spd_np), lambda: pc.eigvalsh(spd), 3)
+    run("qr", lambda: np.linalg.qr(A_np), lambda: pc.qr(A), 3)
+    run("svd", lambda: np.linalg.svd(A_np), lambda: pc.svd(A), 3)
+    run("svdvals", lambda: np.linalg.svd(A_np, compute_uv=False), lambda: pc.svdvals(A), 3)
+    run("pinv", lambda: np.linalg.pinv(A_np), lambda: pc.pinv(A), 3)
+    run("matrix_rank", lambda: np.linalg.matrix_rank(A_np), lambda: pc.matrix_rank(A), 3)
+    half_np = A_np[: N // 2, : N // 2].copy()
+    half = pc.matrix(half_np)
+    run("eig (n/2)", lambda: np.linalg.eig(half_np), lambda: pc.eig(half), 3)
+    run("lstsq", lambda: np.linalg.lstsq(A_np, b_np, rcond=None), lambda: pc.lstsq(A, b), 3)
     run("export", lambda: A_np.copy(), lambda: np.asarray(A))  # to NumPy (a copy) vs ndarray.copy
     run("import", lambda: A_np.copy(), lambda: pc.matrix(A_np))  # from NumPy (a copy)
     # Saves without fsync on both sides would differ in what reaches the disk: pc.save fsyncs
