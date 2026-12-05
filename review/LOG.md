@@ -3655,3 +3655,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Handover to the Linux cloud VM for the nightly run** (NEXT.md rewritten): apply the drafts
   in order, the speed designs, more random rounds. Still running on Windows: the
   deliberate-bug run, the large-size tester, the speed workflow.
+- **The speed-design workflow finished** (`review/drafts/speed_designs.json`): element access
+  (the pybind path builds an empty NumPy array on every key, ~40% of a read; CPython mapping
+  slots projected at 0.6-1.6x NumPy; reviewed sound), fancy indexing (reviewed not sound as
+  drafted; corrections in the review), save (fixed cost now mostly the deliberate fsync: kept,
+  by the maintainer's rule that milliseconds do not matter).

@@ -54,12 +54,19 @@ b9d661d; session 16's efcb2d9 (VM) and ac3a84e (to Windows).
    42 refuse, 38 one rounded value by every route (needs code: the draft is analysis only),
    24b stays Hermitian with the diagonal's imaginary part a structural zero (needs code),
    49 deferred (docs: state the practical dimension limit; do not change the sampler).**
-3. **Speed designs** (`review/drafts/speed_designs.json`: per-element access through a
-   CPython slot fast path, and save; the fancy-indexing design was still running at handover:
-   if absent, design the row gather yourself: one memcpy per selected row of a dense matrix).
-   Implement per-element access and iteration (`for x in v`, `for row in M`, so `enumerate`)
-   with a correctness test over every core dtype, class and view; Windows timing is the
-   Windows session's.
+3. **Speed designs** (`review/drafts/speed_designs.json`, all three finished; each is a
+   design plus an adversarial review with its problems listed):
+   - **Element access** (reviewed sound, 10 problems to address): part 1 removes waste in the
+     pybind path (an empty NumPy array built on every key: ~0.45 us), part 2 installs CPython
+     mapping slots for `M[i, j]`, `v[i]` and their writes (projected 0.04-0.12 us, NumPy
+     0.06-0.13). Extend the same to iteration (`for x in v`, `for row in M`, so `enumerate`).
+     Correctness test over every core dtype, class and view; Windows timing later.
+   - **Fancy / mask indexing** (reviewed NOT sound as drafted: 9 problems, the review gives
+     the corrections, keep its core idea: one copy-on-write check, then pointer loops).
+   - **Save** (reviewed sound): apply the patch, **keep the fsync** (the durability step chosen
+     deliberately in F-129; it is most of what is left, a few ms a save, and the maintainer's
+     rule makes milliseconds not matter). Small saves stay a few ms; large ones are near
+     np.save already.
 4. **More random testing rounds** (the main work of the phase): independent agents that may
    not read tests/ or the C++ sources, each on a snapshot copy of the package (not the
    working tree), new seeds, sizes and scopes. Not yet covered: out-of-RAM sizes, pickling /
@@ -72,7 +79,6 @@ b9d661d; session 16's efcb2d9 (VM) and ac3a84e (to Windows).
 - **Deliberate-bug run** (mutation testing) in the detached worktree
   `C:/Users/ireal/Documents/Projects/pycauset_mutants`; its missed mutants become tests.
 - **The large-size random tester** (200-6000, every thread count, file-backed).
-- **The speed-design workflow** (fancy indexing, and the reviews of the other designs).
 The Windows session records their results in VERIFY.md / LOG.md and pushes: **pull before
 starting and before every push** (`git pull --rebase`); keep commits small.
 
