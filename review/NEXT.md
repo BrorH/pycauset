@@ -41,7 +41,8 @@ open, or accepted by the maintainer); reproducers in `review/verify_repro/`.
    kernels (not in the default gate: 36 and 9 minutes). The large pass's remaining "wrong"
    cells are its own weaknesses (VERIFY, "The large-size pass"): fix its operands.
 6. **The five additions** (R1.md §5), small ones first, once the wrong-value entries are
-   closed; no new code after 2026-12-18.
+   closed. **Deadline 2026-12-24** (the maintainer's subscription ends on the 25th: release,
+   docs and handover by then); the session proposed last code changes on the 21st.
 
 ## 4. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks.
@@ -49,7 +50,7 @@ Work on `main`, commit and push to `main`; no pull requests unless the maintaine
 cancels it. A push that changes only prose (`review/`, `documentation/`, `*.md`) or another
 workflow starts no sanitizer run. **Look at CI after every push:** about 6 minutes when few
 sources changed; about 35 when a header every unit includes changed. macOS is not supported
-in R1. No PyPI uploads until the release. Target: before Christmas 2026. **Keep working
+in R1. No PyPI uploads until the release. **Deadline: 2026-12-24.** **Keep working
 without being told to continue** (maintainer, 2026-12-05): while a run is going, do what does
 not disturb it; stop only for a decision that is theirs. At the end of every turn: what was
 done, what is next, how the plan looks. Product questions in plain, high-level words.

@@ -3641,3 +3641,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   sizes (eigenvalues against NumPy's own A / A.T spread, pinv by the Moore-Penrose
   conditions, lstsq by the normal equations, det beyond range by slogdet, float16 dot against
   the exact value): det / pinv / lstsq / eigvals / dot at n = 1030 / 386 now 0 wrong of 1,470.
+- **Maintainer, 2026-12-05 (late):** the deadline is **2026-12-24** (the 18th was a cutoff the
+  session proposed and wrote down as if decided: corrected; their subscription ends on the
+  25th). Speed: absolute time is what counts ("tens of microseconds, even milliseconds, does
+  not matter; seconds do"): per-element access is no longer a goal, indexing and save are
+  timed at causal-set sizes. R1.md §5 and §8, NEXT.md.
