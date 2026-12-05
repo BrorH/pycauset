@@ -3617,3 +3617,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   float32 with float64 stays float32 with its warning. The dtype-rule oracle
   (tests/engine/test_dtype_rules.py) and the warning test follow; DType System §2-4, Warnings
   & Exceptions, Quickstart. Gates: 7,498 / 13, lazy off 7,370 / 68, atlas 48.
+- **Second-round causal-set trial** (an agent that could not read tests or sources; ~1,260
+  sprinkles to n = 20,000, ~55,000 random expression trees on causal matrices, 290 block
+  grids, statistics over thousands of seeds): sprinkling, every order method, spectra, chained
+  bit operations, determinism by seed / thread count / process, save / load round trips and
+  file-backed causal matrices all agreed with NumPy; Poisson counts and uniformity tests pass.
+  14 new entries (VERIFY 40-53): BlockMatrix integer results wrap; the structure constructors
+  misread structured inputs; `CausalSet(matrix=)` accepts non-bool matrices; `coordinates`
+  drops indices; Arnoldi on the nilpotent C; no payload checksum; a causal set exported to
+  .npy is a pickle; `matrix_power` overflows on intermediates; high-d sprinkling never ends;
+  many argument and message corners. Reproducers in `review/verify_repro/causet/`.
+- **A workflow now reproduces every open entry on the current build**, drafts a patch and a
+  regression test per entry, and a second agent reviews each draft before it is applied here
+  (one build at a time).

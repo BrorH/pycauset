@@ -7,7 +7,7 @@ defect in the code or in the docs until one of those three words stands next to 
 Sources: **L** the large-size passes (`tests/atlas/large.py`, `tests/scale/`), **U** the
 docs-only user trial (an agent that read only the user-facing docs; scripts in the session's
 scratchpad, not kept), **F** the random comparison against NumPy, **M** the maintainer's own
-use, **T** deliberately broken kernels (does the suite notice).
+use, **C** the second-round causal-set trial, **T** deliberately broken kernels (does the suite notice).
 
 ## What the existing tests did and did not cover (found 2026-12-05)
 - The atlas (every operation x dtype x structure x view, "about 70,000 combinations, none
@@ -36,6 +36,14 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 | 25 | F | `>`, `<`, `>=`, `<=` on complex elements with a nan imaginary part give True where NumPy gives False. `fuzz/r06` | open |
 | 26 | L | ~~General eigenvalues of bool and uint32 matrices computed in single precision~~ **Withdrawn (my error).** They are computed in double (`lapack_dtype`). The large pass's test matrices (sparse 0 / 1 plus 3 I) have ill-conditioned eigenvalues: NumPy's own float64 `eigvals(a.T)` differs from `eigvals(a)` by 1e-2 on the uint32 one, and a 1e-15 relative change of the input moves them by 4e-4. The pass needs matrices with well-conditioned eigenvalues there. | not a defect; open (the pass) |
 
+| 40 | C | **BlockMatrix integer arithmetic wraps silently**: a grid's dtype is fixed at construction and results are cast into it (int8 blocks of 100: `B + B` exports -56, `B * B` 16, `B @ B` 32; int32 2**30 * 3 wraps; powers of a block grid of `chain(100).C` wrong from the 8th). Element reads, export and save / load give different answers. `causet/r_block_int8.py`, `r_block_wrap2.py` | open |
+| 41 | C | **`pc.symmetric` / `pc.hermitian` / `pc.antisymmetric` misread a structured input**: the mirrored half is read as a copy of the stored half. `pc.symmetric(0.5 * (C - C.T))` is accepted and returns a symmetric matrix; `pc.hermitian(0.5j * (C - C.T))` (the Pauli-Jordan matrix) is refused as "not Hermitian". Dense input is right. `causet/r_structured_from_lazy.py` | open |
+| 42 | C | **`CausalSet(matrix=M)` accepts any matrix whose non-zero pattern is an order** (`3 * C`, `C + C`, float, dense bool) and computes on the values: `relation_fraction()` 3.0, -1.0; `links()` then raises an internal TypeError. `causet/r_causet_nonbool_matrix.py` | open |
+| 43 | C | `coordinates(indices)` silently drops out-of-range indices (`[0, 7, 1]` on 5 elements gives 2 rows), truncates floats, takes a bool mask as 0 / 1, refuses negatives with pybind's dump; `coordinates([])` and n = 0 give shape (0,) not (0, d). `causet/r_coordinates_indices.py` | open |
+| 44 | C | `eigvals_arnoldi(C, k)` of the (nilpotent) causal matrix returns "converged" values of modulus 0.09-6.4 where every eigenvalue is 0; on a zero matrix of n >= 3 it raises "TridiagEigen: eigen decomposition failed". `causet/r_arnoldi.py` | open |
+| 45 | C | `links()` keeps a pair joined by a 2-chain when the matrix is not transitive (validate=False, or after writes), unlike its documented formula `C & ~(C @ C)`. Low severity: invalid orders only. `causet/r_links_nontransitive.py` | open |
+| 46 | C | A `.pycauset` file's matrix payload has no checksum: one flipped bit loads without error as a different (usually non-transitive) causal set; `load` does not validate. Metadata flips and truncation are caught. `causet/r_bitflip.py` | open |
+| 47 | C | `pc.save_npy(causet)`, `pc.convert_file("x.pycauset", "x.npy")`, `pc.to_numpy(causet)` and `np.asarray(causet)` write or give a 0-d pickled object array, not the matrix. `causet/t4b.py` | open |
 ## Errors where the call should work
 | # | Source | What | State |
 |---|---|---|---|
@@ -54,6 +62,11 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 | 35 | F | `pc.identity(3, dtype="bool").copy()` is a DiagonalMatrix of int8; pickling a complex_float16 identity gives complex_float32; `copy()` of a view of a structured matrix is sometimes dense although the docs say copy keeps the class. `fuzz/r02`, `r14`, `r17` | open |
 | 36 | F | Small API gaps: no unary `+` on vectors; `pc.materialize(vector)` raises; `M @ v.T` ignores the row orientation; `v.dot(M)` raises; `norm(empty, inf)` raises; `M == None` is False. `fuzz/r17` | open |
 
+| 48 | C | `matrix_power` raises OverflowError when an intermediate square passes 2^63 though the result fits (`matrix_power(chain(70).C, 68)`, whose largest entry is 68; k = 70 is the zero matrix); the matmul page says 64 bits, the matrix_power page lists no OverflowError. `causet/r_matrix_power_overflow.py` | open |
+| 49 | C | Sprinkling into `MinkowskiDiamond(d)` for d >= 14 takes seconds to forever (rejection sampling from the box; acceptance 4e-9 at d = 20), without a warning or limit; the docs say any d >= 2. `causet/t1_dims2.py` | open |
+| 50 | C | Misleading errors around causal sets (`causet/r_misc_errors.py`): `pc.causet(matrix=ndarray)` says "Must provide either 'n' or 'density'"; `CausalSet(matrix=C3, density=4.0)` compares a Poisson draw with the matrix; a seed given with a matrix is dropped; `pc.causet(..., validate=False)` is refused though causet is "the same as CausalSet"; NumPy integer seeds are refused, `seed=1.0` gives another set than 1; `density=1e12`: "bad allocation", `n=10**7`: "Failed to set end of file"; a CausalSet where a matrix is expected: "expects 2-D input, got 0-D"; `eigvals_arnoldi` takes k = 2.5 and "2", raises for k > n where `eigvals_skew` clamps, reports tol = -1 as "did not converge"; `is_chain([2, 2])` is False, `is_antichain([2, 2])` True; booleans accepted as elements; the export ceiling's advice is wrong for `past` / `future`; plots of an empty set raise IndexError; `set_num_threads(2**40)` accepted. | open |
+| 51 | C | `pycauset.synthetic`: string seeds refused (pc.causet takes them), the seed is not kept, p outside [0, 1] or nan accepted, negative sizes give NumPy's message, `product_order(())` fails, `poset([(True, 2)])` accepted; the generators build dense n x n NumPy arrays (`chain(100_000)` needs 10 GB), undocumented; `transitive_percolation` and `random_dag_order` return identical sets for the same arguments. | open |
+| 52 | C | BlockMatrix gaps: a block grid of NumPy arrays of different sizes gives "cannot reshape"; zero-size blocks refused; `get_block(5, 5)` "list index out of range"; no element assignment; `svd` works but eigh / det / inv / trace / norm / qr / lu / cholesky / pinv / cond / materialize raise; no sum, max, copy, astype, comparisons, len. | open |
 ## Documentation
 | # | Source | What | State |
 |---|---|---|---|
@@ -66,6 +79,7 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 | 15 | U | The Visualization guide's snippets call `.show()` and open browser tabs when run as written (documented; the trial opened six on the maintainer's machine). The doc-snippet test must never display. | open (check the test) |
 | 37 | F | `qr`'s doc says "with NumPy's signs": for complex matrices R's diagonal sign differs from NumPy's in ~8% of random cases (Q R = A always holds). `pinv`'s doc names NumPy's default cutoff; NumPy 2.4's default is rcond = 1e-15 and PyCauset uses max(m, n) * eps (the better one): the sentence is wrong. `fuzz/r16`, `r20` | open |
 
+| 53 | C | Docs: the Myrheim-Meyer estimate is called "unbiased"; it has a small positive finite-n bias (d = 4, n = 100: 4.027 +- 0.003 over 6,000 seeds; gone by n = 400), expected from inverting a convex function. `eigvals_skew` / `eig_skew` promise "exact pairs, +i first": pairs agree to 1e-14 and repeated eigenvalues are not paired. A synthetic set reports a spacetime and a density though nothing was sprinkled. `set_num_threads` / `get_num_threads` are missing from `dir(pc)`. | open |
 ## Design choices to confirm (documented, surprising to a NumPy user)
 | # | Source | What | State |
 |---|---|---|---|
