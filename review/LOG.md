@@ -3646,3 +3646,12 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   25th). Speed: absolute time is what counts ("tens of microseconds, even milliseconds, does
   not matter; seconds do"): per-element access is no longer a goal, indexing and save are
   timed at causal-set sizes. R1.md §5 and §8, NEXT.md.
+- **The fix workflow finished** (20 agents, ~1,700 tool calls): every open entry reproduced on
+  the current build, a patch, a regression test and a docs change drafted, each reviewed
+  adversarially; 124 rows (entries split into distinct defects), 42 maintainer questions.
+  Saved, not applied: `review/drafts/` (INDEX.md, patches/, verify_fixes.json). The speed
+  workflow's finished designs are in `speed_designs.json` (save, element access; fancy
+  indexing still running).
+- **Handover to the Linux cloud VM for the nightly run** (NEXT.md rewritten): apply the drafts
+  in order, the speed designs, more random rounds. Still running on Windows: the
+  deliberate-bug run, the large-size tester, the speed workflow.
