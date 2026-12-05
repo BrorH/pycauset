@@ -3630,3 +3630,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **A workflow now reproduces every open entry on the current build**, drafts a patch and a
   regression test per entry, and a second agent reviews each draft before it is applied here
   (one build at a time).
+- **Maintainer, 2026-12-05 (late)** (R1.md §8): BlockMatrix experimental in R1 (Matrix Guide
+  and Block Matrices.md say so; VERIFY 52 deferred); R1's polish goes to the core cells (the
+  fast-tier dtypes in the classes causal work uses), niche findings deferred and listed;
+  per-call speed joins R1 (a new box): measured element read 1.02 us (NumPy 0.09; pybind11's
+  bare call 0.45), write 1.20 (0.13), `B[idx]` at n = 200 127 us (3.6), `B[B > 0]` at n = 2000
+  155 ms (21), save of a 2 x 2 2.9 ms (np.save 0.3; load is 12x faster than np.load at
+  n = 2000). A design workflow profiles the three and drafts fixes.
+- `tests/atlas/large.py`: a second look for the cells its fixed tolerance misjudges at large
+  sizes (eigenvalues against NumPy's own A / A.T spread, pinv by the Moore-Penrose
+  conditions, lstsq by the normal equations, det beyond range by slogdet, float16 dot against
+  the exact value): det / pinv / lstsq / eigvals / dot at n = 1030 / 386 now 0 wrong of 1,470.

@@ -1,4 +1,4 @@
-# NEXT: start here (written at the end of session 17, 2026-12-05, on the Windows machine)
+# NEXT: start here (session 17, 2026-12-05, Windows machine: the testing phase)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~120 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
@@ -16,33 +16,32 @@ handoff b9d661d (its open leads on Windows); session 16's handoffs efcb2d9 (VM) 
    (session 17 starts at "Session 17 (2026-12-05, Windows)").
 
 ## 2. Where R1 stands
-**Seven of the eight boxes of R1.md §5 are checked.** Session 17 closed two on the Windows
-machine:
-- **Build:** a clean VS 2022 build is 1,351 CPU-seconds (81 s wall), the core DLL 19.0 MB,
-  the extension 5.3 MB: 29% and 18% of the baseline (4,604 CPU-seconds, 105 MB; aim: half).
-  Most of it from one change: `ParallelFor`'s scheduler is compiled once
-  (`detail::parallel_for_chunks`, ParallelUtils.cpp) instead of per call site (Build System.md,
-  "A parallel loop compiled once").
-- **Fast tier:** one full timing run on that engine passes the gate (`TIMING_WIN.md`: no
-  operation below the median, no fast-tier cell below the floor; lowest median `diagonal`
-  0.97). `benchmarks/parity.py`: `solve general` 2.27x, `det general` 2.56x.
-- Workloads on the final engine: 42 rows, none below NumPy, geometric mean 19.7x.
+Seven of the eight boxes of R1.md §5's original list are checked (Build and Fast tier closed in
+session 17 on the Windows machine). **R1 is not released:** on 2026-12-05 the maintainer added
+two boxes, *Verified beyond its own tests* and *The five additions* (R1.md §5, queue items 9 and
+10). **The phase now is testing** ("random tests over and over, larger sizes, weird
+combinations"): independent trials that may not read the tests or sources, large-size passes,
+deliberate bugs to check the suite can fail. Every finding is in `review/VERIFY.md` (fixed,
+open, or accepted by the maintainer); reproducers in `review/verify_repro/`.
 
-**Open: Honest docs, part (f) only (the release lines), and the release itself (R1.md §6
-item 8). Both wait for the maintainer's decision.**
-
-## 3. Next work, in order
-1. **CI** (`gh run list`): f5ebce8, the engine change, is green everywhere (Linux, Windows,
-   C++ unit tests, sanitizers). Red comes first.
-2. **The maintainer's release decision.** With a yes: part (f) of item 7 (CHANGELOG's
-   Unreleased section becomes v0.6.1; `pip install pycauset` in Quickstart and Installation
-   is true from then) and `documentation/project/protocols/Release Process.md`; the wheels
-   workflow builds Linux and Windows wheels (no macOS).
-3. **Not measured yet, small:** the GCC build after the `ParallelFor` change (CPU-seconds and
-   the stripped core's size on the VM; Build System.md's GCC numbers are from before it), and
-   one Linux timing run on it if the maintainer wants the VM's table (`TIMING.md`) to be of
-   the released engine: the scheduler makes one indirect call per chunk where it inlined, and
-   queues a lighter task; on Windows nothing moved.
+## 3. Work, in order
+1. **CI** (`gh run list`): red comes first.
+2. **VERIFY.md's open entries.** A workflow reproduces each open entry on the current build,
+   drafts a patch and a regression test, and a second agent reviews the draft; drafts are
+   applied in the main checkout one at a time, with a build each (C++) and the gates. Product
+   questions from the drafts go to the maintainer.
+3. **The deliberate-bug run** (mutation testing in the detached worktree
+   `C:/Users/ireal/Documents/Projects/pycauset_mutants`, never committed): every missed mutant
+   becomes a test. Builds on this machine take the lock file `build.lock` in the session's
+   scratchpad (one build at a time).
+4. **More random rounds**, new seeds, sizes and scopes, each on a snapshot copy of the package,
+   with the rules: no windows, at most 2 workers, memory capped. Still to cover: out-of-RAM
+   sizes, the bindings' error paths, pickling / multiprocessing, long runs with Ctrl-C.
+5. `python -m tests.atlas.large` and `python -m pytest tests/scale` before a push that touches
+   kernels (not in the default gate: 36 and 9 minutes). The large pass's remaining "wrong"
+   cells are its own weaknesses (VERIFY, "The large-size pass"): fix its operands.
+6. **The five additions** (R1.md §5), small ones first, once the wrong-value entries are
+   closed; no new code after 2026-12-18.
 
 ## 4. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks.

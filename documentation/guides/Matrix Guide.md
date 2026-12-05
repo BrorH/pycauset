@@ -64,9 +64,15 @@ C = pc.causal_matrix(100)
 
 ## Block matrices
 
+> **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
+> `@`, transposes, slicing, `svd` and save / load, but they are not tested to the standard of
+> the rest of the library: integer results can wrap where a plain matrix widens or raises,
+> and most linear algebra, reductions, comparisons and `copy` / `astype` are absent. Use a
+> plain matrix for results you rely on.
+
 ### Goal
 
-Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it, so they agree with the same operations on the assembled matrix.
+Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results can wrap, see the note above).
 
 ### Minimal example
 

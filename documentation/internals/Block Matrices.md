@@ -1,5 +1,8 @@
 ﻿# Block Matrices
 
+**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps and the
+integer wrap are in review/VERIFY.md (entries 40, 52) and the Matrix Guide says so to users.
+
 Block matrices provide a **storage-first** way to represent a large matrix as a 2D grid of smaller matrices (“blocks”), potentially with heterogeneous dtypes.
 
 The core goals are:
