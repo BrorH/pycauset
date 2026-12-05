@@ -143,7 +143,8 @@ Policy notes:
 - bit + bit / bit - bit / bit @ bit count in an integer dtype (`PyCausetDTypeWarning`; NumPy keeps
   bool): int8 for + and -, the value bounds' int8 / int16 / int32 for `C @ C`
 - a float or complex result narrower than one of its float / complex operands (`float32` with
-  `float64`, `float16` with either, `complex64` with `complex128` or `float64`):
+  `float64`, `complex64` with `complex128` or `float64`; half precision with a wider float
+  widens, so nothing to warn):
   `PyCausetDTypeWarning`, from the matrix operators and `matmul`. Integer division's float32
   for 8 / 16-bit operands (NumPy: float64) is warned the same way (`maybe_warn_narrow_division`).
 - narrowing / float→int cast on assignment (`PyCausetOverflowRiskWarning`)

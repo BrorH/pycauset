@@ -113,14 +113,27 @@ def test_the_engine_never_prints():
     assert not offenders, offenders
 
 
-@pytest.mark.parametrize("da, db", [("float16", "float32"), ("float16", "float64"),
-                                    ("complex64", "complex128"), ("complex64", "float64")])
+@pytest.mark.parametrize("da, db", [("float32", "float64"), ("complex64", "complex128"), ("complex64", "float64")])
 def test_every_narrower_float_result_warns(da, db):
-    """3.3 C-6: only float32 with float64 warned; float16 and complex mixes were silent."""
+    """3.3 C-6: only float32 with float64 warned; complex mixes were silent."""
     a, b = pc.matrix(np.ones((2, 2), dtype=da)), pc.matrix(np.ones((2, 2), dtype=db))
     for op in (lambda: a + b, lambda: a @ b):
         _, w = _caught(op)
         assert _of(w, pc.PyCausetDTypeWarning, "NumPy would widen")
+
+
+@pytest.mark.parametrize("da, db", [("float16", "float32"), ("float16", "float64"), ("float16", "complex64"),
+                                    ("float16", "complex128")])
+def test_half_precision_widens_as_numpy_and_says_nothing(da, db):
+    """Maintainer, 2026-12-05: float16 with a wider float is the wider one (it was float16, three
+    digits and inf from 65,504); nothing narrows, so nothing to warn about."""
+    big = np.full((2, 2), 70000.0, dtype=db)
+    a, b = pc.matrix(np.ones((2, 2), dtype=da)), pc.matrix(big)
+    for op, want in ((lambda: a + b, np.ones((2, 2), da) + big), (lambda: a @ b, np.ones((2, 2), da) @ big)):
+        out, w = _caught(op)
+        assert str(np.asarray(out).dtype) == str(want.dtype)
+        np.testing.assert_array_equal(np.asarray(out), want)
+        assert not _of(w, pc.PyCausetDTypeWarning, "NumPy would widen")
 
 
 def test_same_width_and_widening_results_do_not_warn():

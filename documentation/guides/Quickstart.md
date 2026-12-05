@@ -29,7 +29,7 @@ np.asarray(A)      # back to NumPy (one copy)
 ```
 
 Results follow NumPy: `pc.matrix(np.ones((2, 2), np.float32)) + 1` is float32. The documented
-differences (Python integers default to int32; mixed float precisions under-promote) are in
+differences (Python integers default to int32; float32 with float64 stays float32; half precision widens as in NumPy) are in
 [[internals/DType System|DType System]].
 
 ## 2. A causal matrix

@@ -3611,3 +3611,9 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Second round of independent trials started** (large sizes with every thread count and
   file-backed operands; the causal-set layer, spectral tools and block matrices), each on a
   snapshot copy of the package with memory limits and the no-window rule.
+- **float16 / complex32 mixed with a wider float now widens, as NumPy** (maintainer's decision;
+  `choose_rank` / `smallest_float` in PromotionResolver.cpp): float16 + float32 is float32,
+  complex_float16 + complex128 complex128, a float16 matrix with a NumPy float32 scalar float32.
+  float32 with float64 stays float32 with its warning. The dtype-rule oracle
+  (tests/engine/test_dtype_rules.py) and the warning test follow; DType System §2-4, Warnings
+  & Exceptions, Quickstart. Gates: 7,498 / 13, lazy off 7,370 / 68, atlas 48.

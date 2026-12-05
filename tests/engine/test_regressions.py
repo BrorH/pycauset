@@ -8016,3 +8016,20 @@ def test_mean_of_nothing_and_of_large_integers():
         np.testing.assert_allclose(to_np(m.mean(axis=axis)), a.astype(np.float64).mean(axis=axis))
     u = np.full((3, 2), 2**64 - 1, np.uint64)
     np.testing.assert_allclose(to_np(pc.matrix(u).mean(axis=0)), u.astype(np.float64).mean(axis=0))
+
+
+def test_half_precision_mixed_with_a_wider_float_widens():
+    # float16 with float32 was float16 (three digits, inf from 65,504; maintainer 2026-12-05:
+    # follow NumPy). float32 with float64 stays float32.
+    h = np.full((3, 3), 1.0009765625, np.float16)
+    w = np.full((3, 3), 70000.0, np.float32)
+    got = pc.matrix(h) + pc.matrix(w)
+    assert got.dtype == "float32" and np.array_equal(to_np(got), h + w)
+    assert (pc.matrix(h) + np.float32(1)).dtype == "float32"
+    assert (pc.matrix(h) * pc.matrix(np.ones((3, 3)))).dtype == "float64"
+    assert (pc.vector(h[0]) + pc.vector(w[0])).dtype == "float32"
+    ch = pc.matrix(h.astype(np.complex64)).astype("complex_float16")
+    assert (ch + pc.matrix(np.ones((3, 3), np.complex128))).dtype == "complex_float64"
+    assert (ch + pc.matrix(np.ones((3, 3), np.float32))).dtype == "complex_float32"
+    assert (pc.matrix(np.ones((3, 3), np.float32)) + pc.matrix(np.ones((3, 3)))).dtype == "float32"
+    assert (pc.matrix(h) * 1.5).dtype == "float16"  # a Python float stays weak

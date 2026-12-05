@@ -64,7 +64,10 @@ Rules:
 
 1) PyCauset never **promotes down** across fundamental kinds.
 2) If a float participates, the result kind is float.
-3) Underpromotion applies **within** a kind, not across kinds.
+3) Underpromotion applies **within** a kind, not across kinds, and only between float32 and
+   float64: half precision (float16, complex_float16) with a wider float gives the wider one,
+   as NumPy does (maintainer, 2026-12-05: three digits and a maximum of 65,504 are too little to
+   keep silently).
 
 4) When an integer (or bit) meets a float, the result float must be able to represent
    the integer operand's dtype: bit/int8/uint8 → at least float16, int16/uint16 → at
@@ -85,6 +88,7 @@ Examples:
 
 - `matmul(bit, float64) -> float64`
 - `matmul(float32, float64) -> float32` (default underpromotion within float)
+- `add(float16, float32) -> float32`, `add(float16, float64) -> float64` (half precision widens, as NumPy)
 - `add(int32, float16) -> float64`, `add(int8, float16) -> float16`
 - `divide(int32, int32) -> float64`, `divide(int16, int16) -> float32`
 
@@ -143,9 +147,11 @@ triangular or Hermitian operand is dense).
 The real rules of §2 and §3 apply to the precision, and a complex operand makes the result
 complex:
 
-- float / complex with float / complex: the narrower precision (`complex64 + float64 ->
-  complex64`, `complex128 + float32 -> complex64`, `complex_float16 + anything float ->
-  complex_float16`); NumPy widens (`complex128`). Warned (`PyCausetDTypeWarning`).
+- float / complex with float / complex: the narrower precision of 32 and 64 bits
+  (`complex64 + float64 -> complex64`, `complex128 + float32 -> complex64`); NumPy widens
+  (`complex128`). Warned (`PyCausetDTypeWarning`). Half precision widens as NumPy does:
+  `complex_float16 + float32 -> complex64`, `complex_float16 + complex128 -> complex128`,
+  `complex64 + float16 -> complex64`.
 - an integer or bool operand raises the floor to the float that holds it (§2.4):
   `complex_float16 + int16 -> complex64`, `complex64 + int32 -> complex128`,
   `complex128 + int8 -> complex128`.
@@ -243,7 +249,8 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
 
 - A **NumPy scalar** (`np.float32(1)`, `np.int64(3)`) is an operand of its own dtype (NumPy's
   "strong" scalars). Within-float under-promotion applies to it too: a scalar never widens a
-  float matrix (`float16 M + np.float32(1)` is float16, `float64 M * np.float32(2)` float32);
+  float matrix except a half-precision one (`float64 M * np.float32(2)` is float32; `float16 M +
+  np.float32(1)` is float32, as in NumPy);
   NumPy would widen. Whenever a result is narrower than NumPy's, one `PyCausetDTypeWarning`
   says so. This holds for every operand kind (matrices, vectors, NumPy arrays and scalars,
   matrix-vector products) in either order.

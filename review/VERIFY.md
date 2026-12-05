@@ -69,7 +69,7 @@ and `tests/scale/` now do; they are not in the default gate (minutes) and run be
 ## Design choices to confirm (documented, surprising to a NumPy user)
 | # | Source | What | State |
 |---|---|---|---|
-| 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | decided 2026-12-05: float16 / complex32 with a wider float follow NumPy (to do); float32 with float64 stays float32 with its warning (accepted) |
+| 16 | L, U | float32 with float64 gives **float32** (with a warning), complex64 with float64 complex64, float16 with float32 **float16** (values round to 3 digits and overflow to inf at 65,504). NumPy gives the larger type. | float16 / complex32 with a wider float follow NumPy: done (`test_half_precision_mixed_with_a_wider_float_widens`, DType System §2-4); float32 with float64 stays float32 with its warning: accepted 2026-12-05 |
 | 17 | U | `pc.matrix([1, 2, 3])` returns a vector; `pc.causet(100)` is rejected (keyword-only) while `pc.CausalSet(100)` works; `A + [1, 2, 3]` raises though `pc.add` takes lists; `v @ w.T` is an outer product; writing `c.C[i, j] = ...` changes a causal set without checking transitivity; `CausalSet ==` is identity. | done 2026-12-05: `pc.array` (a vector or a matrix by the data's dimension), `pc.matrix` 2-D only, `pc.causet(100)` (`test_matrix_of_existing_objects`, `test_causet_takes_n_positionally`); the rest accepted as documented |
 
 ## Speed outside the gate (the user trial's rough timings, 20 threads)

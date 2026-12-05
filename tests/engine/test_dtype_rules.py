@@ -38,8 +38,9 @@ def _expected(op: str, a: str, b: str) -> str | None:
         real = _expected("+", _REAL_OF.get(a, a), _REAL_OF.get(b, b))
         return _COMPLEX_OF[real] if real in _COMPLEX_OF else None
     fa, fb = a in _FLOATS, b in _FLOATS
-    if fa and fb:  # §3: underpromotion within float
-        return a if _FLOAT_RANK[a] <= _FLOAT_RANK[b] else b
+    if fa and fb:  # §3: float32 with float64 is float32; float16 with a wider float is the wider (as NumPy)
+        lo, hi = sorted((a, b), key=_FLOAT_RANK.get)
+        return hi if lo == "float16" else lo
     if fa or fb:  # §2.4: the float must hold the integer operand
         f, i = (a, b) if fa else (b, a)
         need = _float_for_int(i)

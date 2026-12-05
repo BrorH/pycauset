@@ -4,7 +4,7 @@ PyCauset works with NumPy: convert a matrix to a NumPy array and back. PyCauset 
 
 ## Converting NumPy Arrays to PyCauset
 
-You can convert NumPy arrays into `pycauset` objects using [[docs/functions/pycauset.matrix.md|pycauset.matrix]] and [[docs/functions/pycauset.vector.md|pycauset.vector]]. These constructors automatically detect the data type of the NumPy array and create the corresponding optimized object.
+You can convert NumPy arrays into `pycauset` objects using [[docs/functions/pycauset.matrix.md|pycauset.matrix]] and [[docs/functions/pycauset.vector.md|pycauset.vector]]. These constructors automatically detect the data type of the NumPy array and create the corresponding optimized object. [[docs/functions/pycauset.array.md|pycauset.array]] is the one to reach for when you would write `np.array`: it gives a vector for 1-D data and a matrix for 2-D data (`pycauset.matrix` takes 2-D data only, `pycauset.vector` 1-D only).
 
 [[docs/functions/pycauset.asarray.md|pycauset.asarray]] is NumPy's `asarray`: a PyCauset object passes through unchanged, anything array-like is imported as a matrix (2-D) or vector (1-D).
 

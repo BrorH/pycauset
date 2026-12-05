@@ -123,8 +123,11 @@ inline DataType complex_from_rank(uint8_t r) {
 }
 
 inline DataType smallest_float(DataType a, DataType b) {
-    // Caller guarantees at least one is float.
-    if (a == DataType::FLOAT16 || b == DataType::FLOAT16) return DataType::FLOAT16;
+    // Caller guarantees at least one is float. Half precision is the exception to "the smaller
+    // one": with a wider float the result is the wider one (choose_rank).
+    if (a == DataType::FLOAT16 && b == DataType::FLOAT16) return DataType::FLOAT16;
+    if (a == DataType::FLOAT16) return b;
+    if (b == DataType::FLOAT16) return a;
     if (a == DataType::FLOAT32 || b == DataType::FLOAT32) return DataType::FLOAT32;
     return DataType::FLOAT64;
 }
@@ -136,9 +139,13 @@ inline DataType largest_float(DataType a, DataType b) {
     return DataType::FLOAT16;
 }
 
-// Under-promotion within floats: the smaller participating precision wins.
+// Under-promotion within floats: of float32 and float64 the smaller wins (float32's range and
+// seven digits are enough for the work, at half the memory). Half precision does not win: it
+// rounds to three digits and ends at 65,504, so float16 with a wider float is the wider one,
+// as in NumPy (maintainer, 2026-12-05).
 inline uint8_t choose_rank(uint8_t ra, uint8_t rb) {
-    return static_cast<uint8_t>(std::min(ra, rb));
+    const uint8_t lo = std::min(ra, rb), hi = std::max(ra, rb);
+    return lo == 16 ? hi : lo;
 }
 }
 
