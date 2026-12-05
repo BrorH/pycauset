@@ -3459,3 +3459,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   the Windows build 78 s (14 min before), the Windows job 6 min 21 s (18 min)**; Linux 3 min.
   A push that changes a few sources now has every check back in about 6 minutes; one that
   changes a header every unit includes, in about 35 (the sanitized rebuild).
+- **Handover to the Windows machine** (NEXT.md rewritten for it): what is left of R1 needs
+  that machine or the maintainer: a clean, timed VS 2022 build (Build box), the gates, one
+  full timing run with the LU and comparison cells read first (Fast-tier box), the workload
+  script once on the final engine, then the release decision. NEXT.md section 5 lists what
+  changed in the engine since that machine last built it.
