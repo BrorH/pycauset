@@ -42,7 +42,8 @@ open, or accepted by the maintainer); reproducers in `review/verify_repro/`.
    cells are its own weaknesses (VERIFY, "The large-size pass"): fix its operands.
 6. **The five additions** (R1.md §5), small ones first, once the wrong-value entries are
    closed. **Deadline 2026-12-24** (the maintainer's subscription ends on the 25th: release,
-   docs and handover by then); the session proposed last code changes on the 21st.
+   docs and handover by then); from the 18th only core-cell wrong results and crashes are
+   fixed; last code changes the 21st; release when two rounds in a row find none (R1.md §8).
 
 ## 4. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks.
