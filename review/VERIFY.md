@@ -122,3 +122,21 @@ up to 1025): no interpreter crash, no hang, no nondeterminism, no operation that
 input, no result aliasing its source; 6,000 derived-cache cases and 4,000 structured-write
 cases clean. The user trial: every snippet of 17 guides runs; causal-set results (n = 1500)
 and Pauli-Jordan spectra (n = 1200) agree with NumPy recomputation.
+
+## Third round: large sizes, every thread count, file-backed (2026-12-05 night, Windows)
+~3,000 random programs at n = 200-6000 (ops, structured sweeps over every thread count 1-20,
+file-backed, linear algebra, round trips, indexing, lazy, multi-threaded Python): **no wrong
+value, no thread-count dependence, no last-element or padding error, file-backed results
+identical to RAM.** Reproducers in `verify_repro/large/`.
+| # | Source | What | State |
+|---|---|---|---|
+| 54 | L3 | **A shape whose byte count passes 2^64 is accepted** (`pc.zeros((2**61,))`, `pc.DiagonalMatrix(2**61)`): the size wraps; reads return garbage, `pc.zeros((2**60, 2))[2**20, 0]` segfaults. `large/c01_shape_bytes_wrap.py` | open (crash: core) |
+| 55 | L3 | **`close()` then an element read / write / `str()` of a Symmetric, AntiSymmetric or Hermitian matrix crashes the interpreter** (access violation); other classes raise "operation on a closed matrix". `S.T` of a closed one returns an object. `large/c02_closed_symmetric_crash.py` | open (crash: core) |
+| 56 | L3 | `eigvals_arnoldi` on a general real matrix sometimes returns eigenvalues that are not the k largest (skips a close pair), no error; the docs promise the k largest. `large/c03_arnoldi_not_largest.py` | open (with 44) |
+| 57 | L3 | signed integer with uint64 in a product raises "no integer dtype holds both int8 and uint64" (matvec, dot), though `+`, `*` and matrix @ matrix work; Value Bounds says exact. `large/i03_signed_times_uint64_product.py` | open |
+| 58 | L3 | integer results that fit uint64 but not int64 raise OverflowError (`int64 [5, 7] + 2**63`); an int64 dot whose value is between 2^63 and 2^64 raises where `.sum()` gives the exact int. `large/i02_int_uint64_range.py` | open |
+| 59 | L3 | **Dense LAPACK 10-27x slower when the thread count is set to 19-20** (20 logical / 10 physical): qr n = 1500 5.6 s (16 threads 0.19 s, NumPy 0.22); eigh, svd, pinv, lstsq, eig too. Default is fine (OpenBLAS on physical cores), but `pc.get_num_threads()` reports 20, so `set_num_threads(get_num_threads())` falls off the cliff. `large/p05_qr_thread_slowdown.py` | open (seconds: in scope) |
+| 60 | L3 | exact integer matmul with values from 2^22: a slow path, 7.1 s at n = 1000 (values < 2^21: 0.01 s), no thread gain; int64 n = 1537 52 s. `large/p01_int_matmul_cliff.py` | open (seconds) |
+| 61 | L3 | `D @ A`, `A @ D` with a diagonal, n = 4000: 0.47 s vs NumPy's broadcast 0.026 (18x); `A @ identity((n, n+7))` 19x. `large/p04_struct_product_speed.py` | open |
+| 62 | L3 | slices with steps or offsets copy slowly: `v[1:]` of 3e7 floats 0.37 s (9x), `A[::-1, ::-1]` 7x, row iteration of a 4000 x 4000 matrix 0.23 s (rows are copies). `large/p02_vector_step_slice_speed.py` | open |
+| 63 | L3 | VERIFY 30 also covers a row / column assignment from a same-dtype float16 vector (still raises). | open (with 30) |
