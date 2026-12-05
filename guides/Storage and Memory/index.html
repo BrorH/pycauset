@@ -1,0 +1,7786 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="High-performance causal set simulation library (disk-backed matrices).">
+      
+      
+      
+        <link rel="canonical" href="https://brorh.github.io/pycauset/guides/Storage%20and%20Memory/">
+      
+      
+        <link rel="prev" href="../Numpy%20Integration/">
+      
+      
+        <link rel="next" href="../Matrix%20Guide/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../docs/assets/logo/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Storage and Memory - PyCauset</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+
+  <style>
+    /*
+      PyCauset docs skin
+      - stays within Material theme variables
+      - “physics notebook / cosmic grid” vibe without sacrificing readability
+    */
+
+    /* Slightly narrower, more readable measure on wide screens */
+    .md-grid {
+      max-width: 72rem;
+    }
+
+    /* Branded header gradient */
+    .md-header {
+      /* Fallback gradient */
+      background: linear-gradient(90deg, var(--md-primary-fg-color), var(--md-accent-fg-color));
+      background:
+        linear-gradient(
+          90deg,
+          color-mix(in srgb, var(--md-primary-fg-color) 92%, black),
+          color-mix(in srgb, var(--md-accent-fg-color) 60%, var(--md-primary-fg-color))
+        );
+    }
+
+    .md-header__title {
+      letter-spacing: 0.02em;
+    }
+
+    /* The static site-name topic is redundant with the sidebar logo banner
+       on wide screens; keep only the current page title there. */
+    @media (min-width: 76.25em) {
+      .pycauset-title .md-header__topic:not([data-md-component="header-topic"]) {
+        display: none;
+      }
+    }
+
+    /* ============================================================
+       Header: title + inline section nav pills in one bar.
+       The recognizable logo lives in the left sidebar banner below.
+       ============================================================ */
+
+    /* Inline section nav (formerly the .md-tabs bar) */
+    .pycauset-nav {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      list-style: none;
+      margin: 0 0 0 0.5rem;
+      padding: 0;
+      flex-wrap: wrap;
+    }
+
+    .pycauset-nav__item {
+      margin: 0;
+    }
+
+    .pycauset-nav__link {
+      display: inline-block;
+      padding: 0.35rem 0.75rem;
+      border-radius: 2rem;
+      color: var(--md-primary-bg-color);
+      font-size: 0.8rem;
+      font-weight: 500;
+      opacity: 0.85;
+      transition: opacity 0.15s ease, background 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .pycauset-nav__link:hover,
+    .pycauset-nav__item--active .pycauset-nav__link {
+      opacity: 1;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    /* Push the palette/search/source controls to the right */
+    .md-header__option,
+    .md-search,
+    .md-header__source {
+      margin-left: auto;
+    }
+
+    .md-header__option + .md-search,
+    .md-search + .md-header__source {
+      margin-left: 0;
+    }
+
+    /* Hide the inline nav on narrow screens (the drawer sidebar takes over) */
+    @media (max-width: 76.1875em) {
+      .pycauset-nav {
+        display: none;
+      }
+    }
+
+    /* ============================================================
+       Left sidebar: Wikipedia-style vertical logo banner
+       ============================================================ */
+
+    .pycauset-logo-banner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 1.5rem 1rem 1.25rem;
+      text-align: center;
+    }
+
+    .pycauset-logo-banner a {
+      display: block;
+      line-height: 0;
+    }
+
+    .pycauset-logo-banner__emblem {
+      height: 187px;
+      width: auto;
+      display: block;
+      filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
+    }
+
+    .pycauset-logo-banner__wordmark {
+      height: auto;
+      width: 350px;
+      max-width: 100%;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* When the nav drawer is used (mobile), collapse the banner */
+    @media (max-width: 76.1875em) {
+      .pycauset-logo-banner {
+        padding: 1rem 1rem 0.75rem;
+      }
+      .pycauset-logo-banner__emblem {
+        height: 130px;
+      }
+      .pycauset-logo-banner__wordmark {
+        width: 270px;
+      }
+    }
+
+    /* Distinctive h1/h2 underline, still theme-driven */
+    .md-typeset h1,
+    .md-typeset h2 {
+      position: relative;
+    }
+
+    .md-typeset h1::after,
+    .md-typeset h2::after {
+      content: "";
+      display: block;
+      height: 2px;
+      width: min(18rem, 60%);
+      margin-top: 0.35rem;
+      background: linear-gradient(90deg, var(--md-accent-fg-color), transparent);
+      opacity: 0.9;
+    }
+
+    /* Links: gentle underline-on-hover */
+    .md-typeset a {
+      text-underline-offset: 0.18em;
+      text-decoration-thickness: 0.08em;
+    }
+
+    .md-typeset a:hover {
+      text-decoration-thickness: 0.14em;
+    }
+
+    /* Code blocks: subtle border for separation */
+    .md-typeset pre {
+      border: 1px solid rgba(127, 127, 127, 0.22);
+      border: 1px solid color-mix(in srgb, var(--md-default-fg-color) 14%, transparent);
+      border-radius: 0.35rem;
+    }
+
+    /* Mermaid: keep diagrams crisp */
+    .mermaid {
+      overflow-x: auto;
+    }
+
+    /* ============================================================
+       PyCauset "pizzazz" layer
+       Theme-variable driven, so light/dark both look intentional.
+       ============================================================ */
+
+    /* --- Header: slow-drifting aurora gradient + logo glow --- */
+    .md-header {
+      background-size: 200% 200%;
+      animation: pycauset-aurora 24s ease-in-out infinite;
+    }
+
+    @keyframes pycauset-aurora {
+      0%   { background-position: 0% 50%; }
+      50%  { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    .md-header__logo img {
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+      border-radius: 4px;
+    }
+
+    /* --- Home hero --- */
+    .pycauset-hero {
+      text-align: center;
+      padding: 2.5rem 1rem 1.5rem;
+      margin-bottom: 1rem;
+      position: relative;
+      border-radius: 0.75rem;
+    }
+
+    /* Soft "spacetime glow" behind the hero */
+    .pycauset-hero::before {
+      content: "";
+      position: absolute;
+      inset: -1rem -2rem;
+      z-index: -1;
+      background:
+        radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--md-accent-fg-color) 22%, transparent) 0%, transparent 60%),
+        radial-gradient(ellipse at 15% 100%, color-mix(in srgb, var(--md-primary-fg-color) 16%, transparent) 0%, transparent 55%);
+    }
+
+    .pycauset-hero__logos {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin: 0 auto 1rem;
+    }
+
+    .pycauset-hero__logo {
+      width: 190px;
+      height: auto;
+      filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.25));
+    }
+
+    .pycauset-hero__text {
+      width: 400px;
+      height: auto;
+    }
+
+    .pycauset-hero h1 {
+      margin: 0 0 0.5rem;
+      font-size: 2.6rem;
+      letter-spacing: -0.02em;
+      background: linear-gradient(
+        120deg,
+        var(--md-primary-fg-color),
+        var(--md-accent-fg-color)
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+    }
+
+    .pycauset-hero h1::after {
+      display: none;
+    }
+
+    .pycauset-hero__tagline {
+      font-size: 1.15rem;
+      line-height: 1.55;
+      max-width: 44rem;
+      margin: 0 auto 1.4rem;
+      opacity: 0.85;
+    }
+
+    .pycauset-hero__cta {
+      display: flex;
+      gap: 0.6rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .pycauset-hero__cta .md-button {
+      border-radius: 2rem;
+      padding: 0.55em 1.6em;
+    }
+
+    .pycauset-hero__cta .md-button--primary {
+      background: linear-gradient(120deg, var(--md-primary-fg-color), var(--md-accent-fg-color));
+      border-color: transparent;
+      box-shadow: 0 4px 14px color-mix(in srgb, var(--md-accent-fg-color) 35%, transparent);
+    }
+
+    /* --- Doc-section cards (Material `.grid.cards`) --- */
+    .md-typeset .grid.cards > ul > li {
+      border-radius: 0.7rem;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .md-typeset .grid.cards > ul > li:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 8px 24px color-mix(in srgb, var(--md-default-fg-color) 18%, transparent);
+    }
+
+    .md-typeset .grid.cards > ul > li hr {
+      margin: 0.6em 0;
+    }
+
+    /* --- Back to top: gradient pill --- */
+    .md-top {
+      background: linear-gradient(120deg, var(--md-primary-fg-color), var(--md-accent-fg-color));
+      color: var(--md-primary-bg-color);
+      border-radius: 2rem;
+      box-shadow: 0 4px 14px color-mix(in srgb, var(--md-primary-fg-color) 30%, transparent);
+    }
+
+    /* --- Selection: brand-tinted --- */
+    ::selection {
+      background: color-mix(in srgb, var(--md-accent-fg-color) 30%, transparent);
+    }
+
+    /* --- Scrollbar: subtle, theme-aware --- */
+    @media (min-width: 76.25em) {
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--md-default-fg-color) 22%, transparent);
+        border-radius: 5px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: color-mix(in srgb, var(--md-accent-fg-color) 45%, transparent);
+      }
+    }
+
+    /* --- Code blocks: gradient accent bar on top --- */
+    .md-typeset pre {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .md-typeset pre::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--md-accent-fg-color), transparent);
+    }
+
+    /* --- Data tables: gentle row hover --- */
+    .md-typeset table tbody tr:hover {
+      background: color-mix(in srgb, var(--md-accent-fg-color) 6%, transparent);
+    }
+
+    /* --- Screen-reader-only utility (e.g. hero h1) --- */
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* --- Announcement bar --- */
+    .md-banner {
+      background: linear-gradient(120deg, var(--md-primary-fg-color), var(--md-accent-fg-color));
+      color: var(--md-primary-bg-color);
+      font-size: 0.72rem;
+    }
+
+    .md-banner a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+    }
+
+    /* ============================================================
+       Animated causal-set background ("spacetime diagram")
+       ============================================================ */
+
+    /* Canvas layer: fixed, behind content but above the page colour */
+    #pycauset-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Frosted card behind the article column: fairly translucent so the
+       animated causal-set background shows through, blurred for readability. */
+    .md-content {
+      position: relative;
+      z-index: 1;
+      background: color-mix(in srgb, var(--md-default-bg-color) 62%, transparent);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      border-radius: 0.75rem;
+      border: 1px solid color-mix(in srgb, var(--md-default-fg-color) 10%, transparent);
+      box-shadow: 0 10px 34px color-mix(in srgb, var(--md-default-fg-color) 9%, transparent);
+      margin: 0.6rem 0.25rem;
+      padding: 0.15rem 0.75rem;
+    }
+
+    @media (max-width: 76.1875em) {
+      /* Single column: card should hug the viewport, not float */
+      .md-content {
+        margin: 0.6rem 0;
+        border-radius: 0.5rem;
+        padding: 0.15rem 0.6rem;
+      }
+    }
+  </style>
+
+  <script>
+    // MathJax configuration must run before the MathJax script loads.
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']],
+        processEscapes: true,
+        processEnvironments: true
+      },
+      options: {
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      }
+    };
+  </script>
+  <script defer src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#storage-and-memory" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid"><label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label><div class="md-header__title pycauset-title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">PyCauset</span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Storage and Memory
+            
+          </span>
+        </div>
+      </div>
+    </div>
+      <ul class="pycauset-nav">
+        
+          
+            <li class="pycauset-nav__item ">
+              <a href="../.." class="pycauset-nav__link">Home</a>
+            </li>
+          
+        
+          
+            
+            <li class="pycauset-nav__item ">
+              <a href="../" class="pycauset-nav__link">Guides</a>
+            </li>
+          
+        
+          
+            
+            <li class="pycauset-nav__item ">
+              <a href="../../docs/" class="pycauset-nav__link">API Reference</a>
+            </li>
+          
+        
+          
+            
+            <li class="pycauset-nav__item ">
+              <a href="../../internals/" class="pycauset-nav__link">Developers</a>
+            </li>
+          
+        
+      </ul>
+    
+      <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+          <a href="javascript:void(0)" class="md-search__icon md-icon" title="Share" aria-label="Share" data-clipboard data-clipboard-text="" data-md-component="search-share" tabindex="-1">
+            
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91s2.92-1.3 2.92-2.91A2.92 2.92 0 0 0 18 16.08"/></svg>
+          </a>
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+      <div class="md-header__source">
+        <a href="https://github.com/BrorH/pycauset" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    BrorH/pycauset
+  </div>
+</a>
+      </div>
+    
+  </nav>
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner"><div class="pycauset-logo-banner">
+            <a href="../.." title="PyCauset" aria-label="PyCauset">
+              
+                <img src="../../docs/assets/logo/logo.png" alt="PyCauset logo" class="pycauset-logo-banner__emblem">
+              
+            </a>
+            
+              <img src="../../docs/assets/logo/logo-text-colour.png" alt="PyCauset" class="pycauset-logo-banner__wordmark">
+            
+          </div>
+
+          
+
+
+  
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--lifted md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="PyCauset" class="md-nav__button md-logo" aria-label="PyCauset" data-md-component="logo">
+      
+  <img src="../../docs/assets/logo/logo.png" alt="logo">
+
+    </a>
+    PyCauset
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/BrorH/pycauset" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    BrorH/pycauset
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../User%20Guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Causal%20Sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Causal Sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Analyzing%20a%20Causal%20Set/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Analyzing a Causal Set
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Visualization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Walkthroughs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Walkthroughs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data in and out
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data in and out
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Saving%20and%20Loading%20Data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saving and Loading Data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Numpy%20Integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NumPy Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage and Memory
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage and Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#quickstart-save-and-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quickstart: save and load
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Quickstart: save and load">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create-save-load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create → save → load
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-simple-mental-model-data-bytes-info-bytes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A simple mental model: “data bytes” + “info bytes”
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A simple mental model: “data bytes” + “info bytes”">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-concrete-example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A concrete example
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-this-matters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why this matters
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#structure-and-metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Structure and metadata
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-backing-files-go-temporary-storage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where backing files go (temporary storage)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ram-or-file-decided-when-an-object-is-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RAM or file: decided when an object is made
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pycauset-tmp-vs-part-vs-pycauset" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        .pycauset-tmp vs .part vs .pycauset
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#numpy-conversion-safety-when-materialization-is-allowed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NumPy conversion safety: when materialization is allowed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-memory-pool" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The memory pool
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#out-of-core-execution-and-io-traces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Out-of-core execution and IO traces
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#snapshots-vs-working-copies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Snapshots vs working copies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#computed-values-are-remembered-until-the-matrix-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Computed values are remembered until the matrix changes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#metadata-driven-views-fast-operations-without-rewriting-payload" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Metadata-driven “views” (fast operations without rewriting payload)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Metadata-driven “views” (fast operations without rewriting payload)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-counts-as-a-view" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What counts as a view?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-does-the-cost-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where does the cost go?
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#multi-file-snapshots-blockmatrix-sidecars" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Multi-file snapshots: BlockMatrix sidecars
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#format-interoperability-what-we-support" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Format interoperability (what we support)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Format interoperability (what we support)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#future-format-targets-not-implemented-yet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Future format targets (not implemented yet)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#file-format-and-debugging-advanced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        File format and debugging (advanced)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="File format and debugging (advanced)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#copying-snapshots-correctly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Copying snapshots correctly
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#memory-efficiency-why-causal-sets-fit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Memory efficiency (why causal sets fit)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#numpy-interop-memory-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NumPy Interop &amp; Memory Risks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#see-also" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        See also
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#crash-consistency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Crash consistency
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The matrix engine
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The matrix engine
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Matrix%20Guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Matrix Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Vector%20Guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vector Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Linear%20Algebra%20Operations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Linear Algebra Operations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../NxM%20Support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NxM Support
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Lazy%20Evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lazy Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Value%20Bounds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Value Bounds
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scale and tuning
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Scale and tuning
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Performance%20Guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Advanced%20Usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced Usage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Classes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2_1" id="__nav_3_2_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Causal sets
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Causal sets
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/spacetime/pycauset.CausalSet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.CausalSet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/spacetime/pycauset.spacetime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.spacetime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.spacetime.MinkowskiDiamond
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2_2" id="__nav_3_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.vis
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    pycauset.vis
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/pycauset.vis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.vis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/pycauset.vis/plot_embedding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.vis.plot_embedding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/pycauset.vis/plot_hasse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.vis.plot_hasse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/pycauset.vis/plot_causal_matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.vis.plot_causal_matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2_4" id="__nav_3_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Matrix
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Matrix
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Matrices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.MatrixBase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.MatrixBase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.DenseMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.DenseMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.IdentityMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.IdentityMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.TriangularMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.TriangularMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.SymmetricMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.SymmetricMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.AntiSymmetricMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.AntiSymmetricMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.DiagonalMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.DiagonalMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.HermitianMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.HermitianMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/matrix/pycauset.SkewHermitianMatrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.SkewHermitianMatrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2_5" id="__nav_3_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vector
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Vector
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/vector/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/vector/pycauset.VectorBase/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.VectorBase
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/vector/pycauset.DenseVector/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.DenseVector
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/vector/pycauset.UnitVector/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.UnitVector
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2_6" id="__nav_3_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Core
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/core/pycauset.PersistentObject/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Persistent objects (base behavior)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/core/pycauset.AccessPattern/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.AccessPattern
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/core/pycauset.MemoryHint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.MemoryHint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/classes/core/pycauset.StaleThunkError/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.StaleThunkError
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Functions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.I/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.I
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.antisymmetric/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.antisymmetric
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.asarray/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.asarray
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_and/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise and
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_nand/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise nand
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_nor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise nor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_not/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise not
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_or/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise or
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_xnor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise xnor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bitwise_xor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.bitwise xor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.bool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.bool
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.causal_matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.causal matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.causet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.causet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.cholesky/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.cholesky
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.clear_io_traces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.clear io traces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.compute_k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.compute k
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.cond/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.cond
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.convert_file/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.convert file
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.cross/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.cross
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.det/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.det
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.determinant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.determinant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.diagonal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.diagonal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.add/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.add
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.divide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.divide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.multiply/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.multiply
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.subtract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.subtract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.dot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.dot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eig/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eig
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eig_skew/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eig skew
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eigh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eigh
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eigvals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eigvals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eigvals_arnoldi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eigvals arnoldi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eigvals_skew/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eigvals skew
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.eigvalsh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.eigvalsh
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.empty/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.empty
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.get_memory_pool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.get memory pool
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.get_memory_reserve/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.get memory reserve
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.get_memory_threshold/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.get memory threshold
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.get_num_threads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.get_num_threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.hermitian/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.hermitian
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.inv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.inv
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.invert/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.invert
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.last_io_trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.last io trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.load/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.load
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.load_npy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.load npy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.load_npz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.load npz
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.lstsq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.lstsq
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.lu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.lu
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.materialize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.materialize
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.matmul/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.matmul
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.matrix_power/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.matrix power
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.matrix_rank/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.matrix rank
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.norm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.norm
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.ones/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.ones
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.outer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.outer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.pinv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.pinv
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.plot_causal_matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.plot causal matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.plot_embedding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.plot embedding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.plot_hasse/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.plot hasse
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.qr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.qr
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.rank/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.rank
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.save/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.save
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.save_npy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.save npy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.save_npz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.save npz
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_backing_dir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set backing dir
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_export_max_bytes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set export max bytes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_io_trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set io trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_memory_pool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set memory pool
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_memory_reserve/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set memory reserve
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_memory_threshold/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set memory threshold
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_progress/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.set progress
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.set_num_threads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.set_num_threads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.show/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.show
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.slogdet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.slogdet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.solve/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.solve
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.solve_triangular/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.solve triangular
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.sum/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.sum
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.max/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.max
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.min/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.min
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.svd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.svd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.svdvals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.svdvals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.symmetric/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.symmetric
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.synthetic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.synthetic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.to_numpy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.to numpy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.trace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.trace
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.vecdot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.vecdot
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.vector/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.vector
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/functions/pycauset.zeros/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pycauset.zeros
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parameters
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Parameters
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/parameters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parameters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../docs/parameters/pycauset.debug_mode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pycauset.debug_mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Codebase%20Structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codebase Structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/DType%20System/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DType System
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Compute%20Architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Memory%20and%20Data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory and Data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Storage%20Semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage Semantics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/PyCauset%20Container%20Format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Container Format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Out%20of%20Core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Out of Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Block%20Matrices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Block Matrices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Python%20Internals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python Internals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Bindings%20%26%20Dispatch/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings & Dispatch
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Square-only%20Assumptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Square-only Assumptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Build%20System/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build System
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Testing%20%26%20Benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing & Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Warnings%20%26%20Exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Warnings & Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/Repository%20Hygiene/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository Hygiene
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/MACOS_WHEEL_PORTABILITY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    macOS Wheels
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/Philosophy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Philosophy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/Roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_22" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_22" id="__nav_4_22_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_22_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_22">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/Contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing to PyCauset
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/Public%20API%20Contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Public API Contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_23" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_23" id="__nav_4_23_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Protocols
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_23_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_23">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Protocols
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Protocols
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Adding%20Operations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Protocol: Adding or Changing an Operation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Adding%20Types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Protocol: Adding a Structure or a dtype
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Documentation%20Protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation Protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/NumPy%20Alignment%20Protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NumPy Alignment Protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Pre-alpha%20Policy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pre-alpha Policy (Scope + Approval Gates)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Release%20Process/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Process
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/protocols/Testing%20and%20Bug%20Tracking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing and Bug Tracking Protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+    
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/BrorH/pycauset/edit/main/documentation/guides/Storage and Memory.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+    
+      
+    
+    <a href="https://github.com/BrorH/pycauset/raw/main/documentation/guides/Storage and Memory.md" title="View source of this page" class="md-content__button md-icon">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 18c.56 0 1 .44 1 1s-.44 1-1 1-1-.44-1-1 .44-1 1-1m0-3c-2.73 0-5.06 1.66-6 4 .94 2.34 3.27 4 6 4s5.06-1.66 6-4c-.94-2.34-3.27-4-6-4m0 6.5a2.5 2.5 0 0 1-2.5-2.5 2.5 2.5 0 0 1 2.5-2.5 2.5 2.5 0 0 1 2.5 2.5 2.5 2.5 0 0 1-2.5 2.5M9.27 20H6V4h7v5h5v4.07c.7.08 1.36.25 2 .49V8l-6-6H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h4.5a8.2 8.2 0 0 1-1.23-2"/></svg>
+    </a>
+  
+
+
+<h1 id="storage-and-memory">Storage and Memory</h1>
+<p>PyCauset lets you work with matrices that don’t fit in RAM by storing their data on disk and letting the operating system load pieces as you touch them.</p>
+<p>If you’re comfortable with NumPy, this will feel familiar: you use normal indexing (<code>M[i, j]</code>), shapes, and transpose views (<code>M.T</code>). Nothing “auto-saves” behind your back, saving is explicit.</p>
+<p>Most of the time you don’t need to think about file layouts or memory maps. You just create matrices, use normal indexing (<code>M[i, j]</code>), and call <code>save()</code> / <code>load()</code>.</p>
+<p>In examples below, assume <code>import pycauset as pc</code> unless shown.</p>
+<h2 id="quickstart-save-and-load">Quickstart: save and load</h2>
+<h3 id="create-save-load">Create → save → load</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pycauset</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pc</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">M</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">5000</span><span class="p">,</span> <span class="mi">5000</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">pc</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">42</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">pc</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">M</span><span class="p">,</span> <span class="s2">"my_matrix.pycauset"</span><span class="p">)</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">N</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"my_matrix.pycauset"</span><span class="p">)</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="k">assert</span> <span class="n">N</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">42</span>
+</code></pre></div>
+<h2 id="a-simple-mental-model-data-bytes-info-bytes">A simple mental model: “data bytes” + “info bytes”</h2>
+<p>Most PyCauset objects have the same basic structure on disk, and the stored file can be broken into two sections:</p>
+<ul>
+<li><strong>Payload (data bytes):</strong> the matrix/vector entries themselves.</li>
+<li><strong>Metadata (info bytes):</strong> small structured information that explains what the payload means (shape, dtype, layout) and how to interpret it (transpose, scalar, conjugation).</li>
+</ul>
+<p>The important consequence is that PyCauset can scale because it does <em>not</em> require the payload to be in RAM all at once. The operating system will automatically keep recently-used parts in memory.</p>
+<h3 id="a-concrete-example">A concrete example</h3>
+<p>Suppose you create and save a matrix:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">M</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float32"</span><span class="p">)</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">20</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">pc</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">M</span><span class="p">,</span> <span class="s2">"M.pycauset"</span><span class="p">)</span>
+</code></pre></div>
+<p>Conceptually, the saved file contains:</p>
+<ul>
+<li><strong>Payload (data bytes):</strong> the raw 2×3 float32 numbers stored as bits.</li>
+<li><strong>Metadata (info bytes):</strong> small information like:</li>
+<li>shape: 2 rows, 3 cols</li>
+<li>dtype: float32</li>
+<li>view-state: “not transposed”, “scalar = 1.0”, etc.</li>
+</ul>
+<p>You can think of metadata like the “label on the box” and payload like “what’s inside the box”.</p>
+<h3 id="why-this-matters">Why this matters</h3>
+<p>This specific format enables two user-facing behaviors:</p>
+<p>1) <strong>Gigantic matrices actually work:</strong> the payload lives on disk and is paged in as needed.
+2) <strong>Some operations are instant:</strong> things like transpose or scaling can be represented by changing metadata (no rewrite of the large payload).</p>
+<h2 id="structure-and-metadata">Structure and metadata</h2>
+<p>What a saved object carries: shape, dtype, its structure (the class: <code>TriangularMatrix</code>,
+<code>SymmetricMatrix</code>, <code>HermitianMatrix</code>, <code>DiagonalMatrix</code>, ...; or build one with
+<code>pc.symmetric(...)</code>, <code>pc.hermitian(...)</code>, <code>pc.diag(...)</code>), the view state, and for causal
+sets the spacetime and seed. Structure is part of the storage, so it cannot disagree with the
+values.</p>
+<p>Some computed values are kept with the matrix until it changes (see "Computed values are
+remembered" below); a result always reflects the current values, also after <code>M[i, j] = v</code>.</p>
+<h2 id="where-backing-files-go-temporary-storage">Where backing files go (temporary storage)</h2>
+<p>A <strong>backing file</strong> is the on-disk file that holds a matrix’s payload bytes while you work.</p>
+<p>Why it’s needed:</p>
+<ul>
+<li>It lets PyCauset memory-map the payload, so matrices can be larger than RAM.</li>
+<li>It gives the OS something concrete to page in/out (instead of forcing PyCauset to keep all bytes in Python-managed memory).</li>
+</ul>
+<p>When PyCauset needs to create these backing files automatically, it uses a storage root directory:</p>
+<ul>
+<li>Default: a <code>.pycauset/</code> directory under the working directory at import (a later <code>os.chdir</code> does not move it). It is created with the first file-backed object, not at import.</li>
+<li>To change it: call <code>pc.set_backing_dir(...)</code> once after import (and ideally before allocating large matrices).</li>
+</ul>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pycauset</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pc</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="c1"># Call once, early in your program.</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">pc</span><span class="o">.</span><span class="n">set_backing_dir</span><span class="p">(</span><span class="s2">"pycauset_tmp"</span><span class="p">)</span>  <span class="c1"># e.g. r"D:\pycauset_tmp" or "/scratch/pycauset_tmp": a disk with room</span>
+</code></pre></div>
+<p>A temporary backing file (<code>&lt;prefix&gt;_&lt;pid&gt;_&lt;n&gt;.pycauset-tmp</code>) belongs to its storage: it is deleted when the last
+object using it goes (a matrix and its views share one). <code>del</code> a big intermediate and its
+disk space comes back at once. PyCauset also sweeps the directory (not its subdirectories)
+for leftover files with exactly that name form; no other file is touched:</p>
+<ul>
+<li><strong>On import</strong> (and on <code>set_backing_dir</code>): files of earlier runs that crashed.</li>
+<li><strong>On interpreter exit</strong>: anything still there from this run.</li>
+</ul>
+<p>Files of other processes that are still running are left alone (the pid is in the name).
+To keep a matrix, save it (<code>pc.save</code>).</p>
+<h2 id="ram-or-file-decided-when-an-object-is-made">RAM or file: decided when an object is made</h2>
+<p>Each new matrix or vector is placed once, when it is created: in RAM if it is below the
+memory threshold and fits the free RAM (minus the memory reserve), otherwise in a temporary
+memory-mapped <code>.pycauset-tmp</code> file in the backing directory. It stays where it was placed: PyCauset
+does not move existing objects to disk to make room (an operation in progress reads their
+memory directly), so under memory pressure it is the new results that go to files.</p>
+<p>The <strong>memory reserve</strong> is RAM PyCauset leaves free for the rest of the machine (10% of RAM, at
+most 2 GiB; <code>pc.set_memory_reserve(bytes)</code>, <code>0</code> to use everything). While a result larger than
+RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
+memory falls to the reserve: the machine slows to the disk's speed but stays usable. Reading
+a file larger than RAM is handled the same way, and PyCauset keeps the first part of such a
+file in memory (as much as fits beside the reserve) so repeated passes read only the rest from
+disk. An
+operation interrupted by a shutdown or power loss starts again from the beginning (saved
+<code>.pycauset</code> files are safe: a save replaces the old file in one step).</p>
+<p>Long calls can be stopped with <strong>Ctrl-C</strong> (a <code>KeyboardInterrupt</code>; their temporary results are
+deleted), and a call whose main loop runs longer than 5 seconds shows one updating line on
+stderr: <code>pycauset: 46% after 55 s, about 1 min 04 s left</code>. The estimate counts the loop's rows
+or blocks, so it is rough when they differ in cost. <code>pc.set_progress(False)</code> turns it off.</p>
+<ul>
+<li>A <code>.pycauset-tmp</code> file holds a 64-byte header and the <strong>payload bytes</strong>; the live Python object keeps its metadata.</li>
+<li>It is not a <code>.pycauset</code> snapshot: to keep the data, call <code>save()</code>.</li>
+</ul>
+<h2 id="pycauset-tmp-vs-part-vs-pycauset"><code>.pycauset-tmp</code> vs <code>.part</code> vs <code>.pycauset</code></h2>
+<p>You may see these extensions in your backing directory:</p>
+<ul>
+<li><code>.pycauset-tmp</code>: temporary backing files that hold <strong>payload bytes</strong> during a session (objects placed in a file at creation). Their names carry the process id, so several processes can share one backing directory.</li>
+<li><code>.&lt;name&gt;.&lt;random&gt;.part</code> (hidden, next to the file being saved, not in the backing directory): the staging file of a <code>save()</code> in progress. The finished container replaces the target in one rename; a save that was killed can leave one behind, and it can be deleted.</li>
+<li><code>.pycauset</code>: a <strong>snapshot container</strong> you created explicitly via <code>save()</code>.</li>
+</ul>
+<h2 id="numpy-conversion-safety-when-materialization-is-allowed">NumPy conversion safety: when materialization is allowed</h2>
+<p>PyCauset protects you from accidental full materialization when converting to NumPy:</p>
+<ul>
+<li><strong>Snapshot-backed objects</strong> (<code>.pycauset</code>): <code>np.asarray(obj)</code> is allowed and returns a copy.</li>
+<li><strong>RAM-backed objects</strong> (<code>:memory:</code>): <code>np.asarray(obj)</code> is allowed and stays in-memory.</li>
+<li><strong>Size guard</strong>: <code>np.asarray(obj)</code> raises when the array would not fit in free RAM, or exceeds the ceiling set with <code>pc.set_export_max_bytes(bytes)</code>; RAM- and file-backed objects are treated alike. <code>pc.to_numpy(obj, allow_huge=True)</code> opts out.</li>
+</ul>
+<p>Takeaway: only the size decides; a conversion that would not fit needs the explicit opt-in, wherever the object lives.</p>
+<h2 id="the-memory-pool">The memory pool</h2>
+<p>A new result's storage is fresh memory, and the operating system sets up each 4 KB page on its
+first write (a page fault): for an 8 MB result that takes about as long as the arithmetic. The C
+library usually reuses freed memory for the next result, but it also hands memory back to the
+system now and then, and the next result pays the setup again, so the same call can vary 2-5x.</p>
+<p>PyCauset therefore keeps freed RAM storage blocks of at least 128 KiB in a pool and gives the most
+recent block of the right size to the next result. Repeated work (loops, iterative methods,
+parameter sweeps) then runs at a steady speed, large results most of all: blocks of 32 MiB
+and more are otherwise fresh memory every time (<code>A + B</code> of two 2048 x 2048 float64 matrices
+4-5 ms, 1.4-1.9 ms with the pool). The pool holds at most a set number of bytes, 256 MiB by
+default, dropping the oldest blocks first; a block larger than half the limit is not kept, so a
+very large matrix's memory goes back to the system when it is freed:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pycauset</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pc</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">before</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">set_memory_pool</span><span class="p">(</span><span class="mi">1024</span><span class="o">**</span><span class="mi">3</span><span class="p">)</span>   <span class="c1"># keep up to 1 GiB of freed storage</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">info</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">get_memory_pool</span><span class="p">()</span>           <span class="c1"># {"limit": ..., "held": ...}</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">pc</span><span class="o">.</span><span class="n">set_memory_pool</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>                 <span class="c1"># off: frees what it holds</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">pc</span><span class="o">.</span><span class="n">set_memory_pool</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>              <span class="c1"># back to the default (256 MiB)</span>
+</code></pre></div>
+<p>File-backed storage is not pooled. A reused block is cleared wherever zeroed storage is needed
+(<code>pc.zeros</code>, a structured matrix's empty part); results that overwrite every element skip it.
+The kernels' own working buffers of 128 KiB and more (a tile of rows read out of a structured
+matrix) come from the same pool: on Windows the system heap hands such a block's pages back
+when it is freed, and a comparison of two 1024 x 1024 triangles varied between 0.2 and 1 ms.
+See <a href="../../docs/functions/pycauset.set_memory_pool/">pycauset.set_memory_pool</a>.</p>
+<h2 id="out-of-core-execution-and-io-traces">Out-of-core execution and IO traces</h2>
+<p>Operations run directly on the storage: for file-backed matrices the operating system pages
+data in and out, and results that do not fit in RAM go to files
+(<a href="../../internals/Out%20of%20Core/">Out of Core</a>). Factorizations and eigen problems are the
+exception: they copy the matrix into RAM
+(<a href="../Linear%20Algebra%20Operations/">Linear Algebra Operations</a>, "Size limits").</p>
+<p>With <code>pc.set_io_trace(True)</code> (off by default: it costs about 2 µs per named call),
+<code>pc.last_io_trace(op)</code> reports what a call read and how it ran: each operand's shape, dtype
+and storage (<code>"memory"</code>, <code>"file"</code>, <code>"temp"</code>) and the kernels the engine ran
+(<a href="../../docs/functions/pycauset.last_io_trace/">pycauset.last_io_trace</a>,
+<a href="../../docs/functions/pycauset.set_io_trace/">pycauset.set_io_trace</a>).</p>
+<h2 id="snapshots-vs-working-copies">Snapshots vs working copies</h2>
+<p>The biggest user-facing rule is: a <code>.pycauset</code> file is treated as an <strong>immutable snapshot</strong>.</p>
+<p>A "snapshot" is a saved, read-only point-in-time artifact. Loading a snapshot gives you an object that <em>reads from</em> that file, but editing the object does not “edit the file”.</p>
+<p>This is intentionally NumPy-like: <code>np.load(...)</code> gives you an array in memory; mutating it doesn’t rewrite the file on disk. PyCauset keeps the same principle, even though the payload may be disk-backed.</p>
+<ul>
+<li><code>pc.load(path)</code> gives you an object backed by that snapshot.</li>
+<li>Mutating the object does <strong>not</strong> implicitly overwrite the object saved at <code>path</code>.</li>
+<li>If you want a new persisted version, explicitly <code>pc.save(obj, new_path)</code>.</li>
+</ul>
+<p>Why this exists: it protects expensive “baseline” snapshots from accidental overwrite during exploratory work.</p>
+<h2 id="computed-values-are-remembered-until-the-matrix-changes">Computed values are remembered until the matrix changes</h2>
+<p><code>pc.determinant</code>, <code>pc.slogdet</code>, <code>pc.trace</code>, <code>pc.sum</code>, <code>pc.norm</code> (the matrix norms of order 1,
+<code>inf</code>, 2, -2 and <code>'nuc'</code>; the default Frobenius norm is one pass and is not kept),
+<code>pc.matrix_rank</code>, <code>pc.eigvals</code> and <code>pc.eigvalsh</code> keep their result with the matrix's storage. Asking again for the same
+matrix (and the same view of it: <code>A</code>, <code>A.T</code> and <code>2 * A</code> are separate entries) returns the
+stored value at once. Any write to the matrix (<code>A[i, j] = x</code>, a slice assignment, <code>fill</code>,
+<code>set_identity</code>) discards every stored value before the data changes, so an answer is always
+the one a fresh computation would give. Slices (<code>A[1:4, 2:6]</code>) are not cached.</p>
+<p>A scaled, transposed or conjugated view of the same storage is answered from a stored value
+without recomputing, where the quantity follows from it: with <code>det(A)</code> stored,
+<code>det(2.5 * A)</code> is <code>2.5**n * det(A)</code>, <code>pc.eigvals(-1j * A)</code> is <code>-1j * eigvals(A)</code> (in the
+same order; for a complex128 <code>A</code>, whose multiple is a view), <code>pc.inv(A.T)</code> is a transposed view of the stored inverse and <code>pc.norm(A.T, 1)</code> is
+<code>pc.norm(A, np.inf)</code>. This covers <code>determinant</code>, <code>slogdet</code>, <code>trace</code>, <code>sum</code>, matrix norms,
+<code>matrix_rank</code> (default tolerance), <code>eigvals</code>, <code>eigvalsh</code> (real factors; reversed for a negative
+one; a transposition only for symmetric, Hermitian, diagonal and identity matrices),
+<code>svdvals</code> and <code>inv</code>, and the closures of a causal matrix (<code>0.5j * (C - C.T)</code>,
+<code>C - C.T</code>, <code>0.5 * (C - C.T)</code> are one pattern times a factor). float64 and complex128 views
+share values; integer and bool views share only through a transposition. A derived answer can
+differ from a fresh computation in the last digits (one or two roundings: <code>2.5**n</code> and the
+product), as NumPy's own results for <code>A</code> and <code>2.5 * A</code> do; a transposition alone gives the same
+bits. The derived answer is then stored for that view, so asking again returns the same value.</p>
+<p><code>pc.save</code> writes the stored values (eigenvalues and a stored inverse included) into the file, and <code>pc.load</code>
+brings them back: a determinant that took an hour is there again after loading. A write to the
+loaded matrix discards them as usual (the file itself never changes). They are only brought
+back by the same PyCauset build that saved them (another version may compute differently),
+and only for the payload they were computed from: load checks a checksum of the payload, so
+after an edit by another tool (e.g. <code>np.memmap</code> on the <code>.pycauset</code> file) they are dropped, with
+a <code>PyCausetStorageWarning</code>, and recomputed when asked for. The check reads the payload once
+(O(n²), against the O(n³) of a determinant).</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pycauset</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pc</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">A</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">matrix</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">standard_normal</span><span class="p">((</span><span class="mi">300</span><span class="p">,</span> <span class="mi">300</span><span class="p">)))</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">d1</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">determinant</span><span class="p">(</span><span class="n">A</span><span class="p">)</span>   <span class="c1"># computed</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">d2</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">determinant</span><span class="p">(</span><span class="n">A</span><span class="p">)</span>   <span class="c1"># stored value</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">A</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mf">1.0</span>            <span class="c1"># discards it</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">d3</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">determinant</span><span class="p">(</span><span class="n">A</span><span class="p">)</span>   <span class="c1"># computed again, for the new data</span>
+</code></pre></div>
+<h2 id="metadata-driven-views-fast-operations-without-rewriting-payload">Metadata-driven “views” (fast operations without rewriting payload)</h2>
+<p>A <strong>view</strong> is a matrix/vector object that <strong>shares the same payload bytes</strong> as another object, but carries different <em>metadata</em> that changes how those bytes are interpreted.</p>
+<p>Creating a view is often <span class="arithmatex">\(O(1)\)</span> because PyCauset only needs to allocate a small wrapper + update metadata. The large payload file is not rewritten or copied.
+This is the same basic idea as NumPy’s transpose: <code>M.T</code> is not a deep copy.</p>
+<h3 id="what-counts-as-a-view">What counts as a view?</h3>
+<p>These are typical metadata-only transforms:</p>
+<ul>
+<li><strong>Transpose</strong>: toggles a transpose flag (e.g. <code>M.T</code> / <code>M.transpose()</code>).</li>
+<li><strong>Conjugation</strong>: toggles a conjugation flag (e.g. <code>M.conj()</code>).</li>
+<li><strong>Scalar scaling</strong>: stores a scalar multiplier in metadata (e.g. <code>3 * M</code>).</li>
+</ul>
+<h3 id="where-does-the-cost-go">Where does the cost go?</h3>
+<p>The “work” is deferred until you actually read/compute:</p>
+<ul>
+<li>On element access <code>V[i, j]</code>, PyCauset maps that request back to the base payload and applies the view-state.</li>
+</ul>
+<p>Concrete intuition:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">M</span> <span class="o">=</span> <span class="n">pc</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float32"</span><span class="p">)</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">V</span> <span class="o">=</span> <span class="n">M</span><span class="o">.</span><span class="n">T</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="c1"># Same payload; different interpretation:</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="c1"># V[i, j] reads the bytes for M[j, i].</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="k">assert</span> <span class="n">V</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+</code></pre></div>
+<p>This is why the container format reserves a <code>view</code> namespace in metadata: view-state is part of the object’s meaning, and it must survive <code>save()</code> / <code>load()</code>.</p>
+<h2 id="multi-file-snapshots-blockmatrix-sidecars">Multi-file snapshots: BlockMatrix sidecars</h2>
+<p>Most objects persist as a single <code>.pycauset</code> file. Block matrices are the main exception.</p>
+<p>When you save a block matrix, PyCauset writes:</p>
+<ul>
+<li>the container file, and</li>
+<li>a sibling sidecar directory <code>path + ".blocks.&lt;token&gt;"</code> containing child block snapshots: a new
+  one per save, named in the container's manifest. An overwrite replaces the container
+  atomically and only then deletes the previous directory, so a crash leaves the old snapshot
+  whole.</li>
+</ul>
+<p>The block manifest pins each child’s <code>payload_uuid</code> so mixed-snapshot loads fail deterministically.</p>
+<p>Practical rule:</p>
+<ul>
+<li>To move/copy a saved block matrix, copy <code>X.pycauset</code> <strong>and</strong> its <code>X.pycauset.blocks.&lt;token&gt;/</code>
+  directory (keep both in one directory; the name must stay as it is).</li>
+</ul>
+<h2 id="format-interoperability-what-we-support">Format interoperability (what we support)</h2>
+<p>PyCauset ships one canonical snapshot format and a minimal NumPy bridge for pipelines:</p>
+<ul>
+<li><code>.pycauset</code>: canonical snapshot container (always supported).</li>
+<li><code>.npy</code> / <code>.npz</code>: import/export supported via <code>pc.convert_file</code>, <code>pc.load_npy</code>, <code>pc.load_npz</code>, <code>pc.save_npy</code>, <code>pc.save_npz</code>.</li>
+</ul>
+<p>Example (snapshot → npy → snapshot; the <code>.npy</code> export builds the whole NumPy array in RAM first):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">pc</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">pc</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">)),</span> <span class="s2">"A.pycauset"</span><span class="p">)</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">pc</span><span class="o">.</span><span class="n">convert_file</span><span class="p">(</span><span class="s2">"A.pycauset"</span><span class="p">,</span> <span class="s2">"A.npy"</span><span class="p">)</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">pc</span><span class="o">.</span><span class="n">convert_file</span><span class="p">(</span><span class="s2">"A.npy"</span><span class="p">,</span> <span class="s2">"A_roundtrip.pycauset"</span><span class="p">)</span>
+</code></pre></div>
+<p>Routing rules and guardrails:</p>
+<ul>
+<li><code>.npy</code>/<code>.npz</code> exports honor the same size guard as <code>np.asarray</code> (pass <code>allow_huge=True</code> to build the array in RAM anyway; otherwise the export raises).</li>
+<li><code>.npz</code> imports default to the alphabetically first key; pick a named entry with <code>key=</code> (<code>pc.load_npz</code>) or <code>npz_key=</code> (<code>pc.convert_file</code>).</li>
+<li><code>pc.convert_file(src, dst, ...)</code> infers formats from suffixes and converts between <code>.pycauset</code> and <code>.npy</code>/<code>.npz</code> without you having to write load/save boilerplate.</li>
+</ul>
+<p>Formats we are considering (not implemented in R1): MatrixMarket <code>.mtx</code>, MATLAB <code>.mat</code>, Parquet/Arrow/CSV for tabular interop. These remain future work until documented otherwise.</p>
+<h3 id="future-format-targets-not-implemented-yet">Future format targets (not implemented yet)</h3>
+<ul>
+<li><strong>MatrixMarket <code>.mtx</code></strong>: common sparse/text interchange; useful for scientific benchmarks.</li>
+<li><strong>MATLAB <code>.mat</code></strong>: prevalent in engineering/scientific workflows.</li>
+<li><strong>Parquet / Arrow / CSV</strong>: tabular interop for pandas-style pipelines; CSV primarily for debugging/sanity checks.</li>
+<li><strong>HDF5/NetCDF</strong> (under evaluation): only if a stable, low-maintenance reader fits the maintenance budget.</li>
+</ul>
+<p>These are roadmap candidates; support will be added only when implemented and documented.</p>
+<h2 id="file-format-and-debugging-advanced">File format and debugging (advanced)</h2>
+<p>If you’re writing tooling, debugging a corrupted file, or just curious about the exact on-disk layout, see:</p>
+<ul>
+<li><a href="../../internals/PyCauset%20Container%20Format/">PyCauset Container Format</a> (canonical <code>.pycauset</code> format spec)</li>
+<li><a href="../../internals/Storage%20Semantics/">Storage Semantics</a> (developer-facing semantics and runbooks)</li>
+</ul>
+<h3 id="copying-snapshots-correctly">Copying snapshots correctly</h3>
+<ul>
+<li>For a plain matrix snapshot, copying the single <code>X.pycauset</code> file is sufficient.</li>
+<li>For block matrices, also copy <code>X.pycauset.blocks.&lt;token&gt;/</code>.</li>
+</ul>
+<h2 id="memory-efficiency-why-causal-sets-fit">Memory efficiency (why causal sets fit)</h2>
+<p>Storage format is only half the story: PyCauset also uses domain-specific representations (bit-packing, triangular storage) so the payload itself is smaller.</p>
+<p>See:</p>
+<ul>
+<li><a href="../Causal%20Sets/">Causal Sets</a></li>
+<li><a href="../Matrix%20Guide/">Matrix Guide</a></li>
+<li><a href="../Performance%20Guide/">Performance Guide</a></li>
+</ul>
+<h2 id="numpy-interop-memory-risks">NumPy Interop &amp; Memory Risks</h2>
+<p>While PyCauset matrices can be terabytes in size, standard NumPy arrays must fit largely in RAM.</p>
+<p><strong>Interaction Warning:</strong> passing a huge file-backed matrix to <code>np.array(M)</code> or <code>pycauset.to_numpy(M)</code> attempts to load the <strong>entire payload</strong> into system RAM.</p>
+<p>To prevent accidental crashes, an export that would not fit in free RAM raises (or one above
+the ceiling you set with <code>pycauset.set_export_max_bytes</code>); whether the matrix is in RAM or in
+a file does not matter. <code>pycauset.to_numpy(M, allow_huge=True)</code> skips the check. Prefer
+processing data within PyCauset where possible: it manages tiling and paging automatically.</p>
+<p>See <a href="../Numpy%20Integration/">Numpy Integration</a> for details.</p>
+<h2 id="see-also">See also</h2>
+<ul>
+<li><a href="../../docs/functions/pycauset.save/">pycauset.save</a></li>
+<li><a href="../../docs/functions/pycauset.load/">pycauset.load</a></li>
+<li><a href="../../docs/functions/pycauset.convert_file/">pycauset.convert_file</a></li>
+<li><a href="../../internals/Storage%20Semantics/">Storage Semantics</a></li>
+<li><a href="../../internals/Memory%20and%20Data/">Memory and Data</a></li>
+<li><a href="../../internals/PyCauset%20Container%20Format/">PyCauset Container Format</a></li>
+<li><a href="../../project/protocols/Documentation%20Protocol/">Documentation Protocol</a></li>
+</ul>
+<h2 id="crash-consistency">Crash consistency</h2>
+<p>PyCauset employs several mechanisms to minimize data loss in the event of a power failure or crash:</p>
+<ol>
+<li><strong>Whole-file replacement</strong>: every <code>save()</code> writes a complete new file (payload and both metadata slots) next to the target and renames it over the target, so a reader sees the old file or the new one, never a mixture.</li>
+<li><strong>Explicit Flushes</strong>: <code>save()</code> fsyncs the container before renaming it into place, and the directory after.</li>
+<li><strong>Header Protection</strong>: All backing files include a versioned header to prevent partial or corrupt files from being misinterpreted as valid data.</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../Numpy%20Integration/" class="md-footer__link md-footer__link--prev" aria-label="Previous: NumPy Integration">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                NumPy Integration
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../Matrix%20Guide/" class="md-footer__link md-footer__link--next" aria-label="Next: Matrix Guide">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Matrix Guide
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  <div class="md-copyright__highlight">
+    Copyright &copy; 2026 Bror Hjemgaard
+  </div>
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.expand", "navigation.tabs", "navigation.sections", "navigation.top", "navigation.tracking", "navigation.footer", "toc.integrate", "search.suggest", "search.highlight", "search.share", "content.action.edit", "content.action.view", "content.code.copy", "content.code.select", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+  
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+
+  <script>
+    // Re-typeset math after MkDocs Material's `navigation.instant` swaps page
+    // content in place. Instant navigation loads new articles over fetch and
+    // replaces the DOM, but MathJax only typesets on the initial page load.
+    //
+    // Robustness notes (this has broken repeatedly):
+    // - Material's instant navigation REPLACES the <main> element (and with it
+    //   .md-content) with the fetched document's node. An observer attached to
+    //   .md-content is therefore observing a detached node after the first
+    //   navigation and silently stops firing — math breaks on every page after
+    //   the first navigation. We observe document.body, which Material never
+    //   replaces, so the observer survives all navigations.
+    // - MathJax may still be loading when the first content swap happens; if
+    //   typesetPromise is unavailable we queue the typeset until the startup
+    //   promise resolves instead of dropping it.
+    (function () {
+      const scheduleTypeset = () => {
+        const mj = window.MathJax;
+        if (!mj) return;
+        clearTimeout(scheduleTypeset._t);
+        scheduleTypeset._t = setTimeout(() => {
+          const run = () => mj.typesetPromise && mj.typesetPromise().catch(() => {});
+          // Wait for MathJax to finish loading if it hasn't yet.
+          const startup = mj.startup && mj.startup.promise;
+          if (startup && startup.state === 'pending') {
+            startup.then(run);
+          } else {
+            run();
+          }
+        }, 60);
+      };
+
+      const hasMath = (node) => {
+        if (node.nodeType !== 1) return false;
+        if (node.matches && node.matches('.arithmatex')) return true;
+        return !!(node.querySelector && node.querySelector('.arithmatex'));
+      };
+
+      const watch = (root) => {
+        if (!root) return;
+        const observer = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            if (m.type !== 'childList') continue;
+            for (const node of m.addedNodes) {
+              if (hasMath(node)) {
+                scheduleTypeset();
+                return;
+              }
+            }
+          }
+        });
+        observer.observe(root, { childList: true, subtree: true });
+      };
+
+      // document.body is never replaced by instant navigation, so this
+      // observer survives every page swap.
+      watch(document.body);
+    })();
+  </script>
+
+  <script defer src="https://unpkg.com/mermaid/dist/mermaid.min.js"></script>
+  <script>
+    // Initialize Mermaid in a way that plays nicely with MkDocs Material.
+    // If the user toggles light/dark mode, we re-render Mermaid with the new theme.
+    (function () {
+      function currentMermaidTheme() {
+        const scheme = document.body.getAttribute('data-md-color-scheme');
+        return scheme === 'slate' ? 'dark' : 'default';
+      }
+
+      function renderMermaid() {
+        if (!window.mermaid) return;
+
+        const theme = currentMermaidTheme();
+
+        window.mermaid.initialize({
+          startOnLoad: false,
+          theme: theme,
+          securityLevel: 'strict'
+        });
+
+        document.querySelectorAll('.mermaid').forEach((el) => {
+          const source = el.textContent;
+          el.removeAttribute('data-processed');
+          el.innerHTML = source;
+        });
+
+        window.mermaid.run({ querySelector: '.mermaid' });
+      }
+
+      document.addEventListener('DOMContentLoaded', renderMermaid);
+
+      const obs = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          if (m.type === 'attributes' && m.attributeName === 'data-md-color-scheme') {
+            renderMermaid();
+            break;
+          }
+        }
+      });
+
+      document.addEventListener('DOMContentLoaded', () => {
+        obs.observe(document.body, { attributes: true });
+      });
+    })();
+  </script>
+
+  <script>
+    // ============================================================
+    // Animated causal-set background ("spacetime diagram")
+    // - nodes float slowly across the screen (drift + gentle wiggle)
+    // - links are drawn between near neighbours, fading with distance
+    // - colours come from Material CSS vars, so light/dark both work
+    // - respects prefers-reduced-motion (renders a static frame)
+    // ============================================================
+    (function () {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'pycauset-bg';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+      const ctx = canvas.getContext('2d');
+
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // Reduced-motion users still get a living background, just gentler:
+      // motion intensity is scaled down instead of frozen entirely.
+      const motionScale = reduceMotion ? 0.35 : 1;
+      const LINK_DIST = 180;   // px — max link length
+
+      let W = 0, H = 0, DPR = 1;
+      let nodes = [];
+      let prim = [94, 53, 177];   // deep purple fallback
+      let acc = [0, 150, 136];    // teal fallback
+
+      function parseHex(v) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(v).trim());
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      // Blend a color toward white. Used to lift the node/link colours in
+      // dark mode, where the theme's deep purple is nearly invisible.
+      function lighten(c, amount) {
+        return [
+          Math.round(c[0] + (255 - c[0]) * amount),
+          Math.round(c[1] + (255 - c[1]) * amount),
+          Math.round(c[2] + (255 - c[2]) * amount)
+        ];
+      }
+
+      function isDark() {
+        const scheme = document.body.getAttribute('data-md-color-scheme');
+        return scheme === 'slate';
+      }
+
+      function readColors() {
+        const cs = getComputedStyle(document.documentElement);
+        const p = parseHex(cs.getPropertyValue('--md-primary-fg-color'));
+        const a = parseHex(cs.getPropertyValue('--md-accent-fg-color'));
+        if (p) prim = p;
+        if (a) acc = a;
+
+        // In dark mode the deep-purple/teal theme colours are too dim
+        // against the near-black background; lighten them substantially.
+        if (isDark()) {
+          prim = lighten(prim, 0.55);
+          acc = lighten(acc, 0.35);
+        }
+      }
+
+      function rgba(c, alpha) {
+        return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')';
+      }
+
+      function spawnNodes() {
+        // density scales with viewport area
+        const count = Math.max(30, Math.min(110, Math.round((W * H) / 26000)));
+        nodes = [];
+        for (let i = 0; i < count; i++) {
+          // Each node drifts (floats) with its own slow velocity and
+          // wiggles around wherever it currently is.
+          const angle = Math.random() * Math.PI * 2;
+          const drift = (0.08 + Math.random() * 0.18) * motionScale; // px per frame
+          nodes.push({
+            bx: Math.random() * W,
+            by: Math.random() * H,
+            vx: Math.cos(angle) * drift,
+            vy: Math.sin(angle) * drift,
+            r: 1.2 + Math.random() * 1.8,
+            phase: Math.random() * Math.PI * 2,
+            // faster wiggle so motion is clearly visible (~2-5s per cycle)
+            speed: (0.0014 + Math.random() * 0.0016) * motionScale,
+            amp: (3 + Math.random() * 6) * motionScale,
+            x: 0, y: 0
+          });
+        }
+      }
+
+      function resize() {
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        spawnNodes();
+      }
+
+      function draw(t) {
+        ctx.clearRect(0, 0, W, H);
+
+        // Dark mode: lift opacities as well as colours so the causets
+        // read clearly against the near-black background.
+        const nodeAlpha = isDark() ? 0.7 : 0.5;
+        const linkAlpha = isDark() ? 0.45 : 0.30;
+
+        // advance drift (float) and wrap at the edges
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          n.bx += n.vx;
+          n.by += n.vy;
+          const m = 40; // margin so nodes fade out smoothly
+          if (n.bx < -m) n.bx = W + m;
+          if (n.bx > W + m) n.bx = -m;
+          if (n.by < -m) n.by = H + m;
+          if (n.by > H + m) n.by = -m;
+        }
+
+        // gentle wiggle around base positions
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          n.x = n.bx + Math.sin(t * n.speed + n.phase) * n.amp;
+          n.y = n.by + Math.cos(t * n.speed * 0.8 + n.phase * 1.3) * n.amp;
+        }
+
+        // links between near neighbours (fade with distance)
+        ctx.lineWidth = 1;
+        for (let i = 0; i < nodes.length; i++) {
+          const a = nodes[i];
+          for (let j = i + 1; j < nodes.length; j++) {
+            const b = nodes[j];
+            const dx = a.x - b.x, dy = a.y - b.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > LINK_DIST * LINK_DIST) continue;
+            const d = Math.sqrt(d2);
+            const alpha = (1 - d / LINK_DIST) * linkAlpha;
+            ctx.strokeStyle = rgba(acc, alpha);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+
+        // nodes
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          ctx.fillStyle = rgba(prim, nodeAlpha);
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function loop(t) {
+        draw(t);
+        requestAnimationFrame(loop);
+      }
+
+      readColors();
+      resize();
+
+      // Always animate: reduced-motion users get a gentler version via
+      // motionScale instead of a frozen canvas.
+      requestAnimationFrame(loop);
+
+      window.addEventListener('resize', resize);
+
+      // Re-read colours when the visitor toggles light/dark
+      const obs = new MutationObserver(() => readColors());
+      document.addEventListener('DOMContentLoaded', () => {
+        obs.observe(document.body, { attributes: true, attributeFilter: ['data-md-color-scheme'] });
+      });
+    })();
+  </script>
+
+  </body>
+</html>
