@@ -1,10 +1,10 @@
 # macOS wheel portability
 
-macOS is outside Release 1 (no Mac to test on): the CI job runs for information and has
-failing tests, and the default wheel build covers Linux and Windows only
-(`.github/workflows/wheels.yml`: `os` defaults to `ubuntu-latest`, `windows-latest`; macOS
-wheels are built only when a run names a macOS runner). This page records what a macOS wheel
-needs, for when macOS comes back.
+macOS is not supported in Release 1 (no Mac to test on; maintainer, 2026-12-05): its CI job,
+which had failing tests, is removed, and the wheel builds (the check and the release) cover
+Linux and Windows only. `.github/workflows/wheels.yml` keeps its macOS settings, used only if
+a run names a macOS runner. This page records what a macOS wheel needs, for when macOS comes
+back.
 
 ## State of the build
 
@@ -21,13 +21,13 @@ needs, for when macOS comes back.
 ## What is left to do (after Release 1)
 
 1. Remove the Homebrew `openblas` / `libomp` install and the OpenMP flags from the macOS
-   settings of `wheels.yml`, and from the macOS step of `ci.yml`.
+   settings of `wheels.yml`.
 2. Lower `MACOSX_DEPLOYMENT_TARGET` to what the compiler and the `scipy-openblas64` wheel
    allow, and let `delocate` confirm the wheel bundles nothing built for a newer macOS.
 3. Smoke-test the wheel on the oldest macOS runner available (`tools/test_wheel.py`), then on
    a real machine.
-4. Fix the test failures of the macOS CI job first: a wheel that installs is not a supported
-   platform.
+4. First put a macOS job back in `ci.yml` (the Linux job's steps; it was removed
+   2026-12-05) and fix its test failures: a wheel that installs is not a supported platform.
 
 ## Uploads
 

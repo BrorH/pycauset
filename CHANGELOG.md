@@ -247,6 +247,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the int32 accumulator notices are removed.
 
 ### Removed
+- macOS support: this release is for Linux and Windows (no macOS wheels; a source build on
+  macOS is untested).
 - `MatrixBase.multiply(other)`: an undocumented alias of `@`; use `a @ b` or `a.matmul(b)`.
 - `pc.set_io_streaming_threshold` / `pc.get_io_streaming_threshold`: they changed only what the
   IO trace *said*; whether an operation runs out of core is the engine's decision (F-100).

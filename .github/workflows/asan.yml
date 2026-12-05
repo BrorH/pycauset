@@ -14,6 +14,11 @@ on:
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - "overrides/**"
+      # The other workflows: they change nothing this job builds or runs.
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/wheels.yml"
+      - ".github/workflows/publish.yml"
+      - ".github/workflows/docs.yml"
   pull_request:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five

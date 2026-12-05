@@ -7,7 +7,7 @@ PyPI project within its storage quota.
 
 PyPI caps the **total** size of a project at 10 GB. Every version ever uploaded counts
 toward that limit. Yanking a version does not free space; only deleting it does. One
-PyCauset release is a few hundred MB (wheels for Windows, macOS and Linux for every Python the
+PyCauset release is a few hundred MB (wheels for Windows and Linux for every Python the
 package supports, `requires-python` (3.10+), plus the sdist), so the quota holds a few dozen
 real releases.
 
@@ -35,7 +35,7 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
 ## How to release
 
 1. Make sure CI is green on `main`: `ci.yml` (the suites on Linux and Windows, the C++ tests;
-   its macOS job may fail without failing the run, macOS being outside Release 1) and the
+   macOS is not supported in Release 1 and has no job) and the
    sanitizers (`asan.yml`, a separate workflow that does not run for a push of prose only: look
    at the run of the last commit that changed code), the operation atlas has no wrong cells, and `CHANGELOG.md`'s
    Unreleased section has become the new version's section.
@@ -43,7 +43,7 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
    and Windows wheels for Python 3.12 and runs the engine and block-matrix suites against each
    installed wheel (`tools/test_wheel.py`). It runs on pushes to `main` that change the build
    and by hand (**Run workflow**). "Publish to PyPI." uses the same workflow for every Python
-   on Linux, Windows and macOS: **Run workflow** on it is a build-only run whose wheels can be
+   on Linux and Windows: **Run workflow** on it is a build-only run whose wheels can be
    downloaded from the run's artifacts.
 3. Create the release in one of these ways:
     - **Helper script** (Windows, from the repo root, needs a clean working tree):

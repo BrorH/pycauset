@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Errors.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include <vector>
 #include <atomic>
 #include <thread>
@@ -94,4 +96,34 @@ TEST(ParallelUtilsTest, NestedParallelismManyLevels) {
         });
     });
     EXPECT_EQ(count.load(), 8 * 8 * 8);
+}
+
+// A pending interrupt stops a long loop on one thread too, between its parts (core/LongRun.hpp):
+// the one-thread loop ran without a single check, so Ctrl-C arrived when the call had finished.
+namespace {
+std::atomic<bool> g_interrupt_now{false};
+bool interrupt_pending() { return g_interrupt_now.load(); }
+}  // namespace
+
+TEST(ParallelUtilsTest, InterruptStopsALoopOnEveryThreadCount) {
+    const size_t before = ThreadPool::get_num_threads();
+    pycauset::core::set_interrupt_poll(&interrupt_pending);
+    for (size_t threads : {size_t{1}, size_t{2}}) {
+        ThreadPool::set_num_threads(threads);
+        g_interrupt_now.store(false);
+        std::atomic<size_t> ran{0};
+        const size_t n = 400;  // 2 ms each: 0.8 s on one thread
+        auto start = std::chrono::steady_clock::now();
+        EXPECT_THROW(ParallelFor(0, n, [&](size_t) {
+                         if (ran.fetch_add(1) == 20) g_interrupt_now.store(true);
+                         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                     }),
+                     pycauset::interrupted)
+            << threads << " thread(s)";
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        EXPECT_LT(ran.load(), n) << threads << " thread(s): the loop ran to its end (" << s << " s)";
+    }
+    g_interrupt_now.store(false);
+    pycauset::core::set_interrupt_poll(nullptr);
+    ThreadPool::set_num_threads(before);
 }

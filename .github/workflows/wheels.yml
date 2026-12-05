@@ -7,7 +7,7 @@ name: Wheels
 #     main that change the build (CMake, pyproject, these workflows, the repair and
 #     test helpers). Each wheel installs in a clean environment and runs the engine and
 #     block-matrix suites (tools/test_wheel.py). R1's "Installs" item (review/R1.md section 5).
-#   * by publish.yml (every supported Python on Linux, Windows and macOS), whose publish job
+#   * by publish.yml (every supported Python on Linux and Windows), whose publish job
 #     uploads only from a published Release (documentation/project/protocols/Release Process.md).
 
 on:
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A check builds Linux and Windows only (macOS is out of R1, review/R1.md section 7).
+        # Linux and Windows (macOS is not supported in R1, review/R1.md section 7).
         os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
 
     steps:
@@ -95,7 +95,8 @@ jobs:
           CIBW_BEFORE_ALL_LINUX: "yum install -y epel-release && yum install -y gcc-toolset-12-gcc gcc-toolset-12-gcc-c++ libatomic ccache"
           CIBW_ENVIRONMENT_LINUX: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION' CC='/opt/rh/gcc-toolset-12/root/usr/bin/gcc' CXX='/opt/rh/gcc-toolset-12/root/usr/bin/g++' PATH=\"/usr/lib64/ccache:$PATH\""
 
-          # macOS (release builds only; not tested for R1).
+          # macOS: not supported in R1, and no workflow names a macOS runner. Kept for its return
+          # (documentation/internals/MACOS_WHEEL_PORTABILITY.md).
           CIBW_BEFORE_ALL_MACOS: "brew install libomp openblas ccache"
           # 1. Point to Homebrew locations for headers/libs (Apple Silicon uses /opt/homebrew, Intel uses /usr/local)
           # 2. Add ccache to PATH (checking both potential locations)

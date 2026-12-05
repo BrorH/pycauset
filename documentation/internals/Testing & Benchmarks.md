@@ -29,7 +29,10 @@ reads for its own count as well), so the parallel loops are sanitized too. A tes
 a process-wide setting (the thread count, the memory threshold, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
 The workflow does not start for a push that changes only prose (`review/`, `documentation/`,
-Markdown files).
+Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a
+compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
+that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
+build, as a user would. There is no macOS job (not supported in Release 1).
 
 Coverage-based retirement of the old `tests/python/` suite (TESTS.md §4) is complete; the
 tools are `review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.

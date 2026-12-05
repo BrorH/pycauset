@@ -3428,3 +3428,25 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   one process; four processes on one engine thread each 7,440 + the 6 timed alone, 22 s.
 - **CI on e180011:** green on Linux (test job 3 min, C++ unit tests 40 s, both with the cache
   warm) and Windows (18 min); macOS fails as before.
+- **CI time, the next step (not yet measured):** with the compiler cache warm the sanitizer run
+  is about 5 minutes (build 1, tests 2-3), so the Windows test job, which built without a
+  cache (14 of its 18 minutes), became the longest part of a push. It now uses sccache, with
+  Ninja in the MSVC environment (`ilammy/msvc-dev-cmd`), in the build directory and
+  no-isolation install the Linux job uses; warnings stay errors on Linux only, as before. `/MP`
+  is passed only to Visual Studio project builds (with Ninja it does nothing, and sccache wants
+  one source a call); the empty CMake comment noted in NEXT.md is gone with it. A push that
+  changes only other workflows starts no sanitizer run. C++ test
+  `InterruptStopsALoopOnEveryThreadCount` (tests/test_parallel_utils.cpp): a pending interrupt
+  stops `ParallelFor` on one and on two threads.
+- **Maintainer, 2026-12-05 (morning):** (1) the Linux workload table is acceptable for R1
+  (the rows not ahead are to improve after it): the Workloads box is checked, the rows are on
+  R1.md's after-R1 list. (2) macOS support ends for R1: its CI job is removed (it failed on
+  every push and took 12-25 runner-minutes), the release builds wheels for Linux and Windows
+  only, the `Operating System :: MacOS` classifier is gone, and README, Installation,
+  Contributing, Roadmap, Release Process, CHANGELOG and the macOS wheel page say "not
+  supported". `wheels.yml` keeps its macOS settings for a return (no workflow names a macOS
+  runner); the engine's `__APPLE__` branches stay.
+- **CI on 38a8b71: green everywhere.** Linux test job 19 min and C++ unit tests 18 min (every
+  unit recompiled: the fix is in `ParallelUtils.hpp`), Windows 17 min, **sanitizers green:
+  build 35 min (the same full recompile, three at a time), tests 91 s** as four processes with
+  two engine threads each, the timed tests alone after them. The Correct box holds on it.

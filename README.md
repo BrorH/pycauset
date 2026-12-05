@@ -58,7 +58,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
 pip install pycauset
 ```
 
-Pre-compiled wheels for Windows, macOS, and Linux. From source:
+Pre-compiled wheels for Windows and Linux (macOS is not supported in this release). From source:
 
 ```bash
 git clone https://github.com/BrorH/pycauset.git

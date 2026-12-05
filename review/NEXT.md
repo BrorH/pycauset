@@ -20,8 +20,8 @@ Work on `main`, commit and push to `main`; no pull requests unless the maintaine
 engine push costs a sanitizer run). Before a push, look for a sanitizer run in progress
 (`gh api repos/brorh/pycauset/actions/runs?per_page=6`): a push cancels it, and a cancelled
 run does not store its compiler cache. A push that changes only prose (`review/`,
-`documentation/`, `*.md`) starts no sanitizer run. **Look at CI after every push.** macOS is
-information only (out of R1). No PyPI uploads until R1 is finished. Target: R1 before
+`documentation/`, `*.md`) starts no sanitizer run. **Look at CI after every push.** macOS is not
+supported in R1 (no CI job, no wheels). No PyPI uploads until R1 is finished. Target: R1 before
 Christmas 2026. At the end of every turn: what was done, what is next, how the plan looks.
 Product questions in plain, high-level words. **R1 first:** once a gate passes, no more speed
 work for its own sake.
@@ -72,47 +72,47 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
 - **Session 16** (`git log 8071db0..`, LOG.md): the VM's gates and timing; the comparison
   units (item 3); the Linux workload table; the docs truth pass, parts (a)-(e); five engine
   fixes the docs reviewers' reading turned up; the LU's row exchanges; the CI time work.
-- **CI:** 746358e and e180011 green on Linux and Windows. The sanitizer run on e180011 (the
-  first complete one on the new job: build 57 s with the cache warm, four test processes 79 s)
-  failed on the Ctrl-C test: on one engine thread (the job set `OPENBLAS_NUM_THREADS=1`, which
-  the engine reads too) `ParallelFor` never checked for Ctrl-C. Fixed in the push after it
-  (LOG.md); the job now runs two engine threads a process. **Read that push's sanitizer run
-  first** (expected: a few minutes in all); it is the one the Correct box (R1.md) needs.
+- **CI:** 38a8b71 is green everywhere: Linux, Windows, and the sanitizer run (the first
+  complete one on the new job; two engine threads a process; tests 91 s; its build 35 min
+  because the fix changed `ParallelUtils.hpp`, which every unit includes: 1-25 min otherwise).
+  It carries the fix for the defect the run on e180011 found (Ctrl-C did nothing on one engine
+  thread; LOG.md). The commit after it gives the Windows test job a compiler cache (sccache,
+  Ninja in the MSVC environment) and removes the macOS job: **read its Windows job** (first
+  run cold, about the old 18 minutes; the run after it should build in a few). If sccache
+  cannot work there, put the Windows job back on a plain `pip install ".[test]"` step and say
+  so in LOG.md.
 - **Item 6 (speed gate): passes on the VM** (`review/atlas/TIMING.md`: PASS, 67 cells under
   the AVX-512 exception the maintainer accepted). Passed on Windows in session 15, before the
   comparison units and the LU change: **one full timing run on the Windows machine closes
-  the box** (`python -m tests.atlas.timing`, writing TIMING_WIN.md as session 15 did), and
-  with it the check of the LU change there: `solve` / `det` / `inv` of general (not
-  diagonally dominant) matrices at n = 64-1024 against session 15's numbers
-  (`benchmarks/parity.py` has the rows `solve general` and `det general` at N = 1024 now). If `?laswp`
-  costs there (ten threads woken for a small exchange), raise `kSmallSwap` in LuFactor.hpp.
+  the box** (`python -m tests.atlas.timing`, writing TIMING_WIN.md as session 15 did), with
+  the check of the LU change: `benchmarks/parity.py` rows `solve general` / `det general`
+  against session 15's numbers; if `?laswp` costs there, raise `kSmallSwap` in LuFactor.hpp.
 - **Item 3 (build):** open only: the MSVC numbers after the comparison units (clean build
   CPU-seconds, DLL size), on the Windows machine; then the maintainer reads the Build box.
-- **Workloads:** Windows 42 rows, none below NumPy. Linux 42 rows, 38 ahead; the complex128
-  full spectrum at parity, `iD @ v` at n = 1000 0.4-0.7x (BENCHMARKS.md). The maintainer has
-  not said yet whether that meets the Workloads box.
+- **Workloads:** box checked (maintainer, 2026-12-05): Windows 42 rows, none below NumPy;
+  Linux 38 of 42 ahead, the rest accepted for R1 and listed in R1.md §7.
 - **Docs (item 7):** (a)-(e) done: about 140 statements corrected in 65 pages, each checked
   against the engine; BENCHMARKS.md's "Current numbers" and the Performance Guide's table are
   `benchmarks/parity.py` on the VM, 2026-12-04; a sampled re-check (380 statements) found 8
   wrong, 2%, corrected. Open: (f) the release lines (CHANGELOG "R1 corresponds to v0.6.1", `pip install pycauset`
   in Quickstart and Installation) at the release. No page is known to be behind the code.
-- R1 boxes checked: Correct (to be re-read on the next push), Out of core, Readable code,
-  Installs. Open: Fast tier (the Windows run), Workloads (the maintainer's reading), Build
-  (the MSVC numbers), Honest docs (the release lines).
+- R1 boxes checked: Correct (38a8b71), Workloads, Out of core,
+  Readable code, Installs. Open: Fast tier (the Windows run), Build (the MSVC numbers),
+  Honest docs (the release lines).
 
 ## 7. Next, in order (R1.md §6)
 1. **CI and the sanitizer run of the last push** (section 6). Red comes first.
 2. **On the Windows machine, when a session is there:** the gates; a clean MSVC build timed
    (Build box); one full timing run (Fast-tier box, the LU check).
-3. **The maintainer's readings:** the Workloads box on the Linux table; then item 8, the
-   release decision ((f) of item 7 with it).
+3. **The maintainer:** item 8, the release decision ((f) of item 7 with it).
 
 ## 8. Decisions in force, and open leads
 - **Maintainer, 2026-12-04** (R1.md §8): R1 before further speed work; fused multiply-add
   allowed; the gate times with the value-range memory on; `diagonal` as a view after R1; the
   docs step covers all prose; the AVX-512 cells accepted, AVX-512 kernels after R1; push
   rarely, shorten the sanitizer run, none for prose.
-- **Asked, unanswered:** whether the Linux workload table meets the Workloads box.
+- **Maintainer, 2026-12-05:** the Linux workload table meets the Workloads box; macOS
+  support ends for R1 (no CI job, no wheels).
 - **Leads, not R1** (LOG.md): the Hermitian classes become dense in `.astype(complex)` and in
   `.copy()` of a view; float32 `dot` runs `sgemv` (last digits differ from NumPy's `sdot`);
   the atlas times LU operations on diagonally dominant matrices, which never exchange rows
@@ -122,5 +122,4 @@ asserts a wall-clock bound carries `@pytest.mark.timed` (run alone by the shard 
   the packed matrix-vector kernel and AVX-512; Windows cells nearest the floor (int8
   antisymmetric `eq` / `lt` 0.55-0.61, int64 `max` / `min` of packed classes 0.60-0.62); the
   per-call cost (~2 us); NumPy 2.5 raises for SVD / matrix_rank / pinv / norm(2) of a matrix
-  with an inf: follow it; an empty comment line in CMakeLists.txt (~445, "CPU compute-worker
-  contract") to remove with the next CMake change (editing it alone starts the wheels workflow).
+  with an inf: follow it.

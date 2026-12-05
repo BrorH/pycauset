@@ -27,9 +27,11 @@ if(MSVC)
     # Define NOMINMAX to prevent Windows.h from defining min/max macros that conflict with std::min/std::max
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
 
-    # /MP: Multi-processor compilation (CXX Only - NVCC doesn't like it directly). cl only:
-    # clang-cl ignores it with a warning on every file.
-    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # /MP: several sources in one cl process, for Visual Studio's project builds (CXX only:
+    # NVCC does not take it). cl only: clang-cl ignores it with a warning on every file. Ninja
+    # starts one cl per source, where /MP does nothing (and a compiler cache, sccache, wants one
+    # source a call).
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_GENERATOR MATCHES "Visual Studio")
         add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/MP>)
     endif()
 
@@ -439,10 +441,6 @@ if(BUILD_TESTS)
     target_include_directories(test_cow PRIVATE include)
     target_link_libraries(test_cow PRIVATE GTest::gtest_main pycauset_core)
     add_test(NAME CoWTests COMMAND test_cow)
-
-
-
-    # CPU compute-worker contract
 
     # ThreadPool / ParallelFor (nesting, exceptions)
     add_executable(test_parallel_utils tests/test_parallel_utils.cpp)

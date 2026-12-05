@@ -18,7 +18,7 @@ If you want to build from source or contribute to development, you will need a C
 *   Python 3.10+ and NumPy 2; CMake 3.24+. BLAS / LAPACK come from the `scipy-openblas64` package (the prebuilt OpenBLAS NumPy and SciPy are built from): pip installs it for a wheel build; for a manual CMake build run `pip install scipy-openblas64==0.3.34.481.3` first. No system OpenBLAS is needed.
 *   **Windows**: Install **Visual Studio Community 2022** (or Build Tools) with the **"Desktop development with C++"** workload.
 *   **Linux**: Install `g++` or `clang` (e.g., `sudo apt install build-essential`).
-*   **macOS**: Install Xcode Command Line Tools (`xcode-select --install`).
+*   **macOS**: not supported in this release (no wheels; a source build is untested).
 
 ### Install from Source
 To install from the local repository (this will compile the C++ extension):

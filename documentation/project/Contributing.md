@@ -17,7 +17,7 @@ To build PyCauset from source, you will need:
 *   **C++ Compiler**:
     *   **Windows**: Visual Studio 2022 (Desktop development with C++)
     *   **Linux**: GCC or Clang
-    *   **macOS**: Xcode Command Line Tools (builds; not supported in Release 1: its CI job runs for information and has failing tests)
+    *   **macOS**: not supported in Release 1 (it built with the Xcode Command Line Tools and had failing tests when its CI job was removed)
 *   **CMake 3.24+**
 *   `pip install scipy-openblas64==0.3.34.481.3` (the engine's BLAS / LAPACK, pinned in `pyproject.toml`; no system OpenBLAS)
 

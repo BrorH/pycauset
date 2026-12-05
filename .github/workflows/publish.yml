@@ -65,11 +65,12 @@ jobs:
           fi
 
   build_wheels:
-    # The wheel build and its tests: wheels.yml, every supported Python on three systems.
+    # The wheel build and its tests: wheels.yml, every supported Python on Linux and Windows
+    # (macOS is not supported in R1: no wheels for it).
     needs: preflight
     uses: ./.github/workflows/wheels.yml
     with:
-      os: '["ubuntu-latest", "windows-latest", "macos-15"]'
+      os: '["ubuntu-latest", "windows-latest"]'
       build: "*"
 
   build_sdist:

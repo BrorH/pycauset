@@ -57,7 +57,7 @@ The list is `review/R1.md` §7; nothing on it is started before Release 1 is out
   solver), and a real skew-symmetric solver for the Pauli-Jordan matrix (half the memory).
 - A read path without memory mapping (the mapping caps the disk below its rated speed).
 - `diagonal` as a view; resuming a long file-backed computation after a shutdown.
-- macOS (its CI job runs for information; Release 1 makes no macOS claim).
+- macOS (not supported in Release 1: no wheels, no CI job).
 - Speed for the storage-tier dtypes.
 - A release about visualization.
 - GPU (CUDA) acceleration: the device code is parked in `experimental/cuda/`; before it
