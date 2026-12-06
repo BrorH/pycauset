@@ -9751,3 +9751,18 @@ def test_a_scaled_single_precision_view_does_not_derive_from_the_cached_unscaled
     np.testing.assert_array_equal(got[1], want[1])
     np.testing.assert_array_equal(got[2], want[2])
     assert pc.det(-D) == pc.det(D)  # a negation still derives (exact)
+
+
+def test_a_product_of_scaled_views_whose_factors_compose_out_of_range_uses_their_values():
+    # VERIFY 119: s t (A @ B) with s t = 1e400 (inf) or 1e-400 (0) gave inf / nan / 0 where the
+    # values (s A) @ (t B) are in range.
+    A = pc.matrix(np.eye(2) * 1e-150)
+    B = pc.matrix(np.eye(2) * 1e150)
+    np.testing.assert_allclose(np.asarray((1e200 * A) @ (1e200 * A)), np.eye(2) * 1e100)
+    np.testing.assert_allclose(np.asarray((1e-200 * B) @ (1e-200 * B)), np.eye(2) * 1e-100)
+    np.testing.assert_allclose(np.asarray((1e-200 * B) @ (1e-200 * pc.vector([1e150, 1e150]))), [1e-100, 1e-100])
+    np.testing.assert_allclose(np.asarray((1e-200 * pc.vector([1e150, 1e150])) @ (1e-200 * B)), [1e-100, 1e-100])
+    Z = pc.matrix(np.array([[1.0, 0.0], [0.0, 0.0]]))
+    E = pc.matrix(np.array([[0.0, 0.0], [0.0, 1.0]]))
+    np.testing.assert_array_equal(np.asarray((1e200 * Z) @ (1e200 * E)), np.zeros((2, 2)))
+    assert pc.sum((1e-200 * B) @ (1e-200 * B)) == pytest.approx(2e-100)

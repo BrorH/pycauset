@@ -1427,6 +1427,17 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
 // times a vector of its dtype is one ?gemv with the view in its arguments. It went through the
 // general product with an n x 1 right-hand side (cgemm: 0.29 ms vs NumPy's 0.04 at n = 1024) and
 // wrote a conjugated view out first (5 ms).
+// Two finite factors whose product leaves double's normal range (1e200 * 1e200, 1e-200 *
+// 1e-200): carried through a product as one factor, s t (A B) was inf / nan or 0 where the
+// values (s A)(t B) are in range (VERIFY 119). Such operands are written out first.
+static bool composed_factor_leaves_range(std::complex<double> s, std::complex<double> t) {
+    auto finite = [](std::complex<double> z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); };
+    if (!finite(s) || !finite(t) || s == std::complex<double>(0.0, 0.0) || t == std::complex<double>(0.0, 0.0)) return false;
+    if (s == std::complex<double>(1.0, 0.0) || t == std::complex<double>(1.0, 0.0)) return false;
+    const std::complex<double> k = compose_factors(s, t);
+    return !finite(k) || std::abs(k) < std::numeric_limits<double>::min();
+}
+
 static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dt = m.get_data_type();
     if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE || m.is_subview() ||
@@ -1442,6 +1453,10 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
         const std::unique_ptr<MatrixBase> mw = finite(m.get_scalar()) ? nullptr : write_out(m);
         const std::unique_ptr<VectorBase> vw = finite(v.get_scalar()) ? nullptr : as_vector(write_out(*as_row_matrix(v)), false);
         return dense_gemv_rule(mw ? *mw : m, vw ? *vw : v);
+    }
+    if (composed_factor_leaves_range(m.get_scalar(), v.get_scalar())) {
+        const auto mw = write_out(m);
+        return dense_gemv_rule(*mw, *as_vector(write_out(*as_row_matrix(v)), false));
     }
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
@@ -2104,6 +2119,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             const std::unique_ptr<MatrixBase> wb = fb ? nullptr : write_out(b);
             return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
         }
+        if (composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
+            return dispatch_matmul(*write_out(a), *write_out(b), std::move(saveas));
     }
     if (saveas.empty()) {
         if (auto out = reordered_product(a, b)) return out;
