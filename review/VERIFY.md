@@ -523,3 +523,9 @@ random fill of `causal_matrix(n)` is not transitively closed (its page now says 
 | # | id | Finding | State |
 |---|---|---|---|
 | 246 | W1 | The Linux wheel (manylinux_2_28, GCC 12.2.1 from gcc-toolset-12) failed `test_a_scaled_single_precision_view_has_one_value_by_every_route[1.3 / -0.7 / 1.3+0.4j-complex64]` since the test landed (12-05; Wheels runs only when the build files change): `(pc.matrix(a) * s).astype("complex128")` of a 5 x 5 complex64 `a` gives the unrounded double product at [4, 4] alone, the last element of the span (`scalar.complex_view`: `view_values` into complex128, ViewValue.hpp's `round_to_storage`); the other 24 are rounded to complex64 as the rule says. CI's Linux job (GCC 13.3), the Windows wheel (MSVC) and the same loop alone under GCC 15.2 -O3 round every element: GCC 12's code for the loop's last element. | fixed: the Linux wheel builds with gcc-toolset-13 (CI's major version); Wheels on 5aa0c051 green (Linux 7,968 passed with GCC 13.3.1, Windows 7,975) |
+
+## Found by the maintainer (2026-12-06, WinDirStat)
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 247 | M1 | A killed process leaves its temporary backing files behind: a 40 GB `causal_matrix_<pid>_0.pycauset-tmp` (the n = 800,000 sprinkle, process stopped) stayed in the backing directory, and earlier the same day a killed n = 10^6 run's ~60 GB file most likely did too (C: free 105 -> 45.6 GB). Temporary storage must not outlive its process however it ends (FILE_FLAG_DELETE_ON_CLOSE on Windows / unlink after open on Linux, or a sweep of dead processes' `*.pycauset-tmp` at start). | open (core: disk filled by leftovers); deleted by hand |

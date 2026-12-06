@@ -4012,3 +4012,10 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   wf_191605f2-2b2. The medium tester again left a `timeout ... python big2.py` relaunch loop
   behind (a bash parent outliving the agent): stopped by hand. Next rounds: tell testers to run
   no shell loops at all, and check for orphans after every stop.
+- **n = 10^6 benchmark again (a56749ab, explicit reads, machine quiet, 22:24)**: sprinkle 253 s,
+  relation fraction 25.4, future sizes 19.9, longest chain 22.9, layers 22.8, **top-10
+  Pauli-Jordan 623 s** (31 products of 19-21 s each, steady: no throttling slump this run; earlier
+  runs 696 / 801 s), private <= 2.0 GB. The run left no file behind (normal exit).
+- **247 (maintainer, WinDirStat)**: killed runs leave their `.pycauset-tmp` files: 40 GB from the
+  stopped n = 800,000 sprinkle, deleted by hand with the 12-03 `c1e6.bits` (C: 45.6 -> 178.5 GB
+  free). Open, core.
