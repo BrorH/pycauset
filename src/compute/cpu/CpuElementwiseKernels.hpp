@@ -1145,18 +1145,24 @@ namespace {
                         return;
                 } else if (auto* res_sym = dynamic_cast<SymmetricMatrix<T>*>(&result)) {
                     auto range = [cols](uint64_t i) { return std::pair<uint64_t, uint64_t>(i, cols); };
+                    // An antisymmetric result's diagonal is +0 whatever the operands hold there
+                    // (a structural zero times inf or nan is 0), as the symmetric-rows and packed
+                    // kernels write it: A * S of two dtypes with inf on S's diagonal came here
+                    // (those kernels take one dtype) and set() refused 0 * inf = nan.
+                    const bool anti_out = res_sym->is_antisymmetric();
                     if (fresh) {
                         res_sym->ensure_unique();  // first: it may move the storage
                         auto* bytes = static_cast<uint8_t*>(res_sym->require_mapper()->get_data());
                         // The diagonal through set(): it checks what the class requires there
-                        // (0 for antisymmetric, real for Hermitian).
-                        if (rows_binary<T>(a, b, rows, cols, op, range, [&, bytes](uint64_t i, uint64_t j, T v) {
-                                if (j == i) res_sym->set(i, i, v);
+                        // (real for Hermitian).
+                        if (rows_binary<T>(a, b, rows, cols, op, range, [&, bytes, anti_out](uint64_t i, uint64_t j, T v) {
+                                if (j == i) res_sym->set(i, i, anti_out ? T(0) : v);
                                 else reinterpret_cast<T*>(bytes + res_sym->get_row_offset(i))[j - i] = v;
                             }))
                             return;
-                    } else if (rows_binary<T>(a, b, rows, cols, op, range,
-                                              [&](uint64_t i, uint64_t j, T v) { res_sym->set(i, j, v); }))
+                    } else if (rows_binary<T>(a, b, rows, cols, op, range, [&, anti_out](uint64_t i, uint64_t j, T v) {
+                                   res_sym->set(i, j, anti_out && i == j ? T(0) : v);
+                               }))
                         return;
                 } else if (result.get_structure() == Structure::DIAGONAL) {
                     auto* res_diag = dynamic_cast<DiagonalMatrix<T>*>(&result);

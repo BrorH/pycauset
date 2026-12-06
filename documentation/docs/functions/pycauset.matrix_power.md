@@ -23,16 +23,31 @@ the power of the inverse. A float or complex power is a tree of lazy products, s
 ## Raises
 
 * **numpy.linalg.LinAlgError**: Non-square `a`, or `n < 0` with a singular `a`.
+* **OverflowError**: An integer entry of `a^n` does not fit int64 (uint64 for an unsigned `a`). For an `a` with negative entries, also an entry of an intermediate power that does not fit.
+
+## Notes
+
+Integer powers are squared through matmul, whose products are exact (DType System §5.1).
+When an intermediate square of a non-negative integer or bool `a` (a causal matrix) passes
+64 bits, the power is computed again with every intermediate power capped at 64 bits, so
+the result is exact wherever it fits, even when an intermediate power does not: `C^68` of a
+70-element chain is at most 68 although `C^32` passes 2^64. Its dtype is then the smallest
+integer dtype that holds the result's values (no narrower than NumPy's matmul dtype); the
+result is dense, or a `TriangularMatrix` for an upper triangular `a`. That route is 2-3x
+slower than squaring, so it runs only when squaring overflows.
 
 ## Examples
 
 ```python
 import numpy as np
 import pycauset as pc
+from pycauset import synthetic
 
 A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 expected = np.linalg.matrix_power(np.asarray(A), 3)
 np.testing.assert_allclose(np.asarray(pc.matrix_power(A, 3)), expected)
+C = synthetic.chain(70).C                    # a 70-element chain: C^32 passes 2^64
+assert pc.matrix_power(C, 68).max() == 68    # the paths of 68 steps
 ```
 
 ## See also

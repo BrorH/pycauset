@@ -13,7 +13,10 @@ A complex `SymmetricMatrix` (`A == A.T`) is a different structure. In causal set
 `i` times the Pauli–Jordan operator is Hermitian.
 
 Writing a diagonal element with a non-zero imaginary part raises `ValueError`. `A.T` is
-`A.conj()` and `A.H` is `A` (both O(1) views).
+`A.conj()` and `A.H` is `A` (both O(1) views). A write into a scaled view (`V = -2.0 * H`)
+first stores the view's values; where one of them is not Hermitian (an `inf` on the diagonal
+times a real factor is NumPy's complex product, `-inf + nan j`), the write raises `ValueError`
+and the view is left unchanged.
 
 ## Results that stay Hermitian
 

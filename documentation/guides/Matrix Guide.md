@@ -66,13 +66,14 @@ C = pc.causal_matrix(100)
 
 > **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
 > `@`, transposes, slicing, `svd` and save / load, but they are not tested to the standard of
-> the rest of the library: integer results can wrap where a plain matrix widens or raises,
-> and most linear algebra, reductions, comparisons and `copy` / `astype` are absent. Use a
-> plain matrix for results you rely on.
+> the rest of the library: most linear algebra, reductions, comparisons and `copy` / `astype`
+> are absent. Use a plain matrix for results you rely on.
 
 ### Goal
 
-Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results can wrap, see the note above).
+Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results follow the engine's rule, below).
+
+Integer results follow the engine's rule (DType System §5.1): they never wrap, and a block whose values need it evaluates in a wider dtype (int8 blocks of 100: `B + B` is int16, 200). A result's `dtype` is the one its operands' dtypes give until it is evaluated (an element read, `np.asarray`, `pc.save`), then the promotion of its blocks' dtypes, which may be wider (each block's integer dtype is sized by that block's values). An operation with a float32 grid takes such a result in the dtype it had when the operation was created: `(B @ B) + F` with a float32 `F` computes in float32 if `B @ B` was not evaluated yet, in float64 if it was and its blocks are int32 or wider.
 
 ### Minimal example
 
@@ -235,7 +236,8 @@ broadcast shape, for any dtypes, structures and views, against another matrix, a
 a scalar. Where a comparison of two zeros is False, a triangular or diagonal operand keeps its
 structure: `(C @ C) > 0` (the pairs of a causal set joined by a 2-chain) is a bool triangle like
 `C`, `D != 0` a bool diagonal; otherwise (`T == 0`, `T >= 0`) the result is dense. Integers compare exactly (signed with unsigned too), an integer with a float
-in float64, complex numbers lexicographically, NaN unequal to everything. As with NumPy arrays,
+in float64, complex numbers lexicographically (as NumPy, the real parts decide `<` / `>` only
+when neither imaginary part is NaN: `(1 + nan j) < 2` is False), NaN unequal to everything. As with NumPy arrays,
 matrices are unhashable, and `bool(M)` is the value of a one-element matrix and a `ValueError`
 otherwise, so `if A == B:` cannot pass silently. To test equality of whole matrices use
 `pc.sum(A == B) == A.size`.

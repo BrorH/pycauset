@@ -52,6 +52,11 @@ std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b, c
 std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
 std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas = "");
+// matrix_power a^e (e >= 2) of a non-negative integer or bool square matrix whose value bound
+// n^(e-1) max^e passes int64 (uint64 for unsigned dtypes): exact, with every intermediate power
+// capped at 64 bits, OverflowError where an entry of the result does not fit. nullptr when the
+// bound fits or the matrix is not such a matrix (squaring through matmul is exact then).
+std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t e);
 
 // Matrix inverse (NumPy inv): solve(A, I) in the LAPACK dtype; structure rules for identity,
 // diagonal and triangular input. Raises std::runtime_error when singular.

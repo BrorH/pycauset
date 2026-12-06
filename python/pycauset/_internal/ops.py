@@ -409,8 +409,24 @@ def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
     if n < 0:
         return matrix_power(inv(a, deps=deps), -n, deps=deps)
 
-    # Binary exponentiation via matmul. No identity seed: multiplying by a float64
-    # identity would promote integer/causal powers to float (and costs one extra matmul).
+    # Binary exponentiation via matmul (the fast kernels). No identity seed: multiplying by a
+    # float64 identity would promote integer/causal powers to float (and costs one extra matmul).
+    try:
+        return _power_by_squaring(a, n, deps)
+    except OverflowError:
+        # An intermediate square passed 64 bits. For a non-negative integer or bool matrix the
+        # engine's capped power is exact wherever the result fits and raises where it does not
+        # (C^32 of a 70-element chain fits; C^16 did not). It runs only here: it is 2-3x slower
+        # than squaring through the causal kernels. None: not such a matrix, the overflow stands.
+        if not (isinstance(a, deps.native.MatrixBase) and n < 1 << 63):
+            raise
+        out = deps.native._nonnegative_int_power(a, n)
+        if out is None:
+            raise
+        return out
+
+
+def _power_by_squaring(a: Any, n: int, deps: OpsDeps) -> Any:
     result = None
     base = a
     while n > 0:

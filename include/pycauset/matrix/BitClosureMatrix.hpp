@@ -360,7 +360,13 @@ public:
     }
 
     double element_as_double(uint64_t i, uint64_t j) const override { return element_as_complex(i, j).real(); }
+    // The empty triangle is a structural zero (ViewValue.hpp), as TriangularMatrix's: under an
+    // infinite or nan factor ((0.5 * C) * inf) M[i, j] read nan there, export 0.
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+        if (i < rows() && j < cols()) {
+            const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
+            if (has_diagonal_ ? r > c : r >= c) return structural_zero<T>(scalar_, false);
+        }
         return view_value(get(i, j), scalar_, false);
     }
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }

@@ -1,7 +1,7 @@
 ﻿# Block Matrices
 
-**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps and the
-integer wrap are in review/VERIFY.md (entries 40, 52) and the Matrix Guide says so to users.
+**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps are in
+review/VERIFY.md (entry 52) and the Matrix Guide says so to users.
 
 Block matrices provide a **storage-first** way to represent a large matrix as a 2D grid of smaller matrices (“blocks”), potentially with heterogeneous dtypes.
 
@@ -125,6 +125,21 @@ tile beside a float32 one computes in float32). The export (`np.asarray`, `to_nu
 grid's dtype. A grid with a matrix-like leaf that has no PyCauset dtype is `"mixed"`, and its
 tiles keep their own operations.
 
+Integer results: the engine chooses an integer result's dtype by its values (DType System
+§5.1), which the block layer does not know before evaluation. A `ThunkBlock`'s dtype is the
+one resolved from the operands' dtypes until it is evaluated, then its result's dtype, which
+may be wider (int8 blocks of 100: `B + B` is int8 before and int16 after); a grid's dtype
+promotes over these. An integer leaf is cast to an integer operation dtype only when that
+dtype holds it (the engine's promotion of the two is the operation's dtype); a wider leaf (an
+evaluated result) goes into the operation as it is. Float leaves and casts to a float dtype
+are unchanged: the float promotion is not monotone (float32 with int32 is float64, float32
+with float64 is float32), so skipping those casts put a float32 tile in a float64 grid. So no
+block result wraps: elements, the export and a save / load agree. (Results were cast and
+exported in the narrower dtype: `B + B` exported -56, and the 9th power of a block
+`chain(100)` was wrong in its elements.) An operation's dtype is resolved when it is created,
+from its operands' dtypes then: whether an integer operand was already evaluated can change
+it (`(B @ B) + F`, `F` float32: float32 if `B @ B` was not evaluated, float64 if it was int32).
+
 ### Evaluation triggers (semi-lazy)
 
 - Trigger evaluation of the minimal required block(s): element access, crossing the compute boundary, dense conversion (`np.asarray`), or persistence (`pycauset.save`).
@@ -138,7 +153,8 @@ compute once and reuse the cached block.
 
 - Fixed `k` order for `Σ_k A_ik @ B_kj`.
 - The result dtype is the engine's matmul dtype of the two grids' dtypes (see above); every
-  term computes in it, so the sum is in it too.
+  term computes in it (or wider, for an integer term whose values need it), and the sum is
+  the engine's addition of the terms.
 
 ## IO accelerator integration
 

@@ -16,7 +16,7 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
 `D * X` (element-wise, `X` of `D`'s shape) is a `DiagonalMatrix`: the off-diagonal zeros stay 0 even where `X`
 holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), as for structured matmul. The same
 holds for a view: `D * np.inf` keeps its off-diagonal zeros 0 however it is read (export,
-`M[i, j]`, comparisons, sums, every result).
+`M[i, j]`, rows, columns, slices, iteration, comparisons, sums, every result).
 
 ## Example
 

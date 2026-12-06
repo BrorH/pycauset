@@ -35,7 +35,8 @@ class _VersionPin:
 class ThunkBlock:
     """Lazy block that evaluates to a concrete matrix-like object.
 
-    - Its shape (and dtype) is known at construction.
+    - Its shape is known at construction; its dtype too, except that an integer result can
+      evaluate wider (`dtype`).
     - It evaluates once (under a lock) and keeps the result.
     - Staleness: the versions of its sources (engine storage versions, a grid's set_block count)
       are pinned at construction; a changed one raises StaleThunkError.
@@ -62,7 +63,7 @@ class ThunkBlock:
         self._cols = int(cols)
         self._compute = compute
         self._label = str(label)
-        self._dtype = dtype  # the operation's result dtype, known before evaluation
+        self._dtype = dtype  # the dtype resolved from the operands' dtypes, before evaluation
 
         pins: list[_VersionPin] = []
         for src in sources_for_staleness:
@@ -91,6 +92,14 @@ class ThunkBlock:
 
     @property
     def dtype(self) -> str:
+        """The result's dtype once evaluated; before, the dtype the operation resolves from its
+        operands' dtypes. They differ for an integer result the engine widens by its values
+        (DType System §5.1: int8 100 + 100 is int16); the block layer cast and exported such a
+        result in the narrower dtype, so it wrapped."""
+        if self._cache is not None:
+            d = getattr(self._cache, "dtype", None)
+            if d is not None and not callable(d):
+                return str(d)
         return self._dtype if self._dtype is not None else self._label
 
     def _check_stale(self) -> None:

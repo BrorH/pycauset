@@ -1822,6 +1822,95 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     return dispatch_matmul(*wa, *wb, saveas);
 }
 
+// The cap of nonnegative_int_power's intermediate powers: a stored cap means "at least the cap".
+static constexpr uint64_t kPowerCap = ~uint64_t{0};
+
+// Kernel contract: x, y and z are the row-major storage of plain dense n x n uint64 matrices,
+// x and y of non-negative values each min(exact, cap), z all zero on entry. Writes
+// z = min(X Y, cap) = min(exact X Y, cap): an exact entry that reaches the cap has either only
+// exact terms (their sum reaches it) or a capped factor times a factor of at least 1. Rows in
+// parallel, each written by one thread. `upper`: both are upper triangular (zero below the
+// diagonal), so row i reads k >= i and column j >= k only.
+static void capped_product(const uint64_t* x, const uint64_t* y, uint64_t* z, uint64_t n, bool upper) {
+    ParallelFor(0, n, [&](size_t i) {
+        uint64_t* zi = z + i * n;
+        for (uint64_t k = upper ? i : 0; k < n; ++k) {
+            const uint64_t xik = x[i * n + k];
+            if (xik == 0) continue;
+            const uint64_t* yk = y + k * n;
+            for (uint64_t j = upper ? k : 0; j < n; ++j) {
+                if (yk[j] == 0 || zi[j] == kPowerCap) continue;
+                int128 p;
+                if (mul_overflow(int128{xik}, int128{yk[j]}, &p) || p >= int128{kPowerCap - zi[j]}) zi[j] = kPowerCap;
+                else zi[j] += static_cast<uint64_t>(p);
+            }
+        }
+    });
+}
+
+// matrix_power's integer path past the value bound (DType System §5.1). Squaring through matmul
+// raised OverflowError when an intermediate power passed 64 bits though the result fits: a
+// 70-element chain's C^32 holds binom(68, 31) ~ 2.8e19 at its corner while C^68 is at most 68
+// and C^70 is zero (the large counts are only ever multiplied by zeros). Here every intermediate
+// power is capped (capped_product), so the result is exact wherever it fits the 64-bit family
+// (int64; uint64 for unsigned operands; an entry of exactly 2^64 - 1 counts as past uint64) and
+// OverflowError otherwise. Taken only for a non-negative integer or bool square matrix whose
+// bound n^(e-1) max^e passes that family (nullptr otherwise: no product of the squaring can
+// overflow then), and not for diagonal or identity classes (their powers are elementwise: no
+// intermediate exceeds the result). The operand and the intermediate powers are uint64 storage
+// (temporary matrices, placed like any new object: Adding Operations §7). The dtype is the
+// value-bounds one of the result's exact range (no narrower than NumPy's matmul dtype); dense,
+// or triangular for a plain upper triangular operand.
+std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t e) {
+    const DataType da = a.get_data_type();
+    const Structure s = a.get_structure();
+    const uint64_t n = a.rows();
+    if (e < 2 || n == 0 || a.cols() != n || !is_integer_or_bit(da)) return nullptr;
+    if (s == Structure::DIAGONAL || s == Structure::IDENTITY) return nullptr;
+    const auto r = int_range(a);
+    if (!r || r->lo < 0 || r->hi == 0) return nullptr;
+    const bool u = is_unsigned_int_dtype(da);
+    const uint64_t top = u ? kPowerCap - 1 : static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
+    int128 bound = r->hi, step = 0;
+    bool past = bound > int128{top} || mul_overflow(int128{n}, r->hi, &step);
+    if (!past && step > 1)
+        for (uint64_t k = 1; k < e && !past; ++k) past = mul_overflow(bound, step, &bound) || bound > int128{top};
+    if (!past) return nullptr;
+
+    debug_trace::set_last("matrix_power.capped");
+    const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
+    auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(); };
+    auto product = [&](const MatrixBase& x, const MatrixBase& y) {
+        auto z = ObjectFactory::create_matrix(n, n, DataType::UINT64, Structure::DENSE, "");  // zeroed
+        capped_product(words(x), words(y), static_cast<DenseMatrix<uint64_t>&>(*z).data(), n, upper);
+        return z;
+    };
+    // a's logical values (>= 0, below 2^64: exact in uint64) as plain dense storage.
+    std::shared_ptr<MatrixBase> base = convert(a, DataType::UINT64), result;
+    for (uint64_t m = e;;) {
+        if (m & 1) result = result ? std::shared_ptr<MatrixBase>(product(*result, *base)) : base;
+        m >>= 1;
+        if (m == 0) break;
+        base = product(*base, *base);
+    }
+    const uint64_t* rv = words(*result);
+    uint64_t lo = top, hi = 0;
+    for (uint64_t k = 0; k < n * n; ++k) {
+        const uint64_t x = rv[k];
+        if (x > top)
+            throw std::overflow_error(u ? "matrix_power: an entry of the result does not fit uint64 (PyCauset does not wrap)"
+                                        : "matrix_power: an entry of the result does not fit int64 (PyCauset does not wrap)");
+        lo = std::min(lo, x);
+        hi = std::max(hi, x);
+    }
+    const DataType numpy_r = promotion::resolve(promotion::BinaryOp::Matmul, da, da).result_dtype;
+    const DataType dt = bounded_int_dtype(IntRange{int128{lo}, int128{hi}}, numpy_r)
+                            .value_or(u ? DataType::UINT64 : DataType::INT64);
+    auto out = convert(*result, dt);
+    if (upper) return pack_as(*out, Structure::TRIANGULAR, mm_has_diagonal(a));
+    return out;
+}
+
 // ---- Lazy products (LAZY.md L3, "deferred storage")
 // A product the planner takes is returned at once as the eager result's class with pending
 // storage: the first read of its elements computes them by matmul_now (the eager path), once.

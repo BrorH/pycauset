@@ -8,7 +8,9 @@ pycauset.antisymmetric(data, *, rtol=None, atol=None)
 An `AntiSymmetricMatrix` (A = -A.T; the strict upper triangle stored) in the input's dtype.
 
 Signed integer, float and complex dtypes (unsigned and bool cannot be negated). Checked as
-`symmetric` does; the diagonal must be zero.
+`symmetric` does; the diagonal must be zero. An integer element must have a negative in its
+dtype: the most negative value (-128 in int8) has none, so it is refused, as an element write
+refuses it (NumPy's wrapping `-a` finds `[ [0, -128], [-128, 0] ]` antisymmetric).
 
 ## Parameters
 
@@ -23,6 +25,7 @@ Signed integer, float and complex dtypes (unsigned and bool cannot be negated). 
 ## Raises
 
 * **ValueError**: Non-square or non-antisymmetric input, a non-zero diagonal, or an unsigned / bool dtype.
+* **OverflowError**: An integer input holding its dtype's most negative value off the diagonal.
 
 ## Examples
 

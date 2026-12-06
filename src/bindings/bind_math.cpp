@@ -4,6 +4,7 @@
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "numpy_import.hpp"
 
 namespace py = pybind11;
 
@@ -65,6 +66,15 @@ void bind_math_ops(py::module_& m) {
     m.def("_matrix_norm", &pycauset::matrix_norm, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
     m.def("_vector_norm", &pycauset::vector_norm, py::arg("v"), py::arg("p"), "NumPy vector p-norm");
     m.def("matrix_rank", &pycauset::matrix_rank, py::arg("a"), py::arg("tol") = -1.0, "NumPy matrix_rank");
+    m.def("_nonnegative_int_power", [](const pycauset::MatrixBase& a, uint64_t e) {
+        auto out = without_gil({&a}, [&] { return pycauset::nonnegative_int_power(a, e); });
+        if (out)  // bool counts, as the products of the squaring say
+            pycauset_bindings::numpy_import::maybe_warn_bit_promotes_to_int32(
+                "matrix_power", pycauset::promotion::BinaryOp::Matmul, a.get_data_type(), a.get_data_type());
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("a"), py::arg("e"),
+       "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
+       "(None when the bound fits: matmul squaring is exact then).");
 
     m.def("outer", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::outer_product(a, b).release());

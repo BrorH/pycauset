@@ -23,7 +23,7 @@ vectors their dot product. A `BlockMatrix` operand gives a block matrix of lazy 
 ## Raises
 
 * **ValueError**: The inner dimensions differ.
-* **OverflowError**: An integer entry does not fit in 64 bits.
+* **OverflowError**: An integer entry does not fit the 64-bit dtype: int64 for signed and bool operands (from 2^63), uint64 for unsigned ones.
 
 ## Notes
 

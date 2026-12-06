@@ -191,6 +191,16 @@ Overflow behavior depends on the operation class:
   does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). A causal
   matrix product `C @ C` (strict triangles) counts paths, at most n - 2: int8 for n <= 129, int16
   up to 32,769, int32 beyond; other bool @ bool products count in int32 (§2, rule 6).
+- **Integer powers** (`matrix_power`): squaring through matmul, each product by the rule above.
+  When an intermediate square passes 64 bits, a non-negative integer or bool matrix (a causal
+  matrix) is powered again with every intermediate power capped at 2^64 - 1 (only then: it is
+  2-3x slower than squaring through the causal kernels)
+  (`nonnegative_int_power`, `math/LinearAlgebra.cpp`): exact wherever the result fits, although
+  an intermediate power may not (`C^32` of a 70-element chain passes 2^64, `C^68` is at most 68),
+  in the smallest dtype holding the result's exact range (no narrower than NumPy's matmul dtype:
+  int32 for bool); `OverflowError` where an entry passes int64 (uint64 for unsigned dtypes; an
+  entry of exactly 2^64 - 1 counts as past). A matrix with negative entries keeps the squaring,
+  which raises when an intermediate power passes 64 bits.
 
 (The sampled int32 matmul overflow estimate, an advisory `PyCausetOverflowRiskWarning`, is gone:
 the value bounds decide exactly.)

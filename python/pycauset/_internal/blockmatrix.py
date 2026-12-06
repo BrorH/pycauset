@@ -49,6 +49,7 @@ def _leaf_operand(x: Any) -> Any:
 
 _DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16",
            "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
+_INTEGER_DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
 
 
 def _np() -> Any:
@@ -81,9 +82,19 @@ def _cast_leaf(x: Any, dtype: str | None) -> Any:
     """An engine leaf converted to the operation's result dtype, in the engine (cast_to). Every
     tile computes in the grid's result dtype, so a block result equals the same operation on the
     assembled matrices; tiles promoted on their own (an int8 tile wrapped at 200 where the grid is
-    float32). Nested grids cast their own leaves."""
+    float32). Nested grids cast their own leaves.
+
+    An integer leaf is never cast to an integer dtype that does not hold it: the engine widens
+    an integer result by its values (DType System §5.1), so an evaluated block can be wider than
+    the dtype resolved from the operands' dtypes; such a leaf goes in as it is and the engine's
+    rule applies to it (it was cast down and wrapped: the 9th power of a block chain(100)).
+    Only integer to integer: the float promotion is not monotone (float32 with int32 is
+    float64, float32 with float64 float32), so a float32 leaf of a float64 grid is cast up."""
     pc = _get_pycauset()
     if dtype is None or not isinstance(x, pc.MatrixBase) or x.dtype == dtype:
+        return x
+    leaf = str(x.dtype)
+    if leaf in _INTEGER_DTYPES and dtype in _INTEGER_DTYPES and _promote("add", leaf, dtype) != dtype:
         return x
     return pc._native._cast(x, dtype)
 
@@ -255,7 +266,10 @@ class BlockMatrix:
     @property
     def dtype(self) -> str:
         """One dtype for the grid: the engine's promotion over its leaves (as for the operands of
-        an addition). It was "mixed", and every tile promoted on its own."""
+        an addition). It was "mixed", and every tile promoted on its own. An evaluated block
+        counts with its result's dtype; one not yet evaluated with the dtype its operation
+        resolves from the operands' dtypes, which the engine's integer rule may widen on
+        evaluation (DType System §5.1)."""
         out: str | None = None
         for row in self._blocks:
             for blk in row:

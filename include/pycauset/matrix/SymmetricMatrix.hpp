@@ -125,13 +125,18 @@ public:
         else return v;
     }
 
+    // Throws what set(i, j, value) would throw for the value, writing nothing: a caller that
+    // rewrites many elements checks them all first (all or nothing).
+    void check(uint64_t i, uint64_t j, T value) const {
+        check_mirror(value);
+        if (i == j) check_diagonal(value);
+    }
+
     void set(uint64_t i, uint64_t j, T value) {
         ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
-        check_mirror(value);
-        if (i == j) {
-            check_diagonal(value);
-        } else if (i > j) {
+        check(i, j, value);
+        if (i > j) {
             std::swap(i, j);
             value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
         }

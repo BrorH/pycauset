@@ -657,7 +657,10 @@ bool for_row_and_column_blocks(const MatrixBase& a, F&& f) {
     const uint64_t n = a.rows();
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 17) / std::max<uint64_t>(n, 1));
     std::vector<W> r(std::min(block, std::max<uint64_t>(n, 1)) * n), c(r.size());
-    auto t = a.transposed_clone();
+    // The class's own transpose (O(1) for every class): the symmetric family and C +- C.T hold
+    // theirs as a factor and a conjugation, and their readers do not read the transposed flag
+    // that transposed_clone() toggles (A.T of an antisymmetric matrix read as A).
+    auto t = a.transpose();
     if (n > 0 && !(read_rows(a, 0, 1, r.data()) && read_rows(*t, 0, 1, c.data()))) {
         auto d = write_out(a);
         return for_row_and_column_blocks<W>(*d, std::forward<F>(f));
@@ -705,7 +708,8 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     const uint64_t n = a.rows();
     std::atomic<bool> ok{true};
     if (is_integer_or_bit(dt)) {
-        // Exact, in the dtype's own wrapping arithmetic (NumPy's -A of int8 -128 is -128).
+        // Exact, in the dtype's own wrapping arithmetic (NumPy's -A of int8 -128 is -128; packing
+        // such a matrix as antisymmetric then raises OverflowError, pack_as).
         const uint64_t mask = int_width(dt) == 64 ? ~uint64_t{0} : (uint64_t{1} << int_width(dt)) - 1;
         const bool anti = s == Structure::ANTISYMMETRIC;
         return for_row_and_column_blocks<int64_t>(a, [&](uint64_t i0, uint64_t i1, const int64_t* r, const int64_t* c) {
@@ -894,6 +898,32 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
     return out;
 }
 
+namespace {
+
+// An antisymmetric integer element needs a negative in its dtype: the most negative value has
+// none (-(-128) is not an int8), and SymmetricMatrix::set refuses it. pack_as copies stored
+// rows without set(), so it checks them here: p row-major, `cols` wide, the strict upper
+// triangle of its first n rows.
+template <typename T>
+void require_negatable_upper(const T* p, uint64_t n, uint64_t cols) {
+    if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+        constexpr T lowest = std::numeric_limits<T>::min();
+        std::atomic<bool> found{false};
+        ParallelFor(0, n, [&](size_t i) {
+            const T* row = p + i * cols;
+            unsigned hit = 0;  // no early exit: the loop vectorises
+            for (uint64_t j = i + 1; j < cols; ++j) hit |= static_cast<unsigned>(row[j] == lowest);
+            if (hit) found.store(true, std::memory_order_relaxed);
+        });
+        if (found.load())
+            throw std::overflow_error("antisymmetric matrix: the negative of this value does not fit the dtype");
+    } else {
+        (void)p, (void)n, (void)cols;
+    }
+}
+
+}  // namespace
+
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal) {
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
@@ -997,6 +1027,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                     }
                 } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
                     const T* sp = srcd.data();
+                    if constexpr (S == Structure::ANTISYMMETRIC) require_negatable_upper(sp, n, cols);
                     char* base = reinterpret_cast<char*>(dst.data());
                     ParallelFor(0, n, [&](size_t i) {
                         const uint64_t first = (S == Structure::TRIANGULAR && !diag) ? i + 1 : i;

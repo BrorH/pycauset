@@ -3660,3 +3660,19 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   slots projected at 0.6-1.6x NumPy; reviewed sound), fancy indexing (reviewed not sound as
   drafted; corrections in the review), save (fixed cost now mostly the deliberate fsync: kept,
   by the maintainer's rule that milliseconds do not matter).
+
+## Session 18 (2026-12-06, night, Linux cloud VM): the drafted fixes, the speed designs, random rounds
+- **Setup on a fresh VM**: CMake's FetchContent cannot reach GitHub through this VM's proxy.
+  pybind11 2.12.0 from PyPI (`-Dpybind11_DIR=$(python -m pybind11 --cmakedir)`), Eigen and
+  Spectra from apt (`libeigen3-dev libspectra-dev`); then the build is as CLAUDE.md says.
+- CI on d951286 green (the float16 promotion change included).
+- **Batch 1, the wrong values** (drafts 40, 41, 21, 22, 23a, 23b, 24a, 25, 32, 48; the
+  reviewer's corrected patch and test where there was one, VERIFY / test hunks applied by
+  hand). Every new test failed on the unfixed build and passes after. Two older tests asserted
+  the int8 antisymmetric -128 that 22 now refuses: updated. Not as drafted:
+  - **48 (matrix_power)**: the drafted order ran the capped exact power first for every
+    causal matrix (its value bound always passes 64 bits), 2-5x slower than squaring
+    (n = 4000, k = 8: 5.8 s against 1.1 s). Squaring now runs first; the capped power runs
+    only when an intermediate square overflows (same values). Docs say so.
+  - **22**: the constructor and packing refuse -128; a cast that wraps into the class
+    (`antisymmetric(int16).astype(int8)`) still holds it (values equal NumPy's): left open.

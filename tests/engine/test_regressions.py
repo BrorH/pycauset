@@ -1444,9 +1444,9 @@ def test_3_8_C4_structured_constructors_validate_in_the_engine():
         pc.symmetric(pc.matrix(np.array([[1, 2], [3, 1]], dtype=np.int16)))
     with pytest.raises(ValueError, match="non-zero diagonal"):
         pc.antisymmetric(np.array([[1, 2], [-2, 0]], dtype=np.int8))
-    # int8 wraps as NumPy's -A: -(-128) is -128
-    a = pc.antisymmetric(np.array([[0, -128], [-128, 0]], dtype=np.int8))
-    np.testing.assert_array_equal(np.asarray(a), np.array([[0, -128], [-128, 0]], dtype=np.int8))
+    # -128 has no negative in int8: the class cannot hold it (NumPy's -A wraps to -128)
+    with pytest.raises(OverflowError, match="negative of this value"):
+        pc.antisymmetric(np.array([[0, -128], [-128, 0]], dtype=np.int8))
     for dt in (np.uint8, np.bool_):
         with pytest.raises(ValueError, match="signed dtype"):
             pc.antisymmetric(np.zeros((2, 2), dtype=dt))
@@ -4137,11 +4137,11 @@ def test_structured_extremes_from_stored_rows_and_closures_packed_first(dtype):
         M = pc._native._pack_as(pc.matrix(ref), st, False)
         for X, r in ((M, ref), (M.T, ref.T)):
             assert pc.max(X) == r.max() and pc.min(X) == r.min(), st
-    if dtype == "int8":  # an antisymmetric int8 holding -128: its mirror wraps (the scan answers)
+    if dtype == "int8":  # an antisymmetric int8 cannot hold -128 (its mirror does not exist)
         r = np.zeros((3, 3), np.int8)
         r[0, 1] = r[1, 0] = -128
-        M = pc._native._pack_as(pc.matrix(r), "antisymmetric", False)
-        assert pc.max(M) == 0 and pc.min(M) == -128
+        with pytest.raises(OverflowError):
+            pc._native._pack_as(pc.matrix(r), "antisymmetric", False)
     C = pc.causet(n=130, seed=2).C
     c = to_np(C).astype(np.int64)
     X, Y = C + C.T, C - C.T
@@ -8033,3 +8033,276 @@ def test_half_precision_mixed_with_a_wider_float_widens():
     assert (ch + pc.matrix(np.ones((3, 3), np.float32))).dtype == "complex_float32"
     assert (pc.matrix(np.ones((3, 3), np.float32)) + pc.matrix(np.ones((3, 3)))).dtype == "float32"
     assert (pc.matrix(h) * 1.5).dtype == "float16"  # a Python float stays weak
+
+
+
+
+def test_block_integer_results_do_not_wrap():
+    # A block result's dtype was resolved from the operands' dtypes before evaluation and the
+    # result was exported and cast as an operand in it, while the engine widens an integer
+    # result by its values (DType System §5.1): int8 blocks of 100 exported B + B as -56, B * 3
+    # as 44, B @ B as 64; -U of uint8 200 as 56; the 9th power of a block chain(100) was wrong
+    # in its elements too (the 8th, evaluated in int64, went into the next product as int32).
+    b = pc.matrix(np.full((2, 2), 100, np.int8))
+    B = pc.matrix(((b, b), (b, b)))
+    for got, want in ((B + B, 200), (B * B, 10000), (B * 3, 300), (B @ B, 40000), (-(B + B), -200)):
+        out = to_np(got)
+        assert (out == want).all() and got[3, 3] == want
+        assert out.dtype == np.dtype(got.dtype)  # evaluated: the grid reports its blocks' dtype
+    U = pc.matrix(((pc.matrix(np.full((2, 2), 200, np.uint8)),),))
+    assert (to_np(-U) == -200).all() and (to_np(U + U) == 400).all()
+    c = np.triu(np.ones((100, 100), bool), 1)
+    BC = pc.matrix(((pc.causal_matrix(c),),))
+    X = BC
+    for _ in range(8):
+        X = X @ BC
+    want = np.linalg.matrix_power(c.astype(np.int64), 9)  # largest entry 157,366,449,604
+    assert np.array_equal(to_np(X), want) and X[0, 99] == want[0, 99]
+    # Float leaves are still cast to the grid's dtype: a float32 leaf beside an int32 one (a
+    # float64 grid) computes in float64 (skipping that cast made the result float32: 2**31 + 2
+    # exported as 2**31).
+    f, i = np.ones((2, 2), np.float32), np.full((2, 2), 2**30 + 1, np.int32)
+    F = pc.matrix(((pc.matrix(f), pc.matrix(i)),))
+    assert np.array_equal(to_np(F + F), 2 * np.hstack([f.astype(np.float64), i.astype(np.float64)]))
+
+
+def test_structured_constructors_read_the_mirrored_half_of_a_structured_input():
+    # pc.symmetric / antisymmetric / hermitian compared a structured input with its transpose
+    # read through the transposed flag, which the symmetric family and C +- C.T do not read
+    # (their transpose is a factor and a conjugation): the mirrored half was read as a copy of
+    # the stored half. pc.symmetric(0.5 * (C - C.T)) returned a SymmetricMatrix;
+    # pc.hermitian(0.5j * (C - C.T)) and pc.antisymmetric(C - C.T) were refused.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = pc.causet(n=5, seed=1).C
+        d = c - c.T
+        big = pc.causet(n=400, seed=2).C  # more rows than one block of the check
+        k = np.array([[0.0, 2.0, -1.0], [-2.0, 0.0, 3.0], [1.0, -3.0, 0.0]])
+        h = np.array([[1.0, 2 + 1j], [2 - 1j, 3.0]])
+        s = np.array([[1.0, 2.0], [2.0, 3.0]])
+        inputs = [d, 0.5 * d, 0.5j * d, c + c.T, pc.materialize(d), big - big.T, big + big.T,
+                  pc.antisymmetric(k), pc.antisymmetric(k).T, pc.hermitian(h), pc.hermitian(h).T,
+                  pc.hermitian(h).conj(), pc.symmetric(s), pc.symmetric(s.astype(np.complex128)) * 1j]
+        for x in inputs:
+            v = to_np(x)  # small integers, halves and imaginary units: NumPy's checks are exact
+            for f, holds, cls in ((pc.symmetric, np.array_equal(v, v.T), pc.SymmetricMatrix),
+                                  (pc.antisymmetric, np.array_equal(v, -v.T), pc.AntiSymmetricMatrix),
+                                  (pc.hermitian, np.array_equal(v, v.conj().T), pc.HermitianMatrix)):
+                if not holds:
+                    with pytest.raises(ValueError):
+                        f(x)
+                    continue
+                got = f(x)
+                assert type(got) is cls, (f.__name__, x)
+                assert f is pc.hermitian or got.dtype == x.dtype, (f.__name__, x)
+                np.testing.assert_array_equal(to_np(got), v)
+    with pytest.raises(ValueError, match="not symmetric"):
+        pc.symmetric(0.5 * d)
+
+
+
+
+def test_rows_columns_and_slices_of_scaled_structured_views_read_structural_zeros_as_zero():
+    # Rows, columns, slices, fancy indexing and iteration of a structured matrix under an inf or
+    # nan factor read its structural zeros as nan (the stored 0 times the factor) where export
+    # and M[i, j] give 0, and an antisymmetric view's diagonal as -0.0 under a negative factor
+    # where they give +0.0; a principal window of an antisymmetric view under inf or nan raised
+    # (its nan diagonal refused). Expected: NumPy's m * f where the class stores the element, a
+    # structural zero 0 times the factor's sign (ViewValue.hpp's structural_zero), and +0.0 on
+    # an antisymmetric diagonal.
+    n = 4
+    D = pc.DiagonalMatrix(n, dtype="float64")
+    Dc = pc.DiagonalMatrix(n, dtype="complex128")
+    T = pc.TriangularMatrix(n, dtype="float32", has_diagonal=True)
+    A = pc.AntiSymmetricMatrix(n, dtype="float64")
+    for i in range(n):
+        D[i, i] = i + 1.0
+        Dc[i, i] = complex(i + 1, 1)
+        for j in range(i, n):
+            T[i, j] = 1.0 + j
+            if j > i:
+                A[i, j] = 1.0 + i
+    eye = np.eye(n, dtype=bool)
+    upper = np.triu(np.ones((n, n), dtype=bool))
+    cases = [(D, eye), (Dc, eye), (T, upper), (T.T, upper.T), (A, ~eye), (pc.identity(n), eye)]
+
+    def same(x, y):  # the same values, nan where nan, the sign of a real zero included
+        x, y = np.asarray(x), np.asarray(y)
+        np.testing.assert_array_equal(x, y)
+        np.testing.assert_array_equal(np.signbit(x.real), np.signbit(y.real))
+
+    for M, stored in cases:
+        m = to_np(M)
+        for f in (np.inf, -np.inf, np.nan, -2.0):
+            g = f if np.isfinite(f) else np.copysign(1.0, f)
+            with np.errstate(invalid="ignore"):
+                want = np.where(stored, m * f, m * g)
+            if M is A:
+                np.fill_diagonal(want, 0.0)
+            X = M * f
+            same(to_np(X), want)
+            same(np.array([[X[i, j] for j in range(n)] for i in range(n)], dtype=want.dtype), want)
+            same(np.array([to_np(X[i]) for i in range(n)]), want)
+            same(np.array([to_np(r) for r in X]), want)  # iteration: the rows
+            same(np.array([to_np(X[:, j]) for j in range(n)]).T, want)
+            same(to_np(X[0:2, 0:3]), want[0:2, 0:3])
+            same(to_np(X[[0, 2], [1, 2]]), want[[0, 2], [1, 2]])
+            # Principal windows keep the class; a computed structured result's zeros are +0.0.
+            np.testing.assert_array_equal(to_np(X[1:3, 1:3]), want[1:3, 1:3])
+            np.testing.assert_array_equal(to_np(X[::2, ::2]), want[::2, ::2])
+
+
+
+
+def test_a_scaled_causal_matrix_reads_its_empty_triangle_as_zero_under_an_infinite_factor():
+    # A lazily scaled causal matrix (0.5 * C, a view over C's bits) times inf or nan read nan at
+    # M[i, j] of its empty triangle and diagonal (the stored 0 times the factor) where export
+    # gives 0, the structural zero of every triangle (ViewValue.hpp's structural_zero).
+    n = 6
+    C = pc.causet(n, seed=3).C
+    c = to_np(C).astype(np.float64)
+    strict = np.triu(np.ones((n, n), dtype=bool), 1)
+    for M, m, stored in ((0.5 * C, 0.5 * c, strict), ((0.5 * C).T, (0.5 * c).T, strict.T)):
+        for f in (np.inf, -np.inf, np.nan):
+            with np.errstate(invalid="ignore"):
+                want = np.where(stored, m * f, m * np.copysign(1.0, f))
+            X = M * f
+            for got in (to_np(X), np.array([[X[i, j] for j in range(n)] for i in range(n)])):
+                np.testing.assert_array_equal(got, want)
+                np.testing.assert_array_equal(np.signbit(got), np.signbit(want))
+
+
+
+
+def test_a_refused_write_into_a_scaled_view_leaves_the_view_unchanged():
+    # A write into a view folds the view's factor into the storage first. The factor was
+    # cleared before the values were rewritten, so a viewed value the class refuses (a
+    # Hermitian view's diagonal (inf + 0j) * -2 = -inf + nan j; a skew-Hermitian one's under an
+    # inf factor) raised half way and the view had lost its factor: its values changed though
+    # the write failed. Every value is now checked before the first is written.
+    H = pc.HermitianMatrix(2)
+    H[:, :] = np.array([[np.inf, 2 + 1j], [2 - 1j, 3]])
+    H2 = pc.HermitianMatrix(2)
+    H2[:, :] = np.array([[1, 2 + 1j], [2 - 1j, 3]])
+    K = pc.SkewHermitianMatrix(2)
+    K[0, 1] = 1 + 1j
+    K[0, 0] = 1j
+    for V, value in ((-2.0 * H, 1 + 1j), (H2 * np.inf, 1 + 1j), (K * np.inf, 5.0)):
+        before, factor = to_np(V), V.scalar
+        with pytest.raises(ValueError, match="cannot write into this view"):
+            V[0, 1] = value
+        assert V.scalar == factor
+        np.testing.assert_array_equal(to_np(V), before)
+    # A view the class can hold is folded and written as before.
+    V = -2.0 * H2
+    V[0, 1] = 1 + 1j
+    np.testing.assert_array_equal(to_np(V), [[-2, 1 + 1j], [1 - 1j, -6]])
+
+
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_antisymmetric_times_symmetric_of_two_dtypes_keeps_a_zero_diagonal():
+    # A * S (antisymmetric times symmetric) is antisymmetric, its diagonal a structural zero.
+    # With two different float or complex dtypes and inf or nan on S's diagonal it raised
+    # "Diagonal of an antisymmetric matrix must be zero" (0 * inf = nan written through set());
+    # one dtype gave the zero.
+    pairs = (("float32", "float64"), ("float64", "float32"), ("float16", "float64"), ("float64", "float64"),
+             ("complex64", "complex128"), ("float64", "complex128"), ("complex128", "complex128"))
+    for adt, sdt in pairs:
+        for d in (np.inf, np.nan):
+            A = pc.AntiSymmetricMatrix(3, dtype=adt)
+            A[0, 1] = 1.0
+            A[1, 2] = -2.0
+            S = pc.SymmetricMatrix(3, dtype=sdt)
+            S[0, 0] = d
+            S[0, 1] = 2.0
+            S[1, 2] = 0.5
+            S[2, 2] = 3.0
+            with np.errstate(invalid="ignore"):
+                want = to_np(A).astype(np.complex128) * to_np(S).astype(np.complex128)
+            np.fill_diagonal(want, 0.0)
+            for R in (A * S, S * A):
+                assert isinstance(R, pc.AntiSymmetricMatrix), (adt, sdt)
+                np.testing.assert_array_equal(to_np(R).astype(np.complex128), want, err_msg=f"{adt} {sdt} {d}")
+
+
+def test_matrix_power_exact_when_only_an_intermediate_power_passes_64_bits():
+    # matrix_power squared through matmul, whose exact integer products raised OverflowError when
+    # an intermediate power passed 64 bits although the result fits: C^32 of a 70-element chain
+    # holds binom(68, 31) ~ 2.8e19 at its corner, while C^68 is at most 68 and C^70 is zero.
+    import math
+
+    from pycauset import synthetic
+
+    n = 70
+
+    def chain_power(k):  # exact: the chains of k steps from i to j in a total order
+        return np.array([[math.comb(j - i - 1, k - 1) if j - i >= k else 0 for j in range(n)]
+                         for i in range(n)], dtype=object)
+
+    C = synthetic.chain(n).C
+    for k in (42, 48, 60, 68, 69, 70, 100):
+        P = pc.matrix_power(C, k)
+        assert isinstance(P, pc.TriangularMatrix)
+        np.testing.assert_array_equal(to_np(P).astype(object), chain_power(k))
+    with pytest.raises(OverflowError):
+        pc.matrix_power(C, 29)  # binom(68, 28) ~ 1.0e19 passes int64, the path counts' dtype
+    U = pc.matrix(np.triu(np.ones((n, n), np.uint8), 1))  # unsigned: uint64 holds up to 2^64 - 1
+    P = pc.matrix_power(U, 40)  # binom(68, 39) ~ 1.4e19
+    assert P.dtype == "uint64"
+    np.testing.assert_array_equal(to_np(P).astype(object), chain_power(40))
+    # A dense non-negative matrix that is not nilpotent, past the bound: exact against object ints.
+    rng = np.random.default_rng(0)
+    A = np.triu(rng.integers(0, 3, size=(12, 12)), 1) + np.eye(12, dtype=np.int64)
+    exact = np.linalg.matrix_power(A.astype(object), 20)
+    np.testing.assert_array_equal(to_np(pc.matrix_power(pc.matrix(A), 20)).astype(object), exact)
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+@pytest.mark.parametrize("vdt", [np.int32, np.int64, np.uint32, np.float64])
+def test_half_structured_matrix_times_a_wide_vector_is_computed_in_double(dt, vdt):
+    # A float16 / complex_float16 structured matrix @ a float64 or 32 / 64-bit integer vector is
+    # float64 / complex128 (NumPy's dtype), but the half kernel read the vector in single
+    # precision: 2**24 + 1 came out 2**24 (the dense class was right).
+    big = 2**24 + 1
+    x = pc.vector(np.array([3, big], vdt))
+    S = pc.SymmetricMatrix(2, dtype=dt)
+    S[0, 1] = 1.0
+    T = pc.TriangularMatrix(2, dtype=dt)
+    T[0, 1] = 1.0
+    assert to_np(S @ x).tolist() == [big, 3]
+    assert to_np(x @ S).tolist() == [big, 3]
+    assert to_np(T @ x).tolist() == [big, 0]
+    assert to_np(x @ T).tolist() == [0, 3]
+    assert (S @ pc.vector(np.array([3, 100], np.int8))).dtype == dt  # a half result keeps the half kernel
+
+
+def test_complex_order_with_a_nan_imaginary_part_is_numpys():
+    # <, <=, >, >= of complex values with a nan imaginary part: the real parts decided
+    # ((1 + nan j) < 2 was True); NumPy lets them decide only when neither imaginary part is nan.
+    n = np.array([complex(np.inf, np.nan), complex(1, np.nan), complex(-5, np.nan), complex(2, np.nan), 3 + 0j, 2 + 1j])
+    o = np.array([2, complex(2, np.nan), 1 + 0j, complex(2, np.nan), complex(1, np.nan), 2 + 0j])
+    with np.errstate(invalid="ignore"):
+        for op in (operator.lt, operator.le, operator.gt, operator.ge):
+            assert to_np(op(pc.vector(n), 2)).tolist() == op(n, 2).tolist()
+            assert to_np(op(pc.vector(n), pc.vector(o))).tolist() == op(n, o).tolist()
+            a, b = n.reshape(2, 3), o.reshape(2, 3)
+            assert to_np(op(pc.matrix(a), pc.matrix(b))).tolist() == op(a, b).tolist()
+            c64 = a.astype(np.complex64)
+            assert to_np(op(pc.matrix(c64), 2)).tolist() == op(c64, 2).tolist()
+
+
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64"])
+def test_antisymmetric_constructor_refuses_the_value_without_a_negative(dtype):
+    # pc.antisymmetric(array) stored the dtype's most negative value (NumPy's wrapping -A finds
+    # [[0, -128], [-128, 0]] antisymmetric in int8), which an element write refuses: the
+    # mirrored element read -128 in an export and +128 in A - 1.
+    low = np.iinfo(dtype).min
+    a = np.array([[0, 1, low], [-1, 0, 2], [low, -2, 0]], dtype=dtype)
+    for x in (a, pc.matrix(a)):
+        with pytest.raises(OverflowError):
+            pc.antisymmetric(x)
+    b = a.copy()
+    b[0, 2], b[2, 0] = low + 1, -(low + 1)
+    np.testing.assert_array_equal(to_np(pc.antisymmetric(b)), b)

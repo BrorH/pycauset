@@ -767,6 +767,28 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
         if constexpr (std::is_same_v<E, bool>) {
             throw std::logic_error("bit matrix carries a scale factor");
         } else if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
+            // All or nothing: a viewed value the class refuses (a Hermitian view's diagonal under
+            // an infinite element or factor, (inf + 0j) * -2 = -inf + nan j) raised half way
+            // through the loop below, the factor already cleared: the view's values changed
+            // though the write failed. Every value the class could refuse is checked first: the
+            // diagonal, and every element of a signed integer antisymmetric matrix (the dtype's
+            // most negative value has no mirror).
+            if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
+                const bool every_element = std::is_integral_v<E> && std::is_signed_v<E> && typed.is_antisymmetric();
+                const uint64_t n = typed.rows();
+                for (uint64_t i = 0; i < n; ++i) {
+                    for (uint64_t j = i; j < (every_element ? n : i + 1); ++j) {
+                        if (!stored(i, j)) continue;
+                        try {
+                            typed.check(i, j, viewed_element(typed, i, j, s, conj));
+                        } catch (const std::invalid_argument& e) {
+                            throw py::value_error("cannot write into this view of a " + describe(mat) + ": its value at (" +
+                                                  std::to_string(i) + ", " + std::to_string(j) + ") is not one the class can hold (" +
+                                                  e.what() + "); the view is unchanged (write into a dense copy)");
+                        }
+                    }
+                }
+            }
             // In place, one pass: get / set read and write stored values, `stored` visits each
             // storage cell once, and the factor is the captured `s`, so each cell is read before
             // it is rewritten. (All values were collected first in a vector of tuples: 4x the
@@ -921,6 +943,11 @@ E chunk_value(const ValueChunk& c, size_t t) {
 }
 
 // Reads positions [k0, k1) of `sel` from any matrix through its view (the one view rule).
+// Integers exactly (wrapping integer factors); floats and complex values through the class's
+// own element reader, which knows the elements the class does not store: a structural zero is
+// 0 under an infinite or nan factor (ViewValue.hpp's structural_zero) and an antisymmetric
+// diagonal +0.0. The stored value times the factor read (identity(3) * inf)[1] as
+// [nan, inf, nan] where export and M[1, 0] give 0, and (A * -2.0)[1] with a -0.0 diagonal.
 inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0, uint64_t k1, ValueChunk& out) {
     out.ints.clear();
     out.values.clear();
@@ -933,14 +960,10 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
             const auto [i, j] = sel.at(k);
             if constexpr (std::is_same_v<E, bool>) {
                 out.ints.push_back(typed.get(i, j) ? 1 : 0);  // bit matrices carry no factor
+            } else if constexpr (std::is_integral_v<E>) {
+                out.ints.push_back(static_cast<int64_t>(viewed_element(typed, i, j, s, conj)));
             } else {
-                const auto v = viewed_element(typed, i, j, s, conj);
-                using V = std::decay_t<decltype(v)>;
-                if constexpr (std::is_integral_v<V>) out.ints.push_back(static_cast<int64_t>(v));
-                else if constexpr (std::is_same_v<V, std::complex<double>> || std::is_same_v<V, std::complex<float>> ||
-                                   std::is_same_v<V, pycauset::complex_half>)
-                    out.values.emplace_back(static_cast<std::complex<double>>(v));
-                else out.values.emplace_back(static_cast<double>(v), 0.0);
+                out.values.push_back(mat.get_element_as_complex(i, j));
             }
         }
     });

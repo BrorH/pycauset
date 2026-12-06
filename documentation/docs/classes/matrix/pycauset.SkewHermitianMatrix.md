@@ -10,7 +10,10 @@ the upper triangle; writing `A[i, j]` also sets `A[j, i] = -conj(value)`. Comple
 [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]].
 
 Writing a diagonal element with a non-zero real part raises `ValueError`. `A.T` is
-`-A.conj()` and `A.H` is `-A` (both O(1) views).
+`-A.conj()` and `A.H` is `-A` (both O(1) views). A write into a scaled view (`V = A * 2.0`)
+first stores the view's values; where one of them is not skew-Hermitian (`1j` on the diagonal
+times an `inf` factor is NumPy's complex product, `nan + inf j`), the write raises `ValueError`
+and the view is left unchanged.
 
 ## Results that keep a structure
 
