@@ -10632,3 +10632,24 @@ def test_pickle_and_copy_keep_a_scaled_integer_identitys_dtype():
                 assert np.array_equal(np.asarray(r), np.asarray(V))
     R = -pc.IdentityMatrix(2, 4, dtype="int32")
     assert pickle.loads(pickle.dumps(R)).dtype == "int32"
+
+
+@pytest.mark.parametrize("dt", ["complex128", "complex64"])
+def test_a_hermitian_diagonal_times_zero_follows_the_stored_value_rule(dt):
+    # VERIFY 217 (maintainer: one standard): a structural zero times anything is 0, a stored value
+    # follows NumPy. A Hermitian diagonal's real part is stored: inf * 0 is nan, as `H * nan` and
+    # `M * 0` of every other class; its imaginary part is the structural zero (24b). It read 0.
+    H = pc.HermitianMatrix(2, dt)
+    H[0, 0] = np.inf
+    H[0, 1] = 1 + 1j
+    S = pc.SkewHermitianMatrix(2, dt)
+    S[0, 0] = complex(0, np.inf)
+    with np.errstate(all="ignore"):
+        for k in (0, 0.0, -0.0, False):
+            V = H * k
+            for z in (np.asarray(V)[0, 0], V[0, 0], np.asarray(V.copy())[0, 0], np.asarray(pc.diagonal(V))[0]):
+                assert np.isnan(z.real) and z.imag == 0, (k, z)
+            assert np.asarray(V)[1, 1] == 0 and np.asarray(V)[0, 1] == 0
+            W = k * S
+            for z in (np.asarray(W)[0, 0], W[0, 0]):
+                assert z.real == 0 and np.isnan(z.imag), (k, z)

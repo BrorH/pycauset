@@ -141,17 +141,22 @@ inline std::complex<double> structural_zero(std::complex<double> s, bool conj) {
 }
 
 // The diagonal of a Hermitian matrix is real (skew-Hermitian: imaginary): its value under the
-// view is that number times the factor (conjugated or not), and a part of the factor that is 0
-// gives a 0 part, a structural zero (maintainer decision 24b, R1.md): the complex product gives
-// 0 * inf = nan there (inf + 0i times 2 is inf + nan i in NumPy). `z` is the view rule's value of
-// the stored diagonal element; only a nan part over a zero part of the factor is changed.
-// Complex infinities in the factor are not handled (not R1).
+// view is that number times the factor (conjugated or not). The part the complex product gets
+// from the diagonal's unstored part is a structural zero (maintainer decision 24b, R1.md): a
+// real factor's 0 imaginary part, or an imaginary factor's 0 real part, gives a 0 part, where
+// the complex product gives 0 * inf = nan (inf + 0i times 2 is inf + nan i in NumPy). The stored
+// part times the factor follows NumPy as every stored value does: a real factor 0 times an inf
+// diagonal is nan + 0i (it read 0, VERIFY 217), as `H * nan` and `M * 0` of every other class.
+// `z` is the view rule's value of the stored diagonal element; only a nan part over a zero part
+// of the factor is changed. Complex infinities in the factor are not handled (not R1).
 template <typename C>
 PYCAUSET_VIEW_INLINE C hermitian_diagonal(C z, std::complex<double> s, bool skew) {
     const double from_re = skew ? s.imag() : s.real();  // the factor's part the real part comes from
     const double from_im = skew ? s.real() : s.imag();
-    if (from_re == 0.0 && std::isnan(z.real())) z.real(0);
-    if (from_im == 0.0 && std::isnan(z.imag())) z.imag(0);
+    // A real factor's real part (s itself) is no structural zero: d * s is the stored part's value.
+    const bool re_is_value = !skew && s.imag() == 0.0, im_is_value = skew && s.imag() == 0.0;
+    if (from_re == 0.0 && !re_is_value && std::isnan(z.real())) z.real(0);
+    if (from_im == 0.0 && !im_is_value && std::isnan(z.imag())) z.imag(0);
     return z;
 }
 

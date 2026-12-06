@@ -49,18 +49,17 @@ setitem through the matrix path (bind_vector.cpp: dot / matmul with transposed v
 (LinearAlgebra.cpp), identity products by value bounds, the CpuSolver norm fallback, the
 ScalarOps antisymmetric zeroing, fold guard and `weak_scalar_rounded`, `identity_as`
 (Conversions.cpp), the ellipsis in matrix_indexing.hpp, `weak_scalar` (numpy_import.hpp),
-the symmetric-pair compare via `view_value` (CompareKernels.hpp: several units). Earlier
+the symmetric-pair compare via `view_value` (CompareKernels.hpp: several units), the
+`hermitian_diagonal` rule (ViewValue.hpp: every unit). Earlier
 session-18 items not yet built there: fast_subscript.hpp, Gather.cpp, MemoryMapper, the
 complex `sum(axis)`, the solve changes, the transpose binding / PyIndex, the Hermitian
 ScalarKernels / CpuElementwiseKernels changes. Known Windows items: the wheel-only complex64
 astype failure, the flaky element-access timing test, inv's slowdown under the reserve.
 
 ## 5. Questions for the maintainer
-- **217**: Hermitian / skew-Hermitian `* 0` reads 0 on a diagonal holding inf (24b's rule; NumPy
-  nan + nan j). Keep (and document) or follow NumPy?
 - **128** (proposal in VERIFY), **94**, **77**: see their rows.
-- Decisions applied this session (document if not yet in R1.md §8): a causal matrix's stored
-  False bits follow NumPy (False x inf = nan), structural zeros do not; `v.T @ w.T` raises
+- Decisions applied this session (the zero / infinity standard is in R1.md §8; the others
+  are not yet): `v.T @ w.T` raises
   (NumPy's (1, n) @ (1, m)); `pc.dot` with a `v.T` operand is `matmul`; a Python scalar is
   weak (rounded to a float32 / float16 operand's precision where NumPy 2 does: comparisons;
   arithmetic only where the rounding leaves the range, otherwise the documented last digit).

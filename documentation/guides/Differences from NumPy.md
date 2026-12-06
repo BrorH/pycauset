@@ -67,7 +67,8 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 * **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not
-  stored is a structural zero, as the empty part of a triangle.
+  stored is a structural zero, as the empty part of a triangle; the stored part follows NumPy,
+  so `H * 0` reads `nan + 0j` there (`inf * 0`, as `M * 0` of any class).
 * **An antisymmetric matrix's lower triangle is the negated upper one**, so it reads `-0.0` below
   a stored `0.0`: `A - A.T` and `pc.antisymmetric(a)` have `-0.0` where NumPy's `a - a.T` has
   `0.0` (skew-Hermitian matrices likewise). Values are equal; only `np.signbit` and `1 / x`
