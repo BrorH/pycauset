@@ -4001,3 +4001,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   tools/build.sh deletes it. CI on a56749ab green (Linux, Windows, sanitizers, both wheels); the
   Linux wheel's module exports `PyInit__pycauset` alone (nm -D in WSL), 2.7 + 20.4 MB -> 21.9 MB
   (stripped already: little to gain there), the wheel 15.2 -> 14.9 MB.
+- **Checks on the one-module build (a56749ab, Windows, light background runs)**: `PYCAUSET_LONG=1`
+  test_explicit_reads 18 passed (n = 120,000 both routes identical); `pytest tests/scale` 132
+  passed (8 min 52 s); `python -m tests.atlas.large` 25,386 cells: ok 16,581, unavailable 7,719,
+  raises (as NumPy) 1,086, **no wrong cell**, the same counts as on 92f8105 (29 min, below-normal
+  priority). The n = 10^6 benchmark rerun did not run: C: had 45.6 GB free (105 GB earlier the
+  same day; no visible file accounts for it: shadow storage suspected, unchecked without admin).
+- **Round 18 (round18c) paused for the usage limit**: 134 agents done (five testers, all their
+  skeptics), the medium tester and the scale phase left; resume with resumeFromRunId
+  wf_191605f2-2b2. The medium tester again left a `timeout ... python big2.py` relaunch loop
+  behind (a bash parent outliving the agent): stopped by hand. Next rounds: tell testers to run
+  no shell loops at all, and check for orphans after every stop.
