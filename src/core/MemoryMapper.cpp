@@ -322,6 +322,18 @@ void MemoryMapper::open_file(bool create_new) {
 
     if (create_new) {
         if (hFile_ != INVALID_HANDLE_VALUE) {
+            // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
+            // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
+            ULARGE_INTEGER avail{};
+            const std::filesystem::path dir =
+                std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())).parent_path();
+            if (GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
+                static_cast<unsigned long long>(total_required_size) > avail.QuadPart) {
+                CloseHandle(hFile_);
+                hFile_ = INVALID_HANDLE_VALUE;
+                backing_size_failed(filename_, total_required_size, true,
+                                    "the disk has " + std::to_string(avail.QuadPart) + " bytes free");
+            }
             if (!SetFilePointerEx(hFile_, liSize, NULL, FILE_BEGIN)) {
                 CloseHandle(hFile_);
                 throw std::runtime_error("Failed to set file pointer");
@@ -332,9 +344,13 @@ void MemoryMapper::open_file(bool create_new) {
                 const DWORD err = GetLastError();
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
+                // ERROR_INVALID_PARAMETER: the only parameter is the size, past the file system's limit.
                 const bool full = err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
-                backing_size_failed(filename_, total_required_size, full,
-                                    full ? std::string("the disk is full") : "Windows error " + std::to_string(err));
+                const bool too_big = err == ERROR_INVALID_PARAMETER || err == ERROR_FILE_TOO_LARGE;
+                backing_size_failed(filename_, total_required_size, full || too_big,
+                                    full ? std::string("the disk is full")
+                                    : too_big ? std::string("past the file system's largest file")
+                                              : "Windows error " + std::to_string(err));
             }
             // No SetFileValidData: in an elevated process it marked the new file valid without
             // zeroing it, so the file showed whatever was on the disk (other files' deleted
