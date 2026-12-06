@@ -81,6 +81,33 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
                                    uint64_t cols,
                                    size_t offset,
                                    bool create_new) {
+    // VERIFY 54: the callers' byte counts are 64-bit products, which wrapped for shapes past
+    // 2^64 bytes (pc.zeros((2**61,)) allocated 0 bytes; reads were garbage, a write crashed).
+    // The stored elements times their size, in double (ample at this bound), stay below
+    // NumPy's limit, 2^63 bytes, or the shape is refused with NumPy's ValueError.
+    if (create_new) {
+        using S = pycauset::Structure;
+        using D = pycauset::DataType;
+        double bits = 64;
+        switch (data_type) {
+            case D::BIT: bits = 1; break;
+            case D::INT8: case D::UINT8: bits = 8; break;
+            case D::INT16: case D::UINT16: case D::FLOAT16: bits = 16; break;
+            case D::INT32: case D::UINT32: case D::FLOAT32: case D::COMPLEX_FLOAT16: bits = 32; break;
+            case D::COMPLEX_FLOAT64: bits = 128; break;
+            default: break;
+        }
+        const double r = static_cast<double>(rows), c = static_cast<double>(cols);
+        double elements = r * c;
+        if (structure == S::IDENTITY || structure == S::UNIT_VECTOR) elements = 0;
+        else if (structure == S::DIAGONAL) elements = r < c ? r : c;
+        else if (structure == S::TRIANGULAR || structure == S::SYMMETRIC || structure == S::ANTISYMMETRIC ||
+                 structure == S::HERMITIAN || structure == S::SKEW_HERMITIAN) elements = r * r / 2;
+        if (elements * bits / 8 >= 9223372036854775808.0) {
+            throw std::invalid_argument(
+                "array is too big; `arr.size * arr.dtype.itemsize` is larger than the maximum possible size.");
+        }
+    }
     uint64_t final_size = size_in_bytes;
     if (final_size < min_size_bytes) {
         final_size = min_size_bytes;

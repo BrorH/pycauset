@@ -199,6 +199,21 @@ def _method_diagonal(self: Any, offset: int = 0, axis1: int = 0, axis2: int = 1)
 
 
 
+def name_read_only_properties() -> None:
+    """Give the bound classes' read-only properties their names: a property bound from a lambda
+    is nameless (or "<lambda>"), so `A.T = 1` said "property '' of 'DenseMatrix' object has no setter" (VERIFY
+    155). Python 3.13 reads the name from the property; older versions name it their own way."""
+    for cls in vars(_native).values():
+        if not isinstance(cls, type):
+            continue
+        for name, attr in vars(cls).items():
+            if isinstance(attr, property) and getattr(attr, "__name__", name)[:1] in ("", "<"):
+                try:
+                    attr.__name__ = name
+                except (AttributeError, TypeError):  # Python < 3.13: no settable name
+                    return
+
+
 def install() -> None:
     matrix_base, vector_base = _native.MatrixBase, _native.VectorBase
     # The native __setitem__ takes every key and value itself (NumPy scalars included; cast
@@ -225,3 +240,4 @@ def install() -> None:
         cls.save = save
     matrix_base.conjugate = matrix_base.conj  # NumPy's two names, one code path
     matrix_base.diagonal = _method_diagonal
+    name_read_only_properties()  # last: the wrappers above install new properties

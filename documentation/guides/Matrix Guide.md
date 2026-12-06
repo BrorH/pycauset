@@ -116,6 +116,12 @@ column.
 `get_block(r, c)` and `set_block(r, c, block)` take negative indices from the end; out of range
 is `IndexError`.
 
+A grid holds its blocks by reference, unlike the rule "views are values" for single matrices:
+`get_block(0, 0)` is the matrix you passed, a write into it shows in the grid, in every slice of
+the grid and in `copy.copy(BM)`, and a slice taken before a `set_block` keeps the old block.
+`copy.copy(BM)` shares the grid itself (a `set_block` on one shows in the other); `copy.deepcopy`
+and pickling give an independent grid.
+
 ### Operations, laziness, and slicing
 
 - “Once block, always block”: `@`, `+`, `-`, `*`, `/` (with a matrix or a scalar), `-A`, `A.T`,

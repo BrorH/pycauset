@@ -84,6 +84,10 @@ C = A + B
 D = B + A
 ```
 
+NumPy's in-place operators on an ndarray (`B += A`, `-=`, `*=`, `@=`) raise `TypeError`: NumPy
+runs them as ufuncs writing into `B`, and PyCauset objects take no part in NumPy's ufuncs. Write
+`B = B + A`, or `B += np.asarray(A)` to keep the ndarray.
+
 ## Converting PyCauset Objects to NumPy
 
 All `pycauset` Matrix and Vector classes implement the NumPy array protocol (`__array__`). This means you can pass any `pycauset` object directly to `np.array()` or any function that expects an array-like object.

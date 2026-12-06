@@ -66,7 +66,8 @@ class MatrixBase:
         obj : matrix, vector, BlockMatrix or CausalSet
             The object to save.
         path : str or Path
-            The file.
+            The file. Missing directories on the way to it are created (NumPy's `np.save` raises
+            FileNotFoundError there).
 
         Notes
         -----
@@ -394,7 +395,8 @@ class VectorBase:
         obj : matrix, vector, BlockMatrix or CausalSet
             The object to save.
         path : str or Path
-            The file.
+            The file. Missing directories on the way to it are created (NumPy's `np.save` raises
+            FileNotFoundError there).
 
         Notes
         -----

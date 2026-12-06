@@ -9852,3 +9852,48 @@ def test_tester_h_argument_errors_are_numpys_not_the_bindings():
     with pytest.raises(TypeError):
         vis._subset(10, 2.5, False, "plot_hasse")
     assert vis._subset(10, 20, False, "plot_hasse") == (None, "")
+
+
+@pytest.mark.parametrize("make", [lambda: pc.symmetric(np.eye(3)), lambda: pc.hermitian(np.eye(3) + 0j),
+                                  lambda: pc.antisymmetric(np.array([[0.0, 1.0], [-1.0, 0.0]]))])
+def test_a_closed_symmetric_family_matrix_raises_instead_of_crashing(make):
+    """VERIFY 55: element reads, writes and str() of a closed Symmetric / Hermitian /
+    AntiSymmetric matrix read freed storage (an access violation)."""
+    s = make()
+    s.close()
+    for f in (lambda: s[0, 1], lambda: s.__setitem__((0, 1), 1), lambda: str(s), lambda: s.T[0, 1]):
+        with pytest.raises(ValueError, match="closed"):
+            f()
+
+
+@pytest.mark.parametrize("make", [lambda: pc.zeros((2**61,)), lambda: pc.zeros((2**60, 2)),
+                                  lambda: pc.DiagonalMatrix(2**61), lambda: pc.zeros((2**32, 2**32), dtype="int8")])
+def test_a_shape_past_two_to_the_63_bytes_is_refused(make):
+    """VERIFY 54: the byte count wrapped past 2**64: pc.zeros((2**61,)) was accepted with no
+    storage; reads were garbage and a write crashed. NumPy's ValueError now."""
+    with pytest.raises(ValueError, match="too big"):
+        make()
+
+
+@pytest.mark.parametrize("view", [lambda a: a.T, lambda a: a.H])
+def test_eigvals_after_the_transpose_is_a_fresh_answer(view):
+    """VERIFY 152: once eigvals(A.T) was cached, eigvals(A) of a general matrix came back in A.T's
+    order (LAPACK orders a matrix and its transpose differently); the other way round too."""
+    a = np.random.default_rng(0).standard_normal((4, 4))
+    A = pc.matrix(a)
+    pc.eigvals(view(A))
+    np.testing.assert_array_equal(np.asarray(pc.eigvals(A)), np.asarray(pc.eigvals(pc.matrix(a))))
+    B = pc.matrix(a)
+    pc.eigvals(B)
+    np.testing.assert_array_equal(np.asarray(pc.eigvals(B.T)), np.asarray(pc.eigvals(pc.matrix(a.T.copy()))))
+
+
+def test_read_only_properties_name_themselves():
+    """VERIFY 155: assigning to A.T, A.shape or A.dtype said "property '' of ... has no setter"."""
+    import sys
+    A = pc.matrix([[1.0]])
+    for name in ("T", "H", "shape", "dtype"):
+        with pytest.raises(AttributeError) as e:
+            setattr(A, name, 1)
+        if sys.version_info >= (3, 13):
+            assert f"'{name}'" in str(e.value)

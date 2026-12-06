@@ -9,7 +9,8 @@
 //   slogdet         sign (r/|r|)^n conj?(s0), log n log|r| + l0
 //   norm            |r| * v0 (ord 1 and inf swap under a transposition)
 //   matrix_rank     v0 (NumPy's default tolerance only: an explicit one is absolute)
-//   eigvals         r * conj?(lambda0), in lambda0's order
+//   eigvals         r * conj?(lambda0), in lambda0's order; a transposition only where the class
+//                   makes S symmetric or Hermitian (symmetric, Hermitian, diagonal, identity)
 //   eigvalsh        r * lambda0 for a real r (reversed for r < 0); a transposition only where the
 //                   class makes S Hermitian (symmetric, Hermitian, diagonal, identity), as eigvalsh
 //                   reads one triangle
@@ -192,6 +193,13 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
             d == DataType::COMPLEX_FLOAT32)
             return std::nullopt;
     }
+    // A transposition keeps the eigenvalues but not LAPACK's order of them (nor their last bits),
+    // so eigvals derives across one only where the class makes the matrix its own transpose up to
+    // conjugation (VERIFY 152: eigvals(A) answered in A.T's order once eigvals(A.T) was asked).
+    if (rule == Rule::Eigvals && rel.tau && b.structure != Structure::SYMMETRIC &&
+        b.structure != Structure::HERMITIAN && b.structure != Structure::DIAGONAL &&
+        b.structure != Structure::IDENTITY)
+        return std::nullopt;
     if (rule == Rule::Eigvalsh) {
         if (rel.r.imag() != 0.0) return std::nullopt;
         if (rel.tau && b.structure != Structure::SYMMETRIC && b.structure != Structure::HERMITIAN &&

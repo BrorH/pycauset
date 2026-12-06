@@ -55,7 +55,7 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
   |---|---|---|
   | slogdet / det | logabs + n log abs(s); sign · (s/abs(s))^n, conjugated if conj | rounding of one multiply |
   | trace, sum | s · value (conj) | rounding of one multiply |
-  | eigvals, eigvalsh | s · λ (conj); eigvalsh: sorted, sign flip reverses order | per-element multiply |
+  | eigvals, eigvalsh | s · λ (conj); eigvalsh: sorted, sign flip reverses order; a transposition only for symmetric / Hermitian / diagonal / identity classes (VERIFY 152) | per-element multiply |
   | svdvals, norm 2 / fro / nuc / 1 / inf | abs(s) · value (1 and inf swap under transpose) | per-element multiply |
   | matrix_rank, cond | unchanged for s ≠ 0 | exact |
 

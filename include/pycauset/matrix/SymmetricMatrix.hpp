@@ -140,7 +140,7 @@ public:
             std::swap(i, j);
             value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
         }
-        T* ptr = reinterpret_cast<T*>(static_cast<uint8_t*>(mapper_->get_data()) + get_row_offset(i) +
+        T* ptr = reinterpret_cast<T*>(static_cast<uint8_t*>(this->require_mapper()->get_data()) + get_row_offset(i) +
                                       (j - i) * sizeof(T));
         *ptr = value;
     }
@@ -149,7 +149,7 @@ public:
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const bool lower = i > j;
         if (lower) std::swap(i, j);
-        const T* ptr = reinterpret_cast<const T*>(static_cast<const uint8_t*>(mapper_->get_data()) +
+        const T* ptr = reinterpret_cast<const T*>(static_cast<const uint8_t*>(this->require_mapper()->get_data()) +
                                                   get_row_offset(i) + (j - i) * sizeof(T));
         return lower ? mirror(*ptr) : *ptr;
     }

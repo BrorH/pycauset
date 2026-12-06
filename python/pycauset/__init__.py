@@ -195,6 +195,7 @@ UnitVector = _native.UnitVector
 _settings.init()
 _methods.install()
 
+
 # Alias for IdentityMatrix
 I = _native.IdentityMatrix  # noqa: E741 (public identity alias, NumPy convention)
 

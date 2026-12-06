@@ -365,9 +365,13 @@ def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
     # Transposition: the same answers, bit for bit (det(A.T) = det(A), norm_1(A.T) = norm_inf(A)).
     assert complex(pc.determinant(A.T)) == det
     assert float(pc.norm(A.T, np.inf)) == float(pc.norm(A, 1))
-    np.testing.assert_array_equal(np.asarray(pc.eigvals(A.T)), ev)
     np.testing.assert_array_equal(np.asarray(pc.inv(A.T)), inv.T)
-    assert _hits() >= before + 4
+    assert _hits() >= before + 3
+    # eigvals is not derived through a transposition of a general matrix: LAPACK orders A.T's
+    # eigenvalues differently (VERIFY 152); A.T's answer is a fresh one.
+    np.testing.assert_array_equal(np.asarray(pc.eigvals(A.T)), np.asarray(pc.eigvals(pc.matrix(a.T.copy()))))
+    assert sorted(np.asarray(pc.eigvals(A.T)), key=lambda x: (x.real, x.imag)) == pytest.approx(
+        sorted(ev, key=lambda x: (x.real, x.imag)), rel=1e-10)
     # Complex factors on complex storage (a real matrix times a complex number is new storage).
     z = a + 0.5j * rng.standard_normal((40, 40))
     Z = pc.matrix(z)
@@ -390,7 +394,8 @@ def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
                                    rtol=1e-10, atol=1e-10)
         np.testing.assert_allclose(np.asarray(pc.svdvals(X)), np.linalg.svd(x, compute_uv=False), rtol=1e-12)
         np.testing.assert_allclose(np.asarray(pc.inv(X)), np.linalg.inv(x), rtol=1e-12, atol=1e-14)
-        assert _hits() >= before + 10  # every one derived, none computed
+        # every one derived, none computed, except eigvals through a transposition (VERIFY 152)
+        assert _hits() >= before + (9 if X.is_transposed() else 10)
         assert complex(pc.determinant(X)) == complex(pc.determinant(X))  # cached: the same bits again
     _ = sl, sv
     # A write drops the records with every other entry.

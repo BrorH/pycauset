@@ -241,8 +241,10 @@ without recomputing, where the quantity follows from it: with `det(A)` stored,
 `det(2.5 * A)` is `2.5**n * det(A)`, `pc.eigvals(-1j * A)` is `-1j * eigvals(A)` (in the
 same order; for a complex128 `A`, whose multiple is a view), `pc.inv(A.T)` is a transposed view of the stored inverse and `pc.norm(A.T, 1)` is
 `pc.norm(A, np.inf)`. This covers `determinant`, `slogdet`, `trace`, `sum`, matrix norms,
-`matrix_rank` (default tolerance), `eigvals`, `eigvalsh` (real factors; reversed for a negative
-one; a transposition only for symmetric, Hermitian, diagonal and identity matrices),
+`matrix_rank` (default tolerance), `eigvals` and `eigvalsh` (`eigvalsh` with real factors,
+reversed for a negative one; both through a transposition only for symmetric, Hermitian,
+diagonal and identity matrices: LAPACK orders a general matrix's eigenvalues and its
+transpose's differently),
 `svdvals` and `inv`, and the closures of a causal matrix (`0.5j * (C - C.T)`,
 `C - C.T`, `0.5 * (C - C.T)` are one pattern times a factor). float64 and complex128 views
 share values; integer and bool views share only through a transposition, and float16, float32
