@@ -4700,9 +4700,10 @@ def test_principal_windows_in_bulk_and_bit_scatter_by_rows():
         np.testing.assert_allclose(np.asarray(pc.vector(x) @ C), x @ c, rtol=1e-12)
         y = x.copy()
         y[1] = np.inf
-        # The bit kernels sum over set bits (a zero of C adds nothing, as before; NumPy's dense
-        # product makes inf * 0 nan): the lane path keeps that for a non-finite x.
-        want = np.where(c, y[:, None], 0.0).sum(axis=0)
+        # A stored False times inf is nan (NumPy), the empty triangle's zeros are structural
+        # (skipped): VERIFY 194 (the bit kernels had skipped every zero of C).
+        with np.errstate(all="ignore"):
+            want = np.where(np.tril(np.ones((n, n), bool)), 0.0, y[:, None] * c).sum(axis=0)
         np.testing.assert_array_equal(np.asarray(pc.vector(y) @ C), want)
 
 
@@ -10407,3 +10408,35 @@ def test_an_antisymmetric_matrix_times_inf_or_nan_keeps_a_zero_diagonal_whatever
             for k in (np.inf, -np.inf, np.nan, np.float32(np.inf), complex(np.inf, 0)):
                 for R in (X * k, k * X):
                     assert np.all(np.asarray(R).diagonal() == 0), (X, k)
+
+
+def test_a_vector_with_inf_or_nan_meets_every_matrix_by_numpys_rule_and_the_structural_zero():
+    # VERIFY 194 / 192 / 195 (matrix-vector products): the bit kernels added the set bits' x_j
+    # only (a causal matrix's False bits skipped inf / nan), dense bool times float16 too, a
+    # scaled causal view took a third route, `0 * A @ v` and `(0 * v) @ A` applied the factor
+    # after BLAS (0 for nan). Now: NumPy's value on the export, a structural zero's terms skipped.
+    rng = np.random.default_rng(194)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for n in (1, 3, 17, 65):
+            c = np.triu(rng.random((n, n)) < 0.5, 1)
+            C = pc.causal_matrix(c)
+            Sc = ~np.triu(np.ones((n, n), bool), 1)
+            D = pc.diag(rng.integers(-2, 3, n).astype(float))
+            Sd = ~np.eye(n, dtype=bool)
+            Bd = rng.random((n, n)) < 0.5
+            cases = [(C, Sc), (1.0 * C, Sc), (3 * C, Sc), (C - C.T, np.eye(n, dtype=bool)), (C.T, Sc.T),
+                     (D, Sd),
+                     (pc.matrix(Bd), np.zeros((n, n), bool)),
+                     (0.0 * pc.matrix(rng.random((n, n))), np.zeros((n, n), bool))]
+            for M, S in cases:
+                for vdt in ("float64", "float32", "float16"):
+                    x = rng.integers(-3, 4, n).astype(float)
+                    x[rng.choice(n, max(1, n // 4), replace=False)] = rng.choice([np.inf, -np.inf, np.nan])
+                    for g in (1, 0):
+                        v = pc.vector(x.astype(vdt), dtype=vdt)
+                        v = v if g == 1 else g * v
+                        E, xv = np.asarray(M).astype(float), np.asarray(v).astype(float)
+                        for got, want in ((M @ v, np.where(S, 0.0, E * xv).sum(axis=1)),
+                                          (v @ M, np.where(S, 0.0, xv[:, None] * E).sum(axis=0))):
+                            np.testing.assert_allclose(np.asarray(got).astype(float), want, rtol=1e-2, atol=1e-2)

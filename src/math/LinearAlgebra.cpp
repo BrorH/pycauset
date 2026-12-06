@@ -1362,25 +1362,6 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     if (!bit_m || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
     auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR, "");
     ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
-    // The bit kernel adds the x_j of the set bits only. A dense bool matrix has no structural
-    // zeros: False * inf and False * nan are nan (NumPy), not skipped (VERIFY 169). Rows with a
-    // False against a non-finite x_j are nan, a column scan per such j (a triangle's zeros are
-    // structural: skipped, as every structured product does).
-    if ((rd == DataType::FLOAT32 || rd == DataType::FLOAT64) && is_real_float_dtype(v.get_data_type()) &&
-        dynamic_cast<const DenseMatrix<bool>*>(&m)) {
-        const uint64_t n = v.size();
-        std::vector<double> x(n);
-        if (n && !read_rows(*as_row_matrix(v), 0, 1, x.data())) throw std::runtime_error("bool matvec: vector not readable");
-        const double nan = std::numeric_limits<double>::quiet_NaN();
-        for (uint64_t j = 0; j < n; ++j) {
-            if (std::isfinite(x[j])) continue;
-            for (uint64_t i = 0; i < m.rows(); ++i) {
-                if (m.get_element_as_double(i, j) != 0.0) continue;
-                if (rd == DataType::FLOAT64) static_cast<DenseVector<double>&>(*out).data()[i] = nan;
-                else static_cast<DenseVector<float>&>(*out).data()[i] = std::numeric_limits<float>::quiet_NaN();
-            }
-        }
-    }
     return out;
 }
 }  // namespace
@@ -1536,8 +1517,96 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     return out;
 }
 
+namespace {
+// Whether (i, j) of m is a structural zero (ViewValue.hpp's structural_zero: 0 times anything is
+// 0): a triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
+bool structural_position(const MatrixBase& m, uint64_t i, uint64_t j) {
+    switch (m.get_structure()) {
+    case Structure::DIAGONAL:
+    case Structure::IDENTITY:
+        return i != j;
+    case Structure::ANTISYMMETRIC:
+        return i == j;
+    case Structure::TRIANGULAR: {
+        const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m);
+        if (!t) return false;
+        const bool tr = m.is_transposed();
+        const uint64_t r = tr ? j : i, c = tr ? i : j;
+        return t->has_diagonal() ? r > c : r >= c;
+    }
+    default:
+        return false;
+    }
+}
+
+template <typename T>
+bool add_nonfinite_terms(VectorBase& out, const std::vector<double>& extra, const std::vector<char>& hit) {
+    auto* d = dynamic_cast<DenseVector<T>*>(&out);
+    if (!d) return false;
+    for (uint64_t i = 0; i < extra.size(); ++i)
+        if (hit[i]) d->set(i, static_cast<T>(static_cast<double>(d->get(i)) + extra[i]));
+    return true;
+}
+
+// M @ v (left: v @ M) with a real vector holding inf or nan, M real and not a plain dense float
+// matrix: the product of the vector with those entries 0 (every kernel agrees on finite input),
+// then each such entry's terms a(i, j) x_j added where (i, j) is not a structural zero. NumPy's
+// value (a stored 0 or False times inf is nan) with the structural rule, on every route: the bit
+// kernels added the set bits' x_j only (VERIFY 169, 194: a causal matrix's False bits), dense
+// bool times float16 skipped its False entries, a scaled causal view took a third route, and a
+// diagonal's off-diagonal gave nan in some (VERIFY 192). Exact: a non-finite term absorbs the
+// order of the sum. Null: not this case.
+std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const DataType vd = v.get_data_type(), md = m.get_data_type();
+    if (!is_real_float_dtype(vd) || is_complex_dtype(md) || m.is_subview() || v.size() == 0 ||
+        m.rows() == 0 || m.cols() == 0)
+        return nullptr;
+    if (m.get_structure() == Structure::DENSE && is_real_float_dtype(md) && dynamic_cast<const BitView*>(&m) == nullptr &&
+        m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0))
+        return nullptr;  // BLAS: NumPy's values already (a factor of either is applied after it: 0 * A @ inf was 0, VERIFY 195)
+    const uint64_t n = v.size();
+    std::vector<double> x(n);
+    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    std::vector<uint64_t> bad;
+    for (uint64_t k = 0; k < n; ++k)
+        if (!std::isfinite(x[k])) bad.push_back(k);
+    if (bad.empty()) return nullptr;
+    std::vector<double> xs = x;
+    for (uint64_t k : bad) xs[k] = 0.0;
+    auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
+    std::copy(xs.begin(), xs.end(), row->data());
+    const auto v0 = as_vector(convert(*row, vd), v.is_transposed());
+    std::unique_ptr<VectorBase> out = left ? vector_matrix_multiply(*v0, m) : matrix_vector_multiply(m, *v0);
+    const DataType rd = out->get_data_type();
+    if (!is_real_float_dtype(rd)) return out;
+    // Plain storage to patch (a result can be a view: v @ (-2 I) is -2 times the stored values).
+    if ((!dynamic_cast<const DenseVector<double>*>(out.get()) && !dynamic_cast<const DenseVector<float>*>(out.get()) &&
+         !dynamic_cast<const DenseVector<float16_t>*>(out.get())) ||
+        out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated()) {
+        const bool t = out->is_transposed();
+        out = as_vector(write_out(*as_row_matrix(*out)), t);
+    }
+    const uint64_t len = out->size();
+    std::vector<double> extra(len, 0.0);
+    std::vector<char> hit(len, 0);
+    for (uint64_t k : bad) {
+        for (uint64_t r = 0; r < len; ++r) {
+            const uint64_t i = left ? k : r, j = left ? r : k;
+            if (structural_position(m, i, j)) continue;
+            extra[r] += m.get_element_as_double(i, j) * x[k];
+            hit[r] = 1;
+        }
+    }
+    add_nonfinite_terms<double>(*out, extra, hit) || add_nonfinite_terms<float>(*out, extra, hit) ||
+        add_nonfinite_terms<float16_t>(*out, extra, hit);
+    debug_trace::set_last(left ? "vecmat.nonfinite" : "matvec.nonfinite");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    if (auto r = nonfinite_product(m, v, false)) return r;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
     // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
@@ -1633,6 +1702,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
+    if (auto r = nonfinite_product(m, v, true)) return r;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
     if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {
