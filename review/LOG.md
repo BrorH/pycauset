@@ -4019,3 +4019,7 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **247 (maintainer, WinDirStat)**: killed runs leave their `.pycauset-tmp` files: 40 GB from the
   stopped n = 800,000 sprinkle, deleted by hand with the 12-03 `c1e6.bits` (C: 45.6 -> 178.5 GB
   free). Open, core.
+- **n = 1,400,000 (Windows, a56749ab, quiet machine)**: a 114 GB causal matrix (3.6x RAM): sprinkle
+  525 s, relation fraction 46.9 (Myrheim-Meyer 4.000), future sizes 38.5, longest chain 44.4
+  (height 75), layers 43.4, **top-10 Pauli-Jordan 1,257 s** (31 products, ~40 s each), private
+  <= 2.7 GB; no file left. Scales as n^2 from 10^6 (1.96x the bits: 1.9-2.0x every row).
