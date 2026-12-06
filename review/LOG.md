@@ -3892,3 +3892,11 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   after the sum); the element-wise post-pass zeroes nan at every structural position. 228
   (complex products) deferred under "complex infinities are not R1"; 233, 234 niche / class.
   The shared scan is `nonfinite_entries` (LinearAlgebra.cpp).
+- **Round 16, tester B** (about 27,000 programs: random chains, threads, storage, error paths;
+  no crash, no wrong value with finite data): on the old snapshot; its inf x inf (229) and
+  strict-triangle diagonal (232) were already fixed. New: 235 (a rectangular identity's zeros,
+  in products and element-wise; the element-wise post-pass now covers any off-diagonal
+  structural zero in a dense result, a lower triangle times dense too), 236 (`vector(None)`),
+  and an overflowing view in the matrix-vector scan (2 * [[1e308]] holds inf: the stored
+  magnitudes' shortcut is skipped when the factor leaves the range). Complex infinities (its
+  F2, F5) are 228.

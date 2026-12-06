@@ -467,10 +467,24 @@ folds, 2 x 2,128 matrix_power cases, 1,800 element-wise pairs. No crash or hang.
 | # | id | Finding | State |
 |---|---|---|---|
 | 228 | A1 | Complex products (`@` with a complex result: matrix-matrix, matrix-vector, `matrix_power`) do not skip structural zeros: `diag(complex) @ X` with inf in X has nan where 1 + 0j is right; triangular, causal, antisymmetric too (216 of 420 targeted cases). Real dtypes right. | deferred: complex infinities are not R1 (R1.md §8, 2026-12-05); question for the maintainer |
-| 229 | A2 | A matrix-vector term inf x inf gives nan instead of inf: `diag([inf, 1]) @ [inf, 1]` is [nan, 1]; also (2 * M) @ v of a dense M, symmetric, triangular, antisymmetric, causal (float32 / float64). nonfinite_product zeroed the vector's non-finite entries, and the matrix's stored inf times that 0 was nan. | fixed: nonfinite_product zeroes the matrix's non-finite values too and adds their terms (`test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf`) |
+| 229 | A2 | A matrix-vector term inf x inf gives nan instead of inf: `diag([inf, 1]) @ [inf, 1]` is [nan, 1]; also (2 * M) @ v of a dense M, symmetric, triangular, antisymmetric, causal (float32 / float64). nonfinite_product zeroed the vector's non-finite entries, and the matrix's stored inf times that 0 was nan. | fixed: nonfinite_product zeroes the matrix's non-finite values too and adds their terms (`test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf`); an overflowing view (2 * [[1e308]] @ [inf]) is scanned by value (`test_round16b_overflowing_views_rectangular_identities_and_vector_none`) |
 | 230 | A3 | An inf / nan factor view of a structured matrix enters products dense: `(inf * D) @ (inf * D)` [[inf, nan], [nan, inf]] DenseMatrix (expected [[inf, 0], [0, inf]] DiagonalMatrix); `matrix_power(inf * M, k)` of every structured class; `(inf * T) @ X`. dispatch_matmul wrote such a view out dense. | fixed: dispatch_matmul writes an inf / nan factor view out with its class (an identity as its diagonal) (`test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf`) |
 | 231 | A4 | float32 TriangularMatrix / SymmetricMatrix / AntiSymmetricMatrix scaled by +-inf, times a vector, take the factor out of the sum: `(inf * T) @ v` [-inf, inf] where NumPy's product of the export is [nan, inf]. float64 classes right. | fixed: a structured view with an inf / nan factor is written out (class kept) before matvec / vecmat, any dtype (`test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf`) |
 | 232 | A5 | Element-wise, a strict triangle's (or causal matrix's) diagonal is not structural against a diagonal holding inf / nan: `T * diag([inf, nan])` nan on the diagonal (expected 0); `T * (nan * I)`; `U * T.T`. | fixed: the element-wise post-pass zeroes nan at every structural position: a strict triangle's or antisymmetric diagonal, and upper * lower (`test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf`) |
 | 233 | A6 | float32 vector with a complex closure `3j * (C + C.T)` gives complex128 (DType System §4.3: complex64). | open (niche: dtype) |
 | 234 | A7 | `np.float32(2) * complex128 diag / identity` is a DenseMatrix (complex64 values right); np.float64 keeps the class. | open (class) |
+
+## Round 16, tester B: random chains, threads, storage, error paths (2026-12-06, Windows, snapshot 3c3e301)
+
+12,014 random chains of 3-8 operations (every core dtype and class, views, n = 1-2000), 600
+linear-algebra programs, 1,000 programs at 1, 2, 4 and 20 threads (integers identical, floats
+within rounding), 4,932 save / load / pickle / copy round trips, load racing save and threads
+saving to one path (no error, no mixed contents), 8,415 bad-argument expressions. No crash,
+hang or wrong value with finite data. Its F1 is 229 (and an overflowing view, fixed with it),
+F2 and F5 are 228 (complex infinities), F3 is 232.
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 235 | B4 | A rectangular IdentityMatrix's zeros are not structural: `X @ identity([3, 5])` with X[0, 1] = inf has nan in row 0 where 0 is right, `identity([5, 3]) @ X`, `Y * identity([2, 3])` (Y holding nan / inf). | fixed: nonfinite_matmul takes rectangular identities; the element-wise post-pass covers any operand with off-diagonal structural zeros in a dense result (a lower triangle too) (`test_round16b_overflowing_views_rectangular_identities_and_vector_none`) |
+| 236 | B6 | `pc.vector(None)` TypeError "'NoneType' object is not iterable" (`pc.matrix(None)`: "expects 1-D or 2-D input"). | fixed: "vector() expects 1-D input, got None" (same test) |
 

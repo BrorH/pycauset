@@ -633,8 +633,12 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
                 if (std::isnan(z.real()) || std::isnan(z.imag())) result->set_element_as_double(i, i, 0.0);
             }
         }
-        if (ua && ub && sra.kind == StructuralRule::Triangle && srb.kind == StructuralRule::Triangle &&
-            result->get_structure() == Structure::DENSE) {
+        // A dense result with an operand whose structural zeros are off the diagonal (upper *
+        // lower, a lower triangle times a dense matrix, a rectangular identity; VERIFY 232, 235).
+        auto off_diagonal = [](const StructuralRule& r) {
+            return r.kind == StructuralRule::Triangle || r.kind == StructuralRule::OffDiagonal;
+        };
+        if (((ua && off_diagonal(sra)) || (ub && off_diagonal(srb))) && result->get_structure() == Structure::DENSE) {
             const uint64_t rows = result->rows(), cols = result->cols();
             std::vector<std::complex<double>> row(cols);
             for (uint64_t i = 0; i < rows; ++i) {
@@ -1622,7 +1626,8 @@ struct NonfiniteEntry {
 // identity by its diagonal.
 bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vector<NonfiniteEntry>& out) {
     if (!is_real_float_dtype(x.get_data_type())) return true;
-    if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite) return true;
+    // (Not when the factor takes a stored value out of range: 2 * [[1e308]] holds inf.)
+    if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite && !view_leaves_range(x)) return true;
     const uint64_t rows = x.rows(), cols = x.cols();
     if (rows == 0 || cols == 0) return true;
     if (rule.kind == StructuralRule::OffDiagonal) {
@@ -2374,8 +2379,13 @@ namespace {
 std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
     const StructuralRule ra(a), rb(b);
     if (ra.kind == StructuralRule::None && rb.kind == StructuralRule::None) return nullptr;
-    // An identity is the scaling of the other operand (matmul_now's identity rule): exact already.
-    if (a.get_structure() == Structure::IDENTITY || b.get_structure() == Structure::IDENTITY) return nullptr;
+    // A square identity is the scaling of the other operand (matmul_now's identity rule): exact
+    // already. A rectangular one goes through the kernels, which read its zeros as stored (X @
+    // identity([3, 5]) had nan where X's inf met them; VERIFY 235).
+    auto square_identity = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::IDENTITY && m.rows() == m.cols();
+    };
+    if (square_identity(a) || square_identity(b)) return nullptr;
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (is_complex_dtype(da) || is_complex_dtype(db) || (!is_real_float_dtype(da) && !is_real_float_dtype(db)))
         return nullptr;

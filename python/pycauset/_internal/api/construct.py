@@ -101,6 +101,8 @@ def vector(
     asarray : NumPy's asarray
     """
     kwargs = _placement(storage, None)
+    if source is None:  # "'NoneType' object is not iterable" (VERIFY 236); matrix(None)'s wording
+        raise TypeError("vector() expects 1-D input, got None")
     source = _typed_buffer(source)
     if _is_scalar_0d(source):
         raise TypeError(

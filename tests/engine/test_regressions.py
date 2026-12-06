@@ -11013,3 +11013,27 @@ def test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf(
         assert np.array_equal(np.asarray(U * T3.T), np.zeros((2, 2)))
         Xd = pc.matrix(np.array([[inf, 1.0], [2.0, nan]]))
         np.testing.assert_array_equal(np.asarray(T3 * Xd), [[0.0, 3.0], [0.0, 0.0]])
+
+
+def test_round16b_overflowing_views_rectangular_identities_and_vector_none():
+    # VERIFY 229 (rest): (2 * [[1e308]]) @ [inf] was nan (the scan trusted the stored magnitudes;
+    # the view's value is inf). 235: a rectangular identity's zeros were stored ones in products
+    # and element-wise (nan where inf met them). 236: pc.vector(None) "'NoneType' object is not
+    # iterable".
+    inf, nan = np.inf, np.nan
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert np.array_equal(np.asarray((2 * pc.matrix([[1e308]])) @ pc.vector([inf])), [inf])
+        assert np.array_equal(np.asarray((2 * pc.vector([-inf])) @ pc.matrix([[inf]])), [-inf])
+        X = pc.matrix(np.array([[1.0, inf, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]]))
+        np.testing.assert_array_equal(np.asarray(X @ pc.identity([3, 5]))[0], [1.0, inf, 2.0, 0.0, 0.0])
+        np.testing.assert_array_equal(np.asarray(pc.identity([5, 3]) @ X)[:, 1], [inf, 4.0, 7.0, 0.0, 0.0])
+        Y = pc.matrix(np.array([[1.0, nan, 2.0], [inf, 1.0, 1.0]]))
+        np.testing.assert_array_equal(np.asarray(Y * pc.identity([2, 3])), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        np.testing.assert_array_equal(np.asarray(pc.identity([2, 3]) * Y), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        L = pc.TriangularMatrix(2, dtype="float64", has_diagonal=True)
+        L[0, 0], L[0, 1], L[1, 1] = 1.0, 2.0, 3.0
+        Z = pc.matrix(np.array([[inf, inf], [inf, inf]]))
+        np.testing.assert_array_equal(np.asarray(L.T * Z), [[inf, 0.0], [inf, inf]])
+    with pytest.raises(TypeError, match="got None"):
+        pc.vector(None)
