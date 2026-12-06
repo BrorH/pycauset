@@ -17,6 +17,7 @@
 #include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/ViewValue.hpp"
+#include "pycauset/core/Errors.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
 
@@ -470,6 +471,11 @@ void bind_vector_classes(py::module_& m) {
             "dot",
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) { return vector_dot(a, *b); },
             py::arg("other"))
+        // v.dot(M) is v @ M, as NumPy's ndarray.dot (it took vectors only).
+        .def(
+            "dot",
+            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
+            py::arg("other"))
         // Bitwise ops through the matrix machinery (1 x n bridge, math/Bitwise.cpp).
         .def("__and__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other"), py::is_operator())
         .def("__rand__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other"), py::is_operator())
@@ -487,6 +493,16 @@ void bind_vector_classes(py::module_& m) {
         .def("__truediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
         .def("__rtruediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def("__neg__", [](const VectorBase& a) { return std::shared_ptr<VectorBase>(pycauset::negate(a).release()); })
+        .def(
+            "__pos__",
+            [](const VectorBase& a) {
+                // As the matrices' unary + (it was missing): a new vector with the same values
+                // (the factor-one view); NumPy 2 has no `positive` for bool.
+                if (a.get_data_type() == DataType::BIT) throw pycauset::dtype_error("unary + is not supported for bool vectors");
+                return std::shared_ptr<VectorBase>(
+                    pycauset::scalar_op(a, pycauset::ScalarOpKind::Mul, pycauset::ScalarArg::from_int64(1)).release());
+            },
+            py::is_operator())
         .def(
             "__matmul__",
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
@@ -544,4 +560,15 @@ void bind_vector_classes(py::module_& m) {
              }),
              py::arg("n"), py::arg("active_index"), py::arg("dtype") = "float64")
         .def_property_readonly("active_index", &UnitVector::get_active_index);
+
+    // pycauset.materialize of a vector (its page promises a matrix or a vector; it took matrices
+    // only): a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
+    // and a unit vector (it stores nothing: its factor is its value, as an identity's), as they are.
+    m.def("materialize", [](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
+        if (v->get_structure() == pycauset::Structure::UNIT_VECTOR ||
+            (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()))
+            return v;
+        auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
+        return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row), v->is_transposed()).release());
+    }, py::arg("vector"), "The vector with its elements stored (a view written out).");
 }

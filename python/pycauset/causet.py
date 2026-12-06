@@ -395,11 +395,13 @@ class CausalSet:
         stream as the sprinkle), time-labelled like the matrix.
 
         Args:
-            indices: List of element indices to retrieve. If None, retrieves all (subject to safety limits).
+            indices: List of element indices to retrieve, by the rules of `past` (integers,
+                negative ones from the end; anything else TypeError, out of range IndexError).
+                If None, retrieves all (subject to safety limits).
             force: If True, bypasses safety limits for large sets.
 
         Returns:
-            numpy.ndarray: Array of shape (K, D) where K is number of indices.
+            numpy.ndarray: Array of shape (K, D) where K is number of indices (K = 0 too).
         """
         if not self._embedded:
             raise ValueError(
@@ -413,13 +415,13 @@ class CausalSet:
                 "Use 'indices' to select a subset or set 'force=True' to proceed anyway."
             )
 
-        if indices is None:
-            indices = list(range(self.n))
-
-        indices = [int(i) for i in indices]
+        # Each index is an element (int(i) truncated 0.9 to 0 and read a bool mask as 0 / 1; the
+        # engine dropped an index out of range and a negative one raised the binding's message).
+        indices = list(range(self.n)) if indices is None else [self._element(i) for i in indices]
         coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
 
-        return _np.array(coords)
+        # (K, d) for K = 0 too (np.array of no rows has shape (0,)).
+        return _np.array(coords, dtype=float).reshape(len(indices), self._spacetime.dimension())
 
     def save(self, path: str | os.PathLike):
         """Save the CausalSet to the single-file `.pycauset` container."""

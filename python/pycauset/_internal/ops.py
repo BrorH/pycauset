@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import operator
 from typing import Any
 
 from .coercion import safe_rows_cols as _safe_rows_cols
@@ -287,8 +288,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     to `tol` (increase `m`). `m` is the Krylov subspace size (raised to at least 2k+1;
     None: max(2k + 1, KRYLOV_MIN_SUBSPACE)).
     """
-    k = int(k)
-    m = max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else int(m)
+    # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
+    k = operator.index(k)
+    m = max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else operator.index(m)
     return deps.native.eigvals_arnoldi(a, k, m, float(tol))
 
 

@@ -46,13 +46,15 @@ def _install_array_export_hook(native_type: Any) -> None:
 def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dtype: str | None = None) -> Any:
     """Rebuild a pickled matrix or vector: its values (in `dtype`: complex_float16 exports as
     complex64, NumPy has no complex32), then its structure class."""
+    # The pickled dtype, not the exported array's: a complex_float16 identity came back complex_float32.
+    dt = dtype if dtype is not None else _matrix_api.dtype_or_raise(arr.dtype)
     if structure == "unit_vector":
         k = int(_np.flatnonzero(arr)[0]) if _np.any(arr) else 0
-        out = UnitVector(arr.shape[0], k, dtype=_matrix_api.dtype_or_raise(arr.dtype))
+        out = UnitVector(arr.shape[0], k, dtype=dt)
         if arr.size and arr[k] != 1:
             out = out * arr[k].item()
     elif structure == "identity":  # no stored values: the identity times its factor
-        out = IdentityMatrix(arr.shape[0], arr.shape[1], dtype=_matrix_api.dtype_or_raise(arr.dtype))
+        out = IdentityMatrix(arr.shape[0], arr.shape[1], dtype=dt)
         if arr.size and arr[0, 0] != 1:
             out = out * arr[0, 0].item()
     else:
@@ -134,6 +136,8 @@ def _method_copy(self: Any) -> Any:
     """An independent copy with the elements stored, the class kept (NumPy's ndarray.copy)."""
     structure = _native._structure_of(self)
     if structure in ("identity", "unit_vector"):  # stores nothing: a new view (its factor is its value)
+        if str(self.dtype) == "bool":  # `* 1` is int8 there; bool has no factor (the identity is I)
+            return IdentityMatrix(self.rows(), self.cols(), dtype="bool") if structure == "identity" else self & True
         return self * 1
     if isinstance(self, _native.VectorBase):
         return _native._cast(self, str(self.dtype)) if str(self.dtype) != "bool" else self & True

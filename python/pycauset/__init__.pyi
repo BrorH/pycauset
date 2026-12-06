@@ -131,7 +131,7 @@ class MatrixBase:
         ...
 
     @typing.overload
-    def __matmul__(self, other: VectorBase) -> VectorBase:
+    def __matmul__(self, other: VectorBase) -> typing.Any:
         ...
 
     @typing.overload
@@ -478,6 +478,9 @@ class VectorBase:
     def __or__(self, other: typing.Any) -> typing.Any:
         ...
 
+    def __pos__(self) -> VectorBase:
+        ...
+
     def __radd__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -562,7 +565,12 @@ class VectorBase:
         An independent copy with the elements stored, the class kept (NumPy's ndarray.copy).
 """
 
+    @typing.overload
     def dot(self, other: VectorBase) -> typing.Any:
+        ...
+
+    @typing.overload
+    def dot(self, other: MatrixBase) -> VectorBase:
         ...
 
     def fill(self, value: typing.Any) -> None:

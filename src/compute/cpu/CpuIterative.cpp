@@ -1,6 +1,7 @@
 // CpuSolver: iterative eigen solvers (Spectra) and batched gemv (split from CpuSolver.cpp).
 #include <Spectra/SymEigsSolver.h>
 #include <Spectra/GenEigsSolver.h>
+#include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -89,14 +90,55 @@ public:
         } else {
             for (uint64_t i = 0; i < n_; ++i) y_out[i] = y->get_element_as_double(i);
         }
+        if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
     }
+    // Whether the first product since the last reset (the solver's A v0) was exactly zero.
+    bool first_product_zero() const { return first_zero_; }
+    void reset_count() { products_ = 0; first_zero_ = false; }
 
 private:
     CpuSolver& solver_;
     const MatrixBase& a_;
     uint64_t n_;
     mutable DenseVector<double> x_;
+    mutable uint64_t products_ = 0;
+    mutable bool first_zero_ = false;
 };
+
+// Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
+// guard: for the zero matrix that is 0 / 0, every Ritz value was nan and the solver raised
+// ("TridiagEigen: eigen decomposition failed"). The first product is checked; only when it is
+// exactly zero is `a` read, row by row. All zero: returns false (every eigenvalue is 0, exactly).
+// Otherwise a column j holding a nonzero gives the start v0 + e_j, whose product A v0 + A e_j
+// = A e_j is that column: not zero.
+template <class Solver>
+bool start_krylov(Solver& eigs, MatVecOperator& op, const MatrixBase& a) {
+    eigs.init();
+    if (!op.first_product_zero()) return true;
+    const uint64_t n = a.rows();
+    std::vector<double> row(n);
+    uint64_t col = n;
+    for (uint64_t i = 0; i < n && col == n; ++i) {
+        if (!read_rows(a, i, i + 1, row.data())) {
+            for (uint64_t j = 0; j < n; ++j) row[j] = a.get_element_as_double(i, j);
+        }
+        for (uint64_t j = 0; j < n; ++j) {
+            if (row[j] != 0.0) {
+                col = j;
+                break;
+            }
+        }
+    }
+    if (col == n) return false;
+    Eigen::VectorXd v0 = Spectra::SimpleRandom<double>(0).random_vec(static_cast<Eigen::Index>(n));
+    v0(static_cast<Eigen::Index>(col)) += 1.0;
+    op.reset_count();
+    eigs.init(v0.data());
+    if (op.first_product_zero()) {
+        throw std::runtime_error("eigvals_arnoldi: the starting vector's product is zero for a nonzero matrix");
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -106,6 +148,11 @@ private:
 // of returning approximations. Small problems where Krylov parameters can't be
 // satisfied fall back to a dense eigensolver. `out` is DenseVector<double> for the
 // symmetric path and DenseVector<complex<double>> otherwise.
+// The convergence test (Spectra's) is a residual one: ||A x - theta x|| <= tol * max(|theta|,
+// eps^(2/3)) for a unit Ritz vector x, so theta is an exact eigenvalue of a matrix within that
+// distance of A. For a normal A that bounds theta's error; for a non-normal A no residual test
+// does (the causal matrix, nilpotent, gave "converged" values of modulus 0.09-6.4, each an
+// eigenvalue of a matrix within about 1e-15 ||A|| of it). The docstring says so.
 void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol) {
     if (k <= 0 || m <= 0) {
         throw std::invalid_argument("CpuSolver::eigvals_arnoldi requires positive k and m");
@@ -141,6 +188,35 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         }
     };
 
+    // Structure rule (as eigvals): a triangular (either orientation), diagonal or identity
+    // matrix's eigenvalues are its diagonal entries, exactly, with no iteration. The causal
+    // matrix is strictly triangular: Arnoldi's values for it were far from its eigenvalues (all
+    // 0), see above. As in eigvals, an inf or nan element (or scale) skips the rule: NumPy
+    // raises there, and the iteration does too; the diagonal alone would hide it.
+    {
+        const Structure st = a.get_structure();
+        if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
+            !a.is_subview()) {
+            const std::complex<double> f = a.get_scalar();
+            bool finite = std::isfinite(f.real()) && std::isfinite(f.imag());
+            if (finite && st == Structure::TRIANGULAR && !is_integer_or_bit(a.get_data_type())) {
+                std::vector<double> row(static_cast<size_t>(n));
+                for (int64_t i = 0; i < n && finite; ++i) {
+                    finite = read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data()) &&
+                             std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
+                }
+            }
+            std::vector<std::complex<double>> d(static_cast<size_t>(n));
+            if (finite && read_diagonal(a, d.data()) &&
+                std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
+                    return std::isfinite(z.real()) && std::isfinite(z.imag());
+                })) {
+                write_sorted(std::move(d));
+                return;
+            }
+        }
+    }
+
     // Krylov constraints: Lanczos needs k < ncv <= n, Arnoldi needs k + 2 <= ncv <= n.
     const int64_t min_ncv = symmetric ? k + 1 : k + 2;
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m, std::max<int64_t>(min_ncv, 2 * k + 1)));
@@ -166,7 +242,10 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     std::vector<std::complex<double>> vals;
     if (symmetric) {
         Spectra::SymEigsSolver<MatVecOperator> eigs(op, k, ncv);
-        eigs.init();
+        if (!start_krylov(eigs, op, a)) {
+            write_sorted(std::vector<std::complex<double>>(static_cast<size_t>(k)));  // the zero matrix
+            return;
+        }
         eigs.compute(Spectra::SortRule::LargestMagn, kMaxRestarts, tol, Spectra::SortRule::LargestMagn);
         if (eigs.info() != Spectra::CompInfo::Successful) {
             throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + std::to_string(tol) +
@@ -177,7 +256,10 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         for (Eigen::Index i = 0; i < ev.size(); ++i) vals.emplace_back(ev(i), 0.0);
     } else {
         Spectra::GenEigsSolver<MatVecOperator> eigs(op, k, ncv);
-        eigs.init();
+        if (!start_krylov(eigs, op, a)) {
+            write_sorted(std::vector<std::complex<double>>(static_cast<size_t>(k)));  // the zero matrix
+            return;
+        }
         eigs.compute(Spectra::SortRule::LargestMagn, kMaxRestarts, tol, Spectra::SortRule::LargestMagn);
         if (eigs.info() != Spectra::CompInfo::Successful) {
             throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + std::to_string(tol) +

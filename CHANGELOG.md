@@ -262,6 +262,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `eigvals_arnoldi` of the zero matrix returns zeros (it raised "TridiagEigen: eigen
+  decomposition failed" from n = 3); of a triangular, diagonal or identity matrix, its diagonal
+  entries exactly (the causal matrix, every eigenvalue 0, gave "converged" values of modulus
+  0.09-6.4). `k` and `m` must be integers (2.5 and "2" were accepted), `tol` positive and
+  finite (0, negative or nan reported "did not converge"). The docstring states what `tol`
+  guarantees for a non-normal matrix.
 - Matrix-vector products of stored symmetric, antisymmetric, Hermitian and transposed
   triangular matrices are deterministic: repeated products differed in their last bits (the
   parallel tasks' partial sums were combined in an order that depended on thread timing), and

@@ -1433,6 +1433,16 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
         (is_complex_dtype(dt) && v.is_conjugated()) || m.rows() == 0 || m.cols() == 0) {
         return nullptr;
     }
+    // A non-finite factor (M * inf, M * nan, x * inf) is no BLAS alpha: inf * (A x) is inf where
+    // NumPy's product of the logical values is nan (an element 0: 0 * inf). Composed as complex
+    // numbers, (inf + 0i) * (1 + 0i) = inf + nan i, it was refused besides ("complex factor on
+    // real storage": (M * inf).sum(axis=1) raised). Such an operand is written out first.
+    auto finite = [](std::complex<double> s) { return std::isfinite(s.real()) && std::isfinite(s.imag()); };
+    if (!finite(m.get_scalar()) || !finite(v.get_scalar())) {
+        const std::unique_ptr<MatrixBase> mw = finite(m.get_scalar()) ? nullptr : write_out(m);
+        const std::unique_ptr<VectorBase> vw = finite(v.get_scalar()) ? nullptr : as_vector(write_out(*as_row_matrix(v)), false);
+        return dense_gemv_rule(mw ? *mw : m, vw ? *vw : v);
+    }
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -2082,6 +2092,18 @@ std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
+    }
+    // A non-finite factor (M * inf, M * nan) is not carried through the product: s (A @ B) is
+    // inf where NumPy's product of the logical values has 0 * inf = nan. Such an operand is
+    // written out (its logical values) first, as dense_gemv_rule does for matrix-vector.
+    {
+        auto finite = [](std::complex<double> s) { return std::isfinite(s.real()) && std::isfinite(s.imag()); };
+        const bool fa = finite(a.get_scalar()), fb = finite(b.get_scalar());
+        if (!fa || !fb) {
+            const std::unique_ptr<MatrixBase> wa = fa ? nullptr : write_out(a);
+            const std::unique_ptr<MatrixBase> wb = fb ? nullptr : write_out(b);
+            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+        }
     }
     if (saveas.empty()) {
         if (auto out = reordered_product(a, b)) return out;

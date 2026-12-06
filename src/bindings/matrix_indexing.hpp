@@ -368,15 +368,38 @@ inline std::shared_ptr<DenseMatrix<T>> slice_dense_matrix(const DenseMatrix<T>& 
     return keep_view(result);
 }
 
+// pybind11 has no NumPy type for the half-precision elements ("NumPy type info missing for
+// struct pycauset::float16_t" on every array assigned into a float16 / complex_float16 slice):
+// an array reaches float16 as NumPy float16 bits (the same IEEE half, NumPy's own rounding) and
+// complex_float16, which has no NumPy dtype, as complex64, each part then rounded to half.
+template <typename T>
+using assignment_wire_t = std::conditional_t<std::is_same_v<T, pycauset::float16_t>, uint16_t,
+                          std::conditional_t<std::is_same_v<T, pycauset::complex_half>, std::complex<float>, T>>;
+
+template <typename T>
+inline py::dtype assignment_dtype() {
+    if constexpr (std::is_same_v<T, pycauset::float16_t>) return py::dtype("float16");
+    else if constexpr (std::is_same_v<T, pycauset::complex_half>) return py::dtype("complex64");
+    else return py::dtype::of<T>();
+}
+
+template <typename T>
+inline T from_assignment_wire(assignment_wire_t<T> w) {
+    if constexpr (std::is_same_v<T, pycauset::float16_t>) return pycauset::float16_t(static_cast<uint16_t>(w));  // the bits
+    else return static_cast<T>(w);
+}
+
 template <typename T>
 inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
-    const py::dtype target_dtype = py::dtype::of<T>();
-    if (src_dtype.equal(target_dtype)) {
+    constexpr bool kComplexHalf = std::is_same_v<T, pycauset::complex_half>;  // no NumPy dtype: always a cast
+    const py::dtype target_dtype = assignment_dtype<T>();
+    if (!kComplexHalf && src_dtype.equal(target_dtype)) {
         return;
     }
 
     const auto src_name = py::str(static_cast<py::object>(src_dtype)).cast<std::string>();
-    const auto tgt_name = py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
+    const auto tgt_name = kComplexHalf ? std::string("complex_float16")
+                                       : py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
     std::string msg = "pycauset assignment: casting RHS from ";
     msg += src_name;
     msg += " to ";
@@ -477,21 +500,26 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
         if (buf.ndim == 1 || buf.ndim == 2) {
             const uint64_t rows = (buf.ndim == 1) ? 1 : static_cast<uint64_t>(buf.shape[0]);
             const uint64_t cols = (buf.ndim == 1) ? static_cast<uint64_t>(buf.shape[0]) : static_cast<uint64_t>(buf.shape[1]);
-            py::array_t<T, py::array::c_style | py::array::forcecast> arr_t = py::array_t<T, py::array::c_style | py::array::forcecast>::ensure(arr);
+            // NumPy casts the array (forcecast: its unsafe astype) into the element's wire type.
+            using Wire = assignment_wire_t<T>;
+            py::object wire_src = arr;
+            if constexpr (std::is_same_v<T, pycauset::float16_t>)
+                wire_src = arr.attr("astype")(assignment_dtype<T>()).attr("view")("uint16");
+            py::array_t<Wire, py::array::c_style | py::array::forcecast> arr_t = py::array_t<Wire, py::array::c_style | py::array::forcecast>::ensure(wire_src);
             if (!arr_t) {
                 throw py::type_error("Assignment array dtype is not convertible to target matrix dtype");
             }
             maybe_warn_assignment_cast<T>(src_dtype);
             auto converted = arr_t.request();
             auto m = std::make_shared<DenseMatrix<T>>(rows, cols);
-            const T* src = static_cast<const T*>(converted.ptr);
-            const uint64_t stride0 = static_cast<uint64_t>(converted.strides[0] / static_cast<py::ssize_t>(sizeof(T)));
+            const Wire* src = static_cast<const Wire*>(converted.ptr);
+            const uint64_t stride0 = static_cast<uint64_t>(converted.strides[0] / static_cast<py::ssize_t>(sizeof(Wire)));
             const uint64_t stride1 = (converted.ndim == 1)
                                          ? 1
-                                         : static_cast<uint64_t>(converted.strides[1] / static_cast<py::ssize_t>(sizeof(T)));
+                                         : static_cast<uint64_t>(converted.strides[1] / static_cast<py::ssize_t>(sizeof(Wire)));
             for (uint64_t i = 0; i < rows; ++i) {
                 for (uint64_t j = 0; j < cols; ++j) {
-                    m->set(i, j, src[i * stride0 + j * stride1]);
+                    m->set(i, j, from_assignment_wire<T>(src[i * stride0 + j * stride1]));
                 }
             }
             out.is_scalar = false;

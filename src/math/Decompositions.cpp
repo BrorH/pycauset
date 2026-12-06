@@ -355,6 +355,10 @@ static void require_skew(const MatrixBase& a, const char* op) {
     }
 }
 
+// The k eigenvalues of largest magnitude, through matrix-vector products only (CpuSolver::
+// eigvals_arnoldi). Structure rule there, next to the result order it shares: a triangular,
+// diagonal or identity matrix (no window, every element finite) gives its diagonal entries,
+// exactly, with no iteration. The zero matrix gives zeros (its Krylov start is 0 / 0).
 std::unique_ptr<VectorBase> eigvals_arnoldi(
     const MatrixBase& a,
     int k,
@@ -364,6 +368,10 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
 ) {
     if (k <= 0 || m <= 0) {
         throw std::invalid_argument("eigvals_arnoldi: k and m must be positive");
+    }
+    // tol <= 0 or nan ran every restart and reported "did not converge".
+    if (!(tol > 0.0) || !std::isfinite(tol)) {
+        throw std::invalid_argument("eigvals_arnoldi: tol must be positive and finite");
     }
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
@@ -494,7 +502,11 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
 double vector_norm(const VectorBase& v, double p) {
     const auto x = abs_values(*as_row_matrix(v));
     if (std::isinf(p)) {
-        if (x.empty()) throw std::invalid_argument("norm: empty vector");
+        // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises (it raised for both).
+        if (x.empty()) {
+            if (p < 0) throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
+            return 0.0;
+        }
         if (std::any_of(x.begin(), x.end(), [](double t) { return std::isnan(t); })) return std::nan("");  // as NumPy's max
         return p > 0 ? *std::max_element(x.begin(), x.end()) : *std::min_element(x.begin(), x.end());
     }

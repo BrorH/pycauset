@@ -124,9 +124,12 @@ std::vector<std::vector<double>> Sprinkler::make_coordinates(
     std::vector<std::vector<double>> results;
     results.reserve(indices.size());
     for (const uint64_t idx : indices) {
-        if (idx < n) {
-            results.push_back(coords[order[idx]]);
+        // An index out of range was dropped silently (three asked, two rows returned).
+        if (idx >= n) {
+            throw std::out_of_range("element " + std::to_string(idx) + " is out of range for a causal set of " +
+                                    std::to_string(n) + " elements");
         }
+        results.push_back(coords[order[idx]]);
     }
     return results;
 }

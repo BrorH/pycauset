@@ -32,7 +32,8 @@ bool bulk_readable(const MatrixBase& m, bool as_stored = false) {
     visit_matrix(m, [&](const auto& typed) {
         using M = std::decay_t<decltype(typed)>;
         using In = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>) ok = !m.is_subview() || std::is_same_v<M, DenseMatrix<T>>;
+        if constexpr (std::is_same_v<In, T> && has_raw_rows_v<T, M>)
+            ok = (!m.is_subview() || std::is_same_v<M, DenseMatrix<T>>) && bit_view_rows_readable(typed);
     });
     return ok;
 }

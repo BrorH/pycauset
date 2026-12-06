@@ -372,7 +372,13 @@ void bind_matrix_classes(py::module_& m) {
             py::arg("other"), py::is_operator())
         .def(
             "__matmul__",
-            [](const MatrixBase& a, const std::shared_ptr<VectorBase>& v) { return matvec(a, *v); },
+            [](const MatrixBase& a, const std::shared_ptr<VectorBase>& v) -> py::object {
+                // A transposed vector is a row, shape (1, n) (VectorBase): the product with a (k, 1)
+                // matrix is the (k, n) outer product and any other inner size raises, as NumPy's
+                // matmul. Its orientation was ignored (M @ v.T was M @ v).
+                if (v->is_transposed()) return py::cast(matmul_mm(a, *pycauset::as_row_matrix(*v)));
+                return py::cast(matvec(a, *v));
+            },
             py::arg("other"), py::is_operator())
         .def(
             "__matmul__",

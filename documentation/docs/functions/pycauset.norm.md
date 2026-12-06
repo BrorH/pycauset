@@ -18,7 +18,7 @@ The norm of a vector or matrix with NumPy's `ord` values, computed in the engine
 
 ## Raises
 
-* **ValueError**: An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1` with no columns, `-inf` with no rows) of an empty matrix.
+* **ValueError**: An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1` with no columns, `-inf` with no rows) of an empty matrix, and `-inf` of an empty vector (its `inf` norm is 0).
 
 ## Examples
 

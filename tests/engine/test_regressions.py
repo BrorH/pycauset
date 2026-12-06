@@ -8306,3 +8306,254 @@ def test_antisymmetric_constructor_refuses_the_value_without_a_negative(dtype):
     b = a.copy()
     b[0, 2], b[2, 0] = low + 1, -(low + 1)
     np.testing.assert_array_equal(to_np(pc.antisymmetric(b)), b)
+
+
+def test_written_lazy_views_of_a_causal_matrix_compare_and_combine():
+    # A write into a lazy view over causal bits (K = 3 * C; K[0, 1] = 5) makes it a packed copy;
+    # the tile reader still called it bulk-readable by its class, so comparisons, any / all(axis)
+    # and bitwise operations with it raised "a bulk-readable operand could not be read".
+    C = pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))
+    for make in (lambda: 3 * C, lambda: 2.5 * C, lambda: C + C.T, lambda: C - C.T,
+                 lambda: C + pc.identity(4, dtype="int8")):
+        K = make()
+        K[0, 1] = 5
+        a = to_np(K)
+        assert to_np(K < 4).tolist() == (a < 4).tolist()
+        assert to_np(K == 3).tolist() == (a == 3).tolist()
+        assert to_np(K.any(axis=0)).tolist() == a.any(axis=0).tolist()
+        assert to_np(K.all(axis=1)).tolist() == a.all(axis=1).tolist()
+        if a.dtype.kind == "i":
+            assert to_np(K | 1).tolist() == (a | 1).tolist()
+            assert to_np(K & K).tolist() == (a & a).tolist()
+
+
+@pytest.mark.parametrize("f", [np.inf, -np.inf, np.nan])
+def test_real_matrix_times_inf_sums_along_an_axis_and_multiplies_a_vector(f):
+    # M * inf is a view with the factor inf; composed with the vector's factor 1 as complex numbers
+    # ((inf + 0j) * (1 + 0j) = inf + nan j) the matrix-vector product refused it as "a complex
+    # factor on real storage": sum(axis), mean(axis) and M @ x raised. As a BLAS alpha it would
+    # give inf where NumPy has nan (a zero element: 0 * inf).
+    for a in (np.arange(1.0, 7.0).reshape(2, 3), np.array([[0.0, 1.0, 2.0], [3.0, 4.0, 0.0]])):
+        V = pc.matrix(a) * f
+        with np.errstate(invalid="ignore"):
+            want = a * f
+            np.testing.assert_array_equal(to_np(V.sum(axis=1)), want.sum(axis=1))
+            np.testing.assert_array_equal(to_np(V.sum(axis=0)), want.sum(axis=0))
+            np.testing.assert_array_equal(to_np(V.mean(axis=0)), want.mean(axis=0))
+            np.testing.assert_array_equal(to_np(V @ pc.vector(np.ones(3))), want @ np.ones(3))
+            np.testing.assert_array_equal(to_np(pc.vector(np.ones(2)) @ V), np.ones(2) @ want)
+            x = np.array([1.0, 0.0, 2.0])
+            np.testing.assert_array_equal(to_np(pc.matrix(a) @ (pc.vector(x) * f)), a @ (x * f))
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_half_precision_slices_take_arrays_and_matrices_of_other_dtypes(dt):
+    # pybind11 has no NumPy type for the half elements: every ndarray (and every matrix of another
+    # dtype, which goes through one) assigned into a slice of a float16 / complex_float16 matrix
+    # raised "NumPy type info missing for struct pycauset::float16_t".
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        M = pc.zeros((2, 3), dtype=dt)
+        M[:, :] = np.arange(6, dtype=np.float32).reshape(2, 3) + 0.5
+        M[1] = np.array([1.25, -2.5, 65504.0])
+        M[0, 1:] = pc.matrix(np.array([[7.0, 8.0]]))
+        M[:, 0] = np.array([3, 4], np.int64)
+        want = np.arange(6, dtype=np.float64).reshape(2, 3) + 0.5
+        want[1] = [1.25, -2.5, 65504.0]
+        want[0, 1:] = [7.0, 8.0]
+        want[:, 0] = [3, 4]
+        assert to_np(M).tolist() == want.tolist()
+        if dt == "float16":
+            M[0, :] = np.array([0.1, 0.2, 0.3])  # NumPy's rounding to half
+            assert to_np(M)[0].tolist() == np.array([0.1, 0.2, 0.3]).astype(np.float16).tolist()
+        else:
+            M[0, :] = np.array([1 + 2j, 0.5j, -3])
+            assert to_np(M)[0].tolist() == [1 + 2j, 0.5j, -3]
+
+
+@pytest.mark.parametrize("dt, k, op, want", [
+    (np.int16, -2147483649, operator.add, "int64"),
+    (bool, -65536, operator.add, "int32"),
+    (bool, 65536, operator.sub, "int32"),
+    (bool, 256, lambda a, k: k + a, "int16"),
+])
+def test_an_empty_integer_operand_with_an_int_outside_its_dtype(dt, k, op, want):
+    # The value bounds widen the result to the smallest dtype holding 0 op k (a Python int outside
+    # the operand's dtype); for an empty operand the widening read its extremes, and the extremes
+    # of nothing raised "zero-size array to reduction operation maximum which has no identity".
+    for shape in ((0,), (0, 3)):
+        e = op(pc.asarray(np.zeros(shape, dt)), k)
+        assert to_np(e).shape == shape and str(e.dtype) == want
+        assert str(op(pc.asarray(np.zeros((1,) + shape[1:], dt)), k).dtype) == want  # as one zero element
+
+
+def test_copy_of_a_bool_identity_and_unit_vector_keeps_bool():
+    # copy() of a bool identity was `I * 1`: a DiagonalMatrix of int8 (a dense int8 matrix for a
+    # rectangular one; a bool unit vector's copy an int8 vector).
+    for shape in (3, (2, 3)):
+        identity = pc.identity(shape, dtype="bool")
+        c = identity.copy()
+        assert type(c) is type(identity) and str(c.dtype) == "bool"
+        assert to_np(c).tolist() == to_np(identity).tolist()
+    u = pc.UnitVector(4, 1, dtype="bool")
+    assert str(u.copy().dtype) == "bool" and to_np(u.copy()).tolist() == [False, True, False, False]
+
+
+def test_pickled_complex_float16_identity_and_unit_vector_keep_their_dtype():
+    # The unpickler read the dtype off the exported array, complex64 for complex_float16 (NumPy has
+    # no complex32): an identity or a unit vector came back complex_float32.
+    import pickle
+
+    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j),
+                pc.UnitVector(4, 1, dtype="complex_float16")):
+        back = pickle.loads(pickle.dumps(obj))
+        assert type(back) is type(obj) and str(back.dtype) == "complex_float16"
+        assert to_np(back).tolist() == to_np(obj).tolist()
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16", "complex_float32", "complex_float64"])
+def test_copy_and_astype_of_a_view_of_a_packed_class_keep_the_class(dt):
+    # convert(Keep::Structure), behind copy(), materialize() and astype(), wrote the complex and
+    # half-precision views of the packed classes out dense (2 * D of a complex diagonal, T.T of a
+    # complex_float16 triangle, every view of a Hermitian matrix).
+    D = pc.diag(pc.vector(np.array([1, 2, 3]))).astype(dt)
+    T = pc.TriangularMatrix(3, dtype=dt)
+    T[0, 1], T[1, 2] = 1, 3
+    S = pc.SymmetricMatrix(3, dtype=dt)
+    S[0, 1] = 1
+    A = pc.AntiSymmetricMatrix(3, dtype=dt)
+    A[0, 1] = 1
+    mats = [D, T, S, A]
+    if dt.startswith("complex"):
+        H = pc.HermitianMatrix(3, dtype=dt)
+        H[0, 1] = 1 + 1j
+        mats.append(H)
+    for X in mats:
+        for Y in (2 * X, X.T, X.conj(), -X):
+            for c in (Y.copy(), pc.materialize(Y), Y.astype(dt)):
+                assert type(c) is type(Y) and str(c.dtype) == dt
+                assert to_np(c).tolist() == to_np(Y).tolist()
+    if dt.startswith("complex"):
+        Y = 2 * D
+        for other in ("complex_float16", "complex_float32", "complex_float64"):
+            c = Y.astype(other)
+            assert type(c) is type(Y) and str(c.dtype) == other
+
+
+def test_unary_plus_of_a_vector():
+    # Matrices had unary +, vectors raised TypeError ("bad operand type for unary +").
+    x = np.array([1.0, 2.0, 3.0])
+    assert to_np(+pc.vector(x)).tolist() == x.tolist()
+    assert str((+pc.vector(np.array([1, 2], np.int8))).dtype) == "int8"
+    with pytest.raises(TypeError):
+        +pc.vector(np.array([True, False]))  # NumPy 2: no `positive` for bool
+
+
+def test_materialize_of_a_vector():
+    # pc.materialize's page takes a matrix or a vector; a vector raised pybind's "incompatible
+    # function arguments".
+    x = np.array([1.0, 2.0, 3.0])
+    v = pc.vector(x)
+    w = pc.materialize(2 * v)
+    assert type(w) is type(v) and w.scalar == 1 and to_np(w).tolist() == (2 * x).tolist()
+    assert to_np(pc.materialize((2 * v).T)).tolist() == [(2 * x).tolist()]
+    assert pc.materialize(v) is v
+
+
+def test_matrix_times_a_row_vector_is_numpys_matmul():
+    # A transposed vector is a (1, n) row, but M @ v.T ignored it: (3, 3) @ (1, 3) gave M @ v
+    # (NumPy raises) and (3, 1) @ (1, 3) raised (NumPy: the 3 x 3 product).
+    x = np.array([1.0, 2.0, 3.0])
+    v = pc.vector(x)
+    with pytest.raises(ValueError):
+        pc.matrix(np.arange(9.0).reshape(3, 3)) @ v.T
+    np.testing.assert_array_equal(to_np(pc.matrix(np.ones((3, 1))) @ v.T), np.ones((3, 1)) @ x[None, :])
+
+
+def test_vector_dot_a_matrix():
+    # v.dot(M) raised (it took vectors only); NumPy's ndarray.dot is v @ M.
+    x = np.array([1.0, 2.0, 3.0])
+    m = np.arange(9.0).reshape(3, 3)
+    np.testing.assert_array_equal(to_np(pc.vector(x).dot(pc.matrix(m))), x.dot(m))
+
+
+def test_infinity_norm_of_an_empty_vector():
+    # NumPy 2.4: the inf norm of an empty vector is 0.0 (it raised "norm: empty vector"); -inf
+    # raises, NumPy's minimum of nothing.
+    e = pc.vector(np.zeros(0))
+    assert pc.norm(e, np.inf) == np.linalg.norm(np.zeros(0), np.inf) == 0.0
+    with pytest.raises(ValueError):
+        pc.norm(e, -np.inf)
+
+
+
+
+def test_coordinates_take_element_indices():
+    # coordinates(indices) dropped an index out of range ([0, 7, 1] on 5 elements gave 2 rows),
+    # truncated 0.9 to 0, read a bool mask as indices 1 / 0, refused -1 with the binding's
+    # "incompatible function arguments", and gave shape (0,) for no rows.
+    c = pc.causet(n=5, seed=1)
+    X = c.coordinates()
+    for bad in ([5], [0, 7, 1]):
+        with pytest.raises(IndexError, match="out of range"):
+            c.coordinates(bad)
+    for bad in ([0.9], np.array([True, False, True, False, True])):
+        with pytest.raises(TypeError, match="integer index"):
+            c.coordinates(bad)
+    np.testing.assert_array_equal(c.coordinates([-1, 0]), X[[4, 0]])
+    np.testing.assert_array_equal(c.coordinates(np.array([2, 3])), X[2:4])
+    assert c.coordinates([]).shape == (0, 2)
+    assert pc.causet(n=0, seed=1, spacetime=pc.spacetime.MinkowskiDiamond(4)).coordinates().shape == (0, 4)
+
+
+
+
+def test_eigvals_arnoldi_zero_triangular_and_argument_checks():
+    # The zero matrix (n >= 3, dense or the closure 0.5 * (C - C.T) of an antichain) raised
+    # "TridiagEigen: eigen decomposition failed": the Krylov start A v0 / ||A v0|| was 0 / 0. The
+    # causal matrix (strictly triangular, every eigenvalue 0) gave "converged" values of modulus
+    # 0.09-6.4, eigenvalues of matrices within about 1e-15 ||C|| of it; a triangular matrix's
+    # eigenvalues are its diagonal (an inf or nan off it still raises, as NumPy). k = 2.5 and "2"
+    # were truncated / parsed, and tol <= 0 or nan ran every restart to "did not converge".
+    import pycauset.synthetic as synthetic
+
+    for n in (3, 30):
+        w = to_np(pc.eigvals_arnoldi(pc.zeros((n, n)), 2))
+        assert w.shape == (2,) and np.all(w == 0)
+    for n in (3, 50):
+        c = synthetic.antichain(n).C
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            d = 0.5 * (c - c.T)
+        w = to_np(pc.eigvals_arnoldi(d, 1))
+        assert w.shape == (1,) and np.all(w == 0)
+    c = pc.causet(n=500, seed=2).C
+    for a in (c, c.T):
+        w = to_np(pc.eigvals_arnoldi(a, 2))
+        assert w.shape == (2,) and np.all(w == 0)
+    t, ref = _tri(40, "float64", True, 3)
+    d = np.diag(ref)
+    got = to_np(pc.eigvals_arnoldi(t, 5))
+    np.testing.assert_array_equal(got, d[np.argsort(-np.abs(d), kind="stable")][:5].astype(complex))
+    t[0, 5] = float("nan")
+    with pytest.raises(RuntimeError):
+        pc.eigvals_arnoldi(t, 2)
+    s = pc.matrix(np.add.outer(np.arange(20.0), np.arange(20.0)))
+    for k in (2.5, "2"):
+        with pytest.raises(TypeError):
+            pc.eigvals_arnoldi(s, k)
+    with pytest.raises(TypeError):
+        pc.eigvals_arnoldi(s, 2, 10.5)
+    for tol in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="tol"):
+            pc.eigvals_arnoldi(s, 2, tol=tol)
+
+
+def test_matrix_product_of_a_matrix_times_inf_is_numpys():
+    # The general product carries an operand's factor ((s A) @ B is computed as s (A @ B)); with
+    # s = inf and a zero element of A, NumPy's product of the logical values is nan (0 * inf) and
+    # the carried factor gives inf.
+    a = np.array([[0.0, 1.0, 2.0], [3.0, 4.0, 0.0]])
+    with np.errstate(invalid="ignore"):
+        want = (a * np.inf) @ np.ones((3, 2))
+    np.testing.assert_array_equal(to_np((pc.matrix(a) * np.inf) @ pc.matrix(np.ones((3, 2)))), want)

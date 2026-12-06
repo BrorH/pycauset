@@ -51,6 +51,7 @@ v.dot(other) -> int | float | complex
 
 Computes the dot product: an exact `int` for integer/bool vectors (`OverflowError` when the result
 does not fit 64 bits), a `float` for real float vectors, a `complex` if either is complex.
+`v.dot(M)` with a matrix is `v @ M` (NumPy's `ndarray.dot`).
 
 Notes:
 
@@ -62,12 +63,14 @@ Vector `@` uses NumPy-like semantics:
 
 - `v @ w` (vector @ vector) returns a scalar dot product.
 - `v @ w.T` (column @ row) returns an outer-product matrix.
+- `M @ v` is the matrix-vector product; `M @ v.T` multiplies by the row `(1, n)`: a `(k, 1)`
+  matrix gives the `(k, n)` matrix, any other inner size raises `ValueError` (NumPy's matmul).
 
 ### Arithmetic
 
 `+`, `-`, `*`, `/` with another vector (same length), a 1-D NumPy array or a scalar, on
-either side, and unary `-`. Element-wise, with the same result dtypes as the equivalent
-1 x n matrix operation (NumPy's rules; see the [[guides/Vector Guide|Vector Guide]]).
+either side, and unary `-` and `+` (a `TypeError` for bool, as NumPy). Element-wise, with the
+same result dtypes as the equivalent 1 x n matrix operation (NumPy's rules; see the [[guides/Vector Guide|Vector Guide]]).
 
 ## NumPy interoperability
 
