@@ -676,7 +676,7 @@ void bind_matrix_classes(py::module_& m) {
     bind_symmetric_kind(pycauset::type_tag<pycauset::AntiSymmetricMatrixBase>{}, "AntiSymmetricMatrix",
                         pycauset::Structure::ANTISYMMETRIC,
                         "Antisymmetric matrix, A == -A.T (packed upper triangle, the diagonal stored as zeros; signed dtypes).",
-                        "Antisymmetric matrix whose strict upper triangle is `source`'s.");
+                        "Antisymmetric matrix whose strict upper triangle is `source`'s (its diagonal must be zero).");
     bind_symmetric_kind(pycauset::type_tag<pycauset::HermitianMatrixBase>{}, "HermitianMatrix",
                         pycauset::Structure::HERMITIAN,
                         "Hermitian matrix, A == A.conj().T (packed upper triangle, real diagonal; complex dtypes). "

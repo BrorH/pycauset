@@ -293,20 +293,20 @@ Covered and fine (tester G): ~36,000 bitwise cases bit-exact (every op, bool and
 
 | # | Id | Finding | Status |
 |---|---|---|---|
-| 134 | H1 | add / subtract / multiply pages: "Bool operands count in int32"; bool + bool and bool - bool are int8, bool * bool stays bool (the Differences page has int8). | open |
-| 135 | H2 | Differences page: "a matrix of another dtype is not refused yet ... relation_fraction() of 3 * C is 3.0"; `pc.causet(matrix=3*C)` raises TypeError. | open |
-| 136 | H3 | Matrix Guide's block box: comparisons are said to be absent; `BM == BM`, `BM < 3` work (svd fixed with 133). | open |
-| 137 | H4 | cross page promises ValueError for bool vectors; it raises TypeError (as NumPy). | open |
-| 138 | H5 | compute_k page promises ValueError for a window; `compute_k(C[1:5, 1:5], 2.0)` is accepted (and right). | open |
-| 139 | H6 | materialize page and the Lazy guide (`assert not E.is_lazy`): `materialize(C.T)` and `materialize(T.T)` of a causal / triangular matrix return a lazy transposed view. | open |
-| 140 | H7 | Matrix Guide shows `print(matrix)` as `<TriangularMatrix shape=(50, 50) dtype=bool>`; the output is `TriangularMatrix(shape=..., seed=...)` and values, no dtype. | open |
-| 141 | H8 | last_io_trace: "Traced calls ... the decompositions and norms"; `pc.norm`, `sum` and `max` record nothing. | open |
-| 142 | H9 | set_memory_reserve / Storage guide: "10% of RAM"; the default is 8.5%. | open |
-| 143 | H10 | set_backing_dir: "created when the first file-backed object needs it"; set_backing_dir creates it. | open |
+| 134 | H1 | add / subtract / multiply pages: "Bool operands count in int32"; bool + bool and bool - bool are int8, bool * bool stays bool (the Differences page has int8). | fixed (session 18: the three pages: int8 for + / -, bool * bool stays bool) |
+| 135 | H2 | Differences page: "a matrix of another dtype is not refused yet ... relation_fraction() of 3 * C is 3.0"; `pc.causet(matrix=3*C)` raises TypeError. | fixed (session 18: the paragraph now says a matrix of another dtype is refused with TypeError) |
+| 136 | H3 | Matrix Guide's block box: comparisons are said to be absent; `BM == BM`, `BM < 3` work (svd fixed with 133). | fixed (session 18: the box says comparisons work) |
+| 137 | H4 | cross page promises ValueError for bool vectors; it raises TypeError (as NumPy). | fixed (session 18: Raises: ValueError for a length, TypeError for bool) |
+| 138 | H5 | compute_k page promises ValueError for a window; `compute_k(C[1:5, 1:5], 2.0)` is accepted (and right). | fixed (session 18: Raises: a principal window is accepted) |
+| 139 | H6 | materialize page and the Lazy guide (`assert not E.is_lazy`): `materialize(C.T)` and `materialize(T.T)` of a causal / triangular matrix return a lazy transposed view. | fixed (session 18: the page says a triangle's transpose stays flagged (its values stored)) |
+| 140 | H7 | Matrix Guide shows `print(matrix)` as `<TriangularMatrix shape=(50, 50) dtype=bool>`; the output is `TriangularMatrix(shape=..., seed=...)` and values, no dtype. | fixed (session 18: the example shows the real print) |
+| 141 | H8 | last_io_trace: "Traced calls ... the decompositions and norms"; `pc.norm`, `sum` and `max` record nothing. | fixed (session 18: `pc.norm` always goes through the traced path) |
+| 142 | H9 | set_memory_reserve / Storage guide: "10% of RAM"; the default is 8.5%. | fixed (session 18: 8.5% in settings.py and the Storage guide) |
+| 143 | H10 | set_backing_dir: "created when the first file-backed object needs it"; set_backing_dir creates it. | fixed (session 18: set_backing_dir creates the directory: said so) |
 | 144 | H11 | TriangularMatrix class table: U +- I and U * I have other classes for float16 / complex_float16; U - I and I - U are dense for uint64; U + U.T is said to be symmetric but is dense for uint8, uint64, float16 (the Lazy page lists those: the two pages disagree). | open |
-| 145 | H12 | I page: the documented `pycauset.I(n)`; `pc.I(n=3)` fails with a raw pybind constructor error. | open |
-| 146 | H13 | `AntiSymmetricMatrix.from_triangular` silently drops a non-zero diagonal; `pc.antisymmetric` and the Hermitian / SkewHermitian `from_triangular` raise ValueError. | open |
-| 147 | H14 | `synthetic.transitive_percolation` takes float, bool and bytes seeds; its page says it behaves as `pc.causet` (TypeError). `pc.causet(n=True)` is n = 1; the page promises TypeError. | open |
+| 145 | H12 | I page: the documented `pycauset.I(n)`; `pc.I(n=3)` fails with a raw pybind constructor error. | fixed (session 18: the page's signature is the bound one) |
+| 146 | H13 | `AntiSymmetricMatrix.from_triangular` silently drops a non-zero diagonal; `pc.antisymmetric` and the Hermitian / SkewHermitian `from_triangular` raise ValueError. | fixed (session 18: from_triangular writes the diagonal too, so set() refuses a non-zero one; `test_tester_h_antisymmetric_from_triangular_diagonal_and_seed_and_size_checks`) |
+| 147 | H14 | `synthetic.transitive_percolation` takes float, bool and bytes seeds; its page says it behaves as `pc.causet` (TypeError). `pc.causet(n=True)` is n = 1; the page promises TypeError. | fixed (session 18: transitive_percolation checks the seed first; `causet(n=True)` raises TypeError; same test) |
 | 148 | H15 | `pc.save` into a missing directory creates it (NumPy: FileNotFoundError); undocumented. | open |
 | 149 | H16 | Raw pybind / overflow messages (route of 7): `solve` / `lstsq` with a vector or `[]` as a; `eig_skew` / `eigvals_skew` with k None, 'x', 1.5, 2**70; `eigvals_arnoldi` with k 2**70; `zeros` / `ones` / `empty` / `identity` / `causal_matrix` with size 2**70. | open |
 | 150 | H17 | Edges: `set_export_max_bytes(True)` is a 1-byte ceiling; skew / arnoldi eigen functions take k=True; `compute_k(C, nan)` returns nan with no error; `plot_hasse(max_points=-1 / 2.5)` fails with internal messages; `np.sum(M, axis=1, where=True)` accepted. | open |

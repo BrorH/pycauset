@@ -837,6 +837,8 @@ def _upper3(dtype="float64"):
 def test_F126_from_triangular_reads_the_view(cls, f):
     """C-6: from_triangular copied the stored triangle, ignoring T * 2 and T.conj()."""
     t = _upper3()
+    if cls is pc.AntiSymmetricMatrix:  # a non-zero diagonal is refused (VERIFY 146)
+        t[0, 0], t[2, 2] = 0, 0
     np.testing.assert_array_equal(to_np(cls.from_triangular(t * 2.0)), f(to_np(t) * 2.0))
     with pytest.raises(ValueError, match="upper"):
         cls.from_triangular(t.T)
@@ -9793,3 +9795,26 @@ def test_reductions_products_and_wider_operations_of_a_scaled_half_or_single_vie
     assert np.asarray(H + pc.matrix(np.zeros((1, 1), np.float32)))[0, 0] == 415.0
     o = pc.vector(np.array([30000.0 + 0j], np.complex64), dtype="complex_float16") * 3
     assert np.isinf(np.asarray(o + pc.vector(np.zeros(1)))[0].real) and np.isinf(o.sum().real)
+
+
+def test_tester_h_antisymmetric_from_triangular_diagonal_and_seed_and_size_checks():
+    """VERIFY 146: AntiSymmetricMatrix.from_triangular dropped a non-zero diagonal (now ValueError,
+    as pc.antisymmetric); 147: transitive_percolation took a bool or float seed, causet a bool n."""
+    import pytest
+    u = np.triu(np.arange(1.0, 10.0).reshape(3, 3))
+    tri = pc.TriangularMatrix(3, has_diagonal=True)
+    for i in range(3):
+        for j in range(i, 3):
+            tri[i, j] = u[i, j]
+    with pytest.raises(ValueError, match="zero"):
+        pc.AntiSymmetricMatrix.from_triangular(tri)
+    for i in range(3):
+        tri[i, i] = 0.0
+    a = pc.AntiSymmetricMatrix.from_triangular(tri)
+    u = np.triu(u, 1)
+    np.testing.assert_array_equal(np.asarray(a), u - u.T)
+    for seed in (True, 1.5):
+        with pytest.raises(TypeError, match="seed"):
+            pc.synthetic.transitive_percolation(0.5, 4, seed=seed)
+    with pytest.raises(TypeError, match="bool"):
+        pc.causet(n=True)

@@ -42,7 +42,7 @@ def set_backing_dir(path: str | Path) -> Path:
     Parameters
     ----------
     path : str or Path
-        The directory; created when the first file-backed object needs it.
+        The directory; created now if it does not exist.
 
     Returns
     -------
@@ -329,8 +329,8 @@ def set_memory_reserve(limit: int | None) -> int:
     Parameters
     ----------
     limit : int or None
-        The reserve in bytes; 0 uses everything; `None` restores the default (10% of RAM, at
-        most 2 GiB).
+        The reserve in bytes; 0 uses everything; `None` restores the default (10% of the RAM
+        the process may use, a container's limit included; at most 2 GiB).
 
     Returns
     -------
@@ -369,7 +369,8 @@ def get_memory_reserve() -> int:
     Returns
     -------
     int
-        The reserve in bytes (10% of RAM, at most 2 GiB, unless set).
+        The reserve in bytes (10% of the RAM the process may use, a container's limit
+        included; at most 2 GiB; unless set).
 
     Examples
     --------

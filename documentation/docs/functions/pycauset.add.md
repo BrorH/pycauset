@@ -13,7 +13,7 @@ vector is a row). The result keeps a structure when the operation does (two tria
 triangle).
 Integer results are exact: the dtype widens when the operands' values could leave NumPy's
 result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
-count in int32 (NumPy keeps bool).
+count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 
 ## Parameters
 

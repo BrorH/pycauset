@@ -180,6 +180,8 @@ class CausalSet:
                     "or neither: a set built from a matrix alone has no seed)")
         seed = _check_seed(seed)
         if n is not None:
+            if isinstance(n, (bool, _np.bool_)):  # operator.index(True) is 1
+                raise TypeError(f"n must be an integer, not bool ({n!r})")
             try:
                 n = operator.index(n)
             except TypeError:

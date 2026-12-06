@@ -18,7 +18,7 @@ import operator
 
 import numpy as np
 
-from .causet import CausalSet, _resolve_seed
+from .causet import CausalSet, _check_seed, _resolve_seed
 
 
 def _size(n, what: str = "n") -> int:
@@ -96,7 +96,7 @@ def transitive_percolation(p: float, n: int, seed=None) -> CausalSet:
     NumPy's), a string (hashed, as `pycauset.causet` does) or None (a fresh one); the set keeps
     it as ``seed``, so ``transitive_percolation(p, n, seed=c.seed)`` makes ``c`` again.
     """
-    p, n, seed = _probability(p), _size(n), _resolve_seed(seed)
+    p, n, seed = _probability(p), _size(n), _resolve_seed(_check_seed(seed))
     rng = np.random.default_rng(seed)
     C = np.zeros((n, n), dtype=bool)
     for i in range(n):  # row by row: the same draws, in the same order, as pair by pair

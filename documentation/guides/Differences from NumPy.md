@@ -130,9 +130,9 @@ v = pc.vector(np.arange(5))
 `pc.causet(matrix=M)` (and `pc.CausalSet(n, matrix=M)`) takes a PyCauset matrix that is a strict
 partial order: square, zero diagonal, antisymmetric and transitive (the closure, not only the
 links). `pc.causal_matrix(array)` makes one from a bool array. A NumPy array or a list is
-refused: convert it with `pc.causal_matrix` first. Give a **bool** matrix: a matrix of another
-dtype is not refused yet, and its values, not only its non-zero pattern, then enter the counts
-(`relation_fraction()` of `3 * C` is 3.0). Such a set was not sprinkled: it has no coordinates
+refused: convert it with `pc.causal_matrix` first. The matrix must be **bool**: another dtype
+raises TypeError (its values, not only its non-zero pattern, would enter the counts;
+`pc.causal_matrix(M)` makes the causal matrix of its non-zeros). Such a set was not sprinkled: it has no coordinates
 (`plot_embedding` and `plot_hasse` raise; `plot_causal_matrix` works), its `seed` is `None`, and
 its `spacetime` and `density` are placeholders.
 

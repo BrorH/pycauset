@@ -9,7 +9,7 @@ The memory reserve: bytes of RAM PyCauset leaves free for the rest of the machin
 
 ## Returns
 
-* **int**: The reserve in bytes (10% of RAM, at most 2 GiB, unless set).
+* **int**: The reserve in bytes (10% of the RAM the process may use, a container's limit included; at most 2 GiB; unless set).
 
 ## Examples
 

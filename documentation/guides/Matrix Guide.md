@@ -66,8 +66,8 @@ C = pc.causal_matrix(100)
 
 > **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
 > `@`, transposes, slicing and save / load, but they are not tested to the standard of
-> the rest of the library: most linear algebra (`svd` included), reductions, comparisons and `copy` / `astype`
-> are absent. Use a plain matrix for results you rely on.
+> the rest of the library: most linear algebra (`svd` included), reductions, element assignment
+> and `copy` / `astype` are absent (comparisons work). Use a plain matrix for results you rely on.
 
 ### Goal
 
@@ -361,8 +361,8 @@ You can load any previously saved matrix file using [[pycauset.load]]. The funct
 matrix = pc.load("my_saved_matrix.pycauset")
 
 # Check the type
-print(matrix)
-# <TriangularMatrix shape=(50, 50) dtype=bool> (or DenseMatrix ... dtype=int32, etc.)
+print(type(matrix).__name__, matrix.shape, matrix.dtype)
+# TriangularMatrix (50, 50) bool (or DenseMatrix (50, 50) int32, etc.)
 ```
 
 ### Temporary Files

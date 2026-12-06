@@ -13,7 +13,7 @@ objects, and leftovers of crashed runs are swept at import.
 
 ## Parameters
 
-* **path** (*str or Path*): The directory; created when the first file-backed object needs it.
+* **path** (*str or Path*): The directory; created now if it does not exist.
 
 ## Returns
 

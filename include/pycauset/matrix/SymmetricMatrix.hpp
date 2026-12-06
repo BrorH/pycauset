@@ -225,7 +225,6 @@ public:
                                                                 const std::string& backing_file = "") {
         const uint64_t n = source.rows();
         auto mat = std::make_unique<SymmetricMatrix<T>>(n, backing_file, kind);
-        const bool skip_diag = kind == Structure::ANTISYMMETRIC;
         // The source's values, through its view (T * 2, T.conj()): it copied the stored
         // triangle. Integer views carry exact integer factors (wrap like
         // NumPy); real storage carries real factors; conj of real values is a no-op.
@@ -240,7 +239,9 @@ public:
             else return static_cast<T>(view_value(raw, s, false).real());
         };
         for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = skip_diag ? i + 1 : i; j < n; ++j) mat->set(i, j, value(i, j));
+            // The diagonal too: set() refuses a non-zero antisymmetric diagonal, as it refuses
+            // a non-real Hermitian one (it was skipped, dropping the values: VERIFY 146).
+            for (uint64_t j = i; j < n; ++j) mat->set(i, j, value(i, j));
         }
         return mat;
     }

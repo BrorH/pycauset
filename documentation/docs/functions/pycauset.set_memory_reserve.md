@@ -14,7 +14,7 @@ Results never depend on it.
 
 ## Parameters
 
-* **limit** (*int or None*): The reserve in bytes; 0 uses everything; `None` restores the default (10% of RAM, at most 2 GiB).
+* **limit** (*int or None*): The reserve in bytes; 0 uses everything; `None` restores the default (10% of the RAM the process may use, a container's limit included; at most 2 GiB).
 
 ## Returns
 

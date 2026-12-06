@@ -20,7 +20,8 @@ Integer results are exact (the dtype widens instead of wrapping).
 
 ## Raises
 
-* **ValueError**: A length other than 3, or two bool vectors (NumPy's subtract rejects bool).
+* **ValueError**: A length other than 3.
+* **TypeError**: Two bool vectors (NumPy's subtract rejects bool).
 
 ## Examples
 

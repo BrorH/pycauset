@@ -882,7 +882,7 @@ class AntiSymmetricMatrix(MatrixBase):
     @staticmethod
     def from_triangular(source: MatrixBase) -> typing.Any:
         """
-        Antisymmetric matrix whose strict upper triangle is `source`'s.
+        Antisymmetric matrix whose strict upper triangle is `source`'s (its diagonal must be zero).
 """
 
     def __init__(self, n: int, dtype: typing.Any='float64') -> None:

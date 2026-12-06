@@ -271,7 +271,7 @@ def add(a: Any, b: Any) -> Any:
     triangle).
     Integer results are exact: the dtype widens when the operands' values could leave NumPy's
     result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
-    count in int32 (NumPy keeps bool).
+    count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 
     Parameters
     ----------
@@ -317,7 +317,7 @@ def subtract(a: Any, b: Any) -> Any:
     triangle).
     Integer results are exact: the dtype widens when the operands' values could leave NumPy's
     result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
-    count in int32 (NumPy keeps bool).
+    count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 
     Parameters
     ----------
@@ -363,7 +363,7 @@ def multiply(a: Any, b: Any) -> Any:
     triangle).
     Integer results are exact: the dtype widens when the operands' values could leave NumPy's
     result dtype (no wrapping; past 64 bits `OverflowError`; DType System §5.1). Bool operands
-    count in int32 (NumPy keeps bool).
+    count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 
     Parameters
     ----------
@@ -484,9 +484,7 @@ def norm(x: Any, ord: Any = None) -> float:
     sum : the sum of the elements
     """
 
-    if ord is not None:
-        return _ops.norm(x, ord=ord, deps=_OPS_DEPS)
-    return float(_native.norm(_ops._import_operand(x, deps=_OPS_DEPS)))
+    return _ops.norm(x, ord=ord, deps=_OPS_DEPS)  # traced (last_io_trace), every ord
 
 
 # NumPy's dtype of a sum along an axis: integers and bool accumulate in the 64-bit integer of
@@ -583,7 +581,9 @@ def materialize(a: Any) -> Any:
 
     A plain stored matrix is returned as it is. Operations read views and lazy results directly, so
     this is only worth calling to trade memory for repeated-access speed (for example before
-    millions of single-element reads). An array-like is imported.
+    millions of single-element reads). An array-like is imported. A triangle's transpose (`T.T`,
+    `C.T`) is stored as a triangle and stays flagged transposed (`is_lazy` is True; its values are
+    stored): the class stores only upper triangles.
 
     Parameters
     ----------
@@ -632,7 +632,8 @@ def compute_k(matrix: Any, a: float):
     TypeError
         `matrix` is not a causal matrix.
     ValueError
-        A triangle with a diagonal, a window or a scaled view.
+        A triangle with a diagonal or a scaled view (a principal window such as `C[1:5, 1:5]` is
+        a causal matrix and is accepted).
     numpy.linalg.LinAlgError
         `a == 0` (aI + C is singular).
 
@@ -2030,7 +2031,9 @@ def cross(a: Any, b: Any) -> Any:
     Raises
     ------
     ValueError
-        A length other than 3, or two bool vectors (NumPy's subtract rejects bool).
+        A length other than 3.
+    TypeError
+        Two bool vectors (NumPy's subtract rejects bool).
 
     Examples
     --------

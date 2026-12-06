@@ -123,9 +123,9 @@ memory-mapped `.pycauset-tmp` file in the backing directory. It stays where it w
 does not move existing objects to disk to make room (an operation in progress reads their
 memory directly), so under memory pressure it is the new results that go to files.
 
-The **memory reserve** is RAM PyCauset leaves free for the rest of the machine (10% of RAM, at
-most 2 GiB; `pc.set_memory_reserve(bytes)`, `0` to use everything). While a result larger than
-RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
+The **memory reserve** is RAM PyCauset leaves free for the rest of the machine (10% of the RAM
+the process may use, a container's limit included; at most 2 GiB; `pc.set_memory_reserve(bytes)`,
+`0` to use everything). While a result larger than RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
 memory falls to the reserve: the machine slows to the disk's speed but stays usable. Reading
 a file larger than RAM is handled the same way, and PyCauset keeps the first part of such a
 file in memory (as much as fits beside the reserve) so repeated passes read only the rest from
