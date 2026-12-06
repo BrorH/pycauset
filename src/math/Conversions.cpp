@@ -642,17 +642,31 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
 // half-precision target, and the complex views of the packed classes (2 * D of a complex
 // diagonal, T.T of a complex_float16 triangle, every view of a Hermitian matrix), so copy(),
 // materialize() and astype() lost the class. A packed class's logical values have its structure
-// (the class invariant): the dense result is packed back into the class (a transposed triangle as
-// the upper one of its transpose, then the flag). Only where the target dtype has the class: the
-// source's own dtype, complex to complex, real float to real float.
+// (the class invariant), and an element-wise cast keeps it: equal elements stay equal and zeros
+// stay zero, so a triangle, a diagonal and a symmetric matrix keep their class in every dtype;
+// the real part of a Hermitian (skew-Hermitian) matrix is symmetric (antisymmetric). A negated
+// pair survives a cast to a float or complex dtype (rounding is odd), not to an integer one
+// (-128.0 and 128.0 both become -128 in int8), so the antisymmetric kinds keep their class only
+// there. The dense result is packed back into the class (a transposed triangle as the upper one
+// of its transpose, then the flag). (It was only the source's dtype, complex to complex and real
+// float to real float: complex to real, and every integer target, came back dense: VERIFY 127.)
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
-    auto out = convert_body(a, dt, keep);
-    const Structure st = a.get_structure();
+    const Structure source_st = a.get_structure();
+    // A class the target dtype does not have (antisymmetric in uint8, Hermitian in a real dtype):
+    // the cast is computed dense (keeping the class raised "antisymmetric matrices need a signed
+    // dtype" for an antisymmetric astype("uint8")); the packing below gives the class it can.
+    const bool offered_there = source_st == Structure::DENSE || source_st == Structure::IDENTITY ||
+                               dt == DataType::BIT || is_offered(source_st, dt);
+    auto out = convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
     const DataType in = a.get_data_type();
-    const bool has_class = dt == in || (is_complex_dtype(dt) && is_complex_dtype(in)) ||
-                           (is_real_float_dtype(dt) && is_real_float_dtype(in));
+    Structure st = source_st;
+    if (!is_complex_dtype(dt) && st == Structure::HERMITIAN) st = Structure::SYMMETRIC;
+    if (!is_complex_dtype(dt) && st == Structure::SKEW_HERMITIAN) st = Structure::ANTISYMMETRIC;
+    const bool negated_pairs = st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN;
+    const bool has_class = dt == in || (dt != DataType::BIT && is_offered(st, dt) &&
+                                        (!negated_pairs || is_real_float_dtype(dt) || is_complex_dtype(dt)));
     if (keep != Keep::Structure || !out || !has_class || dt == DataType::BIT || out->get_structure() == st ||
-        st == Structure::DENSE || st == Structure::IDENTITY || a.is_subview() ||
+        source_st == Structure::DENSE || source_st == Structure::IDENTITY || a.is_subview() ||
         dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr)
         return out;
     const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&a);

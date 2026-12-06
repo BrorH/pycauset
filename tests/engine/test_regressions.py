@@ -9956,3 +9956,47 @@ def test_a_small_object_stays_in_ram_below_the_reserve():
         assert pc.ones((400, 400)).backing_file.endswith(".pycauset-tmp")
     finally:
         pc.set_memory_reserve(old)
+
+
+def _astype_sources():
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((5, 5)) + 1j * rng.standard_normal((5, 5))
+    t = pc.TriangularMatrix(5, dtype="complex_float64", has_diagonal=True)
+    for i in range(5):
+        for j in range(i, 5):
+            t[i, j] = a[i, j]
+    s = pc.symmetric(np.round(4 * (a.real + a.real.T)))
+    return {"T": t, "T.T": t.T, "3T": 3 * t, "D": pc.diag(pc.vector(a[0])), "S": s, "-S": -s,
+            "Sc": pc.symmetric(a + a.T), "H": pc.hermitian(a + a.conj().T), "K": pc.antisymmetric(a.real - a.real.T),
+            "Kc": pc.antisymmetric(a - a.T), "SH": pc.matrix(a - a.conj().T) * 1}
+
+
+@pytest.mark.parametrize("target", ["bool", "int8", "int16", "int64", "uint8", "float16", "float32", "float64",
+                                    "complex_float16", "complex_float32", "complex_float64"])
+def test_astype_keeps_the_class_where_the_target_dtype_has_it(target):
+    """VERIFY 127: astype dropped the class where the target dtype has it (complex triangle /
+    diagonal / symmetric to a real dtype, symmetric to bool, a transposed triangle to bool or
+    float16, scaled views to half precision: ~1,900 of 2,700 casts were dense)."""
+    import warnings
+    expected = {"T": "Triangular", "T.T": "Triangular", "3T": "Triangular", "D": "Diagonal", "S": "Symmetric",
+                "-S": "Symmetric", "Sc": "Symmetric", "H": "Hermitian", "K": "AntiSymmetric", "Kc": "AntiSymmetric"}
+    real = not target.startswith("complex")
+    for name, m in _astype_sources().items():
+        if name not in expected:
+            continue
+        cls = expected[name]
+        if real and cls == "Hermitian":
+            cls = "Symmetric"
+        if cls == "AntiSymmetric" and target in ("int8", "int16", "int64", "uint8", "bool"):
+            cls = None  # an integer cast can break a negated pair (-128); bool's pattern is symmetric
+            if target == "bool":
+                cls = "Symmetric"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r = m.astype(target)
+            ref = np.asarray(m).astype(np.complex128 if not real else np.float64)
+            want = ref != 0 if target == "bool" else np.asarray(pc.matrix(ref).astype(target))
+        if cls is not None:
+            assert type(r).__name__ == cls + "Matrix", (name, target, type(r).__name__)
+        assert str(r.dtype) == target
+        np.testing.assert_array_equal(np.asarray(r), want, err_msg=f"{name} -> {target}")

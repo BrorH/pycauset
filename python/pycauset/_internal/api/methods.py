@@ -132,7 +132,19 @@ def _method_astype(self: Any, dtype: Any) -> Any:
     truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`)."""
     name = _matrix_api.dtype_or_raise(dtype)
     if name == "bool":
-        return self != 0
+        out = self != 0
+        # `!=` keeps a plain triangle or diagonal only; the symmetric family's pattern is
+        # symmetric and a transposed triangle's a lower triangle: packed back (VERIFY 127).
+        packable = isinstance(self, _native.MatrixBase) and not _native._is_subview(self)
+        if packable and _native._structure_of(out) == "dense":
+            structure = _native._structure_of(self)
+            if structure in ("symmetric", "antisymmetric", "hermitian", "skew_hermitian"):
+                return _native._pack_as(out, "symmetric", False)
+            if structure == "triangular":
+                hd = self.has_diagonal() if callable(self.has_diagonal) else self.has_diagonal
+                return _native._pack_as(out.T, "triangular", bool(hd)).T if self.is_transposed() else \
+                    _native._pack_as(out, "triangular", bool(hd))
+        return out
     return _native._cast(self, name)
 
 

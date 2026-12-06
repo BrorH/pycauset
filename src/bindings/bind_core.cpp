@@ -167,6 +167,8 @@ void bind_core_classes(py::module_& m) {
             pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
+    m.def("_is_subview", [](const pycauset::MatrixBase& a) { return a.is_subview(); }, py::arg("a"),
+          "Internal: whether a is a window of another matrix's storage.");
     m.def("_diagonal", [](const pycauset::MatrixBase& a, int64_t offset) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::diagonal_of(a, offset).release());
     }, py::arg("a"), py::arg("offset") = 0, "Internal: NumPy's diagonal(a, offset), a vector of a's dtype.");
