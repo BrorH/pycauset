@@ -87,6 +87,10 @@ def _reduce(self: Any) -> Any:
         factor = complex(self.scalar)
         if factor.imag == 0 and not str(self.dtype).startswith("complex"):
             factor = factor.real
+            # An integer identity's factor is an integer: as a float, int32 3 * I came back a
+            # float64 diagonal (VERIFY 222).
+            if not str(self.dtype).startswith("float") and float(factor).is_integer():
+                factor = int(factor)
         return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype), factor, self.is_conjugated()))
     return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
 

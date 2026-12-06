@@ -10619,3 +10619,16 @@ def test_a_view_whose_factor_leaves_the_range_reduces_and_multiplies_its_values(
         R = T * np.inf
         for ax in (0, 1):
             assert np.array_equal(np.asarray(R.sum(axis=ax)), np.asarray(R).sum(axis=ax), equal_nan=True)
+
+
+def test_pickle_and_copy_keep_a_scaled_integer_identitys_dtype():
+    # VERIFY 222: the factor was pickled as a float; 3 * I of int32 came back a float64 diagonal.
+    import copy
+    import pickle
+    for dt in ("int8", "int32", "int64", "uint16"):
+        for V in (3 * pc.identity(2, dtype=dt), (pc.identity(2, dtype=dt).T * 3).conj()):
+            for r in (pickle.loads(pickle.dumps(V)), copy.copy(V), copy.deepcopy(V)):
+                assert type(r) is type(V) and r.dtype == V.dtype, dt
+                assert np.array_equal(np.asarray(r), np.asarray(V))
+    R = -pc.IdentityMatrix(2, 4, dtype="int32")
+    assert pickle.loads(pickle.dumps(R)).dtype == "int32"
