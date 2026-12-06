@@ -335,7 +335,11 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), a.is_transposed()).release()));
 }
 
-inline py::object vector_arith(const VectorBase& a, const py::object& other, Arith op, bool reflected) {
+inline py::object vector_arith(const VectorBase& a, const py::object& other_in, Arith op, bool reflected) {
+    // A 0-d array is a scalar of its dtype, as in NumPy and matrix_arith (VERIFY 113).
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
     std::shared_ptr<VectorBase> b;
     if (py::isinstance<VectorBase>(other)) {
         b = other.cast<std::shared_ptr<VectorBase>>();

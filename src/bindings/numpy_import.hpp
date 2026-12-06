@@ -316,7 +316,11 @@ inline std::shared_ptr<MatrixBase> elementwise_operand_matrix_from_numpy(const p
 // operator returns NotImplemented): a matrix as is, a vector as its 1 x n row, an ndarray
 // through the one normalised import (1-D: a row, as in arithmetic), a Python or NumPy scalar as a
 // 1 x 1 matrix of its NumPy dtype.
-inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other) {
+inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
+    // A 0-d array: the scalar it holds (it raised "Unsupported array rank": VERIFY 113).
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
     if (py::isinstance<MatrixBase>(other)) return other.cast<std::shared_ptr<MatrixBase>>();
     if (py::isinstance<VectorBase>(other)) {
         return std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());

@@ -12,7 +12,8 @@ operand may be a scalar. Shapes broadcast as NumPy's (equal or 1 per axis; a 1-D
 vector is a row). The result keeps a structure when the operation does (two triangles: a
 triangle).
 Two integer or bool operands give the float that holds both: float32 for bool and 8 / 16-bit
-integers, float64 for 32 / 64-bit (NumPy: float64 always), a scalar divisor included.
+integers, float64 for 32 / 64-bit (NumPy: float64 always). A NumPy integer scalar divisor
+counts by its dtype (`int8 A / np.int8(3)` is float32); a Python `int` as 64-bit (float64).
 
 ## Parameters
 

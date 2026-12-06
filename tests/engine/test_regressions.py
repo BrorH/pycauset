@@ -10000,3 +10000,16 @@ def test_astype_keeps_the_class_where_the_target_dtype_has_it(target):
             assert type(r).__name__ == cls + "Matrix", (name, target, type(r).__name__)
         assert str(r.dtype) == target
         np.testing.assert_array_equal(np.asarray(r), want, err_msg=f"{name} -> {target}")
+
+
+def test_a_zero_dimensional_array_is_a_scalar_operand():
+    """VERIFY 113: a 0-d array was refused by vector arithmetic (TypeError) and by every
+    comparison ("Unsupported array rank"); matrix arithmetic took it. NumPy: a scalar."""
+    v, M, z = pc.vector([1.0, 2.0]), pc.matrix([[1.0, 2.0], [3.0, 4.0]]), np.array(2.0)
+    vn, Mn = np.array([1.0, 2.0]), np.array([[1.0, 2.0], [3.0, 4.0]])
+    for got, want in ((v * z, vn * z), (z * v, z * vn), (v - z, vn - z), (v < z, vn < z), (v == z, vn == z),
+                      (M < z, Mn < z), (z < M, z < Mn), (M != z, Mn != z)):
+        assert to_np(got).dtype == want.dtype
+        np.testing.assert_array_equal(to_np(got), want)
+    i8 = pc.vector([1, 2], dtype="int8") * np.array(2, dtype=np.int8)
+    assert i8.dtype == "int8" and i8.tolist() == [2, 4]

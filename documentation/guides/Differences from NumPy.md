@@ -86,7 +86,9 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
 
 * **Matrices and vectors only**: no arrays beyond 2-D and no `reshape`. `pc.matrix` takes 2-D
   input, `pc.vector` 1-D, `pc.array` either. A vector is not a 1 x n matrix, and `v @ w.T` of two
-  vectors is their outer product.
+  vectors is their outer product. An element-wise operation of two vectors has the left operand's
+  orientation: `v + w.T` has shape `(n,)` and `v.T + w` shape `(1, n)` (NumPy's `(1, n)` row
+  broadcasts both to `(1, n)`).
 * **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
   `np.asarray(M)` first.
 * **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises

@@ -90,7 +90,8 @@ True until the product is computed.
   * where an intermediate step would overflow or underflow: `(A * 1e10) * 1e-20` is
     `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf;
   * for a complex element with an infinite (or nan) component, `A * -1` is a negation
-    (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`). Every
+    (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`), and
+    `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every
     other factor is NumPy's complex product.
 
   Results are deterministic: the same program gives the same bits on every run and machine.
