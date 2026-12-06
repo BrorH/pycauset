@@ -64,6 +64,11 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 
 * **The empty part of a triangular or diagonal matrix stays 0** when the matrix is scaled by
   `inf` or `nan` (NumPy: `0 * inf` is `nan`).
+* **Products skip structural zeros**: in `A @ B` and `A @ v` a term with a structural zero (the
+  empty part of a triangle, a diagonal matrix's off-diagonal, an antisymmetric diagonal) is 0
+  even against `inf` or `nan`, on every route: `pc.diag(d) @ X` with `X[0, 1] = inf` is `inf`
+  in row 0 only, where NumPy's product of the exported arrays has `nan` in every other row of
+  column 1. A stored zero follows NumPy: a causal matrix's False entries times `inf` give `nan`.
 * **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not

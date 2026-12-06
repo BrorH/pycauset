@@ -74,9 +74,16 @@ bool is_upper(const MatrixBase& m) {
     return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed() &&
            dynamic_cast<const TriangularMatrixBase*>(&m) != nullptr;
 }
+// Whether m's diagonal is not a structural zero: a triangle without its diagonal and an
+// antisymmetric matrix have structural zeros there; every other class holds values (a symmetric
+// closure C + C^T stores no diagonal but its 0s there are values: (C + C^T) * T was a strict
+// triangle, 0 where NumPy's 0 * inf is nan; VERIFY 214). (Symmetric classes derive from the
+// packed triangle, so its has_diagonal is asked of triangles only.)
 bool stores_diagonal(const MatrixBase& m) {
+    if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
+    if (m.get_structure() != Structure::TRIANGULAR) return true;
     const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
-    return tri == nullptr || tri->has_diagonal();  // non-triangular operands may be non-zero there
+    return tri == nullptr || tri->has_diagonal();
 }
 bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); }
 

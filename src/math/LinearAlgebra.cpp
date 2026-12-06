@@ -37,6 +37,8 @@
 #include <stdexcept>
 #include <bit>
 #include <vector>
+#include <map>
+#include <unordered_map>
 #include <functional>
 #include <iostream>
 #include <complex>
@@ -1533,26 +1535,48 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
 }
 
 namespace {
-// Whether (i, j) of m is a structural zero (ViewValue.hpp's structural_zero: 0 times anything is
-// 0): a triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
-bool structural_position(const MatrixBase& m, uint64_t i, uint64_t j) {
-    switch (m.get_structure()) {
-    case Structure::DIAGONAL:
-    case Structure::IDENTITY:
-        return i != j;
-    case Structure::ANTISYMMETRIC:
-        return i == j;
-    case Structure::TRIANGULAR: {
-        const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m);
-        if (!t) return false;
-        const bool tr = m.is_transposed();
-        const uint64_t r = tr ? j : i, c = tr ? i : j;
-        return t->has_diagonal() ? r > c : r >= c;
+// Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
+// triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
+// Decided once per operand; at(i, j) is the per-element test.
+struct StructuralRule {
+    enum Kind { None, OffDiagonal, Diagonal, Triangle } kind = None;
+    bool transposed = false, with_diagonal = false;
+    explicit StructuralRule(const MatrixBase& m) {
+        switch (m.get_structure()) {
+        case Structure::DIAGONAL:
+        case Structure::IDENTITY:
+            kind = OffDiagonal;
+            break;
+        case Structure::ANTISYMMETRIC:
+            kind = Diagonal;
+            break;
+        case Structure::TRIANGULAR:
+            if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m)) {
+                kind = Triangle;
+                transposed = m.is_transposed();
+                with_diagonal = t->has_diagonal();
+            }
+            break;
+        default:
+            break;
+        }
     }
-    default:
-        return false;
+    bool at(uint64_t i, uint64_t j) const {
+        switch (kind) {
+        case OffDiagonal:
+            return i != j;
+        case Diagonal:
+            return i == j;
+        case Triangle: {
+            const uint64_t r = transposed ? j : i, c = transposed ? i : j;
+            return with_diagonal ? r > c : r >= c;
+        }
+        default:
+            return false;
+        }
     }
-}
+};
+
 
 template <typename T>
 bool add_nonfinite_terms(VectorBase& out, const std::vector<double>& extra, const std::vector<char>& hit) {
@@ -1604,10 +1628,11 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     const uint64_t len = out->size();
     std::vector<double> extra(len, 0.0);
     std::vector<char> hit(len, 0);
+    const StructuralRule rule(m);
     for (uint64_t k : bad) {
         for (uint64_t r = 0; r < len; ++r) {
             const uint64_t i = left ? k : r, j = left ? r : k;
-            if (structural_position(m, i, j)) continue;
+            if (rule.at(i, j)) continue;
             extra[r] += m.get_element_as_double(i, j) * x[k];
             hit[r] = 1;
         }
@@ -2243,6 +2268,138 @@ std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex
     return out;
 }
 
+namespace {
+// A @ B with a real float result, an operand with structural zeros, and an inf or nan among
+// either operand's values: R1.md §8's rule (a structural zero times anything is 0, a stored
+// value follows NumPy) for matrix products, as nonfinite_product for matrix-vector ones. The
+// product of the operands with their non-finite entries 0 (every kernel agrees on finite
+// input), then each output a non-finite term reaches is the sum of those terms a(i, k) b(k, j)
+// over the k where neither (i, k) of A nor (k, j) of B is structural (a sum of non-finite terms
+// does not depend on the finite rest). The kernels differed: D @ v kept the rule, D @ X and
+// X @ D (dense X), the bit kernels against a dense float operand, triangular and antisymmetric
+// @ dense and the BLAS route of T @ T from n = 128 read structural zeros as stored 0
+// (0 * inf = nan; VERIFY 192). The cost when it applies: one pass over each float operand
+// (float64 kept with the storage, stored_magnitudes) and, per non-finite entry, one row or
+// column of the other operand. Null: not this case.
+std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
+    const StructuralRule ra(a), rb(b);
+    if (ra.kind == StructuralRule::None && rb.kind == StructuralRule::None) return nullptr;
+    // An identity is the scaling of the other operand (matmul_now's identity rule): exact already.
+    if (a.get_structure() == Structure::IDENTITY || b.get_structure() == Structure::IDENTITY) return nullptr;
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    if (is_complex_dtype(da) || is_complex_dtype(db) || (!is_real_float_dtype(da) && !is_real_float_dtype(db)))
+        return nullptr;
+    // (A window's structural positions are not its source's: matrix_vector_multiply's limit too.
+    // A pending product is not read here: that would compute it before the reordered product.)
+    if (a.is_subview() || b.is_subview() || pending_product_view(a) || pending_product_view(b)) return nullptr;
+    const uint64_t m = a.rows(), inner = a.cols(), n = b.cols();
+    if (m == 0 || inner == 0 || n == 0) return nullptr;
+    if (!is_real_float_dtype(promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype)) return nullptr;
+
+    struct Entry {
+        uint64_t i, j;
+        double v;
+    };
+    // x's non-finite values outside its structural zeros (logical coordinates and values).
+    auto scan = [](const MatrixBase& x, const StructuralRule& rule, std::vector<Entry>& out) -> bool {
+        if (!is_real_float_dtype(x.get_data_type())) return true;
+        if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite) return true;
+        const uint64_t rows = x.rows(), cols = x.cols();
+        if (rule.kind == StructuralRule::OffDiagonal) {
+            std::vector<double> d(std::min(rows, cols));
+            if (!read_diagonal(x, d.data())) return false;
+            for (uint64_t i = 0; i < d.size(); ++i)
+                if (!std::isfinite(d[i])) out.push_back({i, i, d[i]});
+            return true;
+        }
+        const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
+        std::vector<double> buf(std::min(block, rows) * cols);
+        for (uint64_t i0 = 0; i0 < rows; i0 += block) {
+            const uint64_t i1 = std::min(rows, i0 + block);
+            if (!read_rows(x, i0, i1, buf.data())) return false;
+            for (uint64_t i = i0; i < i1; ++i) {
+                const double* p = buf.data() + (i - i0) * cols;
+                for (uint64_t j = 0; j < cols; ++j)
+                    if (!std::isfinite(p[j]) && !rule.at(i, j)) out.push_back({i, j, p[j]});
+            }
+        }
+        return true;
+    };
+    std::vector<Entry> bad_a, bad_b;
+    if (!scan(a, ra, bad_a) || !scan(b, rb, bad_b)) return nullptr;
+    if (bad_a.empty() && bad_b.empty()) return nullptr;
+
+    // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries
+    // by row k (j, value); the columns of A they meet (k ascending).
+    std::vector<std::vector<std::pair<uint64_t, double>>> a_by_row(m);
+    std::unordered_map<uint64_t, std::vector<double>> b_rows;
+    for (const Entry& e : bad_a) {
+        a_by_row[e.i].push_back({e.j, e.v});
+        if (b_rows.count(e.j)) continue;
+        std::vector<double> row(n);
+        if (!read_rows(b, e.j, e.j + 1, row.data())) return nullptr;
+        b_rows.emplace(e.j, std::move(row));
+    }
+    std::map<uint64_t, std::vector<std::pair<uint64_t, double>>> b_by_row;
+    for (const Entry& e : bad_b) b_by_row[e.i].push_back({e.j, e.v});
+    std::vector<uint64_t> b_keys;
+    std::vector<std::vector<double>> a_cols;
+    if (!b_by_row.empty()) {
+        const auto at = a.transpose();
+        for (const auto& kv : b_by_row) {
+            std::vector<double> col(m);
+            if (!read_rows(*at, kv.first, kv.first + 1, col.data())) return nullptr;
+            b_keys.push_back(kv.first);
+            a_cols.push_back(std::move(col));
+        }
+    }
+
+    auto zeroed = [](const MatrixBase& x, const std::vector<Entry>& bad) -> std::unique_ptr<MatrixBase> {
+        if (bad.empty()) return nullptr;
+        auto c = convert(x, x.get_data_type(), Keep::Structure);  // its values, factor 1
+        for (const Entry& e : bad) c->set_element_as_double(e.i, e.j, 0.0);
+        return c;
+    };
+    const auto za = zeroed(a, bad_a), zb = zeroed(b, bad_b);
+    auto out = matmul_now(za ? *za : a, zb ? *zb : b, saveas);
+    if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
+        out = convert(*out, out->get_data_type(), Keep::Structure);
+
+    // Each output row's non-finite sums: A's entries (i, k) against B's row k; B's entries (k, j)
+    // against a finite a(i, k) (a non-finite one is counted with A's).
+    std::vector<std::vector<std::pair<uint64_t, double>>> patch(m);
+    ParallelFor(0, m, [&](size_t i) {
+        std::vector<double> acc;
+        std::vector<char> hit;
+        auto touch = [&](uint64_t j, double t) {
+            if (acc.empty()) {
+                acc.assign(n, 0.0);
+                hit.assign(n, 0);
+            }
+            acc[j] += t;
+            hit[j] = 1;
+        };
+        for (const auto& [k, v] : a_by_row[i]) {
+            const std::vector<double>& row = b_rows.at(k);
+            for (uint64_t j = 0; j < n; ++j)
+                if (!rb.at(k, j)) touch(j, v * row[j]);
+        }
+        for (size_t q = 0; q < b_keys.size(); ++q) {
+            const uint64_t k = b_keys[q];
+            const double av = a_cols[q][i];
+            if (ra.at(i, k) || !std::isfinite(av)) continue;
+            for (const auto& [j, v] : b_by_row.at(k)) touch(j, av * v);
+        }
+        for (uint64_t j = 0; j < hit.size(); ++j)
+            if (hit[j]) patch[i].push_back({j, acc[j]});
+    });
+    for (uint64_t i = 0; i < m; ++i)
+        for (const auto& [j, v] : patch[i]) out->set_element_as_double(i, j, v);
+    debug_trace::set_last("matmul.nonfinite");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
@@ -2295,6 +2452,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
         }
     }
+    if (auto out = nonfinite_matmul(a, b, saveas)) return out;
     if (saveas.empty()) {
         if (auto out = reordered_product(a, b)) return out;
     }

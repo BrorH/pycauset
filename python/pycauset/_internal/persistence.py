@@ -9,6 +9,7 @@ import zlib
 from pathlib import Path
 from typing import Any, Protocol
 
+from .fs import open_for_read as _open_for_read
 from .fs import replace as _replace
 
 _MAGIC = b"PYCAUSET"  # 8 bytes
@@ -245,7 +246,7 @@ def _unpack_slot(raw: bytes) -> dict[str, int]:
 
 def _is_new_container(path: Path) -> bool:
     try:
-        with path.open("rb") as f:
+        with _open_for_read(path) as f:
             return f.read(len(_MAGIC)) == _MAGIC
     except OSError:
         return False
@@ -254,7 +255,7 @@ def _is_new_container(path: Path) -> bool:
 def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], str, dict[str, Any]]:
     """Return (active_slot, active_slot_name, typed_metadata_map)."""
     file_size = path.stat().st_size
-    with path.open("rb") as f:
+    with _open_for_read(path) as f:
         preamble = f.read(16)
         if len(preamble) != 16:
             raise ValueError("invalid file: truncated header")
@@ -676,13 +677,39 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                 pass
 
 
+def _file_identity(path: Path) -> tuple[int, ...]:
+    """Which file `path` names now: a save renames a new file over it (a new file index, change
+    and modification times), so two equal identities name the same unreplaced file."""
+    st = os.stat(path)
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
 def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = True) -> Any:
     """Load a matrix or vector from a file (new single-file container only); `verify` checks
     the payload against its saved checksum (one read of it)."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
+    # Load opens the path more than once (the header, then the engine's mapping of the payload
+    # and its sections): a save of the same path in between renamed another file over it, and the
+    # load mixed two files' parts ("checksum mismatch", "File smaller than expected"; VERIFY 221).
+    # The file the path names before and after: when a save replaced it meanwhile, the load is
+    # read again, so it returns the old file or the new one, never parts of both. (Holding the file
+    # open instead would make the saver's rename fail on Windows.)
+    for _ in range(50):
+        before = _file_identity(path)
+        try:
+            obj = _load_once(path, deps=deps, verify=verify)
+        except Exception:
+            if _file_identity(path) != before:
+                continue
+            raise
+        if _file_identity(path) == before:
+            return obj
+    raise OSError(f"{path} was replaced by a save during each of 50 loads; load it once the saves stop")
 
+
+def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     if not _is_new_container(path):
         raise ValueError("unsupported file format (expected new .pycauset container)")
 

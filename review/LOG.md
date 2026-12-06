@@ -3795,3 +3795,41 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   skip pending products (it materialized `2 * (A @ B)` before a reordered product).
 - **Leftover**: `/nonexistent_dir/x.pycauset` on the VM (a test path; removal was refused by the
   safety check): remove by hand if the VM is reused.
+
+## Session 19 (2026-12-06, Windows): session 18's C++ on Windows, 192, 221
+
+- **CI** green through 1d7398f (Linux, Windows, sanitizers). Pulled 47 commits.
+- **VS 2022 build of 1d7398f**: clean (no compiler warnings). `pycauset_core.dll` 19.4 MB,
+  `_pycauset.pyd` 5.2 MB. Gates: engine + block-matrix all passed (4 shards, 85 s); lazy off
+  7,809 passed / 72 skipped.
+- **192 (matrix-matrix part)**: `nonfinite_matmul` in dispatch_matmul (LinearAlgebra.cpp), the
+  matrix-vector rule's twin: when an operand has structural zeros (diagonal, antisymmetric,
+  triangular incl. the bits) and either holds inf / nan outside them, the product of the
+  operands with those entries 0 (matmul_now), then each output a non-finite term reaches is set
+  to the sum of those terms over the k where neither factor is structural. Scans: float64 by the
+  kept `stored_magnitudes` (one scan a version), a diagonal by `read_diagonal`, the rest by
+  `read_rows`; pending products are not read (the reordered product). `StructuralRule` decides
+  an operand's structural positions once (the matrix-vector loop called a dynamic_cast per
+  element). `matrix_power`'s expectation: NumPy's order `a @ (a @ a)` (with inf the grouping
+  matters).
+- **225 (new, niche)**: float16 `T @ T` is dense (float32 / float64 stay triangular).
+- **221, a Windows half the VM could not see**: on Windows the concurrent **save** failed
+  (WinError 32): load's header reads used Python's `open`, which does not share delete, so the
+  saver's POSIX rename was refused. `fs.open_for_read` opens with FILE_SHARE_DELETE (the engine's
+  mapping already did). The load half: load compares the path's file identity (dev, index,
+  size, mtime, ctime) before and after and reads again when a save replaced the file meanwhile
+  (up to 50 times, then OSError). Without the retry 258 of 1,000 loads failed on Windows.
+- **Compile cost (side work, maintainer 2026-12-06)**: this build's ninja log, 82 units, 1,434
+  unit-seconds at 20 jobs. `binding_warnings.cpp` (29 lines) took 30 s and `bindings.cpp` (115)
+  34 s: the binding headers (pybind11 numpy / stl / complex + the matrix headers) cost tens of
+  seconds in each of the ~10 binding units. Next: time one unit alone on an idle machine, then
+  try a precompiled header for the bindings. `CpuIterative.cpp` (371 lines, 55 s) is Eigen/Dense
+  and Spectra's solver templates: a fixed cost, not the per-dtype growth.
+- **214 (`C + C.T` route)**: not the closure-pair kernel: the structure resolver's
+  `stores_diagonal` asked any operand for `TriangularMatrixBase::has_diagonal`, and the
+  symmetric classes derive from the packed triangle; a `C + C.T` closure packs no diagonal, so
+  `(C + C.T) * T` became a strict triangle (diagonal 0, NumPy nan). Now only a triangle
+  without its diagonal and an antisymmetric class have a structural diagonal.
+- **220 on Windows**: the exit half does not reproduce (a daemon thread looping `pc.solve` and
+  `A @ A` at n = 1500, main exits after 0.3 s: 5 of 5 runs end in 1 s). Fork is POSIX only.
+  Stays open for the Linux machine (the pool's fork handlers and exit-time join).

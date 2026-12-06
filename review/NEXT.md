@@ -90,6 +90,10 @@ with `run_in_background`, never `( ... &)`; never build while they run.
 After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
 
 ## 8. Working rules
+- **Side work, standing (maintainer, 2026-12-06):** while a run is going and resources are
+  spare, find where compile time, compile RAM and library size come from and cut them (the
+  per-dtype x per-structure combinations make the build slow and the project look huge). Own
+  R1 work first; never push the machine for it. Results in LOG.md ("Compile cost").
 - Every fix: a regression test in `tests/engine/test_regressions.py` (it must fail before the
   fix: check it) and its docs in the same commit; comments say what and why, never which
   session. A test that changes a process-wide setting restores it; one that asserts a

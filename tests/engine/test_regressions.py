@@ -10653,3 +10653,118 @@ def test_a_hermitian_diagonal_times_zero_follows_the_stored_value_rule(dt):
             W = k * S
             for z in (np.asarray(W)[0, 0], W[0, 0]):
                 assert z.real == 0 and np.isnan(z.imag), (k, z)
+
+
+def test_a_matrix_product_with_inf_or_nan_skips_structural_zeros_on_every_route():
+    # VERIFY 192 (matrix-matrix products; R1.md §8: a structural zero times anything is 0, a stored
+    # value follows NumPy): D @ X and X @ D with X dense, the bit kernels against a dense float
+    # operand, triangular / antisymmetric @ dense and T @ T from n = 128 (the BLAS route) read the
+    # structural zeros as stored 0 (0 * inf = nan); D @ v kept the rule.
+    rng = np.random.default_rng(192)
+
+    def filled(cls, n, dt, values, mask, **kw):
+        M = cls(n, dtype=dt, **kw)
+        for i, j in zip(*np.nonzero(~mask)):
+            if cls is not pc.AntiSymmetricMatrix or i < j:
+                M[int(i), int(j)] = values[i, j]
+        return M
+
+    def with_nonfinite(E, keep, count):
+        E = E.copy()
+        cells = np.argwhere(keep)
+        for i, j in cells[rng.choice(len(cells), min(count, len(cells)), replace=False)]:
+            E[i, j] = rng.choice([np.inf, -np.inf, np.nan])
+        return E
+
+    def expected(EA, SA, EB, SB):
+        terms = EA[:, :, None] * EB[None, :, :]
+        return np.where(SA[:, :, None] | SB[None, :, :], 0.0, terms).sum(axis=1)
+
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for n in (5, 33, 130):
+            upper = np.triu(np.ones((n, n), bool), 1)
+            St, Sd, Sa = ~upper, ~np.eye(n, dtype=bool), np.eye(n, dtype=bool)
+            ints = rng.integers(-2, 3, (n, n)).astype(float)
+            C = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
+            for dt in ("float64", "float32", "float16"):
+                T = filled(pc.TriangularMatrix, n, dt, with_nonfinite(ints, upper, 3), St)
+                D = pc.diag(pc.vector(with_nonfinite(ints, np.eye(n, dtype=bool), 2).diagonal().astype(dt)))
+                A = filled(pc.AntiSymmetricMatrix, n, dt, with_nonfinite(ints - ints.T, upper, 2), Sa)
+                X = pc.matrix(with_nonfinite(ints, np.ones((n, n), bool), 4).astype(dt))
+                Y = pc.matrix(ints.astype(dt))
+                none = np.zeros((n, n), bool)
+                cases = [(C, St, X, none), (X, none, C, St), (C.T, St.T, X, none),
+                         (T, St, T, St), (T, St, X, none), (X, none, T, St), (T, St, Y, none),
+                         (D, Sd, X, none), (X, none, D, Sd), (D, Sd, Y, none), (D, Sd, T, St),
+                         (A, Sa, X, none), (X, none, A, Sa), (A, Sa, Y, none), (T.T, St.T, X, none)]
+                for P, SP, Q, SQ in cases:
+                    EP, EQ = np.asarray(P).astype(float), np.asarray(Q).astype(float)
+                    np.testing.assert_allclose(np.asarray(P @ Q).astype(float), expected(EP, SP, EQ, SQ),
+                                               rtol=1e-3, atol=1e-3, err_msg=f"{n} {dt} {type(P)} {type(Q)}")
+                # NumPy's order: T @ (T @ T) (with inf the grouping matters), T @ T's zeros
+                # structural where its class has them (float16 products are dense).
+                ET = np.asarray(T).astype(float)
+                T2 = expected(ET, St, ET, St)
+                S2 = St if isinstance(T @ T, pc.TriangularMatrix) else none
+                np.testing.assert_allclose(np.asarray(pc.matrix_power(T, 3)).astype(float), expected(ET, St, T2, S2),
+                                           rtol=1e-3, atol=1e-3, err_msg=f"{n} {dt} matrix_power")
+
+
+def test_load_during_a_save_of_the_same_path_gives_the_old_file_or_the_new(tmp_path):
+    # VERIFY 221: load opened the path for the header and again for the payload; a save renaming
+    # another file over it in between made ~2% of loads fail (checksum mismatch, "File smaller
+    # than expected", "no valid header slot"). Now the old file or the new one, never an error.
+    import threading
+
+    path = tmp_path / "m.pycauset"
+    a = np.arange(64 * 64, dtype=np.float64).reshape(64, 64)
+    versions = [pc.matrix(a), pc.matrix(-a[:32, :48])]
+    pc.save(versions[0], path)
+    stop = threading.Event()
+    errors = []
+
+    def saver():
+        k = 0
+        while not stop.is_set():
+            k += 1
+            try:
+                pc.save(versions[k % 2], path)
+            except Exception as e:  # noqa: BLE001 - reported below
+                errors.append(e)
+                return
+
+    t = threading.Thread(target=saver)
+    t.start()
+    try:
+        for _ in range(400):
+            got = np.asarray(pc.load(path))
+            assert any(got.shape == v.shape and np.array_equal(got, np.asarray(v)) for v in versions)
+    finally:
+        stop.set()
+        t.join()
+    assert not errors, errors
+
+
+def test_a_symmetric_closures_zero_diagonal_is_a_stored_value_in_products():
+    # VERIFY 214: (C + C.T) * T was a strict triangle (0 on the diagonal) where NumPy's 0 * inf is
+    # nan: the resolver read the closure's packed triangle (no diagonal stored) as a structural
+    # zero there. C + C.T's diagonal holds values (R1.md §8: a stored value follows NumPy); C - C.T's
+    # is the antisymmetric structural zero.
+    n = 5
+    C = pc.causal_matrix(np.triu(np.random.default_rng(214).random((n, n)) < 0.5, 1))
+    T = pc.TriangularMatrix(n, dtype="float64", has_diagonal=True)
+    for i in range(n):
+        T[i, i] = np.inf
+    T[0, n - 1] = -np.inf
+    ET = np.asarray(T)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for S in (C + C.T, (C + C.T) * 1.0, (C + C.T).copy()):
+            got = np.asarray(S * T)
+            np.testing.assert_array_equal(got, np.asarray(S).astype(float) * ET)
+            np.testing.assert_array_equal(np.asarray(T * S), got)
+        A = C - C.T
+        want = np.asarray(A).astype(float) * ET
+        np.fill_diagonal(want, 0.0)
+        np.testing.assert_array_equal(np.asarray(A * T), want)
