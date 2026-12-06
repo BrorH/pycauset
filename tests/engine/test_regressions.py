@@ -9550,3 +9550,65 @@ def test_storage_past_the_backing_disk_raises_memory_error_at_once(tmp_path):
             assert not [p for p in os.listdir(tmp_path) if p.endswith(".pycauset-tmp")]
     finally:
         pc.set_backing_dir(old_dir)
+
+
+def test_causet_argument_checks_of_tester_d():
+    # VERIFY 101: causal_matrix's seed went to pybind11 unchecked (a signature dump; True was 1).
+    for bad, err in ((-1, ValueError), (2**64, ValueError), (1.0, TypeError), (True, TypeError)):
+        with pytest.raises(err, match="seed"):
+            pc.causal_matrix(4, seed=bad)
+    a = np.asarray(pc.causal_matrix(40, seed=np.uint64(5)))
+    np.testing.assert_array_equal(a, np.asarray(pc.causal_matrix(40, seed=5)))
+    s1, s2 = pc.causal_matrix(40, seed="run A"), pc.causal_matrix(40, seed="run A")
+    np.testing.assert_array_equal(np.asarray(s1), np.asarray(s2))
+    # VERIFY 102: NumPy scalars as density were "not a positive finite number".
+    assert pc.causet(density=np.float32(50.0), seed=1).n == pc.causet(density=50, seed=1).n
+    assert pc.causet(density=np.int64(50), seed=1).n == pc.causet(density=50.0, seed=1).n
+    for bad in (True, "5"):
+        with pytest.raises(TypeError, match="density"):
+            pc.causet(density=bad, seed=1)
+    # VERIFY 104: points of the wrong length, string bounds, a non-square matrix.
+    st3 = pc.spacetime.MinkowskiDiamond(3)
+    with pytest.raises(ValueError, match="coordinates"):
+        st3.is_causal(np.array([0.0, 0.0]), np.array([0.5, 0.1]))
+    assert st3.is_causal([0.0, 0.0, 0.0], [0.5, 0.1, 0.0])
+    c = pc.causet(n=100, seed=1)
+    with pytest.raises(TypeError, match="dmin"):
+        c.myrheim_meyer_dimension(dmin="1")
+    with pytest.raises(ValueError, match="square"):
+        pc.causet(matrix=pc.zeros((3, 4), dtype="bool"))
+    # VERIFY 105: no pairs, no fraction.
+    assert np.isnan(pc.synthetic.chain(1).relation_fraction()) and np.isnan(pc.synthetic.chain(0).relation_fraction())
+    assert pc.synthetic.chain(2).relation_fraction() == 1.0
+
+
+def test_a_triangular_inverse_has_no_negative_zeros_on_any_thread_count():
+    # VERIFY 106: ?trtri wrote -0.0 for unrelated pairs of inv(I - C), a different number on 1 and 2
+    # threads (n = 200: 18,120 / 11,910); NumPy's inverse has 0.0.
+    threads = pc.get_num_threads()
+    c = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=204)
+    try:
+        results = []
+        for th in (1, 2):
+            pc.set_num_threads(th)
+            Z = np.asarray(pc.inv(pc.identity(300) - c.C))
+            assert not (np.signbit(Z) & (Z == 0)).any()
+            results.append(Z)
+        np.testing.assert_array_equal(results[0], results[1])
+        Z = np.asarray(pc.inv(pc.identity(2) - pc.synthetic.antichain(2).C))
+        assert not np.signbit(Z).any()
+    finally:
+        pc.set_num_threads(threads)
+
+
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex128", "complex64"])
+def test_an_antisymmetric_lower_triangle_mirrors_a_zero_as_plus_zero(dt):
+    # VERIFY 68: the lower triangle was -upper, -0.0 where NumPy's a - a.T has +0.0.
+    rng = np.random.default_rng(68)
+    a = rng.integers(-2, 3, (17, 17)).astype(dt)
+    want = a - a.T
+    for M in (pc.matrix(a) - pc.matrix(a).T, pc.antisymmetric(want)):
+        for got in (np.asarray(M), np.asarray(M.copy()), np.array([np.asarray(M[i]) for i in range(17)])):
+            np.testing.assert_array_equal(got, want)
+            for part in ((got.real, want.real), (got.imag, want.imag)) if "complex" in dt else ((got, want),):
+                np.testing.assert_array_equal(np.signbit(part[0]), np.signbit(part[1]))

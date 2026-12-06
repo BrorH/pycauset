@@ -25,7 +25,7 @@ The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisso
 
 ## Raises
 
-* **TypeError**: `n`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
+* **TypeError**: `n`, `density`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
 * **ValueError**: A negative `n`, `n` and `density` together, a density not positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a strict partial order.
 * **MemoryError**: A sprinkle too large for the machine (the message gives the bytes it needs).
 

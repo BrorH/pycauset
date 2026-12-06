@@ -13,6 +13,7 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 """
 
 
+import numbers
 import operator
 import os
 import random
@@ -74,6 +75,20 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
             f"{context}: causal matrix is not transitive "
             f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation)"
         )
+
+
+def _check_seed(seed):
+    """A user's seed as an int or a str (None as it is): TypeError for any other type. NumPy
+    integers were refused by random.Random, 1.0 seeded another set than 1, and True was kept as
+    the seed."""
+    if seed is None or isinstance(seed, str):
+        return seed
+    if isinstance(seed, (bool, _np.bool_)):
+        raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})")
+    try:
+        return operator.index(seed)
+    except TypeError:
+        raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})") from None
 
 
 def _resolve_seed(seed) -> int:
@@ -163,15 +178,7 @@ class CausalSet:
                 raise ValueError(
                     "a seed with a matrix needs the spacetime the matrix was sprinkled into (pass both, "
                     "or neither: a set built from a matrix alone has no seed)")
-        if seed is not None and not isinstance(seed, str):
-            # NumPy integers were refused by random.Random, 1.0 seeded another set than 1, and
-            # True was kept as the seed.
-            if isinstance(seed, (bool, _np.bool_)):
-                raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})")
-            try:
-                seed = operator.index(seed)
-            except TypeError:
-                raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})") from None
+        seed = _check_seed(seed)
         if n is not None:
             try:
                 n = operator.index(n)
@@ -181,8 +188,13 @@ class CausalSet:
                 raise ValueError(f"n must not be negative, got {n}")
             if density is not None:
                 raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
-        if density is not None and not (isinstance(density, (int, float)) and 0 < density < float("inf")):
-            raise ValueError(f"density must be a positive finite number, got {density!r}")
+        if density is not None:
+            # NumPy's scalars (np.float32(50.0), np.int64(50)) were refused as "not positive".
+            if isinstance(density, (bool, _np.bool_)) or not isinstance(density, numbers.Real):
+                raise TypeError(f"density must be a real number, not {type(density).__name__} ({density!r})")
+            if not 0 < float(density) < float("inf"):
+                raise ValueError(f"density must be a positive finite number, got {density!r}")
+            density = float(density)
 
         # --- Seed Setup ---
         if seed is None and matrix is not None:
@@ -207,7 +219,9 @@ class CausalSet:
 
         # --- Matrix Generation / Assignment ---
         if matrix is not None:
-            if matrix.rows() != self._n or matrix.cols() != self._n:
+            if matrix.rows() != matrix.cols():  # said "does not match n (3)" with no n given
+                raise ValueError(f"a causal matrix must be square, got shape ({matrix.rows()}, {matrix.cols()})")
+            if matrix.rows() != self._n:
                 raise ValueError(
                     f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
                 )
@@ -394,10 +408,11 @@ class CausalSet:
 
         This is a dimension-dependent statistic (1 in 0+1, 1/2 in 1+1, 1/10 in
         3+1, smaller in higher dimensions) and the basis of the Myrheim\u2013Meyer
-        dimension estimator.
+        dimension estimator. A set of fewer than two elements has no pairs: nan (0 / 0, as NumPy
+        divides).
         """
         if self._n < 2:
-            return 0.0
+            return float("nan")  # it was 0.0, the fraction of an antichain
         R = int(_native.sum(self._matrix))  # popcount over the packed bits
         return R / (self._n * (self._n - 1) / 2)
 
@@ -422,6 +437,10 @@ class CausalSet:
         def fraction(d):
             return math.gamma(d + 1) * math.gamma(d / 2) / (2.0 * math.gamma(3 * d / 2))
 
+        for name, b in (("dmin", dmin), ("dmax", dmax)):  # float('1') took a string
+            if isinstance(b, (bool, _np.bool_)) or not isinstance(b, numbers.Real):
+                raise TypeError(
+                    f"myrheim_meyer_dimension: {name} must be a real number, not {type(b).__name__} ({b!r})")
         lo, hi = float(dmin), float(dmax)
         if not 0.0 < lo < hi:
             raise ValueError(f"myrheim_meyer_dimension: need 0 < dmin < dmax, got dmin={dmin}, dmax={dmax}")

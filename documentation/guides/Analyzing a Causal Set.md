@@ -64,7 +64,7 @@ between two spacetime events.
 ## Relation fraction
 
 ```python
-r = c.relation_fraction()   # |relations| / max possible, in [0, 1]
+r = c.relation_fraction()   # |relations| / max possible, in [0, 1] (nan below two elements)
 ```
 
 A total order (a chain) has fraction 1; an antichain has fraction 0. A causet

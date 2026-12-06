@@ -500,8 +500,9 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
     populate : bool
         With a size: True fills each relation with probability 0.5, False leaves the matrix
         empty. Ignored for data.
-    seed : int or None
-        The random fill's seed (with a size and `populate=True`).
+    seed : int, str or None
+        The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a
+        string, hashed to one as `causet` does.
 
     Returns
     -------
@@ -511,7 +512,9 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
     Raises
     ------
     TypeError
-        `seed` with data or with `populate=False`.
+        `seed` with data or with `populate=False`, or a seed not an integer or a string.
+    ValueError
+        An integer seed outside 0 .. 2**64 - 1.
 
     Examples
     --------
@@ -528,6 +531,10 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
     """
     if seed is not None and not populate:
         raise TypeError("causal_matrix: seed applies to a random fill (populate=True)")
+    if seed is not None:  # causet's rule: pybind11's signature dump for -1, 2**64, 1.0, "a"; True as 1
+        from ...causet import _check_seed, _resolve_seed
+
+        seed = _resolve_seed(_check_seed(seed))
     return _factories.causal_matrix_factory(
         source,
         populate=populate,
@@ -583,7 +590,8 @@ def causet(
     Raises
     ------
     TypeError
-        `n`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
+        `n`, `density`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of
+        dtype bool.
     ValueError
         A negative `n`, `n` and `density` together, a density not positive and finite, a seed
         out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a

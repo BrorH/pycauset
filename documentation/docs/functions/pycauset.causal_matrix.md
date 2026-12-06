@@ -11,7 +11,7 @@ A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (b
 
 * **source** (*int or 2-D data*): A size `n`, or square data (a PyCauset matrix, a NumPy array, nested lists) whose strict upper triangle is the relation (non-zero is related). Data is checked in the engine: a warning names values other than 0 / 1 and non-zero values on or below the diagonal (dropped).
 * **populate** (*bool*): With a size: True fills each relation with probability 0.5, False leaves the matrix empty. Ignored for data.
-* **seed** (*int or None*): The random fill's seed (with a size and `populate=True`).
+* **seed** (*int, str or None*): The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a string, hashed to one as `causet` does.
 
 ## Returns
 
@@ -19,7 +19,8 @@ A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (b
 
 ## Raises
 
-* **TypeError**: `seed` with data or with `populate=False`.
+* **TypeError**: `seed` with data or with `populate=False`, or a seed not an integer or a string.
+* **ValueError**: An integer seed outside 0 .. 2**64 - 1.
 
 ## Examples
 

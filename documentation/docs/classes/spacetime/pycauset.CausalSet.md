@@ -169,7 +169,8 @@ passed with `validate=False`).
 def relation_fraction(self) -> float
 ```
 
-The fraction of element pairs that are causally related (`R / C(n, 2)`).
+The fraction of element pairs that are causally related (`R / C(n, 2)`): 1 for a chain, 0 for an
+antichain of two or more elements, nan for a set of fewer than two elements (it has no pairs).
 
 ### myrheim_meyer_dimension
 

@@ -694,6 +694,16 @@ void CpuSolver::solve_triangular(const MatrixBase& a, const MatrixBase& b, Matri
     throw std::runtime_error("solve_triangular: operands must be dense float32/float64/complex64/complex128");
 }
 
+// x + 0 for every real number of the upper triangle of a row-major n x n matrix of `parts` reals
+// per element (1 real, 2 complex): -0.0 becomes +0.0, every other value (nan too) stays.
+template <typename R>
+static void plus_zero_upper(R* p, uint64_t n, uint64_t parts) {
+    for (uint64_t i = 0; i < n; ++i) {
+        R* row = p + i * n * parts;
+        for (uint64_t k = i * parts; k < n * parts; ++k) row[k] += R(0);
+    }
+}
+
 // The upper triangle of a dense, plain n x n matrix replaced by its inverse (?trtri; the part
 // below the diagonal is not read or written). A zero on the diagonal raises (singular).
 void CpuSolver::triangular_inverse(MatrixBase& a) {
@@ -713,6 +723,13 @@ void CpuSolver::triangular_inverse(MatrixBase& a) {
     else throw std::logic_error("triangular_inverse: float32/float64/complex64/complex128 only");
     if (info > 0) throw pycauset::linalg_error("Singular matrix");
     if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
+    // ?trtri negates exact zeros (-0.0 where NumPy's inverse has 0.0), and its threaded blocking
+    // negates other ones than its serial code (inv(I - C), n = 200: 18,120 on 1 thread, 11,910 on
+    // 2; VERIFY 106). Adding +0.0 to each real part makes every zero +0.0 and changes nothing else.
+    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) plus_zero_upper(d->data(), n, 1);
+    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) plus_zero_upper(f->data(), n, 1);
+    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a)) plus_zero_upper(reinterpret_cast<double*>(z->data()), n, 2);
+    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a)) plus_zero_upper(reinterpret_cast<float*>(c->data()), n, 2);
 }
 
 // Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).

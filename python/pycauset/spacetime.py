@@ -45,8 +45,15 @@ class MinkowskiDiamond:
         return self._native.volume()
 
     def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
-        """True when point `u` is in the causal past of point `v`."""
-        return bool(self._native.causality(list(map(float, u)), list(map(float, v))))
+        """True when point `u` is in the causal past of point `v`. Both are points of the region:
+        `dimension()` coordinates each (t first); ValueError otherwise."""
+        pu, pv = list(map(float, u)), list(map(float, v))
+        d = self.dimension()
+        if len(pu) != d or len(pv) != d:  # 2-vectors in a 3D diamond were compared
+            raise ValueError(
+                f"is_causal: points of this {d}-dimensional region have {d} coordinates, "
+                f"got {len(pu)} and {len(pv)}")
+        return bool(self._native.causality(pu, pv))
 
     # Plot hooks (pycauset.vis): the outline of the region and the axis names. Coordinates
     # are already (t, x, ...), so no embedding transform.
