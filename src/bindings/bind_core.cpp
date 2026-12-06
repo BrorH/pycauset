@@ -21,6 +21,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -462,6 +463,20 @@ void bind_core_classes(py::module_& m) {
           "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
     m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
           "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
+              if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
+              pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
+          },
+          py::arg("mode"), py::arg("min_bytes") = uint64_t{64} << 20,
+          "Internal (tests, measurements): explicit reads off (0), automatic (1, the default) or for every "
+          "file with a read handle (2); files of at least min_bytes get a read handle when mapped.");
+    m.def("_explicit_reads", []() {
+              return py::make_tuple(static_cast<int>(pycauset::core::explicit_reads_mode()),
+                                    pycauset::core::explicit_read_min_bytes());
+          },
+          "Internal: the explicit-read (mode, min_bytes).");
+    m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
+          "Internal (tests): explicit reads issued so far in the process.");
 
     m.def("_debug_last_kernel_trace", []() { return pycauset::debug_trace::get_last(); });
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });

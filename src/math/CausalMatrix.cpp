@@ -9,6 +9,7 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -103,8 +104,15 @@ const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
 std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
     const uint64_t n = t.rows();
     std::vector<uint32_t> r(n, 1);
-    const auto* base = reinterpret_cast<const char*>(t.data());
-    auto row = [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(i)); };
+    // Each block of rows is one piece of a RangeReader (out of core: explicit reads,
+    // core/RangeReader.hpp), the next block read while this one is pushed; the column tasks read
+    // the piece, which stays valid until the next get() after them.
+    const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*t.require_mapper());
+    pycauset::core::RangeReader reader(route);
+    const char* piece = nullptr;
+    uint64_t origin = 0;
+    auto row = [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(piece + (t.get_row_offset(i) - origin)); };
+    auto row_end = [&](uint64_t i) { return t.get_row_offset(i) + (t.row_bits(i) + 63) / 64 * 8; };
     // Push row i's relations in columns [c0, c1) (c0 > i).
     auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {
         const uint64_t* w = row(i);
@@ -121,17 +129,13 @@ std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
         }
     };
     constexpr uint64_t kBlock = 256;
-    // Read-ahead of the next ~64 MB of rows (out of core the tasks faulted each block's pages in
-    // 4 KB at a time: chain ranks at n = 10^6, a 62.5 GB file, took 245 s, ~0.25 GB/s).
-    constexpr uint64_t kAhead = uint64_t{64} << 20;
-    uint64_t ahead_to = 0;
     for (uint64_t i0 = 0; i0 < n; i0 += kBlock) {
         const uint64_t i1 = std::min(n, i0 + kBlock);
-        if (i0 >= ahead_to) {
-            uint64_t j = i0, bytes = 0;
-            while (j < n && bytes < kAhead) bytes += (t.row_bits(j++) + 63) / 64 * 8;
-            pycauset::core::read_ahead(row(i0), bytes);
-            ahead_to = i0 + (j - i0 + 1) / 2;
+        origin = t.get_row_offset(i0);
+        piece = reader.get(origin, row_end(i1 - 1) - origin);  // (mapped: with read-ahead)
+        if (i1 < n) {
+            const uint64_t i2 = std::min(n, i1 + kBlock);
+            reader.prefetch(t.get_row_offset(i1), row_end(i2 - 1) - t.get_row_offset(i1));
         }
         for (uint64_t i = i0; i + 1 < i1; ++i) push(i, i + 1, i1);
         if (i1 == n) break;

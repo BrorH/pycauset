@@ -6,6 +6,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -204,6 +205,27 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(unlink_pid_, src.unlink_pid_);
     std::swap(heap_, src.heap_);
     std::swap(heap_bytes_, src.heap_bytes_);
+    std::swap(hRead_, src.hRead_);
+    std::swap(read_why_, src.read_why_);
+    flushed_version_.store(0);  // the adopted storage has never been flushed here
+    written_.store(src.written_.exchange(written_.load()));
+}
+
+void MemoryMapper::flush_for_reads() const {
+    ensure();
+    if (heap_ || private_ || !base_ptr_) return;
+    const uint64_t v = version();  // read before the flush: a write during it bumps past v
+    if (flushed_version_.load(std::memory_order_acquire) == v) return;
+    pycauset::core::flush_view_for_reads(base_ptr_);
+    flushed_version_.store(v, std::memory_order_release);
+}
+
+uint64_t MemoryMapper::resident_data_bytes() const {
+    ensure();
+    if (heap_ || !base_ptr_) return 0;
+    const uint64_t keep = pycauset::core::write_behind_keep(base_ptr_);
+    const uint64_t lead = static_cast<uint64_t>(static_cast<const char*>(mapped_ptr_) - static_cast<const char*>(base_ptr_));
+    return keep > lead ? std::min<uint64_t>(keep - lead, data_size_) : 0;
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).
@@ -446,6 +468,26 @@ void MemoryMapper::open_file(bool create_new) {
     // write-behind keeps them from filling the free memory (core/WriteBehind.hpp). A shared
     // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
     pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
+    // The explicit-read handle (core/RangeReader.hpp), now, while the file's name is this file.
+    // Overlapped (several workers' reads in flight at once: a synchronous handle serializes
+    // them), direct (no file-cache work: a cached read of cached pages cost ~1.5 CPU-seconds per
+    // GB, taken from the kernels' compute). None: the mapped route.
+    if (data_size_ >= pycauset::core::explicit_read_min_bytes()) {
+        // Direct reads need requests and buffers in whole sectors: 4 KiB (RangeReader's unit)
+        // covers 512-byte and 4 KiB sectors; a volume with larger ones keeps the mapped route.
+        FILE_STORAGE_INFO info{};
+        const bool sectors_ok =
+            GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) &&
+            info.LogicalBytesPerSector <= 4096 && info.PhysicalBytesPerSectorForPerformance <= 4096;
+        if (sectors_ok) {
+            HANDLE r = ReOpenFile(hFile_, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
+            hRead_ = r == INVALID_HANDLE_VALUE ? nullptr : r;
+            read_why_ = hRead_ ? "" : "reopen failed";
+        } else {
+            read_why_ = "sector size";
+        }
+    }
 }
 
 void MemoryMapper::close_file() {
@@ -461,6 +503,10 @@ void MemoryMapper::close_file() {
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
+    }
+    if (hRead_) {
+        CloseHandle(hRead_);
+        hRead_ = nullptr;
     }
     if (hMapping_) {
         CloseHandle(hMapping_);

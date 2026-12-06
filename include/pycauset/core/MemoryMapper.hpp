@@ -43,6 +43,32 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
+    bool is_heap() const { ensure(); return heap_; }
+
+    // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
+    // core::explicit_read_min_bytes() on a volume of sectors up to 4 KiB gets a second handle at
+    // map time, opened for overlapped direct (unbuffered) reads (ReOpenFile on the mapping's own
+    // handle: never by name, since a save may later rename another file over this one, and the
+    // mapping goes on reading the old file). Null where there is none (RAM storage, small
+    // files, POSIX).
+    void* read_handle() const { ensure(); return hRead_; }
+    // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
+    // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
+    const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
+    // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
+    // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
+    // 62.5 GB view: each of the eigensolver's 31 passes paid it), and every write to existing
+    // storage bumps the version (the write gate); a fresh result is written before anything
+    // reads it, and its first read flushes.
+    void flush_for_reads() const;
+    // Whether a copy-on-write (loaded) file has been written since it was mapped: its written
+    // pages are private memory, not in the file, so it must be read through the mapping. Set by
+    // bump_version, the write gate every write goes through.
+    bool written_since_mapped() const { ensure(); return written_.load(std::memory_order_acquire); }
+    // Bytes from the start of the data that the write-behind keeps resident (its first `keep`
+    // bytes, counted from the view's base; 0 when none or on POSIX). A snapshot: it only shrinks.
+    uint64_t resident_data_bytes() const;
 
     // Deferred storage. A pending mapper has no storage yet: `producer` builds the
     // eager result's storage the first time anything needs it (every accessor of the storage
@@ -85,6 +111,7 @@ public:
     // different storages).
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
     void bump_version() {
+        if (private_) written_.store(true, std::memory_order_release);
         version_.store(next_version(), std::memory_order_release);
         if (has_cache_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(cache_mutex_);
@@ -147,6 +174,10 @@ private:
     void* hFile_;
     void* hMapping_;
 #endif
+    void* hRead_ = nullptr;  // explicit-read handle (Windows; read_handle())
+    const char* read_why_ = "small";  // no_read_handle_reason()
+    mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
+    std::atomic<bool> written_{false};  // written_since_mapped()
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;

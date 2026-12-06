@@ -14,19 +14,64 @@ Nothing is moved later.
 
 Every kernel reads its operands' storage and writes its result's in place, mapped or not.
 For file-backed objects the OS reads pages on first touch and drops clean ones under memory
-pressure; nothing in the engine copies tiles or reads files explicitly. Results of a call
-that does not fit in RAM are placed in files, so element-wise operations, reductions,
-matrix-vector products, `eigvals_arnoldi`, matmul and the causal-matrix products work on
-data larger than RAM (as fast as the disk and the access pattern allow).
+pressure. Results of a call that does not fit in RAM are placed in files, so element-wise
+operations, reductions, matrix-vector products, `eigvals_arnoldi`, matmul and the causal-matrix
+products work on data larger than RAM (as fast as the disk and the access pattern allow). The
+kernels that scan a causal matrix front to back read it with explicit reads instead (below).
 
-Exception, today: the LAPACK operations (`solve`, `inv`, `determinant`, `cholesky`, `qr`,
-`lu`, `svd`, `lstsq`, `eigh`, `eig`) copy the whole operand into a heap work buffer, which is
-not checked against free RAM (review 3.5 C-4). On data larger than RAM they need that much
-memory.
+## Explicit reads
 
-(Until session 9 a tiled `StreamingManager` ran dense same-dtype matmul and `+ - * /` when
-operands and result did not fit in RAM. It was slower than paging in every case measured
-and allocated about 1.6x the free RAM, so it is gone; review 3.5.)
+Reading a file through its mapping stops at ~2 GB/s on the maintainer's NVMe (Samsung 970 EVO),
+whatever the prefetch shape (session 13), while the drive delivers ~3.45 GB/s to direct reads of
+4 MB with about 20 in flight (`benchmarks/disk_read_probe.py`: 3.47-3.51 GB/s with 20 readers on
+one overlapped handle; 32 readers 3.1, 64 readers 2.0). So the kernels that scan large storage
+front to back, the bit row pass (`C @ v`, `v @ C`, row and column sums, the Pauli-Jordan
+products of `eigvals_arnoldi`), the relation count and the chain-rank walk (`longest_chain`,
+`layers`: 256-row blocks on the calling thread, the next block read while the column tasks
+push the current one), read their rows through a
+`core::RangeReader` (`core/RangeReader.hpp`): each worker asks for its range piece by piece
+(whole rows: ~4 MB, at least the kernel's 128-row block) and gets a pointer, into the mapping or
+into its own buffer, and asks for the next piece before computing on the current one (double
+buffering: every worker keeps a read in flight). The kernel's loop is the same for every route,
+and so are the values (the same bytes either way). The bit row pass spreads the ranges in the
+resident part (below) evenly among those read from disk, so their compute overlaps the reads.
+
+The route is chosen once per operand per call, on the calling thread, from the storage alone,
+and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, or
+`io.mapped: <reason>`:
+
+| Route | When |
+|---|---|
+| `mapped: RAM` (not logged) | RAM storage |
+| `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
+| `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), on a volume with sectors above 4 KiB (`sector size`), or the handle could not be opened (`reopen failed`) |
+| `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
+| `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
+| `mapped: not Windows` | Linux (R1): the page cache and read-ahead as before |
+| `explicit` | otherwise (out of core on Windows) |
+
+On the explicit route the reads are direct (`FILE_FLAG_NO_BUFFERING`), on one handle per file
+opened for overlapped I/O when the file is mapped (`ReOpenFile` on the mapping's handle: never by
+name, since a save may later rename another file over it). Direct reads cost the CPU nothing
+(0.02 CPU-seconds per GB; a cached read of pages in the file cache cost ~1.5, taken from the
+kernels' compute) and always run at the disk's speed; requests start on a 4 KiB sector and the
+reader returns the piece at its offset in the buffer. They bypass the file cache, so before the
+call reads a file through a shared mapping (a fresh result: the sprinkle writes through the
+mapping; element writes) the mapping's dirty pages are written to the file
+(`FlushViewOfFile`, under the write-behind's lock, retried while another write holds the pages;
+any other failure raises). The resident part is read through the mapping (memory speed after the
+first pass). At most 24 reads are in flight in the process. A read that fails or comes back short
+raises `OSError` naming the file offset, never stale bytes and never a change of route.
+
+Measured at n = 10^6 (the 62.5 GB causal matrix, 15.8 GB resident; 2026-12-06): a Pauli-Jordan
+product (one pass of `eigvals_arnoldi`) 27.3 s mapped -> 14.6 s explicit, row sums 26.8 -> 14.5 s;
+the disk at 2.8-3.0 GB/s for the whole pass, the CPU below half. Longest chain and layers
+29.5 -> 22.9 s. The drive's temperature limits long runs: the maintainer's 970 EVO (no heatsink)
+slows itself to ~0.6-0.9 GB/s for minutes after about two minutes at 2.5+ GB/s (its controller
+sensor near 100 C), so the top-10 eigenvalues (31 passes, 12 minutes) gained only 766 -> 696-801 s:
+throttled 27-44% of the time, at ~2.35 GB/s otherwise. The mapped route's ~1.8 GB/s stayed below
+that limit. A cooled drive keeps the full rate.
 
 ## Keeping the machine responsive: write-behind
 
@@ -84,10 +129,9 @@ not interruptible.
 ## Hints
 
 Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
-block-matrix layer prefetches and drops leaves. No kernel issues a `MemoryHint`; two kernels
-that scan a file-backed causal matrix row by row ask for read-ahead of the rows to come
-(`core::read_ahead`: the bit matrix-vector product in `CpuSolverMatvec.cpp`, the row scans of
-`CausalMatrix.cpp`).
+block-matrix layer prefetches and drops leaves. No kernel issues a `MemoryHint`. On the mapped route a
+`RangeReader` asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
+half are read): the bit row pass, the relation count and the chain-rank walk.
 
 ## Observing it
 

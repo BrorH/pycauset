@@ -80,6 +80,8 @@ PYBIND11_MODULE(_pycauset, m) {
             PyErr_SetString(PyExc_TypeError, e.what());
         } catch (const pycauset::storage_error& e) {
             PyErr_SetString(PyExc_MemoryError, e.what());
+        } catch (const pycauset::io_error& e) {
+            PyErr_SetString(PyExc_OSError, e.what());
         } catch (const py::cast_error& e) {
             // A value of the wrong type reached a pybind11 cast: TypeError, as NumPy raises
             // (it surfaced as RuntimeError "Unable to cast").

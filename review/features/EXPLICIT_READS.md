@@ -1,6 +1,38 @@
 # Explicit reads for out-of-core scans (R1, maintainer 2026-12-06)
 
-Status: design, under review. Owner: session 19.
+Status: built (session 19, 2026-12-06); the description of record is documentation/internals/Out of
+Core.md, "Explicit reads". This file keeps the design history.
+
+## As built, and what the measurements changed
+
+The adversarial review (five lenses, 2026-12-06) amended the design below; measurements then
+changed it further:
+1. **One overlapped handle per file, opened at map time** (a synchronous handle serializes its
+   reads; a lazily opened one fails after a save renamed another file over the loaded one).
+2. **Direct reads, not cached ones.** Cached reads looked attractive (coherent with the mapping,
+   no flush, no alignment) and matched direct reads in the probe, but in the kernel they lost:
+   reads of pages already in the file cache cost ~1.5 CPU-seconds per GB (13 cores busy at
+   6.3 GB/s), taken from the kernels' compute; the Pauli-Jordan pass was 21.6 s cached against
+   19.7 s direct (and 27.3 mapped). Direct reads cost 0.02 CPU-s/GB. So direct reads, 4 KiB-aligned,
+   with the shared mapping flushed once per call (checked, retried on ERROR_LOCK_VIOLATION, under
+   the write-behind's lock).
+3. **Pieces of at least the kernel's 128-row block** (4 MB pieces held ~32 top rows at n = 10^6:
+   blocks shrank and the scatter buffer's tiles were reloaded 4x: CPU-bound, 23.7 s).
+4. **Double buffering** (read-then-compute left ~7 of 20 workers reading: 2.3 GB/s): 21.6 -> 19.7 s.
+5. **Resident ranges interleaved among the disk ranges** (scheduled last, they ran compute-bound
+   with the disk idle at the end of each pass): 19.7 -> 14.6 s.
+
+Result at n = 10^6: Pauli-Jordan pass 27.3 -> 14.6 s (1.87x), row sums 26.8 -> 14.5 s (1.85x),
+relation count 27.4 -> 17.1 s, longest chain and layers 29.5 -> 22.9 s (the chain-rank walk:
+one reader on the calling thread, the next 256-row block read while the column tasks push the
+current one); values bitwise identical on both routes (tests/engine/test_explicit_reads.py).
+6. **Flush once per storage version** (a FlushViewOfFile of a clean 62.5 GB view still scans it:
+   seconds per call, paid by each of the eigensolver's 31 passes: 696 s where the passes predicted
+   ~470).
+7. **The drive's thermal limit**: the 970 EVO throttles to ~0.6-0.9 GB/s for minutes after ~2
+   minutes at 2.5+ GB/s, so the 12-minute top-10 eigenvalues gained only 766 -> 696-801 s
+   (throttled 27-44% of the phase). Short scans keep the gain; long runs need a cooled drive.
+Memory: two buffers per reader (4-16 MB at n = 10^6), up to ~0.7 GB at 20-24 workers.
 
 ## Why
 

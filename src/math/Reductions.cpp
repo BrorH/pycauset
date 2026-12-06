@@ -19,6 +19,8 @@
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -63,20 +65,61 @@ Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero, uint64_t row_cost = uint6
     return total;
 }
 
-// Number of set bits of a bit triangle (strict or with diagonal): row popcounts.
+// Number of set bits of a bit triangle (strict or with diagonal): row popcounts, summed over
+// contiguous row ranges of about equal bytes, each read front to back in pieces of whole rows
+// through a RangeReader (out of core: explicit reads; core/RangeReader.hpp). The relation count of
+// a 10^6-element causal set read its 62.5 GB file row by row through the mapping at ~1.55 GB/s.
+// Integer sums: the order of the ranges changes nothing.
 int128 count_ones(const TriangularMatrix<bool>& c) {
     const uint64_t n = c.base_rows();
-    const auto* base = reinterpret_cast<const char*>(c.data());
-    return sum_rows<int128>(n, [&](uint64_t i) -> int128 {
-        const uint64_t len = c.row_bits(i);  // bits in row i
-        if (len == 0) return 0;
-        const uint64_t* w = reinterpret_cast<const uint64_t*>(base + c.get_row_offset(i));
-        const uint64_t words = (len + 63) / 64;
-        uint64_t cnt = cpu_detail::popcount_words(w, words - 1);
-        const uint64_t tail = len % 64;
-        cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
-        return cnt;
-    }, int128(0), (n + 63) / 64 / 2 + 1);
+    if (n == 0) return 0;
+    auto row_end = [&](uint64_t i) { return c.get_row_offset(i) + (c.row_bits(i) + 63) / 64 * 8; };
+    const uint64_t total = row_end(n - 1);
+    // Ranges: ~16 per thread for files (a range is ~16 MB-250 MB at n = 10^6); one below ~32K words.
+    const uint64_t parts = total / 8 < (uint64_t{1} << 15) ? 1 : std::min<uint64_t>(n, 256);
+    std::vector<uint64_t> cut{0};
+    for (uint64_t i = 0, k = 1; i < n && k < parts; ++i) {
+        if (row_end(i) * parts >= total * k) {
+            cut.push_back(i + 1);
+            while (k < parts && row_end(i) * parts >= total * k) ++k;
+        }
+    }
+    if (cut.back() != n) cut.push_back(n);
+    const uint64_t P = cut.size() - 1;
+    const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*c.require_mapper());
+    constexpr uint64_t kPiece = uint64_t{4} << 20;
+    std::vector<uint64_t> partial(P, 0);
+    auto range = [&](size_t p) {
+        pycauset::core::RangeReader reader(route);
+        uint64_t cnt = 0;
+        auto end_of = [&](uint64_t r0) {  // a piece: whole rows of about kPiece bytes, at least one
+            uint64_t r1 = r0 + 1;
+            while (r1 < cut[p + 1] && row_end(r1) - c.get_row_offset(r0) <= kPiece) ++r1;
+            return r1;
+        };
+        for (uint64_t r0 = cut[p]; r0 < cut[p + 1];) {
+            const uint64_t o0 = c.get_row_offset(r0), r1 = end_of(r0);
+            const char* piece = reader.get(o0, row_end(r1 - 1) - o0);
+            if (r1 < cut[p + 1])  // the next piece is read while this one is counted
+                reader.prefetch(c.get_row_offset(r1), row_end(end_of(r1) - 1) - c.get_row_offset(r1));
+            for (uint64_t i = r0; i < r1; ++i) {
+                const uint64_t len = c.row_bits(i);
+                if (len == 0) continue;
+                const uint64_t* w = reinterpret_cast<const uint64_t*>(piece + (c.get_row_offset(i) - o0));
+                const uint64_t words = (len + 63) / 64;
+                cnt += cpu_detail::popcount_words(w, words - 1);
+                const uint64_t tail = len % 64;
+                cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
+            }
+            r0 = r1;
+        }
+        partial[p] = cnt;
+    };
+    if (P == 1) range(0);
+    else ParallelFor(0, P, range);
+    int128 out = 0;
+    for (uint64_t v : partial) out += v;
+    return out;
 }
 
 // Whether rows of bits (row i: row_bits(i) bits from the word at row(i)) include a set one and a

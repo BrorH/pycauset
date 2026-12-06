@@ -17,6 +17,10 @@ void set_last(const char* value) {
     if (!g_marks.empty()) g_log.push_back(g_last);
 }
 
+void log_only(const char* value) {
+    if (!g_marks.empty()) g_log.push_back(value ? value : "");
+}
+
 void start_log() {
     g_marks.push_back(g_log.size());
 }

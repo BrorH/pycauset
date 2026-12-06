@@ -1,0 +1,236 @@
+"""Explicit reads (core/RangeReader.hpp; documentation/internals/Out of Core.md "Explicit reads").
+
+Kernels that scan large file-backed storage front to back (the bit row pass: C @ v, v @ C, row and
+column sums, the Pauli-Jordan products; the relation count) read it through a RangeReader. Out of
+core on Windows it reads the file with explicit reads instead of the mapping. The values never
+depend on the route: every test here runs the same calls with explicit reads forced on (for files
+of any size) and switched off, and requires bitwise-equal results, and checks from the kernel log
+that each route really ran.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+from tests.conftest import requires_lazy
+
+native = pc._native
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="explicit reads are the Windows route in R1")
+
+
+class _Explicit:
+    """Inside: file-backed storage for every new object, a read handle for every file, explicit
+    reads on for any size (mode 2), no resident part (a small file would lie inside it whole and be
+    read through the mapping: no direct read at all), the derived-value cache off (a cached
+    relation count would not read the file again)."""
+
+    def __enter__(self):
+        self.threshold = pc.get_memory_threshold()
+        self.explicit = native._explicit_reads()
+        pc.set_memory_threshold(0)
+        native._set_explicit_reads(2, 0)
+        native._set_io_hints(True, True, False)
+        native._set_derived_cache(False)
+        return self
+
+    def __exit__(self, *exc):
+        native._set_explicit_reads(*self.explicit)
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
+        pc.set_memory_threshold(self.threshold)
+        native._set_derived_cache(True)  # (on by default; no getter)
+        return False
+
+
+def _scans(C, v):
+    """The converted kernels' calls (the bit row pass needs 32768+ columns; the relation count any).
+    (The closure product 0.5 * (C - C.T) @ v: test_the_closure_product..., lazy only: eagerly it is
+    a several-GB float64 matrix at these sizes.)"""
+    return [np.asarray(C @ v), np.asarray(v @ C), np.asarray(pc.sum(C, axis=1)), np.asarray(pc.sum(C, axis=0)),
+            np.array([int(pc.sum(C))])]
+
+
+def _routes(fn, reads_expected=True):
+    """fn() with explicit reads on (mode 2) and off: (on, off, io entries of the kernel log on, off).
+    On the explicit run the file must really be read with direct reads (the read counter moves),
+    unless it holds nothing to read (a 1-element causal matrix has no bits)."""
+    out = []
+    for mode in (2, 0):
+        native._set_explicit_reads(mode, 0)
+        reads = native._explicit_reads_issued()
+        native._debug_kernel_log_start()
+        vals = fn()
+        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.")})
+        if mode == 2 and "io.explicit" in log and reads_expected:
+            assert native._explicit_reads_issued() > reads, "the explicit route read nothing from the file"
+        out.append((vals, log))
+    native._set_explicit_reads(2, 0)
+    return out[0][0], out[1][0], out[0][1], out[1][1]
+
+
+def _same(a, b):
+    return all(np.array_equal(x, y, equal_nan=True) for x, y in zip(a, b, strict=True))
+
+
+@pytest.mark.parametrize("n", [1, 2, 65, 4097, 33001])
+def test_explicit_and_mapped_routes_give_the_same_values(n):
+    with _Explicit():
+        c = pc.causet(n, seed=n)
+        C = c.C
+        assert C.get_backing_file() not in ("", ":memory:")
+        v = pc.vector(np.random.default_rng(n).standard_normal(n))
+        on, off, log_on, log_off = _routes(lambda: _scans(C, v), reads_expected=n > 1)
+        assert _same(on, off)
+        assert log_on == ["io.explicit"] and log_off == ["io.mapped: explicit reads off"]
+        # And NumPy's values (the export reads through the mapping).
+        e = np.asarray(C).astype(np.float64)
+        np.testing.assert_allclose(on[0], e @ np.asarray(v), rtol=1e-12, atol=1e-9)
+        assert int(on[4][0]) == int(e.sum())
+
+
+@pytest.mark.parametrize("n", [1, 257, 4097, 33001])
+def test_chains_and_layers_are_the_same_on_both_routes(n):
+    # The chain-rank walk reads 256-row blocks through a RangeReader on the calling thread, the
+    # next block read while the column tasks push the current one.
+    with _Explicit():
+        c = pc.causet(n, seed=n + 1)
+
+        def order():
+            return [np.asarray(c.longest_chain()), np.array([len(c.layers())]),
+                    np.concatenate([np.asarray(x) for x in c.layers()]) if n else np.zeros(0)]
+
+        on, off, log_on, log_off = _routes(order, reads_expected=n > 1)
+        assert _same(on, off)
+        assert "io.explicit" in log_on and "io.mapped: explicit reads off" in log_off
+
+
+@requires_lazy
+def test_the_closure_product_is_the_same_on_both_routes():
+    # 0.5 * (C - C.T) @ v: the Pauli-Jordan product of eigvals_arnoldi, gather and scatter in one
+    # pass over C's bits.
+    with _Explicit():
+        C = pc.causet(33001, seed=3).C
+        v = pc.vector(np.random.default_rng(3).standard_normal(33001))
+        D = 0.5 * (C - C.T)
+        on, off, log_on, _ = _routes(lambda: [np.asarray(D @ v), np.asarray(v @ D)])
+        assert _same(on, off) and log_on == ["io.explicit"]
+
+
+def test_a_fresh_result_is_read_explicitly_right_after_it_was_written():
+    # The sprinkle writes rows through the mapping (no write gate): the first explicit scan writes
+    # the mapping's dirty pages to the file (flush_for_reads) before its direct reads.
+    with _Explicit():
+        for seed in range(3):
+            c = pc.causet(33001, seed=seed)
+            on, off, log_on, _ = _routes(lambda c=c: [np.asarray(pc.sum(c.C, axis=1)), np.array([int(pc.sum(c.C))])])
+            assert _same(on, off) and log_on == ["io.explicit"]
+
+
+def test_element_writes_are_seen_by_the_explicit_route():
+    with _Explicit():
+        C = pc.causal_matrix(33001, seed=5)
+        C[0, 33000] = not C[0, 33000]
+        C[16000, 16001] = not C[16000, 16001]
+        on, off, log_on, _ = _routes(lambda: [np.asarray(pc.sum(C, axis=1)), np.array([int(pc.sum(C))])])
+        assert _same(on, off) and log_on == ["io.explicit"]
+
+
+def test_a_write_after_an_explicit_scan_is_seen_by_the_next_one():
+    # The mapping is flushed once per storage version: a write bumps the version, so the next
+    # explicit scan flushes again and reads the written byte from the file.
+    with _Explicit():
+        C = pc.causal_matrix(33001, seed=6)
+        total = int(pc.sum(C))  # the first explicit scan: flushes, then reads
+        for k, (i, j) in enumerate([(0, 33000), (20000, 20001), (5, 6)]):
+            total += -1 if C[i, j] else 1
+            C[i, j] = not C[i, j]
+            native._debug_kernel_log_start()
+            got = int(pc.sum(C))
+            assert "io.explicit" in native._debug_kernel_log_stop()
+            assert got == total, k
+
+
+def test_a_loaded_file_is_read_explicitly_until_it_is_written(tmp_path):
+    with _Explicit():
+        c = pc.causet(33001, seed=11)
+        path = tmp_path / "c.pycauset"
+        pc.save(c.C, path)
+        L = pc.load(path)
+        v = pc.vector(np.random.default_rng(2).standard_normal(33001))
+        on, off, log_on, _ = _routes(lambda: _scans(L, v))
+        assert _same(on, off) and log_on == ["io.explicit"]
+        before = int(pc.sum(L))
+        L[3, 33000] = not L[3, 33000]  # its private pages are not in the file: the mapped route
+        on, off, log_on, _ = _routes(lambda: [np.array([int(pc.sum(L))])])
+        assert log_on == ["io.mapped: written copy-on-write file"] and _same(on, off)
+        assert abs(int(on[0][0]) - before) == 1
+
+
+def test_a_save_over_a_loaded_file_before_its_first_scan(tmp_path):
+    # The read handle is opened when the file is mapped: a later save renaming another file over
+    # the path leaves the loaded object reading its own (old) file, explicitly.
+    with _Explicit():
+        path = tmp_path / "c.pycauset"
+        pc.save(pc.causal_matrix(33001, seed=1), path)
+        L = pc.load(path)
+        want = int(np.asarray(L).sum())
+        pc.save(pc.causal_matrix(33001, seed=2), path)  # renamed over the loaded file
+        native._debug_kernel_log_start()
+        got = int(pc.sum(L))
+        assert "io.explicit" in native._debug_kernel_log_stop()
+        assert got == want
+
+
+def test_dense_bool_rows_and_the_automatic_rule():
+    with _Explicit():
+        rng = np.random.default_rng(3)
+        B = pc.matrix(rng.random((40, 33001)) < 0.3)  # DenseMatrix of bool: stride rows
+        v = pc.vector(rng.standard_normal(40))
+        on, off, _, _ = _routes(lambda: [np.asarray(v @ B)])
+        assert _same(on, off)
+        # Automatic (mode 1): a file that fits in memory (with the reserve) stays on the mapped route.
+        native._set_explicit_reads(1, 0)
+        C = pc.causal_matrix(33001, seed=4)
+        gov = native.MemoryGovernor.instance()
+        fits = C.get_backing_file() and 136 * 2**20 + gov.get_safety_margin() < gov.get_available_system_ram()
+        native._debug_kernel_log_start()
+        pc.sum(C, axis=1)
+        log = native._debug_kernel_log_stop()
+        assert ("io.mapped: fits in memory" in log) if fits else ("io.explicit" in log)
+
+
+@pytest.mark.skipif(os.environ.get("PYCAUSET_LONG") is None, reason="scale: set PYCAUSET_LONG=1 (~1 min, 1 GB file)")
+def test_explicit_reads_at_scale_match_the_mapped_route():
+    with _Explicit():
+        c = pc.causet(120_000, seed=9)
+        v = pc.vector(np.random.default_rng(9).standard_normal(120_000))
+        on, off, log_on, _ = _routes(lambda: _scans(c.C, v))
+        assert _same(on, off) and log_on == ["io.explicit"]
+
+
+def test_ctrl_c_during_explicit_scans_leaves_the_reader_usable():
+    # Ctrl-C stops a scan between chunks; each worker's reader cancels its read in flight and frees
+    # its slot (24 in the process): a slot leaked per interrupted range would hang later scans.
+    import _thread
+    import threading
+
+    with _Explicit():
+        C = pc.causal_matrix(50_000, seed=8)  # ~150 MB: each scan reads the file
+        want = np.asarray(pc.sum(C, axis=1))
+        for _ in range(3):
+            timer = threading.Timer(0.15, _thread.interrupt_main)
+            timer.start()
+            try:
+                with pytest.raises(KeyboardInterrupt):
+                    for _ in range(10_000):
+                        pc.sum(C, axis=1)
+            finally:
+                timer.cancel()
+        reads = native._explicit_reads_issued()
+        assert np.array_equal(np.asarray(pc.sum(C, axis=1)), want)
+        assert native._explicit_reads_issued() > reads

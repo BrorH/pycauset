@@ -1,0 +1,315 @@
+#include "pycauset/core/RangeReader.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <string>
+
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/WriteBehind.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace pycauset::core {
+
+namespace {
+
+// Process-wide settings (here, not in the header: one copy per DLL otherwise).
+std::atomic<int> g_mode{static_cast<int>(ExplicitReads::Auto)};
+std::atomic<uint64_t> g_min_bytes{uint64_t{64} << 20};
+std::atomic<uint64_t> g_reads{0};
+constexpr uint64_t kSector = 4096;  // direct reads: offsets, lengths and buffers in multiples of this
+
+#ifdef _WIN32
+// Reads in flight at once, over every reader: ~20 keep the NVMe at its ceiling (3.47 GB/s with
+// 4 MB reads and compute between them); 32 fell to 3.1, 64 to 2.0 (disk_read_probe.py,
+// 2026-12-06). The pool has as many workers as threads, so this binds only above 24 threads.
+constexpr int kMaxInFlight = 24;
+std::mutex g_slots_m;
+std::condition_variable g_slots_cv;
+int g_slots = kMaxInFlight;
+#endif
+
+constexpr uint64_t kAhead = uint64_t{64} << 20;     // mapped route: bytes requested ahead
+constexpr uint64_t kMaxRead = uint64_t{64} << 20;   // one ReadFile (its length is a DWORD)
+
+}  // namespace
+
+void set_explicit_reads(ExplicitReads mode, uint64_t min_bytes) {
+    g_mode.store(static_cast<int>(mode));
+    g_min_bytes.store(min_bytes);
+}
+
+ExplicitReads explicit_reads_mode() { return static_cast<ExplicitReads>(g_mode.load()); }
+
+uint64_t explicit_read_min_bytes() { return g_min_bytes.load(); }
+
+uint64_t explicit_reads_issued() { return g_reads.load(std::memory_order_relaxed); }
+
+ReadRoute choose_read_route(const MemoryMapper& m) {
+    ReadRoute r;
+    r.data = static_cast<const char*>(m.get_data());
+    r.size = m.get_data_size();
+    if (m.is_heap() || r.size == 0) {
+        r.reason = "mapped: RAM";
+        return r;  // not logged: RAM storage has no I/O
+    }
+    r.file_backed = true;
+#ifdef _WIN32
+    const ExplicitReads mode = explicit_reads_mode();
+    if (mode == ExplicitReads::Off) {
+        r.reason = "mapped: explicit reads off";
+    } else if (m.is_private() && m.written_since_mapped()) {
+        // A loaded file written since: its written pages are private memory, not in the file.
+        r.reason = "mapped: written copy-on-write file";
+    } else if (!m.read_handle()) {
+        const std::string why = m.no_read_handle_reason();
+        r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
+                 : why == "reopen failed" ? "mapped: no read handle (reopen failed)"
+                                          : "mapped: no read handle (small when mapped)";
+    } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
+        r.reason = "mapped: small";
+    } else if (mode == ExplicitReads::Auto &&
+               r.size + MemoryGovernor::instance().get_safety_margin() <= MemoryGovernor::instance().get_available_system_ram()) {
+        // It stays in memory: the mapping reads it from the file cache at memory speed.
+        r.reason = "mapped: fits in memory";
+    } else {
+        m.flush_for_reads();  // direct reads see the file, not the mapping's dirty pages
+        r.handle = m.read_handle();
+        r.file_offset = m.get_offset();
+        r.resident = m.resident_data_bytes();
+        r.reason = "explicit";
+    }
+#else
+    r.reason = "mapped: not Windows";
+#endif
+    debug_trace::log_only((std::string("io.") + r.reason).c_str());  // (not the call's kernel: get_last unchanged)
+    return r;
+}
+
+#ifdef _WIN32
+// The one read in flight (a piece of at most kMaxRead bytes is one ReadFile, with its buffer's
+// event); `active` while it holds a slot.
+struct RangeReader::Op {
+    OVERLAPPED ov{};
+    uint64_t at = 0, want = 0, need = 0;
+    bool active = false;
+};
+#else
+struct RangeReader::Op {};
+#endif
+
+#ifdef _WIN32
+namespace {
+void acquire_slot() {
+    std::unique_lock<std::mutex> lk(g_slots_m);
+    g_slots_cv.wait(lk, [] { return g_slots > 0; });
+    --g_slots;
+}
+void release_slot() {
+    {
+        std::lock_guard<std::mutex> lk(g_slots_m);
+        ++g_slots;
+    }
+    g_slots_cv.notify_one();
+}
+}  // namespace
+#endif
+
+RangeReader::RangeReader(const ReadRoute& route) : r_(route) {
+#ifdef _WIN32
+    if (r_.explicit_route()) {
+        ops_ = new Op();
+        for (Buffer& b : buf_) {
+            b.event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (!b.event) {
+                const DWORD err = GetLastError();
+                for (Buffer& c : buf_)
+                    if (c.event) CloseHandle(c.event);
+                delete ops_;
+                throw pycauset::io_error("explicit read: CreateEvent failed (error " + std::to_string(err) + ")");
+            }
+        }
+    }
+#endif
+}
+
+namespace {
+// Direct reads need sector-aligned buffers (the pool's blocks are malloc's, 16-byte aligned, and
+// it keeps only blocks of one exact size). Two per reader, grown to its largest piece and freed with
+// it: a pass at n = 10^6 allocates ~130 of 4-16 MB (~0.2 CPU-seconds of page faults in a 14.6 s
+// pass, under 0.3%), against keeping 2 x 16 MB per pool thread (~0.75 GB) for the process's life.
+char* acquire_buffer(size_t bytes) {
+#ifdef _WIN32
+    return static_cast<char*>(_aligned_malloc(bytes, kSector));
+#else
+    return static_cast<char*>(pool_acquire(bytes, false));
+#endif
+}
+void release_buffer(char* p, size_t bytes) {
+#ifdef _WIN32
+    (void)bytes;
+    _aligned_free(p);
+#else
+    pool_release(p, bytes);
+#endif
+}
+}  // namespace
+
+RangeReader::~RangeReader() {
+    cancel();
+    for (Buffer& b : buf_) {
+        if (b.p) release_buffer(b.p, b.cap);
+#ifdef _WIN32
+        if (b.event) CloseHandle(b.event);
+#endif
+    }
+    delete ops_;
+}
+
+void RangeReader::ahead(uint64_t pos) {
+    if (!r_.file_backed || pos < ahead_to_ || pos >= r_.size) return;
+    const uint64_t bytes = std::min(kAhead, r_.size - pos);
+    read_ahead(r_.data + pos, static_cast<size_t>(bytes));
+    ahead_to_ = pos + bytes / 2;  // the next request when half of these are read
+}
+
+void RangeReader::reserve(Buffer& b, uint64_t len) {
+    len = (len + 2 * kSector - 1) / kSector * kSector;  // room for the rounding to sectors at both ends
+    if (len <= b.cap) return;
+    if (b.p) release_buffer(b.p, b.cap);
+    b.p = acquire_buffer(static_cast<size_t>(len));
+    b.cap = b.p ? static_cast<size_t>(len) : 0;
+    if (!b.p) throw std::bad_alloc();
+}
+
+// One ReadFile of the data bytes [pos, pos + len) (len <= kMaxRead) into b: from the start of the
+// sector holding the first byte, in whole sectors (a direct read); the piece is at b.p + b.delta.
+void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len) {
+#ifdef _WIN32
+    Op& op = *ops_;
+    const uint64_t at = r_.file_offset + pos;
+    b.delta = at % kSector;
+    op.need = b.delta + len;  // the bytes the piece needs (a read may stop at the file's end past them)
+    op.want = (op.need + kSector - 1) / kSector * kSector;
+    op.at = at - b.delta;
+    op.ov = OVERLAPPED{};
+    op.ov.Offset = static_cast<DWORD>(op.at & 0xFFFFFFFFu);
+    op.ov.OffsetHigh = static_cast<DWORD>(op.at >> 32);
+    op.ov.hEvent = b.event;
+    acquire_slot();
+    op.active = true;
+    g_reads.fetch_add(1, std::memory_order_relaxed);
+    if (!ReadFile(r_.handle, b.p, static_cast<DWORD>(op.want), nullptr, &op.ov) && GetLastError() != ERROR_IO_PENDING) {
+        const DWORD err = GetLastError();
+        op.active = false;
+        release_slot();
+        throw pycauset::io_error("explicit read: ReadFile failed at file offset " + std::to_string(op.at) + " (error " +
+                                      std::to_string(err) + ")");
+    }
+#else
+    (void)b;
+    (void)pos;
+    (void)len;
+#endif
+}
+
+void RangeReader::finish(Buffer& b) {
+#ifdef _WIN32
+    (void)b;
+    Op& op = *ops_;
+    if (!op.active) return;
+    DWORD got = 0;
+    const BOOL ok = GetOverlappedResult(r_.handle, &op.ov, &got, TRUE);
+    const DWORD err = ok ? 0 : GetLastError();
+    op.active = false;
+    release_slot();
+    if (!ok)
+        throw pycauset::io_error("explicit read: ReadFile failed at file offset " + std::to_string(op.at) + " (error " +
+                                      std::to_string(err) + ")");
+    if (got < op.need)  // the data lies inside the file: a short read is an error, never stale bytes
+        throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(op.need) +
+                                      " bytes at file offset " + std::to_string(op.at) + " (file changed or damaged?)");
+#else
+    (void)b;
+#endif
+}
+
+void RangeReader::cancel() {
+#ifdef _WIN32
+    pending_ = false;
+    if (!ops_ || !ops_->active) return;
+    Op& op = *ops_;
+    CancelIoEx(r_.handle, &op.ov);
+    DWORD got = 0;
+    GetOverlappedResult(r_.handle, &op.ov, &got, TRUE);  // completed or cancelled: the buffer is free again
+    op.active = false;
+    release_slot();
+#endif
+}
+
+void RangeReader::prefetch(uint64_t pos, uint64_t len) {
+    if (!r_.explicit_route() || len == 0 || len > kMaxRead || pos + len <= r_.resident || pos > r_.size ||
+        len > r_.size - pos)
+        return;
+    cancel();  // (a prefetch never used)
+    Buffer& b = buf_[1 - cur_];
+    reserve(b, len);
+    start(b, pos, len);
+    pending_ = true;
+    pending_pos_ = pos;
+    pending_len_ = len;
+}
+
+const char* RangeReader::get(uint64_t pos, uint64_t len) {
+    if (len == 0) return r_.data + pos;
+    if (pos > r_.size || len > r_.size - pos)
+        throw pycauset::io_error("explicit read: bytes [" + std::to_string(pos) + ", " + std::to_string(pos + len) +
+                                      ") past the storage's " + std::to_string(r_.size));
+    // The mapped route, and the resident part of the explicit one (in memory after the first
+    // pass; read ahead there so that first pass does not fault it in 4 KB at a time).
+    if (!r_.explicit_route() || pos + len <= r_.resident) {
+        ahead(pos);
+        return r_.data + pos;
+    }
+    if (pending_ && pending_pos_ == pos && pending_len_ == len) {  // the prefetched piece
+        pending_ = false;
+        cur_ = 1 - cur_;
+        finish(buf_[cur_]);
+        return buf_[cur_].p + buf_[cur_].delta;
+    }
+    cancel();
+    Buffer& b = buf_[cur_];
+    if (len <= kMaxRead) {
+        reserve(b, len);
+        start(b, pos, len);
+        finish(b);
+        return b.p + b.delta;
+    }
+    // A piece above kMaxRead (a row of more than 64 MB): in steps, each placed so its data lands
+    // where the previous step's ended (a step re-reads the sector it starts in: the same bytes).
+    reserve(b, len + kSector);
+    const uint64_t delta0 = (r_.file_offset + pos) % kSector;
+    for (uint64_t done = 0; done < len;) {
+        const uint64_t want = std::min(kMaxRead, len - done);
+        const uint64_t lead = (r_.file_offset + pos + done) % kSector;
+        Buffer step{b.p + delta0 + done - lead, b.cap, b.event};
+        start(step, pos + done, want);
+        finish(step);
+        done += want;
+    }
+    b.delta = delta0;
+    return b.p + b.delta;
+}
+
+}  // namespace pycauset::core

@@ -14,6 +14,9 @@ std::string get_last();
 // Record every set_last() on this thread between start_log() and stop_log() (operation atlas:
 // one operation can run several kernels, e.g. a write-out then BLAS).
 void start_log();
+// An entry of the kernel log only (between start_log and stop_log), leaving get_last() as it was:
+// facts about a call that are not its kernel (the I/O route of an operand, core/RangeReader.hpp).
+void log_only(const char* value);
 std::vector<std::string> stop_log();
 
 // Separate IO accelerator trace channel so IO hints don't clobber kernel traces.

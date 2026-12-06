@@ -24,6 +24,7 @@
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -285,8 +286,14 @@ struct BitRows {
     const char* base = nullptr;
     uint64_t rows = 0, cols = 0, stride = 0;
     const TriangularMatrix<bool>* tri = nullptr;
+    const MemoryMapper* mapper = nullptr;  // the storage (its read route: core/RangeReader.hpp)
+    // base holds the storage bytes from `origin` on (a piece read by a RangeReader: an integer
+    // origin, never a pointer formed before the piece).
+    uint64_t origin = 0;
+    uint64_t offset(uint64_t i) const { return tri ? tri->get_row_offset(i) : i * stride; }
+    uint64_t row_end(uint64_t i) const { return offset(i) + (nbits(i) + 63) / 64 * 8; }
     const uint64_t* words(uint64_t i) const {
-        return reinterpret_cast<const uint64_t*>(base + (tri ? tri->get_row_offset(i) : i * stride));
+        return reinterpret_cast<const uint64_t*>(base + (offset(i) - origin));
     }
     uint64_t first(uint64_t i) const { return tri ? tri->first_col(i) : 0; }
     uint64_t nbits(uint64_t i) const { return tri ? tri->row_bits(i) : cols; }
@@ -303,7 +310,8 @@ std::optional<BitRows> bit_rows(const MatrixBase& m) {
     } else {
         return std::nullopt;
     }
-    b.base = static_cast<const char*>(m.require_mapper()->get_data());
+    b.mapper = m.require_mapper();
+    b.base = static_cast<const char*>(b.mapper->get_data());
     return b;
 }
 
@@ -475,25 +483,60 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y) {
     const std::vector<uint64_t> cut = bit_row_ranges(b, parts);
     const uint64_t P = cut.size() - 1;
     std::vector<Acc> buf(Scatter ? P * cols : 0, Acc(0));
-    constexpr uint64_t kAhead = uint64_t{64} << 20;  // bytes of rows requested ahead
+    // Each range reads its rows in pieces of whole rows of about kPiece bytes through a
+    // RangeReader (out of core: explicit reads, ~20 in flight; documentation/internals/Out of
+    // Core.md). The route is chosen once, here, for every range; the values never depend on it.
+    const pycauset::core::ReadRoute route = b.mapper ? pycauset::core::choose_read_route(*b.mapper)
+                                                     : pycauset::core::ReadRoute{b.base, ~uint64_t{0} / 2};
+    constexpr uint64_t kPiece = uint64_t{4} << 20;
     // Within a range: blocks of kRB rows, read in storage order; each block by column tiles of
     // kTile columns, so the x and buffer slices it touches stay in L2 (a row at a time scattered
     // over the whole buffer: 1.4x slower in RAM at n = 200,000 than the column blocks). Every
     // y_j and up_i still adds its terms in row and column order: the same sums as untiled.
     constexpr uint64_t kRB = 128, kTile = 8192;
-    ParallelFor(0, P, [&](size_t p) {
+    // The ranges in memory (the resident part) spread evenly among those read from disk: their
+    // compute then runs while the disk reads (all at the end, the disk sat idle while they were
+    // computed: ~0.7 GB/s for the last seconds of each pass at n = 10^6). Each range writes only
+    // its own buffer, merged in range order below, so the order of work changes no value.
+    std::vector<uint64_t> order;
+    order.reserve(P);
+    {
+        std::vector<uint64_t> disk, mem;
+        for (uint64_t p = 0; p < P; ++p)
+            (route.explicit_route() && b.offset(cut[p + 1] - 1) < route.resident ? mem : disk).push_back(p);
+        for (uint64_t d = 0, m = 0; d < disk.size() || m < mem.size();) {
+            // the next from whichever list is behind its share of the order
+            if (m < mem.size() && (d == disk.size() || m * disk.size() <= d * mem.size())) order.push_back(mem[m++]);
+            else order.push_back(disk[d++]);
+        }
+    }
+    ParallelFor(0, P, [&](size_t k) {
+        const uint64_t p = order[k];
         Acc* yb = Scatter ? buf.data() + p * cols : nullptr;
         const uint64_t i0 = cut[p], i1 = cut[p + 1];
-        uint64_t ahead_to = i0;  // rows before this one have been requested
+        pycauset::core::RangeReader reader(route);
+        BitRows bp = b;  // rows [s0, piece_end) at bp.base
+        uint64_t piece_end = i0;
         Acc acc[kRB];
-        for (uint64_t s0 = i0; s0 < i1; s0 += kRB) {
-            const uint64_t s1 = std::min(i1, s0 + kRB);
-            if (s0 >= ahead_to) {
-                uint64_t j = s0, bytes = 0;
-                while (j < i1 && bytes < kAhead) bytes += (b.nbits(j++) + 63) / 64 * 8;
-                pycauset::core::read_ahead(b.words(s0), bytes);
-                ahead_to = s0 + (j - s0 + 1) / 2;  // the next request when half of these are done
+        for (uint64_t s0 = i0; s0 < i1;) {
+            if (s0 >= piece_end) {  // the next piece: whole rows, at least kRB of them
+                // (full kRB-row blocks: a block reloads its column tiles of the scatter buffer, so
+                // pieces of ~32 rows at the top of a 10^6 triangle made the pass CPU-bound)
+                auto end_of = [&](uint64_t r0) {
+                    uint64_t r1 = r0 + 1;
+                    while (r1 < i1 && (r1 - r0 < kRB || b.row_end(r1) - b.offset(r0) <= kPiece)) ++r1;
+                    return r1;
+                };
+                const uint64_t o0 = b.offset(s0), r1 = end_of(s0);
+                bp.base = reader.get(o0, b.row_end(r1 - 1) - o0);
+                bp.origin = o0;
+                piece_end = r1;
+                if (r1 < i1) {  // the piece after it is read while this one is computed
+                    const uint64_t r2 = end_of(r1);
+                    reader.prefetch(b.offset(r1), b.row_end(r2 - 1) - b.offset(r1));
+                }
             }
+            const uint64_t s1 = std::min({i1, s0 + kRB, piece_end});  // (blocks never cross a piece)
             uint64_t lo = cols, hi = 0;  // the block's columns
             for (uint64_t i = s0; i < s1; ++i) {
                 acc[i - s0] = Acc(0);
@@ -505,7 +548,7 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y) {
                     const uint64_t f = b.first(i), nb = b.nbits(i);
                     const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
                     if (j_lo >= j_hi) continue;
-                    const uint64_t* w = b.words(i);
+                    const uint64_t* w = bp.words(i);
                     const Acc xi = x[i];
                     bool dense_ok = !Checked;
                     if constexpr (std::is_floating_point_v<Acc>) dense_ok = dense_ok && std::isfinite(xi);
@@ -548,6 +591,7 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y) {
             }
             if constexpr (Gather)
                 for (uint64_t i = s0; i < s1; ++i) up[i] = acc[i - s0];
+            s0 = s1;
         }
     });
     if constexpr (Scatter) {

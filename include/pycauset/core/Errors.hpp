@@ -36,6 +36,12 @@ struct storage_error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// A file read or write that failed or came back short (explicit reads, core/RangeReader.hpp): the
+// bindings raise OSError.
+struct io_error : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 // LAPACK's ?gebal / ?lascl reject NaN through xerbla, which prints to stderr and returns an
 // "illegal argument": the kernels that call them check first and raise with
 // NumPy's message.

@@ -107,9 +107,31 @@ documentation/internals/Out of Core.md); the rest comes from the disk at ~2.0 GB
 a file mapping gives on this drive. The eigenvalues take 31 such passes of ~24 s (one product
 of iD with a vector each; Krylov subspace m = 30, the default). On 2026-12-03, before the
 resident part and with m = 21: 31-36 s a pass, 36 passes, 1,137 s. The disk is still the
-limit: in RAM the same product kernel processes ~7 GB of bits per second. Ways to fewer bytes
-per result, after R1 (review/R1.md): explicit reads instead of the mapping (the drive gives
-3.45 GB/s) and a block eigensolver (several vectors per pass).
+limit: in RAM the same product kernel processes ~7 GB of bits per second.
+
+### With explicit reads (2026-12-06)
+
+The same command and machine after the explicit-read path (documentation/internals/Out of
+Core.md, "Explicit reads"): the long scans read the file with direct reads, ~20 in flight, instead
+of through the mapping. The 2026-12-04 numbers again, alone on the machine the same day: 221 / 27.4
+/ 24.3 / 29.6 / 29.3 / 766 s.
+
+| operation | seconds | private GB | disk |
+|---|---|---|---|
+| sprinkle | 242 | 0.88 | (writes; unchanged) |
+| relation count | 22.3 | 0.93 | ~2.1 GB/s (the first read after the sprinkle: its flush included) |
+| future sizes (row sums) | 18.2 | 1.25 | ~2.4 GB/s |
+| longest chain | 22.9 | 0.85 | ~2.5 GB/s |
+| layers | 22.9 | 0.85 | ~2.5 GB/s |
+| top 10 Pauli-Jordan eigenvalues | 696-801 | 1.99 | ~2.35 GB/s, throttled 27-44% of the time |
+
+One pass alone (the opened 62.5 GB file, a cool drive): a Pauli-Jordan product 27.3 s mapped ->
+14.6 s explicit, row sums 26.8 -> 14.5 s, the disk at 2.8-3.0 GB/s. **The drive's temperature
+limits long runs on this machine:** the 970 EVO (no heatsink) slows itself to ~0.6-0.9 GB/s for
+minutes after about two minutes at 2.5+ GB/s, so the twelve-minute eigenvalue run (31 passes) gains
+only ~10% where its passes would allow ~1.6x. The mapped route's ~1.8 GB/s stayed below that
+limit. A drive with a heatsink, or one that does not throttle, keeps the full rate. Next lever:
+a block eigensolver (several vectors per pass: fewer bytes per result, review/R1.md).
 
 ## Current numbers
 

@@ -3932,3 +3932,29 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   LocalAppData (`...\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\pycauset_exp`); processes
   started from the Claude app that write to %LOCALAPPDATA% land there. Not deleted (the
   maintainer's call).
+
+## Session 19, part 2 (2026-12-06, Windows): explicit reads for out-of-core scans
+
+- **Decision** (maintainer): the explicit-read path into R1, before anything else (R1.md §8).
+- **Map and design** (two workflows: five readers + critic; five adversarial design reviewers +
+  synthesis): review/features/EXPLICIT_READS.md. Probe (`benchmarks/disk_read_probe.py`, on the
+  12-03 leftover 62.5 GB c1e6.bits): unbuffered 4 MB reads 3.40-3.48 GB/s with 2-24 readers on one
+  overlapped handle, 2.0 at 64; 1 MB blocks ~1.8; a synchronous shared handle serializes.
+- **Built**: core::RangeReader (route once per operand per call: logged `io.explicit` /
+  `io.mapped: <reason>` with debug_trace::log_only), MemoryMapper's overlapped direct read handle
+  (ReOpenFile at map time; sector check), the written-copy-on-write flag, the resident prefix,
+  flush once per storage version (FlushViewOfFile under the write-behind lock, ERROR_LOCK_VIOLATION
+  retried), io_error -> OSError. Kernels: bit_rows_pass (pieces of >= 128 rows, double buffering,
+  resident ranges interleaved), count_ones (ranges of equal bytes), ranks_triangle (blocks with
+  prefetch). Linux: the mapped route, unchanged.
+- **What measurement changed** (each in EXPLICIT_READS.md): cached reads lost to direct ones
+  (cache hits cost ~1.5 CPU-s/GB); 4 MB pieces shrank the kernel's blocks (CPU-bound); read-then-
+  compute left the disk idle; resident ranges scheduled last idled it again; a per-call flush of a
+  clean 62.5 GB view cost seconds. Pass at n = 10^6: 27.3 -> 14.6 s; row sums 26.8 -> 14.5 s.
+- **The drive's thermal limit**: the 970 EVO throttles to 0.6-0.9 GB/s for minutes after ~2 min at
+  2.5+ GB/s (controller ~100 C): top-10 eigenvalues 766 -> 696 / 801 s (throttled 27 / 44% of the
+  phase). Short scans keep the gain: chain / layers 29.5 -> 22.9 s, row sums 24.3 -> 18.2 s.
+- **Code review** (four lenses, a skeptic per finding): no wrong-value or crash defect; fixed: the
+  tests never did a direct read (their small files lay inside the resident part: now resident off
+  and a read counter asserted), the closure test wrote GB eagerly under PYCAUSET_LAZY=0 (lazy only),
+  the route log overwrote the last-kernel trace, failure reasons, docs.

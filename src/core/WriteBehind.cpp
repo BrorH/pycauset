@@ -1,5 +1,7 @@
 // Write-behind for file-mapped storage: see include/pycauset/core/WriteBehind.hpp.
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/Errors.hpp"
+#include <string>
 
 #include "pycauset/core/MemoryGovernor.hpp"
 
@@ -223,6 +225,45 @@ void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().passes_on.store(write_behind);
     state().read_ahead_on.store(read_ahead_hints);
     state().resident_on.store(resident);
+}
+
+uint64_t write_behind_keep(const void* base) {
+    State& s = state();
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
+    std::lock_guard<std::mutex> lk(s.m);
+    for (const View& v : s.views) {
+        if (v.p != base) continue;
+        if (v.keep == 0) return 0;
+        const uint64_t slices = (static_cast<uint64_t>(v.keep) + kSlice - 1) / kSlice;  // a slice starting below keep is kept
+        return std::min<uint64_t>(slices * kSlice, v.n);
+    }
+    return 0;
+}
+
+void flush_view_for_reads(const void* base) {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    for (const View& v : s.views) {
+        if (v.p != base) continue;
+        if (!v.writable) return;
+#ifdef _WIN32
+        auto* p = static_cast<char*>(v.p);
+        for (size_t off = 0; off < v.n; off += kSlice) {
+            const size_t len = std::min(kSlice, v.n - off);
+            for (int attempt = 0;; ++attempt) {
+                if (FlushViewOfFile(p + off, len)) break;
+                const DWORD err = GetLastError();
+                if (err == ERROR_LOCK_VIOLATION && attempt < 10000) {  // pages being written: wait for it
+                    Sleep(1);
+                    continue;
+                }
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) +
+                                              ")");
+            }
+        }
+#endif
+        return;
+    }
 }
 
 uint64_t resident_bytes() {
