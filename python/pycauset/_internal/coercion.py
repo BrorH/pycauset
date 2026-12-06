@@ -4,6 +4,15 @@ from collections.abc import Sequence as _SequenceABC
 from typing import Any
 
 
+def dimension(n: int) -> int:
+    """A size the engine can hold (a signed 64-bit count): NumPy's ValueError above it, where the
+    engine's binding raised a raw "incompatible function arguments" (VERIFY 149). Negative
+    sizes are left to the engine's own ValueError."""
+    if n >= 2**63:
+        raise ValueError("Maximum allowed dimension exceeded")
+    return n
+
+
 def is_sequence_like(value: Any) -> bool:
     return isinstance(value, _SequenceABC) and not isinstance(value, (str, bytes, bytearray))
 

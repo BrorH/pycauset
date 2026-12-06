@@ -4,6 +4,7 @@ import operator
 import warnings
 from typing import Any
 
+from .coercion import dimension as _dimension
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype
 from .warnings import PyCausetDTypeWarning, PyCausetWarning
 
@@ -62,7 +63,7 @@ def causal_matrix_factory(
     if isinstance(source_obj, float):
         raise TypeError("causal_matrix(n): the size must be an integer, not a float")
     if not isinstance(source_obj, bool) and isinstance(source_obj, (int, np_module.integer)):
-        n = operator.index(source_obj)
+        n = _dimension(operator.index(source_obj))
         if populate:
             return TriangularMatrix.random(n, p=0.5, **kwargs)
         return TriangularMatrix(n, dtype="bool", **kwargs)

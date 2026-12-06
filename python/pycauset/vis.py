@@ -50,6 +50,10 @@ def _subset(n: int, max_points: int | None, force: bool, kind: str):
     `PyCausetPerformanceWarning` is emitted; ``force=True`` (or ``max_points=None``)
     renders everything.
     """
+    if max_points is not None and (isinstance(max_points, bool) or not hasattr(max_points, "__index__")):
+        raise TypeError(f"max_points must be an integer or None, not {type(max_points).__name__} ({max_points!r})")
+    if max_points is not None and max_points < 0:
+        raise ValueError(f"max_points must not be negative, got {max_points}")
     if max_points is None or force or n <= max_points:
         return None, ""
     rng = random.Random(42)

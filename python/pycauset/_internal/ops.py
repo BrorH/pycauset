@@ -194,6 +194,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
+    _refuse_one_dimensional(a, "lstsq", deps=deps)
     result = deps.native.lstsq(a, b)
     return result
 
@@ -305,9 +306,27 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     None: max(2k + 1, KRYLOV_MIN_SUBSPACE)).
     """
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
-    k = operator.index(k)
-    m = max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else operator.index(m)
+    k = _eigen_count(k)
+    m = _eigen_count(max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else m, "m")
     return deps.native.eigvals_arnoldi(_engine_matrix(a, deps=deps), k, m, float(tol))
+
+
+def _eigen_count(k: Any, name: str = "k") -> int:
+    """The number of eigenvalues asked for: an integer (bool, float and str are TypeErrors, as
+    NumPy's sizes), not a raw binding error (VERIFY 149 / 150). The binding takes a C int; a
+    larger count means "more than the matrix has", which the engine answers as for any such k
+    (eig_skew keeps n, eigvals_arnoldi raises ValueError)."""
+    if isinstance(k, bool) or not hasattr(k, "__index__"):
+        raise TypeError(f"{name} must be an integer, not {type(k).__name__} ({k!r})")
+    return max(min(operator.index(k), 2**31 - 1), -(2**31))
+
+
+def _refuse_one_dimensional(a: Any, name: str, *, deps: OpsDeps) -> None:
+    """NumPy's LinAlgError for a vector (or 1-D array-like) as the matrix of solve / lstsq; the
+    binding raised a raw "incompatible function arguments" (VERIFY 149)."""
+    if isinstance(a, deps.native.VectorBase):
+        raise deps.np_module.linalg.LinAlgError(
+            f"{name}: 1-dimensional array given. Array must be at least two-dimensional")
 
 
 @_traced("eigvals_skew")
@@ -319,7 +338,7 @@ def eigvals_skew(a: Any, k: int, *, deps: OpsDeps) -> Any:
     Engine only (LAPACK on the skew-symmetric tridiagonal form); no NumPy fallback.
     """
 
-    return deps.native.eigvals_skew(_engine_matrix(a, deps=deps), k)
+    return deps.native.eigvals_skew(_engine_matrix(a, deps=deps), _eigen_count(k))
 
 
 @_traced("eig_skew")
@@ -333,7 +352,7 @@ def eig_skew(a: Any, k: int, *, deps: OpsDeps) -> tuple[Any, Any]:
     W = positive part of i*Delta needs.
     """
 
-    return tuple(deps.native.eig_skew(_engine_matrix(a, deps=deps), k))
+    return tuple(deps.native.eig_skew(_engine_matrix(a, deps=deps), _eigen_count(k)))
 
 
 def solve_triangular(a: Any, b: Any, *, deps: OpsDeps) -> Any:
@@ -569,5 +588,6 @@ def solve(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
+    _refuse_one_dimensional(a, "solve", deps=deps)
     x = deps.native.solve(a, b)
     return x

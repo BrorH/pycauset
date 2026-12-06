@@ -9818,3 +9818,37 @@ def test_tester_h_antisymmetric_from_triangular_diagonal_and_seed_and_size_check
             pc.synthetic.transitive_percolation(0.5, 4, seed=seed)
     with pytest.raises(TypeError, match="bool"):
         pc.causet(n=True)
+
+
+def test_tester_h_argument_errors_are_numpys_not_the_bindings():
+    """VERIFY 149 / 150: solve / lstsq with a vector, eigen counts that are not integers or
+    past a C int, sizes past 2**63, a bool byte ceiling and a bad max_points gave pybind11's
+    "incompatible function arguments" or were taken as 1."""
+    from pycauset import vis
+
+    import pytest
+    s = pc.matrix(np.triu(np.ones((4, 4)), 1) - np.tril(np.ones((4, 4)), -1))
+    v = pc.vector([1.0, 2.0])
+    for f in (pc.solve, pc.lstsq):
+        with pytest.raises(np.linalg.LinAlgError, match="1-dimensional"):
+            f(v, v)
+    with pytest.raises(np.linalg.LinAlgError, match="1-dimensional"):
+        pc.solve([], [1.0])
+    for k in (None, "x", 1.5, True):
+        for f in (pc.eig_skew, pc.eigvals_skew, pc.eigvals_arnoldi):
+            with pytest.raises(TypeError, match="integer"):
+                f(s, k)
+    assert pc.eig_skew(s, 2**70)[0].size == 4 and pc.eigvals_skew(s, 2**70).size == 4
+    with pytest.raises(ValueError, match="exceeds"):
+        pc.eigvals_arnoldi(s, 2**70)
+    for f in (lambda: pc.zeros(2**70), lambda: pc.ones((2, 2**70)), lambda: pc.empty(2**70),
+              lambda: pc.identity(2**70), lambda: pc.identity([2, 2**70]), lambda: pc.causal_matrix(2**70)):
+        with pytest.raises(ValueError, match="Maximum allowed dimension"):
+            f()
+    with pytest.raises(TypeError):
+        pc.set_export_max_bytes(True)
+    with pytest.raises(ValueError):
+        vis._subset(10, -1, False, "plot_hasse")
+    with pytest.raises(TypeError):
+        vis._subset(10, 2.5, False, "plot_hasse")
+    assert vis._subset(10, 20, False, "plot_hasse") == (None, "")

@@ -340,7 +340,7 @@ def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) ->
         shape = (shape,)
     if not _is_sequence_like(shape):
         raise TypeError("shape must be an int or a tuple")
-    shape = tuple(_operator.index(d) for d in shape)  # NumPy's sizes (a float is a TypeError)
+    shape = tuple(_coercion.dimension(_operator.index(d)) for d in shape)  # NumPy's sizes (a float is a TypeError)
     if len(shape) not in (1, 2):
         raise ValueError("shape must be 1D or 2D")
     out = _matrix_api.allocate(shape, dtype, storage=storage, max_in_ram_bytes=limit)
@@ -698,7 +698,7 @@ def identity(x: Any, dtype: Any = "float64") -> Any:
     diag : a diagonal matrix
     """
     def size(d: Any) -> Any:
-        return None if isinstance(d, bool) or not hasattr(d, "__index__") else _operator.index(d)
+        return None if isinstance(d, bool) or not hasattr(d, "__index__") else _coercion.dimension(_operator.index(d))
 
     if size(x) is not None:
         return IdentityMatrix(size(x), dtype=dtype)

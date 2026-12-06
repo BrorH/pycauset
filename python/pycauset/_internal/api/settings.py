@@ -113,7 +113,10 @@ def get_memory_threshold() -> int:
 
 def byte_count(limit: Any, what: str) -> int:
     """A non-negative integer number of bytes; anything else raises before a setting changes
-    (0.5 became 0 and "10" a pybind11 RuntimeError after the Python side had changed)."""
+    (0.5 became 0 and "10" a pybind11 RuntimeError after the Python side had changed; True was
+    a 1-byte ceiling, VERIFY 150)."""
+    if isinstance(limit, bool):
+        raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}")
     try:
         n = operator.index(limit)
     except TypeError:
