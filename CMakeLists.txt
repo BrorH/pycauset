@@ -82,7 +82,7 @@ endif()
 # (Moved to target definition to ensure correct application)
 
 # --- RPATH Settings ---
-# Ensure installed binaries can find adjacent shared libraries (libpycauset_core.so)
+# Ensure installed binaries can find adjacent shared libraries (the BLAS)
 if(APPLE)
     set(CMAKE_SKIP_BUILD_RPATH FALSE)
     set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
@@ -94,8 +94,8 @@ elseif(UNIX)
     set(CMAKE_INSTALL_RPATH "$ORIGIN")
     set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
     # Build-tree RUNPATHs relative to the library ($ORIGIN), not build/cpp's absolute path: the
-    # extension copied into python/pycauset then loads the core copied beside it (it loaded
-    # build/cpp's, even half-linked during a rebuild; review 3.4 C-14).
+    # extension copied into python/pycauset then loads what is beside it, never build/cpp's
+    # (review 3.4 C-14).
     set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 endif()
 
@@ -291,12 +291,18 @@ set(PYCAUSET_SOURCES
     src/causet/Sprinkler.cpp
 )
 
-# Create a shared library for the core functionality to avoid recompiling for every test
-add_library(pycauset_core SHARED ${PYCAUSET_SOURCES})
+# The engine core: an object library, compiled once and linked into the extension module (and
+# into the C++ tests), so the package is one native module beside the BLAS. As its own shared
+# library the core exported every symbol for the module (WINDOWS_EXPORT_ALL_SYMBOLS: ~28,500
+# names of ~210 characters, 5.7 MB of names, for the ~180 the module calls) and kept every
+# exported function; the module exported its ~15,800 too. Windows, VS 2022 Release: module and
+# core 5.2 + 19.5 MB -> one module of 13.8 MB, link times unchanged (Build System.md). An object
+# library, not a static one: every object is linked, as with the shared library.
+add_library(pycauset_core OBJECT ${PYCAUSET_SOURCES})
 target_include_directories(pycauset_core PUBLIC include)
 target_include_directories(pycauset_core SYSTEM PRIVATE ${SPECTRA_INCLUDE_DIR})
 
-target_link_libraries(pycauset_core PRIVATE Eigen3::Eigen PyCausetBLAS)
+target_link_libraries(pycauset_core PUBLIC PyCausetBLAS PRIVATE Eigen3::Eigen)
 target_compile_definitions(pycauset_core PRIVATE EIGEN_DONT_PARALLELIZE)
 # Warnings as errors for the engine's own sources (review PLAN 1.8): clean under GCC 13 with
 # -Wall -Wextra (unused parameters aside). Off by default; the Linux CI job turns it on.
@@ -313,7 +319,8 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Cl
     target_compile_options(pycauset_core PRIVATE -fopenmp-simd)
 endif()
 set_property(TARGET pycauset_core PROPERTY POSITION_INDEPENDENT_CODE ON)
-set_target_properties(pycauset_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+# Hidden on Linux like the module's own code (below): nothing of the engine is exported.
+set_target_properties(pycauset_core PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 
 if(MSVC)
@@ -338,20 +345,27 @@ target_include_directories(_pycauset PRIVATE include)
 # Link libraries
 # Note: pycauset_core links to Eigen privately, so we must re-link Eigen here 
 # if the bindings code includes Eigen headers (which it does).
-# PyCausetBLAS: `_blas_info` calls the BLAS directly. Linux resolves it through the core at load
-# time; a Windows link needs every symbol, so it fails without it.
-target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen PyCausetBLAS)
+# The core's objects are linked in (and the BLAS with them, a public dependency of the core).
+target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen)
+# Linux: the module exports PyInit__pycauset alone. Hidden visibility, as pybind11_add_module sets
+# it (python_add_library does not), and a version script for what the compiler still marks
+# default: the standard library's template instances, a manylinux build's libstdc++_nonshared.
+set_target_properties(_pycauset PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+if(UNIX AND NOT APPLE)
+    target_link_options(_pycauset PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/module_exports.map")
+    set_property(TARGET _pycauset APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/module_exports.map")
+endif()
 target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
 
-# Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the core beside it) and the
+# Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the BLAS beside it) and the
 # scipy-openblas64 package's directory (a development build; a wheel's repair step copies the
 # library in and rewrites this). CMake's link-path RUNPATH had empty entries, which the loader
 # reads as the current directory: a library of a dependency's name there was loaded (review 3.4
 # C-14).
 if(UNIX AND NOT APPLE)
     set(_PYCAUSET_RPATH "$ORIGIN" "${PYCAUSET_BLAS_LIB_DIR}")
-    set_target_properties(pycauset_core _pycauset PROPERTIES
+    set_target_properties(_pycauset PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "${_PYCAUSET_RPATH}"
         INSTALL_RPATH_USE_LINK_PATH FALSE)
@@ -367,9 +381,6 @@ if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPIL
     target_compile_options(_pycauset PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
 
-# Export symbols for plugins
-set_target_properties(_pycauset PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
-
 
 # --- CUDA acceleration: on hold, lives in experimental/cuda (not built by default) ---
 option(ENABLE_CUDA "Build the experimental CUDA accelerator (experimental/cuda)" OFF)
@@ -378,18 +389,11 @@ if(ENABLE_CUDA)
 endif()
 
 # --- Installation ---
-# This installs the compiled extension into the python package directory
-install(
-    TARGETS pycauset_core
-    RUNTIME DESTINATION pycauset/libs
-    LIBRARY DESTINATION pycauset
-    # ARCHIVE intentionally omitted: the Windows import .lib is a build-time
-    # artifact and must not be shipped in the wheel.
-)
+# The extension module (the core is linked into it) into the python package directory.
 install(TARGETS _pycauset DESTINATION pycauset)
 # Windows: scipy-openblas64 is a build requirement only, so a source install (pip install .,
 # the CI test job) had no OpenBLAS DLL at run time ("DLL load failed while importing
-# _pycauset"). It ships beside the core, a directory the package adds to the DLL search path
+# _pycauset"). It ships in pycauset/libs, a directory the package adds to the DLL search path
 # (_internal/native.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
 if(WIN32)
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
@@ -400,7 +404,7 @@ elseif(APPLE)
 else()
     # Linux: the RUNPATH's second entry is the build environment's scipy-openblas64, which pip's
     # isolated build deletes; a source install then failed to import. The library (its soname is
-    # its file name) ships beside the core, found through $ORIGIN. A wheel's auditwheel repair
+    # its file name) ships beside the extension, found through $ORIGIN. A wheel's auditwheel repair
     # finds it inside the wheel and leaves it.
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.so" DESTINATION pycauset)
 endif()
@@ -426,28 +430,35 @@ if(BUILD_TESTS)
         endforeach()
     endif()
 
+    # The C++ tests link the core's objects through a static archive, so each test takes only the
+    # objects it uses (linked to the object library, every test would carry the whole engine and
+    # its debug information).
+    add_library(pycauset_core_tests STATIC $<TARGET_OBJECTS:pycauset_core>)
+    target_include_directories(pycauset_core_tests PUBLIC include)
+    target_link_libraries(pycauset_core_tests PUBLIC PyCausetBLAS)
+
     # Memory Governor Tests
     add_executable(test_memory_governor tests/test_memory_governor.cpp)
     target_include_directories(test_memory_governor PRIVATE include)
-    target_link_libraries(test_memory_governor PRIVATE GTest::gtest_main pycauset_core)
+    target_link_libraries(test_memory_governor PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME MemoryGovernorTests COMMAND test_memory_governor)
 
     # IO Accelerator Tests
     add_executable(test_io_accelerator tests/test_io_accelerator.cpp)
     target_include_directories(test_io_accelerator PRIVATE include)
-    target_link_libraries(test_io_accelerator PRIVATE GTest::gtest_main pycauset_core)
+    target_link_libraries(test_io_accelerator PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME IOAcceleratorTests COMMAND test_io_accelerator)
 
     # CoW Tests
     add_executable(test_cow tests/test_cow.cpp)
     target_include_directories(test_cow PRIVATE include)
-    target_link_libraries(test_cow PRIVATE GTest::gtest_main pycauset_core)
+    target_link_libraries(test_cow PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME CoWTests COMMAND test_cow)
 
     # ThreadPool / ParallelFor (nesting, exceptions)
     add_executable(test_parallel_utils tests/test_parallel_utils.cpp)
     target_include_directories(test_parallel_utils PRIVATE include)
-    target_link_libraries(test_parallel_utils PRIVATE GTest::gtest_main pycauset_core)
+    target_link_libraries(test_parallel_utils PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME ParallelUtilsTests COMMAND test_parallel_utils)
     set_tests_properties(ParallelUtilsTests PROPERTIES TIMEOUT 60)
 

@@ -24,7 +24,7 @@ namespace pycauset::core {
 
 namespace {
 
-// Process-wide settings (here, not in the header: one copy per DLL otherwise).
+// Process-wide settings (here, not in the header: process-wide state is defined in a .cpp).
 std::atomic<int> g_mode{static_cast<int>(ExplicitReads::Auto)};
 std::atomic<uint64_t> g_min_bytes{uint64_t{64} << 20};
 std::atomic<uint64_t> g_reads{0};

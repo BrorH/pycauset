@@ -24,9 +24,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
-- The Windows binaries are a third of their size (the core library 65 -> 19 MB, the extension
-  12 -> 5 MB) and a clean build takes under half the time: a parallel loop's scheduler is
-  compiled once, not once per kernel.
+- The Windows binaries are under a fifth of their size (the core library and the extension, 65
+  and 12 MB, are now one module of 13.8 MB) and a clean build takes under half the time: a
+  parallel loop's scheduler is compiled once, not once per kernel, and the engine is linked into
+  the extension with nothing exported but its init function.
 - Element access and iteration at NumPy's speed (no API change): `M[i, j]`, `M[i, j] = x`,
   `v[i]`, `v[i] = x`, `for x in v`, `list(v)` take 0.025-0.045 us for every class, dtype and
   view (0.22-0.43 us before; NumPy 0.02-0.05). A row, `M[i]` and `for row in M`, is read in

@@ -19,8 +19,8 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
     if add_dir is None:
         return
 
-    # Always add the package directory first, plus its `libs/` subdir (where the
-    # bundled Windows DLLs live, pycauset_core.dll + libopenblas.dll).
+    # Always add the package directory first, plus its `libs/` subdir (where a source install puts
+    # the engine's BLAS DLL; the engine itself is one module, _pycauset.pyd).
     dirs: list[str] = []
     try:
         pkg = Path(package_dir).resolve()
@@ -29,29 +29,10 @@ def configure_windows_dll_search_paths(*, package_dir: str) -> None:
     except OSError:
         dirs.append(package_dir)
 
-    # In a source checkout, native builds often live in ./build/<config>/.
-    # If the extension module was copied into the package directory but the
-    # shared core DLL was not, we must add the build output dir so Windows can
-    # resolve `pycauset_core.dll` consistently.
-    try:
-        repo_root = Path(package_dir).resolve().parents[1]
-        build_root = repo_root / "build"
-        for candidate in (
-            build_root,
-            build_root / "Release",
-            build_root / "Debug",
-            build_root / "RelWithDebInfo",
-            build_root / "MinSizeRel",
-        ):
-            if candidate.exists() and candidate.is_dir():
-                dirs.append(str(candidate))
-    except OSError:  # an unreadable parent directory: no extra search path
-        pass
-
     # Where the extension will actually be loaded from, and its `libs/`: an editable install
     # (pip install -e ., tools/build.ps1) runs the Python files from the source tree but puts the
-    # extension and pycauset_core.dll in site-packages, which the directories above miss ("DLL
-    # load failed while importing _pycauset").
+    # extension and its `libs/` in site-packages, which the directories above miss ("DLL load
+    # failed while importing _pycauset").
     try:
         from importlib.util import find_spec
 
@@ -87,5 +68,6 @@ def import_native_extension(*, package: str, module: str = "._pycauset") -> Any:
     """The extension beside this package's __init__.py (a regular package's only path entry).
     It used to search build directories and load the newest `_pycauset*` by modification time, a
     guess that decided which binary ran; developers copy the build output into
-    the package (CLAUDE.md), and its RUNPATH `$ORIGIN` loads the core library beside it."""
+    the package (CLAUDE.md); on Linux its RUNPATH finds the BLAS (`$ORIGIN` in an install, the
+    scipy-openblas64 package's directory in a source checkout)."""
     return import_module(module, package=package)

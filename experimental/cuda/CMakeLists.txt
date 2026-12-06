@@ -1,5 +1,9 @@
 # Experimental CUDA accelerator (on hold). Included from the top-level CMakeLists.txt
 # only with -DENABLE_CUDA=ON. Not built in CI. See README.md.
+# When it returns: `pycauset_core` is an object library linked into `_pycauset` (one module, no
+# exported symbols). Linking it here as well gives these targets their own copy of the core and
+# of its process-wide state (thread pool, memory governor, caches); load through `_pycauset`
+# instead (a C API capsule, or build the accelerator into the module).
     include(CheckLanguage)
     check_language(CUDA)
 

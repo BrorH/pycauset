@@ -17,8 +17,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  bindings      src/bindings.cpp + src/bindings/*.cpp  ->  pycauset._pycauset
  ──────────────────────────────────────────────────────────────────────────────────
  C++ engine    structure classes        include/pycauset/{matrix,vector}
- (libpycauset  operation entries        src/math (structure rules, normaliser)
-  _core)       dispatch and kernels     src/compute: ComputeContext -> CpuSolver
+ (linked into  operation entries        src/math (structure rules, normaliser)
+  _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
  ──────────────────────────────────────────────────────────────────────────────────

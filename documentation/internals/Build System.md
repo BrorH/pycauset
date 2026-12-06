@@ -147,6 +147,19 @@ instantiates holds only what depends on its argument; a type-erased wrapper
 instantiation. To look for the next one: the sizes of the library's sections
 (`dumpbin /headers`) and the strings in `.data` (type names start with `.?AV`).
 
+**One module, no export tables.** The core was a shared library of its own, and on Windows
+both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in
+the core's export table, ~210 characters each (5.7 MB of names), for the 178 the extension
+imported, and 15,794 in the extension, which needs one (`PyInit__pycauset`). An exported function
+is also never dropped by the linker. The core is now an object library (`pycauset_core`, compiled
+once) linked into the extension (the C++ tests take its objects from a static archive of them, so
+each links only what it uses). On Linux the engine and the bindings are compiled with hidden
+visibility and a version script (`cmake/module_exports.map`) leaves `PyInit__pycauset` the one
+exported symbol. VS 2022 Release: extension and core 5.2 + 19.5 MB -> one module of 13.8 MB (the
+extension alone without its exports: 1.7 MB); the links take 1-3 s either way, so build time does
+not move. An object library and not a static one: a static library's objects are linked only when
+referenced, and every object is wanted (as with the shared library).
+
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)
 before timing anything: wheels are built Release (`-O3`, scikit-build-core's default), and
 at RelWithDebInfo (`-O2`) GCC leaves loops that need a runtime alias check scalar, so
@@ -162,7 +175,7 @@ Convenience scripts **remain wrappers**: `tools/build.ps1` around the pip comman
   suspends one thread of a Python process and walks its stack with dbghelp; its docstring has
   the build flags that give the engine PDBs at Release optimization).
 - `tools/build.sh` wraps the in-tree development build above (`cmake --build`, the configured
-  flags, no flags of its own) and copies the two libraries into `python/pycauset/`.
+  flags, no flags of its own) and copies the extension module into `python/pycauset/`.
 
 ## tools/build.ps1
 

@@ -1,0 +1,5 @@
+/* The Linux extension module exports its init function alone (CMakeLists.txt, _pycauset). */
+{
+  global: PyInit__pycauset;
+  local: *;
+};

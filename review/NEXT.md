@@ -22,16 +22,17 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 
   29.5 -> 22.9; the 12-minute top-10 eigenvalues gain only ~10% on this machine because its NVMe
   (970 EVO, no heatsink) throttles after ~2 min at 2.5+ GB/s (Out of Core.md, BENCHMARKS.md).
   Linux keeps the mapped route in R1. Design history: review/features/EXPLICIT_READS.md.
-- **CI on 46ba167e**: CI, Sanitizers and docs green; **Wheels red on Linux only**, already since
-  12-05 (Wheels runs only when the build files change): VERIFY 246, a complex64 view's last
-  element unrounded by the wheel's GCC 12.2. 5aa0c051 builds the Linux wheel with gcc-toolset-13
-  (CI's major version); its Wheels run decides.
+- **One native module** (library size, the maintainer's side request): the engine is linked into
+  `_pycauset` (an object library), nothing exported but its init function; Windows 5.2 + 19.5 MB
+  -> 13.8 MB. Linux: hidden visibility and a version script; check `nm -D --defined-only` on the
+  first Linux build. A Linux tree with an old `python/pycauset/libpycauset_core.so` must delete it
+  (tools/build.sh does).
+- **CI**: green on 5aa0c051, Wheels included (VERIFY 246: the Linux wheel's GCC 12.2 left a
+  complex64 view's last element unrounded; the wheel now builds with gcc-toolset-13, CI's major
+  version).
 
 ## 3. Next, in order
-1. **The Wheels run on 5aa0c051.** Green: mark 246 fixed. Still red: GCC 12 was not the cause;
-   reproduce the wheel build (no compiler in this machine's WSL Ubuntu; installing one is a
-   download: ask the maintainer) before changing code.
-2. **Round 18, from the start**: a new snapshot from HEAD that carries `sitecustomize.py`
+1. **Round 18, from the start**: a new snapshot from HEAD that carries `sitecustomize.py`
    (webbrowser stubbed, `PLOTLY_RENDERER=json`, `MPLBACKEND=Agg`: no window may open on the
    maintainer's screen); the focused testers in parallel first, then the scale tester **alone**
    (n = 10^6 out of core; a crowded run measured 1.2-2.3x from contention). Testers leave no
@@ -40,16 +41,17 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 
    file, Ctrl-C, routes in `pc.last_io_trace`, values against `_set_explicit_reads(0)`);
    integer and bool edge values on every route; views of views (k * M.T[1:3], conj of slices);
    the neighbourhoods of the round 16-17 fixes (229-245).
-3. **220 (hang, Linux)**: with 2+ threads, `os.fork()` or interpreter exit while another thread
+2. **220 (hang, Linux)**: with 2+ threads, `os.fork()` or interpreter exit while another thread
    is in BLAS / LAPACK deadlocks (Windows: does not reproduce). The pool's fork handlers.
-4. **One-liners left**: 201, 191, 219, 224's thread-count bits, 185's remainder; niche 225,
+3. **One-liners left**: 201, 191, 219, 224's thread-count bits, 185's remainder; niche 225,
    233, 234, 243, 244.
-5. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
+4. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
 -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/win_msvc`, copy the .pyd / .dll into
-python/pycauset. VS 18: the same into build/win_msvc18 (compile only). Known Windows items: the
+python/pycauset (one module: no core DLL any more). VS 18: the same into build/win_msvc18
+(compile only). Known Windows items: the
 flaky element-access timing test, inv's slowdown under the reserve. Python's `open()` does not
 share delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 - **Processes started from the Claude app that write to %LOCALAPPDATA%** land in the app's

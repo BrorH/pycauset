@@ -16,7 +16,7 @@ ever see the main thread waiting for the GIL); the profiled script starts it on 
 
 Function names need the engine's PDBs: a second build directory with `-DCMAKE_CXX_FLAGS="/Zi /EHsc"`
 and `/DEBUG /OPT:REF /OPT:ICF` as CMAKE_SHARED_LINKER_FLAGS and CMAKE_MODULE_LINKER_FLAGS (the same
-optimization as the Release build), its `_pycauset.pyd` and `pycauset_core.dll` in a copy of the
+optimization as the Release build), its `_pycauset.pyd` in a copy of the
 package on PYTHONPATH. Without PDBs the names are the nearest exported symbols: right for the
 system DLLs, misleading inside the engine. Identical functions are folded by the linker, so a name
 may stand for another function with the same code.

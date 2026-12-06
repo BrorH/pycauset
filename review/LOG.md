@@ -3976,3 +3976,26 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   matrix (1 bit per element) once per product, 31 products; the float64 vectors are 240 MB of
   the 1.45 TB read; n^3 is the dense solver's cost, and a narrower dtype keeps n (~2x there at
   most, from SIMD width and bandwidth). The lever is fewer passes (a block eigensolver).
+- **Library size (side work): one module, no export tables.** The core DLL exported all its
+  symbols (CMake's WINDOWS_EXPORT_ALL_SYMBOLS): 28,521 names, ~210 characters each, 5.7 MB of
+  names, for the 178 the extension imports (dumpbin); the extension exported 15,794 "for plugins"
+  (only experimental/cuda, on hold). Relinked from the same objects (VS 2022 Release): today 5.19 +
+  19.52 MB; the extension without its exports 1.65 MB; the core's objects linked into the extension
+  with no exports 13.78 MB in one file (-44%), links 1-3 s each way (no build-time change). That
+  module passed test_explicit_reads + test_regressions (1,235 tests). Made it the build: the core
+  an OBJECT library (a static one would drop unreferenced objects), linked into `_pycauset` and the
+  C++ tests, hidden visibility on Linux; PYCAUSET_CORE_DATA (dllimport data) gone; build.sh,
+  CLAUDE.md, the Windows repair script, the DLL search setup (its build-directory guesses for the
+  core DLL gone) and the notices follow. experimental/cuda would get its own copy of the core:
+  noted there. Adversarial review (four lenses, two skeptics per finding; 28 agents): no build,
+  install or run-time defect; confirmed and fixed: the Linux module was not "init function only"
+  (python_add_library sets no visibility, unlike pybind11_add_module: the bindings were default
+  visibility, hence PYCAUSET_BINDINGS_HIDDEN): hidden visibility on `_pycauset` too and a version
+  script (`cmake/module_exports.map`: PyInit__pycauset global, the rest local, for the standard
+  library's default-visibility instances); the C++ tests take the objects from a static archive
+  (`pycauset_core_tests`), each linking only what it uses (an object library put the whole engine,
+  with RelWithDebInfo debug information, into each of the four); the comments and docs that still
+  described a core library (ProcessState.cpp, Architecture.md, Build System.md, CHANGELOG,
+  BASELINE.md recipes, wheels.yml, the CUDA README). A Linux tree that still holds
+  python/pycauset/libpycauset_core.so fails the stubtest test (its allowlist entry is gone):
+  tools/build.sh deletes it.

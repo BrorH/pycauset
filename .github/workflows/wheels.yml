@@ -92,7 +92,7 @@ jobs:
           # Linux job builds and tests with (Ubuntu 24.04). GCC 12.2 left the last element of a
           # complex64 view's span unrounded (a scaled complex64 matrix's astype to complex128, [4, 4]
           # of 5 x 5: VERIFY 246), which GCC 13 and 15 round. The BLAS is scipy-openblas64 (a build
-          # requirement, shipped beside the core; auditwheel keeps it).
+          # requirement, shipped beside the extension; auditwheel keeps it).
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
           CIBW_BEFORE_ALL_LINUX: "yum install -y epel-release && yum install -y gcc-toolset-13-gcc gcc-toolset-13-gcc-c++ libatomic ccache"

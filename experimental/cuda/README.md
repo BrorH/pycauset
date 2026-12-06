@@ -27,7 +27,7 @@ forwarding device layers" on the review branch):
 - `CpuDevice`: one-line forwards to `CpuSolver`.
 - `ComputeContext::try_load_cuda`: `dlopen("libpycauset_cuda.so")` at start, from the library
   search path including the working directory (review 3.4 C-14). A returning plugin should be
-  loaded by absolute path from the core library's own directory.
+  loaded by absolute path from the extension module's own directory.
 
 ## Bringing it back
 Re-add `bind_cuda_controls(m)` to `bind_core.cpp`, move `python/cuda.py` back to

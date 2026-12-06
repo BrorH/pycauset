@@ -150,7 +150,7 @@ std::shared_ptr<const pycauset::LazyRecipe> MemoryMapper::recipe() const {
     return recipe_;
 }
 
-// One process-wide runner, defined here (not in an inline header: one copy in the core library).
+// One process-wide runner, defined here (not in an inline header: one definition in the engine).
 static std::atomic<MemoryMapper::Runner> g_realize_runner{nullptr};
 
 void MemoryMapper::set_runner(Runner runner) {

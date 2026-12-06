@@ -54,7 +54,7 @@ artifacts must sit next to the sources, as CI does. Fast dev loop (incremental, 
 after a C++ edit) using the `build/cpp` tree from the next section:
 ```bash
 cmake --build build/cpp --target _pycauset -j1   # -j2+ OOMs on this 15 GB container (session 7)
-cp build/cpp/_pycauset*.so build/cpp/libpycauset_core.so python/pycauset/
+cp build/cpp/_pycauset*.so python/pycauset/   # one module: the engine is linked into it
 python -m pytest -q -p no:cacheprovider --timeout=300      # old + new suites
 ```
 (The `*.so` files are gitignored. Never rely on a pip-installed copy for testing.)
@@ -70,8 +70,9 @@ cmake --build build/cpp -j4 && (cd build/cpp && ctest --output-on-failure)
 Orphaned tests, built by hand (pattern):
 ```bash
 g++ -std=c++20 -O1 -fopenmp -Iinclude -I/usr/src/googletest/googletest/include \
-  tests/test_op_registry.cpp -o build/cpp/test_op_registry -Lbuild/cpp -lpycauset_core \
-  build/cpp/lib/libgtest_main.a build/cpp/lib/libgtest.a -lpthread -Wl,-rpath,$PWD/build/cpp
+  tests/test_op_registry.cpp -o build/cpp/test_op_registry build/cpp/libpycauset_core_tests.a \
+  build/cpp/lib/libgtest_main.a build/cpp/lib/libgtest.a -lpthread \
+  -L"$B" -lscipy_openblas64_ -Wl,-rpath,"$B"   # B: scipy_openblas64.get_lib_dir()
 ```
 `test_parallel_utils` **hangs** in `NestedParallelism`. Run it with
 `--gtest_filter=-*Nested*` or under `timeout`.
@@ -85,7 +86,7 @@ cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -Dpybind11_D
 cmake --build build/asan -j1   # -j2+ OOMs: one sanitized monolith TU needs ~9 GB
 # stage an instrumented copy of the package
 S=/tmp/asanpkg; mkdir -p $S && cp -r python/pycauset $S/ && rm -f $S/pycauset/*.so \
-  && cp build/asan/_pycauset*.so build/asan/libpycauset_core.so $S/pycauset/
+  && cp build/asan/_pycauset*.so $S/pycauset/
 LD_PRELOAD="$(find /usr/lib -name 'libstdc++.so.6'|head -1):$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)" \
 ASAN_OPTIONS=detect_leaks=0:verify_asan_link_order=0 UBSAN_OPTIONS=print_stacktrace=1 OPENBLAS_NUM_THREADS=1 \
 python -c "import sys; sys.path.insert(0,'$S'); import pycauset, pytest; sys.exit(pytest.main(['tests/python','-v','--timeout=900']))"

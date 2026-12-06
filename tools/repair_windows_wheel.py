@@ -9,10 +9,9 @@ name in the process) and patches the DLLs that load it. The library is found thr
 scipy_openblas64 package of the Python running this script (cmd has no `$(...)` to pass the
 directory on the command line).
 
-The build installs an unmangled copy beside the core (`pycauset/libs`, CMakeLists.txt) so that a
-source install (`pip install .`) runs; it is removed from the wheel first, or the wheel would
-carry the library twice. `pycauset_core.dll` ships in the wheel and is analysed there
-(--analyze-existing), not looked up on the system.
+The build installs an unmangled copy in `pycauset/libs` (CMakeLists.txt) so that a source install
+(`pip install .`) runs; it is removed from the wheel first, or the wheel would carry the library
+twice. The engine is one module, `_pycauset.pyd` (its core is linked into it).
 """
 
 from __future__ import annotations
@@ -58,7 +57,6 @@ def main(argv: list[str]) -> int:
             sys.executable, "-m", "delvewheel", "repair",
             "--add-path", scipy_openblas64.get_lib_dir(),
             "--analyze-existing",
-            "--exclude", "pycauset_core.dll",
             "-w", dest, stripped,
         ]
         print(" ".join(cmd), flush=True)

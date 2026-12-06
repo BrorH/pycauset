@@ -5,4 +5,4 @@ pycauset\.[A-Za-z]+$
 # which raises TypeError ("No constructor defined").
 pycauset\.(MatrixBase|VectorBase|MemoryGovernor)\.__init__
 # Submodules: Python sources with inline types, not covered by __init__.pyi (placeholders here).
-pycauset\.(_internal|causet|spacetime|synthetic|vis|libpycauset_core)(\..*)?
+pycauset\.(_internal|causet|spacetime|synthetic|vis)(\..*)?

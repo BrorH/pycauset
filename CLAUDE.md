@@ -52,12 +52,11 @@ Windows (MSVC 2022 x64; run `vcvars64.bat` first, or use an "x64 Native Tools" p
 ```
 cmake -S . -B build/win_msvc -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/win_msvc
-copy build\win_msvc\_pycauset.pyd and build\win_msvc\pycauset_core.dll into python\pycauset\
+copy build\win_msvc\_pycauset.pyd into python\pycauset\   (one module: the core is linked into it)
 ```
 Windows rules (review/WINDOWS_RUN.md): `pycauset::int128` (core/Int128.hpp), never `__int128`;
 no identifiers `small`, `near`, `far` (Windows SDK macros); no process-wide state in inline
-header functions (one copy per DLL: define it in a .cpp); DLL
-data needs `PYCAUSET_CORE_DATA`; `target("avx2")` loops are compiled out under MSVC (a loop it
+header functions (define it in a .cpp); `target("avx2")` loops are compiled out under MSVC (a loop it
 leaves scalar and that matters is written over SSE2 / AVX lanes, chosen at run time, without
 fused multiply-add: `minmax_lanes` in Reductions.cpp, `fused_lanes` in CpuSolverMatvec.cpp). A lambda
 nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
