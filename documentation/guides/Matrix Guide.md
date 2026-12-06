@@ -65,8 +65,8 @@ C = pc.causal_matrix(100)
 ## Block matrices
 
 > **Experimental in Release 1.** Block matrices work for construction, element access, `+ - *`,
-> `@`, transposes, slicing, `svd` and save / load, but they are not tested to the standard of
-> the rest of the library: most linear algebra, reductions, comparisons and `copy` / `astype`
+> `@`, transposes, slicing and save / load, but they are not tested to the standard of
+> the rest of the library: most linear algebra (`svd` included), reductions, comparisons and `copy` / `astype`
 > are absent. Use a plain matrix for results you rely on.
 
 ### Goal

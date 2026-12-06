@@ -301,6 +301,18 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
 // Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
 // NumPy array or a scalar. Everything runs through the matrix machinery (math/VectorOps.hpp),
 // so result dtypes follow NumPy and integers are exact. Anything else: NotImplemented.
+// Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
+// (an array, a block matrix).
+inline bool operand_is_2d(const py::object& other) {
+    if (py::isinstance<MatrixBase>(other)) return true;
+    if (py::isinstance<VectorBase>(other)) return false;
+    if (py::hasattr(other, "ndim")) {
+        const py::object nd = other.attr("ndim");
+        return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
+    }
+    return false;
+}
+
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
 // unless broadcasting against a matrix makes more than one row (as comparisons). (None marked
 // the inversion: v | None, v ^ None and None & v of an integer vector returned ~v.)
@@ -317,7 +329,9 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
         out = pycauset::bitwise(*ra, *b, op);
     }  // pycauset::dtype_error is a TypeError (translated globally)
-    if (out->rows() != 1) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+    // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n);
+    // VERIFY 131, as the comparisons, 66).
+    if (out->rows() != 1 || (!invert && operand_is_2d(other))) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), a.is_transposed()).release()));
 }
 
@@ -360,17 +374,6 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 
-// Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
-// (an array, a block matrix).
-inline bool operand_is_2d(const py::object& other) {
-    if (py::isinstance<MatrixBase>(other)) return true;
-    if (py::isinstance<VectorBase>(other)) return false;
-    if (py::hasattr(other, "ndim")) {
-        const py::object nd = other.attr("ndim");
-        return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
-    }
-    return false;
-}
 
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting
 // against a matrix makes more than one row). NotImplemented for operands that are not

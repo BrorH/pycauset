@@ -8,8 +8,8 @@ pycauset.symmetric(data, *, rtol=None, atol=None)
 A `SymmetricMatrix` (A = A.T; the upper triangle stored, half the memory) in the input's dtype.
 
 The input is checked in the engine: integers and bool exactly, float and complex element by
-element with NumPy's `isclose(rtol, atol)`. A complex symmetric matrix is not Hermitian (see
-`hermitian`).
+element with NumPy's `isclose(rtol, atol, equal_nan=True)` (a nan mirrored by a nan is
+symmetric). A complex symmetric matrix is not Hermitian (see `hermitian`).
 
 ## Parameters
 

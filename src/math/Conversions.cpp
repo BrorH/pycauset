@@ -717,14 +717,21 @@ bool for_row_and_column_blocks(const MatrixBase& a, F&& f) {
     return true;
 }
 
-// NumPy's isclose(x, y, rtol, atol) (equal_nan=False): |x - y| <= atol + rtol * |y| for
-// finite operands, x == y otherwise (inf matches the same inf; NaN matches nothing).
+// NumPy's isclose(x, y, rtol, atol, equal_nan=True): |x - y| <= atol + rtol * |y| for
+// finite operands, x == y otherwise (inf matches the same inf), and NaN matches NaN (a complex
+// value is NaN when either part is): a nan and its mirror are as symmetric as NumPy's
+// array_equal(a, a.T, equal_nan=True) finds them (VERIFY 129: [[nan, 2], [2, 1]] was refused).
 template <typename W>
 bool numpy_isclose(const W& x, const W& y, double rtol, double atol) {
     auto finite = [](const W& v) {
         if constexpr (std::is_same_v<W, std::complex<double>>) return std::isfinite(v.real()) && std::isfinite(v.imag());
         else return std::isfinite(v);
     };
+    auto nan = [](const W& v) {
+        if constexpr (std::is_same_v<W, std::complex<double>>) return std::isnan(v.real()) || std::isnan(v.imag());
+        else return std::isnan(v);
+    };
+    if (nan(x) && nan(y)) return true;
     if (!finite(x) || !finite(y)) return x == y;
     return std::abs(x - y) <= atol + rtol * std::abs(y);
 }

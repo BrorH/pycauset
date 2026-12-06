@@ -471,6 +471,12 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
     const DataType da = a.get_data_type(), db = b.get_data_type();
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
+    // Signed with uint64: no integer dtype holds both (NumPy's TypeError), before any broadcast
+    // (the broadcast operand was cast to their float64 promotion: RuntimeError "not an integer
+    // dtype", VERIFY 130).
+    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da)))
+        throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " +
+                          dtype_name(db));
     if (a.rows() != b.rows() || a.cols() != b.cols()) {
         // NumPy's broadcasting, as + - * / and the comparisons: the operand with a
         // length-1 axis is repeated, then the equal-shape kernels run.

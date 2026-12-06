@@ -104,6 +104,7 @@ round it.
 | `abs(M)`, `np.abs(M)` | `TypeError` | `pc.matrix(np.abs(np.asarray(M)))` |
 | `M ** 2` | `TypeError` | `M * M` (element-wise), `pc.matrix_power(M, 2)` (the matrix power) |
 | `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
+| `M << k`, `M >> k`, `np.left_shift`, `np.right_shift` | `TypeError` | through NumPy: `np.asarray(M) << k` |
 | `M.max(axis=0)`, `M.min(axis=1)`, `pc.max(M, axis=0)` | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
 | `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |

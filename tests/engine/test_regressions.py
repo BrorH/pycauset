@@ -1454,7 +1454,7 @@ def test_3_8_C4_structured_constructors_validate_in_the_engine():
     with pytest.raises(ValueError, match="not Hermitian"):
         pc.hermitian(np.array([[1.0, 2j], [2j, 1.0]]))
     with pytest.raises(ValueError, match="not symmetric"):
-        pc.symmetric(np.array([[1.0, np.nan], [np.nan, 1.0]]))  # NaN is not close to NaN
+        pc.symmetric(np.array([[1.0, np.nan], [2.0, 1.0]]))  # NaN is close only to NaN (VERIFY 129)
     np.testing.assert_array_equal(np.asarray(pc.symmetric(np.array([[1.0, np.inf], [np.inf, 1.0]]))),
                                   np.array([[1.0, np.inf], [np.inf, 1.0]]))
     # views: the transpose of a non-symmetric matrix, a scaled view
@@ -9708,3 +9708,29 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
             np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
                                           want.astype(np.complex64).astype(np.complex128))
     np.testing.assert_array_equal(np.asarray(pc.eigvals(1j * T.T)).astype(complex), [1j, 5j, 9j])
+
+
+def test_tester_g_symmetry_with_nan_bitwise_uint64_and_vector_matrix_shapes():
+    # VERIFY 129: a nan mirrored by a nan is symmetric (NumPy's array_equal(equal_nan=True)).
+    nan = np.nan
+    for a in (np.array([[nan, 2.0], [2.0, 1.0]]), np.array([[1.0, nan], [nan, 1.0]])):
+        np.testing.assert_array_equal(np.asarray(pc.symmetric(a)), a)
+    np.testing.assert_array_equal(np.asarray(pc.hermitian(np.array([[1.0, nan], [nan, 1.0]], complex))),
+                                  np.array([[1.0, nan], [nan, 1.0]], complex))
+    np.testing.assert_array_equal(np.asarray(pc.antisymmetric(np.array([[0.0, nan], [nan, 0.0]]))),
+                                  np.array([[0.0, nan], [nan, 0.0]]))
+    with pytest.raises(ValueError):
+        pc.symmetric(np.array([[1.0, nan], [2.0, 1.0]]))
+    # VERIFY 130: int64 with uint64 on the broadcast and scalar routes is NumPy's TypeError.
+    M = pc.matrix(np.array([[1, 2]], np.int64))
+    for other in (np.uint64(3), pc.matrix(np.array([[1]], np.uint64)), pc.matrix(np.array([[1, 2]], np.uint64))):
+        with pytest.raises(TypeError, match="no common integer dtype"):
+            M & other
+    with pytest.raises(TypeError):
+        pc.matrix(np.array([[1, 2], [3, 4]], np.int16)) & pc.vector(np.array([1, 2], np.uint64))
+    # VERIFY 131: v & M with a one-row M is (1, n), as v + M and NumPy.
+    v = pc.vector(np.array([3, 1], np.int64))
+    for r in (v & M, v | M, v ^ M, pc.bitwise_nand(v, M), M & v):
+        assert r.shape == (1, 2)
+    np.testing.assert_array_equal(np.asarray(v & M), np.array([3, 1]) & np.array([[1, 2]]))
+    assert (v & v).shape == (2,)
