@@ -449,7 +449,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
                 return py::cast(std::shared_ptr<VectorBase>(u.release()));
         }
         if (fits) {
-            if (const auto b = compare_operand(other)) {
+            if (const auto b = compare_operand(weak_scalar(v.get_data_type(), other))) {
                 if (auto u = pycauset::unit_vector_compare(v, *b, op)) return py::cast(std::shared_ptr<VectorBase>(u.release()));
             }
         }
@@ -457,7 +457,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     auto row = pycauset::as_row_matrix(v);
     std::unique_ptr<MatrixBase> out = huge_int_compare(*row, other, op);
     if (!out) {
-        const auto b = compare_operand(other);
+        const auto b = compare_operand(weak_scalar(v.get_data_type(), other));
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
         out = pycauset::compare(*row, *b, op);
     }

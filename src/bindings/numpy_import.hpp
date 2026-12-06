@@ -344,6 +344,43 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
     return nullptr;
 }
 
+// A Python float / int / complex is weak (NEP 50): against a float32 / float16 / complex64 /
+// complex_float16 operand NumPy 2 first rounds it to that precision (complex64 for a complex
+// scalar against a real one; complex_float16: each part to float16), then compares
+// (`float32 [0.1] == 0.1` is True; it compared 0.1 unrounded: VERIFY 210). Other operands and
+// strong values (NumPy scalars, arrays, bools): unchanged.
+inline py::object weak_scalar(DataType dt, const py::object& other) {
+    PyObject* p = other.ptr();
+    if (PyBool_Check(p) || !(PyLong_Check(p) || PyFloat_Check(p) || PyComplex_Check(p))) return other;
+    const bool cx = PyComplex_Check(p);
+    const char* to = nullptr;
+    switch (dt) {
+        case DataType::FLOAT32: to = cx ? "complex64" : "float32"; break;
+        case DataType::FLOAT16: to = cx ? "complex64" : "float16"; break;
+        case DataType::COMPLEX_FLOAT32: case DataType::COMPLEX_FLOAT16: to = "complex64"; break;
+        default: return other;
+    }
+    py::module_ np = py::module_::import("numpy");
+    py::object state = np.attr("errstate")(py::arg("all") = "ignore");  // 1e39 -> float32 inf, as NumPy's
+    state.attr("__enter__")();
+    py::object out;
+    try {
+        const py::object x = PyLong_Check(p) ? py::object(py::float_(other)) : other;
+        if (dt == DataType::COMPLEX_FLOAT16) {
+            const std::complex<double> z = x.cast<std::complex<double>>();
+            out = np.attr("complex64")(py::cast(std::complex<double>(np.attr("float16")(z.real()).cast<double>(),
+                                                                     np.attr("float16")(z.imag()).cast<double>())));
+        } else {
+            out = np.attr(to)(x);
+        }
+    } catch (...) {
+        state.attr("__exit__")(py::none(), py::none(), py::none());
+        throw;
+    }
+    state.attr("__exit__")(py::none(), py::none(), py::none());
+    return out;
+}
+
 // `a op k` for a Python int k beyond 64 bits (NumPy 2 answers these comparisons; the scalar
 // does not convert to an engine dtype, so it raised TypeError). Every integer or bool element is
 // on one side of k: a dense bool matrix of one value. A float or complex `a` compares with
@@ -360,7 +397,7 @@ inline std::unique_ptr<MatrixBase> huge_int_compare(const MatrixBase& a, const p
     }
     const DataType dt = a.get_data_type();
     if (is_complex_dtype(dt) || is_real_float_dtype(dt)) {
-        const auto k = compare_operand(py::float_(other));
+        const auto k = compare_operand(weak_scalar(dt, py::float_(other)));
         return k ? pycauset::compare(a, *k, op) : nullptr;
     }
     using C = pycauset::CompareOp;

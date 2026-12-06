@@ -1133,6 +1133,11 @@ inline void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, 
 // TypeError as NumPy does (scalars, ndarrays and reflected forms raised).
 inline std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other) {
     PyObject* p = other.ptr();
+    // A float or complex `a` with a Python int: NumPy's TypeError comes from `bitwise`, for any
+    // int (one past int64 raised OverflowError from the int64 operand first: VERIFY 216).
+    if (PyLong_Check(p) && !PyBool_Check(p) &&
+        (pycauset::is_real_float_dtype(a.get_data_type()) || pycauset::is_complex_dtype(a.get_data_type())))
+        return compare_operand(py::float_(other));
     if (PyBool_Check(p) || PyLong_Check(p)) {
         const DataType adt = a.get_data_type();
         const DataType dt = PyBool_Check(p) ? (adt == DataType::BIT || !pycauset::is_int_dtype(adt) ? DataType::BIT : adt)

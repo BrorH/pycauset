@@ -61,7 +61,7 @@ using namespace pycauset_bindings::indexing;  // matrix_indexing.hpp
 // a <op> other for a matrix: NotImplemented for operands that are not matrix-like.
 inline py::object matrix_compare(const MatrixBase& a, const py::object& other, pycauset::CompareOp op) {
     if (auto h = huge_int_compare(a, other, op)) return py::cast(std::shared_ptr<MatrixBase>(h.release()));
-    const auto b = compare_operand(other);
+    const auto b = compare_operand(weak_scalar(a.get_data_type(), other));
     if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     return py::cast(std::shared_ptr<MatrixBase>(pycauset::compare(a, *b, op).release()));
 }

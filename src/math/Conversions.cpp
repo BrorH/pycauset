@@ -682,7 +682,36 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
 // there. The dense result is packed back into the class (a transposed triangle as the upper one
 // of its transpose, then the flag). (It was only the source's dtype, complex to complex and real
 // float to real float: complex to real, and every integer target, came back dense: VERIFY 127.)
+// A float or complex identity into another float or complex dtype, its class kept, when the
+// target holds its value exactly: an identity with that value (VERIFY 192: a float16 identity
+// became a dense float32 matrix on the way to float16 I * M, whose off-diagonal zeros then read
+// 0 * inf = nan). Null: not this case (the general path writes it out).
+static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt) {
+    const DataType in = a.get_data_type();
+    auto floating = [](DataType t) { return is_real_float_dtype(t) || is_complex_dtype(t); };
+    if (a.get_structure() != Structure::IDENTITY || a.is_subview() || in == dt || !floating(in) || !floating(dt))
+        return nullptr;
+    const std::complex<double> v = a.is_conjugated() ? std::conj(a.get_scalar()) : a.get_scalar();
+    auto holds = [&v](DataType t) {
+        if (!is_complex_dtype(t) && v.imag() != 0.0) return false;
+        auto exact = [](double x, DataType u) {
+            if (u == DataType::FLOAT32 || u == DataType::COMPLEX_FLOAT32) return static_cast<double>(static_cast<float>(x)) == x;
+            if (u == DataType::FLOAT16 || u == DataType::COMPLEX_FLOAT16)
+                return static_cast<double>(static_cast<float>(float16_t(x))) == x;
+            return true;
+        };
+        return exact(v.real(), t) && exact(v.imag(), t);
+    };
+    if (!holds(in) || !holds(dt)) return nullptr;
+    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::IDENTITY, "");
+    out->set_scalar(v);
+    debug_trace::set_last("convert.identity");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
+    if (keep == Keep::Structure)
+        if (auto r = identity_as(a, dt)) return r;
     const Structure source_st = a.get_structure();
     // A class the target dtype does not have (antisymmetric in uint8, Hermitian in a real dtype):
     // the cast is computed dense (keeping the class raised "antisymmetric matrices need a signed

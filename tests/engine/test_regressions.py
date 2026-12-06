@@ -10490,3 +10490,55 @@ def test_an_ellipsis_in_a_matrix_key_stands_for_the_missing_axes():
         assert got == want, k
     M[1, ..., 2] = -1.0
     assert M[1, 2] == -1.0
+
+
+def test_structural_zeros_of_identity_and_antisymmetric_stay_zero_against_inf_elementwise():
+    # VERIFY 192: a float16 identity became dense on its way through float32 (0 * inf = nan off
+    # the diagonal); an antisymmetric diagonal times inf was nan. 0 x anything is 0 there.
+    X = np.full((4, 4), np.inf)
+    for dt in ("float16", "complex_float16"):
+        I = pc.IdentityMatrix(4, dtype=dt)
+        g = np.asarray(I * pc.matrix(X).astype(dt))
+        assert not np.isnan(g[~np.eye(4, dtype=bool)]).any(), dt
+        assert np.all(g[~np.eye(4, dtype=bool)] == 0), dt
+    u = np.triu(np.arange(1.0, 17.0).reshape(4, 4), 1)
+    for dt in ("float64", "float32", "float16", "complex_float64"):
+        A = pc.antisymmetric(u - u.T).astype(dt)
+        M = pc.matrix(X).astype(dt)
+        for r in (A * M, M * A, (2.0 * A) * M):
+            assert np.all(np.diag(np.asarray(r)) == 0), dt
+    # A triangular or diagonal partner with inf on its diagonal: the same rule (tester Q, item 5).
+    A = pc.antisymmetric(np.array([[0.0, 1.0], [-1.0, 0.0]]))
+    T = pc.TriangularMatrix(2, dtype="float64", has_diagonal=True)
+    T[0, 0] = T[1, 1] = np.inf
+    T[0, 1] = 1.0
+    assert np.asarray(A * T).tolist() == [[0.0, 1.0], [0.0, 0.0]]
+    assert np.all(np.asarray(A * pc.diag(pc.vector([np.inf, np.inf]))) == 0)
+
+
+def test_a_python_scalar_in_a_comparison_takes_the_operands_precision_first():
+    # VERIFY 210: NumPy 2 rounds a Python float / int / complex to a float32 / float16 /
+    # complex64 operand's precision before comparing (NEP 50); it was compared unrounded.
+    a = np.array([0.1, 1.0], np.float32)
+    A = pc.vector(a)
+    assert np.array_equal(np.asarray(A == 0.1), a == 0.1)
+    assert np.array_equal(np.asarray(A > 0.1), a > 0.1)
+    assert np.array_equal(np.asarray(0.1 < A), 0.1 < a)
+    assert np.asarray(pc.matrix(a.reshape(1, 2)) == 0.1).tolist() == [[True, False]]
+    assert np.asarray(pc.vector(np.array([0.0], np.float16)) == 5e-324).tolist() == [True]
+    assert np.asarray(pc.vector(np.array([0.1 + 0.2j], np.complex64)) == (0.1 + 0.2j)).tolist() == [True]
+    assert np.asarray(pc.vector(np.array([16777216.0], np.float32)) == 16777217).tolist() == [True]
+    assert np.asarray(pc.vector(np.array([np.inf], np.float16)) == 2**64 - 1).tolist() == [True]
+    # float64 and integer operands: the scalar as it is.
+    assert np.asarray(pc.vector(np.array([0.1], np.float32)).astype("float64") == 0.1).tolist() == [False]
+    assert np.asarray(pc.vector(np.array([3], np.int32)) == 3.5).tolist() == [False]
+
+
+def test_a_float_operand_with_any_python_int_in_a_bitwise_op_is_a_type_error():
+    # VERIFY 216: past int64 it raised OverflowError (NumPy: TypeError, as for a small int).
+    F = pc.matrix(np.array([[1.5]]))
+    for k in (3, 2**63, 2**70):
+        with pytest.raises(TypeError):
+            F & k
+        with pytest.raises(TypeError):
+            k | F

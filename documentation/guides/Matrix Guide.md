@@ -269,7 +269,7 @@ a scalar. Where a comparison of two zeros is False, a triangular or diagonal ope
 structure: `(C @ C) > 0` (the pairs of a causal set joined by a 2-chain) is a bool triangle like
 `C`, `D != 0` a bool diagonal; otherwise (`T == 0`, `T >= 0`) the result is dense. Integers compare exactly (signed with unsigned too), an integer with a float
 in float64, complex numbers lexicographically (as NumPy, the real parts decide `<` / `>` only
-when neither imaginary part is NaN: `(1 + nan j) < 2` is False), NaN unequal to everything. As with NumPy arrays,
+when neither imaginary part is NaN: `(1 + nan j) < 2` is False), NaN unequal to everything. A Python float, int or complex takes a float32 / float16 / complex64 / complex_float16 operand's precision first, as NumPy 2's (`float32 [0.1] == 0.1` is True). As with NumPy arrays,
 matrices are unhashable, and `bool(M)` is the value of a one-element matrix and a `ValueError`
 otherwise, so `if A == B:` cannot pass silently. To test equality of whole matrices use
 `pc.sum(A == B) == A.size`.

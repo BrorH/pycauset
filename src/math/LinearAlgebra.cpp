@@ -556,6 +556,20 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         case Ew::Mul: device->elementwise_multiply(xa, xb, *result); break;
         case Ew::Div: device->elementwise_divide(xa, xb, *result); break;
     }
+    // An antisymmetric operand's diagonal is a structural zero: its product with anything is 0
+    // (documented rule; Differences from NumPy). A dense result held 0 * inf = nan there (VERIFY
+    // 192; a triangular or diagonal result too). The kernel's other values at the diagonal are 0
+    // already, so only a nan is replaced (a signed zero the kernel wrote stays): O(min(rows, cols)).
+    if (op == Ew::Mul && (is_real_float_dtype(res_dtype) || is_complex_dtype(res_dtype)) &&
+        (a.get_structure() == Structure::ANTISYMMETRIC || b.get_structure() == Structure::ANTISYMMETRIC)) {
+        const uint64_t k = std::min(result->rows(), result->cols());
+        std::vector<std::complex<double>> d(k);
+        const bool bulk = k == 0 || read_diagonal(*result, d.data());
+        for (uint64_t i = 0; i < k; ++i) {
+            const std::complex<double> z = bulk ? d[i] : result->get_element_as_complex(i, i);
+            if (std::isnan(z.real()) || std::isnan(z.imag())) result->set_element_as_double(i, i, 0.0);
+        }
+    }
     return result;
 }
 }  // namespace
