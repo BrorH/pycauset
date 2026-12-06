@@ -494,7 +494,9 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
 }
 
 double matrix_norm(const MatrixBase& a, const std::string& ord) {
-    return derived_algebra::scalar<double>(a, derived_algebra::Rule::Norm, "norm", ord, [&] { return matrix_norm_compute(a, ord); });
+    return derived_algebra::scalar<double>(a, derived_algebra::Rule::Norm, "norm", ord, [&] {
+        return view_rounds_values(a) ? matrix_norm_compute(*write_out(a), ord) : matrix_norm_compute(a, ord);
+    });
 }
 
 // NumPy's vector norms: p = inf (max |x|), -inf (min |x|), 0 (count of non-zeros), otherwise

@@ -157,11 +157,14 @@ template <typename T>
 double chunk_sum_real_scaled(const T* __restrict p, uint64_t len, double k) {
     double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
     uint64_t i = 0;
+    // Each value the view's: the product rounded to the storage's precision (float32: VERIFY 38,
+    // 109 / 120: 1e300 * A of float32 summed to 6e300 where its values are +-inf).
+    auto v = [k](T x) { return detail::round_to_storage<T>(static_cast<double>(x) * k); };
     for (; i + 4 <= len; i += 4) {
-        a0 += static_cast<double>(p[i]) * k; a1 += static_cast<double>(p[i + 1]) * k;
-        a2 += static_cast<double>(p[i + 2]) * k; a3 += static_cast<double>(p[i + 3]) * k;
+        a0 += v(p[i]); a1 += v(p[i + 1]);
+        a2 += v(p[i + 2]); a3 += v(p[i + 3]);
     }
-    for (; i < len; ++i) a0 += static_cast<double>(p[i]) * k;
+    for (; i < len; ++i) a0 += v(p[i]);
     return (a0 + a1) + (a2 + a3);
 }
 
@@ -586,11 +589,11 @@ static ReductionValue sum_compute(const MatrixBase& m) {
                     if constexpr (std::is_same_v<M, DenseMatrix<T>>) {
                         if (contiguous) {
                             const T* row = typed.data() + i * cols;
-                            for (uint64_t j = 0; j < cols; ++j) acc += static_cast<double>(row[j]) * k;
+                            for (uint64_t j = 0; j < cols; ++j) acc += detail::round_to_storage<T>(static_cast<double>(row[j]) * k);
                             return acc;
                         }
                     }
-                    for_row(m, i, [&](uint64_t j) { acc += static_cast<double>(typed.get(i, j)) * k; });
+                    for_row(m, i, [&](uint64_t j) { acc += detail::round_to_storage<T>(static_cast<double>(typed.get(i, j)) * k); });
                     return acc;
                 }, 0.0);
             }
@@ -852,9 +855,11 @@ std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
             constexpr uint64_t kW = kC ? 2 : 1;
             float f[kChunk * kW];
             cpu_detail::halves_to_floats(reinterpret_cast<const uint16_t*>(x + k0), f, len * kW);
+            // The view rule on the widened value rounds to float32: rounded again to the half
+            // storage, as the rule does for half storage itself (VERIFY 109).
             for (uint64_t q = 0; q < len; ++q) {
-                if constexpr (kC) acc += view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), s, cj);
-                else acc += view_value(f[q], s, false).real();
+                if constexpr (kC) acc += detail::round_to_storage<T>(view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), s, cj));
+                else acc += detail::round_to_storage<T>(view_value(f[q], s, false).real());
             }
         } else {
             for (uint64_t q = 0; q < len; ++q) {

@@ -453,6 +453,17 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 
     const DataType type_a = a.get_data_type(), type_b = b.get_data_type();
     const DataType res_dtype = bounded != DataType::UNKNOWN ? bounded : promotion::resolve(bop, type_a, type_b).result_dtype;
+    // A half / single operand whose view rounds its values (VERIFY 38), read into a wider result:
+    // its rounded values, written out first (the widening reads carried the unrounded product:
+    // float16 (3 * h) + float32 was 415.125 where 3 * h is 415, VERIFY 109).
+    {
+        const bool ra = view_rounds_values(a) && type_a != res_dtype, rb = view_rounds_values(b) && type_b != res_dtype;
+        if (ra || rb) {
+            const std::unique_ptr<MatrixBase> wa = ra ? convert(a, type_a, Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wb = rb ? convert(b, type_b, Keep::Structure) : nullptr;
+            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file, bounded);
+        }
+    }
     // A storage-tier result (review/features/TIERS.md): computed in its compute dtype, which holds
     // every value of the result (the value bounds chose res_dtype to hold it), then narrowed once.
     // float16 / complex32: the op in float32 / complex64 rounded once to half precision is the
@@ -1055,6 +1066,7 @@ double norm(const VectorBase& v) {
 double norm(const MatrixBase& m) {
     // A closure C +- C^T: from its value counts (Reductions.cpp), not all n^2 elements.
     if (const auto r = closure_frobenius_norm(m)) return *r;
+    if (view_rounds_values(m)) return norm(*write_out(m));
     return ComputeContext::instance().get_device()->frobenius_norm(m);
 }
 
@@ -1458,6 +1470,11 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
         const auto mw = write_out(m);
         return dense_gemv_rule(*mw, *as_vector(write_out(*as_row_matrix(v)), false));
     }
+    // A half / single view's values are rounded products (VERIFY 38): not the factor as alpha
+    // (1e300 * A of float32 is +-inf; its axis sums were 1e300 * the sums, VERIFY 109 / 120).
+    if (view_rounds_values(m)) return dense_gemv_rule(*write_out(m), v);
+    if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
+        return dense_gemv_rule(m, *as_vector(write_out(*rv), false));
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -2121,6 +2138,15 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
         if (composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
             return dispatch_matmul(*write_out(a), *write_out(b), std::move(saveas));
+        // A half / single view's values are rounded products (VERIFY 38): its own values, not the
+        // factor carried to the product (as for the matrix-vector rule).
+        const bool ra = view_rounds_values(a), rb = view_rounds_values(b);
+        if (ra || rb) {
+            // Its class kept (a scaled triangle's product stays triangular).
+            const std::unique_ptr<MatrixBase> wa = ra ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wb = rb ? convert(b, b.get_data_type(), Keep::Structure) : nullptr;
+            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+        }
     }
     if (saveas.empty()) {
         if (auto out = reordered_product(a, b)) return out;

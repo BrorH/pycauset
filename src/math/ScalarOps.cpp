@@ -181,6 +181,15 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
 }  // namespace detail
 using detail::run_exact;
 
+bool view_rounds_values(const MatrixBase& a) {
+    const DataType d = a.get_data_type();
+    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX_FLOAT16 && d != DataType::COMPLEX_FLOAT32)
+        return false;
+    const std::complex<double> s = a.get_scalar();
+    return s != std::complex<double>(1.0, 0.0) && s != std::complex<double>(-1.0, 0.0) && std::isfinite(s.real()) &&
+           std::isfinite(s.imag());
+}
+
 // Shared-storage view of an integer matrix scaled by k (nullptr when not representable).
 std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
     const Structure st = a.get_structure();

@@ -9766,3 +9766,30 @@ def test_a_product_of_scaled_views_whose_factors_compose_out_of_range_uses_their
     E = pc.matrix(np.array([[0.0, 0.0], [0.0, 1.0]]))
     np.testing.assert_array_equal(np.asarray((1e200 * Z) @ (1e200 * E)), np.zeros((2, 2)))
     assert pc.sum((1e-200 * B) @ (1e-200 * B)) == pytest.approx(2e-100)
+
+
+def test_reductions_products_and_wider_operations_of_a_scaled_half_or_single_view_read_its_rounded_values():
+    # VERIFY 109 / 120 (routes of 38): sum, mean, norm, axis sums, products and element-wise ops
+    # with a wider operand used the unrounded product k * x.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        A = pc.matrix(np.array([[1.0, -2.0], [3.0, 4.0]], np.float32))
+        V = 1e300 * A
+        e = np.asarray(V)
+        assert np.isnan(V.sum()) and np.isnan(e.sum())
+        np.testing.assert_array_equal(np.asarray(V.sum(axis=0)), e.sum(axis=0))
+        assert (1e-300 * A).sum() == 0.0
+    S = pc.matrix(np.array([[16777215.0]], np.float32)) * 3
+    assert S.sum() == 50331644.0 and S.mean() == 50331644.0 and pc.norm(S) == 50331644.0
+    X = 2.5 * pc.matrix(np.array([[0.1, 0.7]], np.float32))
+    assert pc.norm(X) == np.linalg.norm(np.asarray(X).astype(np.float64))
+    assert pc.norm(1e-300 * pc.identity(3, dtype="float32")) == 0.0
+    np.testing.assert_array_equal(np.asarray(X @ pc.matrix(np.ones((2, 1), np.float32))),
+                                  np.asarray(X) @ np.ones((2, 1), np.float32))
+    h = pc.vector(np.array([138.4], np.float16)) * 3
+    assert h.sum() == 415.0 and h.mean() == 415.0
+    assert np.asarray(h * pc.vector(np.ones(1)))[0] == 415.0
+    H = pc.matrix(np.array([[138.4]], np.float16)) * 3
+    assert np.asarray(H + pc.matrix(np.zeros((1, 1), np.float32)))[0, 0] == 415.0
+    o = pc.vector(np.array([30000.0 + 0j], np.complex64), dtype="complex_float16") * 3
+    assert np.isinf(np.asarray(o + pc.vector(np.zeros(1)))[0].real) and np.isinf(o.sum().real)
