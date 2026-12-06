@@ -517,3 +517,9 @@ the derived-value cache, save / load / pickle, thread counts 1-20 identical. Two
 points, fixed: 2-D index arrays (`np.ix_`) raise TypeError, not listed (Matrix Guide); the
 random fill of `causal_matrix(n)` is not transitively closed (its page now says so).
 
+
+## The Linux wheel (CI, 2026-12-06)
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 246 | W1 | The Linux wheel (manylinux_2_28, GCC 12.2.1 from gcc-toolset-12) failed `test_a_scaled_single_precision_view_has_one_value_by_every_route[1.3 / -0.7 / 1.3+0.4j-complex64]` since the test landed (12-05; Wheels runs only when the build files change): `(pc.matrix(a) * s).astype("complex128")` of a 5 x 5 complex64 `a` gives the unrounded double product at [4, 4] alone, the last element of the span (`scalar.complex_view`: `view_values` into complex128, ViewValue.hpp's `round_to_storage`); the other 24 are rounded to complex64 as the rule says. CI's Linux job (GCC 13.3), the Windows wheel (MSVC) and the same loop alone under GCC 15.2 -O3 round every element: GCC 12's code for the loop's last element. | fixing: the Linux wheel builds with gcc-toolset-13 (CI's major version); confirmed by the next Wheels run |
