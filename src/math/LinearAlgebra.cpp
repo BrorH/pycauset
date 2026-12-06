@@ -1360,6 +1360,25 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     if (!bit_m || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
     auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR, "");
     ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
+    // The bit kernel adds the x_j of the set bits only. A dense bool matrix has no structural
+    // zeros: False * inf and False * nan are nan (NumPy), not skipped (VERIFY 169). Rows with a
+    // False against a non-finite x_j are nan, a column scan per such j (a triangle's zeros are
+    // structural: skipped, as every structured product does).
+    if ((rd == DataType::FLOAT32 || rd == DataType::FLOAT64) && is_real_float_dtype(v.get_data_type()) &&
+        dynamic_cast<const DenseMatrix<bool>*>(&m)) {
+        const uint64_t n = v.size();
+        std::vector<double> x(n);
+        if (n && !read_rows(*as_row_matrix(v), 0, 1, x.data())) throw std::runtime_error("bool matvec: vector not readable");
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        for (uint64_t j = 0; j < n; ++j) {
+            if (std::isfinite(x[j])) continue;
+            for (uint64_t i = 0; i < m.rows(); ++i) {
+                if (m.get_element_as_double(i, j) != 0.0) continue;
+                if (rd == DataType::FLOAT64) static_cast<DenseVector<double>&>(*out).data()[i] = nan;
+                else static_cast<DenseVector<float>&>(*out).data()[i] = std::numeric_limits<float>::quiet_NaN();
+            }
+        }
+    }
     return out;
 }
 }  // namespace
@@ -1590,6 +1609,11 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 && rows_readable(m) &&
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
+            // in float64 they were finite, and (2 M) x missed the inf / nan NumPy gives (VERIFY 172).
+            if (view_rounds_values(m)) return matrix_vector_multiply(*write_out(m), v);
+            if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
+                return matrix_vector_multiply(m, *as_vector(write_out(*rv), false));
             std::unique_ptr<VectorBase> wide;
             if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());

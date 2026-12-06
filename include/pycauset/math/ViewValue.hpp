@@ -157,10 +157,14 @@ PYCAUSET_VIEW_INLINE C hermitian_diagonal(C z, std::complex<double> s, bool skew
 
 // Two view factors combined (A * s1 then * s2, the factors of a product's operands). Real
 // factors multiply in real arithmetic: as complex numbers, (1 + 0i) * (inf + 0i) is inf + nan i,
-// so `A * inf` of a real matrix got a complex factor.
+// so `A * inf` of a real matrix got a complex factor. A factor 1 is the other factor as it is,
+// and complex factors multiply by NumPy's plain formula: std::complex's * (C99 Annex G) gave
+// 1 * (inf + 1i) = inf + nan i, and `M * (inf + 1j)` was nan + nan i everywhere (VERIFY 171).
 inline std::complex<double> compose_factors(std::complex<double> a, std::complex<double> b) {
+    if (a == std::complex<double>(1.0, 0.0)) return b;
+    if (b == std::complex<double>(1.0, 0.0)) return a;
     if (a.imag() == 0.0 && b.imag() == 0.0) return {a.real() * b.real(), 0.0};
-    return a * b;
+    return scalar::multiply(a, b);
 }
 
 }  // namespace pycauset

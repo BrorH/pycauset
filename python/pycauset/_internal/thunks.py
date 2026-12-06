@@ -32,6 +32,11 @@ class _VersionPin:
     version: int
 
 
+def _evaluated(block: Any) -> Any:
+    """The unpickled form of a ThunkBlock: its evaluated block."""
+    return block
+
+
 class ThunkBlock:
     """Lazy block that evaluates to a concrete matrix-like object.
 
@@ -112,6 +117,11 @@ class ThunkBlock:
                     f"stale block result: an input {type(pin.obj).__name__} was written after the operation "
                     f"was created (version {pin.version} -> {cur}); recompute the operation"
                 )
+
+    def __reduce__(self) -> Any:
+        """Pickling and deep copies: the evaluated block (its closure and lock are not data; a
+        result grid raised `Can't get local object` / `cannot pickle '_thread.lock'`, VERIFY 166)."""
+        return (_evaluated, (self.materialize(),))
 
     def materialize(self) -> Any:
         # Staleness is checked on every access (including cache hits).

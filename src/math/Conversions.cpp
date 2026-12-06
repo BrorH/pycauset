@@ -268,7 +268,39 @@ std::unique_ptr<MatrixBase> packed_half_cast(const MatrixBase& a, DataType dt) {
 }
 }  // namespace
 
+// A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
+// through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
+// int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact; inf and values from 2^64 give 0);
+// a complex value by its real part. The integer kernels compute uint64 in int64, which saturated
+// every value from 2^63 (VERIFY 164). Dense: convert() packs the class back.
+static std::unique_ptr<MatrixBase> float_to_uint64(const MatrixBase& a) {
+    const bool cplx = is_complex_dtype(a.get_data_type());
+    auto wide = convert(a, cplx ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64, Keep::Dense);
+    const uint64_t n = a.rows() * a.cols();
+    auto out = make_matrix(Structure::DENSE, DataType::UINT64, a.rows(), a.cols(), "", MatrixOptions{});
+    uint64_t* dst = static_cast<DenseMatrix<uint64_t>&>(*out).data();
+    auto cast = [](double x) -> uint64_t {
+        constexpr double two63 = 9223372036854775808.0;
+        constexpr uint64_t top = uint64_t{1} << 63;
+        if (x >= two63) {
+            const double y = x - two63;
+            return y < two63 ? static_cast<uint64_t>(static_cast<int64_t>(y)) ^ top : 0;
+        }
+        return x > -two63 ? static_cast<uint64_t>(static_cast<int64_t>(x)) : top;
+    };
+    if (cplx) {
+        const auto* src = static_cast<const DenseMatrix<std::complex<double>>&>(*wide).data();
+        ParallelFor(0, n, [&](size_t i) { dst[i] = cast(src[i].real()); });
+    } else {
+        const double* src = static_cast<const DenseMatrix<double>&>(*wide).data();
+        ParallelFor(0, n, [&](size_t i) { dst[i] = cast(src[i]); });
+    }
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt, Keep keep) {
+    if (dt == DataType::UINT64 && (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())))
+        return float_to_uint64(a);  // not through int64 (VERIFY 164)
     const uint64_t rows = a.rows(), cols = a.cols();
     // An unmaterialized real closure into a dense real result: from the bits (closure_dense).
     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);

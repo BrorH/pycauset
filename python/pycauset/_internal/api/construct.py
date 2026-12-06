@@ -657,10 +657,17 @@ def asarray(a: Any, dtype: Any = None) -> Any:
         dtype is None or _matrix_api.dtype_or_raise(dtype) == a.dtype
     ):
         return a
-    arr = _np.asarray(a)
+    target = _matrix_api.dtype_or_raise(dtype)
+    if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
+        # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
+        # complex into a float raise (they were wrapped / cast silently, VERIFY 175). An array's
+        # values convert as its astype does.
+        arr = _np.asarray(a, dtype=_matrix_api._NUMPY_DTYPE[target])
+    else:
+        arr = _np.asarray(a)
     if arr.ndim not in (1, 2):
         raise ValueError(f"asarray: expected 1-D or 2-D input, got {arr.ndim}-D")
-    return _matrix_api.from_array(arr, _matrix_api.dtype_or_raise(dtype))
+    return _matrix_api.from_array(arr, target)
 
 
 

@@ -16,7 +16,7 @@ from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from .compute import _NO_VALUE, _axis_of, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
-from .construct import asarray, diagonal
+from .construct import asarray, diagonal, vector
 from .io import save, to_numpy
 
 UnitVector = _native.UnitVector
@@ -43,20 +43,29 @@ def _install_array_export_hook(native_type: Any) -> None:
     setattr(native_type, "__pycauset_array_wrapped__", True)
 
 
-def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dtype: str | None = None) -> Any:
+def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dtype: str | None = None,
+              factor: Any = None, conj: bool = False) -> Any:
     """Rebuild a pickled matrix or vector: its values (in `dtype`: complex_float16 exports as
-    complex64, NumPy has no complex32), then its structure class."""
+    complex64, NumPy has no complex32), then its structure class. An identity or unit vector
+    stores nothing: its factor and conjugation are pickled as they are (its value, rounded to the
+    dtype, times the unit again was not the value: (1e40 * I) of complex64 is inf + 0j, and
+    (inf + 0j) * 1 came back inf + nan j, VERIFY 165)."""
     # The pickled dtype, not the exported array's: a complex_float16 identity came back complex_float32.
     dt = dtype if dtype is not None else _matrix_api.dtype_or_raise(arr.dtype)
-    if structure == "unit_vector":
-        k = int(_np.flatnonzero(arr)[0]) if _np.any(arr) else 0
-        out = UnitVector(arr.shape[0], k, dtype=dt)
-        if arr.size and arr[k] != 1:
-            out = out * arr[k].item()
-    elif structure == "identity":  # no stored values: the identity times its factor
-        out = IdentityMatrix(arr.shape[0], arr.shape[1], dtype=dt)
-        if arr.size and arr[0, 0] != 1:
-            out = out * arr[0, 0].item()
+    if structure in ("unit_vector", "identity"):
+        if structure == "unit_vector":
+            k = int(_np.flatnonzero(arr)[0]) if _np.any(arr) else 0
+            out = UnitVector(arr.shape[0], k, dtype=dt)
+            value = arr[k].item() if arr.size else 1
+        else:
+            out = IdentityMatrix(arr.shape[0], arr.shape[1], dtype=dt)
+            value = arr[0, 0].item() if arr.size else 1
+        if factor is None:  # (a pickle from before the factor was stored)
+            factor = value
+        if factor != 1:
+            out = out * factor
+        if conj:
+            out = out.conj()
     else:
         out = asarray(arr, dtype=dtype)
         if structure not in ("dense", "vector"):
@@ -74,6 +83,11 @@ def _reduce(self: Any) -> Any:
     # logical values packed as "triangular" kept the empty upper part and lost every value.
     transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
     arr = to_numpy(self.T if transposed else self, allow_huge=True)
+    if structure in ("identity", "unit_vector"):
+        factor = complex(self.scalar)
+        if factor.imag == 0 and not str(self.dtype).startswith("complex"):
+            factor = factor.real
+        return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype), factor, self.is_conjugated()))
     return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
 
 
@@ -94,6 +108,12 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
             return float("nan")  # NumPy's mean of nothing (it raised ZeroDivisionError)
         return sum(self) / n
     axis = _axis_of(self, axis, "mean")
+    if str(self.dtype) == "float16" and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
+        # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean, 60000,
+        # is not): float32 ones, then the means rounded once to float16.
+        ones = vector(_np.ones(self.shape[axis]), dtype="float32")
+        s = self @ ones if axis % 2 == 1 else ones @ self
+        return _native._cast(s / self.shape[axis], "float16")
     try:
         s = sum(self, axis=axis)
     except OverflowError:

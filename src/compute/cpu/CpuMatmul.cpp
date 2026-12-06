@@ -848,6 +848,21 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
             c_data[i * ldc + j] = static_cast<T>(acc[j]);
         }
     });
+    // Only the set bits' rows are added. A dense bool matrix has no structural zeros: False * inf
+    // and False * nan are nan (NumPy), so C(i, j) is nan where A(i, kk) is False against a
+    // non-finite B(kk, j) (VERIFY 169). A column scan of A per non-finite element of B.
+    if constexpr (std::is_floating_point_v<T>) {
+        std::vector<std::pair<uint64_t, uint64_t>> bad;  // (kk, j)
+        for (uint64_t kk = 0; kk < k; ++kk)
+            for (uint64_t j = 0; j < n; ++j)
+                if (!std::isfinite(b_rows ? b_data[kk * ldb + j] : b_data[j * ldb + kk])) bad.emplace_back(kk, j);
+        if (!bad.empty()) {
+            ParallelFor(0, m, [&](size_t i) {
+                for (const auto& [kk, j] : bad)
+                    if (!A->get(i, kk)) c_data[i * ldc + j] = std::numeric_limits<T>::quiet_NaN();
+            });
+        }
+    }
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
     return true;
 }

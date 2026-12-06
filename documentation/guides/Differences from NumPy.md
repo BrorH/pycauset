@@ -92,7 +92,8 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
 * **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
   `np.asarray(M)` first.
 * **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
-  `TypeError`; `pc.add(A, [1, 2])` works.
+  `TypeError`, and so do the comparisons (`v == [1, 2, 3]`: NumPy compares element-wise, and
+  Python's fallback would compare identities); `pc.add(A, [1, 2])` works.
 * **`pc.save` creates missing directories**: `pc.save(M, "new/dir/m.pycauset")` makes
   `new/dir`; `np.save` raises `FileNotFoundError`.
 * **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each

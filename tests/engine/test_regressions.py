@@ -10013,3 +10013,133 @@ def test_a_zero_dimensional_array_is_a_scalar_operand():
         np.testing.assert_array_equal(to_np(got), want)
     i8 = pc.vector([1, 2], dtype="int8") * np.array(2, dtype=np.int8)
     assert i8.dtype == "int8" and i8.tolist() == [2, 4]
+
+
+def test_astype_uint64_keeps_values_from_two_to_the_63():
+    """VERIFY 164: astype("uint64") of float and complex values in [2^63, 2^64) gave 2^63 (the
+    integer kernels compute uint64 in int64, which saturates). Values in range only: NumPy's own
+    out-of-range results differ between platforms."""
+    v = np.array([1e19, 2.0**63 + 2048, 1.8e19, 2.0**63, 5.0, 0.0, 3.75, 2.0**64 - 4096])
+    a = np.zeros((4, 4))
+    a[np.triu_indices(4)] = np.concatenate([v, v[:2]])
+    want = a.astype(np.uint64)
+    for m in (pc.matrix(a), pc.matrix(a.astype(np.float32)), pc.matrix(a + 0.5j)):
+        np.testing.assert_array_equal(np.asarray(m.astype("uint64")), m_want := np.asarray(m).real.astype(np.uint64))
+        assert m_want.max() >= 2**63
+    np.testing.assert_array_equal(np.asarray(pc.vector(v).astype("uint64")), v.astype(np.uint64))
+    t = pc.TriangularMatrix(4, has_diagonal=True)
+    for i, j in zip(*np.triu_indices(4)):
+        t[int(i), int(j)] = a[i, j]
+    r = t.astype("uint64")
+    assert type(r).__name__ == "TriangularMatrix"
+    np.testing.assert_array_equal(np.asarray(r), want)
+
+
+def test_a_scaled_half_view_sums_its_rounded_values_and_means_add_in_float32():
+    # VERIFY 172: (2 M) of float16 holds inf / -inf (2 * 40000); its axis sums and means read the
+    # unrounded products (sum [2.], NumPy nan). NumPy's float16 mean adds in float32.
+    a = np.array([[40000, -40000, 1], [1, 2, 3], [30000, 30000, -1]], dtype="float16")
+    for M, A in ((pc.matrix(a), a), (pc.matrix(np.triu(a)), np.triu(a))):
+        for k in (2.0, -3.0, 0.5, 1.0):
+            V, R = k * M, (np.float16(k) * A).astype("float16")
+            with np.errstate(all="ignore"):
+                for ax in (0, 1):
+                    for f in ("sum", "mean"):
+                        got, exp = np.asarray(getattr(V, f)(axis=ax)), getattr(R, f)(axis=ax)
+                        assert got.dtype == exp.dtype, (k, f, ax)
+                        np.testing.assert_allclose(got.astype(float), exp.astype(float), rtol=2e-3,
+                                                   err_msg=f"{k} {f} {ax}")
+
+
+def test_a_false_entry_times_inf_or_nan_is_nan_in_a_dense_bool_product():
+    # VERIFY 169: the bit kernel added the x_j of the set bits only; a dense bool matrix has no
+    # structural zeros, so False * inf is nan (NumPy). A triangle's zeros stay skipped.
+    rng = np.random.default_rng(169)
+    for n in (2, 3, 17, 64, 65, 200):
+        B = rng.random((n, n)) < 0.5
+        for bad in (np.inf, -np.inf, np.nan):
+            for dt in ("float64", "float32"):
+                x = rng.random(n).astype(dt)
+                x[rng.integers(n)] = bad
+                with np.errstate(all="ignore"):
+                    np.testing.assert_array_equal(np.asarray(pc.matrix(B) @ pc.vector(x)), B @ x)
+                    np.testing.assert_array_equal(np.asarray(pc.vector(x) @ pc.matrix(B)), x @ B)
+                    np.testing.assert_array_equal(np.asarray(pc.matrix(B) @ x), B @ x)
+    S = np.array([[True, False], [False, True]])
+    with np.errstate(all="ignore"):
+        np.testing.assert_array_equal(np.asarray(pc.matrix(S) @ np.array([1.0, np.inf])), S @ np.array([1.0, np.inf]))
+    for n, p in ((3, 4), (17, 5), (70, 70)):  # bool @ float matrices, either operand transposed
+        B = rng.random((n, p)) < 0.5
+        F = rng.random((p, n))
+        F[rng.integers(p), rng.integers(n)] = np.inf
+        F[rng.integers(p), rng.integers(n)] = np.nan
+        for dt in ("float64", "float32"):
+            Fd = F.astype(dt)
+            with np.errstate(all="ignore"):
+                want = B @ Fd
+                pb, pf = pc.matrix(B), pc.matrix(Fd)
+                for got in (pb @ pf, pc.matrix(B.T).T @ pf, pb @ pc.matrix(Fd.T).T):
+                    np.testing.assert_allclose(np.asarray(got), want, rtol=1e-5)  # nan and inf where NumPy's are
+
+
+def test_comparison_with_a_list_raises_instead_of_testing_identity():
+    # VERIFY 170: `v == [1, 2, 3]` was Python's identity test (False).
+    v, M = pc.vector([1.0, 2.0, 3.0]), pc.matrix(np.array([[1, 2], [3, 4]]))
+    for f in (lambda: v == [1.0, 2.0, 3.0], lambda: v != (1.0, 2.0, 3.0), lambda: M == [[1, 2], [3, 4]],
+              lambda: [1.0, 2.0, 3.0] == v, lambda: M < [[1, 2], [3, 4]]):
+        with pytest.raises(TypeError):
+            f()
+    assert list(v == np.array([1.0, 2.0, 3.0])) == [True, True, True]
+
+
+def test_a_complex_factor_with_one_infinite_part_multiplies_as_numpy():
+    # VERIFY 171: 1 * (inf + 1j) composed by std::complex was inf + nan j: every element nan + nan j.
+    a = np.array([[2 + 0j, 1 + 1j, 0j, 3j]])
+    for s in (complex(np.inf, 1), complex(0, np.inf), complex(-np.inf, 2), complex(1, -np.inf)):
+        with np.errstate(all="ignore"):
+            np.testing.assert_array_equal(np.asarray(pc.matrix(a) * s), a * s)
+            np.testing.assert_array_equal(np.asarray(s * pc.vector(a[0])), s * a[0])
+            np.testing.assert_array_equal(np.asarray(pc.matrix(a.astype(np.complex64)) * np.complex64(s)),
+                                          a.astype(np.complex64) * np.complex64(s))
+
+
+def test_asarray_of_a_list_with_a_dtype_checks_the_values_as_numpy():
+    # VERIFY 175: 300 into int8 wrapped to 44, nan into int32 and a complex into float64 were silent.
+    with pytest.raises(OverflowError):
+        pc.asarray([[300, -1]], dtype="int8")
+    with pytest.raises(ValueError):
+        pc.asarray([[np.nan, 1.0]], dtype="int32")
+    with pytest.raises(TypeError):
+        pc.asarray([[1 + 2j, 1.0]], dtype="float64")
+    assert np.asarray(pc.asarray(np.array([300]), dtype="int8")).tolist() == [44]  # an array: astype's rule
+    assert pc.asarray([[1, 2]], dtype="complex_float16").dtype == "complex_float16"
+
+
+def test_pickling_an_identity_keeps_its_factor_not_its_rounded_value():
+    # VERIFY 165: (1e40 * I) of complex64 holds inf + 0j; the pickle multiplied that value in as
+    # the factor again, and inf + 0j times the unit 1 + 0j came back inf + nan j.
+    import copy
+    import pickle
+
+    cases = (1e40 * pc.identity(2, dtype="complex_float32"),
+             (pc.identity(3, dtype="complex_float32") * (1 + 2j)).conj(),
+             pc.identity([2, 3]) * 2.5, pc.identity(2, dtype="float16") * 1e10,
+             pc.UnitVector(4, 2, dtype="complex_float64").conj(),
+             pc.identity(2, dtype="complex_float64") * float("inf"))
+    for X in cases:
+        for Y in (pickle.loads(pickle.dumps(X)), copy.deepcopy(X)):
+            assert type(Y) is type(X) and Y.dtype == X.dtype
+            np.testing.assert_array_equal(np.asarray(Y), np.asarray(X))
+
+
+def test_block_matrix_results_pickle_and_deep_copy():
+    # VERIFY 166: a result grid's blocks are thunks (a closure and a lock): pickle and deepcopy raised.
+    import copy
+    import pickle
+
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    BM = pc.matrix(((A, A), (A, A)))
+    for P in (BM @ BM, BM + BM, 2 * BM, BM.T, -BM):
+        for R in (pickle.loads(pickle.dumps(P)), copy.deepcopy(P)):
+            assert type(R) is type(P)
+            np.testing.assert_array_equal(np.asarray(R), np.asarray(P))
