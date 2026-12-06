@@ -3912,3 +3912,8 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   documented ("No floating-point warnings"); **241** documented (a structured copy has +0.0 in
   its empty part, a negative-factor view NumPy's -0.0: pinned by tests on purpose); **242**
   fixed (the identity's norm as a sum of squares).
+- **`python -m tests.atlas.large`** (Windows, 92f8105, n = 1030 / 386, RAM): 25,386 cells, ok
+  16,581, unavailable 7,719, raises (as NumPy) 1,086, **no wrong cell**, 27 min.
+- **Round 18 (workflow)**: the maintainer asked for deeper checks and the promised scale
+  (million-element causal sets): testers on snap18 (92f8105) incl. n = 10^6 out of core, each
+  finding adversarially verified by three independent refuters.
