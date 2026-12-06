@@ -470,14 +470,26 @@ void bind_vector_classes(py::module_& m) {
         .def(
             "dot",
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) { return vector_dot(a, *b); },
-            py::arg("other"))
+            py::arg("other").none(false))
         // v.dot(M) is v @ M, as NumPy's ndarray.dot (it took vectors only).
         .def(
             "dot",
             [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
+            py::arg("other").none(false))
+        // Anything else is v @ other (a NumPy array), or a TypeError in words (None reached the
+        // overloads above as a null pointer: a segfault).
+        .def(
+            "dot",
+            [](const py::object& self, const py::object& other) -> py::object {
+                py::object r = self.attr("__matmul__")(other);
+                if (r.is(py::reinterpret_borrow<py::object>(Py_NotImplemented)))
+                    throw py::type_error(std::string("dot: other must be a vector, a matrix or a NumPy array, not ") +
+                                         Py_TYPE(other.ptr())->tp_name);
+                return r;
+            },
             py::arg("other"))
         // Bitwise ops through the matrix machinery (1 x n bridge, math/Bitwise.cpp).
-        .def("__and__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other"), py::is_operator())
+        .def("__and__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other").none(false), py::is_operator())
         .def("__rand__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other"), py::is_operator())
         .def("__or__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Or); }, py::arg("other"), py::is_operator())
         .def("__ror__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Or); }, py::arg("other"), py::is_operator())
@@ -513,11 +525,11 @@ void bind_vector_classes(py::module_& m) {
                 }
                 return vector_dot(a, *b);
             },
-            py::arg("other"), py::is_operator())
+            py::arg("other").none(false), py::is_operator())
         .def(
             "__matmul__",
             [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
-            py::arg("other"), py::is_operator())
+            py::arg("other").none(false), py::is_operator())
         // NumPy operands, as matrices take them: v @ arr and arr @ v (NumPy
         // defers to us, __array_ufunc__ = None). 1-D: the dot; 2-D: the vector-matrix product.
         .def(
@@ -570,5 +582,5 @@ void bind_vector_classes(py::module_& m) {
             return v;
         auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
         return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row), v->is_transposed()).release());
-    }, py::arg("vector"), "The vector with its elements stored (a view written out).");
+    }, py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
 }

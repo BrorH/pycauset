@@ -369,7 +369,7 @@ void bind_matrix_classes(py::module_& m) {
         .def(
             "__matmul__",
             [](const MatrixBase& a, const std::shared_ptr<MatrixBase>& b) { return matmul_mm(a, *b); },
-            py::arg("other"), py::is_operator())
+            py::arg("other").none(false), py::is_operator())
         .def(
             "__matmul__",
             [](const MatrixBase& a, const std::shared_ptr<VectorBase>& v) -> py::object {
@@ -379,7 +379,7 @@ void bind_matrix_classes(py::module_& m) {
                 if (v->is_transposed()) return py::cast(matmul_mm(a, *pycauset::as_row_matrix(*v)));
                 return py::cast(matvec(a, *v));
             },
-            py::arg("other"), py::is_operator())
+            py::arg("other").none(false), py::is_operator())
         .def(
             "__matmul__",
             [](const MatrixBase& a, const py::array& b) -> py::object {
@@ -645,7 +645,7 @@ void bind_matrix_classes(py::module_& m) {
         // record has no offsets): saving A[1:4, 1:4] stored all of A.
         if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::write_out(*mat).release());
         return mat;
-    }, py::arg("matrix"));
+    }, py::arg("matrix").none(false));
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
         if (auto* c = dynamic_cast<const pycauset::BitClosureMatrix*>(mat.get())) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
@@ -738,7 +738,7 @@ void bind_matrix_classes(py::module_& m) {
             auto out = without_gil({a.get()}, [&] { return pycauset::cholesky(*a); });
             return std::shared_ptr<MatrixBase>(out.release());
         },
-        py::arg("a"));
+        py::arg("a").none(false));
 
     m.def(
         "eig",
@@ -749,7 +749,7 @@ void bind_matrix_classes(py::module_& m) {
                 std::shared_ptr<MatrixBase>(out.second.release())
             );
         },
-        py::arg("a"));
+        py::arg("a").none(false));
 
     m.def(
         "eigvals",
@@ -757,7 +757,7 @@ void bind_matrix_classes(py::module_& m) {
             auto out = without_gil({a.get()}, [&] { return pycauset::eigvals(*a); });
             return std::shared_ptr<VectorBase>(out.release());
         },
-        py::arg("a"));
+        py::arg("a").none(false));
 
     m.def(
         "eigh",
@@ -768,7 +768,7 @@ void bind_matrix_classes(py::module_& m) {
                 std::shared_ptr<MatrixBase>(out.second.release())
             );
         },
-        py::arg("a"));
+        py::arg("a").none(false));
 
     m.def(
         "eigvalsh",
@@ -776,7 +776,7 @@ void bind_matrix_classes(py::module_& m) {
             auto out = without_gil({a.get()}, [&] { return pycauset::eigvalsh(*a); });
             return std::shared_ptr<VectorBase>(out.release());
         },
-        py::arg("a"));
+        py::arg("a").none(false));
 
     m.def(
         "eigvals_arnoldi",
@@ -784,7 +784,7 @@ void bind_matrix_classes(py::module_& m) {
             auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_arnoldi(*a, k, m, tol); });
             return std::shared_ptr<VectorBase>(out.release());
         },
-        py::arg("a"),
+        py::arg("a").none(false),
         py::arg("k"),
         py::arg("m"),
         py::arg("tol") = 1e-6);
@@ -795,7 +795,7 @@ void bind_matrix_classes(py::module_& m) {
             auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_skew(*a, k); });
             return std::shared_ptr<VectorBase>(out.release());
         },
-        py::arg("a"),
+        py::arg("a").none(false),
         py::arg("k"));
 
     m.def(
@@ -807,20 +807,20 @@ void bind_matrix_classes(py::module_& m) {
                 std::shared_ptr<MatrixBase>(out.second.release())
             );
         },
-        py::arg("a"),
+        py::arg("a").none(false),
         py::arg("k"));
 
     // The matrix inverse (pycauset.inv). NumPy's `invert` is bitwise NOT, so there is no
     // .invert() / .inverse() method.
     m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
-          py::arg("a"));  // one entry (LinearAlgebra.cpp)
+          py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
 
     m.def(
         "_compute_k_matrix",
         [](std::shared_ptr<MatrixBase> C, double a) {
             return std::shared_ptr<MatrixBase>(::compute_k_matrix(*C, a).release());
         },
-        py::arg("C"),
-        py::arg("a"));
+        py::arg("C").none(false),
+        py::arg("a").none(false));
 
 }

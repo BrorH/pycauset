@@ -123,7 +123,9 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // A Python list is an index array, as in NumPy (m[[0, 2], :]); [] is an empty integer one.
     if (py::isinstance<py::list>(obj)) {
         if (py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
-        return slice_from_object(py::array::ensure(obj), dim);
+        // numpy.asarray, not array::ensure: a ragged list ([0, [1]]) fails to convert, ensure
+        // swallows NumPy's error and returns a null array (a segfault); asarray raises it.
+        return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj)), dim);
     }
     if (py::isinstance<py::slice>(obj)) {
         py::slice s = obj.cast<py::slice>();
@@ -872,8 +874,8 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     } else {
         for (uint64_t i : rows) for (uint64_t j : cols) targets.emplace_back(i, j);
     }
-    py::array values = py::array::ensure(value);
-    if (!values) throw py::type_error("assigned value must be a scalar or array-like");
+    // numpy.asarray raises NumPy's own error for a ragged value (ensure returned null).
+    py::array values = py::module_::import("numpy").attr("asarray")(value);
     py::list flat = values.attr("ravel")().attr("tolist")();
     const size_t nvals = py::len(flat);
     if (nvals != 1 && nvals != targets.size()) {

@@ -182,3 +182,29 @@ seven more), 38 (about 25 hits), 24b (a principal window), 8 (`pc.diag(list)` of
 | 71 | F4 | Docs: the divide page says int8 / a scalar gives float32; a Python int divisor gives float64 (`A / np.int8(3)` float32). `f_divide_pyint.py` | open |
 | 72 | F4 | A real float (m, 0) `@` (0,) prints OpenBLAS's "On entry to DGEMV parameter number 6 had an illegal value" (result right). `f_gemv_xerbla.py` | open |
 | 73 | F4 | int64 `sum(axis)` past 64 bits raises the documented OverflowError with the message "Integer matmul overflow". `f_sum_axis_msg.py` | open |
+
+## Fifth round: object lifecycle and error paths (2026-12-06 night, Linux VM, snapshot 0ec4cde)
+Pickle / copy / deepcopy of 17,772 objects (14 classes, 15 dtypes, 10 views), multiprocessing
+fork / spawn / forkserver, save/load of 11,500 cases, 4,410 corrupted files, file-backed
+matrices at threshold 1 byte (1,169 random programs), 4,804 bad-argument calls, 106 Ctrl-C runs:
+all right except the rows below. Reproducers: `review/verify_repro/lifecycle/` (`m_*.py`).
+| # | tag | finding | status |
+|---|---|---|---|
+| 74 | L1 | Crash: `v @ None`, `v.dot(None)`, `pc.dot(v, None)` segfault for every vector kind (NumPy: TypeError). `m_dot_none.py` | open |
+| 75 | L2 | Crash: `pc.eigvals_arnoldi(None, k)` segfaults. `m_arnoldi_none.py` | open |
+| 76 | L3 | Crash: a ragged nested list index (`v[[0, [1]]]`, `M[[[1, 2], [3]]]`, also in assignment) segfaults (NumPy: ValueError, inhomogeneous shape). `m_ragged_index.py` | open |
+| 77 | L4 | A file-backed matrix is shared with a forked child (MAP_SHARED): the child's writes show in the parent; a RAM matrix is private. Which one a worker gets depends on size. `m_fork_shared.py`, `m_fork_mp.py` | open |
+| 78 | L5 | A forked child that exits normally (atexit) deletes the parent's live backing files (Storage and Memory says files of running processes are left alone). `m_fork_unlink.py` | open |
+| 79 | L6 | `pc.save_npy(M, True)` (any bool / int path) writes into that file descriptor (stdout) and closes it, then raises TypeError; `save_npz(M, False)` the same with fd 0. `m_save_npy_fd.py` | open |
+| 80 | L7 | `matrix_power(M, nan)` returns None; `matrix_power(vector, 2)` returns v . v; `matrix_power([2.0], 2)` 4.0; `matrix_power(M, np.array([2]))` a result (NumPy: TypeError / LinAlgError). `m_matrix_power.py` | open |
+| 81 | L8 | `diagonal` offset takes `"1"` and floats (1.7 is 1, -0.5 is 0); 2**70 gives pybind's dump. `m_diag_offset.py` | open |
+| 82 | L9 | Ctrl-C does not stop svd, lstsq, pinv, qr, eig / eigvals, solve until the LAPACK call ends (svd n = 4000: 16 s after SIGINT); the docs say long calls can be stopped. | open |
+| 83 | L10 | Pickling a causal matrix or CausalSet exports a dense bool array: 16x the saved file (n = 20,000: 400 MB against 25 MB). Pickling is not documented. | open |
+| 84 | L11 | A loaded (mapped) file truncated by another program: SIGBUS on the next read. The load page should say the file must not be truncated or rewritten in place while loaded. `m_trunc_after_load.py` | open |
+| 85 | L12 | Messages: `v & None` names `~`; `M[(0, 1), (1, 2)]` and `M[pc.vector([0, 1])]` refused (NumPy takes tuples and arrays as index arrays); `TriangularMatrix(3, "float64", nan)` takes any truthy object as `has_diagonal`; `set_io_trace` / `last_io_trace` accept anything. | open |
+
+New routes to known rows: VERIFY 7 (pybind dumps from `M.get(1.5, 0)`, `pc.causal_matrix(2**70)`,
+`seed="x"` / -1 / 2.5, `pc.zeros(2**70)`, `M.astype(None)`, `M.hint(None)`, `v.dot("abc")`, ...);
+VERIFY 46 (no payload checksum for matrices other than causal sets: 84 of 111 payload bit flips
+loaded silently with changed values); VERIFY 35 (copy / deepcopy / pickle of a complex_float16
+`IdentityMatrix` view gives complex_float32).

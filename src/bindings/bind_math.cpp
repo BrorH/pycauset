@@ -17,7 +17,7 @@ void bind_math_ops(py::module_& m) {
             throw py::type_error("_transitive_reduction expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
-    }, py::arg("C"), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
+    }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint32_t> r;
         {
@@ -28,7 +28,7 @@ void bind_math_ops(py::module_& m) {
         auto* p = out.mutable_data();
         for (size_t k = 0; k < r.size(); ++k) p[k] = r[k];
         return out;
-    }, py::arg("C"), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
+    }, py::arg("C").none(false), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
     m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint64_t> chain;
         {
@@ -39,7 +39,7 @@ void bind_math_ops(py::module_& m) {
         auto* p = out.mutable_data();
         for (size_t k = 0; k < chain.size(); ++k) p[k] = static_cast<int64_t>(chain[k]);
         return out;
-    }, py::arg("C"), "Internal: a longest chain of a bool causal matrix, in order.");
+    }, py::arg("C").none(false), "Internal: a longest chain of a bool causal matrix, in order.");
 
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))

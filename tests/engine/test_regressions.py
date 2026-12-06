@@ -9255,3 +9255,32 @@ def test_complex_x_minus_x_transpose_keeps_a_non_finite_diagonal(dt):
         with np.errstate(invalid="ignore"):
             want = 2 * k - (2 * k).T
         np.testing.assert_array_equal(to_np(2 * K - (2 * K).T), want)
+
+
+def test_none_as_a_matrix_or_vector_operand_raises_instead_of_crashing():
+    # VERIFY 74, 75: pybind11 passed None to the engine as a null pointer (a segfault).
+    v = pc.vector([1.0, 2.0])
+    for f in (lambda: v @ None, lambda: v.T @ None, lambda: pc.vector([1, 2]) @ None,
+              lambda: pc.dot(v, None), lambda: v.dot(object())):
+        with pytest.raises(TypeError):
+            f()
+    with pytest.raises(TypeError, match="dot: other must be"):
+        v.dot(None)
+    assert v.dot(np.array([1.0, 1.0])) == 3.0
+    with pytest.raises((TypeError, ValueError)):
+        pc.eigvals_arnoldi(None, 1)
+    with pytest.raises((TypeError, ValueError)):
+        pc.materialize(None)
+
+
+def test_a_ragged_list_index_raises_numpys_error_instead_of_crashing():
+    # VERIFY 76: array::ensure swallowed NumPy's error and returned a null array.
+    v = pc.vector([1.0, 2.0])
+    M = pc.matrix(np.eye(3))
+    for f in (lambda: v[[0, [1]]], lambda: M[[[1, 2], [3]]], lambda: M[[[0], [1, 2]], 0],
+              lambda: M[1, [[1, 2], [3]]], lambda: M.__setitem__(([[0, 1], [2]], 0), 5),
+              lambda: v.__setitem__([[1, 2], [3]], 5),
+              lambda: M.__setitem__(([0, 1], [0, 1]), [[1, 2], [3]])):
+        with pytest.raises(ValueError, match="inhomogeneous"):
+            f()
+    assert np.array_equal(np.asarray(M), np.eye(3)) and np.array_equal(np.asarray(v), [1.0, 2.0])

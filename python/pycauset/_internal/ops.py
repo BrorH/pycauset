@@ -305,7 +305,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k = operator.index(k)
     m = max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else operator.index(m)
-    return deps.native.eigvals_arnoldi(a, k, m, float(tol))
+    return deps.native.eigvals_arnoldi(_engine_matrix(a, deps=deps), k, m, float(tol))
 
 
 @_traced("eigvals_skew")

@@ -573,6 +573,10 @@ class VectorBase:
     def dot(self, other: MatrixBase) -> VectorBase:
         ...
 
+    @typing.overload
+    def dot(self, other: typing.Any) -> typing.Any:
+        ...
+
     def fill(self, value: typing.Any) -> None:
         ...
 
