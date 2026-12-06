@@ -876,7 +876,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
 
 // A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's
 // structural_zero): A * s with s infinite or nan, A triangular / diagonal / an identity and the
-// result dense, has 0 where A has a structural zero, not NumPy's 0 * inf = nan. The kernels
+// result dense, has 0 where A has a structural zero (an antisymmetric A: its diagonal), not NumPy's 0 * inf = nan. The kernels
 // apply the op to the empty part's zero (one value, or a tile of zeros); this rare case is
 // patched after them, in the logical orientation (DenseMatrix::set maps a transposed result).
 // Stored zeros still give nan. T * (inf + 1j) and int32 T * inf were nan there.
@@ -895,6 +895,10 @@ static bool zero_structural_as(MatrixBase& out, const MatrixBase& a) {
                 if (diag ? r > c : r >= c) d->set(i, j, T(0));
             }
         }
+    } else if (a.get_structure() == Structure::ANTISYMMETRIC) {
+        // The diagonal is structurally 0 (VERIFY 193: an integer antisymmetric times inf or nan,
+        // `C - C.T` included, had a nan diagonal; the float class keeps 0).
+        for (uint64_t i = 0; i < std::min(n, m); ++i) d->set(i, i, T(0));
     } else {
         for (uint64_t i = 0; i < n; ++i)
             for (uint64_t j = 0; j < m; ++j)
@@ -996,7 +1000,8 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
     auto out = scalar_op_compute_raw(a, op, s);
     const Structure st = a.get_structure();
     if (out && op == ScalarOpKind::Mul && !a.is_subview() &&
-        (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
+        (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY ||
+         st == Structure::ANTISYMMETRIC) &&
         out->get_structure() == Structure::DENSE && out->rows() == a.rows() && out->cols() == a.cols()) {
         const std::complex<double> c = s.as_complex();
         if (!std::isfinite(c.real()) || !std::isfinite(c.imag())) zero_structural(*out, a);

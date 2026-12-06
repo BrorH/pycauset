@@ -114,6 +114,11 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
         ones = vector(_np.ones(self.shape[axis]), dtype="float32")
         s = self @ ones if axis % 2 == 1 else ones @ self
         return _native._cast(s / self.shape[axis], "float16")
+    if str(self.dtype) == "complex_float16" and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
+        # The same in complex64 (VERIFY 199: summed in complex_float16 a row of 66 x 1000 was
+        # inf + nan j); a cast, as a product with ones would make 0 * inf parts nan.
+        s = sum(_native._cast(self, "complex_float32"), axis=axis)
+        return _native._cast(s / self.shape[axis], "complex_float16")
     try:
         s = sum(self, axis=axis)
     except OverflowError:

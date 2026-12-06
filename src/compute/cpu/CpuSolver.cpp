@@ -363,6 +363,16 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             }
         }
         const double af = std::abs(f);  // |f x| = |f| |x|: conjugation and the sign do not matter
+        // Not for a non-finite factor: a structural zero stays 0 under it (ViewValue.hpp) where
+        // |f| 0 is nan, and a real inf factor made the zero imaginary part of a real value nan
+        // (VERIFY 197: float16 I * inf and [-inf, 1, -2] * inf were nan for inf). The view's
+        // own elements (rare: O(n^2) element reads).
+        if (!std::isfinite(af)) {
+            debug_trace::set_last("cpu.norm.elements");
+            return std::sqrt(block_sum(rows, cols, [&](uint64_t i, uint64_t j) {
+                return std::norm(m.get_element_as_complex(i, j));
+            }));
+        }
         // Bits with factor 1: the root of the count of set bits (sum's popcount; the same value as
         // summing ones). The bulk path unpacked all n^2 bits: norm(C) at n = 4000 8.2 ms, NumPy's
         // float32 2.3. A bool symmetric matrix: sum's count of its stored bytes (it read every

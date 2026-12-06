@@ -1060,6 +1060,8 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
 
 double norm(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return norm(*p);  // (VectorOps.hpp: the same value)
+    // A half / single view's values are rounded (VERIFY 197), as the matrix norms.
+    if (const auto rv = as_row_matrix(v); view_rounds_values(*rv)) return norm(*write_out(*rv));
     return ComputeContext::instance().get_device()->l2_norm(v);
 }
 
@@ -2209,7 +2211,19 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // k ones (IdentityMatrix(3, 2) @ IdentityMatrix(2, 3) is diag(1, 1, 0)).
     if (sa == Structure::IDENTITY && sb == Structure::IDENTITY && a.cols() >= std::min(m, n)) {
         // An identity entry's value is conj?(1 * s) (math/ViewValue.hpp).
-        auto res = ObjectFactory::create_matrix(m, n, r, Structure::IDENTITY, saveas);
+        // Integers by the value bounds, as every integer product (VERIFY 200: (2^40 I) @ (2^40 I)
+        // of int64 was an int64 identity of factor 2^80, read as INT64_MIN; the diagonal and
+        // dense products raise).
+        DataType rt = r;
+        if (is_integer_or_bit(r) && r != DataType::BIT) {
+            const auto ra = int_range(a), rb = int_range(b);
+            if (ra && rb) {
+                const auto t = bounded_int_dtype(range_mul(*ra, *rb), r);
+                if (!t) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+                rt = *t;
+            }
+        }
+        auto res = ObjectFactory::create_matrix(m, n, rt, Structure::IDENTITY, saveas);
         res->set_scalar(compose_factors(view_value(1.0, a.get_scalar(), a.is_conjugated()),
                                         view_value(1.0, b.get_scalar(), b.is_conjugated())));
         return res;

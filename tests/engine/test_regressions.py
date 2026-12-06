@@ -10351,3 +10351,59 @@ def test_a_transposed_vector_is_a_row_in_solve_lstsq_dot_and_cross():
     assert np.asarray(x).tolist() == [[2.0, 3.0]]
     # VERIFY 191: a scalar operand scales, as NumPy's dot of a 0-d array.
     assert np.asarray(pc.dot(2.0, v)).tolist() == [4.0, 8.0, 16.0] == np.asarray(pc.dot(v, 2)).tolist()
+
+
+def test_norms_of_rounding_and_infinite_views_read_the_values_the_view_exports():
+    # VERIFY 197: norms of a lazily scaled half / single vector used the unrounded products, and
+    # an inf factor gave nan (|f| * structural 0, and a real inf times a complex 0 part).
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        views = [pc.vector([2.0, 3.0], dtype="float16") * 65504.0, 1e-10 * pc.vector([3.0], dtype="float16"),
+                 pc.vector([1 + 2j, 3 - 1j], dtype="complex_float32") * 2.7,
+                 pc.vector([-np.inf, 1.0, -2.0], dtype="float16") * np.inf,
+                 pc.AntiSymmetricMatrix(1, dtype="float64") * np.inf]
+        views += [pc.identity(2, dtype=dt) * np.inf for dt in ("float16", "float32", "float64", "complex_float64")]
+        for V in views:
+            e = np.asarray(V)
+            want = np.linalg.norm(e.astype(np.complex128 if np.iscomplexobj(e) else np.float64))
+            got = pc.norm(V)
+            assert got == pytest.approx(want, rel=1e-6, nan_ok=True), (V, got, want)
+            if isinstance(V, pc.VectorBase):
+                for p in (1, np.inf):
+                    assert pc.norm(V, p) == pytest.approx(np.linalg.norm(e.astype(complex), p), rel=1e-6, nan_ok=True)
+
+
+def test_a_complex_half_mean_along_an_axis_adds_in_single_precision():
+    # VERIFY 199: summed in complex_float16, a row of 66 values of 1000 was inf + nan j.
+    a = np.full((2, 66), 1000.0)
+    M = pc.matrix(a + 0j, dtype="complex_float16")
+    for axis in (0, 1):
+        r = M.mean(axis=axis)
+        assert r.dtype == "complex_float16" and np.asarray(r).tolist() == [1000.0 + 0j] * a.shape[1 - axis]
+
+
+def test_an_integer_identity_product_follows_the_value_bounds():
+    # VERIFY 200: (2^40 I) @ (2^40 I) of int64 was an int64 identity of factor 2^80 (INT64_MIN).
+    V = 2**40 * pc.identity(2, dtype="int64")
+    with pytest.raises(OverflowError):
+        V @ V
+    W = 100 * pc.identity(2, dtype="int8")
+    P = W @ W
+    assert P.dtype == "int16" and np.asarray(P).tolist() == [[10000, 0], [0, 10000]]
+    assert (pc.identity(3, dtype="int32") @ pc.identity(3, dtype="int32")).dtype == "int32"
+
+
+def test_an_antisymmetric_matrix_times_inf_or_nan_keeps_a_zero_diagonal_whatever_its_dtype():
+    # VERIFY 193: an integer antisymmetric (C - C.T included) times inf or nan became dense with
+    # a nan diagonal; a real one times complex(inf, 0) too. The class page promises a 0 diagonal.
+    C = pc.causal_matrix(np.array([[0, 1, 1], [0, 0, 1], [0, 0, 0]], bool))
+    A = pc.AntiSymmetricMatrix(3, dtype="int32")
+    A[0, 1], A[1, 2] = 1, -2
+    F = pc.AntiSymmetricMatrix(3, dtype="float64")
+    F[0, 2] = 1.5
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for X in (C - C.T, A, A.astype("int8"), F):
+            for k in (np.inf, -np.inf, np.nan, np.float32(np.inf), complex(np.inf, 0)):
+                for R in (X * k, k * X):
+                    assert np.all(np.asarray(R).diagonal() == 0), (X, k)

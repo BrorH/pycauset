@@ -502,7 +502,11 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
 // NumPy's vector norms: p = inf (max |x|), -inf (min |x|), 0 (count of non-zeros), otherwise
 // (sum |x|^p)^(1/p). Computed in double precision.
 double vector_norm(const VectorBase& v, double p) {
-    const auto x = abs_values(*as_row_matrix(v));
+    // A half / single view's values are rounded (VERIFY 197: `float16 [2, 3] * 65504` reads inf,
+    // its norm was 236178), as the matrix norms.
+    std::shared_ptr<const MatrixBase> row(as_row_matrix(v));
+    if (view_rounds_values(*row)) row = write_out(*row);
+    const auto x = abs_values(*row);
     if (std::isinf(p)) {
         // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises (it raised for both).
         if (x.empty()) {
