@@ -8867,6 +8867,7 @@ def test_poset_refuses_bool_elements():
 
 
 @pytest.mark.timed
+@pytest.mark.timed
 def test_synthetic_generators_do_not_loop_over_pairs_in_python():
     # The random orders drew pair by pair in Python and closed with Floyd-Warshall (n dense
     # n x n passes); product_order compared every pair in Python: percolation at n = 1500 took
@@ -8892,7 +8893,7 @@ def test_synthetic_generators_do_not_loop_over_pairs_in_python():
                  lambda: synthetic.poset([(i, i + 1) for i in range(1999)])):
         start = time.perf_counter()
         c = make()
-        assert time.perf_counter() - start < 1.0
+        assert time.perf_counter() - start < 1.5  # 2.4-8 s before; sanitized builds about 1 s
     assert int(pc.sum(c.C)) == 2000 * 1999 // 2
 
 
