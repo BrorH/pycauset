@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import operator
 import os
+import sys
 import warnings
 
 import pycauset as pc
@@ -9897,3 +9898,61 @@ def test_read_only_properties_name_themselves():
             setattr(A, name, 1)
         if sys.version_info >= (3, 13):
             assert f"'{name}'" in str(e.value)
+
+
+def test_tester_j_export_ignores_the_reserve_and_settings_take_any_byte_count():
+    """VERIFY 157: below the memory reserve, np.asarray of a 2 x 2 matrix raised "would not fit in
+    free RAM" (the reserve was subtracted; it is for PyCauset's own objects). 162: an export
+    ceiling from 2**63 was a raw pybind11 TypeError."""
+    M = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    old = pc.get_memory_reserve()
+    pc.set_memory_reserve(10**15)
+    try:
+        np.testing.assert_array_equal(np.asarray(M), [[1.0, 2.0], [3.0, 4.0]])
+        assert M.tolist() == [[1.0, 2.0], [3.0, 4.0]]
+    finally:
+        pc.set_memory_reserve(old)
+    for ceiling in (2**63, 2**64 - 1):
+        pc.set_export_max_bytes(ceiling)
+        try:
+            assert np.asarray(M).shape == (2, 2)
+        finally:
+            pc.set_export_max_bytes(None)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="RLIMIT_FSIZE is POSIX")
+def test_save_that_cannot_write_raises_oserror_naming_the_file(tmp_path):
+    """VERIFY 160: a save the disk refused raised RuntimeError "writing the payload failed"; NumPy
+    raises OSError. A file-size limit stands in for a full disk."""
+    import subprocess
+    import textwrap
+    target = tmp_path / "m.pycauset"
+    code = textwrap.dedent(f"""
+        import resource, signal
+        import pycauset as pc
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, resource.RLIM_INFINITY))
+        try:
+            pc.save(pc.ones((1000, 1000)), {str(target)!r})
+        except OSError as e:
+            print("OSError", e.errno, e.filename)
+    """)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert out.stdout.split() == ["OSError", "27", str(target)], out.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_small_object_stays_in_ram_below_the_reserve():
+    """VERIFY 156: with the free RAM below the reserve, every new object went to a file, even a
+    2 x 2 result or a row read (milliseconds each; a loop of row reads took seconds). Below 1 MiB
+    an object stays in RAM; a larger one still goes to a file."""
+    M = pc.matrix(np.ones((300, 300)))
+    old = pc.get_memory_reserve()
+    pc.set_memory_reserve(10**15)
+    try:
+        assert pc.vector([1.0, 2.0, 3.0]).backing_file == ":memory:"
+        assert M[3].backing_file == ":memory:" and (M[0:2, 0:2] @ M[0:2, 0:2]).backing_file == ":memory:"
+        assert pc.ones((400, 400)).backing_file.endswith(".pycauset-tmp")
+    finally:
+        pc.set_memory_reserve(old)

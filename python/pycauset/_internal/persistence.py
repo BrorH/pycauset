@@ -433,6 +433,15 @@ def _create_staging(path: Path) -> tuple[int, Path]:
     return fd, Path(name)
 
 
+def _write_payload(obj: Any, handle: int, offset: int, path: Path, *, deps: Any) -> int:
+    """The engine's write of `obj`'s storage into the staging file; a failed write is NumPy's
+    OSError naming the target (a full disk: "[Errno 28] No space left on device: '<path>'")."""
+    try:
+        return int(deps.native._write_payload(obj, handle, offset))
+    except OSError as e:
+        raise OSError(e.errno, e.strerror, str(path)) from None
+
+
 def _write_all(fd: int, data: bytes) -> None:
     """os.write until every byte is written (it may write fewer)."""
     view = memoryview(data)
@@ -617,7 +626,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         payload_offset = _HEADER_BYTES
         fd, part = _create_staging(path)
         handle = _os_handle(fd)
-        payload_length = int(deps.native._write_payload(payload_obj, handle, payload_offset))
+        payload_length = _write_payload(payload_obj, handle, payload_offset, path, deps=deps)
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -634,7 +643,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                 parts = []
                 for o in objs:
                     offset = _align_up(end, 64)
-                    length = int(deps.native._write_payload(o, handle, offset))
+                    length = _write_payload(o, handle, offset, path, deps=deps)
                     desc = _describe_section(o, deps=deps)
                     desc.update(offset=offset, length=length,
                                 checksum=format(int(deps.native._payload_checksum(o)), "016x"))

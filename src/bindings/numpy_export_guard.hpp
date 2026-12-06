@@ -65,7 +65,10 @@ inline void ensure_numpy_export_allowed_impl(uint64_t elem_count, DataType dt, b
         }
         return;
     }
-    if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) {
+    // Free RAM as the system reports it, without PyCauset's reserve: the reserve keeps room for
+    // PyCauset's own objects, and an export is NumPy's allocation (with the reserve, a 32-byte
+    // export raised on a machine with less free RAM than the reserve: VERIFY 157).
+    if (pycauset::core::MemoryGovernor::instance().get_available_system_ram() <= bytes) {
         refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) would not fit in free RAM" + hint);
     }
 }

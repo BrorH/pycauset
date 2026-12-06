@@ -22,8 +22,8 @@ System]]. Every block runs as written.
   call emits a `PyCausetDTypeWarning`. `bool * bool` stays bool, as in NumPy.
 * **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
   `int`); NumPy uses `int64`. Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
-* **`float32` with `float64` stays `float32`**, and `complex64` with `float64` is `complex64`,
-  with a `PyCausetDTypeWarning`; NumPy widens. The same for a NumPy `float32` scalar:
+* **`float32` with `float64` stays `float32`**, and `complex64` with `float64`, or `complex128`
+  with `float32`, is `complex64`, with a `PyCausetDTypeWarning`; NumPy widens (`complex128`). The same for a NumPy `float32` scalar:
   `float64 M * np.float32(2)` is `float32`. Half precision (`float16`, `complex_float16`) with a
   wider float widens, as in NumPy.
 * **Integer / integer of 8 or 16 bits is `float32`** (which holds both operands exactly); NumPy

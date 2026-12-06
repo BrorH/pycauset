@@ -9,7 +9,10 @@ Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in
 
 The values are memory-mapped copy-on-write from the file, and the file is never changed:
 writing into the loaded object changes the object, not the file (save it to keep the
-change). Derived values saved with the file come back with it. The values are checked
+change). The pages written that way are held in RAM (or swap), outside the memory reserve and
+the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
+first (the copy is placed as a new object is, in a file if need be). Derived values saved
+with the file come back with it. The values are checked
 against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
 bit) raises instead of loading as another matrix.
 

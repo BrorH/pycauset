@@ -56,8 +56,14 @@ void PersistentObject::ensure_unique() {
 // Placement of a new storage: RAM when under the memory threshold and it fits, otherwise
 // an auto-named temporary file. One rule for new objects and copies (a
 // copy of a loaded snapshot went to a file that was never deleted, however small).
+// Below 1 MiB an object stays in RAM whatever the free memory: as a file it frees next to
+// nothing and costs a file's creation and removal (milliseconds), so below the reserve a loop
+// of 2 x 2 results or row reads took seconds (VERIFY 156). The threshold still decides.
+constexpr uint64_t kAlwaysInRamBytes = uint64_t{1} << 20;
+
 static bool place_in_ram(uint64_t bytes) {
-    return bytes <= pycauset::placement_threshold() && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes);
+    return bytes <= pycauset::placement_threshold() &&
+           (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes));
 }
 
 void PersistentObject::copy_storage_now() {

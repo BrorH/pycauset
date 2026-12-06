@@ -54,7 +54,10 @@ def set_export_max_bytes(limit: int | None) -> None:
 
     if limit is not None:
         limit = _byte_count(limit, "set_export_max_bytes")
-    _native._set_numpy_export_max_bytes(limit)  # the engine first: both or neither change
+    # The engine holds the ceiling as a signed 64-bit count: from 2**63 every export passes it
+    # anyway (2**63 and 2**64 - 1 were a raw pybind11 TypeError, VERIFY 162).
+    engine_limit = None if limit is None else min(limit, 2**63 - 1)
+    _native._set_numpy_export_max_bytes(engine_limit)  # the engine first: both or neither change
     _export_guard.set_max_bytes(limit)
 
 
@@ -167,7 +170,10 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
 
     The values are memory-mapped copy-on-write from the file, and the file is never changed:
     writing into the loaded object changes the object, not the file (save it to keep the
-    change). Derived values saved with the file come back with it. The values are checked
+    change). The pages written that way are held in RAM (or swap), outside the memory reserve and
+    the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
+    first (the copy is placed as a new object is, in a file if need be). Derived values saved
+    with the file come back with it. The values are checked
     against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
     bit) raises instead of loading as another matrix.
 

@@ -76,7 +76,8 @@ def _check_size(est: int, ceiling_bytes: int | None) -> None:
         return
     from .. import _pycauset  # loaded with the package
 
-    if not _pycauset.MemoryGovernor.instance().can_fit_in_ram(est):
+    # Free RAM without PyCauset's reserve (the engine's guard does the same; VERIFY 157).
+    if _pycauset.MemoryGovernor.instance().get_available_system_ram() <= est:
         raise MemoryError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
 
 

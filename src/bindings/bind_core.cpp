@@ -347,6 +347,7 @@ void bind_core_classes(py::module_& m) {
         const char* data = static_cast<const char*>(mapper->get_data());
         const uint64_t size = mapper->get_data_size();
         bool ok = true;
+        unsigned long err = 0;  // errno / GetLastError() of a failed write
         {
             py::gil_scoped_release release;
             constexpr uint64_t chunk = 64ull << 20;
@@ -360,6 +361,7 @@ void bind_core_classes(py::module_& m) {
                 DWORD wrote = 0;
                 if (!WriteFile(reinterpret_cast<HANDLE>(static_cast<intptr_t>(handle)), data + done,
                                static_cast<DWORD>(want), &wrote, &ov) || wrote == 0) {
+                    err = GetLastError();
                     ok = false;
                     break;
                 }
@@ -367,6 +369,7 @@ void bind_core_classes(py::module_& m) {
                 const ssize_t wrote = ::pwrite(static_cast<int>(handle), data + done, want, static_cast<off_t>(pos));
                 if (wrote < 0 && errno == EINTR) continue;
                 if (wrote <= 0) {
+                    err = wrote < 0 ? static_cast<unsigned long>(errno) : static_cast<unsigned long>(ENOSPC);
                     ok = false;
                     break;
                 }
@@ -374,7 +377,17 @@ void bind_core_classes(py::module_& m) {
                 done += static_cast<uint64_t>(wrote);
             }
         }
-        if (!ok) throw std::runtime_error("save: writing the payload failed");
+        // NumPy's class for a failed write, with the system's reason (a full disk was a bare
+        // RuntimeError "writing the payload failed": VERIFY 160); save adds the path.
+        if (!ok) {
+#ifdef _WIN32
+            PyErr_SetFromWindowsErr(static_cast<int>(err));
+#else
+            errno = static_cast<int>(err);
+            PyErr_SetFromErrno(PyExc_OSError);
+#endif
+            throw py::error_already_set();
+        }
         return size;
     };
     // A 64-bit checksum of an object's storage bytes (four multiply-rotate lanes, ~GB/s): saved

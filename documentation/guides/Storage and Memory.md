@@ -119,7 +119,9 @@ in a forked worker write only into objects it made itself (`A.copy()` first), or
 
 Each new matrix or vector is placed once, when it is created: in RAM if it is below the
 memory threshold and fits the free RAM (minus the memory reserve), otherwise in a temporary
-memory-mapped `.pycauset-tmp` file in the backing directory. It stays where it was placed: PyCauset
+memory-mapped `.pycauset-tmp` file in the backing directory. An object below 1 MiB that is below
+the threshold stays in RAM even when the free RAM is below the reserve: as a file it would free
+next to nothing and cost a file's creation and removal (milliseconds) each time. It stays where it was placed: PyCauset
 does not move existing objects to disk to make room (an operation in progress reads their
 memory directly), so under memory pressure it is the new results that go to files.
 
@@ -136,7 +138,8 @@ operation interrupted by a shutdown or power loss starts again from the beginnin
 Long calls can be stopped with **Ctrl-C** (a `KeyboardInterrupt`; their temporary results are
 deleted). PyCauset's own loops stop within a second; a LAPACK call cannot be stopped inside, so
 `svd`, `lstsq`, `pinv`, `qr`, `eig`, `eigvals`, `solve` and the other decompositions raise the
-`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s). And a call whose main loop runs longer than 5 seconds shows one updating line on
+`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s);
+a dense float or complex `A @ B` likewise when its BLAS product ends. And a call whose main loop runs longer than 5 seconds shows one updating line on
 stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
 or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.
 
@@ -308,6 +311,15 @@ assert V[1, 0] == M[0, 1]
 ```
 
 This is why the container format reserves a `view` namespace in metadata: view-state is part of the object’s meaning, and it must survive `save()` / `load()`.
+
+**What a write costs while a view is alive.** Views are values: a write into `M` must not show
+in `V`. While any view, slice or lazy result shares `M`'s storage (even a 2 x 2 slice that does
+not contain the written element), the first write into `M` moves `M` to a full copy of its
+storage, in RAM or, for a file-backed `M`, in a new temporary file of the same size; later writes
+go to that copy. A loop that takes a slice and then writes each time copies the whole matrix
+each time (n = 2000: seconds, where NumPy's in-place write takes microseconds): drop the view
+first (`del V`), or take copies (`M[i:i+1, :].copy()` is not shared). Near a full disk the copy
+of a file-backed matrix can fail with `MemoryError`.
 
 ## Multi-file snapshots: BlockMatrix sidecars
 
