@@ -2,6 +2,7 @@
 // kernels, the packed / structured and half-precision ones (split from CpuSolver.cpp for compile
 // memory: the file took 3.3 GB).
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/Int128.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -861,6 +862,34 @@ void bit_count_times(const BitRows& b, bool transposed, const uint64_t* x, uint6
     else for (uint64_t blk = 0; blk < blocks; ++blk) one_block(blk);
 }
 
+// bit_times for int64 x summed exactly in 128 bits, one thread, set bits visited one by one; raises
+// when a result does not fit int64. For the rare product whose checked int64 partial sums left
+// int64 (bit_matvec).
+void bit_times_exact(const BitRows& b, bool transposed, const int64_t* x, int64_t* y) {
+    const uint64_t ny = transposed ? b.cols : b.rows;
+    std::vector<int128> sums(ny, int128(0));
+    for (uint64_t i = 0; i < b.rows; ++i) {
+        const uint64_t* w = b.words(i);
+        const uint64_t nb = b.nbits(i), f = b.first(i);
+        for (uint64_t q = 0; q * 64 < nb; ++q) {
+            uint64_t bits = w[q];
+            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
+            while (bits) {
+                const uint64_t j = f + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
+                if (transposed) sums[j] += int128(x[i]);
+                else sums[i] += int128(x[j]);
+                bits &= bits - 1;
+            }
+        }
+    }
+    for (uint64_t k = 0; k < ny; ++k) {
+        if (sums[k] < int128((std::numeric_limits<int64_t>::min)()) || sums[k] > int128((std::numeric_limits<int64_t>::max)())) {
+            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+        }
+        y[k] = static_cast<int64_t>(sums[k]);
+    }
+}
+
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
 // int8..int64, uint8..uint32, float32 or float64. Integers sum exactly in int64 and raise when
@@ -885,8 +914,17 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
             uint64_t maxabs = 0;
             for (int64_t e : x) maxabs = std::max<uint64_t>(maxabs, e < 0 ? uint64_t(0) - uint64_t(e) : uint64_t(e));
             const bool exact = nx == 0 || maxabs <= static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) / nx;
-            if (exact) bit_times<false>(*b, tr, x.data(), acc.data());
-            else bit_times<true>(*b, tr, x.data(), acc.data());
+            if (exact) {
+                bit_times<false>(*b, tr, x.data(), acc.data());
+            } else {
+                // Checked int64 sums; a partial sum past int64 does not mean the result is (VERIFY
+                // 65: [0, M, M, -M] gives M), so that product is summed again in 128 bits.
+                try {
+                    bit_times<true>(*b, tr, x.data(), acc.data());
+                } catch (const std::overflow_error&) {
+                    bit_times_exact(*b, tr, x.data(), acc.data());
+                }
+            }
         }
         for (uint64_t i = 0; i < ny; ++i) {
             if (acc[i] < static_cast<int64_t>((std::numeric_limits<R>::min)()) ||

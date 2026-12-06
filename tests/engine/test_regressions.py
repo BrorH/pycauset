@@ -9492,3 +9492,61 @@ def test_an_exactly_singular_matrix_is_factored_as_numpy_factors_it():
             np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(b))), np.linalg.inv(b), rtol=tol, atol=tol)
             if n <= 5:  # det grows like n^n: n = 33 is past float32
                 np.testing.assert_allclose(pc.det(pc.matrix(b)), np.linalg.det(b), rtol=tol)
+
+
+def test_a_vector_compared_with_a_two_dimensional_operand_is_two_dimensional():
+    # VERIFY 66: v < M with M of shape (1, n) gave shape (n,); NumPy gives (1, n).
+    vals = np.array([1, 2, 3])
+    rights = [pc.matrix(np.full((1, 3), 2)), np.full((1, 3), 2), np.full((2, 3), 2), np.full(3, 2), 2]
+    for v, a in ((pc.vector(vals), vals), (pc.UnitVector(3, 1), np.array([0.0, 1.0, 0.0]))):
+        for r in rights:
+            want = a < (np.asarray(r) if isinstance(r, pc.MatrixBase) else r)
+            for got in (v < r, v == r):
+                assert tuple(got.shape) == want.shape, (type(r), got.shape)
+            np.testing.assert_array_equal(np.asarray(v < r), want)
+
+
+def test_an_empty_tuple_key_is_the_whole_matrix():
+    # VERIFY 95: M[()] raised "too many indices"; NumPy reads and writes the whole array.
+    for M in (pc.matrix(np.arange(6.0).reshape(2, 3)), pc.causal_matrix(4), pc.symmetric(np.eye(3))):
+        want = np.asarray(M)
+        got = M[()]
+        assert type(got) is type(M) and tuple(got.shape) == want.shape
+        np.testing.assert_array_equal(np.asarray(got), want)
+        M[()] = 0
+        assert not np.asarray(M).any()
+
+
+@pytest.mark.parametrize("n", [5, 301, 4097])
+def test_a_bit_matrix_times_int64_is_exact_when_only_a_partial_sum_leaves_int64(n):
+    # VERIFY 65: C @ v raised OverflowError when a partial sum left int64 though the result fits.
+    big = 2**63 - 1
+    c = np.zeros((n, n), bool)
+    c[0, 1:] = True
+    v = np.zeros(n, np.int64)
+    v[1:] = np.tile(np.array([big, big, -big, -big], np.int64), (n - 1) // 4)
+    for A in (pc.causal_matrix(c), pc.matrix(c)):
+        assert not np.asarray(A @ pc.vector(v)).any()
+        assert not np.asarray(pc.vector(v) @ A.T).any()
+    v[-4:] = big  # the sum of the last four is now 4 (2^63 - 1): past int64
+    with pytest.raises(OverflowError):
+        pc.causal_matrix(c) @ pc.vector(v)
+
+
+def test_storage_past_the_backing_disk_raises_memory_error_at_once(tmp_path):
+    # VERIFY 99 / 100: the backing file was sized sparse, so a file past the disk's free space died
+    # with SIGBUS at the first write past it; causet(n=10**8) drew points for 68 s, then raised
+    # RuntimeError. Both are MemoryError now, before any work, and the file is removed.
+    import time
+
+    old_dir = pc._storage_root()
+    pc.set_backing_dir(str(tmp_path))
+    try:
+        for make in (lambda: pc.causet(n=10**8, seed=1), lambda: pc.ones((10**8, 10**8))):
+            t = time.perf_counter()
+            with pytest.raises(MemoryError, match="bytes"):
+                make()
+            assert time.perf_counter() - t < 20
+            assert not [p for p in os.listdir(tmp_path) if p.endswith(".pycauset-tmp")]
+    finally:
+        pc.set_backing_dir(old_dir)

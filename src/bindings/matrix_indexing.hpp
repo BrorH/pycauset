@@ -214,7 +214,10 @@ inline ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, 
         // Only a tuple is a multi-axis key. A list is an index array on axis 0, as in NumPy:
         // A[[0, 2]] read the element A[0, 2].
         py::sequence seq = key.cast<py::sequence>();
-        if (seq.size() == 1) {
+        if (seq.size() == 0) {  // M[()]: the whole matrix, as NumPy's M[...]
+            first = full();
+            second = full();
+        } else if (seq.size() == 1) {
             if (py::isinstance<py::ellipsis>(seq[0])) {
                 first = full();
                 second = full();

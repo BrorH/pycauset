@@ -360,6 +360,18 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 
+// Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
+// (an array, a block matrix).
+inline bool operand_is_2d(const py::object& other) {
+    if (py::isinstance<MatrixBase>(other)) return true;
+    if (py::isinstance<VectorBase>(other)) return false;
+    if (py::hasattr(other, "ndim")) {
+        const py::object nd = other.attr("ndim");
+        return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
+    }
+    return false;
+}
+
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
@@ -390,7 +402,8 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
         out = pycauset::compare(*row, *b, op);
     }
-    if (out->rows() != 1) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+    // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
+    if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), v.is_transposed()).release()));
 }
 

@@ -173,8 +173,8 @@ seven more), 38 (about 25 hits), 24b (a principal window), 8 (`pc.diag(list)` of
 | # | Source | What | State |
 |---|---|---|---|
 | 64 | F4 | **Complex `X - X.T` with an inf / nan diagonal element gives 0 on the diagonal** (NumPy nan): the packed AntiSymmetricMatrix result writes a zero diagonal where no structural zero exists (real dtypes fall to dense and are right). `f_complex_a_minus_aT_diag.py` | fixed (the structure rule checks a complex diagonal by both parts): `test_complex_x_minus_x_transpose_keeps_a_non_finite_diagonal` |
-| 65 | F4 | bool / causal matrix `@` an int64 vector raises OverflowError when a partial sum leaves int64 though the exact result fits (`[0, M, M, -M]`, M = 2^63 - 1; the int8 matrix gives it exactly). `f_accum_overflow.py` | open |
-| 66 | F4 | `v < M`, `v == M`, `v < ndarray` with a (1, n) right side give shape (n,) (NumPy (1, n)); `M > v` and `v + M` are right. `f_vector_compare_shape.py` | open |
+| 65 | F4 | bool / causal matrix `@` an int64 vector raises OverflowError when a partial sum leaves int64 though the exact result fits (`[0, M, M, -M]`, M = 2^63 - 1; the int8 matrix gives it exactly). `f_accum_overflow.py` | fixed (session 18: a checked int64 pass that overflows is summed again in 128 bits, raising only when a result does not fit; `test_a_bit_matrix_times_int64_is_exact_when_only_a_partial_sum_leaves_int64`) |
+| 66 | F4 | `v < M`, `v == M`, `v < ndarray` with a (1, n) right side give shape (n,) (NumPy (1, n)); `M > v` and `v + M` are right. `f_vector_compare_shape.py` | fixed (session 18: a 2-D right side keeps the (1, n) matrix; `test_a_vector_compared_with_a_two_dimensional_operand_is_two_dimensional`) |
 | 67 | F4 | **Complex `sum(axis=0)` depends on the thread count** (last bits, from 64 x 64; the page promises the same result for any count; real and full sums are deterministic). `f_complex_sum_axis_threads.py` | fixed by 86 (the axis sum no longer goes through a product) |
 | 68 | F4 | `A - A.T` and `pc.antisymmetric(data)` read -0.0 below the diagonal where NumPy has +0.0 (the lower triangle is `-upper`). `f_a_minus_aT_signzero.py` | open |
 | 69 | F4 | `pc.norm(x, 2 / -2 / 'nuc')` of float32 / complex64 runs in single precision; the page says double (rel. errors 5e-8 / 2e-6 / 3e-8). Also: inf in M raises "SVD did not converge", not on the page (NumPy: nan). `f_norm_single.py` | open |
@@ -226,7 +226,20 @@ Reproducers: `review/verify_repro/indexing/min_all.py`.
 | 92 | I6 | A principal window / `copy()` of a scaled Hermitian view with inf gave inf + 0i where the other routes gave NumPy's inf + nan i. | fixed by 24b (every route gives the structural zero now) |
 | 93 | I7 | Docs: HermitianMatrix.md / MatrixBase.md say `.copy()` of a Hermitian view is a DenseMatrix; it keeps the class (since 35). | fixed (both pages; astype keeps the class too) |
 | 94 | I8 | A principal window of a negated structured view reads +0.0 where export and the other routes read -0.0 (related to 68). | open |
-| 95 | I9 | `M[()]` raises "too many indices" for a matrix (NumPy: the whole array; vectors take it). | open |
+| 95 | I9 | `M[()]` raises "too many indices" for a matrix (NumPy: the whole array; vectors take it). | fixed (session 18: `()` is the whole matrix, as `...`; `test_an_empty_tuple_key_is_the_whole_matrix`) |
 | 96 | I10 | Error types differ from NumPy: mismatched index arrays ValueError (NumPy IndexError); int8 `M[0, 0] = inf` ValueError (OverflowError); `M[0, 0] = vector` an internal float() message; `M[np.True_, 1]` the generic message; a 2-D index array TypeError; `BM[0:0, 0:2]` refused. | open |
 | 97 | I11 | Docs: a multi-element write into a Symmetric / Hermitian matrix keeps the last-written mirror (`S[:, :] = [[1, 2], [3, 4]]` stores 3 both sides, silently; `pc.symmetric` refuses that array). | open |
 | 98 | own | `det` of a float32 matrix whose determinant is past float32's range returns a finite float (eye(3, float32) * 1e20: 1e60), NumPy's float32 det is inf (the docs say float32 is computed in float32). Found writing 70's test | open |
+
+### Seventh round, tester D (causal sets; snapshot at b1598ca; `review/verify_repro/causet2/min_findings.py`)
+
+| # | Id | Finding | Status |
+|---|---|---|---|
+| 99 | D1 | A file-backed object larger than the backing disk's free space dies with SIGBUS on the first write past it (the file is sized sparse), leaving its `.pycauset-tmp` file (200 MB tmpfs: `causet(n=60000)`, `pc.ones((6000, 6000))`). Docs promise MemoryError for a sprinkle too large. Crash. | fixed (session 18: blocks reserved, fallocate's ENOSPC / EFBIG no longer falls back to a sparse ftruncate; a free-space check before any ftruncate; `pycauset::storage_error` = MemoryError naming bytes needed and free; the file removed. `test_storage_past_the_backing_disk_raises_memory_error_at_once`; checked on a 200 MB tmpfs) |
+| 100 | D2 | `causet(n=10**8)` runs 68 s, then raises RuntimeError "Could not size the backing file ... (File too large)", not the documented MemoryError; the bytes are known before any work. | fixed (session 18: the sprinkle allocates its matrix before drawing points: MemoryError in 0.6 s; same test) |
+| 101 | D3 | `causal_matrix(n, seed=...)` does not check its seed: pybind11's dump for -1, 2**64, 1.0, strings; `True` taken as 1 (`causet` / `synthetic` give clean messages, 7 / 51). | open |
+| 102 | D4 | `causet(density=np.float32(50.0))` / `np.int64(50)` raise "density must be a positive finite number". | open |
+| 103 | D5 | `causet(matrix=M, spacetime=st, seed=s)` accepts a seed that did not make M: `coordinates()` contradicts the order (18 of 100 pairs). Low, silent. | open |
+| 104 | D6 | `is_causal` takes points of any length; `myrheim_meyer_dimension(dmin='1')` accepted; a non-square `matrix=` says "does not match n (3)" with no n given (a route to 50). | open |
+| 105 | D7 | `relation_fraction()` of a 0- or 1-element set is 0.0 (0/0; the guide says a chain has fraction 1; `myrheim_meyer_dimension` says such a set has none). | open |
+| 106 | D8 | `inv(I - C)` writes -0.0 for unrelated pairs where NumPy has +0.0, and the count depends on the thread count (n = 200: 18,120 on 1 thread, 11,910 on 2). Values exact. Same family as 68. | open |

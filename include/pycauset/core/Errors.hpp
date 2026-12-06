@@ -29,6 +29,13 @@ struct interrupted : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// Storage that cannot be had: the backing disk has too little free space for a file-backed
+// object (or the file system refuses the size). MemoryError in Python, as for RAM; translated in
+// src/bindings.cpp.
+struct storage_error : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 // LAPACK's ?gebal / ?lascl reject NaN through xerbla, which prints to stderr and returns an
 // "illegal argument": the kernels that call them check first and raise with
 // NumPy's message.

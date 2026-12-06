@@ -93,6 +93,10 @@ import pycauset as pc
 pc.set_backing_dir("pycauset_tmp")  # e.g. r"D:\pycauset_tmp" or "/scratch/pycauset_tmp": a disk with room
 ```
 
+A new backing file reserves its disk space when it is made. When the disk has too little room,
+the call raises `MemoryError` at once, naming the bytes it needs and the bytes free, and no file is
+left behind. Give `set_backing_dir` a disk with more room, or work in smaller pieces.
+
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
 disk space comes back at once. PyCauset also sweeps the directory (not its subdirectories)

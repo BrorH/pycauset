@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
@@ -31,6 +32,7 @@ bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 #include <cstring>
 #include <cerrno>
@@ -59,6 +61,37 @@ long mapper_process_id() {
     return static_cast<long>(getpid());
 #endif
 }
+
+// A new backing file that could not be given its size: the file is closed and removed, and the
+// error raised. No room (a full disk, a quota, a size past the file system's limit) is a
+// pycauset::storage_error (MemoryError in Python); anything else a runtime_error.
+[[noreturn]] void backing_size_failed(const std::string& filename, size_t bytes, bool no_room, const std::string& why) {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename.c_str())), ec);
+    const std::string msg = "Could not size the backing file " + filename + " to " + std::to_string(bytes) + " bytes (" +
+                            why + "); set_backing_dir can put the files on a disk with more room";
+    if (no_room) throw pycauset::storage_error(msg);
+    throw std::runtime_error(msg);
+}
+
+#ifndef _WIN32
+// Whether the file system of `fd` has `bytes` free for this user (true when it cannot tell).
+bool fits_free_space(int fd, size_t bytes) {
+    struct statvfs v;
+    if (fstatvfs(fd, &v) != 0) return true;
+    return static_cast<unsigned long long>(v.f_bavail) * v.f_frsize >= bytes;
+}
+[[noreturn]] void backing_size_failed(int fd, const std::string& filename, size_t bytes, int err) {
+    close(fd);
+    std::string why = std::strerror(err);
+    if (err == ENOSPC) {
+        struct statvfs v;
+        if (statvfs(std::filesystem::path(filename).parent_path().c_str(), &v) == 0)
+            why += ": " + std::to_string(static_cast<unsigned long long>(v.f_bavail) * v.f_frsize) + " bytes free";
+    }
+    backing_size_failed(filename, bytes, err == ENOSPC || err == EDQUOT || err == EFBIG, why);
+}
+#endif
 }  // namespace
 
 void MemoryMapper::set_temporary(bool temporary) {
@@ -298,12 +331,10 @@ void MemoryMapper::open_file(bool create_new) {
                 // 6 TB, more than the disk had).
                 const DWORD err = GetLastError();
                 CloseHandle(hFile_);
-                throw std::runtime_error(
-                    "Could not size the backing file " + filename_ + " to " +
-                    std::to_string(total_required_size) + " bytes (" +
-                    (err == ERROR_DISK_FULL ? std::string("the disk is full")
-                                            : "Windows error " + std::to_string(err)) +
-                    "); set_backing_dir can put the files on a disk with more room");
+                hFile_ = INVALID_HANDLE_VALUE;
+                const bool full = err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
+                backing_size_failed(filename_, total_required_size, full,
+                                    full ? std::string("the disk is full") : "Windows error " + std::to_string(err));
             }
             // No SetFileValidData: in an elevated process it marked the new file valid without
             // zeroing it, so the file showed whatever was on the disk (other files' deleted
@@ -514,26 +545,23 @@ void MemoryMapper::open_file(bool create_new) {
                 // We could use FALLOC_FL_KEEP_SIZE if we wanted, but we want to set size.
                 // Note: fallocate is not standard POSIX, but available on Linux.
                 // If it fails (e.g. not supported by FS), fallback to ftruncate.
+                // The blocks are reserved, not a sparse size: a sparse file larger than the
+                // disk's free space died with SIGBUS at the first write past it (VERIFY 99).
+                // Linux: fallocate, ftruncate only where the file system has no fallocate,
+                // after a check of the free space; elsewhere that check and ftruncate.
+                const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };
 #ifdef __linux__
-                if (fallocate(fd, 0, 0, total_required_size) != 0) {
-                    if (ftruncate(fd, total_required_size) == -1) {
-                        const int err = errno;
-                        close(fd);
-                        throw std::runtime_error(
-                            "Could not size the backing file " + filename_ + " to " +
-                            std::to_string(total_required_size) + " bytes (" + std::strerror(err) +
-                            "); set_backing_dir can put the files on a disk with more room");
-                    }
+                int rc;
+                do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
+                if (rc != 0) {
+                    const int err = errno;
+                    if (err != EOPNOTSUPP && err != ENOSYS) size_failed(fd, total_required_size, err);
+                    if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
+                    if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
                 }
 #else
-                if (ftruncate(fd, total_required_size) == -1) {
-                    const int err = errno;
-                    close(fd);
-                    throw std::runtime_error(
-                        "Could not size the backing file " + filename_ + " to " +
-                        std::to_string(total_required_size) + " bytes (" + std::strerror(err) +
-                        "); set_backing_dir can put the files on a disk with more room");
-                }
+                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
+                if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
 #endif
             }
         } else {

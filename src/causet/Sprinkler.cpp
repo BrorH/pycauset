@@ -78,6 +78,12 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     const std::string& saveas,
     const AbortCheck& should_abort
 ) {
+    // The matrix's storage first: a sprinkle too large for the RAM or the backing disk fails
+    // before the points are drawn (n = 10^8 failed after 68 s of drawing, VERIFY 100).
+    auto matrix = std::make_unique<TriangularMatrix<bool>>(n, saveas);
+    uint64_t* const words = matrix->data();
+    const TriangularMatrix<bool>& m = *matrix;
+
     std::vector<std::vector<double>> coords;
     const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords, should_abort);
 
@@ -91,9 +97,6 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     coords.clear();
     coords.shrink_to_fit();
 
-    auto matrix = std::make_unique<TriangularMatrix<bool>>(n, saveas);
-    uint64_t* const words = matrix->data();
-    const TriangularMatrix<bool>& m = *matrix;
     // Rows in parallel, each written whole (its own words, so no two threads share one). Row i
     // costs n - i - 1 pairs: the visiting order i = 0, n-1, 1, n-2, ... gives every run of
     // consecutive slots about the same work. Rounds of ~2^25 pairs keep Ctrl-C responsive: the
