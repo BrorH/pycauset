@@ -64,4 +64,12 @@ struct StoredMagnitudes {
 };
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan);
 
+// Whether m's view factor (not 1 or -1) takes a stored value out of double's normal range
+// (past DBL_MAX / 2, below DBL_MIN, or a factor 0 or with a zero part against a stored inf /
+// nan): then a kernel applying the factor once to a sum or product (a BLAS alpha) is not
+// NumPy's value from the view's values (1e10 * [[-1e300], [1e300]] summed by column: 0 where the
+// values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300: VERIFY 195). Such an operand
+// is written out first. From stored_magnitudes (a scan a version); false where it has no answer.
+bool view_leaves_range(const MatrixBase& m);
+
 }  // namespace pycauset

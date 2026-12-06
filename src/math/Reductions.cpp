@@ -1228,6 +1228,9 @@ std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<doubl
             // The view rule on the two stored extremes (ViewValue.hpp): the logical extremes.
             double l = view_value(lo, f, false).real(), h = view_value(hi, f, false).real();
             if (f.real() < 0) std::swap(l, h);
+            // A nan value (0 * -inf: (M * 0) with M holding -inf) makes both nan, as NumPy's
+            // min / max; max was 0 (VERIFY 195).
+            if (l != l || h != h) l = h = std::numeric_limits<double>::quiet_NaN();
             a.r = l;
             b.r = h;
         }
@@ -1387,6 +1390,16 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
         z.kind = std::is_integral_v<T> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
         take(z);
     } else {
+        if constexpr (std::is_same_v<T, double>) {
+            // A nan diagonal ((C + C^T) * inf: 0 * inf) makes both extremes nan, as NumPy's min /
+            // max; `take` skipped it ((inf, inf): VERIFY 215).
+            if (n > 0 && c->zero() != c->zero()) {
+                ReductionValue q;
+                q.kind = ReductionValue::Kind::Real;
+                q.r = std::numeric_limits<double>::quiet_NaN();
+                return Extremes{q, q};
+            }
+        }
         take(logical(c->zero()));
     }
     return Extremes{lo, hi};
@@ -1722,6 +1735,19 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     });
     if (r && derived_cache::ranges_on()) mapper->cache_put(key, version, std::any(*r));
     return r;
+}
+
+bool view_leaves_range(const MatrixBase& m) {
+    const std::complex<double> f = m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
+    if (f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0)) return false;
+    const auto s = stored_magnitudes(m, true);
+    if (!s) return false;
+    const double re = std::abs(f.real()), im = std::abs(f.imag());
+    if (!std::isfinite(re) || !std::isfinite(im)) return true;
+    if (s->nonfinite && (re == 0.0 || im != 0.0)) return true;  // 0 * inf, or a complex factor's parts
+    if (s->hi == 0.0) return false;                      // all zeros
+    const double k = re + im, small = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
+    return s->hi * k > std::numeric_limits<double>::max() / 2 || s->lo * small < std::numeric_limits<double>::min();
 }
 
 Extremes extremes(const VectorBase& v) {

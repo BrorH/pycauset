@@ -10586,3 +10586,36 @@ def test_two_scaled_float32_symmetric_matrices_compare_their_rounded_values():
     assert not np.asarray(X != V).any()
     W = pc.symmetric(np.array([[-3.0, -1.0], [-1.0, 2.0]], np.float32)) * 1e-300
     assert np.asarray(pc.symmetric(np.zeros((2, 2), np.int8)) == W).all()
+
+
+def test_value_bounds_of_a_closure_with_a_nan_diagonal_are_none():
+    # VERIFY 215: (C + C.T) * inf holds nan on its diagonal (0 * inf); its bounds were (inf, inf).
+    C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    with np.errstate(all="ignore"):
+        for k in (np.inf, -np.inf):
+            R = (C + C.T) * k
+            assert np.isnan(np.asarray(R)).any()
+            assert R.value_bounds is None
+            assert np.isnan(pc.max(R)) and np.isnan(pc.min(R))
+
+
+def test_a_view_whose_factor_leaves_the_range_reduces_and_multiplies_its_values():
+    # VERIFY 195: the factor was applied once to a sum or product of the stored values (a BLAS
+    # alpha): column sums of 1e10 * [[-1e300], [1e300]] were 0 (values -inf + inf: nan),
+    # (0 * M) @ (0 * M) nan, 1e-300 * M @ B inf, max of M * 0 with -inf 0, T * inf sums inf.
+    with np.errstate(all="ignore"):
+        V = pc.matrix(np.array([[-1e300, 1.0], [1e300, 2.0]])) * 1e10
+        e = np.asarray(V)
+        for ax in (0, 1):
+            assert np.array_equal(np.asarray(V.sum(axis=ax)), e.sum(axis=ax), equal_nan=True)
+        Z = pc.matrix(np.array([[-np.inf, 1.0], [2.0, 3.0]])) * 0.0
+        assert np.isnan(pc.max(Z)) and np.isnan(pc.min(Z))
+        B = pc.matrix(np.full((2, 2), 1e300))
+        assert np.asarray((0 * B) @ (0 * B)).tolist() == [[0.0, 0.0], [0.0, 0.0]]
+        W, D = 1e-300 * B, pc.matrix(np.array([[1e10, 0.0], [0.0, 1.0]]))
+        assert np.allclose(np.asarray(W @ D), np.asarray(W) @ np.asarray(D))
+        T = pc.TriangularMatrix(3, has_diagonal=True)
+        T[0, 0], T[0, 1], T[1, 1] = 1.0, 2.0, -1.0
+        R = T * np.inf
+        for ax in (0, 1):
+            assert np.array_equal(np.asarray(R.sum(axis=ax)), np.asarray(R).sum(axis=ax), equal_nan=True)

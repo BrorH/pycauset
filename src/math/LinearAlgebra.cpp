@@ -1488,7 +1488,8 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     }
     // A half / single view's values are rounded products (VERIFY 38): not the factor as alpha
     // (1e300 * A of float32 is +-inf; its axis sums were 1e300 * the sums, VERIFY 109 / 120).
-    if (view_rounds_values(m)) return dense_gemv_rule(*write_out(m), v);
+    // A float64 / complex128 view whose factor takes its values out of range likewise (195).
+    if (view_rounds_values(m) || view_leaves_range(m)) return dense_gemv_rule(*write_out(m), v);
     if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
         return dense_gemv_rule(m, *as_vector(write_out(*rv), false));
     std::unique_ptr<VectorBase> out;
@@ -1641,6 +1642,11 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             }
         }
     }
+    // A structured view whose factor takes its values out of range (T * inf: nan at its stored
+    // zeros, 0 at the structural ones; row sums were inf where the values give nan): its values
+    // first, class kept (VERIFY 195; dense views: dense_gemv_rule).
+    if (m.get_structure() != Structure::DENSE && !m.is_subview() && view_leaves_range(m))
+        return matrix_vector_multiply(*convert(m, m.get_data_type(), Keep::Structure), v);
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto out = closure_int_matvec(m, v)) return out;
@@ -1735,6 +1741,12 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
                 return out;
             }
         }
+    }
+    // A structured view whose factor takes its values out of range: its values first (as
+    // matrix_vector_multiply; column sums of T * inf, VERIFY 195).
+    if (m.get_structure() != Structure::DENSE && !m.is_subview() && view_leaves_range(m)) {
+        auto out = vector_matrix_multiply(v, *convert(m, m.get_data_type(), Keep::Structure));
+        return out;
     }
     // Dense float / complex: v @ M = M^T v, one ?gemv on the transposed view (O(1)).
     if (m.get_structure() == Structure::DENSE && !m.is_subview() && lazy_float(m.get_data_type()) &&
@@ -2248,6 +2260,31 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
         if (composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
             return dispatch_matmul(*write_out(a), *write_out(b), std::move(saveas));
+        // A view whose factor takes its stored values out of range (0 * M of 1e300: (0 * M) @
+        // (0 * M) was nan, the values' product 0; VERIFY 195): its values, class kept.
+        // (Not for a pending product: its factor goes to the reordered product's vector side.)
+        if (!pending_product_view(a) && !pending_product_view(b)) {
+            // Or a factor carried through a product of stored values that leaves the range on its
+            // own (1e-300 * M of 1e300 times B of 1e10: M B is inf, the values' product 1e10).
+            auto carried = [](const MatrixBase& m) {
+                const std::complex<double> f = m.get_scalar();
+                return f != std::complex<double>(1.0, 0.0) && f != std::complex<double>(-1.0, 0.0);
+            };
+            bool la = view_leaves_range(a), lb = view_leaves_range(b);
+            if (!la && !lb && (carried(a) || carried(b))) {
+                const auto sa = stored_magnitudes(a, true), sb = stored_magnitudes(b, true);
+                if (sa && sb && sa->hi > 0 && sb->hi > 0 &&
+                    (sa->hi * sb->hi * static_cast<double>(std::max<uint64_t>(a.cols(), 1)) >
+                         std::numeric_limits<double>::max() / 4 ||
+                     sa->lo * sb->lo < std::numeric_limits<double>::min()))
+                    la = carried(a), lb = carried(b);
+            }
+            if (la || lb) {
+                const std::unique_ptr<MatrixBase> wa = la ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
+                const std::unique_ptr<MatrixBase> wb = lb ? convert(b, b.get_data_type(), Keep::Structure) : nullptr;
+                return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+            }
+        }
         // A half / single view's values are rounded products (VERIFY 38): its own values, not the
         // factor carried to the product (as for the matrix-vector rule).
         const bool ra = view_rounds_values(a), rb = view_rounds_values(b);
