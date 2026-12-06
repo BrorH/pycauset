@@ -140,5 +140,18 @@ def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
     if any(isinstance(v, complex) for v in values):
         return "complex_float64"
     if all(isinstance(v, int) for v in values):
-        return "int32"
+        return python_int_dtype(min(values), max(values))
     return "float64"
+
+
+def python_int_dtype(lo: int, hi: int) -> str:
+    """The dtype of Python integers in [lo, hi]: int32 (PyCauset's default integer), widened to
+    int64 or uint64 when a value needs it, as NumPy's (2**40 raised OverflowError, VERIFY 8);
+    beyond uint64 NumPy's OverflowError."""
+    if -(2**31) <= lo and hi < 2**31:
+        return "int32"
+    if -(2**63) <= lo and hi < 2**63:
+        return "int64"
+    if lo >= 0 and hi < 2**64:
+        return "uint64"
+    raise OverflowError(f"Python integer {hi if hi >= 2**63 else lo} out of bounds for int64 and uint64")

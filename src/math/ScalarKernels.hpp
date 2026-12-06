@@ -216,7 +216,17 @@ struct TypedReader {
     // into the same complex type, finite factors).
     std::complex<double> cf{1.0, 0.0};
     bool cj = false;
-    In operator()(uint64_t i, uint64_t j) const { return scale(m.get(i, j)); }
+    // A Hermitian / skew-Hermitian source: its diagonal under the view is hermitian_diagonal's
+    // (real, imaginary), as every reader gives it: `2 * H + 0` with inf on the diagonal was
+    // inf + nan i, where the export is inf + 0i (VERIFY 110).
+    int herm = 0;  // 0 none, 1 Hermitian, 2 skew-Hermitian
+    In operator()(uint64_t i, uint64_t j) const {
+        if constexpr (is_std_complex_v<In>) {
+            if (herm != 0 && i == j && complex_view())
+                return static_cast<In>(hermitian_diagonal(view_value(m.get(i, j), cf, cj), cf, herm == 2));
+        }
+        return scale(m.get(i, j));
+    }
     bool complex_view() const { return is_std_complex_v<In> && (cj || cf != std::complex<double>(1.0, 0.0)); }
     // A stored value through the factor (the logical value of an untransposed stored element).
     In scale(In v) const {
@@ -236,9 +246,16 @@ struct TypedReader {
     void view_rows(In* raw, uint64_t r0, uint64_t r1, uint64_t cols, bool anti) const {
         if constexpr (is_std_complex_v<In>) {
             if (!complex_view()) return;
+            // (The stored diagonal before the view, for the Hermitian rule.)
+            std::vector<In> d;
+            if (herm != 0)
+                for (uint64_t i = r0; i < r1 && i < cols; ++i) d.push_back(raw[(i - r0) * cols + i]);
             complex_view_span(raw, (r1 - r0) * cols, cf, cj);
             if (anti)
                 for (uint64_t i = r0; i < r1 && i < cols; ++i) raw[(i - r0) * cols + i] = In(0);
+            if (herm != 0)
+                for (uint64_t i = r0; i < r1 && i < cols; ++i)
+                    raw[(i - r0) * cols + i] = static_cast<In>(hermitian_diagonal(view_value(d[i - r0], cf, cj), cf, herm == 2));
         }
     }
 };
@@ -341,6 +358,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     if constexpr (is_std_complex_v<In>) {
         read.cf = a.get_scalar();
         read.cj = a.is_conjugated();
+        read.herm = a.get_structure() == Structure::HERMITIAN ? 1 : a.get_structure() == Structure::SKEW_HERMITIAN ? 2 : 0;
     }
     [[maybe_unused]] const bool anti_src = a.get_structure() == Structure::ANTISYMMETRIC;
 

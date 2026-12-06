@@ -612,12 +612,20 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         const Structure st = m.get_structure();
         if (st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return false;
         if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return true;
-        // The typed diagonal reader (the element accessor counts as the generic path).
-        std::vector<std::complex<double>> d(std::min(m.rows(), m.cols()));
-        if (!read_diagonal(m, d.data())) return true;  // not read in bulk: the row reader decides
-        for (const auto& z : d)
-            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return true;
-        return false;
+        // The stored diagonal (raw: under the view a factor 0 had made inf 0, and the bulk sum
+        // below gave 0 * inf = nan for `0 * H`, VERIFY 110).
+        return visit_matrix(m, [&](const auto& typed) -> bool {
+            using T = std::decay_t<decltype(typed.get(0, 0))>;
+            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+                for (uint64_t i = 0; i < std::min(m.rows(), m.cols()); ++i) {
+                    const T z = typed.get(i, i);
+                    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return true;
+                }
+                return false;
+            } else {
+                return true;  // the row reader decides
+            }
+        });
     }();
     if ((dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) && !hermitian_nonfinite) {
         const bool cj = m.is_conjugated();

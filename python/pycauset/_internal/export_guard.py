@@ -120,9 +120,16 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
         # The constructors' parser, then the export map: to_numpy(dtype="int") was int64 while
         # zeros(dtype="int") is int32, and "complex16" raised.
         name = _dtypes.normalize_dtype(dtype, np_module=np)
-        if name is None:
-            raise TypeError(f"unsupported dtype: {dtype!r}")
-        target = np.dtype(_dtypes.NUMPY_EXPORT[name])
+        if name is not None:
+            target = np.dtype(_dtypes.NUMPY_EXPORT[name])
+        else:
+            # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
+            # structured): NumPy's astype of the export decides (it raised "unsupported dtype",
+            # VERIFY 178).
+            try:
+                target = np.dtype(dtype)
+            except TypeError:
+                raise TypeError(f"unsupported dtype: {dtype!r}") from None
     if target is not None and not allow_huge:
         # The converted array exists next to the exported one: both count (only the export did).
         shape = _safe_shape(obj)

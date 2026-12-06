@@ -21,7 +21,8 @@ System]]. Every block runs as written.
 * **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`; the first such
   call emits a `PyCausetDTypeWarning`. `bool * bool` stays bool, as in NumPy.
 * **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
-  `int`, and `uint` is `uint32`); NumPy uses `int64` (`uint64`). Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
+  `int`, and `uint` is `uint32`), widened to `int64` or `uint64` when a value needs it; NumPy
+  uses `int64` (`uint64`). Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
 * **`float32` with `float64` stays `float32`**, and `complex64` with `float64`, or `complex128`
   with `float32`, is `complex64`, with a `PyCausetDTypeWarning`; NumPy widens (`complex128`). The same for a NumPy `float32` scalar:
   `float64 M * np.float32(2)` is `float32`. Half precision (`float16`, `complex_float16`) with a
@@ -91,6 +92,11 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
   broadcasts both to `(1, n)`).
 * **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
   `np.asarray(M)` first.
+* **`M.dtype` is PyCauset's dtype name**, a string such as `"float64"` or `"complex_float32"`, not
+  a `numpy.dtype`: `np.dtype(M.dtype)` works for the real dtypes only, and `np.result_type(M)`
+  raises. NumPy's dtype of the values is `np.asarray(M).dtype`. An export to a dtype PyCauset does
+  not store (`np.asarray(M, dtype=object)`, `longdouble`, strings) is NumPy's `astype` of the
+  export.
 * **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
   `TypeError`, and so do the comparisons (`v == [1, 2, 3]`: NumPy compares element-wise, and
   Python's fallback would compare identities); `pc.add(A, [1, 2])` works.

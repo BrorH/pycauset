@@ -303,7 +303,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                     len({len(r) for r in source}) == 1:
                 name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
                     "bool" if kinds == {bool} else "complex_float64" if complex in kinds
-                    else "int32" if kinds <= {int, bool} else "float64")
+                    else _dtypes.python_int_dtype(min(map(min, source)), max(map(max, source)))
+                    if kinds <= {int, bool} else "float64")
                 if name in _matrix_api._NUMPY_DTYPE:
                     return _matrix_api.Matrix(_np.array(source, dtype=_matrix_api._NUMPY_DTYPE[name]), dtype=name,
                                               **kwargs)

@@ -10019,7 +10019,9 @@ def test_astype_uint64_keeps_values_from_two_to_the_63():
     """VERIFY 164: astype("uint64") of float and complex values in [2^63, 2^64) gave 2^63 (the
     integer kernels compute uint64 in int64, which saturates). Values in range only: NumPy's own
     out-of-range results differ between platforms."""
-    v = np.array([1e19, 2.0**63 + 2048, 1.8e19, 2.0**63, 5.0, 0.0, 3.75, 2.0**64 - 4096])
+    # (2^64 - 2^41: below 2^64 in float32 too, whose spacing there is 2^40; 2^64 - 4096 rounded to
+    # 2^64, out of range, where NumPy gives 0 on Linux and 2^63 on Windows.)
+    v = np.array([1e19, 2.0**63 + 2048, 1.8e19, 2.0**63, 5.0, 0.0, 3.75, 2.0**64 - 2.0**41])
     a = np.zeros((4, 4))
     a[np.triu_indices(4)] = np.concatenate([v, v[:2]])
     want = a.astype(np.uint64)
@@ -10206,3 +10208,42 @@ def test_buffers_keep_their_dtype():
         assert v.dtype == dt and np.asarray(v).tolist() == np.asarray(src).tolist()
         assert pc.array(src).dtype == dt
     assert pc.matrix(memoryview(np.ones((2, 2), np.float32))).dtype == "float32"
+
+
+def test_export_to_a_numpy_only_dtype_is_numpys_astype():
+    # VERIFY 178: object / longdouble / string / datetime / structured targets raised "unsupported dtype".
+    M = pc.matrix(np.arange(6.0).reshape(2, 3))
+    A = np.asarray(M)
+    for d in (object, np.longdouble, "U10", "S5", "datetime64[s]", [("a", "f8")]):
+        r = np.asarray(M, dtype=d)
+        assert r.dtype == np.dtype(d) and r.tolist() == A.astype(d).tolist()
+    assert pc.to_numpy(M, dtype=object).dtype == object
+    with pytest.raises(TypeError):
+        np.asarray(M, dtype="nonsense")
+
+
+def test_python_integer_lists_widen_when_a_value_needs_it():
+    # VERIFY 8: lists of Python ints were int32 and raised OverflowError from 2**31.
+    assert pc.matrix([[1, 2]]).dtype == "int32" and pc.vector([1, 2]).dtype == "int32"
+    for data, dt in (([2**40, 1], "int64"), ([-(2**63), 1], "int64"), ([2**63, 1], "uint64"), ([True, 2**33], "int64")):
+        for X in (pc.matrix([data]), pc.vector(data), pc.diag(data)):
+            assert X.dtype == dt
+        assert np.asarray(pc.vector(data)).tolist() == [int(v) for v in data]
+    with pytest.raises(OverflowError):
+        pc.matrix([[2**64, 1]])
+
+
+def test_a_scaled_hermitian_with_inf_on_the_diagonal_reads_one_way_by_every_route():
+    # VERIFY 110: the scalar and packed element-wise kernels and the bulk sum multiplied the
+    # diagonal as a complex product (inf + nan i; 0 * inf = nan) where the export applies the
+    # Hermitian rule (real diagonal; a zero part of the factor gives a zero part).
+    a = np.array([[np.inf, 1 + 1j, 0], [1 - 1j, 2, 0], [0, 0, 1]])
+    with np.errstate(all="ignore"):
+        for H in (pc.hermitian(a), pc.hermitian(a.astype(np.complex64))):
+            for k in (2.0, 0.0, -1.5):
+                V = k * H
+                E = np.asarray(V)
+                for R in (V + 0, V.copy(), pc.materialize(V), 2 + V - 2):
+                    np.testing.assert_array_equal(np.asarray(R), E)
+                np.testing.assert_array_equal(np.asarray(V + V), E + E)
+                assert V.sum() == E.sum() or (np.isnan(V.sum()) and np.isnan(E.sum()))

@@ -1015,6 +1015,28 @@ namespace {
                     });
                     diagonal_slots([&](const T& v) { return viewed_as<T>(v, fa, ca); },
                                    [&](const T& v) { return viewed_as<T>(v, fb, cb); });
+                    // A Hermitian / skew-Hermitian operand's diagonal under its view is real
+                    // (imaginary): hermitian_diagonal, as every reader gives it (2 H + 2 H with inf
+                    // on the diagonal was inf + nan i, the export inf + 0i; VERIFY 110).
+                    if constexpr (is_std_complex_v<T> && requires { res_c->get_row_offset(0); }) {
+                        auto kind = [](Structure st) {
+                            return st == Structure::HERMITIAN ? 1 : st == Structure::SKEW_HERMITIAN ? 2 : 0;
+                        };
+                        const int ha = kind(st_a), hb = kind(st_b);
+                        if (ha != 0 || hb != 0) {
+                            auto diag = [](const T& v, std::complex<double> f, bool c, Structure st, int h) -> T {
+                                if (st == Structure::ANTISYMMETRIC) return T(0);
+                                if (h == 0) return viewed_as<T>(v, f, c);
+                                return static_cast<T>(hermitian_diagonal(view_value(v, f, c), f, h == 2));
+                            };
+                            for (uint64_t i = 0; i < rows; ++i) {
+                                const uint64_t k = res_c->get_row_offset(i) / sizeof(T);
+                                z[k] = st_r == Structure::ANTISYMMETRIC
+                                           ? T(0)
+                                           : static_cast<T>(op(diag(x[k], fa, ca, st_a, ha), diag(y[k], fb, cb, st_b, hb)));
+                            }
+                        }
+                    }
                     return true;
                 }
                 return false;
