@@ -48,6 +48,11 @@ public:
     // another thread (a reference kept nothing alive).
     std::shared_ptr<MemoryMapper> shared_mapper() const { return mapper_; }
 
+    // Take another storage of the same bytes' layout: the one a write through a view of this
+    // object's storage made when it copied it on write (a vector's selection written through its
+    // 1 x n row, bind_vector.cpp). Other holders of the old storage keep it.
+    void adopt_storage(std::shared_ptr<MemoryMapper> mapper);
+
     // --- Metadata Accessors ---
 
     std::complex<double> get_scalar() const { return scalar_; }

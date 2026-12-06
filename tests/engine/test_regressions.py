@@ -9461,8 +9461,8 @@ def test_a_refused_vector_write_changes_nothing():
         v[:] = [1, 2, 300, 4]
     assert np.array_equal(np.asarray(v), np.zeros(4))
     w = pc.vector(np.zeros(4, np.int32))
-    with pytest.raises(ValueError):
-        w[:] = np.array([1.5, 2, np.inf, 4])
+    with pytest.raises(ValueError):  # a list converts element by element (an array casts as NumPy's astype)
+        w[:] = [1.5, 2, np.inf, 4]
     assert np.array_equal(np.asarray(w), np.zeros(4))
     u = pc.vector(np.arange(4, dtype=np.int32)) * 2
     with pytest.raises(OverflowError):
@@ -10247,3 +10247,43 @@ def test_a_scaled_hermitian_with_inf_on_the_diagonal_reads_one_way_by_every_rout
                     np.testing.assert_array_equal(np.asarray(R), E)
                 np.testing.assert_array_equal(np.asarray(V + V), E + E)
                 assert V.sum() == E.sum() or (np.isnan(V.sum()) and np.isnan(E.sum()))
+
+
+def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
+    # VERIFY 180-182: vector writes went element by element (5-9x slower than now), a transposed
+    # vector's fancy write with index arrays of mismatched lengths wrote some values before
+    # raising, and `v.T[[0], j] = [False]` on bool stored True.
+    vt = pc.vector([1.0, 2.0, 3.0, 4.0]).T
+    with pytest.raises((IndexError, ValueError)):
+        vt[np.array([0, 0, 0]), np.array([1, 3])] = -1.0
+    assert np.asarray(vt).tolist() == [[1.0, 2.0, 3.0, 4.0]]
+    for key, rhs in ((([0], 2), [False]), (([0, 0], 2), [False, False]), ((np.array([0]), 2), np.array([False]))):
+        bt = pc.vector([True, True, True]).T
+        bt[key] = rhs
+        assert np.asarray(bt).tolist() == [[True, True, False]]
+    it = pc.vector(np.zeros(3, np.int8)).T
+    it[[0, 0], 2] = [5, 7]
+    assert np.asarray(it).tolist() == [[0, 0, 7]]
+    rng = np.random.default_rng(5)
+    for dt in ("float64", "int32", "bool", "complex_float64", "float16"):
+        npdt = {"complex_float64": "complex128"}.get(dt, dt)
+        a = rng.integers(0, 9, 37).astype(npdt)
+        v = pc.vector(a.copy(), dtype=dt)
+        keep, T, s = v.copy(), v.T, 2 * v
+        before = np.asarray(keep).copy()
+        for key, val in ((slice(3, 30, 4), 1), (np.array([5, -1, 5]), [2, 3, 4]), (a > 4, 0),
+                         ((Ellipsis, slice(None, 6)), np.arange(6) % 2), (slice(None, None, -3), 7)):
+            a[key] = val
+            v[key] = val
+            np.testing.assert_array_equal(np.asarray(v), a)
+        for X, E in ((keep, before), (T, before.reshape(1, -1)), (s, 2 * before)):
+            np.testing.assert_array_equal(np.asarray(X), E)
+    w = 2.5 * pc.vector([1.0, 2.0, 3.0])
+    w[0:2] = 1.0
+    assert np.asarray(w).tolist() == [1.0, 1.0, 7.5]
+    c = pc.vector([1 + 1j, 2]).conj()
+    c[1:] = [3j]
+    assert np.asarray(c).tolist() == [1 - 1j, 3j]
+    t = pc.vector([1.0, 2.0, 3.0]).T
+    t[0, 1:] = [8.0, 9.0]
+    assert np.asarray(t).tolist() == [[1.0, 8.0, 9.0]] and t.shape == (1, 3)

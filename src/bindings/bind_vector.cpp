@@ -225,9 +225,61 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     return py::cast(out);
 }
 
+// A dense vector's selection written through its 1 x n row (the matrix's bulk writes: one pass
+// over the storage, NumPy's broadcasting, casts and warnings, all or nothing). The vector wrote
+// element by element through Python objects: 50-80x NumPy (`v[:] = x` of 2e7 float64 1.7 s,
+// VERIFY 182). The row shares the vector's storage, so its write copies it (copy on write) and
+// the vector takes the written copy. False: not this case (a unit vector, a short bool buffer).
+inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py::object& value) {
+    using namespace pycauset_bindings::indexing;
+    if (v.get_structure() != pycauset::Structure::VECTOR || v.size() == 0) return false;
+    // One element: the element path (through the row, copy on write would copy the vector).
+    if (v.is_transposed()) {
+        const ParsedIndex p = parse_matrix_subscript(normalize_mask_key(key, 1, v.size()), 1, v.size());
+        if (p.rows.is_scalar && p.cols.is_scalar) return false;
+    } else if (vector_key(v, key).is_scalar) {
+        return false;
+    }
+    py::object k = key;
+    if (!v.is_transposed()) {
+        // The vector's own key (`...` stands for no axis) as the row's column key.
+        if (py::isinstance<py::tuple>(key)) {
+            py::list parts;
+            bool ellipsis = false;
+            for (const auto& item : key.cast<py::tuple>()) {
+                if (item.is(py::ellipsis())) {
+                    if (ellipsis) throw py::index_error("an index can only have a single ellipsis ('...')");
+                    ellipsis = true;
+                    continue;
+                }
+                parts.append(item);
+            }
+            if (parts.size() > 1) throw py::index_error("too many indices for a vector: it is 1-dimensional");
+            k = parts.size() == 1 ? py::object(parts[0]) : py::object(py::slice(py::none(), py::none(), py::none()));
+        } else if (key.is(py::ellipsis())) {
+            k = py::slice(py::none(), py::none(), py::none());
+        }
+        // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
+        if (py::isinstance<py::array>(value) || py::isinstance<MatrixBase>(value)) {
+            const py::tuple shape = value.attr("shape");
+            if (shape.size() > 1 && shape[0].cast<int64_t>() != 1)
+                throw py::value_error("could not broadcast a " + std::to_string(shape.size()) + "-D value into a vector selection");
+        }
+        k = py::make_tuple(0, k);
+    }
+    vector_fold_value_view(v);
+    auto row = pycauset::as_row_matrix(v);
+    if (row->shared_mapper() != v.shared_mapper()) return false;
+    row->set_transposed(false);
+    matrixbase_setitem_dispatch(*row, k, value);
+    if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
+    return true;
+}
+
 // v[key] = value: a scalar, or an array-like with one entry per selected element (or one).
 inline void vector_setitem(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
+    if (!(PyLong_Check(key.ptr()) && !v.is_transposed()) && vector_setitem_as_row(v, key, value)) return;
     SliceInfo s;
     if (v.is_transposed()) {
         // The (1, n) row's key (the row part checked against one row), written into the vector

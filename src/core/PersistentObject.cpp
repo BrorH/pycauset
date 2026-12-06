@@ -66,6 +66,13 @@ static bool place_in_ram(uint64_t bytes) {
            (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes));
 }
 
+void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
+    if (!mapper || (mapper_ && mapper->get_data_size() != mapper_->get_data_size()))
+        throw std::logic_error("adopt_storage: a storage of another size");
+    mapper_ = std::move(mapper);
+    accelerator_.reset();
+}
+
 void PersistentObject::copy_storage_now() {
     const size_t size = mapper_->get_data_size();
     const bool use_ram = place_in_ram(size);
