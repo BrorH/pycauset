@@ -1,0 +1,113 @@
+#pragma once
+// Indexing kernels: the elements an integer-array, slice or mask subscript selects, read or
+// written in one pass over the storage (A[rows, cols], A[r, c] paired, A[i, cols], A[mask], and
+// their assignments). The bindings parse the key (src/bindings/matrix_indexing.hpp) and call
+// these. Element by element through get() / set() (a copy-on-write check and a storage-version
+// bump per write), B[idx] of a 200 x 200 float64 took 127 us (NumPy 3.6) and B[B > 0] 1.5 ms
+// (NumPy 0.16).
+//
+// Positions are in range (the bindings check them; the kernels check again and throw
+// std::out_of_range), in any order, repeats allowed. A dense matrix is read at its storage
+// (window and transposition applied, its factor and conjugation kept on the result: a copy of
+// stored values is still a view of them). Other classes are read by the typed row reader
+// (math/ViewRead.hpp), the view folded in. A function returns null (false) for a class it does
+// not read; the caller then reads element by element.
+//
+// Threads and the GIL. Every engine object is touched on the calling thread: the dynamic casts,
+// the new result, ensure_unique (the write gate, which can replace the storage), the storage
+// pins (shared_mapper) and the data pointers. Only a gather's loop over those raw pointers goes
+// through `run` (LoopRunner), which the bindings use to release the GIL around a large loop, so
+// another Python thread using the same object never races a std::shared_ptr member; a write keeps
+// the GIL (scatter_dense says why). Loops are scheduled by ParallelBlocks (core/ParallelUtils.hpp),
+// the one rule of the copy kernels.
+#include <cstdint>
+#include <memory>
+#include <span>
+
+#include "pycauset/core/BufferPool.hpp"
+
+namespace pycauset {
+
+class MatrixBase;
+class VectorBase;
+
+// Runs loop(ctx) once, `work` elements of copying: loop touches raw pointers only (no engine or
+// Python object). The bindings release the GIL around a large one. Null: called as it is.
+using LoopRunner = void (*)(uint64_t work, void (*loop)(const void* ctx), const void* ctx);
+
+using Positions = std::span<const uint64_t>;
+
+// A DenseMatrix's elements at rows x cols as a new dense matrix (rows.size() x cols.size()) of
+// its dtype, a's factor and conjugation kept. A row-major source is copied a row at a time
+// (memcpy for contiguous columns, a bit matrix's contiguous columns by window_copy); a transposed
+// one in 32 x 32 tiles (bits: 64 rows x 64 columns, a tile owning its words). Null when `a` is not
+// a DenseMatrix.
+std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Positions cols, LoopRunner run = nullptr);
+
+// out[k] = a(rows[k], cols[k]) for k < count, where an axis of one position repeats it (a fixed
+// row: A[i, cols]; a fixed column: A[rows, j]; a length-1 index array paired with a longer one;
+// a mask's positions). A new dense vector of a's dtype with a's view kept; an integer factor is
+// folded in (wrapping, the view rule's integer case: the vector readers take no integer factor).
+// Null when `a` is not a DenseMatrix.
+std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions rows, Positions cols, uint64_t count,
+                                                LoopRunner run = nullptr);
+
+// Any class the typed row reader reads (rows_readable): the logical values (view folded in) at
+// rows x cols, each selected row read once. As a dense matrix (rows.size() x cols.size()), or with
+// `flat` a vector of rows.size() * cols.size() values (A[i, cols]). The row reader works on the
+// engine objects, so this runs on the calling thread's terms (no LoopRunner: the GIL stays held).
+// Null when the reader cannot read `a`.
+std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols);
+std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols);
+
+// A 2-D boolean mask, rows x cols, row-major: bit-packed rows (`words`, `word_stride` words a
+// row: a plain DenseMatrix<bool>'s storage) or one byte per element (`bytes`, `byte_stride`
+// bytes a row: a NumPy bool array). Exactly one of the two is set. The caller keeps it alive.
+struct MaskRows {
+    const uint64_t* words = nullptr;
+    uint64_t word_stride = 0;
+    const uint8_t* bytes = nullptr;
+    uint64_t byte_stride = 0;
+    uint64_t rows = 0;
+    uint64_t cols = 0;
+};
+
+// The set positions of a mask in row-major order (NumPy's a[mask] order): a byte mask packed into
+// words without a branch, a popcount per row, then each row's positions by count-trailing-zeros
+// into its slice (rows in parallel for a large mask). Uninitialised pooled storage, 16 bytes a
+// position: no zero fill of what is written next.
+struct MaskPositions {
+    std::unique_ptr<core::PoolScratch<uint64_t>> row_buf, col_buf;
+    uint64_t count = 0;
+    Positions rows() const { return {row_buf->get(), count}; }
+    Positions cols() const { return {col_buf->get(), count}; }
+};
+MaskPositions mask_positions(const MaskRows& mask, LoopRunner run = nullptr);
+
+// The right-hand side of a scatter: a plain DenseMatrix of the target's dtype (broadcast as
+// NumPy: an axis of length 1 repeats; `as_column`: a 1 x n value runs down a column target,
+// A[rows, j] = v), or `scalar`, one T (a bool for bits) for every position.
+struct ScatterValues {
+    const MatrixBase* matrix = nullptr;
+    const void* scalar = nullptr;
+    bool as_column = false;
+};
+
+// a[rows, cols] = values for a DenseMatrix whose view is folded (factor 1, not conjugated: the
+// caller folds it, as every write). Grid targets rows x cols, or with `paired` the positions
+// (rows[k], cols[k]) (an axis of one position repeats). The caller has checked the broadcast.
+// ensure_unique once (the write gate: copy on write, the derived-value cache), then pointer
+// writes. Repeated positions keep the last value, as NumPy: in order on one thread unless the
+// positions cannot repeat (increasing row positions of a grid, increasing paired positions such
+// as a mask's), which go in parallel; bit targets on one thread. False when `a` is not a
+// DenseMatrix.
+//
+// A write keeps the caller's locks (no LoopRunner: the bindings hold the GIL throughout). With
+// the GIL released, another Python thread could take a view of the storage being written (a view
+// shares it until a write separates them: copy on write), and the rest of the loop would change
+// that view, an object the write does not own. A gather writes only its own new result, so its
+// loop can run unlocked: a writer of the source meanwhile copies first (the gather's pin is a
+// second owner).
+bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values);
+
+}  // namespace pycauset

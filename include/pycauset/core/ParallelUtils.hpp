@@ -214,4 +214,37 @@ void ParallelForRange(size_t start, size_t end, Func func, size_t block) {
     });
 }
 
+// Below this many elementary steps (an element copied, a bit word shifted counts 8) a loop runs
+// on the calling thread: a pool hand-off (~10-20 us, a worker waking 25-35 us later) costs more.
+inline constexpr size_t kParallelBlocksWork = size_t{1} << 17;
+
+// func(begin, end) over [0, n) items of about `work_per_item` elementary steps each: the one
+// scheduling rule of the copy kernels (indexing's gathers and scatters, window copies). On the
+// calling thread when the whole loop is under kParallelBlocksWork steps (or one item, one thread,
+// a pool worker); otherwise in max(32, 4 x threads) blocks (at most n) handed out dynamically,
+// the calling thread taking blocks too. The decision is on the total work, not on the item count:
+// ParallelFor runs inline below 32 items, so 16 heavy items (a 2,000-row transpose in 128-row
+// tiles) or rows blocked 2^14 elements a block stayed on one thread. func(begin, end) is called
+// from several threads at once on disjoint ranges.
+template <typename Func>
+void ParallelBlocks(size_t n, size_t work_per_item, Func func) {
+    if (n == 0) return;
+    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
+    const size_t w = std::max<size_t>(work_per_item, 1);
+    // n * w < kParallelBlocksWork, without the product (it can overflow).
+    const bool small_work = n < 2 || (w < kParallelBlocksWork && n < (kParallelBlocksWork + w - 1) / w);
+    if (small_work || threads == 1 || ThreadPool::on_worker_thread()) {
+        func(size_t{0}, n);
+        return;
+    }
+    const size_t blocks = std::min(n, std::max<size_t>(32, 4 * threads));
+    const size_t block = (n + blocks - 1) / blocks;
+    const size_t count = (n + block - 1) / block;
+    const auto body = [&](size_t b) {
+        const size_t begin = b * block;
+        func(begin, std::min(n, begin + block));
+    };
+    detail::parallel_for_chunks(0, count, threads, &detail::run_chunk<decltype(body)>, &body);
+}
+
 } // namespace pycauset

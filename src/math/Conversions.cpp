@@ -26,6 +26,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
@@ -848,6 +849,39 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
 template <typename Tag, typename X>
 const X& dependent_on(Tag, const X& x) { return x; }
 
+// window_copy's rows of a non-bit dtype T, into z (rows.size() x width): groups of 16 output
+// rows, the source rows read whole in T by the class's row reader (as one tile when they are
+// consecutive: a transposed matrix's rows are gathers), into one pooled buffer a block (a
+// std::vector a group: S[idx] of a 200 symmetric matrix 14-25 us, NumPy 3). ParallelBlocks' rule:
+// inline below 2^17 elements read. False when the reader declines. (A function template, not a
+// lambda in window_copy's generic one: CLAUDE.md's MSVC rule.)
+template <typename T>
+bool window_rows(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0, uint64_t width, T* z) {
+    const uint64_t nr = rows.size(), cols = a.cols();
+    std::atomic<bool> ok{true};
+    const size_t groups = static_cast<size_t>((nr + 15) / 16);
+    ParallelBlocks(groups, 16 * cols, [&](size_t g0, size_t g1) {
+        const core::PoolScratch<T> buf(16 * cols);
+        for (size_t g = g0; g < g1; ++g) {
+            const uint64_t k0 = 16 * g, k1 = std::min<uint64_t>(nr, k0 + 16);
+            bool run = true;
+            for (uint64_t k = k0 + 1; k < k1; ++k) run = run && rows[k] == rows[k0] + (k - k0);
+            if (run && !tile::read_tile<T>(a, rows[k0], rows[k0] + (k1 - k0), buf.get())) {
+                ok = false;
+                return;
+            }
+            for (uint64_t k = k0; k < k1; ++k) {
+                if (!run && !tile::read_tile<T>(a, rows[k], rows[k] + 1, buf.get())) {
+                    ok = false;
+                    return;
+                }
+                std::memcpy(z + k * width, buf.get() + (run ? (k - k0) * cols : 0) + c0, width * sizeof(T));
+            }
+        }
+    });
+    return ok;
+}
+
 // The stored region of a (view applied) copied into a new matrix of structure s in a's dtype.
 // Exact for every dtype: one typed read into a plain dense copy (none when a is plain dense
 // already), then whole stored rows copied (memcpy; bit rows shifted into place). Entries outside
@@ -879,26 +913,34 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
         auto out = std::make_unique<DenseMatrix<bool>>(nr, width, std::string());
         uint64_t* ow = out->data();
         const uint64_t os = out->stride_bytes() / 8, nw = (width + 63) / 64;
-        ParallelFor(0, nr, [&](size_t k) {
-            const uint64_t i = rows[k];
-            const uint64_t* w;
-            uint64_t fc, len;
-            if (tri) {
-                w = tri->data() + tri->get_row_offset(i) / 8;
-                fc = tri->first_col(i);
-                len = tri->row_bits(i);
-            } else {
-                w = den->data() + i * (den->stride_bytes() / 8);
-                fc = 0;
-                len = den->cols();
-            }
-            const uint64_t sw = (len + 63) / 64;
-            uint64_t* o = ow + k * os;
-            for (uint64_t q = 0; q < nw; ++q) {
-                const uint64_t c = c0 + 64 * q;
-                uint64_t v = c >= fc ? bits64_at(w, sw, c - fc) : (fc - c < 64 ? bits64_at(w, sw, 0) << (fc - c) : 0);
-                if (const uint64_t left = width - 64 * q; left < 64) v &= (uint64_t{1} << left) - 1;
-                o[q] = v;
+        // A word shifted into place counts 8 steps of ParallelBlocks' rule (2^14 words inline):
+        // a row a task handed every copy of 32 rows or more to the pool (C[idx] of a 200 causal
+        // matrix 62 us, NumPy 3), blocks of 8K words left 2,500-4,096 row copies on one thread.
+        const uint64_t* tri_words = tri ? tri->data() : nullptr;
+        const uint64_t* den_words = den ? den->data() : nullptr;
+        const uint64_t den_stride = den ? den->stride_bytes() / 8 : 0, den_cols = den ? den->cols() : 0;
+        ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) {
+                const uint64_t i = rows[k];
+                const uint64_t* w;
+                uint64_t fc, len;
+                if (tri) {
+                    w = tri_words + tri->get_row_offset(i) / 8;
+                    fc = tri->first_col(i);
+                    len = tri->row_bits(i);
+                } else {
+                    w = den_words + i * den_stride;
+                    fc = 0;
+                    len = den_cols;
+                }
+                const uint64_t sw = (len + 63) / 64;
+                uint64_t* o = ow + k * os;
+                for (uint64_t q = 0; q < nw; ++q) {
+                    const uint64_t c = c0 + 64 * q;
+                    uint64_t v = c >= fc ? bits64_at(w, sw, c - fc) : (fc - c < 64 ? bits64_at(w, sw, 0) << (fc - c) : 0);
+                    if (const uint64_t left = width - 64 * q; left < 64) v &= (uint64_t{1} << left) - 1;
+                    o[q] = v;
+                }
             }
         });
         return out;
@@ -913,29 +955,7 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
                 UninitializedStorage u;  // every element is written below
                 res = std::make_unique<DenseMatrix<T>>(nr, width, std::string());
             }
-            T* z = res->data();
-            const uint64_t cols = a.cols();
-            std::atomic<bool> ok{true};
-            // 16 output rows per task, the source rows read whole in T by the class's row reader
-            // (as one tile when they are consecutive: a transposed matrix's rows are gathers).
-            ParallelFor(0, (nr + 15) / 16, [&](size_t b) {
-                const uint64_t k0 = 16 * b, k1 = std::min<uint64_t>(nr, k0 + 16);
-                bool run = true;
-                for (uint64_t k = k0 + 1; k < k1; ++k) run = run && rows[k] == rows[k0] + (k - k0);
-                std::vector<T> buf((run ? k1 - k0 : 1) * cols);
-                if (run && !tile::read_tile<T>(a, rows[k0], rows[k0] + (k1 - k0), buf.data())) {
-                    ok = false;
-                    return;
-                }
-                for (uint64_t k = k0; k < k1; ++k) {
-                    if (!run && !tile::read_tile<T>(a, rows[k], rows[k] + 1, buf.data())) {
-                        ok = false;
-                        return;
-                    }
-                    std::memcpy(z + k * width, buf.data() + (run ? (k - k0) * cols : 0) + c0, width * sizeof(T));
-                }
-            });
-            if (ok) out = std::move(res);
+            if (window_rows<T>(a, rows, c0, width, res->data())) out = std::move(res);
         }
     });
     return out;

@@ -168,6 +168,8 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
 | Bulk reads in the operand's own type, a tile of rows (or in place when plain dense) | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
 | Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
+| Positions of a dense matrix gathered (a grid, or 1-D) or written, a mask's positions, rows x columns of any row-readable class | `gather_dense`, `gather_dense_points`, `scatter_dense`, `mask_positions`, `gather_rows` | `math/Gather.hpp` |
+| Scheduling a copy loop: on the calling thread below 2^17 elementary steps, else in blocks sized so the pool really goes parallel (`ParallelFor` runs inline below 32 items) | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
 | Bit helpers: 64 bits from any offset, 8 bits to bytes, one of two values per 0 / 1 byte without a branch (a `?:` or a bit times a value per element is a branch on random bits), 64 x 64 transposes, mirror the upper triangle | `bits64_at`, `unpack_bits`, `select_by_bytes`, `transpose_bits64`, `mirror_upper_bits` | `math/RawRows.hpp` |
 | Typed traversal of any class (one dispatch, then typed `get`) | `visit_matrix(m, f)` / `visit_vector` | `core/DTypeDispatch.hpp` |
 | A vector as a 1 × n matrix (one implementation for both) | `as_row_matrix(v)` | `math/VectorOps.hpp` |

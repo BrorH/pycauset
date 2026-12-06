@@ -14,7 +14,7 @@ kernel) is [[internals/Compute Architecture]].
 |---|---|
 | `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
-| `matrix_indexing.hpp` | matrix indexing: subscript parsing, slicing, element get / set through views, `__getitem__` / `__setitem__` |
+| `matrix_indexing.hpp` | matrix indexing: subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
 | `bind_vector.cpp` | the vector classes |
 | `bind_math.cpp` | `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
@@ -51,6 +51,29 @@ kernel) is [[internals/Compute Architecture]].
   translate it as pybind11's dispatcher does. Assigning `__getitem__` / `__setitem__` on a class
   later makes CPython reset its slots: still correct, back at pybind11's speed (the timed test
   in that file catches it).
+- **Fancy indexing is one pass over the storage.** `B[idx]`, `B[:, idx]`, `B[i, idx]`, paired
+  arrays, `B[mask]` and their assignments of a dense matrix go to the kernels of
+  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `mask_positions`, `scatter_dense`);
+  other classes read whole rows through the typed row reader (`gather_rows`) when the selection
+  takes a sixteenth of each row or more, else the selected elements, and write element by element
+  (all or nothing, their structural rules). They went through `get()` / `set()` per element (a
+  copy-on-write check and a storage-version bump each): `B[idx]` of a 200 x 200 float64 took
+  145 us (NumPy 3), `B[B > 0]` 0.8 ms (NumPy 0.18). The key is parsed once
+  (`matrixbase_*_dispatch` hands the `ParsedIndex` on). An index array is read in place in its
+  own dtype and strides (a non-native byte order swapped within its kind: a big-endian uint64 of
+  2^63 or more is an `IndexError`, not a wrapped negative index); a list of exact ints is read
+  through its items, other lists through `numpy.asarray` (NumPy's reading and errors). A mask is a
+  plain bit matrix's own words (`is_plain`, the one definition), any other bit matrix written out
+  once (also one sharing the target's storage on assignment, `A[A] = False`), or a NumPy bool
+  array's bytes; it is no longer exported through Python. The integer-tuple key never reaches
+  this (the slots above, and the mask check returns at once for tuples, ints and slices).
+- **The GIL around engine loops.** A kernel takes everything from the engine objects with the
+  GIL held: the result, `ensure_unique` (the write gate, which can replace the storage), the
+  storage pins (`shared_mapper()` copies) and the data pointers. A gather then runs its loop over
+  those raw pointers through `release_gil_if_large` (the GIL released from 2^18 elements); a
+  write keeps the GIL, since another thread could otherwise take a view of the storage being
+  written and see the rest of the write (`Gather.hpp`, `scatter_dense`). The structured row
+  reader works on the objects and keeps the GIL too.
 
 ## Adding a binding
 

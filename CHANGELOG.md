@@ -32,6 +32,15 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   view (0.22-0.43 us before; NumPy 0.02-0.05). A row, `M[i]` and `for row in M`, is read in
   bulk: dense 5.8 -> 0.75 us at n = 500, causal 8.0 -> 2.0 us (NumPy 0.06: a row is a new
   vector).
+- Fancy indexing at NumPy's speed for selections of thousands of elements: `B[idx]`,
+  `B[:, idx]`, `B[i, idx]`, paired arrays, `B[mask]` and their assignments of a dense matrix are
+  one pass over the storage (they went through an element read and write each). float64 at
+  n = 200: `B[idx]` 145 -> 3 us, `B[B > 0]` 825 -> 69 us, `B[idx] = 1` 82 -> 2.4 us (NumPy 3,
+  177, 3.7); at n = 2000 0.3-0.7x NumPy's time. A bool matrix used as a mask is read in place, no
+  longer exported through Python (it was refused past the export ceiling). Behaviour changes: a
+  uint64 index of 2^63 or more raises `IndexError` (it wrapped negative and counted from the
+  end), also in a non-native byte order; a symmetric-family `S[:, idx]` reads rows in tiles (n =
+  200 53 -> 26 us; NumPy 5).
 - Complex `A / k` for `k` a power of two is computed as NumPy divides (Smith's method) instead
   of being the view `A * (1/k)`, whose zero signs differ: `(-0 + 0j) / 2` is `0j`, as in NumPy.
   Real dtypes keep the O(1) view.

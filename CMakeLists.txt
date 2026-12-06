@@ -271,6 +271,7 @@ set(PYCAUSET_SOURCES
     src/math/ScalarKernelsComplex64Structured.cpp
     src/math/ScalarKernelsComplex128Structured.cpp
     src/math/Conversions.cpp
+    src/math/Gather.cpp
     src/math/Normaliser.cpp
     src/math/ViewRead.cpp
     src/math/ViewReadInt64.cpp
