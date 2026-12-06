@@ -130,10 +130,13 @@ def test_save_dotdot_paths(tmp_path, monkeypatch):
         os.symlink(tmp_path / "real" / "deep", tmp_path / "lnk", target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("no symlinks here (Windows without developer mode)")
-    pc.save(m, "lnk/../y.pycauset")  # `..` after a symlinked directory: its target's parent
-    assert sorted(q.relative_to(tmp_path).as_posix() for q in tmp_path.rglob("*")) == [
-        "lnk", "real", "real/deep", "real/y.pycauset", "x.pycauset"]
-    assert np.array_equal(to_np(pc.load(tmp_path / "real" / "y.pycauset")), np.eye(2))
+    pc.save(m, "lnk/../y.pycauset")
+    # `..` after a symlinked directory: POSIX follows the link (its target's parent); Windows
+    # collapses `..` by text before it opens anything, as for any other file it opens.
+    where = "y.pycauset" if os.name == "nt" else "real/y.pycauset"
+    assert sorted(q.relative_to(tmp_path).as_posix() for q in tmp_path.rglob("*")) == sorted([
+        "lnk", "real", "real/deep", where, "x.pycauset"])
+    assert np.array_equal(to_np(pc.load(tmp_path / where)), np.eye(2))
 
 
 def test_save_through_a_symlink_replaces_the_target(tmp_path):
