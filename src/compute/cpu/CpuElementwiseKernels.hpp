@@ -644,9 +644,8 @@ namespace {
                         return v;
                     };
                     const bool anti = c->sign() < 0;
-                    auto mirror = [anti](auto raw) { return anti ? static_cast<decltype(raw)>(-raw) : raw; };
                     return Cells{logical(c->one()), logical(c->zero()), anti ? T(0) : logical(c->zero()),
-                                 logical(mirror(c->one())), logical(mirror(c->zero())), &c->bits()};
+                                 logical(c->mirrored(c->one())), logical(c->mirrored(c->zero())), &c->bits()};
                 };
                 if (auto r = with_int_cells<BitClosure>(m, from)) return r;
                 return from(dynamic_cast<const BitClosure<double>*>(&m));

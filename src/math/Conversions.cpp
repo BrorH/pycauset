@@ -282,10 +282,9 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             if (!c) return false;
             const std::complex<double> f = a.get_scalar();
             const bool anti = c->sign() < 0;
-            auto mirror = [anti](auto x) { return anti ? static_cast<decltype(x)>(-x) : x; };
             vals = std::array<double, 5>{view_value(c->one(), f, false).real(), view_value(c->zero(), f, false).real(),
-                                         view_value(mirror(c->one()), f, false).real(),
-                                         view_value(mirror(c->zero()), f, false).real(),
+                                         view_value(c->mirrored(c->one()), f, false).real(),
+                                         view_value(c->mirrored(c->zero()), f, false).real(),
                                          anti ? 0.0 : view_value(c->zero(), f, false).real()};
             return true;
         };

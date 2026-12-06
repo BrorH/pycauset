@@ -69,9 +69,19 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
     return {sign.real() == 0.0 ? 0.0 : sign.real() * magnitude, sign.imag() == 0.0 ? 0.0 : sign.imag() * magnitude};
 }
 
+// The determinant in its LAPACK dtype's range: a single-precision one (float16 / float32,
+// complex_float16 / complex64) is rounded to single precision, as NumPy's float32 det is inf past
+// 3.4e38 and 0 below its smallest (eye(3, float32) * 1e20 gave 1e60, VERIFY 98).
+static std::complex<double> in_lapack_precision(const MatrixBase& matrix, std::complex<double> det) {
+    const DataType dt = lapack_dtype(matrix.get_data_type(), matrix.get_data_type());
+    if (dt != DataType::FLOAT32 && dt != DataType::COMPLEX_FLOAT32) return det;
+    return {static_cast<double>(static_cast<float>(det.real())), static_cast<double>(static_cast<float>(det.imag()))};
+}
+
 std::complex<double> determinant(const MatrixBase& matrix) {
-    return derived_algebra::scalar<std::complex<double>>(matrix, derived_algebra::Rule::Det, "det", "",
-                                                       [&] { return determinant_compute(matrix); });
+    // Rounded outside the cache: a determinant derived from another view's (r^n d0) is rounded too.
+    return in_lapack_precision(matrix, derived_algebra::scalar<std::complex<double>>(matrix, derived_algebra::Rule::Det, "det", "",
+                                                                                    [&] { return determinant_compute(matrix); }));
 }
 
 static std::pair<std::complex<double>, double> slogdet_compute(const MatrixBase& matrix) {

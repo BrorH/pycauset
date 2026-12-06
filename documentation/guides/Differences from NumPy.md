@@ -67,6 +67,11 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not
   stored is a structural zero, as the empty part of a triangle.
+* **An antisymmetric matrix's lower triangle is the negated upper one**, so it reads `-0.0` below
+  a stored `0.0`: `A - A.T` and `pc.antisymmetric(a)` have `-0.0` where NumPy's `a - a.T` has
+  `0.0` (skew-Hermitian matrices likewise). Values are equal; only `np.signbit` and `1 / x`
+  tell. This keeps a scaled view and its stored copy bit for bit the same (`-0.5 * (C - C.T)`
+  and `pc.materialize` of it), which `0.0` on both sides would not.
 * **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
   into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
 

@@ -158,7 +158,13 @@ public:
         const bool lower = i > j;
         if (lower) std::swap(i, j);
         const T v = bits_->get(i, j) ? one_ : zero_;
-        return lower && sign_ < 0 ? static_cast<T>(-v) : v;
+        return lower ? mirrored(v) : v;
+    }
+    // The lower triangle's stored value for upper value v: v (C + C^T), or the antisymmetric
+    // mirror -v (SymmetricMatrix's, wrapping for integers). Every reader of a closure's lower
+    // cells uses this.
+    T mirrored(T v) const {
+        return sign_ < 0 ? SymmetricMatrix<T>::template mirror_as<Structure::ANTISYMMETRIC>(v) : v;
     }
 
     // Typed get follows the codebase convention: the stored value WITHOUT the view factor

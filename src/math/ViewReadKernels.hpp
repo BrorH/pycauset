@@ -444,7 +444,6 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         }
         const char* base = reinterpret_cast<const char*>(b.data());
         const bool neg = typed.sign() < 0;
-        auto mirror = [&](In v) { return neg ? static_cast<In>(-v) : v; };
         if (r0 == c0) {
             const W vd = anti ? W(0) : logical_of<W>(neg ? In(0) : typed.zero(), s, conj);
             for (uint64_t i = 0; i < n; ++i) dst[i] = vd;
@@ -454,8 +453,8 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         // (C stores columns r + 1 ..), the same word and shift in every row.
         const bool lower = r0 > c0;
         const uint64_t r = lower ? c0 : r0, bit = (lower ? r0 - c0 : c0 - r0) - 1;
-        const W v1 = logical_of<W>(lower ? mirror(typed.one()) : typed.one(), s, conj);
-        const W v0 = logical_of<W>(lower ? mirror(typed.zero()) : typed.zero(), s, conj);
+        const W v1 = logical_of<W>(lower ? typed.mirrored(typed.one()) : typed.one(), s, conj);
+        const W v0 = logical_of<W>(lower ? typed.mirrored(typed.zero()) : typed.zero(), s, conj);
         const W pick[2] = {v0, v1};  // by the bit (a select per element mispredicts on random bits)
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];

@@ -3743,3 +3743,27 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Round 6, tester C (indexing / element access)**: about 37,000 random reads and writes, no
   crash; entries 87-97. Fixed: 87 (`v.T` writes ignored the row selection), 88 (a refused vector
   write was not atomic), 92 (by 24b), 93 (docs).
+- **70 (singular solve / inv)**: the LU factored the row-major buffer, i.e. A^T, so an exactly
+  singular matrix whose transpose's LU rounds its last pivot to 1e-16 gave a 5.6e15 inverse
+  where NumPy raises. `solve_dense` now factors A in column-major order (interchanges forward,
+  two transposed right-side trsm); det / slogdet transpose before the LU. Residual, inherent:
+  which singular matrices raise depends on rounding; LuFactor's recursive getrf2 still differs
+  from OpenBLAS's dgetrf on ~13% of random singular integer matrices. 98 found on the way
+  (float32 det past float32 range was finite): rounded to single precision, outside the
+  derived cache.
+- **Tester D (causal sets)**: 99-106. 99 was a crash: a backing file sized sparse died with
+  SIGBUS at the first write past the disk's free space (fallocate's ENOSPC fell back to a
+  sparse ftruncate). Blocks are now reserved; no room is `pycauset::storage_error`
+  (MemoryError, naming the bytes needed and free) and the file is removed. 100: the sprinkle
+  allocates its matrix before drawing points (n = 10^8: MemoryError in 0.6 s, was RuntimeError
+  after 68 s). 101, 102, 104, 105 argument checks / nan; 106 `?trtri` wrote -0.0, a different
+  number on 1 and 2 threads (+0.0 added after the call). 103 (a seed with matrix= is not
+  checked against the matrix) open: a check needs a native pair test.
+- **65, 66, 68, 95**: a bit matrix @ int64 whose checked partial sums overflow is summed again
+  in 128 bits; `v < M` with a (1, n) M is (1, n); the antisymmetric mirror is `0 - v` (+0.0 for
+  a zero; 112 -> 16 mismatches in a 7-route probe, the rest is 94: the transpose is the view
+  factor -1, indistinguishable from `-A`, a maintainer question); `M[()]` is the whole matrix.
+- **Fancy indexing** (the agent's branch, cherry-picked): Gather.cpp kernels, ParallelBlocks,
+  keys read in place; dense fancy reads and writes 0.2-1.2x NumPy (were 4-50x). Missed: S[idx]
+  of a symmetric matrix (2-6x: the mirrored half through the row reader), small calls' fixed
+  ~2 us.

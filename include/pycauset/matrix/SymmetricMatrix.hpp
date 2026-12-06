@@ -20,9 +20,9 @@ namespace pycauset {
 //
 //   kind             lower triangle A(j, i)   diagonal          dtypes
 //   SYMMETRIC        A(i, j)                  any               all
-//   ANTISYMMETRIC    0 - A(i, j)              0                 signed (not unsigned, not bool)
+//   ANTISYMMETRIC    -A(i, j)                 0                 signed (not unsigned, not bool)
 //   HERMITIAN        conj(A(i, j))            real              complex
-//   SKEW_HERMITIAN   0 - conj(A(i, j))        imaginary         complex
+//   SKEW_HERMITIAN   -conj(A(i, j))           imaginary         complex
 //
 // A complex symmetric matrix (A = A^T) and a Hermitian one (A = A^H) are different structures.
 class SymmetricMatrixBase : public TriangularMatrixBase {
@@ -246,13 +246,13 @@ public:
     }
 
 private:
-    // The mirror's negation is 0 - v: a zero mirrors to +0.0, as NumPy's a - a.T has +0.0 on both
-    // sides where a[i, j] == a[j, i] (-v gave -0.0 below the diagonal, VERIFY 68); any other value
-    // is -v exactly. (An explicit -A keeps NumPy's -0.0: that is the view factor, not this.)
+    // The mirror's negation is -v: -0.0 below a stored 0, where NumPy's a - a.T has +0.0 (VERIFY
+    // 68, documented in Differences from NumPy). 0 - v would give +0.0 there, but it does not
+    // commute with a negative factor: -s * (0 - u) and 0 - (-s * u) differ at zeros, so a scaled
+    // view and its materialized copy would read different zero signs; -v commutes.
     static T negate(T v) {
         if constexpr (std::is_same_v<T, bool>) return v;  // never reached: bool is never antisymmetric
-        else if constexpr (std::is_same_v<T, complex_half>) return {float16_t(0) - v.re, float16_t(0) - v.im};
-        else return static_cast<T>(T(0) - v);
+        else return static_cast<T>(-v);
     }
     static T conj_of(T v) {
         if constexpr (kComplex) {

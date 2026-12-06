@@ -9601,14 +9601,13 @@ def test_a_triangular_inverse_has_no_negative_zeros_on_any_thread_count():
         pc.set_num_threads(threads)
 
 
-@pytest.mark.parametrize("dt", ["float64", "float32", "complex128", "complex64"])
-def test_an_antisymmetric_lower_triangle_mirrors_a_zero_as_plus_zero(dt):
-    # VERIFY 68: the lower triangle was -upper, -0.0 where NumPy's a - a.T has +0.0.
-    rng = np.random.default_rng(68)
-    a = rng.integers(-2, 3, (17, 17)).astype(dt)
-    want = a - a.T
-    for M in (pc.matrix(a) - pc.matrix(a).T, pc.antisymmetric(want)):
-        for got in (np.asarray(M), np.asarray(M.copy()), np.array([np.asarray(M[i]) for i in range(17)])):
-            np.testing.assert_array_equal(got, want)
-            for part in ((got.real, want.real), (got.imag, want.imag)) if "complex" in dt else ((got, want),):
-                np.testing.assert_array_equal(np.signbit(part[0]), np.signbit(part[1]))
+def test_a_single_precision_determinant_is_in_float32_range():
+    # VERIFY 98: det of a float32 matrix past float32's range was finite (1e60); NumPy's is inf.
+    for dt in ("float32", "complex_float32"):
+        m = pc.matrix(np.eye(3) * 1e20, dtype=dt)
+        assert np.isinf(abs(pc.det(m)))
+        assert pc.det(pc.matrix(np.eye(3) * 1e-20, dtype=dt)) == 0.0
+        small = pc.matrix(np.eye(3) * 1e10, dtype=dt)
+        assert abs(pc.det(small)) == pytest.approx(1e30, rel=1e-6)
+        assert np.isinf(abs(pc.det(small * 1e5)))  # derived from the cached det(small): 1e45
+    assert pc.det(pc.matrix(np.eye(3) * 1e20)) == pytest.approx(1e60)  # float64 keeps its range

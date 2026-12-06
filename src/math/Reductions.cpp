@@ -319,11 +319,10 @@ std::array<std::pair<std::complex<double>, int128>, 5> closure_value_counts(cons
     const std::complex<double> s = c.get_scalar();
     const bool cj = c.is_conjugated(), anti = c.sign() < 0;
     auto v = [&](T raw) { return view_value(raw, s, cj); };
-    auto mirror = [&](T x) -> T { return anti ? static_cast<T>(-x) : x; };  // as base_get
     return {{{v(c.one()), ones},
-             {v(mirror(c.one())), ones},
+             {v(c.mirrored(c.one())), ones},
              {v(c.zero()), pairs - ones},
-             {v(mirror(c.zero())), pairs - ones},
+             {v(c.mirrored(c.zero())), pairs - ones},
              {anti ? std::complex<double>(0.0, 0.0) : v(c.zero()), n}}};
 }
 
@@ -1335,14 +1334,9 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
         const int128 pairs = static_cast<int128>(n) * (n - 1) / 2, ones = count_ones(c->bits());
         seen = {ones > 0, ones < pairs};
     }
-    const int sg = c->sign();
     std::vector<T> raw;  // stored values (before the factor), each present one
-    auto mirror = [&](T v) -> T {  // the lower triangle's stored value (wrapping, as base_get)
-        if constexpr (std::is_integral_v<T>) return sg < 0 ? static_cast<T>(-static_cast<int64_t>(v)) : v;
-        else return sg < 0 ? -v : v;
-    };
-    if (seen.one) raw.push_back(c->one()), raw.push_back(mirror(c->one()));
-    if (seen.zero) raw.push_back(c->zero()), raw.push_back(mirror(c->zero()));
+    if (seen.one) raw.push_back(c->one()), raw.push_back(c->mirrored(c->one()));
+    if (seen.zero) raw.push_back(c->zero()), raw.push_back(c->mirrored(c->zero()));
     ReductionValue lo, hi;
     bool first = true;
     auto take = [&](ReductionValue v) {
@@ -1370,7 +1364,7 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
         }
         take(logical(v));
     }
-    if (sg < 0) {  // the antisymmetric diagonal is 0 whatever the factor
+    if (c->sign() < 0) {  // the antisymmetric diagonal is 0 whatever the factor
         ReductionValue z;
         z.kind = std::is_integral_v<T> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
         take(z);
