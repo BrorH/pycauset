@@ -89,8 +89,13 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, W* __re
             const uint64_t n = std::min(kChunk, len - c0);
             cpu_detail::halves_to_floats(h + per * c0, f, per * n);
             for (uint64_t q = 0; q < n; ++q) {
-                if constexpr (kC) out[c0 + q] = logical_of<W>(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj);
-                else out[c0 + q] = logical_of<W>(static_cast<double>(f[q]), s, conj);
+                // The rule on the widened values, rounded back to half precision as the rule
+                // does for half storage itself (ViewValue.hpp, round_to_storage).
+                if constexpr (kC)
+                    out[c0 + q] = rule_value_as<W>(detail::round_to_storage<In>(
+                        view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj)));
+                else
+                    out[c0 + q] = rule_value_as<W>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
             }
         }
     } else if constexpr ((std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) &&

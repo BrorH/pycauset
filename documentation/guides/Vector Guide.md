@@ -80,7 +80,7 @@ of the unit vector's dtype.
 Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the same length, a
 1-D NumPy array, or a scalar, on either side) and unary `-`. A vector behaves exactly like a
 1 x n matrix: the same kernels and the same result-dtype rules
-(`documentation/internals/DType System.md`), which follow NumPy:
+([[internals/DType System|DType System]]), which follow NumPy:
 
 * integer op Python int keeps the integer dtype when the result's values fit it (`int8` stays
   `int8`), and otherwise widens: PyCauset does not wrap (value bounds, DType System §5.1);
@@ -238,7 +238,7 @@ v_loaded = pc.load("my_vector.pycauset")
 
 ## Mixed Types
 
-Operations between different vector dtypes (e.g., integer + float) are supported. The result kind follows the fundamental-kind rule from `documentation/internals/DType System.md` (if a float participates, the result kind is float).
+Operations between different vector dtypes (e.g., integer + float) are supported. The result kind follows the fundamental-kind rule of [[internals/DType System|DType System]] (if a float participates, the result kind is float).
 
 ```python
 v_int = pc.vector([1, 2], dtype=pc.int32)

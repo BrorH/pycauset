@@ -37,12 +37,21 @@ bool is_transpose_pair(const MatrixBase& a, const MatrixBase& b) {
 }
 
 // A - A^T has an exactly zero diagonal unless A's diagonal holds inf/NaN (inf - inf = NaN),
-// which packed antisymmetric storage can't represent. Integers: always zero. O(n) check.
+// which packed antisymmetric storage can't represent. Integers: always zero. O(n) check of the
+// viewed values (a non-finite factor makes them non-finite too); complex values by both parts
+// (complex inf - inf was packed with a 0 diagonal where NumPy has nan).
 bool diagonal_is_finite(const MatrixBase& a) {
     const DataType dt = a.get_data_type();
-    if (dt != DataType::FLOAT16 && dt != DataType::FLOAT32 && dt != DataType::FLOAT64) return true;
+    const bool complex_dt = dt == DataType::COMPLEX_FLOAT16 || dt == DataType::COMPLEX_FLOAT32 ||
+                            dt == DataType::COMPLEX_FLOAT64;
+    if (!complex_dt && dt != DataType::FLOAT16 && dt != DataType::FLOAT32 && dt != DataType::FLOAT64) return true;
     for (uint64_t i = 0; i < a.rows(); ++i) {
-        if (!std::isfinite(a.get_element_as_double(i, i))) return false;
+        if (complex_dt) {
+            const std::complex<double> z = a.get_element_as_complex(i, i);
+            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return false;
+        } else if (!std::isfinite(a.get_element_as_double(i, i))) {
+            return false;
+        }
     }
     return true;
 }

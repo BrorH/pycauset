@@ -7,10 +7,14 @@ pycauset.eigvals(a)
 
 The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
-Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-is. LAPACK `?geev`; a triangular, diagonal or identity matrix's eigenvalues are its diagonal
-entries (exact, no solve). For symmetric or Hermitian input prefer `eigvalsh`.
+Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
+float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
+complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
+eigenvalues are its diagonal entries (exact, no solve). Single-precision input is solved in
+single precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
+float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
+there, 4e-6 here). For those digits convert first: `pc.eigvals(a.astype("float64"))`
+(`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`.
 
 ## Parameters
 

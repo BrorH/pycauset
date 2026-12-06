@@ -350,8 +350,9 @@ def solve_triangular(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 
 @_traced("pinv")
 def pinv(a: Any, *, deps: OpsDeps) -> Any:
-    """Moore-Penrose pseudoinverse, as NumPy's pinv: A = U S Vᴴ → A⁺ = V S⁺ Uᴴ, singular values
-    at or below max(m, n) · eps · max(s) treated as zero."""
+    """Moore-Penrose pseudoinverse, as NumPy's pinv(a, rtol=None): A = U S Vᴴ → A⁺ = V S⁺ Uᴴ,
+    singular values at or below max(m, n) · eps · max(s) treated as zero (NumPy's default cutoff
+    is rcond=1e-15 instead)."""
     return deps.native.pinv(_engine_matrix(a, deps=deps))
 
 

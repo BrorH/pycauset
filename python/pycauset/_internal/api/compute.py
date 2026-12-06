@@ -1216,7 +1216,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
 
     The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
     once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
-    causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
+    causal set take 31 products at n = 20,000-400,000.
 
     Parameters
     ----------
@@ -1264,7 +1264,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
 
     See Also
     --------
-    eigvals_skew : skew-symmetric matrices, exact pairs
+    eigvals_skew : all eigenvalues of a skew-symmetric matrix, in +-i pairs
     eigvalsh : all eigenvalues of a symmetric matrix
     """
 
@@ -1314,10 +1314,14 @@ def solve_triangular(a: Any, b: Any) -> Any:
 
 
 def pinv(a: Any) -> Any:
-    """The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv` with its default cutoff).
+    """The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv(a, rtol=None)`).
 
     `A = U S V^H` gives `A+ = V S+ U^H`, singular values at or below `max(m, n) * eps * max(s)`
-    counting as zero. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    counting as zero (eps of the dtype computed in). That is NumPy's cutoff with `rtol=None`, not
+    its default: NumPy 2.4's default is `rcond=1e-15` whatever the dtype, which keeps round-off
+    singular values of single-precision input (a rank-2 float32 6 x 6 matrix: entries up to 6e8
+    in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
+    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
     is. Through `svd` and the engine's matmul.
 
@@ -1355,12 +1359,15 @@ def pinv(a: Any) -> Any:
 def eig(a: Any) -> tuple[Any, Any]:
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
-    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-    is. LAPACK `?geev`. For real input, complex-conjugate eigenvalue pairs have complex-
-    conjugate
-    eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is faster and exact in
-    structure. The result is kept with the matrix (a derived value) until it changes.
+    Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
+    float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
+    complex64, complex128 as is. LAPACK `?geev`. Single-precision input is solved in single
+    precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
+    float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
+    there, 4e-6 here). For those digits convert first: `pc.eig(a.astype("float64"))`
+    (`"complex128"` for complex64). For real input, complex-conjugate eigenvalue pairs have
+    complex-conjugate eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is
+    faster and exact in structure. The result is kept with the matrix (a derived value) until it changes.
 
     Parameters
     ----------
@@ -1398,10 +1405,14 @@ def eig(a: Any) -> tuple[Any, Any]:
 def eigvals(a: Any) -> Any:
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
-    Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-    is. LAPACK `?geev`; a triangular, diagonal or identity matrix's eigenvalues are its diagonal
-    entries (exact, no solve). For symmetric or Hermitian input prefer `eigvalsh`.
+    Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
+    float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
+    complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
+    eigenvalues are its diagonal entries (exact, no solve). Single-precision input is solved in
+    single precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
+    float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
+    there, 4e-6 here). For those digits convert first: `pc.eigvals(a.astype("float64"))`
+    (`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`.
 
     Parameters
     ----------
@@ -1439,7 +1450,11 @@ def eigvals_skew(a: Any, k: int) -> Any:
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
     (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`: exact pairs at real-arithmetic accuracy, `+i` first within a pair. The solve is dense
+    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
+    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
+    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
+    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
+    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
     whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
     and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
@@ -1454,7 +1469,7 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Returns
     -------
     DenseVector
-        Complex, by descending magnitude, length min(k, n) (real parts at machine precision).
+        Complex, by descending magnitude (equal magnitudes +i first), length min(k, n).
 
     Raises
     ------
@@ -1485,7 +1500,11 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
     (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`: exact pairs at real-arithmetic accuracy, `+i` first within a pair. The solve is dense
+    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
+    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
+    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
+    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
+    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
     whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
     and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
@@ -1599,10 +1618,14 @@ def cholesky(a: Any) -> Any:
 
 
 def qr(a: Any, mode: str = 'reduced') -> Any:
-    """The QR decomposition `a = Q R` (NumPy's `linalg.qr`), with NumPy's signs.
+    """The QR decomposition `a = Q R` (NumPy's `linalg.qr`).
 
     The same factorization as NumPy's (`?geqrf` + `?orgqr`), computed as the LQ of the transposed
-    buffer (`?gelqf` + `?orglq`). Every dtype, structure and view, in NumPy's LAPACK dtype:
+    buffer (`?gelqf` + `?orglq`). R's diagonal is real. For real input Q and R are NumPy's, signs
+    included. For complex input a row of R, with the matching column of Q, can be -1 times
+    NumPy's: where that diagonal entry is real to rounding (the last row of many 2 x 2 Hermitian
+    matrices), LAPACK reflects it only if its imaginary part is not exactly 0, and the two routes
+    round differently. `Q @ R` is `a` either way. Every dtype, structure and view, in NumPy's LAPACK dtype:
     integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 

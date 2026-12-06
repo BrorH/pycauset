@@ -104,9 +104,17 @@ When PyCauset underpromotes, it means:
 There is no silent widening of intermediates “for accuracy” in the default path.
 
 Linear algebra is the exception: `solve`, `inv`, `det`, `lstsq`, `svd` and the other LAPACK
-operations compute in NumPy's LAPACK dtype (`lapack_dtype` in `math/Decompositions.cpp`):
+operations compute in NumPy's result dtype for them (`lapack_dtype` in `math/Decompositions.cpp`):
 integers and bit in float64, float16 / float32 in float32, a float32 with a float64 operand in
 float64 (`solve(float32, float64)` is float64, as in NumPy).
+
+That is NumPy's result dtype, not its working precision: NumPy computes all of its linear
+algebra in double and rounds single-precision results to single; PyCauset computes
+single-precision input in single precision, `eig` / `eigvals` included (maintainer,
+2026-12-05: twice as fast, half the memory). Its float32 results are therefore 20 to 1,000 times
+further from the exact answer than NumPy's float32 results (n = 300, relative: `eigvalsh` about
+8e-7 against 4e-8, `eigvals` 4e-6 against 5e-8, `solve` and `inv` 1e-5 to 3e-5 against 4e-8). Convert to float64 first (`a.astype("float64")`) for
+NumPy's digits.
 
 ## 3.1) Underpromotion within integers
 

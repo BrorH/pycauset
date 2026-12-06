@@ -134,7 +134,10 @@ Readers ignore unknown keys.
 Every save writes a whole new file: a uniquely named hidden sibling (`.<name>.XXXX.part`)
 with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
-directory fsynced. An object loaded from the old file keeps reading its mapping of it. No
+directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
+sections after it), then Python writes the metadata block and the 4096-byte header, one write
+each; the file system reads the gaps as zeros. A save through a symbolic link replaces the
+file it points to. An object loaded from the old file keeps reading its mapping of it. No
 code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
 

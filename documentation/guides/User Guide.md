@@ -1,8 +1,8 @@
 # User Guide
 
 A guided tour of the engine: how PyCauset thinks about a matrix, and what that buys you.
-Read it once and the rest of the guides fall into place. Every block runs as written
-(`tests/engine/test_doc_snippets.py`).
+Read it once and the rest of the guides fall into place. Every block runs as written (the
+project's tests run them).
 
 ## The mental model
 
@@ -21,8 +21,8 @@ with four things NumPy does not have:
    memory-mapped files, and operations run on them (the OS pages).
 
 NumPy is the reference: every operation is checked against it for every dtype, structure
-and view (the operation atlas). Where PyCauset deliberately differs, the
-[[internals/DType System|DType System]] page says so.
+and view (the operation atlas). Where PyCauset deliberately differs, and what it does not have
+yet, is in [[guides/Differences from NumPy|Differences from NumPy]].
 
 ## Make matrices
 

@@ -26,7 +26,7 @@ exact zeros there) or keep the triangular class.
 
 The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
 once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
-causal set take 31 products at n = 20,000-400,000 (`benchmarks/arnoldi_subspace.py`).
+causal set take 31 products at n = 20,000-400,000.
 
 ## Parameters
 
@@ -61,5 +61,5 @@ assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
 
 ## See also
 
-* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: skew-symmetric matrices, exact pairs
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: all eigenvalues of a skew-symmetric matrix, in +-i pairs
 * [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: all eigenvalues of a symmetric matrix

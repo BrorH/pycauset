@@ -5,10 +5,14 @@
 pycauset.qr(a, mode='reduced')
 ```
 
-The QR decomposition `a = Q R` (NumPy's `linalg.qr`), with NumPy's signs.
+The QR decomposition `a = Q R` (NumPy's `linalg.qr`).
 
 The same factorization as NumPy's (`?geqrf` + `?orgqr`), computed as the LQ of the transposed
-buffer (`?gelqf` + `?orglq`). Every dtype, structure and view, in NumPy's LAPACK dtype:
+buffer (`?gelqf` + `?orglq`). R's diagonal is real. For real input Q and R are NumPy's, signs
+included. For complex input a row of R, with the matching column of Q, can be -1 times
+NumPy's: where that diagonal entry is real to rounding (the last row of many 2 x 2 Hermitian
+matrices), LAPACK reflects it only if its imaginary part is not exactly 0, and the two routes
+round differently. `Q @ R` is `a` either way. Every dtype, structure and view, in NumPy's LAPACK dtype:
 integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 

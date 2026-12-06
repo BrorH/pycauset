@@ -23,12 +23,14 @@ flowchart LR
 
 - **[[guides/Causal Sets|Causal Sets]]** — sprinkle into the Minkowski diamond, read the order.
 - **[[guides/Analyzing a Causal Set|Analyzing a Causal Set]]** — links, chains, layers, intervals, dimension.
+- **[[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]** — build iΔ from a causal set, its spectrum, the top eigenvalues of a large set.
 - **[[guides/Visualization|Visualization]]** — plot the embedding, the Hasse diagram, the causal matrix.
 
 ## Data in and out
 
 - **[[guides/Saving and Loading Data|Saving and Loading Data]]** — save, load, and convert `.pycauset` / `.npy` / `.npz`.
 - **[[guides/Numpy Integration|NumPy Integration]]** — moving data between PyCauset and NumPy.
+- **[[guides/Differences from NumPy|Differences from NumPy]]** — where PyCauset differs on purpose, and what it does not have yet.
 - **[[guides/Storage and Memory|Storage and Memory]]** — when objects live in RAM or in files, and how to control it.
 
 ## The matrix engine

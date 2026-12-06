@@ -5,10 +5,14 @@
 pycauset.pinv(a)
 ```
 
-The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv` with its default cutoff).
+The Moore-Penrose pseudoinverse (NumPy's `linalg.pinv(a, rtol=None)`).
 
 `A = U S V^H` gives `A+ = V S+ U^H`, singular values at or below `max(m, n) * eps * max(s)`
-counting as zero. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+counting as zero (eps of the dtype computed in). That is NumPy's cutoff with `rtol=None`, not
+its default: NumPy 2.4's default is `rcond=1e-15` whatever the dtype, which keeps round-off
+singular values of single-precision input (a rank-2 float32 6 x 6 matrix: entries up to 6e8
+in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
+Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
 is. Through `svd` and the engine's matmul.
 

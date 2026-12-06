@@ -648,8 +648,8 @@ std::unique_ptr<VectorBase> eigvalsh(const MatrixBase& in) {
 }
 
 // Moore-Penrose pseudoinverse, NumPy's pinv: A = U S V^H, A+ = V S+ U^H, singular values at or
-// below max(m, n) * eps * max(s) treated as zero (NumPy's default rtol). V S+ is formed in
-// place (columns of V^H scaled) and multiplied by U^H through dispatch_matmul.
+// below max(m, n) * eps * max(s) treated as zero (NumPy's rtol=None; its default is rcond=1e-15).
+// V S+ is formed in place (columns of V^H scaled) and multiplied by U^H through dispatch_matmul.
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
     auto [u, s, vt] = svd(a, false);
     const uint64_t m = a.rows(), n = a.cols(), k = s->size();

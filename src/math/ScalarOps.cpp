@@ -673,12 +673,13 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
             for (uint64_t q = 0; q < len; ++q) {
                 if constexpr (kC) {
                     const W x = plain ? W(f[2 * q], f[2 * q + 1])
-                                      : view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), sf, cj);
+                                      : detail::round_to_storage<In>(view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), sf, cj));
                     const W r = apply<W>(op, x, sv);
                     z[2 * q] = static_cast<float>(r.real());
                     z[2 * q + 1] = static_cast<float>(r.imag());
                 } else {
-                    const W x = plain ? static_cast<W>(f[q]) : view_value(f[q], sf, false).real();
+                    // The view's value rounded to half precision (ViewValue.hpp, VERIFY 38).
+                    const W x = plain ? static_cast<W>(f[q]) : detail::round_to_storage<In>(view_value(f[q], sf, false).real());
                     z[q] = static_cast<float>(apply<W>(op, x, sv));
                 }
             }

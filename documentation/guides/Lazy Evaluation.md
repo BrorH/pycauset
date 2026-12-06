@@ -78,7 +78,10 @@ True until the product is computed.
 ## Guarantees
 
 * **Same values and type as computing immediately.** Integer results are exact and do not wrap
-  (`int8` 100 times 3 is `int16` 300; value bounds, DType System §5.1).
+  (`int8` 100 times 3 is `int16` 300; value bounds, DType System §5.1). A lazily scaled
+  float16 / float32 / complex64 matrix holds the product rounded to its dtype, by every route:
+  an element read, a row, `max` / `min`, a comparison, a cast to a wider dtype and the export
+  all give the value `A * 1.3` computed immediately would store.
 * **Floating point:** a lazy factor is applied in double precision and chains fold into one
   factor, so results can differ from NumPy's step-by-step evaluation:
   * in the **last digit** (one ulp) for float16 / float32 / complex64 data: `A * 0.1` scales

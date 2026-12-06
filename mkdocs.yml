@@ -98,12 +98,14 @@ nav:
       - User Guide: guides/User Guide.md
       - Causal Sets: guides/Causal Sets.md
       - Analyzing a Causal Set: guides/Analyzing a Causal Set.md
+      - The Pauli-Jordan Matrix: guides/Pauli-Jordan.md
       - Visualization: guides/Visualization.md
     - Walkthroughs:
       - Examples: guides/Examples.md
     - Data in and out:
       - Saving and Loading Data: guides/Saving and Loading Data.md
       - NumPy Integration: guides/Numpy Integration.md
+      - Differences from NumPy: guides/Differences from NumPy.md
       - Storage and Memory: guides/Storage and Memory.md
     - The matrix engine:
       - Matrix Guide: guides/Matrix Guide.md

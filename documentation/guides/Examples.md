@@ -1,7 +1,7 @@
 # Examples
 
-Short, copy-paste recipes. Every block on this page runs as written, top to bottom
-(`tests/engine/test_doc_snippets.py`).
+Short, copy-paste recipes. Every block on this page runs as written, top to bottom (the
+project's tests run them).
 
 ```python
 import pycauset as pc

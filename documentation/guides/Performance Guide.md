@@ -35,7 +35,8 @@ package); `pycauset._numpy_imported_first` tells whether this process is affecte
 
 ## How fast, compared with NumPy
 
-Measured on a 4-vCPU Linux machine (`benchmarks/parity.py`, float64, N = 1024, 2026-12-04;
+Measured on a 4-vCPU Linux machine (the repository's
+[`benchmarks/parity.py`](https://github.com/BrorH/pycauset/blob/main/benchmarks/parity.py), float64, N = 1024, 2026-12-04;
 ratios vary by about ±10% between runs):
 
 | operation | PyCauset vs NumPy |

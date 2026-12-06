@@ -59,6 +59,8 @@ def spacetime(self) -> MinkowskiDiamond
 
 The spacetime used for sprinkling.
 
+A causal set built from a matrix alone (`pc.causet(matrix=M)`, `CausalSet(n, matrix=M)`, `pc.synthetic`) was not sprinkled, but these two still answer: `spacetime` is the one given or the default 2D diamond (`MinkowskiDiamond(2)`, also in the repr), and `density` is `n` divided by that region's volume. Neither says anything about the order; only `seed` (`None`) shows that nothing was sprinkled.
+
 ### seed
 
 ```py
@@ -175,7 +177,7 @@ The fraction of element pairs that are causally related (`R / C(n, 2)`).
 def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
 ```
 
-The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. Unbiased for a sprinkled Minkowski diamond in any dimension; the statistical error shrinks like `1/sqrt(n)`. Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
+The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
 
 ### save / load
 

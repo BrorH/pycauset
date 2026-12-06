@@ -36,6 +36,29 @@ inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<floa
 // 4+2j). Every typed reader calls this (or view_values, the same rule over a span); do not
 // re-derive it.
 namespace detail {
+// A scaled value is the product rounded to the storage's precision, then widened: float32 and
+// float16 storage (each part for complex64 and complex32) give the value the eager result and
+// export hold, by every route (maintainer 2026-12-05, VERIFY 38: element reads, rows, max / min
+// and comparisons used the unrounded double product). float64, complex128, bool and integers
+// are returned as they are.
+template <typename T>
+struct storage_part { using type = T; };
+template <typename P>
+struct storage_part<std::complex<P>> { using type = P; };
+template <>
+struct storage_part<complex_half> { using type = pycauset::float16_t; };
+template <typename T>
+PYCAUSET_VIEW_INLINE double round_to_storage(double x) {
+    using P = typename storage_part<T>::type;
+    if constexpr (std::is_same_v<P, float>) return static_cast<double>(static_cast<float>(x));
+    else if constexpr (std::is_same_v<P, pycauset::float16_t>) return scalar::to_complex_double(pycauset::float16_t(x)).real();
+    else return x;
+}
+template <typename T>
+PYCAUSET_VIEW_INLINE std::complex<double> round_to_storage(std::complex<double> z) {
+    return {round_to_storage<T>(z.real()), round_to_storage<T>(z.imag())};
+}
+
 // Complex storage, one value z (as complex128), the factor classified once: Kind 0 the factor 1;
 // 1 the factor -1, a componentwise negation (of the matrix, or an antisymmetric transpose), as
 // NumPy negates (-(inf + 0j) is -inf - 0j); 2 any other factor, which comes from a
@@ -45,17 +68,17 @@ namespace detail {
 inline int complex_factor_kind(std::complex<double> s) {
     return s == std::complex<double>(-1.0, 0.0) ? 1 : s != std::complex<double>(1.0, 0.0) ? 2 : 0;
 }
-template <int Kind, bool Conj>
+template <int Kind, bool Conj, typename T>
 PYCAUSET_VIEW_INLINE std::complex<double> complex_view(std::complex<double> z, std::complex<double> s) {
     if constexpr (Kind == 1) z = {-z.real(), -z.imag()};
-    else if constexpr (Kind == 2) z = scalar::multiply(z, s);
+    else if constexpr (Kind == 2) z = round_to_storage<T>(scalar::multiply(z, s));
     if constexpr (Conj) z = std::conj(z);
     return z;
 }
 template <int Kind, bool Conj, typename T, typename Out>
 inline void complex_view_span(const T* raw, int64_t stride, uint64_t n, std::complex<double> s, Out* out) {
     for (uint64_t q = 0; q < n; ++q)
-        out[q] = static_cast<Out>(complex_view<Kind, Conj>(scalar::to_complex_double(raw[static_cast<int64_t>(q) * stride]), s));
+        out[q] = static_cast<Out>(complex_view<Kind, Conj, T>(scalar::to_complex_double(raw[static_cast<int64_t>(q) * stride]), s));
 }
 }  // namespace detail
 
@@ -70,14 +93,16 @@ PYCAUSET_VIEW_INLINE std::complex<double> view_value(const T& raw, std::complex<
     } else if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, bool> ||
                          std::is_same_v<T, pycauset::float16_t>) {
         const double r = scalar::to_complex_double(raw).real();
-        z = s.imag() == 0.0 ? std::complex<double>(r * s.real(), 0.0) : r * s;
+        if (s == std::complex<double>(1.0, 0.0)) z = {r, 0.0};
+        else z = s.imag() == 0.0 ? std::complex<double>(detail::round_to_storage<T>(r * s.real()), 0.0)
+                                 : detail::round_to_storage<T>(r * s);
     } else {
         // Complex storage: detail::complex_view.
         z = scalar::to_complex_double(raw);
         switch (detail::complex_factor_kind(s)) {
-            case 1: return conj ? detail::complex_view<1, true>(z, s) : detail::complex_view<1, false>(z, s);
-            case 2: return conj ? detail::complex_view<2, true>(z, s) : detail::complex_view<2, false>(z, s);
-            default: return conj ? detail::complex_view<0, true>(z, s) : detail::complex_view<0, false>(z, s);
+            case 1: return conj ? detail::complex_view<1, true, T>(z, s) : detail::complex_view<1, false, T>(z, s);
+            case 2: return conj ? detail::complex_view<2, true, T>(z, s) : detail::complex_view<2, false, T>(z, s);
+            default: return conj ? detail::complex_view<0, true, T>(z, s) : detail::complex_view<0, false, T>(z, s);
         }
     }
     return conj ? std::conj(z) : z;

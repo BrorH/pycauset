@@ -246,7 +246,9 @@ class CausalSet:
 
     @property
     def density(self):
-        """The density of the sprinkling, calculated as N / Volume."""
+        """The density of the sprinkling, n / the spacetime's volume. A set built from a matrix
+        alone was not sprinkled: it reports n / the volume of its `spacetime` (the default 2D
+        diamond unless one was given), a number that says nothing about the order."""
         return self._n / self._spacetime.volume()
 
     @property
@@ -256,6 +258,10 @@ class CausalSet:
 
     @property
     def spacetime(self):
+        """The region the set was sprinkled into. A set built from a matrix alone (a matrix
+        given without both a spacetime and a seed; every `pc.synthetic` set) was not sprinkled:
+        it reports the spacetime it was given, or the default 2D diamond, which says nothing
+        about the order."""
         return self._spacetime
 
     @property
@@ -400,8 +406,11 @@ class CausalSet:
 
         Uses ``f(d) = \u0393(d+1) \u0393(d/2) / (2 \u0393(3d/2))``, the fraction of
         comparable pairs in d-dimensional Minkowski (f(1)=1, f(2)=1/2, f(4)=1/10) -
-        and bisects on the measured relation fraction. Unbiased for a sprinkled Minkowski
-        diamond in any dimension (statistical error ~ 1/sqrt(n)).
+        and bisects on the measured relation fraction. For a sprinkled Minkowski diamond the
+        relation fraction is an unbiased estimate of f(d); the dimension, f inverted, has a small
+        positive bias at small n (f is convex: d = 4 gives 4.03 on average at n = 100, a bias
+        within the statistical error by n = 400). The statistical error shrinks like 1/sqrt(n)
+        (d = 4: a standard deviation of 0.24 at n = 100).
 
         The estimate is searched for between ``dmin`` and ``dmax``. When the measured fraction
         corresponds to no dimension in that range (a set with no relations at all, a set

@@ -1,0 +1,117 @@
+# The Pauli-Jordan Matrix
+
+The Pauli-Jordan function $i\Delta = i(K_R - K_A)$ of a causal set is the commutator of a free
+scalar field on it, and its eigendecomposition gives the Sorkin-Johnston vacuum. In PyCauset it
+is a multiple of `C - C.T` (2D) or `L - L.T` (4D): a lazy view over the bits of the causal or
+link matrix, so building it costs nothing and its products with vectors run on the bits. There
+is no named function for it: build it from the expressions below. Every block runs as written.
+
+## Build it
+
+The massless retarded propagator $K_R$ is a multiple of the causal matrix $C$ in 2D and of the
+link matrix $L$ in 4D (S. Johnston, 2008 and 2009), and $K_A = K_R^T$:
+
+| dimension | $K_R$ | $i\Delta$ |
+|---|---|---|
+| 2 | $\tfrac12 C$ | `0.5j * (C - C.T)` |
+| 4 | $\tfrac{\sqrt{\rho}}{2\pi\sqrt6} L$ | `1j * a * (L - L.T)`, `a = np.sqrt(c.density) / (2 * np.pi * np.sqrt(6))` |
+
+$\rho$ is the sprinkling density, `c.density` (`n` over the diamond's volume).
+
+```python
+import pycauset as pc
+import numpy as np
+
+c = pc.causet(n=600, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+C = c.C
+
+iD = 0.5j * (C - C.T)      # complex128 AntiSymmetricMatrix: a view over C's bits
+D = 0.5 * (C - C.T)        # the real antisymmetric Delta (iD = 1j * D), also over the bits
+assert iD.is_lazy and D.is_lazy
+
+y = iD @ pc.ones(600, dtype="complex128")   # a product reads the bits, nothing n x n is stored
+```
+
+In 4D the links take the place of `C`:
+
+```python
+c4 = pc.causet(n=1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+L = c4.links()                                   # a bool TriangularMatrix, one bit per pair
+a = np.sqrt(c4.density) / (2 * np.pi * np.sqrt(6))
+D4 = a * (L - L.T)                               # real antisymmetric, a view over L's bits
+iD4 = 1j * D4
+```
+
+## The whole spectrum
+
+$i\Delta$ is Hermitian: its eigenvalues are real and come in $\pm\lambda$ pairs. `eigvalsh` and
+`eigh` solve it with LAPACK (`zheevd`, at NumPy's speed):
+
+```python
+w = pc.eigvalsh(iD)        # all 600 eigenvalues, ascending (float64)
+w, V = pc.eigh(iD)         # and the orthonormal eigenvectors (complex128, 600 x 600)
+```
+
+complex64 needs half the memory and is about twice as fast. Single-precision input is solved in
+single precision (NumPy solves it in double): eigenvalues to about 1e-6 of the largest.
+
+```python
+iD32 = 0.5j * (C - C.T).astype("complex64")      # complex64, still over C's bits
+w32 = pc.eigvalsh(iD32)                          # float32
+assert np.allclose(np.asarray(w32), np.asarray(w), atol=1e-5 * float(np.abs(np.asarray(w)).max()))
+```
+
+The real antisymmetric $\Delta$ has the eigenvalues $\pm i\lambda$. `eigvals_skew(D, k)` and
+`eig_skew(D, k)` return the `k` largest, `+i` first within a pair (the same dense solve, whatever
+`k` is):
+
+```python
+lam = np.asarray(pc.eigvals_skew(D, 10))    # +i l1, -i l1, +i l2, -i l2, ...
+top = np.sort(np.asarray(w))[::-1][:5]      # the 5 largest eigenvalues of iD
+assert np.allclose(lam.imag[::2], top)
+```
+
+The positive part of the spectrum is the Sorkin-Johnston Wightman function
+$W = \sum_{\lambda > 0} \lambda\, v v^\dagger$ (dense: here computed in NumPy):
+
+```python
+w, V = np.asarray(w), np.asarray(V)
+pos = w > 0
+W = (V[:, pos] * w[pos]) @ V[:, pos].conj().T
+assert np.allclose(W - W.T, np.asarray(iD))      # W - W^T is iD
+```
+
+## The largest eigenvalues of a large set
+
+`eigvals_arnoldi(D, k)` finds the `k` eigenvalues of largest magnitude from products with
+vectors only, so `D` is never written out: the products read the bits, in RAM or in a file. It
+takes the real `D` (not `iD`) and returns its eigenvalues $\pm i\lambda$ (complex, real parts
+at rounding level):
+
+```python
+top4 = np.asarray(pc.eigvals_arnoldi(D4, 4))
+assert np.allclose(np.abs(top4), np.abs(np.asarray(pc.eigvals_skew(D4, 4))))
+```
+
+## Sizes and costs
+
+| what | call | memory | time |
+|---|---|---|---|
+| build iΔ, iΔ @ v | `0.5j * (C - C.T)`, `@` | C's bits only: n²/16 bytes (n = 10⁵: 0.6 GB) | O(1); one pass over the bits per product |
+| all eigenvalues | `eigvalsh(iD)` | the dense matrix: 16 n² bytes in complex128, 8 n² in complex64 (n = 10,000: 1.6 / 0.8 GB) | O(n³) |
+| all eigenpairs | `eigh(iD)` | the dense matrix, the n x n eigenvectors and LAPACK's workspace | O(n³) |
+| the k largest, by the dense solve | `eigvals_skew(D, k)`, `eig_skew(D, k)` | the dense complex matrix (n = 12,000: 3.3 GB) | O(n³) whatever k (n = 12,000: about 3 minutes) |
+| the k largest, iteratively | `eigvals_arnoldi(D, k)` | the bits and m vectors of n doubles, m = max(2k + 1, 30) | about 31 products for k = 4-10 |
+
+Measured on a 4D diamond of n = 1,000,000 elements (a 58 GiB causal matrix, twice the RAM):
+the 10 largest eigenvalues of `0.5 * (C - C.T)` in 747 s, 31 passes over the file, 1.6 GB of
+process memory. (The links of so large a set are O(n³) bit work, hours to days.) The dense
+solvers run at NumPy's speed (the same LAPACK); building iΔ is 240-2,000x faster than the dense
+NumPy route and its products up to 11x
+([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md) has the machines and
+sizes).
+
+See also [[docs/functions/pycauset.eigvalsh.md|eigvalsh]],
+[[docs/functions/pycauset.eigvals_skew.md|eigvals_skew]],
+[[docs/functions/pycauset.eigvals_arnoldi.md|eigvals_arnoldi]] and
+[[guides/Lazy Evaluation|Lazy Evaluation]] (which expressions stay over the bits).

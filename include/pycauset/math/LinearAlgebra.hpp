@@ -73,7 +73,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
 // NumPy's lstsq solution: x minimizing ||a x - b||, minimum norm when rank-deficient (?gelsd,
 // rcond = eps * max(m, n)). Any dtype/structure/view; x is n x b.cols().
 std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);
-// NumPy's pinv (default rtol): through svd, any dtype/structure/view.
+// NumPy's pinv with rtol=None (cutoff max(m, n) * eps * max(s)): through svd, any dtype/structure/view.
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a);
 
 std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol, const std::string& result_file = "");

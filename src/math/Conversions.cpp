@@ -470,6 +470,15 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             if (dt == a.get_data_type()) return packed;
             return convert(*packed, dt, keep);
         }
+    // A view over half storage (a factor or a conjugation) into another dtype: first written out
+    // in its own dtype, so the cast holds the rounded values every other route reads (VERIFY 38),
+    // not a float32 or float64 product.
+    {
+        const DataType hin = a.get_data_type();
+        const bool half_in = hin == DataType::FLOAT16 || hin == DataType::COMPLEX_FLOAT16;
+        const bool viewed = a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated();
+        if (half_in && viewed && dt != hin) return convert(*convert(a, hin, keep), dt, keep);
+    }
     // Half-precision targets: the typed float64 / complex128 conversion (exact for every
     // source the old per-element path read exactly), then one rounding to half precision.
     if (keep == Keep::Structure && dt != a.get_data_type())

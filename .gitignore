@@ -136,3 +136,4 @@ third_party/
 /pin7.log
 /*.pdf
 review/atlas/large_*.json
+.claude/worktrees/

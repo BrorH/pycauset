@@ -142,7 +142,7 @@ pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
 
 You can perform arithmetic operations directly between `pycauset` objects and NumPy arrays. `pycauset` handles the interoperability automatically.
 
-Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (promotion, underpromotion, overflow). See `documentation/internals/DType System.md`.
+Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (promotion, underpromotion, overflow). See [[guides/Differences from NumPy|Differences from NumPy]] and [[internals/DType System|DType System]].
 
 ### Vector + NumPy Array
 

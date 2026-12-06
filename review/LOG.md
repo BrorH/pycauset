@@ -3687,3 +3687,24 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   7b, 7c, 52d's code hunk and 45's doc hunk were merged by hand (same content). Two older tests
   changed with intent: a damaged payload now raises on load (`verify=False` warns as before),
   and the package namespace has `__dir__` next to `__getattr__`.
+- **38 (maintainer: consistency first)**: `view_value` / the complex span now round a scaled
+  value to the storage's precision (`round_to_storage`: float32 and float16, each part for
+  complex64 / complex32), then widen. Three paths applied the factor outside the rule and were
+  fixed too: a half view's cast (now written out in its own dtype first), the half row
+  reader (`logical_span`), the half scalar kernel (`half_scalar_dense_t`). Two older tests
+  encoded the unrounded value (updated). A float32 matrix times a complex scalar already
+  computed in complex64 by every route (NumPy's own values): kept.
+- **Batch 4, docs** (12, 13, 14, 15, 37, 39, 53a-c, 45's text): 12's corrected patch no
+  longer applied and carried a sentence fix 40 made false ("integer arithmetic can wrap"); the
+  draft was applied and the reviewer's figures added by hand (single precision: 20 to 1,000
+  times; solve / lstsq / svd refuse a block matrix since 52d). The page's `[[1, 2]]` code
+  tripped the wiki-link plugin: spaced. 49: the MinkowskiDiamond page states the practical
+  dimension limit (1,000 points: 0.01 s at d = 8, 1.2 s at 12, 3.6 s at 13).
+- **Save speed design** applied (reviewed sound; the reviewer's test corrections: the NumPy
+  baseline also fsyncs the directory; the layout test renamed). Merged by hand around 46's
+  checksum. On this VM the fsync is ~8 ms: pc.save equals NumPy saved the same crash-safe way
+  (n = 2: 10.6 ms vs 7.9; n = 200: 8.1 vs 11.8; n = 2000: 52 vs 52); plain np.save 0.1-8 ms.
+- **Round 4 (random chains, Linux)**: 22,978 programs, no crash / hang / wrong integer; ten new
+  entries 64-73 (VERIFY.md). **64 fixed** (the antisymmetric structure rule checked a complex
+  diagonal for inf / nan only for real dtypes).
+- Element access + iteration: handed to an agent in its own worktree (build of its own).

@@ -1,0 +1,144 @@
+# Differences from NumPy
+
+PyCauset follows NumPy: the same shapes, operators, broadcasting, result dtypes and
+linear-algebra conventions, and every operation is compared with NumPy for every dtype,
+structure and view. This page lists where it differs on purpose, and what NumPy has that
+PyCauset does not have (yet). The complete dtype rules are in [[internals/DType System|DType
+System]]. Every block runs as written.
+
+## Deliberate differences
+
+### Result dtypes
+
+* **Integer arithmetic never wraps.** A result dtype widens when the values need it, so it can
+  depend on the values, not only on the operand types: `int8` 100 + 100 is `int16` 200 (NumPy:
+  `int8` -56), while 1 + 1 stays `int8`. Past 64 bits PyCauset raises `OverflowError`. The same
+  holds for products (`C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size), for
+  a Python integer outside the dtype (`int8 M + 300` is `int16`; NumPy raises `OverflowError`),
+  for `uint8 - uint8` that can go negative (`int16`; NumPy wraps), and for `uint64` with a
+  signed operand (exact, or `OverflowError`; NumPy gives `float64`). See
+  [[guides/Value Bounds|Value Bounds]].
+* **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`; the first such
+  call emits a `PyCausetDTypeWarning`. `bool * bool` stays bool, as in NumPy.
+* **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
+  `int`); NumPy uses `int64`. Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
+* **`float32` with `float64` stays `float32`**, and `complex64` with `float64` is `complex64`,
+  with a `PyCausetDTypeWarning`; NumPy widens. The same for a NumPy `float32` scalar:
+  `float64 M * np.float32(2)` is `float32`. Half precision (`float16`, `complex_float16`) with a
+  wider float widens, as in NumPy.
+* **Integer / integer of 8 or 16 bits is `float32`** (which holds both operands exactly); NumPy
+  gives `float64`. With a 32 or 64-bit integer, or a Python `int`, it is `float64`,
+  as in NumPy.
+
+```python
+import pycauset as pc
+import numpy as np
+import warnings
+
+warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
+
+a = np.array([ [100] ], dtype=np.int8)
+assert (pc.matrix(a) + pc.matrix(a)).dtype == "int16"        # NumPy: int8 (-56)
+assert pc.matrix([ [1, 2] ]).dtype == "int32"                    # NumPy: int64
+x32 = pc.matrix(np.ones((2, 2), dtype=np.float32))
+assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
+```
+
+### Linear algebra
+
+* **Single-precision input is solved in single precision** (`solve`, `inv`, `eigh`, `eig`,
+  `svd`, ...): float16 / float32 in float32, complex64 in complex64. The result dtype is NumPy's,
+  but NumPy computes in double and rounds the result, so its float32 results are 20 to 1,000
+  times closer to the exact ones (n = 300: `eigvalsh` 20-70x, `inv` and `solve` several
+  hundred times). Convert first, `pc.solve(A.astype("float64"), b)`, for NumPy's digits.
+* **`norm` of single-precision input sums in double**: `norm([3e19, 4e19])` in float32 is 5e19
+  (NumPy: `inf`).
+* **`pinv` treats singular values up to `max(m, n) * eps * max(s)` as zero**: NumPy's
+  `pinv(a, rtol=None)`. NumPy's own default (`rcond=1e-15`) keeps more of them, which matters
+  for single-precision input.
+* **`qr` of a complex matrix** can give a row of R (and the matching column of Q) of the
+  opposite sign to NumPy's; `Q @ R` is the same.
+
+### Values and views
+
+* **The empty part of a triangular or diagonal matrix stays 0** when the matrix is scaled by
+  `inf` or `nan` (NumPy: `0 * inf` is `nan`).
+* **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
+  into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
+
+```python
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+At = A.T
+A[0, 1] = 9.0
+assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
+```
+
+### Objects
+
+* **Matrices and vectors only**: no arrays beyond 2-D and no `reshape`. `pc.matrix` takes 2-D
+  input, `pc.vector` 1-D, `pc.array` either. A vector is not a 1 x n matrix, and `v @ w.T` of two
+  vectors is their outer product.
+* **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
+  `np.asarray(M)` first.
+* **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
+  `TypeError`; `pc.add(A, [1, 2])` works.
+* **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each
+  other down ([[guides/Performance Guide|Performance Guide]]).
+
+## What PyCauset does not have (yet)
+
+Checked on the current release; each raises (no silent substitute). The right column is the way
+round it.
+
+| NumPy | PyCauset | instead |
+|---|---|---|
+| `abs(M)`, `np.abs(M)` | `TypeError` | `pc.matrix(np.abs(np.asarray(M)))` |
+| `M ** 2` | `TypeError` | `M * M` (element-wise), `pc.matrix_power(M, 2)` (the matrix power) |
+| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
+| `M.max(axis=0)`, `M.min(axis=1)`, `pc.max(M, axis=0)` | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
+| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
+| `float(M)`, `M.item()` of a 1 x 1 matrix | `TypeError`, `AttributeError` | `M[0, 0]` |
+| `x in M` of a matrix | `ValueError` (a vector works) | `x in np.asarray(M)` |
+| `np.eye(n)` | no `pc.eye` | `pc.identity(n)` (an `IdentityMatrix`; `dtype=` as usual) |
+| `np.arange(n)` | no `pc.arange` | `pc.vector(np.arange(n))` |
+| random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |
+| `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
+| `print(v)` of a vector | shows its shape and dtype, not its values (a matrix prints them) | `print(np.asarray(v))` |
+
+```python
+M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])
+assert np.array_equal(np.abs(np.asarray(M)), [ [1.0, 2.0], [3.0, 4.0] ])
+assert M.max() == 4.0 and np.array_equal(np.asarray(M.sum(axis=0)), [4.0, 2.0])
+assert M[0, 0] == 1.0
+I3 = pc.identity(3)
+v = pc.vector(np.arange(5))
+```
+
+### A causal set from a matrix
+
+`pc.causet(matrix=M)` (and `pc.CausalSet(n, matrix=M)`) takes a PyCauset matrix that is a strict
+partial order: square, zero diagonal, antisymmetric and transitive (the closure, not only the
+links). `pc.causal_matrix(array)` makes one from a bool array. A NumPy array or a list is
+refused: convert it with `pc.causal_matrix` first. Give a **bool** matrix: a matrix of another
+dtype is not refused yet, and its values, not only its non-zero pattern, then enter the counts
+(`relation_fraction()` of `3 * C` is 3.0). Such a set was not sprinkled: it has no coordinates
+(`plot_embedding` and `plot_hasse` raise; `plot_causal_matrix` works), its `seed` is `None`, and
+its `spacetime` and `density` are placeholders.
+
+```python
+C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))   # a 4-element chain
+c = pc.causet(matrix=C)
+assert len(c) == 4 and c.relation_fraction() == 1.0 and c.seed is None
+```
+
+### Block matrices
+
+Block matrices are experimental in Release 1. A block matrix (`pc.matrix(((A, B), (B, A)))`,
+[[guides/Matrix Guide|Matrix Guide]]) supports `+`, `-`, `*`, `/` (with a matrix or a scalar),
+`-A`, `@` with another matrix, `.T`, `.conj()`, `.H`, comparisons, `A[i, j]`,
+`A[r0:r1, c0:c1]`, `np.asarray`, `pc.matrix_power`, `pc.save` and `pc.load`. It does not have
+element assignment, `A[i]` (a row), `len`, `copy`, `astype`, `sum`, `max` / `min`, or `@` with
+a vector (use an n x 1 matrix); and `trace`, `det`, `slogdet`, `inv`, `solve`, `lstsq`, `svd`,
+`svdvals`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `eigvals_arnoldi`, `norm`, `qr`, `lu`,
+`cholesky`, `pinv`, `cond`, `matrix_rank` and `materialize` raise `TypeError`. For those, assemble it: `pc.matrix(np.asarray(A))`.

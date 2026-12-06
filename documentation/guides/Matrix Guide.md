@@ -449,7 +449,7 @@ print(pycauset.get_num_threads())
 
 ## Performance Expectations
 
-Performance depends heavily on CPU, memory bandwidth, storage speed, and dtype. Use the scripts under `benchmarks/` to measure performance on your target machine.
+Performance depends heavily on CPU, memory bandwidth, storage speed, and dtype. Use the scripts in the repository's [`benchmarks/`](https://github.com/BrorH/pycauset/tree/main/benchmarks) folder (a source checkout; they are not in the pip package) to measure performance on your target machine.
 
 ## See also
 

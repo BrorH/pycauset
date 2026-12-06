@@ -5273,14 +5273,19 @@ def test_half_scalar_ops_from_any_operand_in_tiles(dt):
     M = pc.matrix(a.astype(np.complex64 if cplx else np.float32), dtype=dt)
     wide = np.complex128 if cplx else np.float64
     t, d, m = (np.asarray(X).astype(wide) for X in (T, D, M))
-    # (view, its values: the stored values through the factor in double, as the engine reads a
-    # view; np.asarray of a scaled view would round them to the storage dtype first)
-    views = [(T, t), (T.T, t.T), (T * 2.5, t * 2.5), (D, d), (D * -1.5, d * -1.5), (M.T, m.T), (M * 3, m * 3),
-             (pc.IdentityMatrix(n, dtype=dt) * 2, np.eye(n) * 2)]
+    # (view, its values: the stored values through the factor, rounded to the storage's half
+    # precision as every route reads a view, VERIFY 38)
+    def r(z):
+        z = np.asarray(z)
+        h = lambda p: p.astype(np.float32).astype(np.float16).astype(np.float64)  # noqa: E731
+        return h(z.real) + 1j * h(z.imag) if cplx else h(z)
+
+    views = [(T, t), (T.T, t.T), (T * 2.5, r(t * 2.5)), (D, d), (D * -1.5, r(d * -1.5)), (M.T, m.T),
+             (M * 3, r(m * 3)), (pc.IdentityMatrix(n, dtype=dt) * 2, np.eye(n) * 2)]
     S = pc.SymmetricMatrix(n, dtype=dt)
     pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
     sv = np.asarray(S).astype(wide)
-    views += [(S, sv), (S.T, sv), (S * 2.5, sv * 2.5)]
+    views += [(S, sv), (S.T, sv), (S * 2.5, r(sv * 2.5))]
     if cplx:
         views += [(T.conj(), t.conj()), (M.conj(), m.conj()), (D.conj(), d.conj()), (S.conj(), sv.conj())]
 
@@ -5738,7 +5743,8 @@ def test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles():
             x = rng.standard_normal(n) + (1j * rng.standard_normal(n) if dt.startswith("complex") else 0)
             v = pc.vector(x.astype(npdt)).astype(dt)
             ref = np.asarray(v).astype(np.complex128)
-            tol = 2e-3 if "16" in dt else 1e-9
+            # (a scaled single-precision view holds the rounded products, VERIFY 38)
+            tol = 2e-3 if "16" in dt else 1e-6 if dt == "complex_float32" else 1e-9
             for V, r in ((v, ref.sum()), (v * 2.5, 2.5 * ref.sum()), (v.conj(), np.conj(ref).sum())):
                 assert abs(complex(pc.sum(V)) - r) <= tol * (np.abs(ref).sum() + 1)
     for dt, npdt in (("uint8", np.uint8), ("int8", np.int8), ("int16", np.int16)):
@@ -9115,3 +9121,136 @@ def test_links_of_an_order_that_is_not_transitive_raise():
 # Uses the module's existing _closure helper (test_regressions.py line 284). On pkg_current it fails
 # (DID NOT RAISE). With a NumPy simulation of the kernel plus the new check patched in, it passes,
 # including the c.C write. The C++ itself is not built here.
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "complex64"])
+@pytest.mark.parametrize("s", [1.3, -0.7, 1.3 + 0.4j])
+def test_a_scaled_single_precision_view_has_one_value_by_every_route(dt, s):
+    # VERIFY 38 (maintainer 2026-12-05: consistency first): the value of a lazily scaled
+    # float16 / float32 / complex64 matrix is the product rounded to the matrix's precision, as
+    # export and the eager result give it. Element reads, rows, max / min, comparisons and a cast
+    # to a wider dtype used the unrounded double product.
+    rng = np.random.default_rng(38)
+    a = (rng.random((5, 5)) * 4 - 2).astype(dt)
+    if dt == "complex64":
+        a = (a + 1j * (rng.random((5, 5)) * 4 - 2)).astype(dt)
+    want = a.astype(np.complex128) * s
+    single = np.complex64 if (np.iscomplexobj(a) or isinstance(s, complex)) else np.dtype(dt)
+    if dt == "float16" and isinstance(s, complex):
+        part = lambda x: x.astype(np.float16).astype(np.float64)  # noqa: E731
+        want = part(want.real) + 1j * part(want.imag)
+    elif dt == "float32" and isinstance(s, complex):
+        want = (a * s).astype(np.complex128)  # a complex product of float32 data: NumPy's own value
+    elif not isinstance(s, complex) and dt != "complex64":
+        want = (a.astype(np.float64) * s).astype(dt).astype(np.float64)  # the real product, rounded
+    else:
+        want = want.astype(single).astype(np.complex128)
+    M = pc.matrix(a) * s
+    np.testing.assert_array_equal(to_np(M).astype(want.dtype), want)  # export (already rounded)
+    for i in range(5):
+        np.testing.assert_array_equal(np.asarray(to_np(M[i])).astype(want.dtype), want[i])
+        for j in range(5):
+            assert complex(M[i, j]) == complex(want[i, j])
+    np.testing.assert_array_equal(to_np(M.astype("complex128" if np.iscomplexobj(want) else "float64")), want)
+    if not np.iscomplexobj(want):
+        assert float(M.max()) == want.max() and float(M.min()) == want.min()
+        t = float(want[2, 3])
+        np.testing.assert_array_equal(to_np(M >= t), want >= t)
+        np.testing.assert_array_equal(to_np(M < t), want < t)
+
+
+def test_a_float16_matrix_times_a_float64_scalar_is_not_rounded_to_float16():
+    # float16 with a wider float widens as NumPy (float64): its value is the float64 product,
+    # whether it is computed now or read through a view of the float16 storage.
+    a = np.array([[1.1, 2.2], [3.3, 0.5]], np.float16)
+    want = a.astype(np.float64) * np.float64(1.3)
+    M = pc.matrix(a) * np.float64(1.3)
+    assert M.dtype == "float64"
+    np.testing.assert_array_equal(to_np(M), want)
+    assert [[float(M[i, j]) for j in range(2)] for i in range(2)] == want.tolist()
+    assert float(M.max()) == want.max()
+
+
+
+
+def test_pinv_cutoff_is_numpys_rtol_none_not_its_default():
+    # pinv's page said "NumPy's default cutoff"; PyCauset's cutoff is max(m, n) * eps * max(s),
+    # NumPy's pinv(a, rtol=None). NumPy 2.4's default (rcond=1e-15) keeps the round-off singular
+    # values of this rank-2 float32 matrix and gives entries near 6e8.
+    rng = np.random.default_rng(0)
+    u = rng.standard_normal((6, 2)).astype(np.float32)
+    a = (u @ u.T).astype(np.float32)
+    p = to_np(pc.pinv(pc.matrix(a)))
+    np.testing.assert_allclose(p, np.linalg.pinv(a, rtol=None), rtol=1e-2, atol=1e-3)
+    assert np.abs(p).max() < 1.0
+
+
+def test_qr_signs_real_as_numpy_complex_up_to_a_row_sign():
+    # qr's page said "with NumPy's signs": true for real input; for complex input a row of R
+    # (with Q's matching column) can be -1 times NumPy's (the last row of some 2 x 2 Hermitian
+    # matrices); Q R = a always.
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        n = int(rng.integers(2, 5))
+        x = rng.standard_normal((n, n))
+        for m in (x, x @ x.T):
+            q, r = (to_np(t) for t in pc.qr(pc.matrix(m)))
+            qn, rn = np.linalg.qr(m)
+            np.testing.assert_allclose(r, rn, atol=1e-10)
+            np.testing.assert_allclose(q, qn, atol=1e-10)
+        z = x + 1j * rng.standard_normal((n, n))
+        for m in (z, z @ z.conj().T):
+            q, r = (to_np(t) for t in pc.qr(pc.matrix(m)))
+            rn = np.linalg.qr(m)[1]
+            s = np.diagonal(r) / np.diagonal(rn)
+            np.testing.assert_allclose(np.abs(s), 1, atol=1e-10)
+            np.testing.assert_allclose(s.imag, 0, atol=1e-10)
+            np.testing.assert_allclose(s[:, None] * rn, r, atol=1e-9 * np.abs(rn).max())
+            np.testing.assert_allclose(q @ r, m, atol=1e-9 * np.abs(m).max())
+
+
+
+
+def test_eigvals_of_single_precision_input_is_solved_in_single_precision():
+    # Accepted 2026-12-05: float32 input is solved in single precision (sgeev; NumPy solves in
+    # double and rounds). The eig / eigvals pages now say so and name the cast for more digits.
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((120, 120)).astype(np.float32)
+    ref = np.sort_complex(np.linalg.eigvals(a.astype(np.float64)))
+    w32 = pc.eigvals(pc.matrix(a))
+    w64 = pc.eigvals(pc.matrix(a).astype("float64"))
+    assert w32.dtype == "complex_float32" and w64.dtype == "complex_float64"
+    err32 = np.abs(np.sort_complex(to_np(w32).astype(complex)) - ref).max() / np.abs(ref).max()
+    err64 = np.abs(np.sort_complex(to_np(w64)) - ref).max() / np.abs(ref).max()
+    assert 1e-9 < err32 < 1e-4 and err64 < 1e-12
+
+
+
+
+def test_skew_eigenvalues_order_and_pairs():
+    # eigvals_skew / eig_skew promised "exact pairs, +i first": the pairs agree to rounding,
+    # and a repeated pair comes out +i, +i, -i, -i (equal magnitudes, +i first).
+    j = np.array([[0.0, 1.0], [-1.0, 0.0]])
+    w = to_np(pc.eigvals_skew(pc.matrix(np.kron(np.eye(2), j)), 4))
+    np.testing.assert_allclose(w, [1j, 1j, -1j, -1j], atol=1e-14)
+    assert np.all(w.real == 0)
+    x = np.random.default_rng(1).standard_normal((31, 31))
+    w = to_np(pc.eigvals_skew(pc.matrix(x - x.T), 31))
+    assert np.all(w.real == 0) and np.all(w.imag[0:30:2] > 0)
+    np.testing.assert_allclose(w[0:30:2], -w[1:30:2], atol=1e-13 * np.abs(w).max())
+
+
+@pytest.mark.parametrize("dt", [np.complex64, np.complex128])
+def test_complex_x_minus_x_transpose_keeps_a_non_finite_diagonal(dt):
+    # VERIFY 64: X - X.T of a complex matrix with inf / nan on the diagonal was packed as an
+    # antisymmetric matrix with a 0 diagonal; NumPy has nan there (inf - inf). Real dtypes were
+    # already written dense.
+    for d in (complex(np.inf, 0), complex(np.nan, 0), complex(0, np.inf)):
+        k = np.array([[d, 1], [2, 3]], dtype=dt)
+        K = pc.matrix(k)
+        with np.errstate(invalid="ignore"):
+            want = k - k.T
+        np.testing.assert_array_equal(to_np(K - K.T), want)
+        with np.errstate(invalid="ignore"):
+            want = 2 * k - (2 * k).T
+        np.testing.assert_array_equal(to_np(2 * K - (2 * K).T), want)

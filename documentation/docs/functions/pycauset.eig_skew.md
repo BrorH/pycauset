@@ -9,7 +9,11 @@ The `k` eigenpairs of largest magnitude of a real skew-symmetric matrix.
 
 A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
 (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-`iA`: exact pairs at real-arithmetic accuracy, `+i` first within a pair. The solve is dense
+`iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
+two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
+for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
+largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
+`+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
 whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
 and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
 matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are

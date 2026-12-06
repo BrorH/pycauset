@@ -7,12 +7,15 @@ pycauset.eig(a)
 
 The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
-Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-is. LAPACK `?geev`. For real input, complex-conjugate eigenvalue pairs have complex-
-conjugate
-eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is faster and exact in
-structure. The result is kept with the matrix (a derived value) until it changes.
+Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
+float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
+complex64, complex128 as is. LAPACK `?geev`. Single-precision input is solved in single
+precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
+float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
+there, 4e-6 here). For those digits convert first: `pc.eig(a.astype("float64"))`
+(`"complex128"` for complex64). For real input, complex-conjugate eigenvalue pairs have
+complex-conjugate eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is
+faster and exact in structure. The result is kept with the matrix (a derived value) until it changes.
 
 ## Parameters
 

@@ -61,7 +61,7 @@ void bind_math_ops(py::module_& m) {
 
     m.def("pinv", [](const pycauset::MatrixBase& a) {
         return std::shared_ptr<pycauset::MatrixBase>(without_gil({&a}, [&] { return pycauset::pinv(a); }).release());
-    }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's default cutoff)");
+    }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's cutoff with rtol=None)");
 
     m.def("_matrix_norm", &pycauset::matrix_norm, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
     m.def("_vector_norm", &pycauset::vector_norm, py::arg("v"), py::arg("p"), "NumPy vector p-norm");

@@ -39,7 +39,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
 
 ## Features
 
-- **NumPy-like, with deliberate differences.** Same shapes, operators, broadcasting and linear-algebra conventions; mix PyCauset matrices with NumPy arrays freely. Every operation, in every dtype, structure and view, is compared with NumPy (the operation atlas: about 70,000 combinations, none wrong). Where PyCauset differs, it is on purpose ([DType System](documentation/internals/DType%20System.md)):
+- **NumPy-like, with deliberate differences.** Same shapes, operators, broadcasting and linear-algebra conventions; mix PyCauset matrices with NumPy arrays freely. Every operation, in every dtype, structure and view, is compared with NumPy (the operation atlas: about 70,000 combinations, none wrong). Where PyCauset differs, it is on purpose ([Differences from NumPy](https://brorh.github.io/pycauset/guides/Differences%20from%20NumPy/), which also lists what NumPy has and PyCauset does not yet):
   - Integer arithmetic never wraps. A result dtype widens when the values need it (`int8` 100 + 100 is `int16` 200, while 1 + 1 stays `int8`) and past 64 bits PyCauset raises `OverflowError`, so result dtypes can depend on the values: `C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size.
   - `bool` `+`, `-` and `@` count (`True + True` is 2; the first such call prints a `PyCausetDTypeWarning`, silenced with `warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)`); Python integers default to `int32`; `float32` with `float64` stays `float32` (with a warning).
   - The empty part of a triangular or diagonal matrix stays 0 when scaled by `inf` or `nan`.
@@ -47,8 +47,8 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
   - Matrices and vectors only: no arrays beyond 2-D and no `reshape`, NumPy's ufuncs (`np.sin(M)`) do not apply, and PyCauset must be imported before NumPy.
 - **Bit-packed causal matrices.** One bit per relation (8x less than bytes); products, sums and closures run on the packed words.
 - **Structure-aware.** Triangular, symmetric, antisymmetric, Hermitian, diagonal and identity matrices store only what they need, and operations keep the structure when the result has it.
-- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the mapped files (the OS pages); results that do not fit in RAM go to files too. On a 32 GB machine, a causal set of 1,000,000 elements (a 58 GB causal matrix) sprinkles in under 4 minutes, its relation count, future sizes, longest chain and layers take 24-29 s each, and its 10 largest Pauli-Jordan eigenvalues 12.5 minutes, with the process itself using under 2 GB ([BENCHMARKS.md](BENCHMARKS.md)).
-- **Fast where causal-set work needs it.** At 2,000-20,000 elements, sprinkling, links, path counts, longest chains and layers run 10-500x faster than the best NumPy route, and building and multiplying the Pauli-Jordan matrix 2-1,600x ([BENCHMARKS.md](BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at its speed, full Pauli-Jordan eigendecompositions included; some rare dtype and structure combinations are slower than NumPy (`review/atlas/TIMING.md`).
+- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the mapped files (the OS pages); results that do not fit in RAM go to files too. On a 32 GB machine, a causal set of 1,000,000 elements (a 58 GB causal matrix) sprinkles in under 4 minutes, its relation count, future sizes, longest chain and layers take 24-29 s each, and its 10 largest Pauli-Jordan eigenvalues 12.5 minutes, with the process itself using under 2 GB ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)).
+- **Fast where causal-set work needs it.** At 2,000-20,000 elements, sprinkling, links, path counts, longest chains and layers run 10-500x faster than the best NumPy route, and building and multiplying the Pauli-Jordan matrix 2-1,600x ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at its speed, full Pauli-Jordan eigendecompositions included; some rare dtype and structure combinations are slower than NumPy ([the timing tables](https://github.com/BrorH/pycauset/blob/main/review/atlas/TIMING.md)).
 
 - **Causal sets.** Sprinkle into the Minkowski diamond in any dimension, read links, chains, layers and intervals off the order, estimate the dimension, or build synthetic orders. Plot causal sets with Plotly (`pc.vis`). Fields and the wider spacetime library are parked in `experimental/physics` while R1 completes the engine.
 
@@ -88,7 +88,7 @@ is the time to set it up; `pc.materialize(pc.matmul(A, A))` computes it.
 
 ## Status
 
-Pre-alpha, no backwards compatibility between versions. R1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support (`experimental/cuda`) and the rest of the physics layer (`experimental/physics`) are parked until it is complete. The ongoing review and its plan are in `review/`.
+Pre-alpha, no backwards compatibility between versions. R1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support (`experimental/cuda`) and the rest of the physics layer (`experimental/physics`) are parked until it is complete. The ongoing review and its plan are in the repository's [`review/`](https://github.com/BrorH/pycauset/tree/main/review) folder.
 
 ## Documentation
 

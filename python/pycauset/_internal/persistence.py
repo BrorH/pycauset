@@ -366,14 +366,73 @@ def _engine_stamp(native: Any) -> str:
     return f"{version}|{st.st_size}|{st.st_mtime_ns}"
 
 
-def _os_handle(f: Any) -> int:
-    """An open file's OS handle for the engine's positioned writes: the descriptor on POSIX, the
+def _os_handle(fd: int) -> int:
+    """A descriptor's OS handle for the engine's positioned writes: the descriptor on POSIX, the
     Windows handle there (the engine and Python need not share a C runtime's descriptor table)."""
     if os.name == "nt":
         import msvcrt
 
-        return int(msvcrt.get_osfhandle(f.fileno()))
-    return int(f.fileno())
+        return int(msvcrt.get_osfhandle(fd))
+    return int(fd)
+
+
+def _metadata_block(meta: dict[str, Any]) -> bytes:
+    """The metadata block: its 32-byte header (magic, versions, length, CRC) and the encoded map."""
+    meta_payload = _encode_metadata_top_map(meta)
+    block_header = (
+        _METADATA_BLOCK_MAGIC
+        + struct.pack("<III", _METADATA_BLOCK_VERSION, _METADATA_ENCODING_VERSION, 0)
+        + struct.pack("<Q", len(meta_payload))
+        + struct.pack("<I", _crc32(meta_payload))
+        + struct.pack("<I", 0)
+    )
+    if len(block_header) != 32:
+        raise AssertionError("metadata block header size mismatch")
+    return block_header + meta_payload
+
+
+def _container_header(payload_offset: int, payload_length: int, meta_offset: int, meta_length: int) -> bytes:
+    """The container's first _HEADER_BYTES: the preamble, slot A (generation 1) and slot B
+    (generation 0, the CRC-checked backup), zeros after."""
+    slots = [
+        _pack_slot(generation=g, payload_offset=payload_offset, payload_length=payload_length,
+                   metadata_offset=meta_offset, metadata_length=meta_length, hot_offset=0, hot_length=0)
+        for g in (1, 0)
+    ]
+    head = _pack_preamble() + slots[0] + slots[1]
+    if len(head) != _SLOT_B_OFFSET + _SLOT_SIZE:
+        raise AssertionError("container header layout mismatch")
+    return head + b"\x00" * (_HEADER_BYTES - len(head))
+
+
+def _save_target(path: str | os.PathLike[str]) -> Path:
+    """Where a save writes: `path` itself, or the file a symbolic link there points to (a save
+    replaces the file, not the link). Not `Path.resolve()`: on Windows it opens the file to ask
+    for its final name (0.25-0.4 ms, a tenth of a small save). A relative path stays relative:
+    the staging file and the rename resolve it as `open` would, against the current directory."""
+    p = Path(path)
+    if p.is_symlink():  # one lstat
+        p = p.resolve()
+    return p
+
+
+def _create_staging(path: Path) -> tuple[int, Path]:
+    """The staging file of a save: a new, uniquely named, hidden sibling of `path` (`.<name>.XXXX.part`),
+    open for writing. A missing directory is created (`save` creates the directories it needs); it is
+    looked for only when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows)."""
+    try:
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+    except FileNotFoundError:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+    return fd, Path(name)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """os.write until every byte is written (it may write fewer)."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
 
 
 def _staging_file(directory: Path, prefix: str, suffix: str) -> Path:
@@ -442,9 +501,6 @@ def _open_section(desc: dict[str, Any], path: Path, *, deps: PersistenceDeps) ->
 
 def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     """Save a matrix or vector to a file (new single-file format)."""
-    path = Path(path).resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-
     # Internal BlockMatrix persistence.
     # This is not part of the public API surface; it exists to support the
     # block-matrix roadmap without introducing a new file format.
@@ -452,8 +508,11 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     from .thunks import ThunkBlock
 
     if isinstance(obj, BlockMatrix):
+        path = Path(path).resolve()
+        path.parent.mkdir(parents=True, exist_ok=True)
         _save_blockmatrix(obj, path, deps=deps, BlockMatrix=BlockMatrix, ThunkBlock=ThunkBlock)
         return
+    path = _save_target(path)
 
     causet_obj: Any | None = None
     payload_obj = obj
@@ -470,7 +529,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
     # The staging file is unique to this call and the only file it ever deletes (fixed names
     # let two saves swap payloads, and saving to "x.raw_tmp" deleted the result).
     part: Path | None = None
-    out_f: Any = None
+    fd = -1
     try:
         # The storage version before anything is read: if it moves while the payload is copied
         # (another thread writes), the derived values are dropped.
@@ -542,21 +601,17 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta["has_diagonal"] = bool(payload_obj.has_diagonal)
 
 
-        # Write file: header placeholder, then payload, then metadata block, then header slots.
+        # Write file: the payload at _HEADER_BYTES (the engine writes it straight into the file,
+        # one copy), derived-value sections after it, then the metadata block, then the header,
+        # once (the file system reads the gaps as zeros until then; the header used to be written
+        # as zeros first and then patched slot by slot: five writes where two do).
         # A sibling file renamed over `path` (atomic): an object loaded from `path` keeps
         # reading its (copy-on-write) mapping of the old file, and a crash never leaves a
-        # half-written container. The engine writes the payload straight into it
-        # (one copy; it went through a staging file first).
+        # half-written container. The staging file is opened once for the whole write, and the
+        # engine writes through the same handle: each open of it cost ~2.5 ms on Windows.
         payload_offset = _HEADER_BYTES
-        # The staging file is opened once for the whole write, and the engine writes the payload
-        # through the same handle: each open of it cost ~2.5 ms on Windows, and there were four
-        # (half of pc.save's time at 1024^2).
-        fd, part_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-        part = Path(part_name)
-        out_f = os.fdopen(fd, "w+b")
-        handle = _os_handle(out_f)
-        out_f.write(b"\x00" * _HEADER_BYTES)
-        out_f.flush()
+        fd, part = _create_staging(path)
+        handle = _os_handle(fd)
         payload_length = int(deps.native._write_payload(payload_obj, handle, payload_offset))
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
@@ -567,16 +622,13 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # bit loaded silently as another matrix, or another causal set), and trusts the derived
         # values only for these bytes. One read of the payload just written.
         meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
+        end = payload_offset + payload_length
         if derived_objects:
-            end = payload_offset + payload_length
             entries = []
             for key, sig, objs in derived_objects:
                 parts = []
                 for o in objs:
                     offset = _align_up(end, 64)
-                    out_f.seek(0, os.SEEK_END)
-                    out_f.write(b"\x00" * (offset - out_f.tell()))
-                    out_f.flush()
                     length = int(deps.native._write_payload(o, handle, offset))
                     desc = _describe_section(o, deps=deps)
                     desc.update(offset=offset, length=length,
@@ -585,70 +637,24 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                     end = offset + length
                 entries.append({"key": key, "signature": sig, "parts": parts})
             meta["derived_objects"] = entries
-        with out_f:  # closed (after the fsync) at the end of the block
-            out_f.seek(0, os.SEEK_END)
-            # pad to 16-byte boundary for metadata
-            cur = out_f.tell()
-            meta_offset = _align_up(cur, 16)
-            if meta_offset != cur:
-                out_f.write(b"\x00" * (meta_offset - cur))
-
-            meta_payload = _encode_metadata_top_map(meta)
-            block_payload_crc = _crc32(meta_payload)
-            block_header = (
-                _METADATA_BLOCK_MAGIC
-                + struct.pack(
-                    "<III",
-                    _METADATA_BLOCK_VERSION,
-                    _METADATA_ENCODING_VERSION,
-                    0,
-                )
-                + struct.pack("<Q", len(meta_payload))
-                + struct.pack("<I", block_payload_crc)
-                + struct.pack("<I", 0)
-            )
-            if len(block_header) != 32:
-                raise AssertionError("metadata block header size mismatch")
-            out_f.write(block_header)
-            out_f.write(meta_payload)
-            meta_length = 32 + len(meta_payload)
-
-            # Write header (preamble + slots)
-            slot_a = _pack_slot(
-                generation=1,
-                payload_offset=payload_offset,
-                payload_length=payload_length,
-                metadata_offset=meta_offset,
-                metadata_length=meta_length,
-                hot_offset=0,
-                hot_length=0,
-            )
-            slot_b = _pack_slot(
-                generation=0,
-                payload_offset=payload_offset,
-                payload_length=payload_length,
-                metadata_offset=meta_offset,
-                metadata_length=meta_length,
-                hot_offset=0,
-                hot_length=0,
-            )
-            out_f.seek(0)
-            out_f.write(_pack_preamble())
-            out_f.seek(_SLOT_A_OFFSET)
-            out_f.write(slot_a)
-            out_f.seek(_SLOT_B_OFFSET)
-            out_f.write(slot_b)
-            # The container's bytes reach the disk before it replaces the old file, and the
-            # rename itself after (only the staging copy was synced).
-            out_f.flush()
-            os.fsync(out_f.fileno())
+        meta_offset = _align_up(end, 16)
+        block = _metadata_block(meta)
+        os.lseek(fd, meta_offset, os.SEEK_SET)
+        _write_all(fd, block)
+        os.lseek(fd, 0, os.SEEK_SET)
+        _write_all(fd, _container_header(payload_offset, payload_length, meta_offset, len(block)))
+        # The container's bytes reach the disk before it replaces the old file, and the
+        # rename itself after (only the staging copy was synced).
+        os.fsync(fd)
+        closing, fd = fd, -1
+        os.close(closing)
         _replace(part, path)  # also over a loaded (mapped) file on Windows (fs.py)
         part = None
         _fsync_dir(path.parent)
 
     finally:
-        if out_f is not None and not out_f.closed:
-            out_f.close()  # Windows: an open file cannot be deleted
+        if fd >= 0:
+            os.close(fd)  # Windows: an open file cannot be deleted
         if part is not None:
             try:
                 part.unlink()
