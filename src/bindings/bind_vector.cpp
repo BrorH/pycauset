@@ -85,6 +85,17 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     if (is_real_float_dtype(dt)) {
         return py::float_(v.get_element_as_double(i));
     }
+    // Integers of up to 32 bits and bool without a factor: the virtual read is exact (a double
+    // holds them) and skips the class dispatch's dynamic_cast, which crosses the DLL boundary on
+    // Windows (list() of an int32 vector: 0.09 us an element there, NumPy 0.024).
+    if (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+        (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
+         dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32) &&
+        v.get_structure() != pycauset::Structure::UNIT_VECTOR) {
+        const double x = v.get_element_as_double(i);
+        if (dt == DataType::BIT) return py::bool_(x != 0.0);
+        return py::int_(static_cast<int64_t>(x));
+    }
     const int64_t k = static_cast<int64_t>(v.get_scalar().real());  // integer views: exact factors
     return pycauset::visit_vector(v, [&](const auto& typed) -> py::object {
         using V = std::decay_t<decltype(typed)>;
@@ -222,7 +233,11 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
         // The (1, n) row's key (the row part checked against one row), written into the vector
         // itself (a row-matrix copy would not reach it).
         const py::object k = normalize_mask_key(key, 1, v.size());
-        s = parse_matrix_subscript(k, 1, v.size()).cols;
+        const ParsedIndex parsed = parse_matrix_subscript(k, 1, v.size());
+        // A row selection of no rows (vt[1:2, 3], vt[2:], a False mask) writes nothing, as NumPy;
+        // the columns were written whatever the rows selected.
+        if (!parsed.rows.is_scalar && slice_positions(parsed.rows).empty()) return;
+        s = parsed.cols;
     } else {
         s = vector_key(v, key);
     }
@@ -261,7 +276,18 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
         throw py::value_error("could not broadcast input array from shape (" + std::to_string(nv) + ",) into shape (" +
                               std::to_string(pos.size()) + ",)");
     }
-    for (size_t k = 0; k < pos.size(); ++k) vector_element_set(v, pos[k], flat[nv == 1 ? 0 : k]);
+    // All or nothing, as matrices: a value that does not convert (int8 300) stopped the loop with
+    // the earlier elements written. The written elements get their old values back.
+    std::vector<py::object> old;
+    old.reserve(pos.size());
+    for (const uint64_t p : pos) old.push_back(vector_element_get(v, p));
+    size_t k = 0;
+    try {
+        for (; k < pos.size(); ++k) vector_element_set(v, pos[k], flat[nv == 1 ? 0 : k]);
+    } catch (...) {
+        for (size_t r = 0; r < k; ++r) vector_element_set(v, pos[r], old[r]);
+        throw;
+    }
 }
 
 // v.conj(): a view with the conjugation flag flipped (no copy).

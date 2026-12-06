@@ -3708,3 +3708,38 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   entries 64-73 (VERIFY.md). **64 fixed** (the antisymmetric structure rule checked a complex
   diagonal for inf / nan only for real dtypes).
 - Element access + iteration: handed to an agent in its own worktree (build of its own).
+- **CI red on 164abdf (sanitizers)**: `test_synthetic_generators_do_not_loop_over_pairs_in_python`
+  asserted < 1 s without `@pytest.mark.timed` (1.08 s under ASan). Marked timed, bound 1.5 s
+  (it was 2.4-8 s before its fix). Pushed 6eba0cb: all green.
+- **Round 5 (tester A: lifecycle and error paths)**: pickle / copy of 17,772 objects,
+  multiprocessing fork / spawn / forkserver, 11,500 save/load cases, 4,410 corrupt files,
+  file-backed programs, 4,804 bad-argument calls, 106 Ctrl-C runs. Twelve entries 74-85.
+  Fixed: 74-76 (three segfaults: pybind11 passes None for a `std::shared_ptr` argument as a
+  null pointer, so every such argument now has `.none(false)`; a ragged list index went
+  through `array::ensure`, which swallows NumPy's error and returns a null array), 78 (a forked
+  child's exit deleted the parent's live temporary files: only the creating pid deletes),
+  79 (`save_npy(M, True)` wrote into stdout and closed it), 80, 81, 85 (and a wrong value
+  found under it: `v | None`, `v ^ None`, `None & v` of an integer vector returned `~v`, None
+  being the binding's inversion marker). Documented: 77 (a forked child shares file-backed
+  objects; a fix is the maintainer's call), 82 (Ctrl-C inside LAPACK), 84 (truncating a mapped
+  file). Open: 83 (pickling a causal matrix exports it dense).
+- **Element access + iteration** (the agent's branch, reviewed and cherry-picked: a6a1d6b):
+  single elements and vector iteration at 0.6-1.4x NumPy on Linux (were 8-13x). CI showed its
+  timed test failing under ASan (a speed ratio in an instrumented build) and on Windows for
+  `list(int32 vector)` (3.8x: the int read dispatched the class through a cross-DLL
+  `dynamic_cast`). The test skips under the sanitizer; integers of up to 32 bits without a
+  factor read through the virtual double accessor (exact).
+- **24b done** (maintainer decision): a Hermitian diagonal is real (skew: imaginary) under every
+  real factor. One rule in ViewValue.hpp (`hermitian_diagonal`: a part of the factor that is 0
+  gives a 0 part, not the complex product's 0 * inf = nan), applied in the element read, the row
+  and diagonal readers (ViewReadKernels.hpp's patches), the packed export and the complex
+  sum (only when the factor or a diagonal element is not finite: the bulk path otherwise). A
+  probe over 15 routes x 5 factors x 2 dtypes x Hermitian / skew went from 256 mismatches
+  to 0. Documented in Differences from NumPy.
+- **86 (new, wrong value)**: complex `sum(axis=)` was `ones @ a`; a column holding `inf + 0i`
+  summed to `nan + nan i` (NumPy adds: `inf + 0i`). Now a native complex axis sum (additions
+  only, blocks fixed by the shape): also fixes 67 (thread-dependent last bits); n = 2000:
+  5.0 ms (was 7.5 / 4.7; NumPy 3.6 / 4.3).
+- **Round 6, tester C (indexing / element access)**: about 37,000 random reads and writes, no
+  crash; entries 87-97. Fixed: 87 (`v.T` writes ignored the row selection), 88 (a refused vector
+  write was not atomic), 92 (by 24b), 93 (docs).

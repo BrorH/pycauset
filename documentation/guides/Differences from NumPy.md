@@ -63,6 +63,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 
 * **The empty part of a triangular or diagonal matrix stays 0** when the matrix is scaled by
   `inf` or `nan` (NumPy: `0 * inf` is `nan`).
+* **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
+  real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
+  `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not
+  stored is a structural zero, as the empty part of a triangle.
 * **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
   into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
 

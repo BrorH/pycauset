@@ -175,7 +175,7 @@ seven more), 38 (about 25 hits), 24b (a principal window), 8 (`pc.diag(list)` of
 | 64 | F4 | **Complex `X - X.T` with an inf / nan diagonal element gives 0 on the diagonal** (NumPy nan): the packed AntiSymmetricMatrix result writes a zero diagonal where no structural zero exists (real dtypes fall to dense and are right). `f_complex_a_minus_aT_diag.py` | fixed (the structure rule checks a complex diagonal by both parts): `test_complex_x_minus_x_transpose_keeps_a_non_finite_diagonal` |
 | 65 | F4 | bool / causal matrix `@` an int64 vector raises OverflowError when a partial sum leaves int64 though the exact result fits (`[0, M, M, -M]`, M = 2^63 - 1; the int8 matrix gives it exactly). `f_accum_overflow.py` | open |
 | 66 | F4 | `v < M`, `v == M`, `v < ndarray` with a (1, n) right side give shape (n,) (NumPy (1, n)); `M > v` and `v + M` are right. `f_vector_compare_shape.py` | open |
-| 67 | F4 | **Complex `sum(axis=0)` depends on the thread count** (last bits, from 64 x 64; the page promises the same result for any count; real and full sums are deterministic). `f_complex_sum_axis_threads.py` | open |
+| 67 | F4 | **Complex `sum(axis=0)` depends on the thread count** (last bits, from 64 x 64; the page promises the same result for any count; real and full sums are deterministic). `f_complex_sum_axis_threads.py` | fixed by 86 (the axis sum no longer goes through a product) |
 | 68 | F4 | `A - A.T` and `pc.antisymmetric(data)` read -0.0 below the diagonal where NumPy has +0.0 (the lower triangle is `-upper`). `f_a_minus_aT_signzero.py` | open |
 | 69 | F4 | `pc.norm(x, 2 / -2 / 'nuc')` of float32 / complex64 runs in single precision; the page says double (rel. errors 5e-8 / 2e-6 / 3e-8). Also: inf in M raises "SVD did not converge", not on the page (NumPy: nan). `f_norm_single.py` | open |
 | 70 | F4 | An exactly singular integer matrix: NumPy raises in `inv` / `solve`, PyCauset returns a ~5.6e15 inverse (and the reverse in 17% of 30,000 cases): PyCauset's det matches NumPy's det of `a.T`, so it factors the transpose, not NumPy's LU of `a`. `f_singular_inv.py` | open |
@@ -202,9 +202,30 @@ all right except the rows below. Reproducers: `review/verify_repro/lifecycle/` (
 | 83 | L10 | Pickling a causal matrix or CausalSet exports a dense bool array: 16x the saved file (n = 20,000: 400 MB against 25 MB). Pickling is not documented. | open (pickle the packed payload instead of the dense export) |
 | 84 | L11 | A loaded (mapped) file truncated by another program: SIGBUS on the next read. The load page should say the file must not be truncated or rewritten in place while loaded. `m_trunc_after_load.py` | docs: the load page says so |
 | 85 | L12 | Messages: `v & None` names `~`; `M[(0, 1), (1, 2)]` and `M[pc.vector([0, 1])]` refused (NumPy takes tuples and arrays as index arrays); `TriangularMatrix(3, "float64", nan)` takes any truthy object as `has_diagonal`; `set_io_trace` / `last_io_trace` accept anything. | fixed; also found: `v | None`, `v ^ None`, `None & v` of an integer vector returned `~v` (None was the inversion marker) |
+| 86 | own | **Complex `sum(axis=)` of a matrix holding inf gives nan + nan i** (NumPy inf + 0i): it was `ones @ a`, whose complex products give 0 * inf = nan (NumPy's own `a @ ones` does too; its `a.sum(axis)` adds). Found while doing 24b. | fixed (a native complex axis sum, additions only, blocks fixed by the shape; also fixes 67): `test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads` |
 
 New routes to known rows: VERIFY 7 (pybind dumps from `M.get(1.5, 0)`, `pc.causal_matrix(2**70)`,
 `seed="x"` / -1 / 2.5, `pc.zeros(2**70)`, `M.astype(None)`, `M.hint(None)`, `v.dot("abc")`, ...);
 VERIFY 46 (no payload checksum for matrices other than causal sets: 84 of 111 payload bit flips
 loaded silently with changed values); VERIFY 35 (copy / deepcopy / pickle of a complex_float16
 `IdentityMatrix` view gives complex_float32).
+
+
+## Sixth round, tester C: indexing, element access, iteration (2026-12-06 night, snapshot b1598ca)
+About 26,000 random read keys and 11,000 writes over every class, dtype and view (sizes 0-3000,
+400 seeds file-backed), 6,720 structured masks, 1,497 aliasing chains, 8-thread reads and
+4-6 writer threads, Python subclasses, the new fast path's speed: fine except the rows below.
+Reproducers: `review/verify_repro/indexing/min_all.py`.
+| # | tag | finding | status |
+|---|---|---|---|
+| 87 | I1 | **Writes into `v.T` ignore the row selection**: `vt[1:2, 3] = -1`, `vt[2:] = -1` (no rows) and `vt[np.array([False]), 3] = -1` write (NumPy, a (1, n) array: nothing). | fixed: `test_writes_into_a_transposed_vector_honour_the_row_selection` |
+| 88 | I2 | **A refused vector write is not atomic**: `v[:] = [1, 2, 300, 4]` on int8 raises OverflowError with `[1, 2]` written (matrices restore). | fixed (old values restored, as matrices): `test_a_refused_vector_write_changes_nothing` |
+| 89 | I3 | Structured classes do not broadcast an assignment's right-hand side (`T[0:2, :] = np.zeros(4)`, `T[[0, 1], [3]] = 0.0`, `S[:, :] = np.full(4, 2.0)`); dense does; vectors: `v[:] = np.ones((1, 3))`, `v.T[:, 3] = [5.0]`. | open |
+| 90 | I4 | Structured classes and vectors convert an array right-hand side element by element, not by `astype` (uint8 `S[0, :] = [-1, 256, ...]` raises, dense stores 255, 0); a 0-d array on an element write is a Python scalar (`uint8 M[0, 0] = np.array(-1)` raises). | open |
+| 91 | I5 | Empty selections of structured classes refuse a valid right-hand side (`T[0:0, :] = np.zeros(3)`) and accept an invalid scalar (`Ti[[], []] = inf`, `vi[5:] = 300` on int8). | open |
+| 92 | I6 | A principal window / `copy()` of a scaled Hermitian view with inf gave inf + 0i where the other routes gave NumPy's inf + nan i. | fixed by 24b (every route gives the structural zero now) |
+| 93 | I7 | Docs: HermitianMatrix.md / MatrixBase.md say `.copy()` of a Hermitian view is a DenseMatrix; it keeps the class (since 35). | fixed (both pages; astype keeps the class too) |
+| 94 | I8 | A principal window of a negated structured view reads +0.0 where export and the other routes read -0.0 (related to 68). | open |
+| 95 | I9 | `M[()]` raises "too many indices" for a matrix (NumPy: the whole array; vectors take it). | open |
+| 96 | I10 | Error types differ from NumPy: mismatched index arrays ValueError (NumPy IndexError); int8 `M[0, 0] = inf` ValueError (OverflowError); `M[0, 0] = vector` an internal float() message; `M[np.True_, 1]` the generic message; a 2-D index array TypeError; `BM[0:0, 0:2]` refused. | open |
+| 97 | I11 | Docs: a multi-element write into a Symmetric / Hermitian matrix keeps the last-written mirror (`S[:, :] = [[1, 2], [3, 4]]` stores 3 both sides, silently; `pc.symmetric` refuses that array). | open |

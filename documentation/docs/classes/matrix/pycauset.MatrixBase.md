@@ -32,10 +32,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * NumPy's `A.max()` and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.diagonal(offset=0)`,
   `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
   `A.astype(dtype)` (the class kept where the target dtype has it: an `IdentityMatrix` becomes a
-  `DiagonalMatrix`, a Hermitian or skew-Hermitian matrix converted to `complex_float32` /
-  `complex_float64` a `DenseMatrix`, an antisymmetric matrix to an unsigned dtype raises; to bool
-  is `A != 0`), `A.copy()` (an independent copy, the class kept; of a view of a Hermitian or
-  skew-Hermitian matrix a `DenseMatrix`), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  `DiagonalMatrix`, an antisymmetric matrix to an unsigned dtype raises; to bool
+  is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 

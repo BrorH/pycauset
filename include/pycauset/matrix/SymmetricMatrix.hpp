@@ -168,6 +168,12 @@ public:
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         // The antisymmetric diagonal is +0.0 whatever the factor.
         if (kind_ == Structure::ANTISYMMETRIC && i == j) return {0.0, 0.0};
+        if constexpr (kComplex) {
+            // A Hermitian diagonal is real (skew-Hermitian: imaginary) under every real factor.
+            if (i == j && (kind_ == Structure::HERMITIAN || kind_ == Structure::SKEW_HERMITIAN))
+                return hermitian_diagonal(view_value(get(i, j), scalar_, is_conjugated()), scalar_,
+                                          kind_ == Structure::SKEW_HERMITIAN);
+        }
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 

@@ -201,8 +201,27 @@ inline bool typed_readable(const MatrixBase& a) {
 // Structural zeros under a non-finite factor: the view rule gave the stored zero times inf / nan
 // (nan); a structural zero is 0 (ViewValue.hpp's structural_zero). A
 // finite factor gives the same value either way, so only a non-finite one is patched.
+// The diagonal elements (i, i + c) among n read into dst[q * stride], q < n, of a Hermitian /
+// skew-Hermitian matrix: a real (imaginary) number under the view (ViewValue.hpp,
+// hermitian_diagonal; under a finite factor too: inf + 0i times 2 is inf + nan i).
+template <typename W, typename Src>
+void patch_hermitian(const Src& m, const MatrixBase& a, W* dst, uint64_t n, uint64_t stride) {
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    constexpr bool kComplexW = std::is_same_v<W, std::complex<double>> || std::is_same_v<W, std::complex<float>>;
+    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && kComplexW) {
+        const Structure k = m.kind();
+        if (k != Structure::HERMITIAN && k != Structure::SKEW_HERMITIAN) return;
+        const std::complex<double> s = a.get_scalar();
+        for (uint64_t q = 0; q < n; ++q)
+            dst[q * stride] = hermitian_diagonal(dst[q * stride], s, k == Structure::SKEW_HERMITIAN);
+    }
+}
+
 template <typename W, typename Src>
 void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+    const uint64_t cols = a.cols();
+    if (i0 < std::min(i1, cols))  // the diagonal elements of rows [i0, i1)
+        patch_hermitian<W>(m, a, dst + i0, std::min(i1, cols) - i0, cols + 1);
     const std::complex<double> s = a.get_scalar();
     if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
     using In = std::decay_t<decltype(m.get(0, 0))>;
@@ -457,6 +476,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
 // patch_structural does for rows (ViewValue.hpp's structural_zero).
 template <typename W, typename Src>
 void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
+    if (r0 == c0) patch_hermitian<W>(m, a, dst, n, 1);  // the main diagonal
     const std::complex<double> s = a.get_scalar();
     if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
     using In = std::decay_t<decltype(m.get(0, 0))>;

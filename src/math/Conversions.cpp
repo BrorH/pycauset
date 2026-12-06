@@ -621,6 +621,11 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                 // view of a stored zero (-0 under a negative factor or a conjugation).
                 if (a.get_structure() == Structure::ANTISYMMETRIC)
                     for (uint64_t i = 0; i < rows; ++i) p[i * cols + i] = T(0);
+                // A Hermitian diagonal is real (skew: imaginary) under the view (hermitian_diagonal).
+                if (a.get_structure() == Structure::HERMITIAN || a.get_structure() == Structure::SKEW_HERMITIAN)
+                    for (uint64_t i = 0; i < rows; ++i)
+                        p[i * cols + i] = hermitian_diagonal(p[i * cols + i], f,
+                                                             a.get_structure() == Structure::SKEW_HERMITIAN);
             } else if constexpr (!std::is_same_v<T, bool>) {
                 if (!viewed) r = packed_dense_copy<T>(a);
             }

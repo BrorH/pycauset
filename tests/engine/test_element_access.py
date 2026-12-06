@@ -9,6 +9,7 @@ NumPy's values.
 from __future__ import annotations
 
 import enum
+import os
 import timeit
 import warnings
 
@@ -423,6 +424,8 @@ def test_python_subclasses_use_their_own_methods():
 
 
 @pytest.mark.timed
+@pytest.mark.skipif("ASAN_OPTIONS" in os.environ,
+                    reason="a speed ratio against NumPy says nothing in a sanitized build (every call is instrumented)")
 def test_element_access_is_near_numpy():
     """One element read or written, and a vector iterated, within 2.5x NumPy's time (they were
     10-20x through pybind11's call, and an empty NumPy array built by the mask check on every

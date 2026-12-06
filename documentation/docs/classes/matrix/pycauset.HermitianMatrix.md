@@ -28,9 +28,9 @@ element-wise product `S1 * S2` of two `SkewHermitianMatrix`, while `S1 ± S2` an
 element-wise product with a `DiagonalMatrix` is a `DiagonalMatrix`. Mixed dtypes and other
 operands give a `DenseMatrix` with the same values.
 
-`H.astype(dtype)` to `complex_float32` or `complex_float64` and `.copy()` of a view (`H.conj()`,
-`2 * H`, `S.T` of a skew-Hermitian `S`) give a `DenseMatrix` with the same values; `H.copy()` of
-a plain matrix keeps the class.
+`H.astype(dtype)` to `complex_float32` or `complex_float64`, `.copy()` and `pc.materialize` keep
+the class, of a view too (`H.conj()`, `2 * H`, `-H`, `S.T` of a skew-Hermitian `S`); a view that
+is not Hermitian (`1j * H`) gives a `DenseMatrix` with the same values.
 
 ## Methods
 

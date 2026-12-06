@@ -140,6 +140,21 @@ inline std::complex<double> structural_zero(std::complex<double> s, bool conj) {
     return view_value(T(0), std::complex<double>(finite(s.real()), finite(s.imag())), conj);
 }
 
+// The diagonal of a Hermitian matrix is real (skew-Hermitian: imaginary): its value under the
+// view is that number times the factor (conjugated or not), and a part of the factor that is 0
+// gives a 0 part, a structural zero (maintainer decision 24b, R1.md): the complex product gives
+// 0 * inf = nan there (inf + 0i times 2 is inf + nan i in NumPy). `z` is the view rule's value of
+// the stored diagonal element; only a nan part over a zero part of the factor is changed.
+// Complex infinities in the factor are not handled (not R1).
+template <typename C>
+PYCAUSET_VIEW_INLINE C hermitian_diagonal(C z, std::complex<double> s, bool skew) {
+    const double from_re = skew ? s.imag() : s.real();  // the factor's part the real part comes from
+    const double from_im = skew ? s.real() : s.imag();
+    if (from_re == 0.0 && std::isnan(z.real())) z.real(0);
+    if (from_im == 0.0 && std::isnan(z.imag())) z.imag(0);
+    return z;
+}
+
 // Two view factors combined (A * s1 then * s2, the factors of a product's operands). Real
 // factors multiply in real arithmetic: as complex numbers, (1 + 0i) * (inf + 0i) is inf + nan i,
 // so `A * inf` of a real matrix got a complex factor.

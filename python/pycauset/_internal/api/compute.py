@@ -552,6 +552,11 @@ def sum(x: Any, axis: int | None = None) -> Any:
         return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
+    if str(a.dtype) in ("complex_float32", "complex_float64") and isinstance(a, _native.MatrixBase) and not a._pending:
+        # Additions only (a product with ones turned inf + 0i into nan + nan i, as NumPy's own
+        # a @ ones does; its a.sum(axis) adds). A product not computed yet keeps the ones-vector
+        # form: (ones @ A) @ B, two matrix-vector products.
+        return _native._sum_axis_complex(a, axis % 2)
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
     if axis % 2 == 1:

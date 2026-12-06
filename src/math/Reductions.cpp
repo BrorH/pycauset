@@ -602,7 +602,22 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     // complex64 / complex128, any factor or conjugation: each stored value through the view, in
     // flat chunks in parallel (bulk_sum), combined in chunk order. Through the wide reader a vector
     // (one row) was summed on one thread: 2^20 complex128 values in 4.9 ms, NumPy 0.57.
-    if (dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) {
+    // A Hermitian / skew-Hermitian diagonal is real / imaginary under the view (ViewValue.hpp's
+    // hermitian_diagonal, which the row reader below applies): the view rule here gives the same
+    // values unless the factor or a diagonal element is not finite (inf + 0i times 2 is
+    // inf + nan i). Checked in O(n); the row reader took 1.5x as long.
+    const bool hermitian_nonfinite = [&] {
+        const Structure st = m.get_structure();
+        if (st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return false;
+        if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return true;
+        // The typed diagonal reader (the element accessor counts as the generic path).
+        std::vector<std::complex<double>> d(std::min(m.rows(), m.cols()));
+        if (!read_diagonal(m, d.data())) return true;  // not read in bulk: the row reader decides
+        for (const auto& z : d)
+            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return true;
+        return false;
+    }();
+    if ((dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) && !hermitian_nonfinite) {
         const bool cj = m.is_conjugated();
         const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<std::complex<double>> {
             using M = std::decay_t<decltype(typed)>;
@@ -630,6 +645,74 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     // float16 and the rest: the row reader, the virtual accessor where it cannot read.
     // Integer matrices with a non-integer factor are real-valued: float result.
     return sum_generic(m);
+}
+
+// It was a matrix-vector product with ones: the complex products gave 0 * inf = nan (a column
+// holding inf + 0i summed to nan + nan i; NumPy inf + 0i) and its last bits depended on the
+// thread count (VERIFY 67). Rows come from the row reader (every view; a Hermitian diagonal is
+// real) or, where it does not read, the element accessor; column sums are kept per block of rows,
+// the blocks fixed by the shape and combined in order.
+std::unique_ptr<VectorBase> sum_axis_complex(const MatrixBase& m, int axis) {
+    const DataType dt = m.get_data_type();
+    if (dt != DataType::COMPLEX_FLOAT32 && dt != DataType::COMPLEX_FLOAT64)
+        throw std::logic_error("sum_axis_complex: complex64 / complex128 only");
+    const uint64_t rows = m.rows(), cols = m.cols();
+    using C = std::complex<double>;
+    const bool readable = rows_readable(m);
+    // Rows [i0, i1) into buf (row-major, cols wide).
+    auto read = [&](uint64_t i0, uint64_t i1, C* buf) {
+        if (readable && read_rows(m, i0, i1, buf)) return;
+        for (uint64_t i = i0; i < i1; ++i)
+            for (uint64_t j = 0; j < cols; ++j) buf[(i - i0) * cols + j] = m.get_element_as_complex(i, j);
+    };
+    constexpr uint64_t kChunk = 16;  // rows read at a time
+    const uint64_t len = axis == 0 ? cols : rows;
+    std::vector<C> total(len, C{});
+    if (axis == 1) {
+        const uint64_t tiles = (rows + kChunk - 1) / kChunk;
+        ParallelFor(0, tiles, [&](size_t t) {
+            const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
+            std::vector<C> buf((i1 - i0) * cols);
+            read(i0, i1, buf.data());
+            for (uint64_t i = i0; i < i1; ++i) {
+                C acc{};
+                const C* row = buf.data() + (i - i0) * cols;
+                for (uint64_t j = 0; j < cols; ++j) acc += row[j];
+                total[i] = acc;
+            }
+        });
+    } else if (rows > 0) {
+        // At most 64 blocks of whole chunks: the partial sums take 64 x cols values at most.
+        const uint64_t chunks = (rows + kChunk - 1) / kChunk;
+        const uint64_t per = (chunks + 63) / 64;  // chunks per block
+        const uint64_t blocks = (chunks + per - 1) / per;
+        std::vector<std::vector<C>> part(blocks);
+        ParallelFor(0, blocks, [&](size_t b) {
+            std::vector<C>& acc = part[b];
+            acc.assign(cols, C{});
+            std::vector<C> buf(kChunk * cols);
+            const uint64_t r0 = b * per * kChunk, r1 = std::min(rows, r0 + per * kChunk);
+            for (uint64_t i0 = r0; i0 < r1; i0 += kChunk) {
+                const uint64_t i1 = std::min(r1, i0 + kChunk);
+                read(i0, i1, buf.data());
+                for (uint64_t i = i0; i < i1; ++i) {
+                    const C* row = buf.data() + (i - i0) * cols;
+                    for (uint64_t j = 0; j < cols; ++j) acc[j] += row[j];
+                }
+            }
+        });
+        for (const auto& acc : part)
+            for (uint64_t j = 0; j < cols; ++j) total[j] += acc[j];
+    }
+    if (dt == DataType::COMPLEX_FLOAT32) {
+        auto out = std::make_unique<DenseVector<std::complex<float>>>(len, std::string());
+        std::complex<float>* p = out->data();
+        for (uint64_t q = 0; q < len; ++q) p[q] = std::complex<float>(total[q]);
+        return out;
+    }
+    auto out = std::make_unique<DenseVector<std::complex<double>>>(len, std::string());
+    std::copy(total.begin(), total.end(), out->data());
+    return out;
 }
 
 ReductionValue sum(const MatrixBase& m) {

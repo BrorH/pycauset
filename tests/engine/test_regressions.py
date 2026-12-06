@@ -9385,3 +9385,86 @@ def test_bool_arguments_are_bools():
         pc.set_io_trace(2.5)
     with pytest.raises(TypeError):
         pc.last_io_trace(2.5)
+
+
+@pytest.mark.parametrize("dt", ["complex128", "complex64"])
+@pytest.mark.parametrize("skew", [False, True])
+def test_a_hermitian_diagonal_stays_real_under_a_real_factor(dt, skew):
+    # 24b (maintainer decision): a Hermitian diagonal is real (skew-Hermitian: imaginary); its
+    # other part is a structural zero under any real factor, inf and nan included. The complex
+    # product gave NumPy's inf + nan i for (inf + 0i) * 2.
+    n = 5
+    H = (pc.SkewHermitianMatrix if skew else pc.HermitianMatrix)(n, dt)
+    H[0, 1] = 1 + 2j
+    H[0, 0] = complex(0, np.inf) if skew else np.inf
+    H[2, 2] = complex(0, np.nan) if skew else np.nan
+    H[3, 3] = 3j if skew else 3.0
+    other = (lambda z: np.real(z)) if skew else (lambda z: np.imag(z))
+    for s in (2.0, -1.0, 0.5, np.inf, np.nan):
+        V = H * s
+        for got in (np.diagonal(np.asarray(V)), np.array([V[i, i] for i in range(n)]),
+                    np.diagonal(np.asarray(V.T)), np.diagonal(np.asarray(V.conj())),
+                    np.diagonal(np.asarray(V.copy())), np.asarray(pc.diagonal(V)),
+                    np.diagonal(np.array([np.asarray(V[i]) for i in range(n)])),
+                    np.diagonal(np.asarray(V + pc.matrix(np.zeros((n, n), dtype=dt))))):
+            assert np.array_equal(other(got), np.zeros(n)), (s, got)
+        if np.isfinite(s):  # (under inf the off-diagonal pair is inf * 2i + inf * -2i: nan, as NumPy)
+            assert not np.isnan(other(pc.sum(V)))
+        assert not np.isnan(other(pc.trace(V)))
+
+
+def test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads():
+    # It was ones @ a: (inf + 0i) * (1 + 0i) is inf + nan i, so a column holding inf summed to
+    # nan + nan i (NumPy's a.sum(axis) adds: inf + 0i); its last bits followed the thread count
+    # (VERIFY 67).
+    a = np.array([[np.inf + 0j, 1 + 1j], [2 + 0j, 3 - 1j]])
+    for dt in (np.complex128, np.complex64):
+        M = pc.matrix(a.astype(dt))
+        for ax in (0, 1):
+            got = M.sum(axis=ax)
+            assert got.dtype == ("complex_float64" if dt == np.complex128 else "complex_float32")
+            assert np.array_equal(np.asarray(got), a.astype(dt).sum(axis=ax))
+    rng = np.random.default_rng(67)
+    b = rng.standard_normal((300, 257)) + 1j * rng.standard_normal((300, 257))
+    B = pc.matrix(b)
+    before = pc.get_num_threads()
+    try:
+        outs = []
+        for t in (1, 2, 3, 4):
+            pc.set_num_threads(t)
+            outs.append([np.asarray(B.sum(axis=ax)) for ax in (0, 1)])
+    finally:
+        pc.set_num_threads(before)
+    for o in outs[1:]:
+        assert all(np.array_equal(o[k], outs[0][k]) for k in (0, 1))
+    assert np.allclose(outs[0][0], b.sum(axis=0)) and np.allclose(outs[0][1], b.sum(axis=1))
+
+
+def test_writes_into_a_transposed_vector_honour_the_row_selection():
+    # VERIFY 87: v.T is (1, n); a row selection of no rows wrote the columns anyway.
+    for key in ((slice(1, 2), 3), slice(2, None), (np.array([False]), 3), (slice(0, 0), slice(None))):
+        vt = pc.vector(np.arange(6.0)).T
+        ref = np.arange(6.0).reshape(1, 6)
+        vt[key] = -1
+        ref[key] = -1
+        assert np.array_equal(np.asarray(vt), ref), key
+    vt = pc.vector(np.arange(6.0)).T
+    vt[0, 3] = -1
+    vt[:, 1] = -2
+    assert np.array_equal(np.asarray(vt), [[0.0, -2.0, 2.0, -1.0, 4.0, 5.0]])
+
+
+def test_a_refused_vector_write_changes_nothing():
+    # VERIFY 88: the loop stopped at the value that did not convert, with the earlier ones written.
+    v = pc.vector(np.zeros(4, np.int8))
+    with pytest.raises(OverflowError):
+        v[:] = [1, 2, 300, 4]
+    assert np.array_equal(np.asarray(v), np.zeros(4))
+    w = pc.vector(np.zeros(4, np.int32))
+    with pytest.raises(ValueError):
+        w[:] = np.array([1.5, 2, np.inf, 4])
+    assert np.array_equal(np.asarray(w), np.zeros(4))
+    u = pc.vector(np.arange(4, dtype=np.int32)) * 2
+    with pytest.raises(OverflowError):
+        u[[0, 1, 2]] = [7, 8, 2**40]
+    assert np.array_equal(np.asarray(u), [0, 2, 4, 6])
