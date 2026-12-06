@@ -3917,3 +3917,18 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Round 18 (workflow)**: the maintainer asked for deeper checks and the promised scale
   (million-element causal sets): testers on snap18 (92f8105) incl. n = 10^6 out of core, each
   finding adversarially verified by three independent refuters.
+- **Round 18's first run died with the Claude Code process** (its testers' child processes
+  kept running and were stopped by hand: the medium tester's `run_big.sh` loop relaunched its
+  runs). Its scale run, crowded by four testers, measured 1.2-2.3x the BENCHMARKS times with
+  the system's available memory at 0: contention, not a regression (below). Restarted as
+  round18b: the focused testers in parallel, then the scale tester alone.
+- **n = 10^6 alone (Windows, 92f8105, `benchmarks/out_of_core.py`, Chrome open)**: sprinkle
+  221 s (198), relations 27.4 (26), future 24.3 (24), chain 29.6 (29), layers 29.3 (29), top-10
+  Pauli-Jordan 766 s (747), private <= 1.55 GB; MM 4.001, height 69. No regression. Monitor (5 s
+  samples): scans read 1.55 GB/s, the eigensolver 1.80 GB/s (peaks 2.08) at CPU ~50%, available
+  RAM 6-11 GB (the resident part in use); CPU package up to 90 C, the NVMe up to 82 C (its
+  warning is 84 C: a faster read path may meet the drive's thermal limit on this machine).
+- **Leftover**: a 58.2 GB `c1e6.bits` from 2026-12-03 in the Claude app's redirected
+  LocalAppData (`...\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\pycauset_exp`); processes
+  started from the Claude app that write to %LOCALAPPDATA% land there. Not deleted (the
+  maintainer's call).
