@@ -3958,3 +3958,21 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   tests never did a direct read (their small files lay inside the resident part: now resident off
   and a read counter asserted), the closure test wrote GB eagerly under PYCAUSET_LAZY=0 (lazy only),
   the route log overwrote the last-kernel trace, failure reasons, docs.
+- **The Linux wheel (VERIFY 246)**: Wheels red on ubuntu only since 12-05 (it runs only when the
+  build files change), three parametrizations of the 12-05 test of scaled single-precision
+  views: `(pc.matrix(a) * s).astype("complex128")` of a 5 x 5 complex64 gives the unrounded
+  double product at [4, 4] alone (kernel `scalar.complex_view`, `view_values` into complex128).
+  CI's Linux job (GCC 13.3), the Windows wheel and the same loop alone under GCC 15.2 -O3
+  (MinGW, 25 lengths x 3 factors) round every element; the wheel's compiler is GCC 12.2.1
+  (gcc-toolset-12). The engine has `-ffp-contract=off`, so no fused multiply-add. 5aa0c051 builds
+  the Linux wheel with gcc-toolset-13; not reproduced under GCC 12 here (no compiler in WSL).
+- **Maintainer's questions, answered from the measurements**: (1) does pushing the disk harder
+  backfire through throttling? The throttling is the NVMe's, not the CPU's (CPU below half
+  during scans); short scans keep their ~1.85x, the 12-minute eigenvalue run breaks even (its
+  throttled average ~1.65-1.9 GB/s against the mapped route's steady ~1.8): over a long run the
+  drive's cooling sets the average whether the reads burst or are paced, so a pacing limit would
+  gain little here and cost every cooled drive up to ~1.8x. Not built. (2) would a smaller dtype
+  speed up the eigenvalues ~8x (n^3)? No: at n = 10^6 the Krylov solver reads the bit-packed
+  matrix (1 bit per element) once per product, 31 products; the float64 vectors are 240 MB of
+  the 1.45 TB read; n^3 is the dense solver's cost, and a narrower dtype keeps n (~2x there at
+  most, from SIMD width and bandwidth). The lever is fewer passes (a block eigensolver).
