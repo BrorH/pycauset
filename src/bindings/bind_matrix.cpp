@@ -603,13 +603,20 @@ void bind_matrix_classes(py::module_& m) {
     // --- TriangularMatrix (strictly upper; a causal matrix is TriangularMatrix of dtype 'bool') ---
     py::class_<TriangularMatrixBase, MatrixBase, std::shared_ptr<TriangularMatrixBase>>(
         m, "TriangularMatrix", "Upper-triangular matrix (strict unless has_diagonal). Causal matrices have dtype 'bool'.")
-        .def(py::init([](int64_t n, const py::object& dtype, bool has_diagonal) {
+        .def(py::init([](int64_t n, const py::object& dtype, const py::object& has_diagonal) {
+                 // A bool (NumPy's too): nan, 2.5 and 1+1j were taken as True.
+                 const bool exact = PyBool_Check(has_diagonal.ptr()) ||
+                                    (std::string(Py_TYPE(has_diagonal.ptr())->tp_name) == "numpy.bool" ||
+                                     std::string(Py_TYPE(has_diagonal.ptr())->tp_name) == "numpy.bool_");
+                 if (!exact)
+                     throw py::type_error(std::string("TriangularMatrix: has_diagonal must be a bool, not ") +
+                                          Py_TYPE(has_diagonal.ptr())->tp_name);
                  pycauset::MatrixOptions opts;
-                 opts.has_diagonal = has_diagonal;
+                 opts.has_diagonal = has_diagonal.cast<bool>();
                  auto m = pycauset::make_matrix(pycauset::Structure::TRIANGULAR, dtype_arg(dtype), dim_arg(n), dim_arg(n), "", opts);
                  return std::shared_ptr<TriangularMatrixBase>(static_cast<TriangularMatrixBase*>(m.release()));
              }),
-             py::arg("n"), py::arg("dtype") = "float64", py::arg("has_diagonal") = false)
+             py::arg("n"), py::arg("dtype") = "float64", py::arg("has_diagonal") = py::bool_(false))
         .def_property_readonly("has_diagonal", &TriangularMatrixBase::has_diagonal)
         .def_static(
             "random",

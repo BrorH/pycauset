@@ -26,6 +26,7 @@ bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0
 
 #ifdef _WIN32
 #include <windows.h>
+#include <process.h>  // _getpid
 #else
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -50,9 +51,27 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
     open_file(create_new);
 }
 
+namespace {
+long mapper_process_id() {
+#ifdef _WIN32
+    return static_cast<long>(_getpid());
+#else
+    return static_cast<long>(getpid());
+#endif
+}
+}  // namespace
+
+void MemoryMapper::set_temporary(bool temporary) {
+    ensure();
+    if (!heap_ && !private_ && filename_ != ":memory:") {
+        unlink_on_close_ = temporary;
+        unlink_pid_ = temporary ? mapper_process_id() : 0;
+    }
+}
+
 MemoryMapper::~MemoryMapper() {
     close_file();
-    if (unlink_on_close_) {
+    if (unlink_on_close_ && unlink_pid_ == mapper_process_id()) {
         // A destructor cannot throw: a file another process holds open stays (the exit
         // sweep of the storage directory gets it).
         std::error_code ec;
@@ -149,6 +168,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
 #endif
     std::swap(private_, src.private_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
+    std::swap(unlink_pid_, src.unlink_pid_);
     std::swap(heap_, src.heap_);
     std::swap(heap_bytes_, src.heap_bytes_);
 }

@@ -13,6 +13,11 @@ change). Derived values saved with the file come back with it. The values are ch
 against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
 bit) raises instead of loading as another matrix.
 
+Leave the file in place while the loaded object lives: deleting it, or replacing it with
+`save` (one step), is safe, but truncating it or rewriting it in place from another program
+ends the process with a bus error (SIGBUS) at the next read, as for any memory-mapped file
+(`np.load(mmap_mode="r")`).
+
 ## Parameters
 
 * **path** (*str or Path*): The file.

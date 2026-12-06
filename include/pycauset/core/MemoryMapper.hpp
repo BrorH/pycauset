@@ -69,10 +69,9 @@ public:
     // stayed until the process exited). A file the user named, and a loaded snapshot, stay.
     // RAM storage counts as temporary (it is gone with the mapper anyway).
     bool is_temporary() const { ensure(); return heap_ || unlink_on_close_; }
-    void set_temporary(bool temporary) {
-        ensure();
-        if (!heap_ && !private_ && filename_ != ":memory:") unlink_on_close_ = temporary;
-    }
+    // Only the process that made it a temporary file deletes it: a forked child (multiprocessing)
+    // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
+    void set_temporary(bool temporary);
 
     // Storage version and derived-value cache (review/features/DERIVED_CACHE.md). The storage
     // is the owner: every view of the same payload shares it. `bump_version` runs before any
@@ -152,6 +151,7 @@ private:
     // open fd per object hit the 1,024 limit).
     bool private_ = false;
     bool unlink_on_close_ = false;
+    long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 

@@ -787,7 +787,7 @@ class TriangularMatrix(MatrixBase):
         Random strictly upper-triangular bit (dtype 'bool') matrix; each entry is 1 with probability p.
 """
 
-    def __init__(self, n: int, dtype: typing.Any='float64', has_diagonal: builtins.bool=False) -> None:
+    def __init__(self, n: int, dtype: typing.Any='float64', has_diagonal: typing.Any=False) -> None:
         ...
 
     def __reduce__(self) -> typing.Any:

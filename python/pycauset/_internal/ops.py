@@ -411,6 +411,15 @@ def matrix_rank(a: Any, tol: Any = None, *, deps: OpsDeps) -> int:
 @_traced("matrix_power")
 def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
     """Integer power of a square matrix (A^n) via binary exponentiation; n < 0 inverts first."""
+    # A matrix: a vector (or a 1-D list) was squared through matmul into its dot product.
+    if isinstance(a, deps.native.VectorBase) or (
+        not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        and deps.np_module.ndim(a) < 2
+    ):
+        ndim = 1 if isinstance(a, deps.native.VectorBase) else deps.np_module.ndim(a)
+        raise deps.np_module.linalg.LinAlgError(  # NumPy's
+            f"{ndim}-dimensional array given. Array must be at least two-dimensional"
+        )
     shape = _safe_rows_cols(a)
     if shape is not None and shape[0] != shape[1]:
         raise deps.np_module.linalg.LinAlgError("Last 2 dimensions of the array must be square")  # NumPy's

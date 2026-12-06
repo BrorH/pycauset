@@ -101,8 +101,15 @@ for leftover files with exactly that name form; no other file is touched:
 - **On import** (and on `set_backing_dir`): files of earlier runs that crashed.
 - **On interpreter exit**: anything still there from this run.
 
-Files of other processes that are still running are left alone (the pid is in the name).
+Files of other processes that are still running are left alone (the pid is in the name), and a
+forked child (`multiprocessing`'s `fork` start method) never deletes its parent's files.
 To keep a matrix, save it (`pc.save`).
+
+A forked child inherits the parent's objects. One in RAM is the child's own copy, but a
+file-backed one maps the same file: **the child's writes into it show in the parent** (and the
+parent's in the child). Which objects are file-backed depends on their size and the free RAM, so
+in a forked worker write only into objects it made itself (`A.copy()` first), or use the
+`spawn` start method, which sends copies.
 
 ## RAM or file: decided when an object is made
 
@@ -123,7 +130,9 @@ operation interrupted by a shutdown or power loss starts again from the beginnin
 `.pycauset` files are safe: a save replaces the old file in one step).
 
 Long calls can be stopped with **Ctrl-C** (a `KeyboardInterrupt`; their temporary results are
-deleted), and a call whose main loop runs longer than 5 seconds shows one updating line on
+deleted). PyCauset's own loops stop within a second; a LAPACK call cannot be stopped inside, so
+`svd`, `lstsq`, `pinv`, `qr`, `eig`, `eigvals`, `solve` and the other decompositions raise the
+`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s). And a call whose main loop runs longer than 5 seconds shows one updating line on
 stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
 or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.
 

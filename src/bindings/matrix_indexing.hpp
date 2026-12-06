@@ -123,8 +123,10 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
         return make_scalar_index(idx, dim);
     }
     // A Python list is an index array, as in NumPy (m[[0, 2], :]); [] is an empty integer one.
-    if (py::isinstance<py::list>(obj)) {
-        if (py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
+    // So is a tuple inside a key (M[(0, 1), (1, 2)]) and a PyCauset vector (an integer one, or a
+    // bool mask), as NumPy takes arrays.
+    if (py::isinstance<py::list>(obj) || py::isinstance<py::tuple>(obj) || py::isinstance<VectorBase>(obj)) {
+        if (!py::isinstance<VectorBase>(obj) && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
         // numpy.asarray, not array::ensure: a ragged list ([0, [1]]) fails to convert, ensure
         // swallows NumPy's error and returns a null array (a segfault); asarray raises it.
         return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj)), dim);

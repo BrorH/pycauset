@@ -988,6 +988,10 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     diag : build a diagonal matrix
     trace : the sum of the diagonal
     """
+    # Integers, as NumPy's (int() read "1" as 1 and 1.7 as 1); NumPy's messages.
+    offset, axis1, axis2 = _operator.index(offset), _operator.index(axis1), _operator.index(axis2)
+    if not -(1 << 63) <= offset < 1 << 63:
+        raise OverflowError("Python int too large to convert to C long")
     if axis1 % 2 == axis2 % 2:
         raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
     if not isinstance(a, _native.MatrixBase):  # (a matrix skips these: ~0.7 us of a 2 us call)
@@ -1003,5 +1007,5 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
         a = matrix(arr)
     if axis1 % 2 == 1:  # axis1=1, axis2=0: the diagonal of the transpose
         offset = -offset
-    return _native._diagonal(a, int(offset))
+    return _native._diagonal(a, offset)
 

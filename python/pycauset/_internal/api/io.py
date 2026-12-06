@@ -170,6 +170,11 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
     against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
     bit) raises instead of loading as another matrix.
 
+    Leave the file in place while the loaded object lives: deleting it, or replacing it with
+    `save` (one step), is safe, but truncating it or rewriting it in place from another program
+    ends the process with a bus error (SIGBUS) at the next read, as for any memory-mapped file
+    (`np.load(mmap_mode="r")`).
+
     Parameters
     ----------
     path : str or Path
@@ -345,6 +350,9 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     load_npy : read one
     to_numpy : the export
     """
+    # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) wrote
+    # into stdout and closed it before Path(path) raised.
+    path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:
         _np.save(f, arr)
@@ -392,6 +400,9 @@ def save_npz(
     load_npz : read one
     save_npy : a single-array file
     """
+    # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) wrote
+    # into stdout and closed it before Path(path) raised.
+    path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:  # at exactly `path` (np.savez appended ".npz")
         _np.savez(f, **{key: arr})

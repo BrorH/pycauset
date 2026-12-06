@@ -175,12 +175,7 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py
     } else if (key.is(py::ellipsis())) {
         key = py::slice(py::none(), py::none(), py::none());
     }
-    if (py::isinstance<VectorBase>(key)) {
-        if (key.cast<const VectorBase&>().get_data_type() != DataType::BIT)
-            throw py::index_error("a vector used as an index must be boolean (a mask)");
-        key = py::array::ensure(key);
-    }
-    return slice_from_object(key, v.size());
+    return slice_from_object(key, v.size());  // a PyCauset vector: an index array or a mask
 }
 
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
@@ -280,14 +275,17 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
 // Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
 // NumPy array or a scalar. Everything runs through the matrix machinery (math/VectorOps.hpp),
 // so result dtypes follow NumPy and integers are exact. Anything else: NotImplemented.
-// b == nullptr: ~a.
-// v & other (| ^), or ~v when `other` is None: as a row against the operand (bitwise_operand),
-// a vector unless broadcasting against a matrix makes more than one row (as comparisons).
-inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op) {
+// v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
+// unless broadcasting against a matrix makes more than one row (as comparisons). (None marked
+// the inversion: v | None, v ^ None and None & v of an integer vector returned ~v.)
+inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op,
+                                 bool invert = false) {
     auto ra = pycauset::as_row_matrix(a);
     std::unique_ptr<MatrixBase> out;
-    if (other.is_none()) {
+    if (invert) {
         out = pycauset::bitwise_not(*ra);
+    } else if (other.is_none()) {
+        return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     } else {
         const auto b = pycauset_bindings::indexing::bitwise_operand(*ra, other);
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
@@ -572,7 +570,7 @@ void bind_vector_classes(py::module_& m) {
         .def("__ror__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Or); }, py::arg("other"), py::is_operator())
         .def("__xor__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def("__rxor__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
-        .def("__invert__", [](const VectorBase& a) { return vector_bitwise(a, py::none(), pycauset::BitwiseOp::And); }, py::is_operator())
+        .def("__invert__", [](const VectorBase& a) { return vector_bitwise(a, py::none(), pycauset::BitwiseOp::And, true); }, py::is_operator())
         .def("__add__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Add, false); }, py::arg("other"), py::is_operator())
         .def("__radd__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Add, true); }, py::arg("other"), py::is_operator())
         .def("__sub__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Sub, false); }, py::arg("other"), py::is_operator())

@@ -284,7 +284,8 @@ def set_progress(enabled: bool) -> bool:
     A call whose main loop runs longer than 5 seconds prints `pycauset: 37% after 1 min 10 s,
     about 2 min 00 s left` and, when it ends, `pycauset: done in 3 min 10 s`. The fraction is of
     the loop's items (rows, blocks), so the estimate is rough when they differ in cost. On by
-    default. Ctrl-C stops long calls either way.
+    default. Ctrl-C stops long calls either way (a LAPACK decomposition when its LAPACK step
+    ends).
 
     Parameters
     ----------
@@ -456,6 +457,8 @@ def set_io_trace(enabled: bool) -> bool:
     --------
     last_io_trace : the most recent record
     """
+    if not isinstance(enabled, bool):  # as set_progress (any object was taken as its truth value)
+        raise TypeError(f"set_io_trace: expected a bool, got {type(enabled).__name__}")
     was = OPS_DEPS.io_observer is not None
     OPS_DEPS.io_observer = IO_OBS if enabled else None
     return was
@@ -509,6 +512,8 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     set_io_trace : turn the trace on or off
     clear_io_traces : forget the records
     """
+    if op is not None and not isinstance(op, str):  # 2.5 or object() returned None, as "no record"
+        raise TypeError(f"last_io_trace: op must be a str or None, got {type(op).__name__}")
     return IO_OBS.last(op)
 
 

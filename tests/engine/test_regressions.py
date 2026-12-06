@@ -7,6 +7,7 @@ finding's status.
 from __future__ import annotations
 
 import operator
+import os
 import warnings
 
 import pycauset as pc
@@ -9284,3 +9285,103 @@ def test_a_ragged_list_index_raises_numpys_error_instead_of_crashing():
         with pytest.raises(ValueError, match="inhomogeneous"):
             f()
     assert np.array_equal(np.asarray(M), np.eye(3)) and np.array_equal(np.asarray(v), [1.0, 2.0])
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="POSIX fork")
+def test_a_forked_child_that_exits_leaves_the_parents_backing_files(tmp_path):
+    # VERIFY 78: the child's exit destroyed its copies of the parent's objects, which deleted
+    # the parent's live temporary files.
+    import subprocess
+    import sys
+    import textwrap
+    code = textwrap.dedent("""
+        import os, sys, numpy as np, pycauset as pc
+        pc.set_memory_threshold(1)
+        D = pc.matrix(np.ones((2, 2))); f = D.backing_file
+        pid = os.fork()
+        if pid == 0:
+            sys.exit(0)
+        os.waitpid(pid, 0)
+        assert os.path.exists(f), f
+        del D
+        assert not os.path.exists(f), f
+        print("ok")
+    """)
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(pc.__file__)))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=env,
+                         cwd=tmp_path)  # the backing files go to ./.pycauset
+    assert out.stdout.strip() == "ok", out.stderr
+
+
+def test_save_npy_refuses_a_non_path_before_writing(tmp_path):
+    # VERIFY 79: open(True) is file descriptor 1: the bytes went to stdout, which was closed.
+    M = pc.matrix(np.eye(2))
+    for bad in (True, False, 1, 2.5, None):
+        with pytest.raises(TypeError):
+            pc.save_npy(M, bad)
+        with pytest.raises(TypeError):
+            pc.save_npz(M, bad)
+    os.fstat(1)
+    os.fstat(0)
+
+
+def test_matrix_power_refuses_a_vector_and_one_dimensional_input():
+    # VERIFY 80: a vector was squared through matmul into its dot product.
+    for a in (pc.vector([1.0, 2.0, 3.0]), [2.0], np.array([1.0, 2.0]), 2.0):
+        with pytest.raises(np.linalg.LinAlgError, match="at least two-dimensional"):
+            pc.matrix_power(a, 2)
+    M = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    for n in (float("nan"), np.array([2]), 2.0):
+        with pytest.raises(TypeError, match="exponent must be an integer"):
+            pc.matrix_power(M, n)
+
+
+def test_diagonal_offsets_are_integers():
+    # VERIFY 81: int() read "1" as 1, 1.7 as 1 and -0.5 as 0.
+    M = pc.matrix(np.arange(9.0).reshape(3, 3))
+    for bad in ("1", 1.7, -0.5, None):
+        with pytest.raises(TypeError):
+            pc.diagonal(M, bad)
+        with pytest.raises(TypeError):
+            M.diagonal(bad)
+    with pytest.raises(OverflowError):
+        M.diagonal(2**70)
+    assert list(M.diagonal(np.int64(1))) == [1.0, 5.0] and list(pc.diagonal(M, True)) == [1.0, 5.0]
+
+
+def test_none_in_a_vector_bitwise_operation_is_not_the_inversion():
+    # VERIFY 85: None marked ~v inside the binding: v | None, v ^ None and None & v of an integer
+    # vector returned ~v.
+    v = pc.vector(np.array([1, 2, 3], dtype=np.int32))
+    for f in (lambda: v & None, lambda: None & v, lambda: v | None, lambda: None | v,
+              lambda: v ^ None, lambda: None ^ v):
+        with pytest.raises(TypeError, match="unsupported operand"):
+            f()
+    assert np.array_equal(np.asarray(~v), [-2, -3, -4])
+
+
+def test_tuples_and_pycauset_vectors_index_as_arrays():
+    # VERIFY 85: NumPy takes a tuple inside a key, and any integer or bool array, as an index array.
+    a = np.arange(12.0).reshape(3, 4)
+    M = pc.matrix(a)
+    assert np.array_equal(np.asarray(M[(0, 1), (1, 2)]), a[(0, 1), (1, 2)])
+    assert np.array_equal(np.asarray(M[pc.vector([0, 2])]), a[[0, 2]])
+    assert np.array_equal(np.asarray(M[pc.vector([True, False, True])]), a[[True, False, True]])
+    w = pc.vector([10.0, 20.0, 30.0])
+    assert np.array_equal(np.asarray(w[pc.vector([2, 0])]), [30.0, 10.0])
+    with pytest.raises(IndexError):
+        w[pc.vector([0.5])]
+    with pytest.raises(IndexError, match="too many indices"):
+        w[(0, 1)]
+
+
+def test_bool_arguments_are_bools():
+    # VERIFY 85: nan, 2.5 and 1+1j were taken as True; set_io_trace / last_io_trace took anything.
+    for bad in (float("nan"), 2.5, 1 + 1j, "no", None):
+        with pytest.raises(TypeError, match="has_diagonal must be a bool"):
+            pc.TriangularMatrix(3, "float64", bad)
+    assert pc.TriangularMatrix(3, "float64", np.True_).has_diagonal
+    with pytest.raises(TypeError):
+        pc.set_io_trace(2.5)
+    with pytest.raises(TypeError):
+        pc.last_io_trace(2.5)
