@@ -294,7 +294,12 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
     lapack_int info = 0;
     debug_trace::set_last("cpu.det.lu");
     if (n > 0) {
-        // The LU of A^T (column-major on the buffer): det(A^T) = det(A), no transposes.
+        // The LU of A itself, as NumPy's (the buffer transposed to column-major, O(n^2) next to the
+        // O(n^3) factorization). The LU of A^T has the same determinant in exact arithmetic but
+        // other roundings: an exactly singular integer matrix gave -5.3e-15 (NumPy 0.0; VERIFY 70).
+        for (lapack_int i = 0; i < n; ++i)
+            for (lapack_int j = i + 1; j < n; ++j)
+                std::swap(a[static_cast<size_t>(i) * n + j], a[static_cast<size_t>(j) * n + i]);
         info = lu_factor<T>(n, n, a.data(), n, ipiv.data());
     }
     (void)info;  // > 0: an exact zero pivot, which the diagonal of U shows

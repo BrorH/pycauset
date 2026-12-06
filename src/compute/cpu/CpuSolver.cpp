@@ -544,26 +544,26 @@ void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBa
 
 namespace {
 // A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
-// pivoting, NumPy's solve) without LAPACKE's row-major transposes of A, B and X. The row-major
-// A buffer is the column-major A^T: the LU (LuFactor.hpp) factors it in place, A^T = P L U. Then
-// A X = B  <=>  X^T P L U = B^T, and the row-major B buffer is the column-major B^T (nrhs x n):
-// two right-sided triangular solves (U, then unit L) leave X^T P, and applying the row
-// interchanges in reverse gives X^T, i.e. X row-major. No copy besides A's (the LU
-// overwrites it) and B's into X.
+// pivoting, NumPy's solve). A is transposed into column-major and factored, A = P L U, as
+// NumPy's (VERIFY 70: the LU of the row-major buffer, A^T, has other roundings: an exactly
+// singular integer matrix got no zero pivot and a 5.6e15 "inverse" where NumPy raises). The
+// row-major B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
+// X^T = B^T P L^-T U^-T: the row interchanges as column swaps of B^T in order, then two
+// right-sided triangular solves with the transposed factors. No copies besides A's and B's.
 template <typename T>
-lapack_int lu_transposed(lapack_int n, T* a, lapack_int* ipiv) {
+lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
     return lu_factor<T>(n, n, a, n, ipiv);  // LuFactor.hpp: ?getrf's result
 }
 
 // B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n).
 template <typename T>
-void trsm_right(CBLAS_UPLO uplo, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
-    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, CblasNoTrans, diag, nrhs, n, 1.0, f, n, b, nrhs);
-    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, CblasNoTrans, diag, nrhs, n, 1.0f, f, n, b, nrhs);
+void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
+    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, 1.0, f, n, b, nrhs);
+    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, 1.0f, f, n, b, nrhs);
     else {
         const T one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, CblasNoTrans, diag, nrhs, n, &one, f, n, b, nrhs);
-        else cblas_ctrsm(CblasColMajor, CblasRight, uplo, CblasNoTrans, diag, nrhs, n, &one, f, n, b, nrhs);
+        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, &one, f, n, b, nrhs);
+        else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, &one, f, n, b, nrhs);
     }
 }
 
@@ -578,20 +578,26 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
     debug_trace::set_last("cpu.solve.lu_trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
-    std::vector<T> wa(A->data(), A->data() + n * n);  // the LU overwrites A with its factors
+    // A in column-major (the LU overwrites it with its factors).
+    std::vector<T> wa(n * n);
+    {
+        const T* ap = A->data();
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t j = 0; j < n; ++j) wa[j * n + i] = ap[i * n + j];
+    }
     std::vector<lapack_int> ipiv(std::max<uint64_t>(n, 1));
     T* xp = X->data();
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0) return true;
-    const lapack_int info = lu_transposed<T>((lapack_int)n, wa.data(), ipiv.data());
+    const lapack_int info = lu_columns<T>((lapack_int)n, wa.data(), ipiv.data());
     if (info > 0) throw pycauset::linalg_error("solve: matrix is singular (zero pivot at " + std::to_string(info) + ")");
     if (nrhs == 0) return true;
-    trsm_right<T>(CblasUpper, CblasNonUnit, (int)nrhs, (int)n, wa.data(), xp);
-    trsm_right<T>(CblasLower, CblasUnit, (int)nrhs, (int)n, wa.data(), xp);
-    for (uint64_t j = n; j-- > 0;) {  // X^T = (X^T P) P^T: row swaps of X, last interchange first
+    for (uint64_t j = 0; j < n; ++j) {  // B^T P: the interchanges in order, as columns of B^T (rows of X)
         const uint64_t p = static_cast<uint64_t>(ipiv[j] - 1);
         if (p != j) std::swap_ranges(xp + j * nrhs, xp + (j + 1) * nrhs, xp + p * nrhs);
     }
+    trsm_right<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, wa.data(), xp);
+    trsm_right<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, wa.data(), xp);
     return true;
 }
 }  // namespace
@@ -674,7 +680,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
-    trsm_right<T>(upper ? CblasLower : CblasUpper, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
+    trsm_right<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
     return true;
 }
 }  // namespace

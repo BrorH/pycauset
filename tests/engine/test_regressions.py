@@ -9468,3 +9468,27 @@ def test_a_refused_vector_write_changes_nothing():
     with pytest.raises(OverflowError):
         u[[0, 1, 2]] = [7, 8, 2**40]
     assert np.array_equal(np.asarray(u), [0, 2, 4, 6])
+
+
+def test_an_exactly_singular_matrix_is_factored_as_numpy_factors_it():
+    # VERIFY 70: the LU ran on the row-major buffer, so it factored A^T; for this matrix that
+    # LU's last pivot rounds to 1e-16 and inv returned a ~5.6e15 matrix where NumPy raises.
+    a = np.array([[4.0, -1.0, -10.0], [-4.0, 2.0, 8.0], [-2.0, 3.0, 0.0]])
+    m = pc.matrix(a)
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.inv(m)
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.solve(m, pc.vector([1.0, 1.0, 1.0]))
+    assert pc.det(m) == np.linalg.det(a) == 0.0
+    rng = np.random.default_rng(70)
+    for dt in (np.float32, np.float64, np.complex64, np.complex128):
+        for n in (1, 2, 5, 33, 130):
+            b = rng.standard_normal((n, n)) + n * np.eye(n)
+            b = b.astype(dt) if np.dtype(dt).kind == "f" else (b + 1j * rng.standard_normal((n, n))).astype(dt)
+            rhs = rng.standard_normal((n, 3)).astype(dt)
+            tol = 1e-4 if dt in (np.float32, np.complex64) else 1e-10
+            x = np.asarray(pc.solve(pc.matrix(b), pc.matrix(rhs)))
+            np.testing.assert_allclose(x, np.linalg.solve(b, rhs), rtol=tol, atol=tol)
+            np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(b))), np.linalg.inv(b), rtol=tol, atol=tol)
+            if n <= 5:  # det grows like n^n: n = 33 is past float32
+                np.testing.assert_allclose(pc.det(pc.matrix(b)), np.linalg.det(b), rtol=tol)
