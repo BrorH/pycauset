@@ -120,7 +120,6 @@ round it.
 | `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
 | `float(M)`, `M.item()` of a 1 x 1 matrix | `TypeError`, `AttributeError` | `M[0, 0]` |
-| `x in M` of a matrix | `ValueError` (a vector works) | `x in np.asarray(M)` |
 | `np.eye(n)` | no `pc.eye` | `pc.identity(n)` (an `IdentityMatrix`; `dtype=` as usual) |
 | `np.arange(n)` | no `pc.arange` | `pc.vector(np.arange(n))` |
 | random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |

@@ -10440,3 +10440,53 @@ def test_a_vector_with_inf_or_nan_meets_every_matrix_by_numpys_rule_and_the_stru
                         for got, want in ((M @ v, np.where(S, 0.0, E * xv).sum(axis=1)),
                                           (v @ M, np.where(S, 0.0, xv[:, None] * E).sum(axis=0))):
                             np.testing.assert_allclose(np.asarray(got).astype(float), want, rtol=1e-2, atol=1e-2)
+
+
+def test_linear_algebra_of_one_dimensional_input_raises_numpys_linalg_error():
+    # VERIFY 188: a vector or 1-D list raised "matrix() expects 2-D input, got 1-D" (ValueError).
+    v = pc.vector([1.0, 2.0])
+    fs = (pc.det, pc.inv, pc.slogdet, pc.eigvals, pc.eigvalsh, pc.svdvals, pc.cholesky, pc.qr, pc.pinv, pc.cond,
+          pc.svd, pc.eig, pc.eigh, lambda x: pc.eigvals_arnoldi(x, 1))
+    for f in fs:
+        for x in (v, [1.0, 2.0], np.array([1.0, 2.0])):
+            with pytest.raises(np.linalg.LinAlgError, match="1-dimensional array given"):
+                f(x)
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.lstsq(pc.matrix(np.ones((3, 2))), pc.vector([1.0, 2.0]))
+    assert pc.det(pc.matrix([[1.0, 2.0], [3.0, 4.0]])) == pytest.approx(-2.0)
+
+
+def test_membership_is_numpys_any_of_equal():
+    # VERIFY 183: `x in v` compared Python numbers (2.0**53 not in an int64 [2**53 + 1]); `x in M`
+    # raised past one column. NumPy: (a == x).any().
+    cases = [(pc.vector(np.array([2**53 + 1, 3], np.int64)), [2.0**53, 3, 4, np.nan]),
+             (pc.vector(np.array([2**64 - 1], np.uint64)), [2.0**64, 1]),
+             (pc.matrix([[1.0, 2.0], [3.0, np.nan]]), [4.0, 3, np.nan, True]),
+             (pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)), [True, 0, 2]),
+             (pc.identity(3), [0, 1, 2]), (pc.vector(np.zeros(0)), [0.0])]
+    for X, xs in cases:
+        a = np.asarray(X)
+        for x in xs:
+            assert (x in X) == (x in a), (X, x)
+    assert "a" not in pc.vector([1, 2])
+
+
+def test_an_ellipsis_in_a_matrix_key_stands_for_the_missing_axes():
+    # VERIFY 184: M[1, ..., 2], M[..., 1, 2], M[1, 2, ...] raised "too many indices"; M[..., ...]
+    # was accepted (NumPy: a single ellipsis).
+    a = np.arange(12.0).reshape(3, 4)
+    M = pc.matrix(a)
+    keys = [(1, ..., 2), (..., 1, 2), (1, 2, ...), (..., 1), (1, ...), (...,), (), (..., slice(1, 3)),
+            (slice(None), ..., 0), (..., 1, ...), (..., ...), (1, 2, 3), (1, ..., 2, 3)]
+    for k in keys:
+        try:
+            want = ("ok", np.asarray(a[k]).tolist())
+        except IndexError:
+            want = ("IndexError",)
+        try:
+            got = ("ok", np.asarray(M[k]).tolist())
+        except IndexError:
+            got = ("IndexError",)
+        assert got == want, k
+    M[1, ..., 2] = -1.0
+    assert M[1, 2] == -1.0

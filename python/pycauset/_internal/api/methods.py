@@ -131,6 +131,14 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
     return s / n
 
 
+def _method_contains(self: Any, x: Any) -> bool:
+    """`x in M`: NumPy's `(M == x).any()`, in the comparison's dtype (VERIFY 183: a vector compared
+    each element as a Python number, so 2.0**53 was not in an int64 [2**53 + 1]; a matrix's rows
+    were tested for truth, a ValueError past one column)."""
+    r = self == x
+    return r if isinstance(r, bool) else bool(r.any())
+
+
 def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
                 where: Any = _NO_VALUE) -> Any:
     """Whether any element is non-zero, or each column / row's (NumPy's ndarray.any)."""
@@ -266,6 +274,7 @@ def install() -> None:
         cls.sum = _method_sum
         cls.mean = _method_mean
         cls.any = _method_any
+        cls.__contains__ = _method_contains
         cls.all = _method_all
         cls.astype = _method_astype
         cls.copy = _method_copy

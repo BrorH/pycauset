@@ -187,7 +187,7 @@ def bitwise_xnor(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 def inv(matrix: Any, *, deps: OpsDeps) -> Any:
     """The matrix inverse (NumPy's `linalg.inv`). The engine inverts every dtype, structure and
     view (LinearAlgebra.cpp `inverse`); a singular matrix raises LinAlgError."""
-    return deps.native._inv(_engine_matrix(matrix, deps=deps))
+    return deps.native._inv(_linalg_matrix(matrix, deps=deps))
 
 
 @_traced("lstsq", 2)
@@ -204,6 +204,9 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
     a, b = _row_as_matrix(a, deps=deps), _row_as_matrix(b, deps=deps)
     _refuse_one_dimensional(a, "lstsq", deps=deps)
+    b_rows = b.size if isinstance(b, deps.native.VectorBase) else b.rows()
+    if a.rows() != b_rows:  # NumPy's LinAlgError (a ValueError; VERIFY 188)
+        raise deps.np_module.linalg.LinAlgError("lstsq: Incompatible dimensions: 'b' must have as many rows as 'a'")
     result = deps.native.lstsq(a, b)
     return result
 
@@ -212,14 +215,14 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 def slogdet(a: Any, *, deps: OpsDeps) -> tuple[Any, float]:
     """(sign, log|det|) from the engine's LU pivots, as NumPy: no overflow for large n, a
     complex unit sign for complex matrices, (0, -inf) when singular."""
-    return _engine_matrix(a, deps=deps)._slogdet()
+    return _linalg_matrix(a, deps=deps)._slogdet()
 
 
 @_traced("cond")
 def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
     """Condition number, NumPy's definition: p None/2 is smax/smin, -2 is smin/smax
     (singular values from the engine's SVD); other p is ||A||_p * ||A^-1||_p. Singular: inf."""
-    a = _engine_matrix(a, deps=deps)
+    a = _linalg_matrix(a, deps=deps)
     if a.rows() == 0 or a.cols() == 0:
         raise deps.np_module.linalg.LinAlgError("cond is not defined on empty arrays")  # NumPy's
 
@@ -258,6 +261,19 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
     return deps.Matrix(deps.np_module.asarray(a))
 
 
+def _linalg_matrix(a: Any, *, deps: OpsDeps) -> Any:
+    """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
+    LinAlgError (it raised "matrix() expects 2-D input, got 1-D", VERIFY 188)."""
+    if isinstance(a, deps.native.VectorBase) or (
+        not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        and deps.np_module.ndim(a) < 2
+    ):
+        ndim = 1 if isinstance(a, deps.native.VectorBase) else deps.np_module.ndim(a)
+        raise deps.np_module.linalg.LinAlgError(
+            f"{ndim}-dimensional array given. Array must be at least two-dimensional")
+    return _engine_matrix(a, deps=deps)
+
+
 def _refuse_block(*operands: Any) -> None:
     """A BlockMatrix operand raises TypeError: it is not converted behind the caller's back (it
     may be far larger than RAM). svd, svdvals, solve and lstsq densified one through
@@ -276,25 +292,25 @@ def _refuse_block(*operands: Any) -> None:
 @_traced("eigh")
 def eigh(a: Any, *, deps: OpsDeps) -> tuple[Any, Any]:
     """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix."""
-    return tuple(deps.native.eigh(_engine_matrix(a, deps=deps)))
+    return tuple(deps.native.eigh(_linalg_matrix(a, deps=deps)))
 
 
 @_traced("eigvalsh")
 def eigvalsh(a: Any, *, deps: OpsDeps) -> Any:
     """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix."""
-    return deps.native.eigvalsh(_engine_matrix(a, deps=deps))
+    return deps.native.eigvalsh(_linalg_matrix(a, deps=deps))
 
 
 @_traced("eig")
 def eig(a: Any, *, deps: OpsDeps) -> tuple[Any, Any]:
     """Complex eigenvalues and right eigenvectors of a general square matrix."""
-    return tuple(deps.native.eig(_engine_matrix(a, deps=deps)))
+    return tuple(deps.native.eig(_linalg_matrix(a, deps=deps)))
 
 
 @_traced("eigvals")
 def eigvals(a: Any, *, deps: OpsDeps) -> Any:
     """Complex eigenvalues of a general square matrix."""
-    return deps.native.eigvals(_engine_matrix(a, deps=deps))
+    return deps.native.eigvals(_linalg_matrix(a, deps=deps))
 
 
 # The default Krylov subspace size is max(2k + 1, KRYLOV_MIN_SUBSPACE), chosen by matrix-vector
@@ -316,7 +332,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     """
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k = _eigen_count(k)
-    a = _engine_matrix(a, deps=deps)
+    a = _linalg_matrix(a, deps=deps)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
         raise ValueError(f"eigvals_arnoldi: k ({k}) exceeds the matrix size ({a.rows()})")
     m = _eigen_count(max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else m, "m")
@@ -350,7 +366,7 @@ def eigvals_skew(a: Any, k: int, *, deps: OpsDeps) -> Any:
     Engine only (LAPACK on the skew-symmetric tridiagonal form); no NumPy fallback.
     """
 
-    return deps.native.eigvals_skew(_engine_matrix(a, deps=deps), _eigen_count(k))
+    return deps.native.eigvals_skew(_linalg_matrix(a, deps=deps), _eigen_count(k))
 
 
 @_traced("eig_skew")
@@ -364,7 +380,7 @@ def eig_skew(a: Any, k: int, *, deps: OpsDeps) -> tuple[Any, Any]:
     W = positive part of i*Delta needs.
     """
 
-    return tuple(deps.native.eig_skew(_engine_matrix(a, deps=deps), _eigen_count(k)))
+    return tuple(deps.native.eig_skew(_linalg_matrix(a, deps=deps), _eigen_count(k)))
 
 
 def solve_triangular(a: Any, b: Any, *, deps: OpsDeps) -> Any:
@@ -386,7 +402,7 @@ def pinv(a: Any, *, deps: OpsDeps) -> Any:
     """Moore-Penrose pseudoinverse, as NumPy's pinv(a, rtol=None): A = U S Vᴴ → A⁺ = V S⁺ Uᴴ,
     singular values at or below max(m, n) · eps · max(s) treated as zero (NumPy's default cutoff
     is rcond=1e-15 instead)."""
-    return deps.native.pinv(_engine_matrix(a, deps=deps))
+    return deps.native.pinv(_linalg_matrix(a, deps=deps))
 
 
 @_traced("trace")
@@ -398,7 +414,7 @@ def trace(a: Any, *, deps: OpsDeps) -> Any:
 @_traced("determinant")
 def determinant(a: Any, *, deps: OpsDeps) -> Any:
     """Determinant of a square matrix: complex for complex matrices, else float."""
-    return _engine_matrix(a, deps=deps)._determinant()
+    return _linalg_matrix(a, deps=deps)._determinant()
 
 
 def _ord_name(ord: Any) -> str:
@@ -560,7 +576,7 @@ def vecdot(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 def cholesky(a: Any, *, deps: OpsDeps) -> Any:
     """Lower Cholesky factor L, A = L Lᴴ (reads the lower triangle, as NumPy). Not positive
     definite: ValueError (NumPy's LinAlgError is a ValueError)."""
-    return deps.native.cholesky(_engine_matrix(a, deps=deps))
+    return deps.native.cholesky(_linalg_matrix(a, deps=deps))
 
 
 @_traced("qr")
@@ -569,7 +585,7 @@ def qr(a: Any, mode: str = 'reduced', *, deps: OpsDeps) -> Any:
     and 'r' (R only). NumPy's 'raw' (LAPACK's Householder form) is not offered."""
     if mode not in ("reduced", "complete", "r"):
         raise ValueError(f"qr: mode must be 'reduced', 'complete' or 'r' (got {mode!r})")
-    q, r = deps.native.qr(_engine_matrix(a, deps=deps), mode == "complete")
+    q, r = deps.native.qr(_linalg_matrix(a, deps=deps), mode == "complete")
     if mode == "r":
         return r
     return (q, r)
@@ -579,7 +595,7 @@ def qr(a: Any, mode: str = 'reduced', *, deps: OpsDeps) -> Any:
 def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, deps: OpsDeps) -> Any:
     """SVD with NumPy's signature and shapes, computed by the engine (?gesdd) for every dtype,
     structure and view; no NumPy fallback."""
-    a = _engine_matrix(a, deps=deps)
+    a = _linalg_matrix(a, deps=deps)
     u, s, vt = deps.native.svd(a, bool(full_matrices), bool(compute_uv))
     if not compute_uv:  # singular values only (?gesdd job 'N')
         return s
@@ -589,7 +605,7 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, deps: Op
 @_traced("lu")
 def lu(a: Any, *, deps: OpsDeps) -> Any:
     """(P, L, U) with A = P L U, as SciPy's lu: P real (m×m), L unit lower (m×k), U (k×n)."""
-    return tuple(deps.native.lu(_engine_matrix(a, deps=deps)))
+    return tuple(deps.native.lu(_linalg_matrix(a, deps=deps)))
 
 
 @_traced("solve", 2)

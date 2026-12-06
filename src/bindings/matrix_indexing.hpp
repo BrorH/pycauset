@@ -248,31 +248,26 @@ inline ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, 
         second = full();
     } else if (py::isinstance<py::tuple>(key)) {
         // Only a tuple is a multi-axis key. A list is an index array on axis 0, as in NumPy:
-        // A[[0, 2]] read the element A[0, 2].
+        // A[[0, 2]] read the element A[0, 2]. One ellipsis at most, standing for the missing axes
+        // (none, one or two) where it is, as NumPy's (VERIFY 184: M[1, ..., 2] raised "too many
+        // indices", M[..., ...] was accepted); without one the missing axes are trailing.
         py::sequence seq = key.cast<py::sequence>();
-        if (seq.size() == 0) {  // M[()]: the whole matrix, as NumPy's M[...]
-            first = full();
-            second = full();
-        } else if (seq.size() == 1) {
-            if (py::isinstance<py::ellipsis>(seq[0])) {
-                first = full();
-                second = full();
-            } else {
-                first = seq[0];
-                second = full();
+        std::vector<py::object> items;
+        size_t at = static_cast<size_t>(-1);
+        for (size_t i = 0; i < seq.size(); ++i) {
+            py::object item = seq[i];
+            if (py::isinstance<py::ellipsis>(item)) {
+                if (at != static_cast<size_t>(-1)) throw py::index_error("an index can only have a single ellipsis ('...')");
+                at = items.size();
+                continue;
             }
-        } else if (seq.size() == 2) {
-            first = seq[0];
-            second = seq[1];
-            if (py::isinstance<py::ellipsis>(first)) {
-                first = full();
-            }
-            if (py::isinstance<py::ellipsis>(second)) {
-                second = full();
-            }
-        } else {
-            throw py::index_error("too many indices for a matrix: it is 2-dimensional");
+            items.push_back(std::move(item));
         }
+        if (items.size() > 2) throw py::index_error("too many indices for a matrix: it is 2-dimensional");
+        if (at == static_cast<size_t>(-1)) at = items.size();
+        while (items.size() < 2) items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), full());
+        first = items[0];
+        second = items[1];
     } else {
         // Any other key indexes the rows, every column (A[0], A[[0, 2]], A[1:3]), as in NumPy
         // (A[0] raised).

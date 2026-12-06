@@ -103,6 +103,13 @@ class MatrixBase:
     def __bool__(self) -> builtins.bool:
         ...
 
+    def __contains__(self, x: typing.Any) -> builtins.bool:
+        """
+        `x in M`: NumPy's `(M == x).any()`, in the comparison's dtype (VERIFY 183: a vector compared
+        each element as a Python number, so 2.0**53 was not in an int64 [2**53 + 1]; a matrix's rows
+        were tested for truth, a ValueError past one column).
+"""
+
     def __eq__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -431,6 +438,13 @@ class VectorBase:
 
     def __bool__(self) -> builtins.bool:
         ...
+
+    def __contains__(self, x: typing.Any) -> builtins.bool:
+        """
+        `x in M`: NumPy's `(M == x).any()`, in the comparison's dtype (VERIFY 183: a vector compared
+        each element as a Python number, so 2.0**53 was not in an int64 [2**53 + 1]; a matrix's rows
+        were tested for truth, a ValueError past one column).
+"""
 
     def __eq__(self, other: typing.Any) -> typing.Any:
         ...
