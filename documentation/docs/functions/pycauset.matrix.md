@@ -26,7 +26,7 @@ does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
 
 ## Raises
 
-* **TypeError**: Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
+* **TypeError**: Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
 
 ## Examples
 

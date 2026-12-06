@@ -153,8 +153,9 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     Raises
     ------
     TypeError
-        Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, an unknown dtype,
-        or `dtype` / placement with a matrix or a block grid as input.
+        Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy
+        arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with
+        a matrix or a block grid as input.
 
     Examples
     --------
@@ -210,8 +211,9 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     Raises
     ------
     TypeError
-        Scalar or 3-D input, a grid mixing matrices and numbers, an unknown dtype, or `dtype` /
-        placement with a matrix or a block grid as input.
+        Scalar or 3-D input, a grid mixing matrices and numbers, a grid of NumPy arrays (make
+        each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a
+        block grid as input.
 
     Examples
     --------
@@ -293,6 +295,15 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                     all_matrix = False
                     continue
                 for item in row:
+                    if isinstance(item, _np.ndarray) and item.ndim > 0:
+                        # An array as an element: NumPy's "cannot reshape" or "inhomogeneous
+                        # shape" (blocks of NumPy arrays), or "mixes matrices and scalars".
+                        if item.ndim == 2:
+                            raise TypeError(
+                                "matrix(...): a grid of NumPy arrays is not a block grid; make each "
+                                "block a PyCauset matrix (pc.matrix(a)) for a BlockMatrix, or "
+                                "assemble one dense matrix with np.block")
+                        raise TypeError("array(...) expects 1-D or 2-D input")
                     is_m = _is_matrix_obj(item)
                     any_matrix = any_matrix or is_m
                     all_matrix = all_matrix and is_m
@@ -538,6 +549,7 @@ def causet(
     spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
     seed: int | str | None = None,
     matrix=None,
+    validate: bool = True,
 ) -> CausalSet:
     """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
 
@@ -553,14 +565,31 @@ def causet(
     spacetime : MinkowskiDiamond or None
         The region; the 2-D causal diamond by default.
     seed : int, str or None
-        The sprinkling's seed (a string is hashed).
+        The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
+        With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
     matrix : causal matrix or None
-        Build the set from this causal matrix instead (no coordinates).
+        Build the set from this causal matrix instead (no coordinates): a PyCauset matrix of
+        dtype bool, `pc.causal_matrix(data)` makes one. Its size is the set's; `density` does
+        not apply.
+    validate : bool
+        With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
+        transitive; O(n^3) bit operations). False trusts it.
 
     Returns
     -------
     CausalSet
         The causal set.
+
+    Raises
+    ------
+    TypeError
+        `n`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
+    ValueError
+        A negative `n`, `n` and `density` together, a density not positive and finite, a seed
+        out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a
+        strict partial order.
+    MemoryError
+        A sprinkle too large for the machine (the message gives the bytes it needs).
 
     Examples
     --------
@@ -573,7 +602,7 @@ def causet(
     --------
     causal_matrix : the matrix alone
     """
-    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix)
+    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix, validate=validate)
 
 
 def asarray(a: Any, dtype: Any = None) -> Any:

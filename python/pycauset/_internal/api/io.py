@@ -88,6 +88,9 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
         The size guard blocks the export.
     ValueError
         `copy=False`.
+    TypeError
+        `obj` is a CausalSet: it is not an array; export its causal matrix, `c.C` (the same for
+        `save_npy`, `save_npz` and `convert_file`).
 
     Examples
     --------
@@ -104,7 +107,12 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     set_export_max_bytes : the size ceiling
     save_npy : export to a file
     """
-
+    if isinstance(obj, CausalSet):
+        # It gave NumPy's 0-d object array, and save_npy / save_npz / convert_file (which export
+        # through here) wrote it: a pickled CausalSet that np.load refuses. CausalSet has no
+        # __array__ raising instead: that broke object arrays and pandas columns of causal sets.
+        raise TypeError("a CausalSet is not an array: export its causal matrix, c.C "
+                        "(pc.to_numpy(c.C), pc.save_npy(c.C, path), np.asarray(c.C))")
     return _export_guard.export_to_numpy(obj, allow_huge=allow_huge, dtype=dtype, copy=copy)
 
 _PERSISTENCE_DEPS = _SimpleNamespace(CausalSet=CausalSet, native=_native)
@@ -153,27 +161,41 @@ def save(obj: Any, path: str | Path) -> None:
         return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS)
 
 
-def load(path: str | Path) -> Any:
+def load(path: str | Path, *, verify: bool = True) -> Any:
     """Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
 
-    The values are memory-mapped copy-on-write from the file, so loading is O(1) and the file is
-    never changed: writing into the loaded object changes the object, not the file (save it to
-    keep the change). Derived values saved with the file come back with it.
+    The values are memory-mapped copy-on-write from the file, and the file is never changed:
+    writing into the loaded object changes the object, not the file (save it to keep the
+    change). Derived values saved with the file come back with it. The values are checked
+    against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
+    bit) raises instead of loading as another matrix.
 
     Parameters
     ----------
     path : str or Path
         The file.
+    verify : bool
+        Check the values against their checksum: one sequential read of the whole payload
+        (pages that fit in RAM stay cached for what follows). `False` skips it and opens the
+        file in O(1) time, for a file larger than RAM of which only a part will be read; a
+        damaged payload then loads as it is.
 
     Returns
     -------
     matrix, vector, BlockMatrix or CausalSet
         The saved object, of the saved class, dtype and view.
 
+    Raises
+    ------
+    ValueError
+        The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not
+        match its checksum, or it has none (written by an earlier build).
+
     Notes
     -----
     A block matrix's children are read from the directory its manifest names; a missing child,
-    or one whose payload id is not the pinned one, raises (snapshots are never mixed).
+    or one whose payload id is not the pinned one, raises (snapshots are never mixed). `verify`
+    applies to every child.
 
     Examples
     --------
@@ -182,6 +204,7 @@ def load(path: str | Path) -> Any:
     pc.save(pc.matrix(((1.0, 2.0), (3.0, 4.0))), "A.pycauset")
     A2 = pc.load("A.pycauset")
     assert A2.shape == (2, 2)
+    A3 = pc.load("A.pycauset", verify=False)  # O(1): the payload is not read
 
     See Also
     --------
@@ -190,7 +213,7 @@ def load(path: str | Path) -> Any:
     """
     _debug(f"load {path}")
     with _debug_time(f"load <- {path}"):
-        return _persistence.load(path, deps=_PERSISTENCE_DEPS)
+        return _persistence.load(path, deps=_PERSISTENCE_DEPS, verify=verify)
 
 
 def _array_to_pycauset(arr: Any) -> Any:
@@ -410,9 +433,12 @@ def convert_file(
     Raises
     ------
     ValueError
-        A format is not one of the three, or cannot be inferred from the suffix.
+        A format is not one of the three, or cannot be inferred from the suffix, or a `.pycauset`
+        source fails `load`'s checks (its payload does not match its checksum, as `load`).
     TypeError
-        `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype).
+        `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype), or a
+        `.pycauset` source holding a causal set with a NumPy destination (a causal set is not an
+        array: `pc.save_npy(pc.load(src).C, dst)` writes its causal matrix).
 
     Examples
     --------
@@ -461,6 +487,10 @@ def convert_file(
         else:
             raise ValueError(f"Unsupported source format: {src_fmt}")
 
+        if dst_fmt in ("npy", "npz") and isinstance(obj, CausalSet):
+            # It wrote a 0-d object array (a pickled CausalSet) that np.load refuses.
+            raise TypeError(f"convert_file: {src} holds a CausalSet, which is not an array; write its causal "
+                            f"matrix with pc.save_{dst_fmt}(pc.load(src).C, dst)")
         if dst_fmt == "pycauset":
             save(obj, dst)
         elif dst_fmt == "npy":

@@ -24,6 +24,11 @@ v2 = pc.load("v.pycauset")
 `pc.load` detects the type from the file header, so you get back the same object kind
 you saved.
 
+`pc.load` also checks the values against a checksum `pc.save` wrote with them: a file changed
+or damaged since (one flipped bit) raises `ValueError` rather than loading as another matrix.
+That reads the file once; `pc.load(path, verify=False)` skips it (O(1)), for a file larger than
+RAM of which you read only a part.
+
 ## Convert between formats
 
 `pc.convert_file` moves data between `.pycauset` and NumPy's `.npy`/`.npz`:
@@ -41,6 +46,8 @@ pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
 
 Supported formats are `.pycauset`, `.npy`, and `.npz`, in any direction. `npz_key`
 selects a named array inside an archive (defaults to the alphabetically first key).
+A `.pycauset` file holding a causal set is not an array: converting it to `.npy` / `.npz`
+raises `TypeError`; write its causal matrix, `pc.save_npy(pc.load("c.pycauset").C, "C.npy")`.
 
 ## Where files go
 

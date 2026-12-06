@@ -53,10 +53,12 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
             f"{context}: causal matrix must be reflexive-free (zero diagonal)"
         )
 
+    # The messages are ASCII: a Windows console in cp1252 could not print the arrows and the
+    # precedes sign (UnicodeEncodeError in place of the error).
     if _pc.sum(M & M.T) != 0:
         raise ValueError(
             f"{context}: causal matrix must be antisymmetric "
-            "(never both i \u227a j and j \u227a i)"
+            "(never both i -> j and j -> i)"
         )
 
     # Transitivity: a length-2 path (i -> k -> j) requires the direct relation i -> j. The
@@ -70,8 +72,23 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
         i, j = _np.argwhere(_np.asarray(bad))[0]
         raise ValueError(
             f"{context}: causal matrix is not transitive "
-            f"(a length-2 path {int(i)} \u2192 \u22ef \u2192 {int(j)} has no direct relation)"
+            f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation)"
         )
+
+
+def _resolve_seed(seed) -> int:
+    """The integer a seed stands for (one rule for sprinkling and the random synthetic orders):
+    an integer as it is (0 .. 2**64 - 1; a NumPy integer too), None a fresh one from `random`,
+    anything else `random` takes (a string, bytes, a float) hashed to one."""
+    if isinstance(seed, _np.integer):
+        seed = int(seed)  # `random` refuses NumPy integers (the synthetic orders took them)
+    if isinstance(seed, int):
+        if not isinstance(seed, bool) and not 0 <= seed < 2**64:
+            raise ValueError(f"an integer seed must be between 0 and 2**64 - 1, got {seed}")
+        return seed
+    if seed is None:
+        return random.randint(0, 2**63 - 1)
+    return random.Random(seed).randint(0, 2**63 - 1)
 
 
 class CausalSet:
@@ -102,9 +119,11 @@ class CausalSet:
             density (float, optional): Density of sprinkling. If provided, n is calculated as Poisson(density * volume).
             spacetime (pycauset.spacetime.MinkowskiDiamond, optional): the region to
                 sprinkle into. Defaults to the 2D diamond.
-            seed (int | str, optional): Random seed. Defaults to random.
-            matrix (TriangularMatrix of dtype "bool", optional): Pre-existing matrix. If provided,
-                sprinkling is skipped.
+            seed (int | str, optional): Random seed (an integer in [0, 2**64), NumPy integers
+                included, or a string). Defaults to random.
+            matrix (PyCauset matrix of dtype "bool", optional): Pre-existing order (non-zero is
+                related). If provided, sprinkling is skipped; `density` does not apply, and a
+                `seed` needs the `spacetime` it was sprinkled into.
             validate (bool): When True (default), a supplied `matrix` is validated as a
                 strict partial order (reflexive-free, antisymmetric, transitive).
         """
@@ -113,6 +132,7 @@ class CausalSet:
         # matrix alone has none: its coordinates were regenerated from a random seed and the
         # default diamond, unrelated to the order.
         self._embedded = matrix is None or (spacetime is not None and seed is not None)
+        self._seed_kept = self._embedded  # also True for a random synthetic order (its generator's seed)
 
         # Arguments are checked here, in words: a float n was truncated, a string converted, a
         # density next to n ignored, and a negative n or seed surfaced as the binding's
@@ -121,6 +141,37 @@ class CausalSet:
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
+        if matrix is not None:
+            # Checked first: an array said "Must provide either 'n' or 'density'". A matrix of
+            # another dtype was accepted when its non-zeros formed an order, and the methods
+            # computed on its values (relation_fraction 3.0 for 3 * C, -1.0 for -C).
+            if not isinstance(matrix, _native.MatrixBase):
+                raise TypeError(
+                    f"matrix must be a PyCauset matrix (a strictly upper triangular bool matrix, "
+                    f"e.g. pc.TriangularMatrix), not {type(matrix).__name__}; convert an array with "
+                    f"pc.causal_matrix first")
+            if matrix.dtype != "bool":
+                raise TypeError(
+                    f"matrix must be of dtype bool (the relation), not {matrix.dtype}: its values would "
+                    f"be counted as relations; pc.causal_matrix(matrix) makes the causal matrix of its "
+                    f"non-zeros")
+            if density is not None:
+                raise ValueError(
+                    "density applies to sprinkling, not to a set built from a matrix (its size is the matrix's)"
+                )
+            if seed is not None and spacetime is None:
+                raise ValueError(
+                    "a seed with a matrix needs the spacetime the matrix was sprinkled into (pass both, "
+                    "or neither: a set built from a matrix alone has no seed)")
+        if seed is not None and not isinstance(seed, str):
+            # NumPy integers were refused by random.Random, 1.0 seeded another set than 1, and
+            # True was kept as the seed.
+            if isinstance(seed, (bool, _np.bool_)):
+                raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})")
+            try:
+                seed = operator.index(seed)
+            except TypeError:
+                raise TypeError(f"seed must be an integer or a string, not {type(seed).__name__} ({seed!r})") from None
         if n is not None:
             try:
                 n = operator.index(n)
@@ -132,51 +183,46 @@ class CausalSet:
                 raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
         if density is not None and not (isinstance(density, (int, float)) and 0 < density < float("inf")):
             raise ValueError(f"density must be a positive finite number, got {density!r}")
-        if isinstance(seed, int) and not isinstance(seed, bool) and not 0 <= seed < 2**64:
-            raise ValueError(f"an integer seed must be between 0 and 2**64 - 1, got {seed}")
-
-        # --- Spacetime Setup ---
-        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
 
         # --- Seed Setup ---
         if seed is None and matrix is not None:
             self._seed = 0  # nothing to seed (and the user's `random` stream stays untouched)
-        elif seed is None:
-            self._seed = random.randint(0, 2**63 - 1)
-        elif isinstance(seed, int):
-            self._seed = seed
         else:
-            rng = random.Random(seed)
-            self._seed = rng.randint(0, 2**63 - 1)
+            self._seed = _resolve_seed(seed)
+
+        # --- Spacetime Setup ---
+        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
 
         # --- N / Density Setup ---
-        if n is None and density is None and matrix is not None and hasattr(matrix, "rows"):
+        if n is None and density is None and matrix is not None:
             n = matrix.rows()  # the order's size (it raised "Must provide either 'n' or 'density'")
         if n is not None:
             self._n = int(n)
         elif density is not None:
             rng = _np.random.default_rng(self._seed)
             volume = self._spacetime.volume()
-            self._n = rng.poisson(density * volume)
+            self._n = int(rng.poisson(density * volume))
         else:
             raise ValueError("Must provide either 'n' or 'density'.")
 
         # --- Matrix Generation / Assignment ---
         if matrix is not None:
-            if hasattr(matrix, "rows") and hasattr(matrix, "cols"):
-                if matrix.rows() != self._n or matrix.cols() != self._n:
-                    raise ValueError(
-                        f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
-                    )
-            else:
-                raise TypeError(
-                    f"matrix must be a PyCauset matrix (a strictly upper triangular bool matrix, "
-                    f"e.g. pc.TriangularMatrix), not {type(matrix).__name__}; convert an array with pc.matrix first")
+            if matrix.rows() != self._n or matrix.cols() != self._n:
+                raise ValueError(
+                    f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
+                )
             self._matrix = matrix
             if validate:
                 validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
         else:
-            self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
+            try:
+                self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
+            except MemoryError as e:  # it said "bad allocation" (density=1e12: n ~ 5e11)
+                d = self._spacetime.dimension()
+                raise MemoryError(
+                    f"sprinkling {self._n} elements needs {self._n * d * 8:.3g} bytes of RAM for the "
+                    f"coordinates and about {self._n * (self._n - 1) / 16:.3g} bytes for the causal "
+                    f"matrix (one bit per pair), more than this machine could allocate ({e})") from None
 
     @property
     def causal_matrix(self):
@@ -216,8 +262,10 @@ class CausalSet:
     def seed(self):
         """The integer seed of the sprinkle (the one given, the one a string seed stands for,
         or the one drawn when none was given): `pc.causet(n=..., spacetime=..., seed=c.seed)`
-        makes the same set again. None for a set built from a matrix alone."""
-        return self._seed if self._embedded else None
+        makes the same set again. For a random synthetic order (`pycauset.synthetic`), its
+        generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
+        a set built from a matrix alone and for the other synthetic orders."""
+        return self._seed if self._seed_kept else None
 
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
@@ -230,16 +278,33 @@ class CausalSet:
     # --- causal structure ---
 
     def links(self):
-        """Transitive reduction (Hasse / link matrix): ``L = C & ~(C@C)``, a bool
-        ``TriangularMatrix`` (packed bits, like the causal matrix)."""
-        # Native bit kernel on the (validated, transitively closed) causal matrix. The former
+        """Transitive reduction (Hasse / link matrix): ``L = C & ~(C @ C > 0)``, the pairs
+        ``i \u227a j`` with nothing between them, a bool ``TriangularMatrix`` (packed bits, like
+        the causal matrix).
+
+        Raises ``ValueError`` if the order is not transitive (a matrix passed with
+        ``validate=False``, or changed by writes into ``c.C``); ``validate()`` names a violation.
+        """
+        # Native bit kernel on the transitively closed causal matrix: it ORs the futures of the
+        # links only (~ #links * n / 64 words a row, not the n^3 / 64 of C @ C), which is the
+        # formula for a transitive order only, so it checks transitivity on the way (n / 64
+        # words a row) and raises for an order that is not (it returned wrong links). The former
         # NumPy uint8 product wrapped path counts of 256 to 0 and reported false links.
         # The engine's packed triangle itself (it was exported to a dense NumPy array: 8x the
         # memory of the bits, n^2 bytes).
-        return _native._transitive_reduction(self._matrix)
+        try:
+            return _native._transitive_reduction(self._matrix)
+        except TypeError:  # the kernel's own refusal named an internal function
+            raise TypeError(
+                f"links() needs the causal matrix in time order (a strictly upper triangular "
+                f"TriangularMatrix of dtype bool, as pc.causal_matrix makes); this set's matrix is a "
+                f"{type(self._matrix).__name__}: label the elements in time order and build the set "
+                f"from pc.causal_matrix(...)") from None
 
     def _element(self, x) -> int:
         """`x` as an element's index: an integer in 0 .. n - 1 (negative counts from the end)."""
+        if isinstance(x, (bool, _np.bool_)):  # True was element 1
+            raise TypeError(f"an element is an integer index, not {type(x).__name__} ({x!r})")
         try:
             i = operator.index(x)
         except TypeError:
@@ -248,21 +313,34 @@ class CausalSet:
             raise IndexError(f"element {i} is out of range for a causal set of {self._n} elements")
         return i % self._n if self._n else i
 
+    def _line(self, view):
+        """A row or column of the causal matrix as NumPy: O(n) by contract, like layers() and
+        longest_chain(), so not subject to set_export_max_bytes (whose advice, "pass
+        allow_huge=True via pycauset.to_numpy", cannot be followed through past / future)."""
+        import pycauset as _pc
+
+        return _pc.to_numpy(view, allow_huge=True)
+
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""
-        return _np.flatnonzero(_np.asarray(self._matrix[:, self._element(x)]))
+        return _np.flatnonzero(self._line(self._matrix[:, self._element(x)]))
 
     def future(self, x):
         """Indices ``j`` with ``x \u227a j`` (row x of the causal matrix, O(n))."""
-        return _np.flatnonzero(_np.asarray(self._matrix[self._element(x), :]))
+        return _np.flatnonzero(self._line(self._matrix[self._element(x), :]))
 
     def interval(self, x, y):
         """Alexandrov interval ``I(x, y) = future(x) \u2229 past(y)``."""
         return _np.intersect1d(self.future(x), self.past(y))
 
+    def _distinct(self, elements) -> list:
+        """The elements as distinct indices: a set of elements (a repeated one made
+        is_chain([2, 2]) False, as if 2 were not comparable with itself)."""
+        return list(dict.fromkeys(self._element(e) for e in elements))
+
     def is_chain(self, elements) -> bool:
-        """True if every pair in `elements` is comparable."""
-        elements = [self._element(e) for e in elements]
+        """True if every pair of the (distinct) `elements` is comparable."""
+        elements = self._distinct(elements)
         C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
@@ -272,8 +350,8 @@ class CausalSet:
         return True
 
     def is_antichain(self, elements) -> bool:
-        """True if no pair in `elements` is comparable."""
-        elements = [self._element(e) for e in elements]
+        """True if no pair of the (distinct) `elements` is comparable."""
+        elements = self._distinct(elements)
         C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
@@ -281,15 +359,6 @@ class CausalSet:
                 if C[i, j] or C[j, i]:
                     return False
         return True
-
-    def _bool_matrix(self):
-        """The causal matrix as bool (a matrix given with another dtype: its nonzeros)."""
-        C = self._matrix
-        if not isinstance(C, _native.MatrixBase):
-            import pycauset as _pc
-
-            C = _pc.matrix(_np.asarray(C, dtype=bool))
-        return C if C.dtype == "bool" else C != 0
 
     def longest_chain(self):
         """A longest causal chain (indices, in order); its length is the poset's height.
@@ -301,13 +370,13 @@ class CausalSet:
             return _np.array([], dtype=int)
         # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
         # time-labelled).
-        return _native._longest_chain(self._bool_matrix()).astype(int, copy=False)
+        return _native._longest_chain(self._matrix).astype(int, copy=False)
 
     def layers(self):
         """Ranked layering: ``layers[k]`` = elements whose longest past-chain has length ``k+1``."""
         if self._n == 0:
             return []
-        rank = _native._chain_ranks(self._bool_matrix())
+        rank = _native._chain_ranks(self._matrix)
         order = _np.argsort(rank, kind="stable")
         counts = _np.bincount(rank)[1:]
         return [layer.astype(int, copy=False) for layer in _np.split(order, _np.cumsum(counts)[:-1])]
@@ -381,7 +450,7 @@ class CausalSet:
         return plot_causal_matrix(self, **kwargs)
 
     def __repr__(self):
-        seed = f" seed={self._seed}" if self._embedded else ""
+        seed = f" seed={self._seed}" if self._seed_kept else ""
         return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"
 
     def __len__(self):
@@ -429,10 +498,11 @@ class CausalSet:
         _pycauset.save(self, Path(path))
 
     @staticmethod
-    def load(path: str | os.PathLike) -> 'CausalSet':
-        """Load a CausalSet from the single-file `.pycauset` container."""
+    def load(path: str | os.PathLike, *, verify: bool = True) -> 'CausalSet':
+        """Load a CausalSet from the single-file `.pycauset` container (`verify`: as
+        `pycauset.load`, the causal matrix checked against the checksum saved with it)."""
         import pycauset as _pycauset
-        obj = _pycauset.load(Path(path))
+        obj = _pycauset.load(Path(path), verify=verify)
         if not isinstance(obj, CausalSet):
             raise ValueError("file did not contain a CausalSet")
         return obj

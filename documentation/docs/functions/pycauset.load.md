@@ -2,27 +2,35 @@
 # pycauset.load
 
 ```python
-pycauset.load(path)
+pycauset.load(path, *, verify=True)
 ```
 
 Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
 
-The values are memory-mapped copy-on-write from the file, so loading is O(1) and the file is
-never changed: writing into the loaded object changes the object, not the file (save it to
-keep the change). Derived values saved with the file come back with it.
+The values are memory-mapped copy-on-write from the file, and the file is never changed:
+writing into the loaded object changes the object, not the file (save it to keep the
+change). Derived values saved with the file come back with it. The values are checked
+against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
+bit) raises instead of loading as another matrix.
 
 ## Parameters
 
 * **path** (*str or Path*): The file.
+* **verify** (*bool*): Check the values against their checksum: one sequential read of the whole payload (pages that fit in RAM stay cached for what follows). `False` skips it and opens the file in O(1) time, for a file larger than RAM of which only a part will be read; a damaged payload then loads as it is.
 
 ## Returns
 
 * **matrix, vector, BlockMatrix or CausalSet**: The saved object, of the saved class, dtype and view.
 
+## Raises
+
+* **ValueError**: The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not match its checksum, or it has none (written by an earlier build).
+
 ## Notes
 
 A block matrix's children are read from the directory its manifest names; a missing child,
-or one whose payload id is not the pinned one, raises (snapshots are never mixed).
+or one whose payload id is not the pinned one, raises (snapshots are never mixed). `verify`
+applies to every child.
 
 ## Examples
 
@@ -32,6 +40,7 @@ import pycauset as pc
 pc.save(pc.matrix(((1.0, 2.0), (3.0, 4.0))), "A.pycauset")
 A2 = pc.load("A.pycauset")
 assert A2.shape == (2, 2)
+A3 = pc.load("A.pycauset", verify=False)  # O(1): the payload is not read
 ```
 
 ## See also

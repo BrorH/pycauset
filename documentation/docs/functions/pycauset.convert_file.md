@@ -22,8 +22,8 @@ Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
 
 ## Raises
 
-* **ValueError**: A format is not one of the three, or cannot be inferred from the suffix.
-* **TypeError**: `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype).
+* **ValueError**: A format is not one of the three, or cannot be inferred from the suffix, or a `.pycauset` source fails `load`'s checks (its payload does not match its checksum, as `load`).
+* **TypeError**: `dtype` with a `.pycauset` destination (a snapshot keeps the source's dtype), or a `.pycauset` source holding a causal set with a NumPy destination (a causal set is not an array: `pc.save_npy(pc.load(src).C, dst)` writes its causal matrix).
 
 ## Examples
 

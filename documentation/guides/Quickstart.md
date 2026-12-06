@@ -78,7 +78,8 @@ The full list is [[Linear Algebra Operations]].
 ```python
 pc.set_memory_threshold(256 * 1024**2)   # matrices above 256 MB are backed by files
 pc.save(A, "a.pycauset")
-B = pc.load("a.pycauset")                # memory-mapped: O(1) to open
+B = pc.load("a.pycauset")                # memory-mapped; reads the file once to check it
+C = pc.load("a.pycauset", verify=False)  # O(1) to open (a file larger than RAM)
 ```
 
 Matrices that do not fit in RAM live in memory-mapped files and operations run on them; see [[Storage and Memory]].

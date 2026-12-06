@@ -26,6 +26,7 @@ size-guarded: an array that would not fit in free RAM, or is above the
 
 * **MemoryError**: The size guard blocks the export.
 * **ValueError**: `copy=False`.
+* **TypeError**: `obj` is a CausalSet: it is not an array; export its causal matrix, `c.C` (the same for `save_npy`, `save_npz` and `convert_file`).
 
 ## Examples
 

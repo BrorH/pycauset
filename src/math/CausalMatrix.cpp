@@ -21,10 +21,14 @@ namespace pycauset {
 // "no k with i < k < j, C_ik and C_kj"). Cost per row ~ (#links) * n/64 word ORs instead of
 // an n^3 product; no n^2 integer counts. Rows start on 64-bit boundaries, so rows are
 // independent and processed in parallel.
+// A matrix that is not transitive (passed with validate=False, or written into) raises: the
+// walk gave neither the links nor C & ~(C @ C > 0) for it. The check is a by-product: the
+// futures of row i's links must lie inside future(i), n/64 words a row.
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c) {
     const uint64_t n = c.rows();
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
+    std::atomic<bool> not_transitive{false};
     const auto* base = static_cast<const char*>(c.require_mapper()->get_data());
     auto* obase = static_cast<char*>(out->require_mapper()->get_data());
     const uint64_t full_words = (n + 63) / 64 + 1;
@@ -57,7 +61,28 @@ std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c
                 }
             }
         }
+        // Transitivity: a column of `covered` outside future(i) is a path i -> l -> j without
+        // i -> j. Every non-transitive order shows one in some row: of the violations
+        // i -> k -> j (no i -> j) take one with k - i least; k is a link of i (so j is covered),
+        // or is covered by a link l of i with l -> k, and then l -> j (else l -> k -> j were a
+        // violation with k - l < k - i), so j is covered.
+        for (uint64_t q = 0; q * 64 < nbits; ++q) {
+            const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
+            uint64_t w = covered[sw] >> sh;
+            if (sh != 0) w |= covered[sw + 1] << (64 - sh);
+            const uint64_t rem = nbits - q * 64;
+            if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+            if (w & ~row[q]) {
+                not_transitive.store(true, std::memory_order_relaxed);
+                return;
+            }
+        }
     });
+    if (not_transitive.load(std::memory_order_relaxed)) {
+        throw std::invalid_argument(
+            "links: the causal matrix is not transitive (a relation i -> k -> j without i -> j: it was passed "
+            "with validate=False, or written into); CausalSet.validate() names one");
+    }
     return out;
 }
 

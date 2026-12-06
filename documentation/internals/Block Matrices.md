@@ -37,11 +37,16 @@ Invariants enforced at construction:
 - Grid must be rectangular (every block-row has the same number of block-cols).
 - All blocks in a **block-row** share the same height.
 - All blocks in a **block-col** share the same width.
+- A block may be empty (0 rows or 0 columns); the grid as a whole has at least one row and
+  one column.
+- The elements are matrices, not NumPy arrays: `pycauset.matrix` refuses a grid of NumPy
+  arrays with `TypeError` (`BlockMatrix(...)` itself imports an ndarray leaf).
 
 The container exposes:
 
 - Elementwise indexing via `M[i, j]`.
-- Block access via `get_block(r, c)` and `set_block(r, c, block)`.
+- Block access via `get_block(r, c)` and `set_block(r, c, block)` (negative indices from the
+  end; out of range is `IndexError`).
 - Partition metadata via `row_partitions` / `col_partitions`.
 
 ### `SubmatrixView`
@@ -104,7 +109,9 @@ matrix).
 - `block_matmul` refines the shared dimension using `sorted(set(A.col_partitions) | set(B.row_partitions))`.
 - Elementwise ops refine both axes using the union of row/col partitions.
 
-The refinement step creates `SubmatrixView` tiles when necessary.
+The refinement step creates `SubmatrixView` tiles when necessary. The union of boundaries
+drops empty blocks; on an axis a refinement leaves as it is (the outer axes of a product),
+the tiles are the blocks, empty ones included (`_tile_owners`).
 
 ### Leaf compute boundary
 
@@ -155,6 +162,15 @@ compute once and reuse the cached block.
 - The result dtype is the engine's matmul dtype of the two grids' dtypes (see above); every
   term computes in it (or wider, for an integer term whose values need it), and the sum is
   the engine's addition of the terms.
+
+### What is not offered
+
+The functions that take one matrix (linear algebra, reductions, `materialize`) and `svd`,
+`svdvals`, `solve`, `lstsq` refuse a `BlockMatrix` with `TypeError` (`ops._refuse_block`):
+it is never densified implicitly. `outer`, `cross` and `vecdot` refuse it as a matrix. No
+element or slice assignment, `copy`, `astype`, reductions as methods, `len`, iteration,
+`abs`, `**`, bitwise operators, or vector operands. The user-facing list is in the
+[[guides/Matrix Guide|Matrix Guide]].
 
 ## IO accelerator integration
 

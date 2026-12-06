@@ -141,6 +141,14 @@ c.save("my_simulation.pycauset")
 c_loaded = pycauset.CausalSet.load("my_simulation.pycauset")
 ```
 
+Load checks the causal matrix against the checksum saved with it, so a file damaged since it
+was saved raises `ValueError` instead of loading as another order. That reads the file once;
+`CausalSet.load(path, verify=False)` skips it, for a file larger than RAM of which you read
+only a part.
+
+A causal set is not an array: `pc.to_numpy(c)` and `pc.save_npy(c, path)` raise `TypeError`.
+Export its causal matrix, `c.C`, instead.
+
 ## Analyzing the causal structure
 
 The causal set is a partial order; its structure methods are first-class on `CausalSet`:

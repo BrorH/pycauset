@@ -563,9 +563,10 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta.pop("derived", None)
             del meta["derived_engine"]
             derived_objects = []
-        if "derived_engine" in meta:
-            # The payload's checksum: load trusts the derived values only for these bytes.
-            meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
+        # The payload's checksum, in every file: load verifies the payload against it (a flipped
+        # bit loaded silently as another matrix, or another causal set), and trusts the derived
+        # values only for these bytes. One read of the payload just written.
+        meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
         if derived_objects:
             end = payload_offset + payload_length
             entries = []
@@ -655,8 +656,9 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
                 pass
 
 
-def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
-    """Load a matrix or vector from a file (new single-file container only)."""
+def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = True) -> Any:
+    """Load a matrix or vector from a file (new single-file container only); `verify` checks
+    the payload against its saved checksum (one read of it)."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
@@ -673,7 +675,7 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
 
     if matrix_type == "BLOCK":
         from .blockmatrix import BlockMatrix
-        return _load_blockmatrix(path, metadata, deps=deps, BlockMatrix=BlockMatrix)
+        return _load_blockmatrix(path, metadata, deps=deps, BlockMatrix=BlockMatrix, verify=verify)
 
     if "rows" not in metadata or "cols" not in metadata:
         raise ValueError("invalid file: missing rows/cols in typed metadata")
@@ -730,6 +732,21 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
     if is_conjugated:  # _open_storage applies the transpose (and factor) itself
         obj._restore_conjugated()
 
+    # The payload against the checksum saved with it: one flipped bit loaded without error as
+    # another matrix (a causal set: another, usually not transitive, order). One read of the
+    # payload; verify=False skips it (a file larger than RAM, opened for a few rows). Identity
+    # matrices and unit vectors have no payload (their metadata has its CRC).
+    saved = metadata.get("payload_checksum")
+    checksum = None
+    if verify and structure not in ("identity", "unit_vector"):
+        if not isinstance(saved, str):
+            raise ValueError(f"invalid file: {path} has no payload checksum (written by an earlier build); "
+                             "load(path, verify=False) opens it unchecked")
+        checksum = format(int(deps.native._payload_checksum(obj)), "016x")
+        if checksum != saved:
+            raise ValueError(f"invalid file: the payload of {path} does not match its checksum (changed or "
+                             "damaged since it was saved); load(path, verify=False) opens it as it is")
+
     derived = metadata.get("derived")
     derived_objects = metadata.get("derived_objects")
     if (
@@ -738,10 +755,12 @@ def load(path: str | Path, *, deps: PersistenceDeps) -> Any:
         and metadata.get("derived_engine") == _engine_stamp(deps.native)
     ):
         # Only for the bytes they were computed from: a payload edited outside PyCauset (an
-        # np.memmap in r+ mode) served the old determinant. One O(n^2) read,
-        # against the O(n^3) a saved determinant spares; files without a checksum are not trusted.
-        saved = metadata.get("payload_checksum")
-        if saved is not None and saved == format(int(deps.native._payload_checksum(obj)), "016x"):
+        # np.memmap in r+ mode) served the old determinant. One O(n^2) read (none more when
+        # verified above), against the O(n^3) a saved determinant spares; files without a
+        # checksum are not trusted.
+        if checksum is None and saved is not None:
+            checksum = format(int(deps.native._payload_checksum(obj)), "016x")
+        if saved is not None and saved == checksum:
             if derived:
                 deps.native._derived_cache_import(obj, derived)
             # Sections: each part mapped and checked against its own checksum; an
@@ -949,7 +968,8 @@ def _blocks_dir_of(path: Path, manifest: dict[str, Any]) -> Path:
     return path.parent / name
 
 
-def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: PersistenceDeps, BlockMatrix: Any) -> Any:
+def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: PersistenceDeps, BlockMatrix: Any,
+                      verify: bool) -> Any:
     manifest = metadata.get("block_manifest")
     if not isinstance(manifest, dict):
         raise ValueError("invalid BLOCK file: missing block_manifest")
@@ -993,7 +1013,7 @@ def _load_blockmatrix(path: Path, metadata: dict[str, Any], *, deps: Persistence
                 if actual_uuid != expected_uuid:
                     raise ValueError("invalid BLOCK file: child payload_uuid mismatch (snapshot violated)")
 
-            out_row.append(load(child_path, deps=deps))
+            out_row.append(load(child_path, deps=deps, verify=verify))
         grid.append(out_row)
 
     obj = BlockMatrix(grid)

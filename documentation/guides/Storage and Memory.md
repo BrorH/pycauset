@@ -207,6 +207,12 @@ This is intentionally NumPy-like: `np.load(...)` gives you an array in memory; m
 
 Why this exists: it protects expensive “baseline” snapshots from accidental overwrite during exploratory work.
 
+`pc.save` writes a checksum of the values into the file, and `pc.load` checks it: a file
+changed or damaged since it was saved (one flipped bit on a disk or in a copy) raises
+`ValueError` instead of loading as a different matrix. The check reads the whole file once,
+sequentially. For a file larger than RAM of which you will read only a part,
+`pc.load(path, verify=False)` skips it and opens the file in O(1) time.
+
 ## Computed values are remembered until the matrix changes
 
 `pc.determinant`, `pc.slogdet`, `pc.trace`, `pc.sum`, `pc.norm` (the matrix norms of order 1,
@@ -235,10 +241,11 @@ bits. The derived answer is then stored for that view, so asking again returns t
 brings them back: a determinant that took an hour is there again after loading. A write to the
 loaded matrix discards them as usual (the file itself never changes). They are only brought
 back by the same PyCauset build that saved them (another version may compute differently),
-and only for the payload they were computed from: load checks a checksum of the payload, so
-after an edit by another tool (e.g. `np.memmap` on the `.pycauset` file) they are dropped, with
-a `PyCausetStorageWarning`, and recomputed when asked for. The check reads the payload once
-(O(n²), against the O(n³) of a determinant).
+and only for the payload they were computed from: after an edit by another tool (e.g.
+`np.memmap` on the `.pycauset` file) `pc.load` raises (the checksum above), and
+`pc.load(path, verify=False)` loads the file with them dropped, with a
+`PyCausetStorageWarning`, recomputed when asked for. Under `verify=False` a file with saved
+values still has its payload read once for this (O(n²), against the O(n³) of a determinant).
 
 ```python
 import pycauset as pc

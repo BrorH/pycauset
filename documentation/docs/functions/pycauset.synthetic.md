@@ -9,7 +9,6 @@ from pycauset import synthetic
 c = synthetic.chain(100)            # the total order
 c = synthetic.antichain(100)        # the empty order
 c = synthetic.transitive_percolation(0.4, 100, seed=1)
-c = synthetic.random_dag_order(0.4, 100, seed=1)
 c = synthetic.product_order((2, 3)) # a grid poset
 c = synthetic.poset([(0, 1), (1, 2)])
 ```
@@ -20,12 +19,32 @@ c = synthetic.poset([(0, 1), (1, 2)])
 | :-- | :-- |
 | `chain(n)` | The total order `0 < 1 < … < n-1`. |
 | `antichain(n)` | The empty order (no relations). |
-| `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order. |
-| `random_dag_order(p, n, seed=None)` | Random acyclic upper-triangular edges + transitive closure. |
-| `product_order(dims)` | The grid poset (product of chains). |
-| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`. |
+| `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order: every pair `i < j` related with probability `p`, independently, then transitively closed. |
+| `random_dag_order(p, n, seed=None)` | Another name for `transitive_percolation` (the same model, also called the random graph order): the same arguments give the same set. |
+| `product_order(dims)` | The grid poset (product of chains): an element per grid point, labelled in row-major order, `a < b` when every coordinate of `a` is at most that of `b`. `product_order(())` is the one-element set. |
+| `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`, an index that is not an integer (a bool included) `TypeError`. |
 
 Each generator applies the transitive closure internally and returns a validated `CausalSet`.
+
+## Arguments
+
+- Sizes (`n`, the entries of `dims`) are non-negative integers: a negative one raises
+  `ValueError`, a float or a bool `TypeError`.
+- `p` is a probability: outside `[0, 1]` or nan raises `ValueError`, a non-number `TypeError`.
+- `seed` is taken as by [[docs/functions/pycauset.causet.md|pycauset.causet]]: an integer
+  (`0 .. 2**64 - 1`, Python's or NumPy's), a string (hashed) or `None` (a fresh one, drawn from
+  Python's `random`). The set keeps the integer as `c.seed`, so
+  `transitive_percolation(p, n, seed=c.seed)` makes it again.
+
+## Cost
+
+Every generator but `antichain` builds its order as a dense `n x n` NumPy bool array (`n²`
+bytes: 100 MB at `n = 10,000`, 10 GB at `n = 100,000`) before the engine stores it as bits, and
+the result is validated (its length-2 paths counted, a product of the order with itself). The
+transitive closure takes `O(n · relations drawn)` steps (`transitive_percolation(0.01, 5000)`:
+about 0.4 s; with `p = 0.3`: about 10 s). The generators are meant for orders of up to some
+thousands of elements; larger causal sets come from sprinkling
+([[docs/functions/pycauset.causet.md|pycauset.causet]]).
 
 ## See also
 

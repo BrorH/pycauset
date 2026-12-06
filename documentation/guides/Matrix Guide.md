@@ -105,8 +105,16 @@ For 2D nested sequences:
 - If **every** element is matrix-like: constructs a block matrix.
 - If **no** elements are matrices: constructs a dense native matrix (normal `pycauset.matrix` behavior).
 - If you **mix** matrices and scalars: raises `TypeError` (ambiguous; no implicit lifting).
+- NumPy arrays as elements raise `TypeError`: make each block a PyCauset matrix
+  (`pc.matrix(a)`), or assemble one dense matrix with `np.block`.
 
 Block-grid input rejects `dtype` and `**kwargs`.
+
+A block may be empty (0 rows or 0 columns) if the grid as a whole has at least one row and one
+column.
+
+`get_block(r, c)` and `set_block(r, c, block)` take negative indices from the end; out of range
+is `IndexError`.
 
 ### Operations, laziness, and slicing
 
@@ -126,6 +134,24 @@ Block-grid input rejects `dtype` and `**kwargs`.
 - Staleness: thunks pin their inputs (a leaf's storage version, a grid's `set_block` count);
   writing a leaf or calling `set_block` makes them stale. Stale thunks raise on access (no
   auto-recompute).
+- Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) give a bool block matrix, element by element.
+
+### What a block matrix does not do
+
+A block matrix offers only the operations above. Not offered (each raises):
+
+- the linear algebra and reduction functions: `eigh`, `eig`, `eigvals`, `svd`, `svdvals`,
+  `det`, `slogdet`, `inv`, `pinv`, `solve`, `lstsq`, `qr`, `lu`, `cholesky`, `cond`,
+  `matrix_rank`, `trace`, `norm`, `sum`, `min`, `max`, `materialize` and the other functions
+  that take one matrix raise `TypeError` ("does not take a BlockMatrix"): a block matrix is
+  never densified behind your back. Convert it explicitly when it fits in memory:
+  `pc.matrix(np.asarray(BM))`. `outer`, `cross` and `vecdot` take vectors and raise for it as
+  for any matrix;
+- element and slice assignment (`BM[i, j] = x`; replace a whole block with `set_block`);
+- the methods of the engine's matrices: `copy`, `astype`, `sum`, `max`, `min`, `trace`,
+  `fill`, `len(BM)`, iteration, `abs(BM)`, `BM ** k`, `&` / `|` / `^` / `~`, `BM[i]` and
+  `BM[i, :]` (index both axes with slices: `BM[i:i + 1, :]`);
+- vector operands (`BM @ v` raises `TypeError`; use an n x 1 matrix).
 
 ### Saving and loading
 

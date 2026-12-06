@@ -1892,6 +1892,8 @@ def matrix_power(a: Any, n: int) -> Any:
 
     Raises
     ------
+    TypeError
+        `n` is not an integer (NumPy's message, "exponent must be an integer").
     numpy.linalg.LinAlgError
         Non-square `a`, or `n < 0` with a singular `a`.
     OverflowError

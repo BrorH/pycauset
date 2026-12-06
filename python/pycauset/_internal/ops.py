@@ -90,7 +90,7 @@ def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     if isinstance(x, native):
         return x
-    if _is_block(x):
+    if _is_block(x) or _is_causet(x):
         return _engine_matrix(x, deps=deps)  # raises the explicit TypeError
     arr = deps.np_module.asarray(x)
     if arr.ndim == 1:
@@ -107,6 +107,12 @@ def _is_block(x: Any) -> bool:
     from .blockmatrix import BlockMatrix
 
     return isinstance(x, BlockMatrix)
+
+
+def _is_causet(x: Any) -> bool:
+    from ..causet import CausalSet
+
+    return isinstance(x, CausalSet)
 
 
 def _is_scalar(x: Any, deps: OpsDeps) -> bool:
@@ -184,6 +190,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     dtype, structure and view (it was pinv(a) @ b: the same answer, 1.5x slower; before that
     the normal equations).
     """
+    _refuse_block(a, b)
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
@@ -233,14 +240,21 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
     the caller converts it explicitly."""
     if isinstance(a, deps.native.MatrixBase):
         return a
-    from .blockmatrix import BlockMatrix
+    _refuse_block(a)
+    if _is_causet(a):  # NumPy made it a 0-d object array: "expects 2-D input, got 0-D"
+        raise TypeError("a CausalSet is not a matrix: pass its causal matrix, c.C")
+    return deps.Matrix(deps.np_module.asarray(a))
 
-    if isinstance(a, BlockMatrix):
+
+def _refuse_block(*operands: Any) -> None:
+    """A BlockMatrix operand raises TypeError: it is not converted behind the caller's back (it
+    may be far larger than RAM). svd, svdvals, solve and lstsq densified one through
+    np.asarray while the other functions refused it."""
+    if any(_is_block(x) for x in operands):
         raise TypeError(
             "this operation does not take a BlockMatrix; convert it explicitly with "
             "pc.matrix(np.asarray(block_matrix)) if it fits in memory"
         )
-    return deps.Matrix(deps.np_module.asarray(a))
 
 
 # Eigen decompositions, Cholesky, QR and pinv run in the engine (math/LinearAlgebra.cpp,
@@ -399,6 +413,12 @@ def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
     shape = _safe_rows_cols(a)
     if shape is not None and shape[0] != shape[1]:
         raise deps.np_module.linalg.LinAlgError("Last 2 dimensions of the array must be square")  # NumPy's
+    # The exponent is an integer: NumPy's rule, message and order (after the square check). 0.5
+    # raised "unsupported operand type(s) for &" from the squaring loop.
+    try:
+        n = operator.index(n)
+    except TypeError:
+        raise TypeError("exponent must be an integer") from None
 
     if n == 0:
         return _identity_like(a, shape, deps)
@@ -451,7 +471,7 @@ def _engine_vector(x: Any, *, deps: OpsDeps) -> Any:
     matrix raises: outer/cross/vecdot take vectors."""
     if isinstance(x, deps.native.VectorBase):
         return x
-    if isinstance(x, deps.native.MatrixBase):
+    if isinstance(x, deps.native.MatrixBase) or _is_block(x):  # a BlockMatrix was flattened
         raise TypeError("expected a vector, got a matrix")
     import pycauset  # the public constructor (every dtype); the package is loaded by now
 
@@ -499,8 +519,7 @@ def qr(a: Any, mode: str = 'reduced', *, deps: OpsDeps) -> Any:
 def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, deps: OpsDeps) -> Any:
     """SVD with NumPy's signature and shapes, computed by the engine (?gesdd) for every dtype,
     structure and view; no NumPy fallback."""
-    if not isinstance(a, deps.native.MatrixBase):
-        a = deps.Matrix(deps.np_module.asarray(a))
+    a = _engine_matrix(a, deps=deps)
     u, s, vt = deps.native.svd(a, bool(full_matrices), bool(compute_uv))
     if not compute_uv:  # singular values only (?gesdd job 'N')
         return s
@@ -520,6 +539,7 @@ def solve(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     The engine writes structured/viewed operands out and runs LAPACK ?gesv. There is
     no NumPy fallback: an engine error is the answer.
     """
+    _refuse_block(a, b)
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)

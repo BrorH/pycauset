@@ -22,6 +22,7 @@ the power of the inverse. A float or complex power is a tree of lazy products, s
 
 ## Raises
 
+* **TypeError**: `n` is not an integer (NumPy's message, "exponent must be an integer").
 * **numpy.linalg.LinAlgError**: Non-square `a`, or `n < 0` with a singular `a`.
 * **OverflowError**: An integer entry of `a^n` does not fit int64 (uint64 for an unsigned `a`). For an `a` with negative entries, also an entry of an intermediate power that does not fit.
 

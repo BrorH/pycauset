@@ -112,6 +112,9 @@ Reserved namespaces:
 - identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`,
   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
   on load)
+- `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
+  lanes; `_payload_checksum` in `bind_core.cpp`), written by every save. Not a CRC of the
+  file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
 - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`
 - block matrices: `block_manifest` (partitions and child files with their `payload_uuid`)
@@ -120,10 +123,9 @@ Reserved namespaces:
   dtype, structure and view it was computed for (`include/pycauset/math/DerivedCache.hpp`).
   `kind` is `complex`, `slogdet`, `real`, `int` or `reduction` (an integer sum carries its
   128-bit value as decimal text). `derived_engine` names the build that computed them; load
-  imports them only into the same build. `payload_checksum` (16 hex digits, a 64-bit hash of
-  the payload bytes) is written with them; load imports them only when the loaded payload
-  hashes the same, so a payload changed by another program drops them (with a
-  `PyCausetStorageWarning`).
+  imports them only into the same build, and only when the loaded payload hashes to
+  `payload_checksum`, so a payload changed by another program drops them (with a
+  `PyCausetStorageWarning`, under `verify=False`; verified, load raises first).
 
 Readers ignore unknown keys.
 
@@ -136,13 +138,22 @@ directory fsynced. An object loaded from the old file keeps reading its mapping 
 code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
 
-Load does not read the payload: pick the valid slot with the highest generation, check its
-pointers and CRCs, read the metadata, map the payload at `payload_offset` copy-on-write. The
-exception is a file that carries derived values (a saved determinant, norms, ...; metadata
-keys `derived`, `derived_objects`, written by this engine build): load reads the payload once
-to compare its checksum with the saved `payload_checksum`, and takes the values over only if
-they match (a payload edited outside PyCauset would otherwise serve the old determinant);
-on a mismatch they are dropped with a `PyCausetStorageWarning`.
+Save computes `payload_checksum` from the object's storage right after writing it (one more
+read of the payload, from RAM or the page cache). A write into the object by another thread
+during the save can make the file differ from it; load then reports the mismatch.
+
+Load: pick the valid slot with the highest generation, check its pointers and CRCs, read the
+metadata, map the payload at `payload_offset` copy-on-write, then (`verify=True`, the default)
+read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
+without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
+silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
+no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file
+larger than RAM (a causal matrix of 10^6 elements is 62.5 GB) of which only a part will be
+read. Under `verify=False` a file that carries derived values (a saved determinant, norms,
+...; metadata keys `derived`, `derived_objects`, written by this engine build) still has its
+payload read once to compare with `payload_checksum`, and the values are taken over only if
+they match (a payload edited outside PyCauset would otherwise serve the old determinant); on a
+mismatch they are dropped with a `PyCausetStorageWarning`.
 
 ## Debugging notes
 
@@ -155,6 +166,8 @@ on a mismatch they are dropped with a `PyCausetStorageWarning`.
 	- alignments satisfied?
 	- which slot is active?
 3) Validate the metadata block framing and CRC.
+4) Compare the payload's hash with `payload_checksum` (`pc.load(path, verify=False)` opens a
+   file that fails only this check, to inspect it).
 
 `load` checks all of this in one reader (`persistence._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,

@@ -2793,8 +2793,10 @@ def test_3_9_C3_saved_derived_values_are_checked_against_the_payload(tmp_path):
     mm[0, 0] = 1000.0
     mm.flush()
     del mm
+    with pytest.raises(ValueError, match="does not match its checksum"):  # verified by default
+        pc.load(p)
     with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):
-        B = pc.load(p)
+        B = pc.load(p, verify=False)
     a[0, 0] = 1000.0
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -3817,7 +3819,7 @@ def test_phase_4_2_init_is_a_facade():
     src = Path(pc.__file__).read_text()
     defs = [n.name for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
     # (A Windows wheel's __init__.py also holds delvewheel's DLL-directory patch.)
-    assert [d for d in defs if not d.startswith("_delvewheel_patch")] == ["__getattr__"]
+    assert [d for d in defs if not d.startswith("_delvewheel_patch")] == ["__getattr__", "__dir__"]
     assert len(src.splitlines()) < 400
     for name in ("matrix", "matmul", "save", "set_backing_dir", "diag", "plot_hasse"):
         assert inspect.getmodule(getattr(pc, name)).__name__.startswith("pycauset._internal.api.")
@@ -8557,3 +8559,559 @@ def test_matrix_product_of_a_matrix_times_inf_is_numpys():
     with np.errstate(invalid="ignore"):
         want = (a * np.inf) @ np.ones((3, 2))
     np.testing.assert_array_equal(to_np((pc.matrix(a) * np.inf) @ pc.matrix(np.ones((3, 2)))), want)
+
+
+
+
+def test_a_causal_set_takes_a_bool_matrix_only():
+    # CausalSet(matrix=M) accepted any matrix whose non-zeros formed an order and computed on its
+    # values: relation_fraction() was 3.0 for 3 * C and -1.0 for -C; links() then raised an
+    # internal "_transitive_reduction expects ..." TypeError, also for a dense bool order.
+    C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
+        valued = [3 * C3, C3 + C3, pc.matrix(-np.triu(np.ones((3, 3)), 1)),
+                  pc.matrix(0.5 * np.triu(np.ones((3, 3)), 1))]
+    for M in valued:
+        for validate in (True, False):
+            with pytest.raises(TypeError, match="dtype bool"):
+                pc.CausalSet(matrix=M, validate=validate)
+    c = pc.CausalSet(matrix=C3)
+    assert c.relation_fraction() == 1.0 and int(c.links().sum()) == 2
+    dense = pc.CausalSet(matrix=pc.matrix(np.triu(np.ones((3, 3), bool), 1)))
+    assert dense.relation_fraction() == 1.0
+    with pytest.raises(TypeError, match="time order"):
+        dense.links()
+
+
+
+
+def test_a_causal_set_from_an_array_says_what_it_needs():
+    # pc.causet(matrix=ndarray) and a list of lists said "Must provide either 'n' or 'density'".
+    for bad in (np.triu(np.ones((3, 3), bool), 1), [[0, 1], [0, 0]]):
+        with pytest.raises(TypeError, match="PyCauset matrix"):
+            pc.causet(matrix=bad)
+
+
+
+
+def test_a_causal_set_from_a_matrix_refuses_a_density():
+    # CausalSet(matrix=C3, density=4.0) drew a Poisson n and compared it with the matrix ("shape
+    # (3, 3) does not match n (2)"), or accepted it when the draw happened to be 3.
+    C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    with pytest.raises(ValueError, match="density applies to sprinkling"):
+        pc.CausalSet(matrix=C3, density=4.0)
+
+
+
+
+def test_a_seed_with_a_matrix_is_not_dropped():
+    # CausalSet(matrix=C3, seed=5) dropped the seed (.seed None, no coordinates) without a word.
+    C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+    with pytest.raises(ValueError, match="spacetime"):
+        pc.CausalSet(matrix=C3, seed=5)
+    kept = pc.CausalSet(matrix=C3, seed=5, spacetime=pc.spacetime.MinkowskiDiamond(2))
+    assert kept.seed == 5
+
+
+
+
+def test_causet_takes_validate_as_causal_set_does():
+    # pc.causet is "the same as pycauset.CausalSet(...)" but refused validate=False.
+    M = np.zeros((3, 3), bool)
+    M[0, 1] = M[1, 2] = True  # not transitive
+    c = pc.causet(matrix=pc.causal_matrix(M), validate=False)
+    assert len(c) == 3
+    with pytest.raises(ValueError, match="not transitive"):
+        pc.causet(matrix=pc.causal_matrix(M))
+
+
+
+
+def test_numpy_integer_seeds_are_integers():
+    # seed=np.int64(4) raised random.Random's "The only supported seed types are ...".
+    a, b = pc.causet(n=30, seed=np.int64(4)), pc.causet(n=30, seed=4)
+    assert a.seed == 4 and np.array_equal(to_np(a.C), to_np(b.C))
+
+
+
+
+def test_a_float_or_bool_seed_is_refused():
+    # seed=1.0 went through random.Random(1.0) and gave another set than seed=1; seed=True was
+    # kept as the seed (repr "seed=True").
+    for bad in (1.0, True, np.True_, b"ab"):
+        with pytest.raises(TypeError, match="seed must be an integer or a string"):
+            pc.causet(n=3, seed=bad)
+
+
+
+
+def test_a_sprinkle_too_large_for_memory_says_how_large(monkeypatch):
+    # density=1e12 (n ~ 5e11) raised MemoryError "bad allocation" with no size. The engine's
+    # refusal is simulated (a real one allocates terabytes).
+    import sys
+
+    native = sys.modules["pycauset.causet"]._native
+
+    def refuse(*args):
+        raise MemoryError("bad allocation")
+
+    monkeypatch.setattr(native, "_sprinkle", refuse)
+    with pytest.raises(MemoryError, match=r"sprinkling 1000000 elements needs .* bytes"):
+        pc.causet(n=10**6, seed=1)
+
+
+
+
+def test_a_backing_file_the_disk_cannot_hold_says_so():
+    # A backing file the disk cannot hold (a causal set of n = 10**7 needs 6 TB) raised
+    # RuntimeError "Failed to set end of file", with no file, size or reason. 800 TB of float64
+    # zeros exceeds any disk, so the check does not depend on the machine's free space.
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Linux and macOS make a sparse file of any size")
+    with pytest.raises(RuntimeError, match=r"Could not size the backing file .* bytes \("):
+        pc.zeros((10**7, 10**7))
+
+
+
+
+def test_a_causal_set_where_a_matrix_is_expected_says_so():
+    # pc.eigvalsh(c) and pc.matrix_power(c, 2) said "matrix() expects 2-D input, got 0-D" (NumPy
+    # made the CausalSet a 0-d object array).
+    c = pc.causet(n=5, seed=1)
+    for call in (lambda: pc.eigvalsh(c), lambda: pc.matrix_power(c, 2), lambda: pc.sum(c),
+                 lambda: pc.trace(c)):
+        with pytest.raises(TypeError, match="pass its causal matrix, c.C"):
+            call()
+
+
+
+
+def test_a_repeated_element_is_one_element():
+    # is_chain([2, 2]) was False (2 "not comparable" with itself) while is_antichain([2, 2])
+    # was True; a set of elements is meant, as for [2].
+    c = pc.causet(n=10, seed=3)
+    C = to_np(c.C)
+    assert c.is_chain([2, 2]) and c.is_antichain([2, 2]) and c.is_chain([2])
+    related = bool(C[0, 2] or C[2, 0])
+    assert c.is_chain([0, 2, 2, 0]) == related and c.is_antichain([0, 0, 2]) == (not related)
+    assert c.is_chain([-1, 9])  # one element, once counted from the end
+
+
+
+
+def test_booleans_are_not_elements():
+    # past(True) was past(1): a bool passed operator.index.
+    c = pc.causet(n=10, seed=3)
+    for call in (lambda: c.past(True), lambda: c.future(np.False_), lambda: c.is_chain([True, 2])):
+        with pytest.raises(TypeError, match="integer index"):
+            call()
+
+
+
+
+def test_past_and_future_are_not_held_to_the_export_ceiling():
+    # Under set_export_max_bytes(10), past(5) of a 40-element set raised MemoryError advising
+    # "pass allow_huge=True via pycauset.to_numpy(...)", which past cannot take. A row or column is
+    # O(n), as layers() and longest_chain(), which never were.
+    c = pc.causet(n=40, seed=1)
+    C = to_np(c.C)
+    pc.set_export_max_bytes(10)
+    try:
+        np.testing.assert_array_equal(c.past(5), np.flatnonzero(C[:, 5]))
+        np.testing.assert_array_equal(c.future(5), np.flatnonzero(C[5, :]))
+        np.testing.assert_array_equal(c.interval(0, 39), np.intersect1d(np.flatnonzero(C[0]), np.flatnonzero(C[:, 39])))
+    finally:
+        pc.set_export_max_bytes(None)
+
+
+
+
+def test_plots_of_an_empty_set():
+    # plot_embedding of a set of no elements (or with max_points=0) raised IndexError ("tuple
+    # index out of range": coordinates() had shape (0,)).
+    pytest.importorskip("plotly")
+    empty, c = pc.causet(n=0, seed=1), pc.causet(n=10, seed=3)
+    for fig in (empty.plot_embedding(), empty.plot_hasse(), empty.plot_causal_matrix()):
+        assert type(fig).__name__ == "Figure"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)  # "a subset of 0 elements"
+        for fig in (c.plot_embedding(max_points=0), c.plot_hasse(max_points=0)):
+            assert type(fig).__name__ == "Figure"
+
+
+
+
+def test_set_num_threads_takes_a_count_of_threads():
+    # set_num_threads(0) set 1 silently, -2 printed the binding's "incompatible function
+    # arguments", 2.0 likewise, and 2**40 was accepted (every loop then ran on one thread, and
+    # OpenBLAS's int count wrapped).
+    before = pc.get_num_threads()
+    try:
+        for bad in (0, -2, 2**40):
+            with pytest.raises(ValueError, match="between 1 and"):
+                pc.set_num_threads(bad)
+        for bad in (2.0, "4", True):
+            with pytest.raises(TypeError, match="integer"):
+                pc.set_num_threads(bad)
+        assert pc.get_num_threads() == before
+        import os
+
+        with pytest.warns(pc.PyCausetPerformanceWarning, match="hardware threads"):
+            pc.set_num_threads((os.cpu_count() or 1) + 1)
+        pc.set_num_threads(np.int64(1))
+        assert pc.get_num_threads() == 1
+    finally:
+        pc.set_num_threads(before)
+
+
+
+
+def test_synthetic_random_orders_take_string_seeds_and_keep_them():
+    # transitive_percolation / random_dag_order refused a string seed (pc.causet takes one:
+    # "SeedSequence expects int") and the set did not keep its seed (c.seed was None), so a set
+    # made without a seed could not be made again.
+    import pycauset.synthetic as synthetic
+
+    a = synthetic.transitive_percolation(0.3, 40, seed="run A")
+    assert isinstance(a.seed, int) and f"seed={a.seed}" in repr(a)
+    again = synthetic.transitive_percolation(0.3, 40, seed=a.seed)
+    assert np.array_equal(to_np(a.C), to_np(again.C)) and again.seed == a.seed
+    drawn = synthetic.random_dag_order(0.3, 40)
+    assert np.array_equal(to_np(drawn.C), to_np(synthetic.random_dag_order(0.3, 40, seed=drawn.seed).C))
+    assert synthetic.transitive_percolation(0.3, 40, seed=5).seed == 5
+    with pytest.raises(ValueError, match=r"between 0 and 2\*\*64"):
+        synthetic.transitive_percolation(0.3, 40, seed=-1)
+    assert synthetic.chain(5).seed is None and synthetic.poset([(0, 1)]).seed is None
+    # A NumPy integer is an integer seed (the generators took one before; pc.causet refused it).
+    numpy_seeded = synthetic.transitive_percolation(0.3, 40, seed=np.int64(5))
+    assert type(numpy_seeded.seed) is int and numpy_seeded.seed == 5
+    assert np.array_equal(to_np(numpy_seeded.C), to_np(synthetic.transitive_percolation(0.3, 40, seed=5).C))
+    assert np.array_equal(to_np(pc.causet(n=30, seed=np.uint64(5)).C), to_np(pc.causet(n=30, seed=5).C))
+
+
+
+
+def test_synthetic_percolation_refuses_a_p_that_is_no_probability():
+    # transitive_percolation(2, n) related every pair, p = -1 and p = nan none, without a word.
+    import pycauset.synthetic as synthetic
+
+    for p in (2, -0.5, float("nan")):
+        with pytest.raises(ValueError, match="probability"):
+            synthetic.transitive_percolation(p, 5, seed=1)
+        with pytest.raises(ValueError, match="probability"):
+            synthetic.random_dag_order(p, 5, seed=1)
+    with pytest.raises(TypeError, match="real number"):
+        synthetic.transitive_percolation("0.5", 5, seed=1)
+    assert int(pc.sum(synthetic.transitive_percolation(1, 5, seed=1).C)) == 10
+    assert int(pc.sum(synthetic.transitive_percolation(np.float32(0.0), 5, seed=1).C)) == 0
+
+
+
+
+def test_synthetic_sizes_are_checked_in_words():
+    # A negative size reached NumPy ("negative dimensions are not allowed"); product_order
+    # truncated a float chain length (2.5 was 2).
+    import pycauset.synthetic as synthetic
+
+    makers = (synthetic.chain, synthetic.antichain, lambda n: synthetic.transitive_percolation(0.5, n, seed=1))
+    for make in makers:
+        with pytest.raises(ValueError, match="must not be negative"):
+            make(-1)
+        with pytest.raises(TypeError, match="integer"):
+            make(2.5)
+        assert make(0).n == 0
+    with pytest.raises(ValueError, match="must not be negative"):
+        synthetic.product_order([2, -1])
+    with pytest.raises(TypeError, match="integer"):
+        synthetic.product_order([2.5, 2])
+    with pytest.raises(ValueError, match="must not be negative"):
+        synthetic.poset([], n=-1)
+
+
+
+
+def test_product_order_of_no_chains_is_one_element():
+    # product_order(()) raised NumPy's "multiple indices are not supported for 0d arrays"; the
+    # empty product of chains is the one-element order.
+    import pycauset.synthetic as synthetic
+
+    one = synthetic.product_order(())
+    assert one.n == 1 and int(pc.sum(one.C)) == 0
+    grid = synthetic.product_order((2, 3, 2))
+    points = list(np.ndindex(2, 3, 2))
+    want = np.array([[a != b and all(x <= y for x, y in zip(a, b)) for b in points] for a in points])
+    assert np.array_equal(to_np(grid.C).astype(bool), want)
+
+
+
+
+def test_poset_refuses_bool_elements():
+    # poset([(True, 2)]) took True as element 1.
+    import pycauset.synthetic as synthetic
+
+    for bad in ([(True, 2)], [(0, np.True_)]):
+        with pytest.raises(TypeError, match="bool"):
+            synthetic.poset(bad)
+    assert synthetic.poset([(1, 2)]).n == 3
+
+
+
+
+@pytest.mark.timed
+def test_synthetic_generators_do_not_loop_over_pairs_in_python():
+    # The random orders drew pair by pair in Python and closed with Floyd-Warshall (n dense
+    # n x n passes); product_order compared every pair in Python: percolation at n = 1500 took
+    # 2.4 s, product_order((40, 40)) 8 s, a 2,000-element poset chain 4 s. The draws are now row
+    # by row (the same values), the closure runs over the direct relations, the grid is compared
+    # a coordinate at a time.
+    import time
+
+    import pycauset.synthetic as synthetic
+
+    n, p, seed = 120, 0.05, 11
+    rng = np.random.default_rng(seed)
+    closed = np.zeros((n, n), bool)
+    for i in range(n):
+        for j in range(i + 1, n):
+            closed[i, j] = rng.random() < p
+    for k in range(n):
+        closed |= closed[:, k, None] & closed[None, k, :]
+    assert np.array_equal(to_np(synthetic.transitive_percolation(p, n, seed=seed).C).astype(bool), closed)
+
+    for make in (lambda: synthetic.transitive_percolation(0.02, 1500, seed=1),
+                 lambda: synthetic.product_order((40, 40)),
+                 lambda: synthetic.poset([(i, i + 1) for i in range(1999)])):
+        start = time.perf_counter()
+        c = make()
+        assert time.perf_counter() - start < 1.0
+    assert int(pc.sum(c.C)) == 2000 * 1999 // 2
+
+
+
+
+def test_minkowski_diamond_takes_an_integer_dimension():
+    # MinkowskiDiamond(2.5) was the 2-D diamond and MinkowskiDiamond('3') the 3-D one (int()).
+    for bad in (2.5, "3", True):
+        with pytest.raises(TypeError, match="dimension must be an integer"):
+            pc.spacetime.MinkowskiDiamond(bad)
+    assert pc.spacetime.MinkowskiDiamond(np.int64(3)).dimension() == 3
+    with pytest.raises(ValueError, match=">= 2"):
+        pc.spacetime.MinkowskiDiamond(1)
+
+
+
+
+def test_matrix_power_takes_an_integer_exponent():
+    # matrix_power(A, 0.5) raised "unsupported operand type(s) for &" from the squaring loop.
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    for bad in (0.5, 2.0, "2"):
+        with pytest.raises(TypeError, match="exponent must be an integer"):
+            pc.matrix_power(A, bad)
+    np.testing.assert_allclose(to_np(pc.matrix_power(A, np.int64(2))), np.linalg.matrix_power(to_np(A), 2))
+
+
+
+
+def test_order_errors_print_on_a_cp1252_console():
+    # The transitivity and antisymmetry errors held the arrows and the precedes sign: printing
+    # them on a cp1252 Windows console raised UnicodeEncodeError instead.
+    M = np.zeros((3, 3), bool)
+    M[0, 1] = M[1, 2] = True
+    with pytest.raises(ValueError, match="not transitive") as info:
+        pc.causet(matrix=pc.causal_matrix(M))
+    str(info.value).encode("cp1252")
+    sym = np.zeros((2, 2), bool)
+    sym[0, 1] = sym[1, 0] = True
+    with pytest.raises(ValueError, match="antisymmetric") as info:
+        pc.causet(matrix=pc.matrix(sym))
+    str(info.value).encode("cp1252")
+
+
+
+
+def test_a_grid_of_numpy_arrays_is_refused_in_words():
+    # pc.matrix of a grid of 2-D NumPy arrays raised NumPy's "cannot reshape array of size 8
+    # into shape (1,2)" (blocks of different sizes: "inhomogeneous shape"; beside a PyCauset
+    # matrix: "mixes matrices and scalars"); a grid of 1 x 1 arrays was squeezed into a matrix.
+    a = np.ones((2, 2))
+    for grid in ([[a, a]], [[a, np.ones((2, 3))]], [[a, pc.matrix(a)]], [[np.ones((1, 1)), np.ones((1, 1))]]):
+        with pytest.raises(TypeError, match="grid of NumPy arrays"):
+            pc.matrix(grid)
+    with pytest.raises(TypeError, match="1-D or 2-D"):
+        pc.matrix([[np.ones(2), np.ones(2)]])
+    assert np.array_equal(to_np(pc.matrix([[np.float64(1), np.int8(2)]])), [[1.0, 2.0]])  # NumPy scalars stay
+
+
+
+
+def test_block_indices_out_of_range_name_the_grid():
+    # get_block / set_block out of range raised Python's "list index out of range".
+    a = pc.matrix(np.eye(2))
+    B = pc.matrix(((a, a), (a, a)))
+    for r, c in ((5, 5), (2, 0), (0, -3)):
+        with pytest.raises(IndexError, match="2 x 2 block grid"):
+            B.get_block(r, c)
+        with pytest.raises(IndexError, match="2 x 2 block grid"):
+            B.set_block(r, c, a)
+    assert B.get_block(-1, -1) is a
+
+
+
+
+def test_block_grids_with_empty_blocks():
+    # A block column's width 0 meant "not yet seen": a 2 x 0 block above a 2 x 3 one passed as
+    # a column of width 3 (element reads then raised); a grid with an empty block row was
+    # accepted and its transpose refused ("block widths must be positive"); a refinement
+    # looked up an empty last block past the end of the grid (IndexError in G @ G.T).
+    a = np.arange(6.0).reshape(2, 3)
+    z, t = pc.matrix(np.zeros((2, 0))), pc.matrix(a)
+    with pytest.raises(ValueError, match="inconsistent widths"):
+        pc.matrix(((z, t), (t, t)))
+    G = pc.matrix(((z, t),))
+    assert G.shape == (2, 3) and G[1, 0] == 3.0
+    np.testing.assert_array_equal(to_np(G.T @ G), a.T @ a)
+    e = pc.matrix(np.zeros((0, 2)))
+    Y = pc.matrix(((e,), (pc.matrix(np.ones((2, 2))),)))
+    np.testing.assert_array_equal(to_np(Y @ Y.T), np.full((2, 2), 2.0))
+    W = pc.matrix(((t, z), (pc.matrix(np.zeros((0, 3))), pc.matrix(np.zeros((0, 0))))))  # empty last row and column
+    assert W.shape == (2, 3)
+    np.testing.assert_array_equal(to_np(W @ W.T), a @ a.T)
+    np.testing.assert_array_equal(to_np(pc.matrix(a) @ W.T), a @ a.T)
+    np.testing.assert_array_equal(to_np(W + W), 2 * a)
+    with pytest.raises(ValueError, match="at least one row and one column"):
+        pc.matrix(((e,),))
+
+
+
+
+def test_every_function_refuses_a_block_matrix_alike():
+    # svd, svdvals, solve and lstsq densified a BlockMatrix through np.asarray while the other
+    # functions refuse it (it may be larger than RAM); outer, cross and vecdot flattened it.
+    a, o = pc.matrix(np.eye(2) * 2), pc.matrix(np.zeros((2, 2)))
+    B = pc.matrix(((a, o), (o, a)))
+    I4, b = pc.matrix(np.eye(4)), pc.matrix(np.ones((4, 1)))
+    for call in (lambda: pc.svd(B), lambda: pc.svdvals(B), lambda: pc.solve(B, b), lambda: pc.solve(I4, B),
+                 lambda: pc.lstsq(B, b), lambda: pc.lstsq(I4, B)):
+        with pytest.raises(TypeError, match="does not take a BlockMatrix"):
+            call()
+    for f in (pc.outer, pc.cross, pc.vecdot):
+        with pytest.raises(TypeError, match="expected a vector"):
+            f(B, B)
+
+
+
+
+def test_load_checks_the_payload_against_its_checksum(tmp_path):
+    # One flipped bit of a .pycauset payload loaded without error as another matrix (a causal
+    # set: another, usually not transitive, order); only the header and metadata had CRCs.
+    # save writes a checksum of the payload, load checks it; verify=False opens it unchecked.
+    from pycauset._internal import persistence
+
+    c = pc.causet(n=200, seed=4)
+    p = tmp_path / "c.pycauset"
+    c.save(p)
+    ref = to_np(c.C)
+    offset = persistence._read_active_slot_and_typed_metadata(p)[0]["payload_offset"]
+    raw = bytearray(p.read_bytes())
+    raw[offset + 5] ^= 0x10  # row 0's sixth byte: one relation of element 0
+    p.write_bytes(bytes(raw))
+    for load in (pc.load, pc.CausalSet.load):
+        with pytest.raises(ValueError, match="does not match its checksum"):
+            load(p)
+    with pytest.raises(ValueError, match="does not match its checksum"):
+        pc.convert_file(p, tmp_path / "c2.pycauset")
+    bad = pc.CausalSet.load(p, verify=False)
+    assert (to_np(bad.C) != ref).sum() == 1
+    for obj in (pc.matrix(np.arange(12.0).reshape(3, 4)), pc.vector([1, 2, 3]), pc.IdentityMatrix(3),
+                pc.TriangularMatrix(5, dtype="int16"), pc.matrix(np.ones((3, 3)) * (1 + 1j)).T):
+        q = tmp_path / "m.pycauset"
+        pc.save(obj, q)
+        np.testing.assert_array_equal(to_np(pc.load(q)), to_np(obj))
+# Plus the test_3_9_C3 change (ValueError by default; the PyCausetStorageWarning under verify=False).
+# Checked: on pkg_current this test and the changed C3 fail; on a package copy with p45c+p46c+p47c
+# (Python files) both pass.
+
+
+
+
+def test_a_causal_set_is_not_exported_as_a_pickled_object(tmp_path):
+    # pc.to_numpy(c), pc.save_npy(c, path), pc.save_npz and convert_file of a causal-set file to
+    # .npy gave (or wrote) NumPy's 0-d object array, the pickled CausalSet, which np.load
+    # refuses. They raise; np.asarray(c) stays NumPy's object array, as for any Python object,
+    # so causal sets still fit in object arrays.
+    c = pc.causet(n=20, seed=1)
+    exports = (pc.to_numpy, lambda x: pc.save_npy(x, tmp_path / "c.npy"),
+               lambda x: pc.save_npz(x, tmp_path / "c.npz"))
+    for export in exports:
+        with pytest.raises(TypeError, match=r"c\.C"):
+            export(c)
+    p = tmp_path / "c.pycauset"
+    c.save(p)
+    with pytest.raises(TypeError, match="holds a CausalSet"):
+        pc.convert_file(p, tmp_path / "c2.npy")
+    assert not any((tmp_path / f).exists() for f in ("c.npy", "c.npz", "c2.npy"))
+    pc.convert_file(p, tmp_path / "c3.pycauset")  # .pycauset to .pycauset still copies it
+    assert isinstance(pc.load(tmp_path / "c3.pycauset"), pc.CausalSet)
+    ensemble = np.array([c, pc.causet(n=5, seed=2)], dtype=object)
+    assert ensemble.shape == (2,) and ensemble[0] is c
+    pc.save_npy(c.C, tmp_path / "C.npy")
+    np.testing.assert_array_equal(np.load(tmp_path / "C.npy"), to_np(c.C))
+# Checked: on pkg_current it fails (to_numpy(c): DID NOT RAISE TypeError); on a package copy with
+# p45c+p46c+p47c (Python files) it passes.
+
+
+
+
+def test_dir_lists_the_native_names_reached_through_getattr():
+    # dir(pc) listed only the module's globals: set_num_threads / get_num_threads (and
+    # MatrixBase, VectorBase, MemoryHint, AccessPattern), reached through the module's
+    # __getattr__, were missing although __all__ names them, so tab completion hid them.
+    names = dir(pc)
+    assert {"set_num_threads", "get_num_threads", "MatrixBase", "VectorBase"} <= set(names)
+    assert set(pc.__all__) <= set(names)
+    assert names == sorted(names)
+    assert "_native" in names  # private globals stay listed, as for any module
+
+
+
+
+def test_links_of_an_order_that_is_not_transitive_raise():
+    # links() kept a pair joined by a 2-chain when the matrix was not transitive (validate=False,
+    # or writes into c.C): the kernel ORs only the links' futures, which is C & ~(C @ C > 0) for
+    # a transitive order only. It now checks transitivity on the way and raises ValueError.
+    M = np.zeros((4, 4), bool)
+    M[0, 1] = M[0, 2] = M[0, 3] = M[1, 2] = M[2, 3] = True  # 1 -> 2 -> 3 without 1 -> 3
+    with pytest.raises(ValueError, match="not transitive"):
+        pc.CausalSet(matrix=pc.causal_matrix(M), validate=False).links()
+    rng = np.random.default_rng(45)
+    for n in (5, 63, 64, 65, 130):
+        for _ in range(10):
+            a = _closure(np.triu(rng.random((n, n)) < 4.0 / n, 1))
+            ai = a.astype(np.int64)
+            np.testing.assert_array_equal(to_np(pc.CausalSet(matrix=pc.causal_matrix(a)).links()),
+                                          a & ~((ai @ ai) > 0))
+            idx = np.argwhere(a)
+            if len(idx) == 0:
+                continue
+            b = a.copy()
+            b[tuple(idx[rng.integers(len(idx))])] = False  # one relation dropped: maybe not transitive
+            bi = b.astype(np.int64)
+            c = pc.CausalSet(matrix=pc.causal_matrix(b), validate=False)
+            if (((bi @ bi) > 0) & ~b).any():
+                with pytest.raises(ValueError, match="not transitive"):
+                    c.links()
+            else:
+                np.testing.assert_array_equal(to_np(c.links()), b & ~((bi @ bi) > 0))
+    c = pc.causet(n=100, seed=3)
+    C = to_np(c.C)
+    Ci = C.astype(np.int64)
+    i, j = np.argwhere(C & ((Ci @ Ci) > 0))[0]  # a relation with an element between
+    c.C[int(i), int(j)] = False
+    with pytest.raises(ValueError, match="not transitive"):
+        c.links()
+# Uses the module's existing _closure helper (test_regressions.py line 284). On pkg_current it fails
+# (DID NOT RAISE). With a NumPy simulation of the kernel plus the new check patched in, it passes,
+# including the c.C write. The C++ itself is not built here.

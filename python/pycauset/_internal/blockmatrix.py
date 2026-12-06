@@ -149,6 +149,16 @@ def _leaf_dtype(obj: Any) -> str | None:
     return None if d is None else str(d)
 
 
+def _tile_owners(target: list[int], parts: list[int], *, refined: bool) -> list[int]:
+    """The block (row or column index) each tile of a refinement lies in. On an axis that is
+    not refined the tiles are the blocks, empty ones included (bisect picked the neighbour of an
+    empty block, and ran past the grid for a trailing one: IndexError); a refined axis is
+    strictly increasing, so a tile's first index finds the non-empty block holding it."""
+    if not refined:
+        return list(range(len(parts) - 1))
+    return [bisect_right(parts, t) - 1 for t in target[:-1]]
+
+
 def _infer_dtype_label(obj: Any) -> str:
     dtype_attr = getattr(obj, "dtype", None)
     if dtype_attr is not None and not callable(dtype_attr):
@@ -206,9 +216,12 @@ class BlockMatrix:
         if any(len(row) != block_cols for row in grid):
             raise ValueError("BlockMatrix requires a rectangular block grid")
 
-        # Validate shapes and compute row/col partitions.
+        # Validate shapes and compute row/col partitions. A block may be empty (0 rows or 0
+        # columns), as a matrix may: a column's width is unset until its first block (a width of
+        # 0 meant unset, so a 2 x 0 block above a 2 x 3 one passed as a column of width 3, and
+        # the transpose of a grid with an empty block row was refused).
         row_heights: list[int] = []
-        col_widths: list[int] = [0 for _ in range(block_cols)]
+        col_widths: list[int | None] = [None] * block_cols
 
         for r, row in enumerate(grid):
             expected_row_h: int | None = None
@@ -226,7 +239,7 @@ class BlockMatrix:
                         f"BlockMatrix invalid grid: block-row {r} has inconsistent heights"
                     )
 
-                if col_widths[c] == 0:
+                if col_widths[c] is None:
                     col_widths[c] = w
                 elif w != col_widths[c]:
                     raise ValueError(
@@ -237,8 +250,8 @@ class BlockMatrix:
                 raise ValueError("BlockMatrix blocks must be non-empty")
             row_heights.append(expected_row_h)
 
-        if any(w <= 0 for w in col_widths):
-            raise ValueError("BlockMatrix block widths must be positive")
+        if sum(row_heights) == 0 or sum(col_widths) == 0:  # type: ignore[arg-type]
+            raise ValueError("BlockMatrix needs at least one row and one column (its blocks may be empty)")
 
         self._blocks: list[list[Any]] = grid
         self._row_partitions: list[int] = [0]
@@ -411,10 +424,23 @@ class BlockMatrix:
     def version(self) -> int:
         return int(self._version)
 
+    def _block_index(self, r: Any, c: Any) -> tuple[int, int]:
+        """A block's (row, column) in the grid, negative from the end as for elements. Out of
+        range is IndexError naming the grid (it was Python's "list index out of range")."""
+        if isinstance(r, bool) or isinstance(c, bool):
+            raise IndexError("boolean block indices are not supported")
+        r, c = operator.index(r), operator.index(c)
+        nr, nc = self.block_rows, self.block_cols
+        if not (-nr <= r < nr and -nc <= c < nc):
+            raise IndexError(f"block index ({r}, {c}) is out of range for a {nr} x {nc} block grid")
+        return r % nr, c % nc
+
     def get_block(self, r: int, c: int) -> Any:
+        r, c = self._block_index(r, c)
         return self._blocks[r][c]
 
     def set_block(self, r: int, c: int, block: Any) -> None:
+        r, c = self._block_index(r, c)
         shape = _safe_rows_cols(block)
         if shape is None:
             raise TypeError("set_block expects a matrix-like block")
@@ -455,13 +481,15 @@ class BlockMatrix:
             target=col_partitions, current=self._col_partitions, total=self.cols(), axis="col"
         )
 
+        row_owner = _tile_owners(target_rows, self._row_partitions, refined=row_partitions is not None)
+        col_owner = _tile_owners(target_cols, self._col_partitions, refined=col_partitions is not None)
         refined_blocks: list[list[Any]] = []
-        for r0, r1 in zip(target_rows[:-1], target_rows[1:]):
+        for i, (r0, r1) in enumerate(zip(target_rows[:-1], target_rows[1:])):
             row: list[Any] = []
-            br = bisect_right(self._row_partitions, r0) - 1
+            br = row_owner[i]
             br0 = self._row_partitions[br]
-            for c0, c1 in zip(target_cols[:-1], target_cols[1:]):
-                bc = bisect_right(self._col_partitions, c0) - 1
+            for j, (c0, c1) in enumerate(zip(target_cols[:-1], target_cols[1:])):
+                bc = col_owner[j]
                 bc0 = self._col_partitions[bc]
 
                 blk = self._blocks[br][bc]

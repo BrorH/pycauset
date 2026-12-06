@@ -14,7 +14,7 @@ implementation (`include/pycauset/causet/Spacetime.hpp`) does both.
 
 ## Parameters
 
-*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions).
+*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too): a float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
 
 ## Methods
 

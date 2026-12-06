@@ -3676,3 +3676,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
     only when an intermediate square overflows (same values). Docs say so.
   - **22**: the constructor and packing refuse -128; a cast that wraps into the class
     (`antisymmetric(int16).astype(int8)`) still holds it (values equal NumPy's): left open.
+- **Batch 2, the calls that raised** (27, 28, 30, 34, 35a-c, 36a-e, 43, 44a-e): drafts as
+  reviewed; 35c the reviewer's version (repacking in `convert`, not in the binding); 44 the
+  combined patch. **28b** had no patch: a non-finite view factor is now written out at
+  `dispatch_matmul`'s entry, as `dense_gemv_rule` does. Stub regenerated. Every new test
+  failed before and passes after; gates green.
+- **Batch 3, arguments and messages** (42 with 50a-n, 51a-g, 6a, 7b, 7c, 52a-d, 45, 46, 47,
+  53d), the maintainer's answers applied (42 refuse, 46 verify on load by default, 47 raise).
+  Several corrected patches were written against the tree without 42's combined patch: 50l,
+  7b, 7c, 52d's code hunk and 45's doc hunk were merged by hand (same content). Two older tests
+  changed with intent: a damaged payload now raises on load (`verify=False` warns as before),
+  and the package namespace has `__dir__` next to `__getattr__`.

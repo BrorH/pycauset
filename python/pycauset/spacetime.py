@@ -8,6 +8,7 @@ R1 offers the Minkowski causal diamond in any dimension; the rest of the spaceti
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Sequence
 from importlib import import_module
 
@@ -25,7 +26,16 @@ class MinkowskiDiamond:
     """
 
     def __init__(self, dimension: int = 2):
-        self._native = _native._MinkowskiDiamond(int(dimension))
+        # An integer (NumPy's too): int() made 2.5 a 2 and '3' a 3.
+        if isinstance(dimension, (bool, np.bool_)):
+            raise TypeError(f"MinkowskiDiamond: dimension must be an integer, not {type(dimension).__name__}")
+        try:
+            dimension = operator.index(dimension)
+        except TypeError:
+            raise TypeError(
+                f"MinkowskiDiamond: dimension must be an integer, not {type(dimension).__name__} "
+                f"({dimension!r})") from None
+        self._native = _native._MinkowskiDiamond(dimension)
 
     def dimension(self) -> int:
         return self._native.dimension()

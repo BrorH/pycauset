@@ -120,6 +120,7 @@ from ._internal.api.settings import (
     set_memory_pool,
     set_memory_reserve,
     set_memory_threshold,
+    set_num_threads,
     set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
@@ -209,6 +210,13 @@ def __getattr__(name):
     except AttributeError:
         # (The message named the private module, pycauset._pycauset.)
         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
+
+
+def __dir__():
+    # dir() lists a module's globals; the native names reached through __getattr__ above
+    # (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) were missing from it, and
+    # so from tab completion, although __all__ names them.
+    return sorted(set(globals()) | set(__all__))
 
 
 # Native symbols that are internal machinery, not public API. They stay reachable
