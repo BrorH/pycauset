@@ -42,6 +42,8 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/RawRows.hpp"
+#include "pycauset/core/BufferPool.hpp"
 
 
 #include <cstdint>
@@ -648,6 +650,16 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const py::object& key
     if (along_cols || parsed.cols.is_scalar) {
         const uint64_t n = along_cols ? sliced->cols() : sliced->rows();
         auto v = std::make_shared<DenseVector<T>>(n);
+        // The stored values (get(): transposition and window applied, not the view). A row or a
+        // column of the window is one bulk read (raw_rows) into the new vector's storage; element
+        // by element (a copy-on-write check in every set) M[i] of a 500-column matrix took 6.5 us.
+        bool bulk = false;
+        if constexpr (!std::is_same_v<T, bool>) {
+            if (along_cols ? sliced->rows() == 1 : sliced->cols() == 1)
+                bulk = pycauset::raw_rows<T>(*sliced, 0, sliced->rows(), v->data());
+        }
+        if (!bulk)
+            for (uint64_t k = 0; k < n; ++k) v->set(k, along_cols ? sliced->get(0, k) : sliced->get(k, 0));
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             // An integer factor is folded into the copy (wrapping, as the matrix reader does):
             // the vector element readers do not take integer factors, so B[0, :][1] of
@@ -655,12 +667,11 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const py::object& key
             const std::complex<double> f = sliced->get_scalar();
             if (f != std::complex<double>(1.0, 0.0) && pycauset::scalar::is_exact_int_factor(f)) {
                 const int64_t kf = static_cast<int64_t>(f.real());
-                for (uint64_t k = 0; k < n; ++k)
-                    v->set(k, pycauset::scalar::wrap_scale<T>(along_cols ? sliced->get(0, k) : sliced->get(k, 0), kf));
+                T* out = v->data();
+                for (uint64_t k = 0; k < n; ++k) out[k] = pycauset::scalar::wrap_scale<T>(out[k], kf);
                 return py::cast(v);
             }
         }
-        for (uint64_t k = 0; k < n; ++k) v->set(k, along_cols ? sliced->get(0, k) : sliced->get(k, 0));
         // get() reads stored values: the vector keeps the view (B = A * 2: B[0, :] is 2 A[0, :]).
         v->set_scalar(sliced->get_scalar());
         v->set_conjugated(sliced->is_conjugated());
@@ -900,17 +911,20 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
 // `A > 5`) selects its True positions in row-major order, as NumPy's A[mask]: it becomes the
 // pair of index arrays of those positions. Any other key is returned as is.
 inline py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
-    py::array mask;
-    if (py::isinstance<MatrixBase>(key)) {
-        if (key.cast<const MatrixBase&>().get_data_type() != DataType::BIT)
-            throw py::index_error("a matrix used as an index must be boolean (a mask)");
-        mask = py::array::ensure(key);
-    } else if (py::isinstance<py::array>(key) && py::array::ensure(key).ndim() == 2 &&
-               py::array::ensure(key).dtype().kind() == 'b') {
-        mask = py::array::ensure(key);
-    } else {
+    // The common keys (a tuple, an int, a slice: no tuple, int or slice is also a matrix or an
+    // array) return at once. A default-constructed py::array is an empty NumPy array: one was
+    // made here for every key, 40% of A[i, j] (0.4 us), and the type checks below are 0.1 us more.
+    PyObject* k = key.ptr();
+    if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return key;
+    const bool matrix = py::isinstance<MatrixBase>(key);
+    if (matrix && key.cast<const MatrixBase&>().get_data_type() != DataType::BIT) {
+        throw py::index_error("a matrix used as an index must be boolean (a mask)");
+    }
+    if (!matrix && !(py::isinstance<py::array>(key) && py::array::ensure(key).ndim() == 2 &&
+                     py::array::ensure(key).dtype().kind() == 'b')) {
         return key;
     }
+    const py::array mask = py::array::ensure(key);
     if (static_cast<uint64_t>(mask.shape(0)) != rows || static_cast<uint64_t>(mask.shape(1)) != cols) {
         throw py::index_error("boolean index of shape (" + std::to_string(mask.shape(0)) + ", " + std::to_string(mask.shape(1)) +
                               ") does not match the matrix's (" + std::to_string(rows) + ", " + std::to_string(cols) + ")");
@@ -1036,6 +1050,43 @@ inline bool gather_grid(const MatrixBase& mat, const Selection& sel, MatrixBase&
     return good;
 }
 
+// A selection within one row (M[i], M[i, 2:9], M[i, [0, 3]]) of a matrix the typed row reader
+// reads, into the new vector `out` of its dtype: the row read once (the view applied by the
+// reader, as gather_grid), its selected columns written straight into the vector's storage.
+// Element by element through the accessor and set() (a copy-on-write check per element), C[i]
+// of a 500 causal matrix took 7.8 us. False: the reader cannot read `mat` (the element path
+// then).
+inline bool gather_row(const MatrixBase& mat, const Selection& sel, VectorBase& out) {
+    if (sel.paired || sel.rows.size() != 1 || !pycauset::rows_readable(mat)) return false;
+    const uint64_t nc = sel.cols.size();
+    bool good = true;
+    pycauset::visit_dtype(mat.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using W = std::conditional_t<pycauset::is_complex_storage_v<T>, std::complex<double>,
+                                     std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
+        auto* o = dynamic_cast<typename pycauset::DenseVectorOf<T>::type*>(&out);
+        if (!o) { good = false; return; }
+        const pycauset::core::PoolScratch<W> buf(mat.cols());
+        if (!pycauset::read_rows(mat, sel.rows[0], sel.rows[0] + 1, buf.get())) { good = false; return; }
+        const W* row = buf.get();
+        if constexpr (std::is_same_v<T, bool>) {
+            uint64_t* w = o->data();
+            std::fill(w, w + (nc + 63) / 64, uint64_t{0});
+            for (uint64_t c = 0; c < nc; ++c)
+                if (row[sel.cols[c]] != 0) w[c / 64] |= uint64_t{1} << (c % 64);
+        } else {
+            T* dst = o->data();
+            for (uint64_t c = 0; c < nc; ++c) {
+                const W v = row[sel.cols[c]];
+                if constexpr (std::is_same_v<T, pycauset::float16_t>) dst[c] = pycauset::float16_t(v);
+                else if constexpr (std::is_same_v<T, pycauset::complex_half>) dst[c] = pycauset::complex_half(v);
+                else dst[c] = static_cast<T>(v);
+            }
+        }
+    });
+    return good;
+}
+
 // The elements `sel` picks, in a new dense matrix or vector of the source dtype, view folded
 // in. For every class without a view-returning slice (structured, complex_float16): it reads
 // only the selected elements (a row of a causal matrix is O(n), a window O(window)), in chunks.
@@ -1047,6 +1098,7 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
     if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
     else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
     if (out_m && sel.rows.size() * sel.cols.size() >= 4096 && gather_grid(mat, sel, *out_m)) return py::cast(out_m);
+    if (out_v && gather_row(mat, sel, *out_v)) return py::cast(out_v);
     constexpr uint64_t kChunk = uint64_t{1} << 16;
     ValueChunk chunk;
     for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {

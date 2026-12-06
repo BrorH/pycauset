@@ -49,6 +49,7 @@
 
 #include "numpy_import.hpp"
 #include "matrix_indexing.hpp"
+#include "fast_subscript.hpp"
 
 using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
@@ -270,6 +271,63 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     });
     if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+}
+
+// M[i, j] and M[i, j] = x through CPython's mapping slots (fast_subscript.hpp): a tuple of two
+// integers in range is the key matrixbase_getitem_dispatch / matrixbase_setitem_dispatch hand to
+// element_get / element_set; any other call goes to the bound __getitem__ / __setitem__. B is the
+// C++ class the Python class is bound to (the pointer pybind11 stores for its instances). Rows
+// (`M[i]`, `for row in M`) take the bound method.
+namespace fast = pycauset_bindings::fast_subscript;
+
+template <class B>
+fast::GenericSlots g_matrix_slots;
+
+template <class B>
+PyObject* matrix_subscript(PyObject* self, PyObject* key) noexcept {
+    const fast::GenericSlots& slots = g_matrix_slots<B>;
+    try {
+        if (const B* typed = fast::held_value<B>(self, slots)) {
+            const MatrixBase& mat = *typed;
+            uint64_t i = 0, j = 0;
+            switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
+                case fast::Key::Index: return element_get(mat, i, j).release().ptr();
+                case fast::Key::Error: return nullptr;
+                case fast::Key::Other: break;
+            }
+        }
+    } catch (...) {
+        fast::set_python_error();
+        return nullptr;
+    }
+    return slots.get(self, key);
+}
+
+template <class B>
+int matrix_ass_subscript(PyObject* self, PyObject* key, PyObject* value) noexcept {
+    const fast::GenericSlots& slots = g_matrix_slots<B>;
+    try {
+        // A null value is `del M[key]`: the bound methods' (there is no __delitem__).
+        if (B* typed = value != nullptr ? fast::held_value<B>(self, slots) : nullptr) {
+            MatrixBase& mat = *typed;
+            uint64_t i = 0, j = 0;
+            switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
+                case fast::Key::Index: element_set(mat, i, j, py::reinterpret_borrow<py::object>(value)); return 0;
+                case fast::Key::Error: return -1;
+                case fast::Key::Other: break;
+            }
+        }
+    } catch (...) {
+        fast::set_python_error();
+        return -1;
+    }
+    return slots.set(self, key, value);
+}
+
+template <class B>
+void install_matrix_slots(const py::object& getitem, const py::object& setitem) {
+    fast::install(g_matrix_slots<B>, py::type::of<B>(), getitem, setitem, &matrix_subscript<B>, &matrix_ass_subscript<B>,
+                  nullptr);
 }
 
 } // namespace
@@ -622,6 +680,22 @@ void bind_matrix_classes(py::module_& m) {
                         "Skew-Hermitian matrix, A == -A.conj().T (packed upper triangle, imaginary diagonal; "
                         "complex dtypes).",
                         "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
+
+    // --- M[i, j] and M[i, j] = x without pybind11's dispatch (fast_subscript.hpp), on every
+    // matrix class (all bound above) --------------------------------------------------------
+    {
+        const py::object getitem = py::getattr(matrix_base_class, "__getitem__");
+        const py::object setitem = py::getattr(matrix_base_class, "__setitem__");
+        install_matrix_slots<MatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::DenseMatrixBase>(getitem, setitem);
+        install_matrix_slots<TriangularMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::DiagonalMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::IdentityMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::SymmetricMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::AntiSymmetricMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::HermitianMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::SkewHermitianMatrixBase>(getitem, setitem);
+    }
 
     // --- Re-open stored data (persistence.load) ---------------------------------------------
     m.def(

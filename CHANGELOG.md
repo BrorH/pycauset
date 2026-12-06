@@ -27,6 +27,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - The Windows binaries are a third of their size (the core library 65 -> 19 MB, the extension
   12 -> 5 MB) and a clean build takes under half the time: a parallel loop's scheduler is
   compiled once, not once per kernel.
+- Element access and iteration at NumPy's speed (no API change): `M[i, j]`, `M[i, j] = x`,
+  `v[i]`, `v[i] = x`, `for x in v`, `list(v)` take 0.025-0.045 us for every class, dtype and
+  view (0.22-0.43 us before; NumPy 0.02-0.05). A row, `M[i]` and `for row in M`, is read in
+  bulk: dense 5.8 -> 0.75 us at n = 500, causal 8.0 -> 2.0 us (NumPy 0.06: a row is a new
+  vector).
 - Complex `A / k` for `k` a power of two is computed as NumPy divides (Smith's method) instead
   of being the view `A * (1/k)`, whose zero signs differ: `(-0 + 0j) / 2` is `0j`, as in NumPy.
   Real dtypes keep the O(1) view.

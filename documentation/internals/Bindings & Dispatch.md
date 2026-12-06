@@ -15,6 +15,7 @@ kernel) is [[internals/Compute Architecture]].
 | `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
 | `matrix_indexing.hpp` | matrix indexing: subscript parsing, slicing, element get / set through views, `__getitem__` / `__setitem__` |
+| `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
 | `bind_vector.cpp` | the vector classes |
 | `bind_math.cpp` | `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
 | `bind_causet.cpp` | the Minkowski diamond and the sprinkler |
@@ -35,6 +36,21 @@ kernel) is [[internals/Compute Architecture]].
   (`_sprinkle`, `_matrix_norm`, ...) start with an underscore.
 - **No fallbacks.** If Python needs a native symbol, the build provides it; a missing
   symbol is an import error, not a silent alternative.
+- **Element access skips pybind11's call.** A pybind11 call costs 0.3-0.45 us (NumPy reads an
+  element in 0.03-0.07 us), so each matrix and vector class also has CPython mapping slots, and
+  each vector class the sequence slot iteration uses (`fast_subscript.hpp`, installed at the end
+  of `bind_matrix_classes` / `bind_vector_classes`): a key of two integers in range (one for an
+  untransposed vector; an exact `int` or one of NumPy's own integer scalars, nothing that runs
+  Python code) goes straight to the element reader or writer the bound `__getitem__` /
+  `__setitem__` call for it (`element_get` / `element_set`, `vector_element_get` /
+  `vector_element_set`). Every other call (other keys, out of range, `del`, rows of a matrix)
+  reaches the bound methods unchanged, which stay the one definition of indexing and raise the
+  errors; `type(x).__getitem__(x, key)` calls them directly (`tests/engine/test_element_access.py`
+  compares the two). A class whose `__getitem__` / `__setitem__` are not its base's keeps
+  CPython's slots, and so does a Python subclass. The slots catch every C++ exception and
+  translate it as pybind11's dispatcher does. Assigning `__getitem__` / `__setitem__` on a class
+  later makes CPython reset its slots: still correct, back at pybind11's speed (the timed test
+  in that file catches it).
 
 ## Adding a binding
 

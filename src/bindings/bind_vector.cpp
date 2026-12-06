@@ -23,6 +23,7 @@
 
 #include "numpy_export_guard.hpp"
 #include "matrix_indexing.hpp"
+#include "fast_subscript.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -154,6 +155,9 @@ inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& valu
 // were accepted before).
 inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py::object key) {
     using namespace pycauset_bindings::indexing;
+    // An int (a bool too, refused there) is neither a tuple, `...` nor a vector: straight to the
+    // parser (the VectorBase check below costs 0.1 us).
+    if (PyLong_Check(key.ptr())) return slice_from_object(key, v.size());
     if (py::isinstance<py::tuple>(key)) {
         // `...` fills no dimension of a full key, as NumPy: v[..., 1] is v[1], v[...] is v[:].
         py::list parts;
@@ -366,6 +370,79 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), v.is_transposed()).release()));
 }
 
+// v[i], v[i] = x and `for x in v` through CPython's mapping and sequence slots
+// (fast_subscript.hpp): an integer in range on an untransposed vector is the key vector_getitem /
+// vector_setitem hand to vector_element_get / vector_element_set; any other call (a transposed
+// vector is indexed as a (1, n) matrix) goes to the bound __getitem__ / __setitem__. B is the C++
+// class the Python class is bound to.
+namespace fast = pycauset_bindings::fast_subscript;
+
+template <class B>
+fast::GenericSlots g_vector_slots;
+
+template <class B>
+PyObject* vector_subscript(PyObject* self, PyObject* key) noexcept {
+    const fast::GenericSlots& slots = g_vector_slots<B>;
+    try {
+        if (const B* typed = fast::held_value<B>(self, slots); typed != nullptr && !typed->is_transposed()) {
+            const VectorBase& v = *typed;
+            uint64_t i = 0;
+            switch (fast::axis_index(key, v.size(), slots, i)) {
+                case fast::Key::Index: return vector_element_get(v, i).release().ptr();
+                case fast::Key::Error: return nullptr;
+                case fast::Key::Other: break;
+            }
+        }
+    } catch (...) {
+        fast::set_python_error();
+        return nullptr;
+    }
+    return slots.get(self, key);
+}
+
+// Iteration (PySeqIter asks for 0, 1, 2, ... until IndexError): the bound method raises it.
+template <class B>
+PyObject* vector_item(PyObject* self, Py_ssize_t i) noexcept {
+    const fast::GenericSlots& slots = g_vector_slots<B>;
+    try {
+        if (const B* typed = fast::held_value<B>(self, slots);
+            typed != nullptr && !typed->is_transposed() && i >= 0 && static_cast<uint64_t>(i) < typed->size()) {
+            return vector_element_get(*typed, static_cast<uint64_t>(i)).release().ptr();
+        }
+    } catch (...) {
+        fast::set_python_error();
+        return nullptr;
+    }
+    return slots.item(self, i);
+}
+
+template <class B>
+int vector_ass_subscript(PyObject* self, PyObject* key, PyObject* value) noexcept {
+    const fast::GenericSlots& slots = g_vector_slots<B>;
+    try {
+        // A null value is `del v[key]`: the bound methods' (there is no __delitem__).
+        if (B* typed = value != nullptr ? fast::held_value<B>(self, slots) : nullptr; typed != nullptr && !typed->is_transposed()) {
+            VectorBase& v = *typed;
+            uint64_t i = 0;
+            switch (fast::axis_index(key, v.size(), slots, i)) {
+                case fast::Key::Index: vector_element_set(v, i, py::reinterpret_borrow<py::object>(value)); return 0;
+                case fast::Key::Error: return -1;
+                case fast::Key::Other: break;
+            }
+        }
+    } catch (...) {
+        fast::set_python_error();
+        return -1;
+    }
+    return slots.set(self, key, value);
+}
+
+template <class B>
+void install_vector_slots(const py::object& getitem, const py::object& setitem) {
+    fast::install(g_vector_slots<B>, py::type::of<B>(), getitem, setitem, &vector_subscript<B>, &vector_ass_subscript<B>,
+                  &vector_item<B>);
+}
+
 } // namespace
 
 void bind_vector_classes(py::module_& m) {
@@ -572,6 +649,17 @@ void bind_vector_classes(py::module_& m) {
              }),
              py::arg("n"), py::arg("active_index"), py::arg("dtype") = "float64")
         .def_property_readonly("active_index", &UnitVector::get_active_index);
+
+    // v[i], v[i] = x and `for x in v` without pybind11's dispatch (fast_subscript.hpp), on every
+    // vector class (all bound above).
+    {
+        const py::object vector_base = m.attr("VectorBase");
+        const py::object getitem = py::getattr(vector_base, "__getitem__");
+        const py::object setitem = py::getattr(vector_base, "__setitem__");
+        install_vector_slots<VectorBase>(getitem, setitem);
+        install_vector_slots<pycauset::DenseVectorBase>(getitem, setitem);
+        install_vector_slots<UnitVector>(getitem, setitem);
+    }
 
     // pycauset.materialize of a vector (its page promises a matrix or a vector; it took matrices
     // only): a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
