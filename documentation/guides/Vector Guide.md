@@ -155,6 +155,10 @@ scalar = v1.T @ v2  # 32
 scalar = v1 @ v2    # 32
 ```
 
+A row times a row (`v1.T @ v2.T`, length over 1) raises `ValueError`, as NumPy's `(1, n) @ (1, n)`.
+`pc.dot` and `v.dot` with a transposed vector are `@`: `pc.dot(v1, v2.T)` is the outer product
+below. `pc.solve(A, v.T)` and `pc.lstsq` read `v.T` as the `(1, n)` matrix it is.
+
 **Type Safety**:
 *   Integer or bool vectors (any widths) -> an exact Python `int`; `OverflowError` when the
     sum does not fit 64 bits. Reductions never wrap silently.

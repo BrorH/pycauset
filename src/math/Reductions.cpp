@@ -1630,6 +1630,100 @@ std::optional<Extremes> kept_extremes(const MatrixBase& m) {
     return std::nullopt;
 }
 
+namespace {
+inline void add_magnitude(StoredMagnitudes& acc, double x) {
+    x = std::abs(x);
+    if (!std::isfinite(x)) {
+        acc.nonfinite = true;
+    } else if (x != 0.0) {
+        acc.hi = std::max(acc.hi, x);
+        acc.lo = std::min(acc.lo, x);
+    }
+}
+template <typename T>
+inline void add_magnitude(StoredMagnitudes& acc, const T& v) {
+    if constexpr (std::is_same_v<T, std::complex<double>>) {
+        add_magnitude(acc, v.real());
+        add_magnitude(acc, v.imag());
+    } else {
+        add_magnitude(acc, static_cast<double>(v));
+    }
+}
+inline StoredMagnitudes merge_magnitudes(const StoredMagnitudes& a, const StoredMagnitudes& b) {
+    return {std::min(a.lo, b.lo), std::max(a.hi, b.hi), a.nonfinite || b.nonfinite};
+}
+// A bit view's values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
+// shift diagonal and structural zero): no storage scan.
+template <typename T>
+bool bit_view_magnitudes(const MatrixBase& m, StoredMagnitudes& out) {
+    if (const auto* c = dynamic_cast<const BitClosure<T>*>(&m)) {
+        add_magnitude(out, c->one());
+        add_magnitude(out, c->zero());
+        return true;
+    }
+    if constexpr (!std::is_same_v<T, std::complex<double>>) {
+        if (const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m)) {
+            add_magnitude(out, b->one());
+            add_magnitude(out, b->zero());
+            if (b->diag()) add_magnitude(out, *b->diag());
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
+    const DataType dt = m.get_data_type();
+    if (m.is_subview() || (dt != DataType::FLOAT64 && dt != DataType::COMPLEX_FLOAT64)) return std::nullopt;
+    if (const auto* bv = dynamic_cast<const BitView*>(&m)) {
+        if (bv->is_materialized()) return std::nullopt;
+        StoredMagnitudes out;
+        if (bit_view_magnitudes<double>(m, out) || bit_view_magnitudes<std::complex<double>>(m, out)) return out;
+        return std::nullopt;
+    }
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return std::nullopt;
+    // The storage's, whatever the view: the key names the stored values only.
+    const std::string key = std::string("magnitudes|") + dtype_name(dt) + "|" +
+                            std::to_string(static_cast<int>(m.get_structure()));
+    std::any hit;
+    if (mapper->cache_get(key, hit))
+        if (const auto* e = std::any_cast<StoredMagnitudes>(&hit)) return *e;
+    if (!scan) return std::nullopt;
+    const uint64_t version = mapper->version();
+    const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<StoredMagnitudes> {
+        using M = std::decay_t<decltype(typed)>;
+        using T = std::decay_t<decltype(typed.get(0, 0))>;
+        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>) {
+            const Structure st = m.get_structure();
+            const uint64_t rows = m.rows(), cols = m.cols();
+            if (st == Structure::DIAGONAL || st == Structure::IDENTITY) {
+                StoredMagnitudes acc;
+                for (uint64_t i = 0; i < std::min(rows, cols); ++i) add_magnitude(acc, typed.get(i, i));
+                return acc;
+            }
+            if (auto bulk = bulk_sum<StoredMagnitudes, T, M>(
+                    typed, m,
+                    [](const T* p, uint64_t len) {
+                        StoredMagnitudes acc;
+                        for (uint64_t q = 0; q < len; ++q) add_magnitude(acc, p[q]);
+                        return acc;
+                    },
+                    merge_magnitudes))
+                return bulk;
+            StoredMagnitudes acc;
+            for (uint64_t i = 0; i < rows; ++i)
+                for (uint64_t j = 0; j < cols; ++j) add_magnitude(acc, typed.get(i, j));
+            return acc;
+        } else {
+            return std::nullopt;
+        }
+    });
+    if (r && derived_cache::ranges_on()) mapper->cache_put(key, version, std::any(*r));
+    return r;
+}
+
 Extremes extremes(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);

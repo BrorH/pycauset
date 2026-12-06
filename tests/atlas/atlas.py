@@ -349,7 +349,9 @@ OPS: list[Op] = [
     Op("min", "reduction", lambda x, y: pc.min(x), lambda a, b: np.min(a), vector=True),
     Op("diagonal", "reduction", lambda x, y: pc.diagonal(x, 1), lambda a, b: np.diagonal(a, 1).copy()),
     Op("norm", "reduction", lambda x, y: pc.norm(x), lambda a, b: np.linalg.norm(a), vector=True),
-    Op("dot", "reduction", lambda x, y: pc.dot(x, y), lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
+    # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's; VERIFY 187).
+    Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
+       lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
     # products
     Op("matmul", "product", lambda x, y: x @ y, lambda a, b: a @ b, 2, o_n2=False, exact_dtype=True, resolver="matmul"),
     Op("matvec", "product", lambda x, y: x @ VEC[x.dtype], lambda a, b: a @ VEC_REF[DT[0]], 1),

@@ -21,7 +21,8 @@
 // float64 and complex128 views share answers (both computed in double precision); every other
 // dtype only with itself (half and single precision only by a factor of +-1: their views' values
 // are rounded), and integer and bool views only by transposition (their factors
-// wrap). Deriving is O(1) or O(n): always cheaper than computing. A non-finite answer, or
+// wrap). Deriving is O(1) or O(n), plus for a float64 / complex128 factor other than +-1 one
+// O(n^2) scan of the storage a version (factors_in_range): cheaper than computing. A non-finite answer, or
 // r^n out of range, falls back to computing. Records are not saved with files (only the
 // views' own entries, DERIVED_CACHE.md D.3).
 
@@ -29,6 +30,7 @@
 #include <any>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -167,6 +169,36 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
             std::to_string(static_cast<int>(b.structure)) + "|" + (tri && tri->has_diagonal() ? "1" : "0") + pattern;
     return b;
+}
+
+// m = r * op'(m0) holds for the values only where neither view's factor takes a stored value past
+// the double range or into subnormals (VERIFY 186: with sum(A) = 0 cached for A = [[3, 2], [0, -5]],
+// sum(1e308 * A), whose values hold inf and -inf, was answered 0 for NumPy's nan; rank(5e-324 * A)
+// 2 for 1). A factor of +-1 keeps every value; any other needs the storage's magnitudes (one scan
+// a version, kept with the storage; sum and trace, cheaper than the scan, derive only where they
+// are kept). A closure or cast view whose cells are its factor and 0 (`|P`) has no other value.
+inline bool factors_in_range(const MatrixBase& m, const Basis& b0, const Basis& b, Rule rule) {
+    const auto sign = [](std::complex<double> k) {
+        return k == std::complex<double>(1.0, 0.0) || k == std::complex<double>(-1.0, 0.0);
+    };
+    const auto wide = [&](const Basis& x) {
+        return (x.dt == DataType::FLOAT64 || x.dt == DataType::COMPLEX_FLOAT64) && !sign(x.k);
+    };
+    if (!wide(b) && !wide(b0)) return true;
+    if (b.key.size() >= 2 && b.key.compare(b.key.size() - 2, 2, "|P") == 0) return true;
+    const auto mags = stored_magnitudes(m, rule != Rule::Linear);
+    if (!mags || mags->nonfinite) return false;
+    if (mags->hi == 0.0) return true;  // all zero
+    for (const Basis* x : {&b, &b0}) {
+        if (!wide(*x)) continue;
+        const double kr = std::abs(x->k.real()), ki = std::abs(x->k.imag());
+        const double big = kr + ki;
+        const double tiny = kr == 0.0 ? ki : (ki == 0.0 ? kr : std::min(kr, ki));
+        if (mags->hi * big > std::numeric_limits<double>::max() / 4 ||
+            mags->lo * tiny < std::numeric_limits<double>::min())
+            return false;
+    }
+    return true;
 }
 
 // How m relates to the record's view; nullopt where the rule does not apply.
@@ -397,7 +429,8 @@ V scalar(const MatrixBase& m, Rule rule, const char* quantity, const std::string
     V out = cached<V>(m, quantity, params, [&]() -> V {
         std::any slot;
         if (const auto* rec = find_record<V>(mapper, *b, slot)) {
-            if (const auto rel = relation(rec->basis, *b, rule)) {
+            const auto rel = relation(rec->basis, *b, rule);
+            if (rel && factors_in_range(m, rec->basis, *b, rule)) {
                 if (auto d = derive_scalar(rec->value, *rel, rule, m)) {
                     derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
                     return *d;
@@ -423,7 +456,8 @@ std::unique_ptr<VectorBase> vector(const MatrixBase& m, Rule rule, const char* q
     auto out = cached_vector(m, quantity, [&]() -> std::unique_ptr<VectorBase> {
         std::any slot;
         if (const auto* rec = find_record<Held>(mapper, *b, slot)) {
-            if (const auto rel = relation(rec->basis, *b, rule)) {
+            const auto rel = relation(rec->basis, *b, rule);
+            if (rel && factors_in_range(m, rec->basis, *b, rule)) {
                 if (auto d = derive_vector(*rec->value, *rel, rule)) {
                     derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
                     return d;
@@ -450,7 +484,8 @@ std::unique_ptr<MatrixBase> inverse(const MatrixBase& m, const char* quantity, F
     auto out = cached_matrix(m, quantity, [&]() -> std::unique_ptr<MatrixBase> {
         std::any slot;
         if (const auto* rec = find_record<Held>(mapper, *b, slot)) {
-            if (const auto rel = relation(rec->basis, *b, Rule::Inv)) {
+            const auto rel = relation(rec->basis, *b, Rule::Inv);
+            if (rel && factors_in_range(m, rec->basis, *b, Rule::Inv)) {
                 if (auto d = derive_inverse(*rec->value, *rel)) {
                     derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
                     return d;

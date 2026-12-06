@@ -11,6 +11,14 @@ def _as_pycauset_array(obj: Any, *, deps: OpsDeps) -> Any:
     return deps.native._asarray(obj)
 
 
+def _row_as_matrix(x: Any, *, deps: OpsDeps) -> Any:
+    """A transposed vector as the (1, n) matrix it is (VERIFY 187: solve and lstsq read it as a
+    column, and `solve(A, v.T)` returned a vector where NumPy and `A @ v.T` raise)."""
+    if isinstance(x, deps.native.VectorBase) and x.is_transposed():
+        return _as_pycauset_array(deps.np_module.asarray(x), deps=deps)
+    return x
+
+
 class OpsDeps:
     def __init__(
         self,
@@ -194,6 +202,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
+    a, b = _row_as_matrix(a, deps=deps), _row_as_matrix(b, deps=deps)
     _refuse_one_dimensional(a, "lstsq", deps=deps)
     result = deps.native.lstsq(a, b)
     return result
@@ -535,7 +544,10 @@ def outer(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 @_traced("cross", 2)
 def cross(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     """Cross product of two 3-element vectors, as NumPy's cross (multiply dtype; bool raises)."""
-    return deps.native.cross(_engine_vector(a, deps=deps), _engine_vector(b, deps=deps))
+    r = deps.native.cross(_engine_vector(a, deps=deps), _engine_vector(b, deps=deps))
+    # A transposed vector is a (1, 3) row: NumPy's result is (1, 3) (VERIFY 187).
+    rows = any(isinstance(x, deps.native.VectorBase) and x.is_transposed() for x in (a, b))
+    return r.T if rows else r
 
 
 @_traced("vecdot", 2)
@@ -591,6 +603,7 @@ def solve(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     native = (deps.native.MatrixBase, deps.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(deps.np_module.asarray(a), deps=deps)
     b = b if isinstance(b, native) else _as_pycauset_array(deps.np_module.asarray(b), deps=deps)
+    a, b = _row_as_matrix(a, deps=deps), _row_as_matrix(b, deps=deps)
     _refuse_one_dimensional(a, "solve", deps=deps)
     x = deps.native.solve(a, b)
     return x

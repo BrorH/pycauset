@@ -25,7 +25,11 @@ of +-1 (a multiple's values are rounded to the storage's precision; VERIFY 121);
 bool views share by transposition only,
 except for the quantities LAPACK computes in float64 (all but sums and inv) when the view's
 values are exactly k times a 0 / +-1 pattern (closures, cast views) or k = 1: eigvals(C - C^T)
-answers eigvals(0.5j * (C - C^T)). Records are not saved with files. det(k A) with k^n beyond
+answers eigvals(0.5j * (C - C^T)). A float64 / complex128 factor other than +-1 derives only
+where it keeps every stored value finite and normal for both views (the storage's smallest and
+largest magnitudes, one scan a version kept with the storage; sum and trace only where it is
+kept): with sum(A) = 0 cached, sum(1e308 * A) of [[3, 2], [0, -5]] (values inf, -inf) was 0
+for NumPy's nan (VERIFY 186). Records are not saved with files. det(k A) with k^n beyond
 double range keeps the exponent apart. Tests: `test_L4_*` in tests/engine/test_derived_cache.py.
 
 Replaces the removed Python cache (F-081: invalidated on `.set()` only, so `M[0,0] = 100`

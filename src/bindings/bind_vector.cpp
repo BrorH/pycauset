@@ -643,7 +643,13 @@ void bind_vector_classes(py::module_& m) {
         .def("conj", &vector_conj)
         .def(
             "dot",
-            [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) { return vector_dot(a, *b); },
+            // A transposed vector is the (1, n) row of `@`: v.dot(w.T) is v @ w.T, the outer product
+            // (it was the inner product, VERIFY 187).
+            [](const py::object& self, const std::shared_ptr<VectorBase>& b) -> py::object {
+                const auto& a = self.cast<const VectorBase&>();
+                if (a.is_transposed() || b->is_transposed()) return self.attr("__matmul__")(b);
+                return vector_dot(a, *b);
+            },
             py::arg("other").none(false))
         // v.dot(M) is v @ M, as NumPy's ndarray.dot (it took vectors only).
         .def(
@@ -692,7 +698,11 @@ void bind_vector_classes(py::module_& m) {
         .def(
             "__matmul__",
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
-                // Col @ Row -> Outer product; otherwise dot.
+                // Col @ Row -> Outer product; Row @ Row is undefined (a (1, n) by a (1, n), as
+                // NumPy: it was the inner product, VERIFY 187); otherwise dot.
+                if (a.is_transposed() && b->is_transposed() && b->size() != 1)
+                    throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
+                                          std::to_string(b->size()) + "): the inner product is v.T @ w");
                 if (!a.is_transposed() && b->is_transposed()) {
                     auto out = pycauset::outer_product(a, *b, "");
                     return py::cast(std::shared_ptr<MatrixBase>(out.release()));

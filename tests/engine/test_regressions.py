@@ -10287,3 +10287,67 @@ def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
     t = pc.vector([1.0, 2.0, 3.0]).T
     t[0, 1:] = [8.0, 9.0]
     assert np.asarray(t).tolist() == [[1.0, 8.0, 9.0]] and t.shape == (1, 3)
+
+
+def test_a_view_whose_values_overflow_does_not_derive_from_the_cached_unscaled_answer():
+    # VERIFY 186: with sum(A) = 0 cached, sum(1e308 * A) (values inf, -inf) answered 0 (NumPy on
+    # the values: nan); slogdet, rank, norm 2 and inv likewise, and 5e-324 * A (subnormal values).
+    def run(f, x):
+        try:
+            r = f(x)
+        except Exception as e:  # noqa: BLE001 - the fresh call's error is the answer to match
+            return type(e).__name__
+        r = np.asarray(r) if isinstance(r, (pc.MatrixBase, pc.VectorBase)) else np.asarray(r, dtype=complex)
+        return repr(np.round(r.astype(complex), 9).tolist())  # (nan == nan is False)
+
+    def upper(a):
+        T = pc.TriangularMatrix(2, dtype="float64", has_diagonal=True)
+        for i, j in ((0, 0), (0, 1), (1, 1)):
+            T[i, j] = a[i][j]
+        return T
+
+    fs = (pc.sum, pc.trace, pc.slogdet, pc.matrix_rank, lambda x: pc.norm(x, 2), pc.inv, pc.svdvals, pc.det)
+    makers = (pc.matrix, lambda a: pc.matrix(np.asarray(a, complex)),
+              lambda a: pc.hermitian(np.asarray(a) + np.asarray(a).T),
+              lambda a: pc.diag(np.diag(a)), upper)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for a in ([[3.0, 2.0], [0.0, -5.0]], [[0.3, 0.7], [0.2, 0.9]]):
+            for make in makers:
+                for k in (1e308, 5e-324, 1e308j, 1e-310):
+                    for f in fs:
+                        if isinstance(k, complex) and make is pc.matrix:
+                            continue
+                        fresh = run(f, k * make(a))
+                        A = make(a)
+                        run(f, A)
+                        assert run(f, k * A) == fresh, (f, k, a)
+                        B = make(a)
+                        run(f, k * B)  # the overflowed view's answer must not answer B
+                        assert run(f, B) == run(f, make(a)), (f, k, a)
+
+
+def test_a_transposed_vector_is_a_row_in_solve_lstsq_dot_and_cross():
+    # VERIFY 187: solve / lstsq / solve_triangular read v.T as a column and returned a vector
+    # (NumPy and `A @ v.T` raise); dot(v, w.T) and v.dot(w.T) were the inner product (`v @ w.T`
+    # is the outer one); v.T @ w.T was the inner product (NumPy raises); cross(v.T, w) was (3,).
+    A = pc.matrix(np.diag([2.0, 4.0, 8.0]))
+    v, w = pc.vector([2.0, 4.0, 8.0]), pc.vector([1.0, 2.0, 3.0])
+    for f in (lambda: pc.solve(A, v.T), lambda: pc.lstsq(A, v.T), lambda: pc.solve_triangular(pc.diag(v), v.T),
+              lambda: v.T @ w.T, lambda: pc.dot(v.T, w.T)):
+        with pytest.raises(ValueError):
+            f()
+    outer = np.outer([2.0, 4.0, 8.0], [1.0, 2.0, 3.0])
+    for r in (pc.dot(v, w.T), v.dot(w.T), v @ w.T):
+        np.testing.assert_array_equal(np.asarray(r), outer)
+    assert pc.dot(v.T, w) == v.T @ w == pc.dot(v, w) == 34.0
+    c = pc.cross(v.T, w)
+    assert c.shape == (1, 3)
+    assert np.asarray(c).tolist() == [[-4.0, 2.0, 0.0]] == np.cross([[2, 4, 8]], [1, 2, 3]).tolist()
+    assert pc.cross(v, w).shape == (3,)
+    one = pc.vector([3.0])
+    assert one.T @ pc.vector([2.0]).T == 6.0  # (1, 1) by (1, 1)
+    x = pc.solve(pc.matrix([[2.0]]), pc.vector([4.0, 6.0]).T)  # b a (1, 2) row: X is (1, 2)
+    assert np.asarray(x).tolist() == [[2.0, 3.0]]
+    # VERIFY 191: a scalar operand scales, as NumPy's dot of a 0-d array.
+    assert np.asarray(pc.dot(2.0, v)).tolist() == [4.0, 8.0, 16.0] == np.asarray(pc.dot(v, 2)).tolist()

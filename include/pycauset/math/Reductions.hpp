@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <optional>
 // Reductions with NumPy's result kinds.
 //
@@ -50,5 +51,17 @@ Extremes extremes(const VectorBase& v);
 void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
+
+// The magnitudes of m's stored values, without its view (VERIFY 186: whether a factor takes them
+// past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and
+// whether any is not finite. For float64 and complex128 storage (a bit view: its cells' values);
+// nullopt for the rest and for windows. Kept with the storage (one scan a version); with `scan`
+// false only a kept answer is returned.
+struct StoredMagnitudes {
+    double lo = std::numeric_limits<double>::infinity();  // smallest non-zero part (inf: none)
+    double hi = 0.0;
+    bool nonfinite = false;
+};
+std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan);
 
 }  // namespace pycauset

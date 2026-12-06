@@ -1,6 +1,7 @@
 """Operations: products, element-wise arithmetic, reductions, linear algebra, bitwise."""
 from __future__ import annotations
 
+import numbers as _numbers
 from typing import Any
 
 import numpy as _np
@@ -218,16 +219,18 @@ def dot(a: Any, b: Any) -> Any:
 
     Parameters
     ----------
-    a : vector or matrix
+    a : vector, matrix or scalar
         The first operand.
-    b : vector or matrix
+    b : vector, matrix or scalar
         The second operand.
 
     Returns
     -------
     scalar, vector or matrix
         Two vectors: a scalar (no conjugation): an exact `int` for integers (past 64 bits
-        `OverflowError`; NumPy wraps), `float` or `complex` otherwise. Otherwise `matmul`'s result.
+        `OverflowError`; NumPy wraps), `float` or `complex` otherwise. A transposed vector is
+        the `(1, n)` row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product. A scalar
+        operand: `a * b`, as NumPy. Otherwise `matmul`'s result.
 
     Raises
     ------
@@ -252,6 +255,13 @@ def dot(a: Any, b: Any) -> Any:
     a_is_vector = native_vector_base is not None and isinstance(a, native_vector_base)
     b_is_vector = native_vector_base is not None and isinstance(b, native_vector_base)
 
+    # A scalar operand scales the other, as NumPy's dot of a 0-d array (VERIFY 191).
+    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
+        return a * b
+    # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product
+    # (it was the inner product, VERIFY 187).
+    if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
+        return _ops.matmul(a, b, deps=_OPS_DEPS)
     if a_is_vector and b_is_vector:
         fn = getattr(a, "dot", None)
         if fn is None:
