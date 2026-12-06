@@ -223,15 +223,18 @@ std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const Vecto
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
+    // A transposed vector is NumPy's (1, n), and (n,) with (1, n) broadcasts to (1, n): the result
+    // is a row when either operand is (`v + w.T` and `ndarray + v.T` were (n,); VERIFY 219).
+    const bool row = a.is_transposed() || b.is_transposed();
     if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR &&
         a.size() == b.size() && a.size() > 3) {
         const uint64_t ka = active_of(a), kb = active_of(b);
         if (ka == kb) {
             const auto rp = binary_op(*unit_proxy_of(a, 2, 0), *unit_proxy_of(b, 2, 0), op);
-            if (auto out = spread(*rp, a.size(), 1, {{0, ka}}, a.is_transposed())) return out;
+            if (auto out = spread(*rp, a.size(), 1, {{0, ka}}, row)) return out;
         } else {
             const auto rp = binary_op(*unit_proxy_of(a, 3, 0), *unit_proxy_of(b, 3, 1), op);
-            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}}, a.is_transposed())) return out;
+            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}}, row)) return out;
         }
     }
     // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised)
@@ -245,7 +248,7 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
         case VectorBinaryOp::Mul: r = elementwise_multiply(*ra, *rb); break;
         case VectorBinaryOp::Div: r = elementwise_divide(*ra, *rb); break;
     }
-    return as_vector(std::move(r), a.is_transposed());
+    return as_vector(std::move(r), row);
 }
 
 // Entry: diagonal_of (protocol: Adding Operations).

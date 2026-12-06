@@ -8,7 +8,7 @@ try:
 except ImportError:
     __version__ = "unknown"
 
-import os
+import os as _os
 
 # Thread pools: PyCauset's own (core/ParallelUtils.hpp), its OpenBLAS and NumPy's own bundled
 # OpenBLAS share the cores (the engine uses no OpenMP). By default OpenBLAS spins ~2^28 cycles
@@ -23,11 +23,11 @@ import sys as _sys
 # instead of 0.6 ms). Nothing can be changed in NumPy's library now. The Performance
 # Guide says how to avoid it; there is no import-time warning (it broke `-W error` for the usual
 # import order). `_numpy_imported_first` records the case for diagnostics.
-_numpy_imported_first = "numpy" in _sys.modules and "OPENBLAS_THREAD_TIMEOUT" not in os.environ
+_numpy_imported_first = "numpy" in _sys.modules and "OPENBLAS_THREAD_TIMEOUT" not in _os.environ
 # 2^18 cycles (~0.1 ms): long enough to keep threads awake between the many small BLAS calls
 # inside one LAPACK factorization (at 2^4, qr / eigh / svd ran 2x slower), far shorter
 # than the default 2^28 (~0.1 s) whose spinning starved the other pool (8 ms -> 28 ms).
-os.environ.setdefault("OPENBLAS_THREAD_TIMEOUT", "18")
+_os.environ.setdefault("OPENBLAS_THREAD_TIMEOUT", "18")
 
 from ._internal import context as _context
 from ._internal.api import methods as _methods
@@ -217,7 +217,9 @@ def __dir__():
     # dir() lists a module's globals; the native names reached through __getattr__ above
     # (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) were missing from it, and
     # so from tab completion, although __all__ names them.
-    return sorted(set(globals()) | set(__all__))
+    # (Without the module's own imports: `annotations` (the __future__ feature) and `os` were
+    # listed as if public; VERIFY 191.)
+    return sorted((set(globals()) | set(__all__)) - {"annotations"})
 
 
 # Native symbols that are internal machinery, not public API. They stay reachable

@@ -365,6 +365,12 @@ inline bool operand_is_2d(const py::object& other) {
     return false;
 }
 
+// Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
+// result of a vector with it is a row (`v < w.T`, `v & w.T` were (n,); VERIFY 219).
+inline bool other_is_row(const py::object& other) {
+    return py::isinstance<VectorBase>(other) && other.cast<const VectorBase&>().is_transposed();
+}
+
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
 // unless broadcasting against a matrix makes more than one row (as comparisons). (None marked
 // the inversion: v | None, v ^ None and None & v of an integer vector returned ~v.)
@@ -384,7 +390,8 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n);
     // VERIFY 131, as the comparisons, 66).
     if (out->rows() != 1 || (!invert && operand_is_2d(other))) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
-    return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), a.is_transposed()).release()));
+    return py::cast(std::shared_ptr<VectorBase>(
+        pycauset::as_vector(std::move(out), a.is_transposed() || (!invert && other_is_row(other))).release()));
 }
 
 inline py::object vector_arith(const VectorBase& a, const py::object& other_in, Arith op, bool reflected) {
@@ -463,7 +470,8 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     }
     // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
     if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
-    return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out), v.is_transposed()).release()));
+    return py::cast(std::shared_ptr<VectorBase>(
+        pycauset::as_vector(std::move(out), v.is_transposed() || other_is_row(other)).release()));
 }
 
 // v[i], v[i] = x and `for x in v` through CPython's mapping and sequence slots

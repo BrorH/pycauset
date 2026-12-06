@@ -3879,3 +3879,16 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **Round 16** started on snap16 (3c3e3015): tester A (structural zeros in products and
   dtype-changing scalars, every class pair, core dtypes), tester B (random chains, thread
   counts, file-backed storage, save / load concurrency, error paths).
+- **219 (part)**: the function forms (`pc.add`, ..., `pc.bitwise_*`) take a 0-d array as a
+  scalar; a vector with a row vector is a row (VectorOps `binary_op` took the first operand's
+  orientation; the comparison and bitwise bindings too): `v + w.T`, `ndarray + v.T`, `v < w.T`.
+- **185 (part)**: `range` keys are integer arrays (NumPy's reading), a float slice is Python's TypeError.
+- **226 answered (maintainer)**: division by zero follows NumPy (no change; R1.md §8, Differences from NumPy). **227 (new)**: no RuntimeWarning on division by zero.
+- **Round 16, tester A** (structural zeros in products, dtype-changing scalars; about 55,000
+  cases, no crash): VERIFY 228-234. Fixed 229-232 (core, real dtypes): the matrix-vector rule
+  zeroes the matrix's own non-finite values too (inf x inf was nan); an inf factor view enters
+  products with its class (it was written out dense); a structured view with an inf factor is
+  written out before matvec in every dtype (float32 had no kept magnitudes, so the factor went
+  after the sum); the element-wise post-pass zeroes nan at every structural position. 228
+  (complex products) deferred under "complex infinities are not R1"; 233, 234 niche / class.
+  The shared scan is `nonfinite_entries` (LinearAlgebra.cpp).

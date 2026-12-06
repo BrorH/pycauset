@@ -10900,3 +10900,116 @@ def test_save_and_load_path_and_verify_errors_are_numpys(tmp_path):
         with pytest.raises(TypeError, match="verify"):
             pc.load(tmp_path / "a.pycauset", verify=bad)
     assert np.array_equal(np.asarray(pc.load(tmp_path / "a.pycauset", verify=np.False_)), [[1.0, 2.0]])
+
+
+def test_the_function_forms_take_a_zero_dimensional_array_as_the_operators_do():
+    # VERIFY 219 (route of 113): pc.add / subtract / multiply / divide / bitwise_* imported a 0-d
+    # ndarray as a matrix ("expects 2-D input, got 0-D"); the operators take it as a scalar.
+    M, Mi = pc.matrix([[1.0, 2.0]]), pc.matrix([[1, 6]])
+    k, ki = np.array(2.0), np.array(3)
+    for f, op in ((pc.add, operator.add), (pc.subtract, operator.sub), (pc.multiply, operator.mul),
+                  (pc.divide, operator.truediv)):
+        assert np.array_equal(np.asarray(f(M, k)), np.asarray(op(M, k)))
+        assert np.array_equal(np.asarray(f(k, M)), np.asarray(op(k, M)))
+    for f, op in ((pc.bitwise_and, operator.and_), (pc.bitwise_or, operator.or_), (pc.bitwise_xor, operator.xor)):
+        assert np.array_equal(np.asarray(f(Mi, ki)), np.asarray(op(Mi, ki)))
+    with pytest.raises(TypeError, match="at least one operand"):
+        pc.add(k, k)
+
+
+def test_a_row_vector_with_a_plain_one_broadcasts_to_a_row():
+    # VERIFY 219 (route of 116 / 179): `v + w.T`, `w - v.T` and `ndarray + v.T` were (n,): the
+    # orientation came from the first operand. NumPy: (n,) with (1, n) is (1, n).
+    v, w = pc.vector([1.0, 2.0, 3.0]), pc.vector([1.0, 0.5, 2.0])
+    a = np.array([1.0, 1.0, 1.0])
+    pairs = [(v, w.T), (v.T, w), (v.T, w.T), (a, v.T), (v.T, a), (v, w)]
+    for x, y in pairs:
+        X, Y = np.asarray(x), np.asarray(y)
+        for op in (operator.add, operator.sub, operator.mul, operator.truediv, operator.lt, operator.eq):
+            got, want = np.asarray(op(x, y)), op(X, Y)
+            assert got.shape == want.shape, (op, X.shape, Y.shape, got.shape)
+            np.testing.assert_array_equal(got, want)
+    vi, wi = pc.vector(np.array([1, 6, 3], np.int32)), pc.vector(np.array([3, 2, 1], np.int32))
+    for x, y in ((vi, wi.T), (vi.T, wi), (vi, wi)):
+        for op in (operator.and_, operator.or_, operator.xor):
+            got, want = np.asarray(op(x, y)), op(np.asarray(x), np.asarray(y))
+            assert got.shape == want.shape and np.array_equal(got, want), (op, got.shape, want.shape)
+    u = pc.unit_vector(6, 2) if hasattr(pc, "unit_vector") else None
+    if u is not None:
+        assert np.asarray(u + u.T).shape == (1, 6)
+
+
+def test_dir_of_the_package_lists_no_imported_helpers():
+    # VERIFY 191: dir(pc) listed `annotations` (the __future__ feature) and `os`.
+    names = dir(pc)
+    assert "annotations" not in names and "os" not in names
+    assert "set_num_threads" in names and "matrix" in names
+
+
+def test_a_range_key_is_an_integer_array_and_a_float_slice_a_type_error():
+    # VERIFY 185: v[range(3)] raised IndexError (NumPy: an integer array), v[slice(1.0, 3)]
+    # ValueError "Invalid slice" (NumPy: TypeError).
+    a = np.arange(12.0).reshape(3, 4)
+    M, v = pc.matrix(a), pc.vector(a[0])
+    assert np.array_equal(np.asarray(v[range(3)]), a[0][range(3)])
+    assert np.array_equal(np.asarray(M[range(2)]), a[range(2)])
+    assert np.array_equal(np.asarray(M[:, range(1, 4, 2)]), a[:, range(1, 4, 2)])
+    assert np.asarray(v[range(0)]).shape == (0,)
+    for X in (v, M):
+        with pytest.raises(TypeError):
+            X[slice(1.0, 3)]
+
+
+def test_round16_products_with_inf_skip_structural_zeros_and_keep_inf_times_inf():
+    # VERIFY 229: a matrix-vector term inf x inf was nan (the matrix's stored inf met the
+    # vector's zeroed entry): diag([inf, 1]) @ [inf, 1], (2 * M) @ v. 230: an inf factor view of a
+    # structured matrix entered products dense: (inf * D) @ (inf * D), matrix_power(inf * T, k).
+    # 231: float32 packed classes under an inf factor applied it after the sum. 232: element-wise,
+    # a strict triangle's diagonal against a diagonal holding inf / nan, and upper * lower.
+    inf, nan = np.inf, np.nan
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # 229
+        D = pc.diag(pc.vector([inf, 1.0]))
+        v = pc.vector([inf, 1.0])
+        assert np.array_equal(np.asarray(D @ v), [inf, 1.0]) and np.array_equal(np.asarray(v @ D), [inf, 1.0])
+        M = pc.matrix(np.array([[inf, 1.0], [1.0, 1.0]]))
+        assert np.array_equal(np.asarray((2 * M) @ v), [inf, inf])
+        assert np.array_equal(np.asarray((-M) @ v), [-inf, -inf])
+        assert np.array_equal(np.asarray(M @ (2 * v)), [inf, inf])
+        S = pc.symmetric(np.array([[inf, 1.0], [1.0, 1.0]]))
+        assert np.array_equal(np.asarray(S @ v), [inf, inf]) and np.array_equal(np.asarray(v @ S), [inf, inf])
+        # 230
+        D2 = pc.diag(pc.vector([1.0, -2.0]))
+        R = (inf * D2) @ (inf * D2)
+        assert type(R) is pc.DiagonalMatrix and np.array_equal(np.asarray(R), [[inf, 0.0], [0.0, inf]])
+        assert np.array_equal(np.asarray(pc.matrix_power(inf * D2, 3)), [[inf, 0.0], [0.0, -inf]])
+        T = pc.TriangularMatrix(2, dtype="float64", has_diagonal=False)
+        T[0, 1] = 1.0
+        R = (inf * T) @ (inf * T)
+        assert type(R) is pc.TriangularMatrix and np.array_equal(np.asarray(R), np.zeros((2, 2)))
+        Xi = pc.matrix(np.array([[1.0, 2.0], [inf, 4.0]]))
+        assert np.array_equal(np.asarray((inf * pc.diag(pc.vector([1.0, 2.0]))) @ Xi), [[inf, inf], [inf, inf]])
+        assert np.array_equal(np.asarray((inf * pc.identity(2)) @ Xi), [[inf, inf], [inf, inf]])
+        # 231
+        for dt in ("float32", "float64"):
+            U = pc.TriangularMatrix(2, dtype=dt, has_diagonal=True)
+            U[0, 0], U[0, 1], U[1, 1] = 1, -1, 1
+            w = pc.vector([1.0, 2.0])
+            np.testing.assert_array_equal(np.asarray((inf * U) @ w), [nan, inf])
+            np.testing.assert_array_equal(np.asarray(w @ (inf * U)), [inf, nan])
+            Sy = pc.symmetric(np.array([[1.0, -1.0], [-1.0, 1.0]], dtype=dt))
+            np.testing.assert_array_equal(np.asarray((inf * Sy) @ w), [nan, nan])
+        # 232
+        T3 = pc.TriangularMatrix(2, dtype="float64", has_diagonal=False)
+        T3[0, 1] = 3.0
+        C = pc.causal_matrix(np.array([[False, True], [False, False]]))
+        for X in (T3, C):
+            for Y in (pc.diag(pc.vector([inf, nan])), nan * pc.identity(2)):
+                assert np.array_equal(np.asarray(X * Y), np.zeros((2, 2))), (type(X), type(Y))
+                assert np.array_equal(np.asarray(Y * X), np.zeros((2, 2)))
+        U = pc.TriangularMatrix(2, dtype="float64", has_diagonal=True)
+        U[0, 0], U[0, 1], U[1, 1] = inf, inf, nan
+        assert np.array_equal(np.asarray(U * T3.T), np.zeros((2, 2)))
+        Xd = pc.matrix(np.array([[inf, 1.0], [2.0, nan]]))
+        np.testing.assert_array_equal(np.asarray(T3 * Xd), [[0.0, 3.0], [0.0, 0.0]])

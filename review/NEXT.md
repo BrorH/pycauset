@@ -6,7 +6,7 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`).
-3. This file. 4. **`review/VERIFY.md`**: 226 findings with their state. 5. LOG.md, "Session
+3. This file. 4. **`review/VERIFY.md`**: 227 findings with their state. 5. LOG.md, "Session
    19", for the detail.
 
 ## 2. Where R1 stands
@@ -41,9 +41,12 @@ element-access timing test, inv's slowdown under the reserve. Python's `open()` 
 delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 
 ## 5. Questions for the maintainer
-- **226** (new): `T / 0.0` of a structured matrix is dense with nan in the empty part (0 / 0),
-  while `T * inf` keeps the class and the empty part 0. Is `/ 0` a product by inf for the zero
-  standard? Applied: no change.
+- **228**: complex products (`D @ X` with X complex holding inf, triangular / causal /
+  antisymmetric too) do not skip structural zeros (nan where 1 + 0j is right). Deferred under
+  "complex infinities are not R1" (R1.md §8); confirm, or the real rule's complex twin is
+  about a day's work.
+- **227**: division by zero gives NumPy's values but no RuntimeWarning (and ignores
+  `np.errstate`). Following NumPy (226's answer) means warning as NumPy does; or document it.
 - **128** (proposal in VERIFY), **94**, **77**: see their rows.
 - Decisions applied this session (the zero / infinity standard is in R1.md §8; the others
   are not yet): `v.T @ w.T` raises

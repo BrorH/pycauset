@@ -69,6 +69,8 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   even against `inf` or `nan`, on every route: `pc.diag(d) @ X` with `X[0, 1] = inf` is `inf`
   in row 0 only, where NumPy's product of the exported arrays has `nan` in every other row of
   column 1. A stored zero follows NumPy: a causal matrix's False entries times `inf` give `nan`.
+  Division is not a product here: `T / 0.0` is NumPy's quotient everywhere (`inf`, and `nan`
+  for 0 / 0, the empty part included) and a dense result.
 * **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not

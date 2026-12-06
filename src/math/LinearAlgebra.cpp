@@ -97,6 +97,57 @@ bool is_identity(const MatrixBase& m) {
 
 // --- Matrix Operations ---
 
+namespace {
+// Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
+// triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
+// Decided once per operand; at(i, j) is the per-element test.
+struct StructuralRule {
+    enum Kind { None, OffDiagonal, Diagonal, Triangle } kind = None;
+    bool transposed = false, with_diagonal = false;
+    explicit StructuralRule(const MatrixBase& m) {
+        switch (m.get_structure()) {
+        case Structure::DIAGONAL:
+        case Structure::IDENTITY:
+            kind = OffDiagonal;
+            break;
+        case Structure::ANTISYMMETRIC:
+            kind = Diagonal;
+            break;
+        case Structure::TRIANGULAR:
+            if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m)) {
+                kind = Triangle;
+                transposed = m.is_transposed();
+                with_diagonal = t->has_diagonal();
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    bool at(uint64_t i, uint64_t j) const {
+        switch (kind) {
+        case OffDiagonal:
+            return i != j;
+        case Diagonal:
+            return i == j;
+        case Triangle: {
+            const uint64_t r = transposed ? j : i, c = transposed ? i : j;
+            return with_diagonal ? r > c : r >= c;
+        }
+        default:
+            return false;
+        }
+    }
+};
+
+// Whether m's view factor is inf or nan (a kernel that applies the factor after a sum is then
+// not the product of the view's values).
+bool factor_not_finite(const MatrixBase& m) {
+    const std::complex<double> f = m.get_scalar();
+    return !std::isfinite(f.real()) || !std::isfinite(f.imag());
+}
+}  // namespace
+
 // Structure rule: identity (+ - *) identity of one dtype is a scaled identity, O(1), for every
 // dtype whose result dtype is the operands' (bool + bool counts in int32: the general path).
 // The factor is the combined value of the two views: conj?(s_a) op conj?(s_b).
@@ -558,18 +609,40 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         case Ew::Mul: device->elementwise_multiply(xa, xb, *result); break;
         case Ew::Div: device->elementwise_divide(xa, xb, *result); break;
     }
-    // An antisymmetric operand's diagonal is a structural zero: its product with anything is 0
-    // (documented rule; Differences from NumPy). A dense result held 0 * inf = nan there (VERIFY
-    // 192; a triangular or diagonal result too). The kernel's other values at the diagonal are 0
-    // already, so only a nan is replaced (a signed zero the kernel wrote stays): O(min(rows, cols)).
-    if (op == Ew::Mul && (is_real_float_dtype(res_dtype) || is_complex_dtype(res_dtype)) &&
-        (a.get_structure() == Structure::ANTISYMMETRIC || b.get_structure() == Structure::ANTISYMMETRIC)) {
+    // A structural zero times anything is 0 (documented rule; Differences from NumPy), but a kernel
+    // reads it as a stored 0, so 0 * inf = nan where the other operand holds inf / nan: an
+    // antisymmetric operand's diagonal (VERIFY 192), a strict triangle's or causal matrix's
+    // diagonal against a diagonal or identity holding inf / nan (a diagonal result), and an
+    // upper times a lower triangle (a dense result, every structural position; VERIFY 232). The
+    // kernel's other values there are 0 already, so only a nan is replaced (a signed zero the
+    // kernel wrote stays). A structured result holds the operands' other zeros as its own.
+    if (op == Ew::Mul && (is_real_float_dtype(res_dtype) || is_complex_dtype(res_dtype))) {
+        const StructuralRule sra(a), srb(b);
+        auto shaped = [&](const MatrixBase& m) {
+            return m.rows() == result->rows() && m.cols() == result->cols() && !m.is_subview();
+        };
+        const bool ua = sra.kind != StructuralRule::None && shaped(a);
+        const bool ub = srb.kind != StructuralRule::None && shaped(b);
+        auto structural = [&](uint64_t i, uint64_t j) { return (ua && sra.at(i, j)) || (ub && srb.at(i, j)); };
         const uint64_t k = std::min(result->rows(), result->cols());
-        std::vector<std::complex<double>> d(k);
-        const bool bulk = k == 0 || read_diagonal(*result, d.data());
-        for (uint64_t i = 0; i < k; ++i) {
-            const std::complex<double> z = bulk ? d[i] : result->get_element_as_complex(i, i);
-            if (std::isnan(z.real()) || std::isnan(z.imag())) result->set_element_as_double(i, i, 0.0);
+        if ((ua || ub) && k > 0 && structural(0, 0)) {  // (the same rule at every diagonal position)
+            std::vector<std::complex<double>> d(k);
+            const bool bulk = read_diagonal(*result, d.data());
+            for (uint64_t i = 0; i < k; ++i) {
+                const std::complex<double> z = bulk ? d[i] : result->get_element_as_complex(i, i);
+                if (std::isnan(z.real()) || std::isnan(z.imag())) result->set_element_as_double(i, i, 0.0);
+            }
+        }
+        if (ua && ub && sra.kind == StructuralRule::Triangle && srb.kind == StructuralRule::Triangle &&
+            result->get_structure() == Structure::DENSE) {
+            const uint64_t rows = result->rows(), cols = result->cols();
+            std::vector<std::complex<double>> row(cols);
+            for (uint64_t i = 0; i < rows; ++i) {
+                if (!read_rows(*result, i, i + 1, row.data())) break;
+                for (uint64_t j = 0; j < cols; ++j)
+                    if ((std::isnan(row[j].real()) || std::isnan(row[j].imag())) && structural(i, j))
+                        result->set_element_as_double(i, j, 0.0);
+            }
         }
     }
     return result;
@@ -1535,48 +1608,43 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
 }
 
 namespace {
-// Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
-// triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
-// Decided once per operand; at(i, j) is the per-element test.
-struct StructuralRule {
-    enum Kind { None, OffDiagonal, Diagonal, Triangle } kind = None;
-    bool transposed = false, with_diagonal = false;
-    explicit StructuralRule(const MatrixBase& m) {
-        switch (m.get_structure()) {
-        case Structure::DIAGONAL:
-        case Structure::IDENTITY:
-            kind = OffDiagonal;
-            break;
-        case Structure::ANTISYMMETRIC:
-            kind = Diagonal;
-            break;
-        case Structure::TRIANGULAR:
-            if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m)) {
-                kind = Triangle;
-                transposed = m.is_transposed();
-                with_diagonal = t->has_diagonal();
-            }
-            break;
-        default:
-            break;
-        }
-    }
-    bool at(uint64_t i, uint64_t j) const {
-        switch (kind) {
-        case OffDiagonal:
-            return i != j;
-        case Diagonal:
-            return i == j;
-        case Triangle: {
-            const uint64_t r = transposed ? j : i, c = transposed ? i : j;
-            return with_diagonal ? r > c : r >= c;
-        }
-        default:
-            return false;
-        }
-    }
+
+
+// A non-finite value of an operand outside its structural zeros (logical coordinates, value).
+struct NonfiniteEntry {
+    uint64_t i, j;
+    double v;
 };
 
+// x's non-finite values outside its structural zeros, appended to `out`; false where the row
+// reader cannot read x. A real float x only (the others hold none). float64: the kept stored
+// magnitudes answer "none" without a scan after the first (stored_magnitudes); a diagonal or
+// identity by its diagonal.
+bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vector<NonfiniteEntry>& out) {
+    if (!is_real_float_dtype(x.get_data_type())) return true;
+    if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite) return true;
+    const uint64_t rows = x.rows(), cols = x.cols();
+    if (rows == 0 || cols == 0) return true;
+    if (rule.kind == StructuralRule::OffDiagonal) {
+        std::vector<double> d(std::min(rows, cols));
+        if (!read_diagonal(x, d.data())) return false;
+        for (uint64_t i = 0; i < d.size(); ++i)
+            if (!std::isfinite(d[i])) out.push_back({i, i, d[i]});
+        return true;
+    }
+    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
+    std::vector<double> buf(std::min(block, rows) * cols);
+    for (uint64_t i0 = 0; i0 < rows; i0 += block) {
+        const uint64_t i1 = std::min(rows, i0 + block);
+        if (!read_rows(x, i0, i1, buf.data())) return false;
+        for (uint64_t i = i0; i < i1; ++i) {
+            const double* p = buf.data() + (i - i0) * cols;
+            for (uint64_t j = 0; j < cols; ++j)
+                if (!std::isfinite(p[j]) && !rule.at(i, j)) out.push_back({i, j, p[j]});
+        }
+    }
+    return true;
+}
 
 template <typename T>
 bool add_nonfinite_terms(VectorBase& out, const std::vector<double>& extra, const std::vector<char>& hit) {
@@ -1615,7 +1683,19 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
     std::copy(xs.begin(), xs.end(), row->data());
     const auto v0 = as_vector(convert(*row, vd), v.is_transposed());
-    std::unique_ptr<VectorBase> out = left ? vector_matrix_multiply(*v0, m) : matrix_vector_multiply(m, *v0);
+    // The matrix's own non-finite values are 0 in the product too, and their terms added below:
+    // a stored inf times the vector's zeroed entry was nan (diag([inf, 1]) @ [inf, 1] gave
+    // [nan, 1]; (2 * M) @ v of a dense M too; VERIFY 229).
+    const StructuralRule rule(m);
+    std::vector<NonfiniteEntry> bad_m;
+    if (!nonfinite_entries(m, rule, bad_m)) bad_m.clear();
+    std::unique_ptr<MatrixBase> m0;
+    if (!bad_m.empty()) {
+        m0 = convert(m, md, Keep::Structure);  // its values, factor 1
+        for (const NonfiniteEntry& e : bad_m) m0->set_element_as_double(e.i, e.j, 0.0);
+    }
+    const MatrixBase& mz = m0 ? *m0 : m;
+    std::unique_ptr<VectorBase> out = left ? vector_matrix_multiply(*v0, mz) : matrix_vector_multiply(mz, *v0);
     const DataType rd = out->get_data_type();
     if (!is_real_float_dtype(rd)) return out;
     // Plain storage to patch (a result can be a view: v @ (-2 I) is -2 times the stored values).
@@ -1628,7 +1708,6 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     const uint64_t len = out->size();
     std::vector<double> extra(len, 0.0);
     std::vector<char> hit(len, 0);
-    const StructuralRule rule(m);
     for (uint64_t k : bad) {
         for (uint64_t r = 0; r < len; ++r) {
             const uint64_t i = left ? k : r, j = left ? r : k;
@@ -1636,6 +1715,13 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
             extra[r] += m.get_element_as_double(i, j) * x[k];
             hit[r] = 1;
         }
+    }
+    // The matrix's non-finite terms against a finite entry (the others are counted above).
+    for (const NonfiniteEntry& e : bad_m) {
+        const uint64_t k = left ? e.i : e.j, r = left ? e.j : e.i;
+        if (!std::isfinite(x[k])) continue;
+        extra[r] += e.v * x[k];
+        hit[r] = 1;
     }
     add_nonfinite_terms<double>(*out, extra, hit) || add_nonfinite_terms<float>(*out, extra, hit) ||
         add_nonfinite_terms<float16_t>(*out, extra, hit);
@@ -1670,8 +1756,12 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     // A structured view whose factor takes its values out of range (T * inf: nan at its stored
     // zeros, 0 at the structural ones; row sums were inf where the values give nan): its values
     // first, class kept (VERIFY 195; dense views: dense_gemv_rule).
-    if (m.get_structure() != Structure::DENSE && !m.is_subview() && view_leaves_range(m))
-        return matrix_vector_multiply(*convert(m, m.get_data_type(), Keep::Structure), v);
+    // An inf / nan factor too, whatever the dtype (the kept magnitudes answer for float64 only:
+    // float32 (inf * T) @ v applied inf after the sum, -inf where the values give nan; VERIFY 231).
+    if (m.get_structure() != Structure::DENSE && !m.is_subview() && (view_leaves_range(m) || factor_not_finite(m))) {
+        auto w = convert(m, m.get_data_type(), Keep::Structure);
+        if (!factor_not_finite(*w)) return matrix_vector_multiply(*w, v);
+    }
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto out = closure_int_matvec(m, v)) return out;
@@ -1769,9 +1859,9 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     }
     // A structured view whose factor takes its values out of range: its values first (as
     // matrix_vector_multiply; column sums of T * inf, VERIFY 195).
-    if (m.get_structure() != Structure::DENSE && !m.is_subview() && view_leaves_range(m)) {
-        auto out = vector_matrix_multiply(v, *convert(m, m.get_data_type(), Keep::Structure));
-        return out;
+    if (m.get_structure() != Structure::DENSE && !m.is_subview() && (view_leaves_range(m) || factor_not_finite(m))) {
+        auto w = convert(m, m.get_data_type(), Keep::Structure);
+        if (!factor_not_finite(*w)) return vector_matrix_multiply(v, *w);
     }
     // Dense float / complex: v @ M = M^T v, one ?gemv on the transposed view (O(1)).
     if (m.get_structure() == Structure::DENSE && !m.is_subview() && lazy_float(m.get_data_type()) &&
@@ -2296,37 +2386,9 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
     if (m == 0 || inner == 0 || n == 0) return nullptr;
     if (!is_real_float_dtype(promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype)) return nullptr;
 
-    struct Entry {
-        uint64_t i, j;
-        double v;
-    };
-    // x's non-finite values outside its structural zeros (logical coordinates and values).
-    auto scan = [](const MatrixBase& x, const StructuralRule& rule, std::vector<Entry>& out) -> bool {
-        if (!is_real_float_dtype(x.get_data_type())) return true;
-        if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite) return true;
-        const uint64_t rows = x.rows(), cols = x.cols();
-        if (rule.kind == StructuralRule::OffDiagonal) {
-            std::vector<double> d(std::min(rows, cols));
-            if (!read_diagonal(x, d.data())) return false;
-            for (uint64_t i = 0; i < d.size(); ++i)
-                if (!std::isfinite(d[i])) out.push_back({i, i, d[i]});
-            return true;
-        }
-        const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
-        std::vector<double> buf(std::min(block, rows) * cols);
-        for (uint64_t i0 = 0; i0 < rows; i0 += block) {
-            const uint64_t i1 = std::min(rows, i0 + block);
-            if (!read_rows(x, i0, i1, buf.data())) return false;
-            for (uint64_t i = i0; i < i1; ++i) {
-                const double* p = buf.data() + (i - i0) * cols;
-                for (uint64_t j = 0; j < cols; ++j)
-                    if (!std::isfinite(p[j]) && !rule.at(i, j)) out.push_back({i, j, p[j]});
-            }
-        }
-        return true;
-    };
+    using Entry = NonfiniteEntry;
     std::vector<Entry> bad_a, bad_b;
-    if (!scan(a, ra, bad_a) || !scan(b, rb, bad_b)) return nullptr;
+    if (!nonfinite_entries(a, ra, bad_a) || !nonfinite_entries(b, rb, bad_b)) return nullptr;
     if (bad_a.empty() && bad_b.empty()) return nullptr;
 
     // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries
@@ -2411,8 +2473,24 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         auto finite = [](std::complex<double> s) { return std::isfinite(s.real()) && std::isfinite(s.imag()); };
         const bool fa = finite(a.get_scalar()), fb = finite(b.get_scalar());
         if (!fa || !fb) {
-            const std::unique_ptr<MatrixBase> wa = fa ? nullptr : write_out(a);
-            const std::unique_ptr<MatrixBase> wb = fb ? nullptr : write_out(b);
+            // With its class: written out dense, a diagonal's or triangle's structural zeros
+            // became stored ones, so (inf * D) @ (inf * D) and matrix_power(inf * T, k) had nan
+            // where they are 0, and a dense class (VERIFY 230).
+            // (An identity keeps its factor through the conversion: a square real one becomes the
+            // diagonal of its value, anything else dense.)
+            auto written = [&finite](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
+                if (m.get_structure() != Structure::IDENTITY) {
+                    auto w = convert(m, m.get_data_type(), Keep::Structure);
+                    return finite(w->get_scalar()) ? std::move(w) : write_out(m);  // (never the same view again)
+                }
+                if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return write_out(m);
+                auto d = ObjectFactory::create_matrix(m.rows(), m.cols(), m.get_data_type(), Structure::DIAGONAL, "");
+                const double val = m.rows() > 0 ? m.get_element_as_double(0, 0) : 0.0;
+                for (uint64_t i = 0; i < m.rows(); ++i) d->set_element_as_double(i, i, val);
+                return d;
+            };
+            const std::unique_ptr<MatrixBase> wa = fa ? nullptr : written(a);
+            const std::unique_ptr<MatrixBase> wb = fb ? nullptr : written(b);
             return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
         }
         if (composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))

@@ -136,6 +136,11 @@ def elementwise(op: Any, a: Any, b: Any, name: str, *, deps: OpsDeps) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
     `pc.divide(ndarray, ndarray)` computed in NumPy and returned an ndarray."""
+    # A 0-d array is its NumPy scalar, as for the operators (it was imported as a matrix:
+    # "expects 2-D input, got 0-D"; VERIFY 219).
+    np_ = deps.np_module
+    a = a[()] if isinstance(a, np_.ndarray) and a.ndim == 0 else a
+    b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
     if _is_scalar(a, deps) and _is_scalar(b, deps):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
     if _is_block(a) or _is_block(b):

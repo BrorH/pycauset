@@ -211,6 +211,10 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // So is a tuple inside a key (M[(0, 1), (1, 2)]) and a PyCauset vector (an integer one, or a
     // bool mask), as NumPy takes arrays.
     const bool sequence = PyList_Check(obj.ptr()) || PyTuple_Check(obj.ptr());
+    // A range is an integer array too, as NumPy reads it (v[range(3)] raised IndexError; VERIFY 185).
+    // (int64 also for an empty range, which numpy.asarray makes float64.)
+    if (PyRange_Check(obj.ptr()))
+        return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj, "int64")), dim);
     if (sequence || py::isinstance<VectorBase>(obj)) {
         if (sequence && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
         if (sequence)
@@ -223,6 +227,9 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
         py::slice s = obj.cast<py::slice>();
         py::ssize_t start, stop, step, slicelength;
         if (!s.compute(static_cast<py::ssize_t>(dim), &start, &stop, &step, &slicelength)) {
+            // Python's own error (slice(1.0, 3): TypeError, as NumPy; it was ValueError "Invalid
+            // slice"; VERIFY 185).
+            if (PyErr_Occurred()) throw py::error_already_set();
             throw py::value_error("Invalid slice");
         }
         return SliceInfo{false, false, 0, start, step, static_cast<uint64_t>(slicelength), {}};
