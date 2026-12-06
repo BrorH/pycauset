@@ -3833,3 +3833,30 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
 - **220 on Windows**: the exit half does not reproduce (a daemon thread looping `pc.solve` and
   `A @ A` at n = 1500, main exits after 0.3 s: 5 of 5 runs end in 1 s). Fork is POSIX only.
   Stays open for the Linux machine (the pool's fork handlers and exit-time join).
+- **198**: three causes. (1) The scalar kernels kept a triangle / diagonal / antisymmetric class
+  only where `0 op s` is 0 (`preserves_zero`), so `* inf` / `* nan` with a dtype change went
+  dense (the dtype-keeping float views stayed triangular): `keeps_structural_zeros` (a product
+  always) at the kernel sites and in `bit_scale_view` (C * inf: cells inf and nan, the empty
+  part 0). The `C - C.T` closure views keep `preserves_zero` (their zero cell would put nan on
+  the antisymmetric diagonal). (2) The half-result branch widened a real operand to complex128
+  (`in == FLOAT16 ? FLOAT64 : COMPLEX_FLOAT64`): an int8 triangle / np.float16(-7) went dense.
+  (3) A structured half operand into a wider result had no typed reader: widened to its
+  compute dtype first. Found on the way: `T / 0.0` (226, a question) and that float64 *
+  np.float32 is float32 by PyCauset's documented rule (warned), not a defect.
+- **Compile cost lead**: each ScalarKernels unit is one result type against every source dtype
+  and class; reading sources through the wide row reader in tiles would cut the source side
+  from ~12 types to 3 (after R1; needs timing).
+- **196**: a closure or cast view after a write is materialized, but the scalar kernels read no
+  view class, so `S - 1`, `2.5 * S`, `A / -1.0` of a written-into `C + C.T` / `C - C.T` went
+  dense: scalar_op now runs on the view's packed copy (the unmaterialized route already did).
+- **`test_closures` `C*inf`**: expected dense ("0 * inf is nan below the diagonal"), the rule
+  before R1.md §8's zero standard; now the triangular view, as eager.
+- **203, 206, 207, 208** (tester P's one-liners): Myrheim-Meyer's f(d) in logarithms (dmax >= 115
+  overflowed) and finite bounds; `compute_k` takes real numbers only; the plotters re-raise the
+  export guard's MemoryError with a plot's advice; `MinkowskiDiamond` equality by dimension.
+  **209** deferred with 49 (dimensions above ~12).
+- **202** (docs): `validate=False` trusts the matrix; the page now says results on a non-order
+  are not defined. **204**: `max_relations` checked as `max_points`, None draws all. **205**: the
+  causet API's raw messages in its own words (a diamond past int, the spacetime class, plots of
+  a matrix, 2-D points, malformed poset relations); `causal_matrix(-1)` keeps NumPy's wording.
+  **224**: `save(A, "")` FileNotFoundError, `load(dir)` IsADirectoryError, `verify` a bool.

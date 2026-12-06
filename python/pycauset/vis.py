@@ -40,7 +40,14 @@ def _engine_subset(causet: CausalSet, indices) -> np.ndarray:
     C = causet.C
     if indices is not None:
         C = C[list(indices)][:, list(indices)]
-    return np.asarray(C).astype(bool, copy=False)
+    try:
+        return np.asarray(C).astype(bool, copy=False)
+    except MemoryError as e:
+        # The export guard's advice (allow_huge through to_numpy) is no option a plot takes
+        # (VERIFY 207): the plot's own ones.
+        size = str(e).split("; pass allow_huge")[0]
+        raise MemoryError(f"{size}: plot a subset (max_points=...), or raise the ceiling with "
+                          "pycauset.set_export_max_bytes") from None
 
 
 def _subset(n: int, max_points: int | None, force: bool, kind: str):
@@ -67,6 +74,15 @@ def _subset(n: int, max_points: int | None, force: bool, kind: str):
         PyCausetPerformanceWarning,
     )
     return indices, note
+
+
+def _check_causet(causet, kind: str) -> None:
+    """A CausalSet: a matrix or an array reached "object has no attribute 'n'" (VERIFY 205)."""
+    from .causet import CausalSet
+
+    if not isinstance(causet, CausalSet):
+        raise TypeError(f"{kind} takes a CausalSet, not {type(causet).__name__} "
+                        "(a causal matrix C becomes one with pycauset.causet(matrix=C))")
 
 
 def _check_plotly():
@@ -139,7 +155,7 @@ def plot_embedding(
     title: str | None = None,
     marker_size: int = 2,
     show_relations: bool = False,
-    max_relations: int = 20000
+    max_relations: int | None = 20000
 ):
     """Visualize the spacetime embedding of the Causal Set.
 
@@ -151,9 +167,18 @@ def plot_embedding(
     ``A < B`` among the plotted points (the full relation, not just the Hasse
     links). This materialises the dense causal matrix, so it is intended for
     small/medium causets; if there are more than ``max_relations`` pairs, a seeded
-    random subset of them is drawn with a warning.
+    random subset of them is drawn with a warning (``max_relations=None`` draws all).
     """
     _check_plotly()
+    _check_causet(causet, "plot_embedding")
+    # As max_points: an integer >= 0, or None for all (-1, 2.5 and True reached NumPy's errors,
+    # None a comparison TypeError; VERIFY 204).
+    if max_relations is not None and (isinstance(max_relations, (bool, np.bool_)) or
+                                      not hasattr(max_relations, "__index__")):
+        raise TypeError(f"max_relations must be an integer or None, not {type(max_relations).__name__} "
+                        f"({max_relations!r})")
+    if max_relations is not None and max_relations < 0:
+        raise ValueError(f"max_relations must not be negative, got {max_relations}")
 
     n = causet.n
     indices, note = _subset(n, max_points, force, "plot_embedding")
@@ -192,7 +217,7 @@ def plot_embedding(
         # Strictly upper triangular already (time-labelled, and the selection keeps the order).
         src, dst = np.nonzero(_engine_subset(causet, elements))
         src, dst = np.asarray(points)[src], np.asarray(points)[dst]
-        if len(src) > max_relations:
+        if max_relations is not None and len(src) > max_relations:
             _warn(
                 f"plot_embedding: {len(src)} causal pairs exceed "
                 f"max_relations={max_relations}; drawing a seeded random subset.",
@@ -300,6 +325,7 @@ def plot_hasse(
     Dimensions beyond 3 are shown as the first three axes with a warning.
     """
     _check_plotly()
+    _check_causet(causet, "plot_hasse")
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
 
@@ -423,6 +449,7 @@ def plot_causal_matrix(
     gradient.
     """
     _check_plotly()
+    _check_causet(causet, "plot_causal_matrix")
 
     indices, note = _subset(causet.n, max_points, force, "plot_causal_matrix")
     matrix_data = _engine_subset(causet, indices).view(np.uint8)  # 1 byte per cell (it was int64)

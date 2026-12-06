@@ -320,7 +320,9 @@ CAST_EXPRS = {
     "(0.5*C)*4": (lambda c: (0.5 * c) * 4, True),
     "(C*0.1)*3": (lambda c: (c * 0.1) * 3, True),
     "C*-0.0": (lambda c: c * -0.0, True),
-    "C*inf": (lambda c: c * INF, False),  # 0 * inf is nan below the diagonal: dense, as eager
+    # Below the diagonal a structural zero (R1.md §8: 0 times inf is 0 there): the view,
+    # triangular as eager; a stored False times inf is nan (VERIFY 198).
+    "C*inf": (lambda c: c * INF, True),
     "C/0": (lambda c: c / 0, False),
     "(2*C)+1": (lambda c: (2 * c) + 1, False),
     "(0.5*C)-1": (lambda c: (0.5 * c) - 1, False),

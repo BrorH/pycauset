@@ -80,6 +80,14 @@ inline bool preserves_zero(ScalarOpKind op, const ScalarArg& s) {
     return false;
 }
 
+// Does `A op s` keep A's class (its structural zeros stay 0)? A structural zero times anything is
+// 0 (R1.md §8; ViewValue.hpp's structural_zero), so a product always does, inf and nan factors
+// included: int32 T * inf and causal C * inf were dense, the float64 views T * inf triangular
+// (VERIFY 198). Other operations: where 0 op s is 0.
+inline bool keeps_structural_zeros(ScalarOpKind op, const ScalarArg& s) {
+    return op == ScalarOpKind::Mul || preserves_zero(op, s);
+}
+
 // Scalar converted to the result element type R (range already checked for ints).
 template <typename R>
 R scalar_as(const ScalarArg& s) {
@@ -365,7 +373,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // Triangular results for every element type (each has a Python class since the structure
     // classes; complex: they became dense, e.g. 1j * C).
     constexpr bool tri_capable = true;
-    if constexpr (tri_capable) if (keep_structure && triangular_in && preserves_zero(op, s)) {
+    if constexpr (tri_capable) if (keep_structure && triangular_in && keeps_structural_zeros(op, s)) {
         auto out = std::make_unique<TriangularMatrix<R>>(rows, std::string(), has_diag);
         const bool lower = a.is_transposed();
         out->set_transposed(lower);
@@ -437,7 +445,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // found by the lazy / eager class sweep). Square sources only: a DiagonalMatrix is n x n, and
     // a rectangular identity came out as a square diagonal of order `rows` (the wrong shape); it
     // takes the dense path below.
-    if constexpr (is_diagonal_src_v<Src>) if (keep_structure && preserves_zero(op, s) && rows == cols) {
+    if constexpr (is_diagonal_src_v<Src>) if (keep_structure && keeps_structural_zeros(op, s) && rows == cols) {
         auto out = std::make_unique<DiagonalMatrix<R>>(rows, std::string());
         const uint64_t n = std::min(rows, cols);
         for (uint64_t i = 0; i < n; ++i) out->set_diagonal(i, apply<R>(op, convert_in<R>(read(i, i)), sv));
@@ -459,7 +467,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     if constexpr (is_symmetric_src_v<Src>) if (keep_structure && (real_case || a.get_structure() == Structure::SYMMETRIC ||
                                                                   a.get_structure() == Structure::ANTISYMMETRIC)) {
         const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
-        if (!anti || preserves_zero(op, s)) {
+        if (!anti || keeps_structural_zeros(op, s)) {
             // Same element type and no view (a transposed antisymmetric matrix is negated):
             // the op over the packed storage, one element each (it went through get / set). It
             // writes every byte (row padding included), so the result is not zeroed first (a
@@ -826,7 +834,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     const Structure st = a.get_structure();
     const bool structural = st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY;
     const bool nonfinite = !std::isfinite(sc.real()) || !std::isfinite(sc.imag());
-    const bool dense_out = !(keep_structure && preserves_zero(op, s));
+    const bool dense_out = !(keep_structure && keeps_structural_zeros(op, s));
     const bool plain = (structural && nonfinite && dense_out) ? false
                      : sc == std::complex<double>(1.0, 0.0) ? (!a.is_conjugated() || !is_complex_dtype(dt))
                      : is_int_dtype(dt) ? scalar::is_exact_int_factor(sc)
@@ -925,7 +933,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
     // Only where the result is packed: run's dense fallback reads the antisymmetric diagonal as
     // stored 0 times the factor (-0.0 for a transposed one), the generic reader as +0.0.
     if constexpr (!(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>)) {
-        if (keep_structure && (a.get_structure() == Structure::SYMMETRIC || preserves_zero(op, s))) {
+        if (keep_structure && (a.get_structure() == Structure::SYMMETRIC || keeps_structural_zeros(op, s))) {
             if (auto* m = dynamic_cast<const SymmetricMatrix<double>*>(&a); m && plain)
                 return run<R, double>(*m, a, op, s, false, false, keep_structure);
             if (auto* m = dynamic_cast<const SymmetricMatrix<float>*>(&a); m && plain)

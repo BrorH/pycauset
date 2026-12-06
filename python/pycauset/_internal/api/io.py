@@ -1,6 +1,7 @@
 """Files and NumPy: save / load, the .npy / .npz helpers, convert_file, to_numpy and its size guard."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
@@ -159,6 +160,9 @@ def save(obj: Any, path: str | Path) -> None:
     load : read it back
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
+    if isinstance(path, (str, os.PathLike)) and os.fspath(path) == "":
+        # Path("") is "." (the working directory): OSError EBUSY from the rename (VERIFY 224).
+        raise FileNotFoundError(2, "No such file or directory", "")
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
     with _debug_time(f"save -> {path}"):
@@ -202,6 +206,10 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
     ValueError
         The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not
         match its checksum, or it has none (written by an earlier build).
+    FileNotFoundError, IsADirectoryError
+        No such file; `path` is a directory.
+    TypeError
+        `verify` is not a bool.
 
     Notes
     -----
@@ -223,9 +231,13 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
     save : write a file
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
+    if not isinstance(verify, (bool, _np.bool_)):  # "no" was accepted, and verified (VERIFY 224)
+        raise TypeError(f"load: verify must be True or False, not {type(verify).__name__} ({verify!r})")
+    if isinstance(path, (str, os.PathLike)) and os.path.isdir(path):  # "unsupported file format"
+        raise IsADirectoryError(21, "Is a directory", os.fspath(path))
     _debug(f"load {path}")
     with _debug_time(f"load <- {path}"):
-        return _persistence.load(path, deps=_PERSISTENCE_DEPS, verify=verify)
+        return _persistence.load(path, deps=_PERSISTENCE_DEPS, verify=bool(verify))
 
 
 def _array_to_pycauset(arr: Any) -> Any:

@@ -304,12 +304,13 @@ static std::unique_ptr<MatrixBase> closure_scalar_view_complex(const BitClosureM
 // k * C and C / k for a bit triangular C (a causal matrix), int32 or float64 result: a cast view
 // over C's bits, and a real scalar times or divided by such a
 // view. As closure_scalar_view: the two cell values are the eager packed result's, the
-// operation applied with `apply` to the eager stored values. Only operations that keep 0 at 0
-// (the eager result is triangular only then). nullptr: compute the eager way.
+// operation applied with `apply` to the eager stored values (C * inf: inf and False * inf = nan,
+// the empty part the structural 0). Only operations that keep the structural zeros (the eager
+// result is triangular only then). nullptr: compute the eager way.
 static std::unique_ptr<MatrixBase> bit_scale_view(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
     const bool int_out = out == DataType::INT8 || out == DataType::INT16 || out == DataType::INT32;
     if (!lazy_enabled().load() || (!int_out && out != DataType::FLOAT64)) return nullptr;
-    if ((op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) || !preserves_zero(op, s) || a.is_subview()) return nullptr;
+    if ((op != ScalarOpKind::Mul && op != ScalarOpKind::TrueDiv) || !keeps_structural_zeros(op, s) || a.is_subview()) return nullptr;
     const uint64_t n = a.rows();
     auto make = [&](auto one, auto zero, const std::shared_ptr<MemoryMapper>& mapper, bool bits_diag,
                     std::optional<decltype(one)> shift = std::nullopt) -> std::unique_ptr<MatrixBase> {
@@ -1078,6 +1079,12 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     if (in == DataType::BIT) {
         if (auto view = bit_scale_view(a, op, s, out)) return view;
     }
+    // A closure or cast view after a write (its values materialized): the materialized class's
+    // paths. The kernels have no reader of the view classes: S - 1, 2.5 * S and A / -1.0 of a
+    // written-into C + C^T / C - C^T were dense, the eager (packed) operand's results symmetric /
+    // antisymmetric (VERIFY 196).
+    if (const auto* bv = dynamic_cast<const BitView*>(&a); bv && bv->is_materialized())
+        return scalar_op(*bv->materialized_copy(), op, s);
     if (const auto* bv = dynamic_cast<const BitView*>(&a); bv && !bv->is_materialized()) {
         const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
         if (auto view = cl ? closure_scalar_view(*cl, op, s, out) : bit_scale_view(a, op, s, out)) return view;
@@ -1156,7 +1163,9 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
             a.rows() == a.cols() && a.rows() > 0) {
             // The operand widened first (exact; the structured kernels read no half storage).
             const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
-            const DataType win = in == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+            // (A real operand widens to float64: an int8 triangle / np.float16(-7) went through
+            // complex128 and came out dense, VERIFY 198.)
+            const DataType win = is_complex_dtype(in) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
             std::unique_ptr<MatrixBase> wa;
             if (sa == Structure::IDENTITY) {  // stores nothing: the same identity, its (rounded) value as the factor
                 wa = ObjectFactory::create_matrix(a.rows(), a.cols(), win, Structure::IDENTITY, "");
@@ -1174,6 +1183,12 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
         return convert(*run_exact(a, wide, op, s), out, Keep::Structure);
     }
+    // A structured half operand into a wider result (float16 T * np.float32(2)): the kernels have
+    // no typed half reader for the classes, and the generic route wrote a dense result (VERIFY
+    // 198). The operand in its compute dtype first (exact), class kept.
+    if ((in == DataType::FLOAT16 || in == DataType::COMPLEX_FLOAT16) && a.get_structure() != Structure::DENSE &&
+        a.get_structure() != Structure::IDENTITY && !a.is_subview())
+        return run_exact(*convert(a, compute_dtype(in), Keep::Structure), out, op, s);
     return run_exact(a, out, op, s);
 }
 

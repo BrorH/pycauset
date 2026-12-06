@@ -618,7 +618,9 @@ def causet(
         not apply.
     validate : bool
         With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
-        transitive; O(n^3) bit operations). False trusts it.
+        transitive; O(n^3) bit operations). False trusts it: on a matrix that is not an order
+        the results are not defined (`longest_chain` and `layers` assume transitivity and can
+        return a chain `is_chain` rejects; `links` raises ValueError).
 
     Returns
     -------

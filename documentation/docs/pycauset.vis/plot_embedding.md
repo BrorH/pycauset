@@ -8,7 +8,7 @@ pycauset.vis.plot_embedding(
     title: str = None,
     marker_size: int = 2,
     show_relations: bool = False,
-    max_relations: int = 20000
+    max_relations: int | None = 20000
 ) -> plotly.graph_objects.Figure
 ```
 
@@ -25,8 +25,9 @@ Visualize the spacetime embedding of a causal set.
     among the plotted points (the whole relation, not just the links). The pairs come from the
     points' causal sub-matrix, selected in the engine; above 5,000 plotted points they are drawn
     among a seeded random 5,000 of them, with a warning.
-*   **max_relations** (*int*, optional): Draw at most this many pairs (a seeded random subset
-    beyond, with a warning). Defaults to 20000.
+*   **max_relations** (*int or None*, optional): Draw at most this many pairs (a seeded random
+    subset beyond, with a warning); `None` draws all. Defaults to 20000. Not an integer:
+    `TypeError`; negative: `ValueError`.
 
 The causal set needs coordinates: a sprinkled one. A causal set built from a matrix has none
 (`ValueError`); plot its matrix with `plot_causal_matrix`.

@@ -205,6 +205,8 @@ class CausalSet:
             self._seed = _resolve_seed(seed)
 
         # --- Spacetime Setup ---
+        if isinstance(spacetime, type):  # the class: "missing 1 required positional argument: 'self'" (VERIFY 205)
+            raise TypeError(f"spacetime must be a spacetime, such as {spacetime.__name__}(4), not the class")
         self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
 
         # --- N / Density Setup ---
@@ -437,13 +439,17 @@ class CausalSet:
         import math
 
         def fraction(d):
-            return math.gamma(d + 1) * math.gamma(d / 2) / (2.0 * math.gamma(3 * d / 2))
+            # In logarithms: gamma(3d/2) overflowed from d = 115 ("math range error"; f -> 0, so a
+            # large dmax is a fair call, VERIFY 203).
+            return math.exp(math.lgamma(d + 1) + math.lgamma(d / 2) - math.lgamma(3 * d / 2)) / 2.0
 
         for name, b in (("dmin", dmin), ("dmax", dmax)):  # float('1') took a string
             if isinstance(b, (bool, _np.bool_)) or not isinstance(b, numbers.Real):
                 raise TypeError(
                     f"myrheim_meyer_dimension: {name} must be a real number, not {type(b).__name__} ({b!r})")
         lo, hi = float(dmin), float(dmax)
+        if not (math.isfinite(lo) and math.isfinite(hi)):  # inf gave "fraction nan"
+            raise ValueError(f"myrheim_meyer_dimension: dmin and dmax must be finite, got dmin={dmin}, dmax={dmax}")
         if not 0.0 < lo < hi:
             raise ValueError(f"myrheim_meyer_dimension: need 0 < dmin < dmax, got dmin={dmin}, dmax={dmax}")
         if self._n < 2:
@@ -455,7 +461,7 @@ class CausalSet:
                 f"dmin={dmin} (fraction {fraction(lo):.6g}) and dmax={dmax} (fraction {fraction(hi):.6g})")
         for _ in range(200):
             mid = (lo + hi) / 2.0
-            fmid = math.gamma(mid + 1) * math.gamma(mid / 2) / (2.0 * math.gamma(3 * mid / 2))
+            fmid = fraction(mid)
             if fmid > f:
                 lo = mid
             else:

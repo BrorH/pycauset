@@ -35,10 +35,22 @@ class MinkowskiDiamond:
             raise TypeError(
                 f"MinkowskiDiamond: dimension must be an integer, not {type(dimension).__name__} "
                 f"({dimension!r})") from None
+        if dimension >= 2**31:  # past the engine's int: pybind11's signature dump (VERIFY 205)
+            raise ValueError(f"MinkowskiDiamond: dimension {dimension} is too large")
         self._native = _native._MinkowskiDiamond(dimension)
 
     def dimension(self) -> int:
         return self._native.dimension()
+
+    # Equal when the same region: a loaded set's `spacetime` compared unequal to the original's
+    # (identity; VERIFY 208).
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.dimension() == other.dimension()
+
+    def __hash__(self) -> int:
+        return hash((type(self).__name__, self.dimension()))
 
     def volume(self) -> float:
         """Spacetime volume of the diamond (1/2 in d = 2)."""
@@ -47,7 +59,10 @@ class MinkowskiDiamond:
     def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
         """True when point `u` is in the causal past of point `v`. Both are points of the region:
         `dimension()` coordinates each (t first); ValueError otherwise."""
-        pu, pv = list(map(float, u)), list(map(float, v))
+        pu, pv = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
+        if pu.ndim != 1 or pv.ndim != 1:  # 2-D input: "only 0-dimensional arrays ..." (VERIFY 205)
+            raise ValueError(f"is_causal: a point is a sequence of coordinates (1-D), got {pu.ndim}-D and {pv.ndim}-D")
+        pu, pv = pu.tolist(), pv.tolist()
         d = self.dimension()
         if len(pu) != d or len(pv) != d:  # 2-vectors in a 3D diamond were compared
             raise ValueError(

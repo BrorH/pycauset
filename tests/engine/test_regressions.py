@@ -10768,3 +10768,135 @@ def test_a_symmetric_closures_zero_diagonal_is_a_stored_value_in_products():
         want = np.asarray(A).astype(float) * ET
         np.fill_diagonal(want, 0.0)
         np.testing.assert_array_equal(np.asarray(A * T), want)
+
+
+def test_a_scalar_that_changes_the_dtype_keeps_the_class():
+    # VERIFY 198: int32 T * inf, causal C * inf, float64 T * np.float32(inf), bool D * np.float16(2),
+    # int8 T / np.float16(-7), float16 T * np.float32(2) were dense (the dtype-keeping float views
+    # stayed triangular): the kernels kept the class only where 0 op s is 0, and a structural zero
+    # times anything is 0 (R1.md §8). Values: NumPy's, the structural zeros 0.
+    n = 4
+    c = np.triu(np.ones((n, n), bool), 1)
+    c[0, 3] = False  # a stored False: False * inf is nan
+    C = pc.causal_matrix(c)
+
+    def tri(dt):
+        T = pc.TriangularMatrix(n, dtype=dt)
+        T[0, 1], T[1, 3] = 3, -2  # T[0, 2] a stored 0
+        return T
+
+    Di = pc.diag(pc.vector(np.array([1, 0, 2, -3], np.int32)))
+    Db = pc.diag(pc.vector(np.array([True, False, True, True])))
+    S_upper, S_diag = ~np.triu(np.ones((n, n), bool), 1), ~np.eye(n, dtype=bool)
+    cases = [(C, S_upper, np.inf, "*"), (C, S_upper, np.nan, "*"), (tri("int32"), S_upper, np.inf, "*"),
+             (tri("float64"), S_upper, np.float32(np.inf), "*"), (tri("int8"), S_upper, np.float16(-7), "/"),
+             (tri("float16"), S_upper, np.float32(2), "*"), (Db, S_diag, np.float16(2), "*"),
+             (Di, S_diag, np.inf, "*"), (tri("int64"), S_upper, np.nan, "*")]
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for M, S, k, op in cases:
+            R = M * k if op == "*" else M / k
+            assert type(R) is type(M), (M.dtype, k, op, type(R))
+            E = np.asarray(M)
+            want = np.where(S, 0.0, (E * k if op == "*" else E / k).astype(float))
+            np.testing.assert_array_equal(np.asarray(R).astype(float), want, err_msg=f"{M.dtype} {k} {op}")
+
+
+def test_a_written_into_closure_keeps_its_class_under_scalars():
+    # VERIFY 196: a C + C.T / C - C.T closure after a write became DenseMatrix under S - 1, S / 7.0,
+    # 2.5 * S, A / -1.0, A * 2.5, A / (1+1j) (the kernels read no closure class), where the eager
+    # matrix of the same values keeps its class.
+    c = np.triu(np.random.default_rng(196).random((6, 6)) < 0.5, 1)
+    C = pc.causal_matrix(c)
+    S, A = C + C.T, C - C.T
+    S[0, 1] = 5
+    A[0, 1] = 5
+    ES, EA = pc.symmetric(np.asarray(S)), pc.antisymmetric(np.asarray(A))
+    ops = [lambda X: X - 1, lambda X: X / 7.0, lambda X: 2.5 * X, lambda X: X / -1.0, lambda X: X * 2.5,
+           lambda X: X / (1 + 1j), lambda X: X + 1, lambda X: X * 2]
+    for X, E in ((S, ES), (A, EA)):
+        for f in ops:
+            got, want = f(X), f(E)
+            assert type(got) is type(want) and got.dtype == want.dtype, (type(X), type(got), type(want))
+            np.testing.assert_array_equal(np.asarray(got), np.asarray(want))
+
+
+def test_causet_arguments_myrheim_meyer_bounds_compute_k_and_diamond_equality():
+    # VERIFY 203: dmax >= 115 raised OverflowError (gamma(3d/2)), dmax=inf "fraction nan".
+    # 206: compute_k(C, "2") / compute_k(C, True) were taken as 2.0 / 1.0. 208: two equal diamonds
+    # compared unequal, so a loaded set's spacetime never equalled the original's.
+    c = pc.causet(200, seed=203)
+    assert c.myrheim_meyer_dimension(dmax=200) == pytest.approx(c.myrheim_meyer_dimension(), abs=1e-6)
+    with pytest.raises(ValueError, match="finite"):
+        c.myrheim_meyer_dimension(dmax=float("inf"))
+    for a in ("2", True, None):
+        with pytest.raises(TypeError, match="real number"):
+            pc.compute_k(c.C, a)
+    assert pc.compute_k(c.C, np.float64(2.0)) is not None
+    from pycauset.spacetime import MinkowskiDiamond
+    assert MinkowskiDiamond(3) == MinkowskiDiamond(3) and MinkowskiDiamond(2) != MinkowskiDiamond(3)
+    assert len({MinkowskiDiamond(4), MinkowskiDiamond(4)}) == 1
+
+
+def test_a_plot_past_the_export_ceiling_gives_a_plots_advice():
+    # VERIFY 207: the plotters raised the export guard's MemoryError, advising allow_huge through
+    # to_numpy, which a plot cannot take. Now: max_points or the ceiling.
+    pytest.importorskip("plotly")
+    c = pc.causet(300, seed=207)
+    pc.set_export_max_bytes(1000)  # (the default is no ceiling)
+    try:
+        with pytest.raises(MemoryError, match="max_points") as e:
+            pc.plot_causal_matrix(c, max_points=None)
+        assert "allow_huge" not in str(e.value)
+    finally:
+        pc.set_export_max_bytes(None)
+
+
+def test_plot_embedding_checks_max_relations():
+    # VERIFY 204: max_relations=-1, 2.5 and True reached NumPy's errors, None a comparison
+    # TypeError (max_points=None means all; max_relations=None now too).
+    pytest.importorskip("plotly")
+    c = pc.causet(40, seed=204)
+    for bad, err in ((-1, ValueError), (2.5, TypeError), (True, TypeError), ("3", TypeError)):
+        with pytest.raises(err, match="max_relations"):
+            pc.plot_embedding(c, show_relations=True, max_relations=bad)
+    assert pc.plot_embedding(c, show_relations=True, max_relations=None) is not None
+    assert pc.plot_embedding(c, show_relations=True, max_relations=np.int64(5)) is not None
+
+
+def test_raw_messages_of_the_causet_api_are_its_own():
+    # VERIFY 205: MinkowskiDiamond(2**70) gave pybind11's signature dump, causet(spacetime=the
+    # class) "missing 'self'", plot_* of a matrix "no attribute 'n'", is_causal of 2-D arrays
+    # "only 0-dimensional arrays", poset of malformed relations "'int' object is not iterable".
+    from pycauset import synthetic
+    from pycauset.spacetime import MinkowskiDiamond
+    with pytest.raises(ValueError, match="too large"):
+        MinkowskiDiamond(2**70)
+    with pytest.raises(TypeError, match="not the class"):
+        pc.causet(10, spacetime=MinkowskiDiamond)
+    with pytest.raises(ValueError, match="1-D"):
+        MinkowskiDiamond(2).is_causal(np.zeros((2, 2)), np.zeros((2, 2)))
+    assert MinkowskiDiamond(2).is_causal(np.array([0.1, 0.0]), [0.9, 0.0])
+    with pytest.raises(TypeError, match="pairs"):
+        synthetic.poset(3)
+    with pytest.raises(ValueError, match="pair"):
+        synthetic.poset([(0, 1, 2)])
+    if __import__("importlib").util.find_spec("plotly"):
+        for f in (pc.plot_causal_matrix, pc.plot_embedding, pc.plot_hasse):
+            with pytest.raises(TypeError, match="takes a CausalSet"):
+                f(pc.causal_matrix(4))
+
+
+def test_save_and_load_path_and_verify_errors_are_numpys(tmp_path):
+    # VERIFY 224: pc.save(A, "") raised OSError EBUSY (Path("") is "."), pc.load(directory)
+    # "unsupported file format", load(verify="no") was accepted and verified.
+    A = pc.matrix([[1.0, 2.0]])
+    with pytest.raises(FileNotFoundError):
+        pc.save(A, "")
+    with pytest.raises(IsADirectoryError):
+        pc.load(tmp_path)
+    pc.save(A, tmp_path / "a.pycauset")
+    for bad in ("no", 0, None):
+        with pytest.raises(TypeError, match="verify"):
+            pc.load(tmp_path / "a.pycauset", verify=bad)
+    assert np.array_equal(np.asarray(pc.load(tmp_path / "a.pycauset", verify=np.False_)), [[1.0, 2.0]])

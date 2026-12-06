@@ -144,7 +144,14 @@ def poset(relations, n=None) -> CausalSet:
     raises ``ValueError``; nothing is dropped. An index that is not an integer (a bool
     included) raises ``TypeError``.
     """
-    relations = [(_label(i), _label(j)) for i, j in relations]
+    try:
+        pairs = [tuple(p) for p in relations]
+    except TypeError:  # an int or a flat list: "'int' object is not iterable" (VERIFY 205)
+        raise TypeError("poset: relations must be a list of (i, j) pairs") from None
+    for p in pairs:
+        if len(p) != 2:
+            raise ValueError(f"poset: each relation is a pair (i, j), got {p!r}")
+    relations = [(_label(i), _label(j)) for i, j in pairs]
     if n is None:
         n = max((max(pair) for pair in relations), default=-1) + 1
     n = _size(n)

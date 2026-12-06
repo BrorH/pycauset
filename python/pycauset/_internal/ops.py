@@ -108,6 +108,11 @@ def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
 
 @_traced("compute_k")
 def compute_k(matrix: Any, a: float, *, deps: OpsDeps) -> Any:
+    # A real number (NumPy's too): float() took "2" and True as 2.0 and 1.0 (VERIFY 206).
+    import numbers
+
+    if isinstance(a, (bool, deps.np_module.bool_)) or not isinstance(a, numbers.Real):
+        raise TypeError(f"compute_k: a must be a real number, not {type(a).__name__} ({a!r})")
     return deps.native._compute_k_matrix(_engine_matrix(matrix, deps=deps), float(a))
 
 

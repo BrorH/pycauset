@@ -33,6 +33,8 @@ ends the process with a bus error (SIGBUS) at the next read, as for any memory-m
 ## Raises
 
 * **ValueError**: The file is not a valid `.pycauset` container, or (`verify=True`) its payload does not match its checksum, or it has none (written by an earlier build).
+* **FileNotFoundError, IsADirectoryError**: No such file; `path` is a directory.
+* **TypeError**: `verify` is not a bool.
 
 ## Notes
 
