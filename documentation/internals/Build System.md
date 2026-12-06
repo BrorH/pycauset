@@ -157,7 +157,8 @@ each links only what it uses). On Linux the engine and the bindings are compiled
 visibility and a version script (`cmake/module_exports.map`) leaves `PyInit__pycauset` the one
 exported symbol. VS 2022 Release: extension and core 5.2 + 19.5 MB -> one module of 13.8 MB (the
 extension alone without its exports: 1.7 MB); the links take 1-3 s either way, so build time does
-not move. An object library and not a static one: a static library's objects are linked only when
+not move. Linux wheel (GCC 13, stripped): 2.7 + 20.4 MB -> 21.9 MB, `nm -D --defined-only` lists
+`PyInit__pycauset` alone (it had no export table to lose, only the second file). An object library and not a static one: a static library's objects are linked only when
 referenced, and every object is wanted (as with the shared library).
 
 Configure the in-tree build as **Release** (`cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release`)

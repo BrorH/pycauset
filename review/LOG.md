@@ -3998,4 +3998,6 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   described a core library (ProcessState.cpp, Architecture.md, Build System.md, CHANGELOG,
   BASELINE.md recipes, wheels.yml, the CUDA README). A Linux tree that still holds
   python/pycauset/libpycauset_core.so fails the stubtest test (its allowlist entry is gone):
-  tools/build.sh deletes it.
+  tools/build.sh deletes it. CI on a56749ab green (Linux, Windows, sanitizers, both wheels); the
+  Linux wheel's module exports `PyInit__pycauset` alone (nm -D in WSL), 2.7 + 20.4 MB -> 21.9 MB
+  (stripped already: little to gain there), the wheel 15.2 -> 14.9 MB.
