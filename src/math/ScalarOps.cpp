@@ -1088,6 +1088,27 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // Half-precision results: compute in float64 / complex128 (exact for these operands and
     // scalars' sums and products) and round once.
     if (out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16) {
+        // A structured operand times or over a factor keeps its class, as in every other dtype
+        // (the typed path keeps it; float16 T * 1j was dense, VERIFY 124): the wide result, then
+        // the packed cast (one rounding, through float32 as every half path rounds).
+        const Structure sa = a.get_structure();
+        if ((op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv) && sa != Structure::DENSE && !a.is_subview() &&
+            a.rows() == a.cols() && a.rows() > 0) {
+            // The operand widened first (exact; the structured kernels read no half storage).
+            const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+            const DataType win = in == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+            std::unique_ptr<MatrixBase> wa;
+            if (sa == Structure::IDENTITY) {  // stores nothing: the same identity, its (rounded) value as the factor
+                wa = ObjectFactory::create_matrix(a.rows(), a.cols(), win, Structure::IDENTITY, "");
+                wa->set_scalar(a.get_element_as_complex(0, 0));
+            } else {
+                wa = convert(a, win, Keep::Structure);
+            }
+            if (wa->get_structure() != Structure::DENSE) {
+                auto w = run_exact(*wa, wide, op, s, true);
+                if (w->get_structure() != Structure::DENSE) return convert(*w, out, Keep::Structure);
+            }
+        }
         if (auto r = half_scalar_dense(a, op, s, out)) return r;
         if (auto r = half_scalar_rows(a, op, s, out)) return r;
         const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;

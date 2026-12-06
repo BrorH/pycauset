@@ -9687,3 +9687,24 @@ def test_complex_axis_sums_add_so_inf_and_nan_stay_in_their_part(dt):
     b = np.array([[complex(np.nan, 1)], [2]])
     np.testing.assert_array_equal(np.asarray(pc.matrix(b, dtype=dt).sum(axis=0)).astype(complex), b.sum(axis=0))
     assert str(M.sum(axis=0).dtype) == dt
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_factor(dt):
+    # VERIFY 124: a complex scalar times a float16 triangular / diagonal / symmetric / identity
+    # matrix was a DenseMatrix (eigvals then took ?geev's order); every other dtype keeps the class.
+    T = pc.TriangularMatrix(3, dtype=dt, has_diagonal=True)
+    T[:, :] = np.triu([[1, 2, 3], [0, 5, 6], [0, 0, 9]])
+    S = pc.SymmetricMatrix(2, dtype=dt)
+    S[:, :] = [[1, 2], [2, 3]]
+    D = pc.diag(pc.vector([1.0, 2.0], dtype=dt))
+    I = pc.identity(2, dtype=dt)
+    for X, cls in ((T, "TriangularMatrix"), (D, "DiagonalMatrix"), (S, "SymmetricMatrix"),
+                   (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
+        for s in (1j, 2.5 + 1j):
+            R = s * X
+            assert type(R).__name__ == cls and str(R.dtype) == "complex_float16"
+            want = np.asarray(X).astype(np.complex128) * s
+            np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
+                                          want.astype(np.complex64).astype(np.complex128))
+    np.testing.assert_array_equal(np.asarray(pc.eigvals(1j * T.T)).astype(complex), [1j, 5j, 9j])
