@@ -10574,3 +10574,15 @@ def test_a_python_scalar_a_half_or_single_dtype_cannot_hold_is_numpys_rounded_va
             assert np.array_equal(np.asarray(got), want, equal_nan=True)
         assert np.asarray(pc.matrix(np.array([[0.0, np.inf]], np.float32)) * 1e-50)[0, 0] == 0
         assert np.isnan(np.asarray(pc.matrix(np.array([[0.0, np.inf]], np.float32)) * 1e-50)[0, 1])
+
+
+def test_two_scaled_float32_symmetric_matrices_compare_their_rounded_values():
+    # VERIFY 211: the symmetric-pair kernel compared double(x) * f, not the float32 value the
+    # view holds (S * 1.3 == its own export was False at three of four places).
+    S = pc.symmetric(np.array([[0.1, 0.2], [0.2, 0.3]], np.float32))
+    V = S * 1.3
+    X = pc.symmetric(np.asarray(V))
+    assert np.asarray(X == V).all() and np.asarray(V == X).all()
+    assert not np.asarray(X != V).any()
+    W = pc.symmetric(np.array([[-3.0, -1.0], [-1.0, 2.0]], np.float32)) * 1e-300
+    assert np.asarray(pc.symmetric(np.zeros((2, 2), np.int8)) == W).all()

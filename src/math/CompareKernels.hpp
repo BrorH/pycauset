@@ -865,8 +865,8 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const Mat
 // is the upper's transpose, 64 x 64 bit blocks. Through the tile reader (which mirrors the lower
 // triangle element by element) X == Y of two packed C + C.T took 8.4 ms at n = 2000, NumPy 1.6.
 // Null outside that.
-// Float storage with real, finite factors too (2.5 S == 2.5 T): the viewed values, double(x) * f
-// (the view rule for real storage, ViewValue.hpp), compared in double as the tile reader compares
+// Float storage with real, finite factors too (2.5 S == 2.5 T): the viewed values (the view rule,
+// ViewValue.hpp: float32 products rounded to float32), compared in double as the tile reader compares
 // them (float32 at n = 1024 3.9 ms through the tiles, NumPy 0.35).
 // Two antisymmetric matrices likewise (`.T` is the factor -1): below the diagonal the values are
 // the negated upper ones, and -u op -v is v op u (u op' v, op' the mirrored operator: exact for
@@ -876,7 +876,7 @@ static std::unique_ptr<MatrixBase> compare_dense(const MatrixBase& a0, const Mat
 // Row i of a symmetric pair's result from column i on, by operator P (the bits below i kept: an
 // antisymmetric lower part written before). `diag`: the diagonal's bit, 0 / 1 (an antisymmetric
 // diagonal is +0 op +0, not the stored values), or -1 for the stored values compared. Scaled: the
-// view rule's values for real storage, double(x) * f.
+// view rule's values (view_value; the mirrored operator stays exact, rounding being odd).
 template <CompareOp P, typename T>
 static void sym_pair_upper_row(const SymmetricMatrix<T>& sa, const SymmetricMatrix<T>& sb, const uint8_t* ab, const uint8_t* bb,
                                uint64_t* w, uint64_t i, uint64_t n, bool scaled, double fa, double fb, int diag) {
@@ -884,7 +884,8 @@ static void sym_pair_upper_row(const SymmetricMatrix<T>& sa, const SymmetricMatr
     const T* yr = reinterpret_cast<const T*>(bb + sb.get_row_offset(i));
     auto bit = [&](uint64_t j) {
         if (diag >= 0 && j == i) return diag == 1;
-        if (scaled) return cmp<P>(static_cast<double>(xr[j - i]) * fa, static_cast<double>(yr[j - i]) * fb);
+        // Each value the view's (ViewValue.hpp): a float32 product rounded to float32 (VERIFY 211).
+        if (scaled) return cmp<P>(view_value(xr[j - i], fa, false).real(), view_value(yr[j - i], fb, false).real());
         return cmp<P>(xr[j - i], yr[j - i]);
     };
     const uint64_t w0 = i / 64, e0 = std::min<uint64_t>(n, (w0 + 1) * 64);
