@@ -3767,3 +3767,31 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   keys read in place; dense fancy reads and writes 0.2-1.2x NumPy (were 4-50x). Missed: S[idx]
   of a symmetric matrix (2-6x: the mirrored half through the row reader), small calls' fixed
   ~2 us.
+- **Rounds 8-15 (testers E-R, each on a snapshot copy, no tests/ or C++ sources)**: VERIFY rows
+  107-224, one section per tester with what it covered. Fixed in the commits from f5babcd to
+  8f5c9ea (each with a regression test that failed before, all gates green); the VERIFY
+  status column names what. The main lines:
+  - **Views read as their values by every route**: half / single views rounded by sums, norms,
+    products and wider ops (109, 120); factors that compose out of range written out before a
+    product (119), before a fold (212), and, from the kept stored magnitudes
+    (`stored_magnitudes`, `view_leaves_range`), before an axis sum or product and in the derived
+    cache (186, 195); comparisons of scaled float32 symmetric pairs (211).
+  - **The structural-zero rule on every route**: a vector with inf / nan against any matrix
+    (194, `nonfinite_product`); the antisymmetric diagonal under scalars and element-wise
+    products (193, 214); a float16 identity kept its class through float32 (192, `identity_as`).
+    Matrix-matrix products against inf / nan (192's remainder) are still open.
+  - **NumPy 2's weak scalars**: a Python scalar in a comparison takes the operand's precision
+    (210); one a float32 / float16 result cannot hold is NumPy's rounded value (213).
+  - Vector writes through the (1, n) matrix's setitem (180-182, 5-9x faster); `x in M` (183);
+    one ellipsis (184); row vectors in dot / solve / lstsq / cross, row @ row raises (187, 191);
+    LinAlgError for 1-D input (188); integer identity products by the value bounds (200);
+    pickle of scaled integer identities (222).
+  - Testers P (causal sets), Q (element-wise, ~115,000 cases) and R (persistence, threads)
+    found no wrong value in the causal-set layer and no wrong integer anywhere; R's 223 (the
+    reserve) is the container's cgroup limit, not a defect.
+- **Lessons**: start the gates with `run_in_background`, never `( ... &)` (SIGINT reached the
+  subshell); never build while the gates run; a post-pass that reads elements one by one trips
+  the per-element-read test (read the diagonal in bulk); a guard that scans an operand must
+  skip pending products (it materialized `2 * (A @ B)` before a reordered product).
+- **Leftover**: `/nonexistent_dir/x.pycauset` on the VM (a test path; removal was refused by the
+  safety check): remove by hand if the VM is reused.

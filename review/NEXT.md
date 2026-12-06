@@ -1,88 +1,71 @@
-# NEXT: start here (handover to the Linux cloud VM for the nightly run; written at the end of session 17, 2026-12-05, on the Windows machine)
+# NEXT: start here (written at the end of session 18, 2026-12-06 morning, Linux cloud VM)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~130 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 15's Windows handoff
-b9d661d; session 16's efcb2d9 (VM) and ac3a84e (to Windows).
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 17's is 8f5c9ea.
 
 ## 1. Read, in this order
-1. `CLAUDE.md`: build, test, the rules that are easy to break.
-2. **`review/R1.md`**: what R1 is, the definition of done, the queue, **§8 decisions** (nine
-   new ones on 2026-12-05). It wins over everything else in `review/`.
-3. This file. 4. **`review/VERIFY.md`**: every finding of the verification phase, with its
-   state. 5. **`review/drafts/INDEX.md`**: drafted fixes for the open entries, not applied.
-6. LOG.md from "Session 17 (2026-12-05, Windows)" for the detail.
+1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`).
+3. This file. 4. **`review/VERIFY.md`**: 224 findings with their state (45 open, 7 partly
+   fixed). 5. LOG.md, "Session 18", for the detail.
 
 ## 2. Where R1 stands
-- **Deadline 2026-12-24** (the maintainer's subscription ends on the 25th). Calendar (R1.md
-  §8): from 2026-12-18 only wrong results and crashes in core cells are fixed; last code
-  changes 2026-12-21; release candidate and the maintainer's check 22nd-23rd; release 24th.
-  **R1 ships when two testing rounds in a row find no wrong result in a core cell.**
-- **Core cells** (maintainer): the fast-tier dtypes (bool, int8-int64, float32, float64,
-  complex64, complex128) in dense, triangular (incl. the causal bits), symmetric,
-  antisymmetric, Hermitian, diagonal, identity, vectors, and their views. Niche cells
-  (unsigned / half dtypes, skew-Hermitian) fixed when cheap, else deferred in VERIFY.md.
-  **BlockMatrix is experimental in R1** (docs say so; no further work on it).
-- Boxes checked: Correct, Fast tier (Windows run of session 17), Workloads, Out of core,
-  Build (core 105 -> 19 MB), Readable code, Installs. **Open:** Honest docs (f), *Verified
-  beyond its own tests*, *the additions* (now four: named Pauli-Jordan function, Hermitian
-  stays packed, NumPy 2.5's inf errors, Windows export list; the skew solver is after R1),
-  *speed where it costs seconds* (per-element access and iteration within ~2-3x NumPy:
-  fundamental, people loop; dense row gather `A[idx]` 6x slow at n = 8000).
-- Today's API changes (maintainer): `pc.array` (vector or matrix by dimension), `pc.matrix`
-  2-D only, `pc.causet(n)` positional, float16 with a wider float widens as NumPy.
+- **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
+  last code changes 12-21. **R1 ships when two testing rounds in a row find no wrong result in
+  a core cell.** Round 15 (testers P, Q, R) still found six in float32 / float64 cells (Q1-Q6,
+  VERIFY 210-215): all fixed since, so the count starts again at the next round.
+- Session 18 applied every drafted fix (batches 1-4), the three speed designs, and ran rounds
+  4-15 (testers A-R); every wrong value they found in a core cell is fixed except 192's
+  matrix-matrix part (below). CI green through 948b91c; 8f5c9ea was pushed at handover (check
+  its run).
 
-## 3. Tonight's work, in order (the VM: build with tools/build.sh, GCC)
-1. **CI** (`gh run list`): red first. efbfce4 carries the float16 promotion change (C++):
-   check its run.
-2. **Apply the drafted fixes** (`review/drafts/INDEX.md`, 124 rows, patches in
-   `review/drafts/patches/`, full drafts and reviews in `verify_fixes.json`). Each was drafted
-   on a9339992 by one agent and reviewed by another. Per entry: use the reviewer's corrected
-   patch when there is one ("changes" in the index; read its listed problems in the JSON and
-   check they are addressed); `git apply --check` first (drafted on a CRLF checkout: add
-   `--ignore-whitespace` if needed); some entries say "code is in NN's combined patch" (42 for
-   50a-50n, 44a for 44b-44e, 51a for 51b-51g): apply the combined one once. Append the
-   `_test.py` file to tests/engine/test_regressions.py, check it FAILS before the code change
-   and passes after, build, gates, mark the VERIFY entry fixed with the test's name, commit
-   in batches of a few entries. **Where a draft is needs-maintainer or carries a maintainer
-   question, apply the conservative choice it drafted and list the question in VERIFY.md
-   under a new heading "Questions for the maintainer"** (the main ones: 24b, 38, 42, 46, 47,
-   49; the index's last section has all 42). Order: wrong values first (40, 41, 23, 24a, 32,
-   48, 21, 25, 22), then calls that raise (27, 28, 30, 34, 35, 36, 43, 44), then arguments
-   and messages (42, 50, 51, 6, 7), then docs (12-15, 37, 39, 45, 53). **The maintainer answered the main ones
-   (R1.md §8, 2026-12-05 night): 47 raise, 46 verify on load by default (apply the draft),
-   42 refuse, 38 one rounded value by every route (needs code: the draft is analysis only),
-   24b stays Hermitian with the diagonal's imaginary part a structural zero (needs code),
-   49 deferred (docs: state the practical dimension limit; do not change the sampler).**
-3. **Speed designs** (`review/drafts/speed_designs.json`, all three finished; each is a
-   design plus an adversarial review with its problems listed):
-   - **Element access** (reviewed sound, 10 problems to address): part 1 removes waste in the
-     pybind path (an empty NumPy array built on every key: ~0.45 us), part 2 installs CPython
-     mapping slots for `M[i, j]`, `v[i]` and their writes (projected 0.04-0.12 us, NumPy
-     0.06-0.13). Extend the same to iteration (`for x in v`, `for row in M`, so `enumerate`).
-     Correctness test over every core dtype, class and view; Windows timing later.
-   - **Fancy / mask indexing** (reviewed NOT sound as drafted: 9 problems, the review gives
-     the corrections, keep its core idea: one copy-on-write check, then pointer loops).
-   - **Save** (reviewed sound): apply the patch, **keep the fsync** (the durability step chosen
-     deliberately in F-129; it is most of what is left, a few ms a save, and the maintainer's
-     rule makes milliseconds not matter). Small saves stay a few ms; large ones are near
-     np.save already.
-4. **More random testing rounds** (the main work of the phase): independent agents that may
-   not read tests/ or the C++ sources, each on a snapshot copy of the package (not the
-   working tree), new seeds, sizes and scopes. Not yet covered: out-of-RAM sizes, pickling /
-   multiprocessing, the bindings' error paths, Ctrl-C during long runs, Linux at 4 threads.
-   Earlier testers' code to borrow: `review/verify_repro/` (fuzz/fz.py, causet/).
-5. `python -m tests.atlas.large` (36 min on Windows; now judges its ill-conditioned cells by
-   residuals) and `python -m pytest tests/scale` (9 min) after kernel changes.
+## 3. Next, in order
+1. **CI** on 8f5c9ea and later (red first).
+2. **Wrong values still open** (core cells first):
+   - **192 (rest)**: a structural zero times inf / nan in a matrix-matrix product: `D @ X`
+     (dense X with inf), `T @ T` from n = 128 (BLAS path), `matrix_power`, triangular / causal /
+     antisymmetric `@` dense. The matrix-vector rule (`nonfinite_product`, LinearAlgebra.cpp)
+     is the model: skip structural terms where the other operand is non-finite.
+   - **220 (hang)**: with 2+ threads, `os.fork()` or interpreter exit while another thread is in
+     a BLAS / LAPACK call deadlocks (NumPy does not). Look at the thread pool's / OpenBLAS's
+     fork handlers (pthread_atfork) and at exit-time joins. Repros in the session scratchpad
+     (testR/r4_fork_min.py, r5_daemon_exit.py); copy them into the test before relying on it.
+   - **221**: `pc.load` during a concurrent `pc.save` of the same path fails ~2% (load opens the
+     path twice: header, payload). Open once and read both from that descriptor.
+   - 214's `C + C.T` route (`(C + C.T) * T` 0 where NumPy gives nan: the closure-pair kernel
+     treats its diagonal as structural; no page says it is).
+3. **Class drops and one-liners**: 196, 198 (a scalar that changes dtype drops the class),
+   201, 191, 185's remainder, 219, 224, P's 202-209 (messages and argument checks).
+4. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
+5. **Another testing round** (snap10 from HEAD): new seeds, sizes and scopes; matrix-matrix
+   products with inf / nan, out-of-RAM sizes, the bindings' error paths, fork / threads again.
+6. `python -m tests.atlas.large` and `pytest tests/scale` after the kernel changes.
 
-## 4. Still running on the Windows machine at handover (results come later)
-- **Deliberate-bug run** (mutation testing) in the detached worktree
-  `C:/Users/ireal/Documents/Projects/pycauset_mutants`; its missed mutants become tests.
-- **The large-size random tester** (200-6000, every thread count, file-backed).
-The Windows session records their results in VERIFY.md / LOG.md and pushes: **pull before
-starting and before every push** (`git pull --rebase`); keep commits small.
+## 4. Windows: compile and run the gates (VS 2022 and VS 18) for session 18's C++
+New or changed since the last Windows build: `adopt_storage` (PersistentObject), the vector
+setitem through the matrix path (bind_vector.cpp: dot / matmul with transposed vectors),
+`stored_magnitudes` / `view_leaves_range` (Reductions.cpp), `factors_in_range`
+(DerivedAlgebra.hpp), `nonfinite_product` / `structural_position` and the matmul guards
+(LinearAlgebra.cpp), identity products by value bounds, the CpuSolver norm fallback, the
+ScalarOps antisymmetric zeroing, fold guard and `weak_scalar_rounded`, `identity_as`
+(Conversions.cpp), the ellipsis in matrix_indexing.hpp, `weak_scalar` (numpy_import.hpp),
+the symmetric-pair compare via `view_value` (CompareKernels.hpp: several units). Earlier
+session-18 items not yet built there: fast_subscript.hpp, Gather.cpp, MemoryMapper, the
+complex `sum(axis)`, the solve changes, the transpose binding / PyIndex, the Hermitian
+ScalarKernels / CpuElementwiseKernels changes. Known Windows items: the wheel-only complex64
+astype failure, the flaky element-access timing test, inv's slowdown under the reserve.
 
-## 5. Branch, pushing, the maintainer
+## 5. Questions for the maintainer
+- **217**: Hermitian / skew-Hermitian `* 0` reads 0 on a diagonal holding inf (24b's rule; NumPy
+  nan + nan j). Keep (and document) or follow NumPy?
+- **128** (proposal in VERIFY), **94**, **77**: see their rows.
+- Decisions applied this session (document if not yet in R1.md §8): a causal matrix's stored
+  False bits follow NumPy (False x inf = nan), structural zeros do not; `v.T @ w.T` raises
+  (NumPy's (1, n) @ (1, m)); `pc.dot` with a `v.T` operand is `matmul`; a Python scalar is
+  weak (rounded to a float32 / float16 operand's precision where NumPy 2 does: comparisons;
+  arithmetic only where the rounding leaves the range, otherwise the documented last digit).
+
+## 6. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests. **Push rarely, in batches.**
 Before a push, look for a sanitizer run in progress: a push cancels it. A prose-only push
 starts no sanitizer run. Look at CI after every push (~6 min; ~35 when a header every unit
@@ -94,7 +77,7 @@ to files; tell agents the same). **Absolute time is what counts** for speed (mic
 and milliseconds on small inputs do not matter; seconds do), except per-element access and
 iteration, which must be fast because people loop.
 
-## 6. Gates (before every commit)
+## 7. Gates (before every commit)
 ```
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
@@ -103,10 +86,11 @@ ruff check python tests benchmarks tools
 PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
-Windows, last run (a9339992): 7,498 passed / 13 skipped; lazy off 7,370 / 68; atlas 48.
+Linux (8f5c9ea): engine shards all passed (~7,950 tests), lazy off passed, atlas 48. Run them
+with `run_in_background`, never `( ... &)`; never build while they run.
 After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
 
-## 7. Working rules
+## 8. Working rules
 - Every fix: a regression test in `tests/engine/test_regressions.py` (it must fail before the
   fix: check it) and its docs in the same commit; comments say what and why, never which
   session. A test that changes a process-wide setting restores it; one that asserts a
@@ -118,7 +102,7 @@ After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/ge
 - The Windows machine's tables (`TIMING_WIN.md`, the dated Windows tables in BENCHMARKS.md)
   are its own; the VM's are `TIMING.md` and "Current numbers".
 
-## 8. Leads that are not R1 (details in LOG.md, R1.md §7)
+## 9. Leads that are not R1 (details in LOG.md, R1.md §7)
 The read path without memory mapping (~1.7x on every out-of-core pass; the maintainer wants
 disk-bound work to count: decide after the bug list whether it fits before the 21st); the
 real skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset builder
