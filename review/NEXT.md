@@ -32,20 +32,27 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 
   version).
 
 ## 3. Next, in order
-1. **Round 18, from the start**: a new snapshot from HEAD that carries `sitecustomize.py`
-   (webbrowser stubbed, `PLOTLY_RENDERER=json`, `MPLBACKEND=Agg`: no window may open on the
-   maintainer's screen); the focused testers in parallel first, then the scale tester **alone**
-   (n = 10^6 out of core; a crowded run measured 1.2-2.3x from contention). Testers leave no
-   background loops (round 18's `run_big.sh` relaunched itself). Scopes: the explicit-read path
-   (fresh results, element writes, loaded files before and after a write, a save over a loaded
-   file, Ctrl-C, routes in `pc.last_io_trace`, values against `_set_explicit_reads(0)`);
-   integer and bool edge values on every route; views of views (k * M.T[1:3], conj of slices);
-   the neighbourhoods of the round 16-17 fixes (229-245).
-2. **220 (hang, Linux)**: with 2+ threads, `os.fork()` or interpreter exit while another thread
-   is in BLAS / LAPACK deadlocks (Windows: does not reproduce). The pool's fork handlers.
-3. **One-liners left**: 201, 191, 219, 224's thread-count bits, 185's remainder; niche 225,
-   233, 234, 243, 244.
-4. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
+**Tonight: a Linux cloud session (2026-12-06/07).** Windows-only work (explicit reads, n = 10^6 runs,
+round 18's Windows resume) waits for the Windows machine. In this order:
+1. **The block eigensolver** (R1.md §8, 2026-12-06 evening; deadline Thursday 12-10 evening):
+   (a) map `eigvals_arnoldi` end to end (Python entry, binding, CpuIterative.cpp / Spectra, the
+   matvec per class, symmetric detection, residual acceptance, tests and atlas cells) and
+   bit_rows_pass (CpuSolverMatvec.cpp); (b) a NumPy prototype counting block passes to tol 1e-6
+   for the top-k of Pauli-Jordan D = 0.5 * (C - C.T) (4D causets, n = 2,000-30,000; k = 2, 4, 10,
+   20; block 4-16) against today's 31 products: real skew-symmetric block Lanczos with thick
+   restart, and block subspace iteration; (c) a design (review/features/BLOCK_EIGENSOLVER.md) with
+   an adversarial review; (d) if time remains, build it: the solver for symmetric and
+   antisymmetric operators, a block product per class from tested kernels, one kernel "causal
+   bits x b vectors" bit-identical to b single products (summation order kept), residual check
+   per returned value, raising on failure. Spectra stays for non-symmetric input.
+2. **VERIFY 247 (core)**: a killed process leaves its `*.pycauset-tmp` backing files (40-60 GB
+   each at n = 10^6). Linux: unlink after open where the file need not be reopened by name, or a
+   start-up sweep of dead processes' temp files (pid in the name: `causal_matrix_<pid>_<k>`);
+   Windows: FILE_FLAG_DELETE_ON_CLOSE (check against the explicit-read handle, ReOpenFile).
+3. **220 (hang, Linux)**: fork / interpreter exit while another thread is in BLAS.
+4. One-liners left: 201, 191, 219, 224, 185; niche 225, 233, 234, 243, 244. Speed: 218, 189, 190.
+Round 18 (Windows) is paused: five testers and their skeptics done (findings in VERIFY once
+synthesized), the medium and scale testers left; it resumes on the Windows machine.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
