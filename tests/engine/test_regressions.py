@@ -10542,3 +10542,35 @@ def test_a_float_operand_with_any_python_int_in_a_bitwise_op_is_a_type_error():
             F & k
         with pytest.raises(TypeError):
             k | F
+
+
+def test_a_folded_factor_that_would_overflow_writes_the_view_out_first():
+    # VERIFY 212: 1e300 * M then * 1e10 folded into the factor inf (0 read nan, 1e-300 inf).
+    M = pc.matrix(np.array([[0.0, 1e-300, -2e-300]]))
+    V = 1e300 * M
+    with np.errstate(all="ignore"):
+        for r, k in ((V * 1e10, 1e10), (V * 2.0**64, 2.0**64), (V / 2.0**-40, 2.0**40)):
+            assert np.asarray(r).tolist() == (np.asarray(V) * k).tolist()
+    T = pc.TriangularMatrix(2, has_diagonal=True)
+    T[0, 0] = 1e-300
+    r = (1e300 * T) * 1e10
+    assert isinstance(r, pc.TriangularMatrix) and np.asarray(r)[0, 0] == 1e10
+    # The documented fold that avoids an overflow stays.
+    assert np.asarray((pc.matrix(np.array([[1e300]])) * 1e10) * 1e-20)[0, 0] < 1e291
+
+
+def test_a_python_scalar_a_half_or_single_dtype_cannot_hold_is_numpys_rounded_value():
+    # VERIFY 213: NumPy 2 rounds a Python scalar to float32 / float16 first; one past the range
+    # is inf, one below it 0 (float32 [0, inf] * 1e-50: [0, nan]; it was [0, inf]).
+    a = np.array([1e30, 0.0, np.inf], np.float32)
+    h = np.array([0.0, 1.0], np.float16)
+    c = np.array([1 + 1j, np.inf], np.complex64)
+    with np.errstate(all="ignore"):
+        for k in (1e-50, 1e39, 5e-324, 1e-30, 3.0):
+            for got, want in ((pc.vector(a) * k, a * k), (pc.vector(a) / k, a / k), (k * pc.vector(a), k * a)):
+                assert np.array_equal(np.asarray(got), want, equal_nan=True), k
+        for got, want in ((pc.vector(h) / 1e-8, h / 1e-8), (pc.vector(h) * 1e5, h * 1e5),
+                          (pc.vector(h) * 70000, h * 70000), (pc.vector(c) * (1e300 + 1e300j), c * (1e300 + 1e300j))):
+            assert np.array_equal(np.asarray(got), want, equal_nan=True)
+        assert np.asarray(pc.matrix(np.array([[0.0, np.inf]], np.float32)) * 1e-50)[0, 0] == 0
+        assert np.isnan(np.asarray(pc.matrix(np.array([[0.0, np.inf]], np.float32)) * 1e-50)[0, 1])

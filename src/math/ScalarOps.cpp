@@ -848,7 +848,36 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
 // Value bounds, recorded: A + k, A - k, k - A and A * k map every element by the
 // same monotone function, so the result's extremes are that function of A's (exact; the values
 // never wrap). Recorded when A's are kept, so the next integer operation needs no scan.
+// A weak (Python) scalar against a float32 / float16 / complex64 / complex_float16 operand whose
+// precision the result keeps: NumPy 2 first rounds it to that precision (NEP 50). The engine
+// applies it in double (Lazy Evaluation: the last digit), except where the rounding leaves the
+// range: a finite value past the dtype's largest is inf, a nonzero one below half its smallest
+// is 0 (float32 [0, inf] * 1e-50 is NumPy's [0, nan]; it was [0, inf]: VERIFY 213). Those
+// scalars are NumPy's rounded value. Null: the scalar as it is.
+static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    if (s.strong) return std::nullopt;
+    const DataType in = a.get_data_type();
+    if (!is_real_float_dtype(in) && !is_complex_dtype(in)) return std::nullopt;
+    const DataType out = scalar_result_dtype(in, op, s);
+    const bool half = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16;
+    const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
+    if (!half && !single) return std::nullopt;
+    auto round_part = [&](double x) {
+        if (!std::isfinite(x) || x == 0.0) return x;
+        const double big = half ? 65520.0 : static_cast<double>(std::numeric_limits<float>::max());
+        if (half ? std::abs(x) >= big : !std::isfinite(static_cast<double>(static_cast<float>(x))))
+            return std::copysign(std::numeric_limits<double>::infinity(), x);
+        if (half ? std::abs(x) <= std::ldexp(1.0, -25) : static_cast<float>(x) == 0.0f) return std::copysign(0.0, x);
+        return x;
+    };
+    const std::complex<double> v = s.as_complex();
+    const std::complex<double> r(round_part(v.real()), round_part(v.imag()));
+    if (std::isnan(v.real()) || std::isnan(v.imag()) || r == v) return std::nullopt;
+    return s.kind == ScalarArg::Kind::Complex ? ScalarArg::from_complex(r) : ScalarArg::from_double(r.real());
+}
+
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
     auto out = scalar_op_compute(a, op, s);
     if (out && is_int_dtype(out->get_data_type()) && s.kind == ScalarArg::Kind::Int && !s.beyond_64_bits &&
         (op == ScalarOpKind::Add || op == ScalarOpKind::Sub || op == ScalarOpKind::RSub || op == ScalarOpKind::Mul) &&
@@ -1076,6 +1105,23 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     if (!is_integer_or_bit(in) && out == in && op != ScalarOpKind::RTrueDiv &&
         !(hermitian_kind && s.as_complex().imag() != 0.0)) {
         const std::complex<double> c = s.as_complex();
+        // Chains fold into one factor (Lazy Evaluation), unless the folded factor overflows or
+        // underflows where both factors are finite and nonzero: 1e300 * M then * 1e10 was the
+        // factor inf (0 read nan, 1e-300 inf; NumPy's steps: 0 and 1e10, VERIFY 212). Then the
+        // view's values are written out first, and the new factor is a view of those.
+        auto finite_nonzero = [](std::complex<double> z) {
+            return std::isfinite(z.real()) && std::isfinite(z.imag()) && z != std::complex<double>(0.0, 0.0);
+        };
+        auto fold_leaves_range = [&](std::complex<double> k) {
+            const std::complex<double> f0 = a.get_scalar();
+            if (f0 == std::complex<double>(1.0, 0.0) || !finite_nonzero(f0) || !finite_nonzero(k)) return false;
+            const std::complex<double> f = compose_factors(f0, k);
+            return !finite_nonzero(f) || std::abs(f) < std::numeric_limits<double>::min();
+        };
+        if ((op == ScalarOpKind::Mul && fold_leaves_range(s.kind == ScalarArg::Kind::Complex ? c : c.real())) ||
+            (op == ScalarOpKind::TrueDiv && c.imag() == 0.0 && !is_complex_dtype(in) && c.real() != 0.0 &&
+             fold_leaves_range(1.0 / c.real())))
+            return scalar_op(*convert(a, in, Keep::Structure), op, s);
         switch (op) {
             case ScalarOpKind::Mul:
                 return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(c) : a.multiply_scalar(c.real());

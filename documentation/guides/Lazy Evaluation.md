@@ -86,9 +86,12 @@ True until the product is computed.
   factor, so results can differ from NumPy's step-by-step evaluation:
   * in the **last digit** (one ulp) for float16 / float32 / complex64 data: `A * 0.1` scales
     by the double 0.1 and rounds once, NumPy rounds 0.1 to float32 first (about a fifth of
-    the elements differ by one ulp);
+    the elements differ by one ulp); a Python scalar the dtype cannot hold (rounded to inf or
+    to 0) is NumPy's rounded value (`float32 [0, inf] * 1e-50` is `[0, nan]`);
   * where an intermediate step would overflow or underflow: `(A * 1e10) * 1e-20` is
-    `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf;
+    `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf (a fold that would
+    itself overflow or underflow is not made: `(M * 1e300) * 1e10` writes `M * 1e300` out
+    first, as NumPy's steps);
   * for a complex element with an infinite (or nan) component, `A * -1` is a negation
     (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`), and
     `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every
