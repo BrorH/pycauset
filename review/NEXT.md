@@ -1,62 +1,49 @@
-# NEXT: start here (written at the end of session 18, 2026-12-06 morning, Linux cloud VM)
+# NEXT: start here (written in session 19, 2026-12-06 afternoon, Windows)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~130 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 17's is 8f5c9ea.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 1d7398f.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`).
-3. This file. 4. **`review/VERIFY.md`**: 224 findings with their state (45 open, 7 partly
-   fixed). 5. LOG.md, "Session 18", for the detail.
+3. This file. 4. **`review/VERIFY.md`**: 226 findings with their state. 5. LOG.md, "Session
+   19", for the detail.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
   last code changes 12-21. **R1 ships when two testing rounds in a row find no wrong result in
-  a core cell.** Round 15 (testers P, Q, R) still found six in float32 / float64 cells (Q1-Q6,
-  VERIFY 210-215): all fixed since, so the count starts again at the next round.
-- Session 18 applied every drafted fix (batches 1-4), the three speed designs, and ran rounds
-  4-15 (testers A-R); every wrong value they found in a core cell is fixed except 192's
-  matrix-matrix part (below). CI green through 948b91c; 8f5c9ea was pushed at handover (check
-  its run).
+  a core cell.** Round 15 (testers P, Q, R) found six in float32 / float64 cells, all fixed: the
+  count starts at the next round (none run since).
+- Session 19 (Windows) built session 18's C++ with VS 2022 (gates green) and fixed 192's
+  matrix-matrix part, 214, 221 (and its Windows half: the concurrent save failed), 196, 198,
+  202-208, 224 (part). 220's exit half does not reproduce on Windows; fork is Linux only.
 
 ## 3. Next, in order
-1. **CI** on 8f5c9ea and later (red first).
-2. **Wrong values still open** (core cells first):
-   - **192 (rest)**: a structural zero times inf / nan in a matrix-matrix product: `D @ X`
-     (dense X with inf), `T @ T` from n = 128 (BLAS path), `matrix_power`, triangular / causal /
-     antisymmetric `@` dense. The matrix-vector rule (`nonfinite_product`, LinearAlgebra.cpp)
-     is the model: skip structural terms where the other operand is non-finite.
-   - **220 (hang)**: with 2+ threads, `os.fork()` or interpreter exit while another thread is in
-     a BLAS / LAPACK call deadlocks (NumPy does not). Look at the thread pool's / OpenBLAS's
-     fork handlers (pthread_atfork) and at exit-time joins. Repros in the session scratchpad
-     (testR/r4_fork_min.py, r5_daemon_exit.py); copy them into the test before relying on it.
-   - **221**: `pc.load` during a concurrent `pc.save` of the same path fails ~2% (load opens the
-     path twice: header, payload). Open once and read both from that descriptor.
-   - 214's `C + C.T` route (`(C + C.T) * T` 0 where NumPy gives nan: the closure-pair kernel
-     treats its diagonal as structural; no page says it is).
-3. **Class drops and one-liners**: 196, 198 (a scalar that changes dtype drops the class),
-   201, 191, 185's remainder, 219, 224, P's 202-209 (messages and argument checks).
-4. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
-5. **Another testing round** (snap10 from HEAD): new seeds, sizes and scopes; matrix-matrix
-   products with inf / nan, out-of-RAM sizes, the bindings' error paths, fork / threads again.
-6. `python -m tests.atlas.large` and `pytest tests/scale` after the kernel changes.
+1. **CI** on the session-19 push (red first). VS 18 compiled it locally (see LOG).
+2. **220 (hang, Linux)**: with 2+ threads, `os.fork()` or interpreter exit while another thread
+   is in BLAS / LAPACK deadlocks. The pool's fork handlers (pthread_atfork) and exit-time join.
+3. **Another testing round** (the main work now): new snapshot from HEAD, testers that may not
+   read tests/ or the C++; new seeds, sizes and scopes: matrix-matrix products with inf / nan
+   on every class pair (192's new rule), scalar ops changing dtype on structured classes (198),
+   out-of-RAM sizes, the bindings' error paths, fork / threads (Linux), load during save.
+4. **One-liners left**: 201, 191, 219, 224's thread-count bits (route of 117 / 151), 185's
+   remainder; 225 (float16 `T @ T` dense, niche).
+5. **Speed**: 218 (`bool + bool` 8.7x NumPy on one thread), 189, 190, 59, 60.
+6. `python -m tests.atlas.large` and `pytest tests/scale` after the kernel changes (not run in
+   session 19: 192 adds a scan to structured float products, 198 changes the scalar kernels).
 
-## 4. Windows: compile and run the gates (VS 2022 and VS 18) for session 18's C++
-New or changed since the last Windows build: `adopt_storage` (PersistentObject), the vector
-setitem through the matrix path (bind_vector.cpp: dot / matmul with transposed vectors),
-`stored_magnitudes` / `view_leaves_range` (Reductions.cpp), `factors_in_range`
-(DerivedAlgebra.hpp), `nonfinite_product` / `structural_position` and the matmul guards
-(LinearAlgebra.cpp), identity products by value bounds, the CpuSolver norm fallback, the
-ScalarOps antisymmetric zeroing, fold guard and `weak_scalar_rounded`, `identity_as`
-(Conversions.cpp), the ellipsis in matrix_indexing.hpp, `weak_scalar` (numpy_import.hpp),
-the symmetric-pair compare via `view_value` (CompareKernels.hpp: several units), the
-`hermitian_diagonal` rule (ViewValue.hpp: every unit). Earlier
-session-18 items not yet built there: fast_subscript.hpp, Gather.cpp, MemoryMapper, the
-complex `sum(axis)`, the solve changes, the transpose binding / PyIndex, the Hermitian
-ScalarKernels / CpuElementwiseKernels changes. Known Windows items: the wheel-only complex64
-astype failure, the flaky element-access timing test, inv's slowdown under the reserve.
+## 4. Windows notes
+Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
+-DCMAKE_BUILD_TYPE=Release`, `cmake --build build/win_msvc`, copy the .pyd / .dll into
+python/pycauset (a two-line .bat in the session scratchpad did it). VS 18: the same into
+build/win_msvc18. Known Windows items: the wheel-only complex64 astype failure, the flaky
+element-access timing test, inv's slowdown under the reserve. Python's `open()` does not share
+delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 
 ## 5. Questions for the maintainer
+- **226** (new): `T / 0.0` of a structured matrix is dense with nan in the empty part (0 / 0),
+  while `T * inf` keeps the class and the empty part 0. Is `/ 0` a product by inf for the zero
+  standard? Applied: no change.
 - **128** (proposal in VERIFY), **94**, **77**: see their rows.
 - Decisions applied this session (the zero / infinity standard is in R1.md §8; the others
   are not yet): `v.T @ w.T` raises
@@ -85,7 +72,7 @@ ruff check python tests benchmarks tools
 PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
-Linux (8f5c9ea): engine shards all passed (~7,950 tests), lazy off passed, atlas 48. Run them
+Windows (a6be825): engine shards all passed (~7,960 tests), lazy off 7,817 / 72, atlas 48. Run them
 with `run_in_background`, never `( ... &)`; never build while they run.
 After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
 

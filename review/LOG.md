@@ -3860,3 +3860,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   causet API's raw messages in its own words (a diamond past int, the spacetime class, plots of
   a matrix, 2-D points, malformed poset relations); `causal_matrix(-1)` keeps NumPy's wording.
   **224**: `save(A, "")` FileNotFoundError, `load(dir)` IsADirectoryError, `verify` a bool.
+- **VS 18 (MSVC 14.5x) compile of a6be825** into build/win_msvc18: clean, 82 s (CI's Windows compiler).
