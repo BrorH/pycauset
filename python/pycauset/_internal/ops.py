@@ -307,8 +307,11 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     """
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k = _eigen_count(k)
+    a = _engine_matrix(a, deps=deps)
+    if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
+        raise ValueError(f"eigvals_arnoldi: k ({k}) exceeds the matrix size ({a.rows()})")
     m = _eigen_count(max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else m, "m")
-    return deps.native.eigvals_arnoldi(_engine_matrix(a, deps=deps), k, m, float(tol))
+    return deps.native.eigvals_arnoldi(a, k, m, float(tol))
 
 
 def _eigen_count(k: Any, name: str = "k") -> int:
