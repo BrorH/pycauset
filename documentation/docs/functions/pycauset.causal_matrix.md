@@ -10,7 +10,7 @@ A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (b
 ## Parameters
 
 * **source** (*int or 2-D data*): A size `n`, or square data (a PyCauset matrix, a NumPy array, nested lists) whose strict upper triangle is the relation (non-zero is related). Data is checked in the engine: a warning names values other than 0 / 1 and non-zero values on or below the diagonal (dropped).
-* **populate** (*bool*): With a size: True fills each relation with probability 0.5, False leaves the matrix empty. Ignored for data.
+* **populate** (*bool*): With a size: True fills each relation with probability 0.5, False leaves the matrix empty. Ignored for data. The random fill is not transitively closed, so it is not a partial order (`pc.causet(matrix=...)` refuses it): for a random causal set use `pc.causet(n)` (sprinkling) or `pycauset.synthetic.transitive_percolation`.
 * **seed** (*int, str or None*): The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a string, hashed to one as `causet` does.
 
 ## Returns

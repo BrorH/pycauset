@@ -1063,6 +1063,28 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         return ObjectFactory::create_matrix(a.rows(), a.cols(), DataType::BIT, Structure::DENSE, "");
     }
 
+    // A rectangular identity times (or over a finite non-zero) scalar of another dtype: the
+    // identity of the result dtype with the value as its factor (the kernels' identity rule is
+    // the square diagonal's; a rectangular one came out dense, its zeros stored: VERIFY 245).
+    if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() && out != in &&
+        !is_integer_or_bit(out) && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv)) {
+        const std::complex<double> k = s.as_complex();
+        const bool finite_nonzero = std::isfinite(k.real()) && std::isfinite(k.imag()) && k != std::complex<double>(0.0, 0.0);
+        if (op == ScalarOpKind::Mul || finite_nonzero) {
+            const std::complex<double> v = view_value(1.0, a.get_scalar(), a.is_conjugated());
+            // (Real values in real arithmetic: (1 + 0j) * (inf + 0j) has a nan imaginary part.)
+            const bool real = v.imag() == 0.0 && k.imag() == 0.0;
+            const std::complex<double> r = real ? std::complex<double>(op == ScalarOpKind::Mul ? v.real() * k.real()
+                                                                                                : v.real() / k.real(), 0.0)
+                                           : op == ScalarOpKind::Mul ? v * k : v / k;
+            if (is_complex_dtype(out) || r.imag() == 0.0) {
+                auto res = ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::IDENTITY, "");
+                res->set_scalar(r);
+                return res;
+            }
+        }
+    }
+
     // Integer input, integer factor, dtype kept: an O(1) view sharing storage.
     // Dense and triangular only (their readers apply integer factors); the folded
     // factor must stay exact, otherwise compute eagerly.

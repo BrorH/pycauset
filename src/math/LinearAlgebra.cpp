@@ -146,6 +146,19 @@ bool factor_not_finite(const MatrixBase& m) {
     const std::complex<double> f = m.get_scalar();
     return !std::isfinite(f.real()) || !std::isfinite(f.imag());
 }
+
+// A product whose result is single precision (float32 with float64 is float32, Differences from
+// NumPy) computes from single-precision operands on every route: a double operand rounded first,
+// class kept, as the dense route did. The structured kernels read it in double: diag([1e-310, 1])
+// @ B32 was inf where the dense matrix of the same values gave nan, a float64 1e39 met the
+// structural zeros as 0 * inf (VERIFY 239, 240). Null: nothing to round.
+std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result) {
+    const DataType d = m.get_data_type();
+    if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, DataType::FLOAT32, Keep::Structure);
+    if (result == DataType::COMPLEX_FLOAT32 && (d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64))
+        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX_FLOAT32, Keep::Structure);
+    return nullptr;
+}
 }  // namespace
 
 // Structure rule: identity (+ - *) identity of one dtype is a scaled identity, O(1), for every
@@ -1735,8 +1748,33 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
 }
 }  // namespace
 
+namespace {
+// A scaled rectangular identity times a vector: the plain identity times the scaled vector (as
+// dispatch_matmul; VERIFY 237). Null: not this case.
+std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left);
+
+// float32 with float64 (or complex64 with a 64-bit operand) in a matrix-vector product: the
+// double operand rounded first (single_operand; VERIFY 239, 240). Null: nothing to round.
+std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const DataType dm = m.get_data_type(), dv = v.get_data_type();
+    auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
+    auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
+    if (!((single(dm) && dbl(dv)) || (dbl(dm) && single(dv)))) return nullptr;
+    const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
+    const auto wm = single_operand(m, r);
+    auto wrow = single_operand(*as_row_matrix(v), r);
+    if (!wm && !wrow) return nullptr;
+    const auto wv = wrow ? as_vector(std::move(wrow), v.is_transposed()) : nullptr;
+    const MatrixBase& mm = wm ? *wm : m;
+    const VectorBase& vv = wv ? *wv : v;
+    return left ? vector_matrix_multiply(vv, mm) : matrix_vector_multiply(mm, vv);
+}
+}  // namespace
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    if (auto r = rect_identity_product(m, v, false)) return r;
+    if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
@@ -1842,6 +1880,8 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
+    if (auto r = rect_identity_product(m, v, true)) return r;
+    if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
     if (const auto p = pending_product_view(m)) {
@@ -2472,9 +2512,55 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
 }
 }  // namespace
 
+namespace {
+std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    if (m.get_structure() != Structure::IDENTITY || m.rows() == m.cols() ||
+        (m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated()))
+        return nullptr;
+    const std::complex<double> f = view_value(1.0, m.get_scalar(), m.is_conjugated());
+    auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), m.get_data_type(), Structure::IDENTITY, "");
+    const ScalarArg arg = is_integer_or_bit(m.get_data_type()) && scalar::is_exact_int_factor(f)
+                              ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
+                          : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
+    const auto sv = as_vector(scalar_op(*as_row_matrix(v), ScalarOpKind::Mul, arg), v.is_transposed());
+    return left ? vector_matrix_multiply(*sv, *plain) : matrix_vector_multiply(*plain, *sv);
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
+    }
+    // A scaled rectangular identity: (s I) @ X = I @ (s X), each result element one term s x, so
+    // the factor goes to the other operand and the identity keeps its structural zeros (the
+    // guards below wrote it out dense: (I[2, 3] * inf) @ X had nan where X's inf met its zeros,
+    // and a finite factor against a subnormal too; VERIFY 237). A square identity is the
+    // product's scaling rule already.
+    auto rect_identity = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::IDENTITY && m.rows() != m.cols() &&
+               (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated());
+    };
+    if (rect_identity(a) || rect_identity(b)) {
+        const MatrixBase& id = rect_identity(a) ? a : b;
+        const MatrixBase& other = rect_identity(a) ? b : a;
+        const std::complex<double> f = view_value(1.0, id.get_scalar(), id.is_conjugated());
+        auto plain = ObjectFactory::create_matrix(id.rows(), id.cols(), id.get_data_type(), Structure::IDENTITY, "");
+        const ScalarArg arg = is_integer_or_bit(id.get_data_type()) && scalar::is_exact_int_factor(f)
+                                  ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
+                              : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
+        const auto scaled = scalar_op(other, ScalarOpKind::Mul, arg);
+        return rect_identity(a) ? dispatch_matmul(*plain, *scaled, std::move(saveas))
+                                : dispatch_matmul(*scaled, *plain, std::move(saveas));
+    }
+    {
+        const DataType da = a.get_data_type(), db = b.get_data_type();
+        auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
+        auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
+        if ((single(da) && dbl(db)) || (dbl(da) && single(db))) {
+            const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
+            const auto wa = single_operand(a, r), wb = single_operand(b, r);
+            if (wa || wb) return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+        }
     }
     // A non-finite factor (M * inf, M * nan) is not carried through the product: s (A @ B) is
     // inf where NumPy's product of the logical values has 0 * inf = nan. Such an operand is

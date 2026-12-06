@@ -420,7 +420,10 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
                 // read all n^2 elements: 0.45 ms at n = 1024, NumPy 0.044.
                 if (!typed.is_subview()) {
                     debug_trace::set_last("cpu.norm.identity");
-                    return af * std::sqrt(static_cast<double>(std::min(rows, cols)));
+                    // The sum of the squares, as NumPy and the diagonal: |f| sqrt(k) avoided the
+                    // overflow of f^2 (identity * 1e300 gave 1.4e300 where NumPy and the equal
+                    // diagonal give inf; * 1e-300 1.4e-300, NumPy 0; VERIFY 242).
+                    return std::sqrt(static_cast<double>(std::min(rows, cols)) * (af * af));
                 }
             } else if constexpr (std::is_same_v<M, DiagonalMatrix<T>>) {
                 if (!typed.is_subview() && m.get_structure() == Structure::DIAGONAL) {

@@ -454,7 +454,7 @@ Covered without a finding: values, dtypes (no wrapping, NEP 50 scalars, 8/16-bit
 | 224 | R5 | One-liners: route of 117 / 151 (float64 `A @ v` at n = 700, complex `v @ A` from n = 100, float32 symmetric `@ x` at n = 1500 differ in the last bits between thread counts; every LAPACK result too); `pc.save(A, "")` OSError EBUSY (NumPy FileNotFoundError); `pc.load(directory)` "unsupported file format" (NumPy IsADirectoryError); `load(verify="no")` accepted and verifies. | partly fixed: `save(A, "")` FileNotFoundError, `load(directory)` IsADirectoryError, `verify` must be a bool (`test_save_and_load_path_and_verify_errors_are_numpys`); the last-bit differences between thread counts stay with 117 / 151 |
 | 225 | W1 | (Found applying 192, Windows.) float16 `T @ T` of two TriangularMatrix is a DenseMatrix (float32 / float64 stay triangular), so `matrix_power(T, k)` of a float16 triangle is dense and its structural zeros become stored zeros for the next product. Niche cell (half dtype). | deferred (niche: half dtypes) |
 | 226 | W2 | (Found with 198, Windows.) `T / 0.0` of a triangular (or diagonal) matrix, any dtype, is a DenseMatrix with nan in the empty part (0 / 0, NumPy's value), while `T * inf` keeps the class with the empty part 0. | maintainer (2026-12-06): follow NumPy; no change, stated in Differences from NumPy |
-| 227 | W3 | (Found answering 226, Windows.) Division by zero gives NumPy's values (inf, nan) but no `RuntimeWarning` ("divide by zero encountered", "invalid value encountered"), and `np.errstate` does not apply; not in Differences from NumPy. | open (document, or warn as NumPy: maintainer) |
+| 227 | W3 | (Found answering 226, Windows.) Division by zero gives NumPy's values (inf, nan) but no `RuntimeWarning` ("divide by zero encountered", "invalid value encountered"), and `np.errstate` does not apply; not in Differences from NumPy. | documented (Differences from NumPy, "No floating-point warnings"); NumPy's warnings themselves after R1 |
 
 Covered without a finding: save / load / re-save of every class, dtype and view, npy / npz, convert_file, astype; copy-on-write between loaded objects and the file; derived values across save / load and writes; corrupted files (no crash, verify never loads different values); odd paths; CausalSet and BlockMatrix; lazy results saved after operand writes; spawn workers; reserve and threshold placement; bit-identical sums, norms, dot products, element-wise chains and causal counts across 1-4 threads; shared objects from several Python threads; `set_num_threads` during work; Ctrl-C (operands unchanged, no leftover files).
 
@@ -487,4 +487,33 @@ F2 and F5 are 228 (complex infinities), F3 is 232.
 |---|---|---|---|
 | 235 | B4 | A rectangular IdentityMatrix's zeros are not structural: `X @ identity([3, 5])` with X[0, 1] = inf has nan in row 0 where 0 is right, `identity([5, 3]) @ X`, `Y * identity([2, 3])` (Y holding nan / inf). | fixed: nonfinite_matmul takes rectangular identities; the element-wise post-pass covers any operand with off-diagonal structural zeros in a dense result (a lower triangle too) (`test_round16b_overflowing_views_rectangular_identities_and_vector_none`) |
 | 236 | B6 | `pc.vector(None)` TypeError "'NoneType' object is not iterable" (`pc.matrix(None)`: "expects 1-D or 2-D input"). | fixed: "vector() expects 1-D input, got None" (same test) |
+
+## Round 17, tester C: non-finite values and extreme magnitudes on every route, real dtypes (2026-12-06, Windows, snapshot 61d63f7)
+
+About 12,000 random product pairs plus 5,040 structured x structured x dtype pairs with inf / nan,
+68,000 element-wise and comparison checks, 1,778 objects x 27 reduction / conversion checks,
+1,155 matrix_power objects, 1,500 vector pairs, 11,000 rectangular-identity checks, 889 objects
+x 8 read routes. No crash or hang.
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 237 | C1 | A scaled rectangular IdentityMatrix in a product counts its structural zeros: `(identity([2, 3]) * inf) @ [[1], [1], [inf]]` [nan, nan] (expected [inf, inf]); matrix @ vector and vector @ matrix too; with a finite factor when the other operand holds a subnormal (`(identity([1, 4]) * 0.5) @ [1, 1e-310, 1, inf]` nan, expected 0.5). Square identities right. | fixed: (s I) @ X = I @ (s X) for a rectangular identity (dispatch_matmul, rect_identity_product): the factor goes to the other operand, the identity keeps its zeros (`test_a_scaled_rectangular_identity_keeps_its_structural_zeros`) |
+| 238 | C2 | `sum(axis)` / `mean(axis)` of a rectangular identity view under inf / nan is nan everywhere (`sum(identity([2, 3]) * inf, axis=0)` [nan, nan, nan], expected [inf, inf, 0]); the full sum and the square identity right. | fixed with 237 (axis sums are products) (`test_a_scaled_rectangular_identity_keeps_its_structural_zeros`) |
+| 239 | C3 | float64 with a float32 structured operand: a float64 value past float32's range becomes inf in the documented float32 computation and then meets the structural zeros (`[[1e39, 1e39]] @ diag(float32 [1, 1])` [[nan, nan]], expected [[inf, inf]]); every structured class, all three routes; float32 inf against float64 1e-310 too. | fixed: a single-precision product rounds its double operand first on every route, class kept (single_operand); 1e39 is then the inf the structural rule handles (`test_a_single_precision_product_rounds_its_double_operand_first_on_every_route`) |
+| 240 | C4 | float64 structured times float32: the structured kernels compute in double, dense and element-wise round the float64 operand to float32 first (`diag([1e-310, 1]) @ B32` [[inf, 0], [1, 1]], the dense matrix of the same values [[nan, 0], [nan, 1]]; `diag([1e39, 1]) @ diag(float32 [1e-10, 1])` 1e29 where dense gives inf). | fixed with 239 (`test_a_single_precision_product_rounds_its_double_operand_first_on_every_route`) |
+| 241 | C5 | The sign of a structural zero differs between a negative-factor view and its stored copy: `N / (-D)` has -inf off the diagonal, `N / materialize(-D)` and `N / (-D).copy()` +inf (triangular, diagonal, identity; float32 / float64). NumPy agrees with the view (-1 * 0.0 = -0.0). | documented: the view follows NumPy's signed zero on purpose (pinned by tests since F-126 / the 193 fix); a structured copy cannot store a sign in its empty part (Differences from NumPy) |
+| 242 | C6 | `norm(identity(2) * 1e300)` 1.414e300 (NumPy inf; a diagonal of the same values inf); `* 1e-300` 1.414e-300 (NumPy 0). | open (niche) |
+| 243 | C7 | float16 `sum(axis)` of a scaled matrix applies the factor after the sum (`(M16 * inf).sum(axis=0)` [inf, -inf], expected [inf, nan]); mean right. | open (niche: half) |
+| 244 | C8 | float16 scaled identity views lose their structural zeros (`(identity(2, "float16") * 2) @ B16` with inf in B nan off the diagonal). | open (niche: half) |
+| 245 | C9 | A rectangular int / bool identity times a dtype-changing scalar is a DenseMatrix (`identity([2, 3], "int8") * 0.5`; the square one stays diagonal), so its zeros become stored ones. | fixed: a rectangular identity times (or over a finite non-zero) dtype-changing scalar is the identity of the result dtype (`test_a_scaled_rectangular_identity_keeps_its_structural_zeros`) |
+
+## Round 17, tester D: a physicist's workflows end to end (2026-12-06, Windows, snapshot 61d63f7)
+
+No finding. About 40 causal sets (sprinkled d = 2-6 to n = 20,000, density sprinkles, every
+synthetic generator, `causet(matrix=)`), every documented method against NumPy / Python on the
+export, coordinates against the matrix (0 mismatches), exact integer products and powers to
+64 bits, Pauli-Jordan spectra to n = 5000, solve / inv / compute_k to n = 5000, lazy products and
+the derived-value cache, save / load / pickle, thread counts 1-20 identical. Two documentation
+points, fixed: 2-D index arrays (`np.ix_`) raise TypeError, not listed (Matrix Guide); the
+random fill of `causal_matrix(n)` is not transitively closed (its page now says so).
 

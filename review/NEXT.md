@@ -41,8 +41,6 @@ element-access timing test, inv's slowdown under the reserve. Python's `open()` 
 delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 
 ## 5. Questions for the maintainer
-- **227**: division by zero gives NumPy's values but no RuntimeWarning (and ignores
-  `np.errstate`). Following NumPy (226's answer) means warning as NumPy does; or document it.
 - **128** (proposal in VERIFY), **94**, **77**: see their rows.
 - Decisions applied this session (the zero / infinity standard is in R1.md §8; the others
   are not yet): `v.T @ w.T` raises

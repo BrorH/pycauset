@@ -230,7 +230,10 @@ assert M[0, 1] == 2 and sub[0, 0] == 20
   `M > 5`) picks its `True` elements in row-major order: `M[M > 5]` is a vector, and
   `M[M > 5] = 0` writes them.
 * Vectors take the same keys: `v[1:3]`, `v[::-1]`, `v[ [0, 2] ]`, `v[v > 2]`, `v[...]`.
-* Any use of arrays (alone or mixed with basic) returns a copy with NumPy shape rules; two array axes must have equal length or length-1.
+* Any use of arrays (alone or mixed with basic) returns a copy with NumPy shape rules; two 1-D
+  array axes must have equal length, or one of them length 1. Index arrays of two or more
+  dimensions (`M[np.ix_(r, c)]`, `M[r[:, None], c]`) raise `TypeError`; select rows, then
+  columns: `M[r][:, c]`.
 
 ```python
 rows = np.array([0, 1], dtype=int)

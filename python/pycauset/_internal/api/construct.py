@@ -539,7 +539,9 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
         (dropped).
     populate : bool
         With a size: True fills each relation with probability 0.5, False leaves the matrix
-        empty. Ignored for data.
+        empty. Ignored for data. The random fill is not transitively closed, so it is not a
+        partial order (`pc.causet(matrix=...)` refuses it): for a random causal set use
+        `pc.causet(n)` (sprinkling) or `pycauset.synthetic.transitive_percolation`.
     seed : int, str or None
         The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a
         string, hashed to one as `causet` does.

@@ -3901,3 +3901,14 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   magnitudes' shortcut is skipped when the factor leaves the range). Complex infinities (its
   F2, F5) are 228.
 - **228 decided (maintainer)**: after R1; later, structural zeros absolute for complex too.
+- **Round 17, tester C** (non-finite values on every route, real dtypes; about 100,000 checks,
+  no crash): VERIFY 237-245. Fixed: 237 / 238 / 245 (a scaled rectangular identity: its factor
+  moves to the other operand, (s I) @ X = I @ (s X), so the guards never write it out dense; a
+  dtype-changing scalar keeps it an identity), 239 / 240 (a single-precision product rounds its
+  double operand first on every route: the structured kernels read it in double). Open: 241
+  (signed zero of a negative-factor view vs its copy), 242-244 (niche: identity norm, float16).
+- **Round 17, tester D** (causal-set workflows end to end, to n = 20,000): no finding; two doc
+  points fixed (2-D index arrays; causal_matrix's random fill is not an order). **227**
+  documented ("No floating-point warnings"); **241** documented (a structured copy has +0.0 in
+  its empty part, a negative-factor view NumPy's -0.0: pinned by tests on purpose); **242**
+  fixed (the identity's norm as a sum of squares).

@@ -71,6 +71,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   column 1. A stored zero follows NumPy: a causal matrix's False entries times `inf` give `nan`.
   Division is not a product here: `T / 0.0` is NumPy's quotient everywhere (`inf`, and `nan`
   for 0 / 0, the empty part included) and a dense result.
+* **No floating-point warnings**: division by zero, overflow and invalid operations give
+  NumPy's values (`inf`, `nan`) without NumPy's `RuntimeWarning` ("divide by zero encountered"),
+  and `np.errstate` / `np.seterr` do not apply. Check results with `np.isfinite` where it
+  matters.
 * **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not
@@ -81,6 +85,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   `0.0` (skew-Hermitian matrices likewise). Values are equal; only `np.signbit` and `1 / x`
   tell. This keeps a scaled view and its stored copy bit for bit the same (`-0.5 * (C - C.T)`
   and `pc.materialize` of it), which `0.0` on both sides would not.
+* **A structured copy has `+0.0` in its empty part**: a view under a negative factor reads
+  NumPy's `-0.0` there (`(-D)[0, 1]`, `D * -2.5`), and its copy (`.copy()`, `pc.materialize`)
+  `+0.0`, since the class stores no value there. Values are equal; only `np.signbit`, `1 / x`
+  or `copysign` tell (`N / (-D)` has `-inf` where `N / (-D).copy()` has `inf`).
 * **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
   into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
 

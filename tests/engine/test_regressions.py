@@ -11037,3 +11037,64 @@ def test_round16b_overflowing_views_rectangular_identities_and_vector_none():
         np.testing.assert_array_equal(np.asarray(L.T * Z), [[inf, 0.0], [inf, inf]])
     with pytest.raises(TypeError, match="got None"):
         pc.vector(None)
+
+
+def test_a_scaled_rectangular_identity_keeps_its_structural_zeros():
+    # VERIFY 237: (identity([2, 3]) * inf) @ X counted the identity's zeros (nan where X's inf met
+    # them; a finite factor against a subnormal too), matrix @ vector and vector @ matrix as well.
+    # 238: sum(axis) / mean(axis) of such a view were nan everywhere. 245: a rectangular integer
+    # identity times a dtype-changing scalar was dense.
+    inf = np.inf
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        X = pc.identity([2, 3]) * inf
+        assert np.array_equal(np.asarray(X @ pc.matrix(np.array([[1.0], [1.0], [inf]]))).ravel(), [inf, inf])
+        assert np.array_equal(np.asarray(X @ pc.vector([1.0, 1.0, inf])), [inf, inf])
+        assert np.array_equal(np.asarray(pc.matrix(np.array([[1.0, inf, 1.0]])) @ (pc.identity([3, 2]) * inf)),
+                              [[inf, inf]])
+        assert np.array_equal(np.asarray(pc.vector([1.0, inf, 1.0]) @ (pc.identity([3, 2]) * inf)), [inf, inf])
+        sub = pc.matrix(np.array([[1.0], [1e-310], [1.0], [inf]]))
+        assert np.array_equal(np.asarray((pc.identity([1, 4]) * 0.5) @ sub), [[0.5]])
+        assert np.array_equal(np.asarray(pc.sum(X, axis=0)), [inf, inf, 0.0])
+        assert np.array_equal(np.asarray(pc.sum(X, axis=1)), [inf, inf])
+        np.testing.assert_array_equal(np.asarray(X.mean(axis=0)), np.asarray(X).mean(axis=0))
+        for dt in ("int8", "int32", "bool"):
+            R = pc.identity([2, 3], dtype=dt) * 0.5
+            assert type(R) is pc.IdentityMatrix and np.array_equal(np.asarray(R), [[0.5, 0, 0], [0, 0.5, 0]]), dt
+            Z = R * pc.matrix(np.full((2, 3), inf))
+            assert np.array_equal(np.asarray(Z), [[inf, 0, 0], [0, inf, 0]]), dt
+        assert type(pc.identity(3, dtype="int8") * 0.5) is pc.DiagonalMatrix
+
+
+def test_a_single_precision_product_rounds_its_double_operand_first_on_every_route():
+    # VERIFY 239, 240: float32 with float64 is computed in float32 (Differences from NumPy); the
+    # dense route rounded the float64 operand first, the structured kernels read it in double:
+    # [[1e39, 1e39]] @ diag(float32 [1, 1]) was nan (1e39 met the structural zeros as inf),
+    # diag([1e39, 1]) @ diag(float32 [1e-10, 1]) 1e29 where dense gives inf.
+    inf, nan = np.inf, np.nan
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        D32 = pc.diag(np.array([1.0, 1.0], dtype=np.float32))
+        A = pc.matrix(np.array([[1e39, 1e39]]))
+        R = A @ D32
+        assert R.dtype == "float32" and np.array_equal(np.asarray(R), [[inf, inf]])
+        assert np.array_equal(np.asarray(pc.vector([1e39, 1e39]) @ D32), [inf, inf])
+        assert np.array_equal(np.asarray(D32 @ pc.vector([1e39, 1e39])), [inf, inf])
+        T = pc.TriangularMatrix(2, dtype="float32", has_diagonal=False)
+        T[0, 1] = 1.0
+        np.testing.assert_array_equal(np.asarray(pc.matrix(np.array([[1e39, 1e39], [1.0, 1.0]])) @ T),
+                                      [[0.0, inf], [0.0, 1.0]])
+        R = pc.diag(np.array([1e39, 1.0])) @ pc.diag(np.array([1e-10, 1.0], np.float32))
+        assert np.array_equal(np.asarray(R), [[inf, 0.0], [0.0, 1.0]])
+        Bf = pc.matrix(np.array([[inf, 1.0], [1.0, 1.0]], dtype=np.float32))
+        np.testing.assert_array_equal(np.asarray(pc.diag(np.array([1e-310, 1.0])) @ Bf), [[nan, 0.0], [1.0, 1.0]])
+
+
+def test_the_norm_of_a_scaled_identity_is_the_sum_of_squares_as_numpy():
+    # VERIFY 242: norm(identity(2) * 1e300) was 1.414e300 (|f| sqrt(k)) where NumPy and the equal
+    # diagonal give inf (f^2 overflows); * 1e-300 gave 1.414e-300, NumPy 0.
+    with np.errstate(all="ignore"):
+        for f in (1e300, 1e-300, 3.0, -2.0):
+            for X in (pc.identity(2) * f, pc.identity([2, 3]) * f):
+                assert pc.norm(X) == np.linalg.norm(np.asarray(X)), (f, X.shape)
+            assert pc.norm(pc.identity(2) * f) == pc.norm(pc.diag(pc.vector([1.0, 1.0])) * f)
