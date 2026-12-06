@@ -111,8 +111,29 @@ def test_save_paths_relative_missing_directories_and_over_a_loaded_file(tmp_path
     assert np.array_equal(to_np(pc.load("top.pycauset")), np.ones((2, 3)))
     assert sorted(q.name for q in tmp_path.iterdir()) == ["a", "top.pycauset"]
     (tmp_path / "file").write_bytes(b"x")
-    with pytest.raises(OSError):
-        pc.save(m, "file/x.pycauset")  # a parent that is a file
+    with pytest.raises(FileExistsError):  # a parent that is a file: what mkdir raised before
+        pc.save(m, "file/x.pycauset")
+    with pytest.raises(IsADirectoryError if os.name != "nt" else OSError):
+        pc.save(m, "a")  # a target that is a directory
+    assert sorted(q.name for q in tmp_path.iterdir()) == ["a", "file", "top.pycauset"]  # no staging file
+
+
+def test_save_dotdot_paths(tmp_path, monkeypatch):
+    # mkstemp collapses `..` by text and the rename by following directories: a path with `..` is
+    # resolved first, so the staging file and the result share a directory.
+    monkeypatch.chdir(tmp_path)
+    m = pc.matrix(np.eye(2))
+    pc.save(m, "missing/../x.pycauset")  # a missing directory before `..`: saved, nothing created
+    assert sorted(q.name for q in tmp_path.iterdir()) == ["x.pycauset"]
+    (tmp_path / "real" / "deep").mkdir(parents=True)
+    try:
+        os.symlink(tmp_path / "real" / "deep", tmp_path / "lnk", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here (Windows without developer mode)")
+    pc.save(m, "lnk/../y.pycauset")  # `..` after a symlinked directory: its target's parent
+    assert sorted(q.relative_to(tmp_path).as_posix() for q in tmp_path.rglob("*")) == [
+        "lnk", "real", "real/deep", "real/y.pycauset", "x.pycauset"]
+    assert np.array_equal(to_np(pc.load(tmp_path / "real" / "y.pycauset")), np.eye(2))
 
 
 def test_save_through_a_symlink_replaces_the_target(tmp_path):
@@ -145,6 +166,8 @@ def test_save_does_not_resolve_or_create_an_existing_directory(tmp_path, monkeyp
 
 
 @pytest.mark.timed
+@pytest.mark.skipif("ASAN_OPTIONS" in os.environ,
+                    reason="a speed ratio against NumPy says nothing in a sanitized build (every call is instrumented)")
 def test_save_fixed_cost_is_the_crash_safe_write():
     """pc.save of a 2 x 2 matrix took 2.9 ms on Windows against np.save's 0.3 ms: 1.2-1.7 ms
     fsync and 0.5-1.1 ms rename (the crash-safe write, kept), and 0.5-0.7 ms of path resolving,

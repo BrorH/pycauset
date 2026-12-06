@@ -137,8 +137,11 @@ so a damaged slot has a CRC-checked backup), fsynced, then renamed over the targ
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
 sections after it), then Python writes the metadata block and the 4096-byte header, one write
 each; the file system reads the gaps as zeros. A save through a symbolic link replaces the
-file it points to. An object loaded from the old file keeps reading its mapping of it. No
-code appends metadata to an existing file or flips slots in place; the two-slot header
+file it points to. The path is not resolved otherwise (a relative one is taken against the
+current directory, as `open` takes it), except one with `..`, which is resolved first so the
+staging file and the target share a directory. Missing directories are created when the staging
+file cannot be (not looked for on every save). An object loaded from the old file keeps
+reading its mapping of it. No code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
 
 Save computes `payload_checksum` from the object's storage right after writing it (one more

@@ -407,11 +407,14 @@ def _container_header(payload_offset: int, payload_length: int, meta_offset: int
 
 def _save_target(path: str | os.PathLike[str]) -> Path:
     """Where a save writes: `path` itself, or the file a symbolic link there points to (a save
-    replaces the file, not the link). Not `Path.resolve()`: on Windows it opens the file to ask
-    for its final name (0.25-0.4 ms, a tenth of a small save). A relative path stays relative:
-    the staging file and the rename resolve it as `open` would, against the current directory."""
+    replaces the file, not the link). Not `Path.resolve()` on every save: on Windows it opens the
+    file to ask for its final name (0.25-0.4 ms, a tenth of a small save). A relative path stays
+    relative: the staging file and the rename resolve it as `open` would, against the current
+    directory. A path with `..` is resolved: mkstemp collapses `..` by text (`os.path.abspath`)
+    and the rename by following the directories, so `lnk/../x` would stage beside `lnk` and land
+    beside its target, and `missing/../x` would stage and then fail to rename."""
     p = Path(path)
-    if p.is_symlink():  # one lstat
+    if ".." in p.parts or p.is_symlink():  # one lstat
         p = p.resolve()
     return p
 
@@ -419,10 +422,12 @@ def _save_target(path: str | os.PathLike[str]) -> Path:
 def _create_staging(path: Path) -> tuple[int, Path]:
     """The staging file of a save: a new, uniquely named, hidden sibling of `path` (`.<name>.XXXX.part`),
     open for writing. A missing directory is created (`save` creates the directories it needs); it is
-    looked for only when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows)."""
+    looked for only when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows). A parent
+    that is a file fails the create too (NotADirectoryError on POSIX); mkdir then raises what it
+    raised before the create was tried first (FileExistsError)."""
     try:
         fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
     return fd, Path(name)
