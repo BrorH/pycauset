@@ -3861,3 +3861,21 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   a matrix, 2-D points, malformed poset relations); `causal_matrix(-1)` keeps NumPy's wording.
   **224**: `save(A, "")` FileNotFoundError, `load(dir)` IsADirectoryError, `verify` a bool.
 - **VS 18 (MSVC 14.5x) compile of a6be825** into build/win_msvc18: clean, 82 s (CI's Windows compiler).
+- **Compile cost, measured alone (idle machine, VS 2022, one unit at a time)**: the ninja
+  log's per-unit times at 20 jobs are ~5x inflated by contention (binding_warnings 30 s in
+  the log, 5.8 s alone). Alone: CpuIterative 16.8 s (Eigen + Spectra), bind_matrix 13.7,
+  Conversions 9.4, CompareScalar 8.7, LinearAlgebra 7.8, ViewReadComplex128 6.6, bindings 6.2,
+  CpuElementwiseSubtractFloat 6.2, binding_warnings 5.8 (the binding headers' floor),
+  ScalarKernelsFloat64Structured 4.6, ScalarKernelsFloat64 3.6. No unit dominates: what is left
+  is breadth (82 units). Candidates, smallest risk first: a precompiled header for the ~10
+  binding units (~5 s each of headers); Spectra / Eigen kept to one unit (already); the
+  ScalarKernels source-type cross product (above). Next to measure: per-unit peak memory
+  (the 2.5 GB rule) and the total CPU-seconds of a clean -j1 build.
+
+- **CI on 3c3e3015**: green (Linux, Windows, sanitizers).
+- **`pytest tests/scale`** (Windows, 8 min): 129 passed, 3 failed: `test_elementwise_between_dtypes
+  [float16xfloat32-*]` still expected float16 (the rule before 2026-12-05's "half precision with
+  a wider float widens"; the suite was not run after that change). Expectation fixed.
+- **Round 16** started on snap16 (3c3e3015): tester A (structural zeros in products and
+  dtype-changing scalars, every class pair, core dtypes), tester B (random chains, thread
+  counts, file-backed storage, save / load concurrency, error paths).

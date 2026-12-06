@@ -93,8 +93,10 @@ def test_elementwise_between_dtypes(op, pair):
     got = op(pc.matrix(a), pc.matrix(b))
     check(got, ref)
     if ref.dtype.kind in "fc" and a.dtype.kind in "fc" and b.dtype.kind in "fc":
-        # the smaller float of the two, complex if either is (NumPy: the larger)
-        small = min(np.finfo(a.dtype).bits, np.finfo(b.dtype).bits)
+        # the smaller float of the two, complex if either is (NumPy: the larger); half precision
+        # with a wider float widens, as in NumPy (Differences from NumPy, "Result dtypes")
+        bits = [np.finfo(x.dtype).bits for x in (a, b)]
+        small = max(bits) if min(bits) == 16 else min(bits)
         want = {(16, "f"): np.float16, (32, "f"): np.float32, (64, "f"): np.float64, (32, "c"): np.complex64,
                 (64, "c"): np.complex128}[(small, ref.dtype.kind)]
         assert to_np(got).dtype == want
