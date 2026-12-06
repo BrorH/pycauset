@@ -9734,3 +9734,20 @@ def test_tester_g_symmetry_with_nan_bitwise_uint64_and_vector_matrix_shapes():
         assert r.shape == (1, 2)
     np.testing.assert_array_equal(np.asarray(v & M), np.array([3, 1]) & np.array([[1, 2]]))
     assert (v & v).shape == (2,)
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "complex_float16", "complex_float32"])
+def test_a_scaled_single_precision_view_does_not_derive_from_the_cached_unscaled_answer(dt):
+    # VERIFY 121: det / eigvals / inv of 2.5 * D were derived in double from D's cached answers
+    # once those existed; the view's values are rounded to the storage's precision, so the answer
+    # depended on what had been computed before.
+    d = np.array([3.371, 1.13])
+    fresh = pc.diag(pc.vector(d, dtype=dt))
+    want = (pc.det(2.5 * fresh), np.asarray(pc.eigvals(2.5 * fresh)), np.asarray(pc.inv(2.5 * fresh)))
+    D = pc.diag(pc.vector(d, dtype=dt))
+    pc.eigvals(D), pc.det(D), pc.inv(D)
+    got = (pc.det(2.5 * D), np.asarray(pc.eigvals(2.5 * D)), np.asarray(pc.inv(2.5 * D)))
+    assert got[0] == want[0]
+    np.testing.assert_array_equal(got[1], want[1])
+    np.testing.assert_array_equal(got[2], want[2])
+    assert pc.det(-D) == pc.det(D)  # a negation still derives (exact)

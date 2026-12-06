@@ -245,7 +245,9 @@ same order; for a complex128 `A`, whose multiple is a view), `pc.inv(A.T)` is a 
 one; a transposition only for symmetric, Hermitian, diagonal and identity matrices),
 `svdvals` and `inv`, and the closures of a causal matrix (`0.5j * (C - C.T)`,
 `C - C.T`, `0.5 * (C - C.T)` are one pattern times a factor). float64 and complex128 views
-share values; integer and bool views share only through a transposition. A derived answer can
+share values; integer and bool views share only through a transposition, and float16, float32
+and their complex dtypes only through a negation, conjugation or transposition (a multiple's
+values are rounded to that precision, so they are not exactly the factor times `A`'s). A derived answer can
 differ from a fresh computation in the last digits (one or two roundings: `2.5**n` and the
 product), as NumPy's own results for `A` and `2.5 * A` do; a transposition alone gives the same
 bits. The derived answer is then stored for that view, so asking again returns the same value.

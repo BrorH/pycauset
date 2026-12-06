@@ -20,7 +20,9 @@ record: sum / trace, det, slogdet, norms, matrix_rank (default tolerance), eigva
 (real r; a transposition only for symmetric / Hermitian / diagonal / identity classes),
 svdvals and inv (an O(1) view of the cached inverse). The derived answer is stored under the
 view's own key, so the view answers the same bits from then on; a transposition alone is exact.
-float64 and complex128 share records; integer and bool views share by transposition only,
+float64 and complex128 share records; float16 / float32 / their complex dtypes only by a factor
+of +-1 (a multiple's values are rounded to the storage's precision; VERIFY 121); integer and
+bool views share by transposition only,
 except for the quantities LAPACK computes in float64 (all but sums and inv) when the view's
 values are exactly k times a 0 / +-1 pattern (closures, cast views) or k = 1: eigvals(C - C^T)
 answers eigvals(0.5j * (C - C^T)). Records are not saved with files. det(k A) with k^n beyond

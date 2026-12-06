@@ -18,7 +18,8 @@
 // One or two roundings away from computing it (the derived answer is cached under the view's
 // own key, so every later call returns the same bits); a transposition alone (r = 1) is exact.
 // float64 and complex128 views share answers (both computed in double precision); every other
-// dtype only with itself, and integer and bool views only by transposition (their factors
+// dtype only with itself (half and single precision only by a factor of +-1: their views' values
+// are rounded), and integer and bool views only by transposition (their factors
 // wrap). Deriving is O(1) or O(n): always cheaper than computing. A non-finite answer, or
 // r^n out of range, falls back to computing. Records are not saved with files (only the
 // views' own entries, DERIVED_CACHE.md D.3).
@@ -179,6 +180,16 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
         const std::complex<double> k0 = rel.g ? std::conj(b0.k) : b0.k;
         rel.r = b.k == k0 ? std::complex<double>(1.0, 0.0) : b.k / k0;
         if (!std::isfinite(rel.r.real()) || !std::isfinite(rel.r.imag()) || rel.r == std::complex<double>(0.0, 0.0))
+            return std::nullopt;
+    }
+    // Half and single storage: a view's values are k * S rounded to the storage's precision
+    // (ViewValue.hpp, VERIFY 38), not exactly r times m0's, so only a negation, conjugation or
+    // transposition derives (exact); any other factor computes. Derived from a cached unscaled
+    // answer, det(2.5 * D) of a float16 D depended on what had been computed before (VERIFY 121).
+    if (rel.r != std::complex<double>(1.0, 0.0) && rel.r != std::complex<double>(-1.0, 0.0)) {
+        const DataType d = b.dt;
+        if (d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
+            d == DataType::COMPLEX_FLOAT32)
             return std::nullopt;
     }
     if (rule == Rule::Eigvalsh) {
