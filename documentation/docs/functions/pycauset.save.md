@@ -16,7 +16,7 @@ complete, and a later change to the object does not change the file.
 ## Parameters
 
 * **obj** (*matrix, vector, BlockMatrix or CausalSet*): The object to save.
-* **path** (*str or Path*): The file.
+* **path** (*str or Path*): The file. Missing directories on the way to it are created (NumPy's `np.save` raises FileNotFoundError there).
 
 ## Notes
 

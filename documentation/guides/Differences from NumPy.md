@@ -91,6 +91,8 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
   `np.asarray(M)` first.
 * **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
   `TypeError`; `pc.add(A, [1, 2])` works.
+* **`pc.save` creates missing directories**: `pc.save(M, "new/dir/m.pycauset")` makes
+  `new/dir`; `np.save` raises `FileNotFoundError`.
 * **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each
   other down ([[guides/Performance Guide|Performance Guide]]).
 
