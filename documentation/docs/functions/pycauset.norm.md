@@ -9,7 +9,7 @@ The norm of a vector or matrix with NumPy's `ord` values, computed in the engine
 
 ## Parameters
 
-* **x** (*vector, matrix or array-like*): The operand (array-likes become a dense matrix).
+* **x** (*vector, matrix or array-like*): The operand (a 1-D array-like becomes a vector, a 2-D one a dense matrix).
 * **ord** (*None, int, float or str*): Matrices: `None` / `'fro'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2` (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`), `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p` (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
 
 ## Returns

@@ -977,14 +977,17 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     const CBLAS_ORDER order = (conj && !tr) ? CblasColMajor : CblasRowMajor;
     const CBLAS_TRANSPOSE op = conj ? CblasConjTrans : (tr ? CblasTrans : CblasNoTrans);
     const blas_int rows = (conj && !tr) ? c : r, cols = (conj && !tr) ? r : c;  // of the stored matrix in `order`
+    // The leading dimension is at least 1: a matrix of no columns (lda 0) made OpenBLAS print
+    // "On entry to DGEMV parameter number 6 had an illegal value" (VERIFY 72); y is then 0.
+    const blas_int ld = std::max<blas_int>(c, 1);
     if constexpr (std::is_same_v<T, double>) {
-        cblas_dgemv(order, op, rows, cols, alpha.real(), a, c, x, 1, 0.0, y, 1);
+        cblas_dgemv(order, op, rows, cols, alpha.real(), a, ld, x, 1, 0.0, y, 1);
     } else if constexpr (std::is_same_v<T, float>) {
-        cblas_sgemv(order, op, rows, cols, static_cast<float>(alpha.real()), a, c, x, 1, 0.0f, y, 1);
+        cblas_sgemv(order, op, rows, cols, static_cast<float>(alpha.real()), a, ld, x, 1, 0.0f, y, 1);
     } else {
         const T al(alpha), zero(0);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemv(order, op, rows, cols, &al, a, c, x, 1, &zero, y, 1);
-        else cblas_cgemv(order, op, rows, cols, &al, a, c, x, 1, &zero, y, 1);
+        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemv(order, op, rows, cols, &al, a, ld, x, 1, &zero, y, 1);
+        else cblas_cgemv(order, op, rows, cols, &al, a, ld, x, 1, &zero, y, 1);
     }
     Y->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.gemv");
@@ -1360,12 +1363,12 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const uint64_t i0 = blk * kRows, i1 = std::min(rows, i0 + kRows);
             std::vector<W> buf((i1 - i0) * cols);
             if (!read_rows(m, i0, i1, buf.data())) { ok = false; return; }
-            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols);
+            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // VERIFY 72
             if constexpr (std::is_same_v<W, double>) {
-                cblas_dgemv(CblasRowMajor, CblasNoTrans, r, c, 1.0, buf.data(), c, x.data(), 1, 0.0, y + i0, 1);
+                cblas_dgemv(CblasRowMajor, CblasNoTrans, r, c, 1.0, buf.data(), ld, x.data(), 1, 0.0, y + i0, 1);
             } else {
                 const W one(1.0), zero_c(0.0);
-                cblas_zgemv(CblasRowMajor, CblasNoTrans, r, c, &one, buf.data(), c, x.data(), 1, &zero_c, y + i0, 1);
+                cblas_zgemv(CblasRowMajor, CblasNoTrans, r, c, &one, buf.data(), ld, x.data(), 1, &zero_c, y + i0, 1);
             }
         });
         if (!ok) throw std::logic_error("matrix_vector_multiply: typed rows readable for the probe, not a block");

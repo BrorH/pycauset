@@ -451,7 +451,7 @@ def norm(x: Any, ord: Any = None) -> float:
     Parameters
     ----------
     x : vector, matrix or array-like
-        The operand (array-likes become a dense matrix).
+        The operand (a 1-D array-like becomes a vector, a 2-D one a dense matrix).
     ord : None, int, float or str
         Matrices: `None` / `'fro'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2`
         (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`),
@@ -491,6 +491,18 @@ def norm(x: Any, ord: Any = None) -> float:
 
 # NumPy's dtype of a sum along an axis: integers and bool accumulate in the 64-bit integer of
 # their signedness, floats and complex in their own type.
+def _axis_of(a: Any, axis: Any, name: str) -> int:
+    """`axis` of the reduction `name` on `a`, checked and made non-negative: an integer (TypeError
+    otherwise) within a's dimensions (AxisError otherwise). A transposed vector has two, (1, n)."""
+    if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
+        raise TypeError(f"{name}: axis must be an integer or None, not {type(axis).__name__}")
+    ndim = 1 if isinstance(a, _native.VectorBase) and not a.is_transposed() else 2
+    axis = int(axis)
+    if not -ndim <= axis < ndim:
+        raise _np.exceptions.AxisError(axis, ndim)
+    return axis % ndim
+
+
 _SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int64", "int64": "int64",
               "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
 
@@ -542,17 +554,19 @@ def sum(x: Any, axis: int | None = None) -> Any:
     a = _ops._import_operand(x, deps=_OPS_DEPS)
     if axis is None:
         return _native.sum(a)
-    if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
-        raise TypeError(f"sum: axis must be an integer or None, not {type(axis).__name__}")
-    ndim = 1 if isinstance(a, _native.VectorBase) else 2
-    axis = int(axis)
-    if not -ndim <= axis < ndim:
-        raise _np.exceptions.AxisError(axis, ndim)
-    if ndim == 1:
-        return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
+    axis = _axis_of(a, axis, "sum")
+    if isinstance(a, _native.VectorBase):
+        dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
+        if not a.is_transposed():
+            return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
+        # v.T is (1, n), as NumPy's row (its axes were read as a vector's: VERIFY 114).
+        if axis == 0:
+            return _native._cast(a.T, dt)  # each column's one element
+        return vector([_native.sum(a)], dtype=dt)
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    if str(a.dtype) in ("complex_float32", "complex_float64") and isinstance(a, _native.MatrixBase) and not a._pending:
+    if str(a.dtype) in ("complex_float16", "complex_float32", "complex_float64") and isinstance(a, _native.MatrixBase) \
+            and not a._pending:
         # Additions only (a product with ones turned inf + 0i into nan + nan i, as NumPy's own
         # a @ ones does; its a.sum(axis) adds). A product not computed yet keeps the ones-vector
         # form: (ones @ A) @ B, two matrix-vector products.
@@ -1871,8 +1885,8 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
 
     Parameters
     ----------
-    a : matrix or array-like
-        Any shape.
+    a : matrix, vector or array-like
+        Any shape; a vector (1-D) has rank 1 unless every element is zero, as NumPy.
     tol : float or None
         The threshold; `None` is NumPy's, `max(s) * max(m, n) * eps`.
 

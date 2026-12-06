@@ -15,7 +15,7 @@ from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
-from .compute import _NO_VALUE, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
+from .compute import _NO_VALUE, _axis_of, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
 from .construct import asarray, diagonal
 from .io import save, to_numpy
 
@@ -93,13 +93,16 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
         if n == 0:
             return float("nan")  # NumPy's mean of nothing (it raised ZeroDivisionError)
         return sum(self) / n
+    axis = _axis_of(self, axis, "mean")
     try:
         s = sum(self, axis=axis)
     except OverflowError:
         # Integer column sums past 64 bits have no integer dtype; the mean is a float anyway
         # (NumPy's is float64 too).
         s = sum(_native._cast(self, "float64"), axis=axis)
-    n = (self.size if isinstance(self, _native.VectorBase) else self.shape[int(axis) % 2])
+    n = self.shape[axis]
+    if n == 0 and not isinstance(s, (_native.MatrixBase, _native.VectorBase)):
+        return float("nan")  # NumPy's mean of nothing (an empty vector's raised ZeroDivisionError)
     return s / n
 
 
@@ -109,7 +112,7 @@ def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: A
     _unsupported("any", out=out, keepdims=keepdims, where=where)
     if axis is None:
         return sum(self != 0) > 0
-    return sum(self != 0, axis=axis) > 0
+    return sum(self != 0, axis=_axis_of(self, axis, "any")) > 0
 
 
 def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
@@ -119,8 +122,9 @@ def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: A
     if axis is None:
         n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
         return sum(self != 0) == n
+    axis = _axis_of(self, axis, "all")
     nz = sum(self != 0, axis=axis)
-    return nz == (self.size if isinstance(self, _native.VectorBase) else self.shape[int(axis) % 2])
+    return nz == self.shape[axis]
 
 
 def _method_astype(self: Any, dtype: Any) -> Any:

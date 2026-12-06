@@ -227,6 +227,8 @@ def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
         if p == -2:
             return numpy_nan_rule(smin / smax if smax != 0 else float("inf"))
         return numpy_nan_rule(smax / smin if smin != 0 else float("inf"))
+    if a.rows() != a.cols():  # NumPy's: these orders need the inverse (VERIFY 123: inf was returned)
+        raise deps.np_module.linalg.LinAlgError("Last 2 dimensions of the array must be square")
     try:
         inv_a = inv(a, deps=deps)
     except deps.np_module.linalg.LinAlgError:  # singular: NumPy returns inf here too
@@ -385,6 +387,9 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
     Matrices: None/'fro', 'nuc', 1, -1, 2, -2, inf, -inf. Vectors: None (2-norm), any real p,
     inf, -inf, 0 (count of non-zeros).
     """
+    if not isinstance(x, (deps.native.MatrixBase, deps.native.VectorBase)) and not _is_block(x) \
+            and not _is_causet(x) and deps.np_module.ndim(x) == 1:
+        x = _import_operand(x, deps=deps)  # a 1-D array-like is a vector (VERIFY 125)
     if isinstance(x, deps.native.VectorBase):
         return float(deps.native.norm(x) if ord is None else deps.native._vector_norm(x, float(ord)))
     x = _engine_matrix(x, deps=deps)
@@ -405,7 +410,18 @@ def matrix_rank(a: Any, tol: Any = None, *, deps: OpsDeps) -> int:
     engine's SVD. The structural shortcuts that were here counted the non-zero diagonal of a
     triangular matrix (wrong: a strictly triangular matrix of ones has rank n - 1) and
     trusted user flags."""
-    return int(deps.native.matrix_rank(_engine_matrix(a, deps=deps), -1.0 if tol is None else float(tol)))
+    if not isinstance(a, (deps.native.MatrixBase, deps.native.VectorBase)) and not _is_block(a) \
+            and not _is_causet(a) and deps.np_module.ndim(a) < 2:
+        a = _import_operand(a, deps=deps) if deps.np_module.ndim(a) == 1 else deps.np_module.asarray(a)
+    if isinstance(a, deps.native.VectorBase) or getattr(a, "ndim", 2) < 2:
+        # NumPy: a 1-D (or 0-d) input has rank 1 unless every element is zero (VERIFY 125).
+        return int(bool((a != 0).any()))
+    a = _engine_matrix(a, deps=deps)
+    if tol is not None and float(tol) < 0:
+        # Every singular value but nan exceeds a negative tol (NumPy); the engine reads a negative
+        # tol as "the default" (VERIFY 125: diag(1, 0) with tol=-1 was 1).
+        return int(deps.native.sum(svdvals(a, deps=deps) > float(tol)))
+    return int(deps.native.matrix_rank(a, -1.0 if tol is None else float(tol)))
 
 
 @_traced("matrix_power")

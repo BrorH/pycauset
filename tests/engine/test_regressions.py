@@ -9611,3 +9611,82 @@ def test_a_single_precision_determinant_is_in_float32_range():
         assert abs(pc.det(small)) == pytest.approx(1e30, rel=1e-6)
         assert np.isinf(abs(pc.det(small * 1e5)))  # derived from the cached det(small): 1e45
     assert pc.det(pc.matrix(np.eye(3) * 1e20)) == pytest.approx(1e60)  # float64 keeps its range
+
+
+def test_an_integer_factor_past_two_to_the_53_is_exact_or_materialised():
+    # VERIFY 111: 2**53 + 1 converted to the double 2**53 passed the bound, so A * (2**53 + 1) was
+    # A * 2**53 (a lazy view with a double factor).
+    k = 2**53 + 1
+    A = pc.matrix(np.array([[1, 3]], np.int64))
+    assert np.asarray(A * k).tolist() == [[k, 3 * k]]
+    assert np.asarray(pc.vector([True, False]) * k).tolist() == [k, 0]
+    C = pc.causal_matrix(np.array([[0, 1], [0, 0]], bool))
+    assert int((k * C)[0, 1]) == k
+    assert np.asarray(A * -k).tolist() == [[-k, -3 * k]]
+    assert np.asarray(A * 2**53).tolist() == [[2**53, 3 * 2**53]]
+
+
+def test_axis_reductions_of_a_transposed_or_empty_vector_follow_numpy():
+    # VERIFY 112, 114, 118: mean(axis=0) of an empty vector divided by zero; v.T's (1, n) shape was
+    # ignored by sum / mean / any / all with an axis; all(axis=1.0) named sum.
+    e = pc.vector(np.zeros(0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        assert np.isnan(e.mean(axis=0))
+    v = pc.vector([1.0, 2.0, 3.0])
+    a = np.array([1.0, 2.0, 3.0])[None, :]
+    for axis in (0, 1, -1, -2):
+        np.testing.assert_array_equal(np.asarray(pc.sum(v.T, axis=axis)).ravel(), a.sum(axis=axis))
+        np.testing.assert_array_equal(np.asarray(v.T.mean(axis=axis)).ravel(), a.mean(axis=axis))
+        np.testing.assert_array_equal(np.asarray(v.T.any(axis=axis)).ravel(), a.any(axis=axis))
+    with pytest.raises(np.exceptions.AxisError):
+        v.T.sum(axis=2)
+    with pytest.raises(np.exceptions.AxisError):
+        v.sum(axis=1)
+    M = pc.matrix(np.eye(2))
+    with pytest.raises(TypeError, match="all"):
+        M.all(axis=1.0)
+
+
+def test_zero_length_matrix_vector_products_print_nothing(capfd):
+    # VERIFY 72: a gemv with leading dimension 0 made OpenBLAS print "On entry to DGEMV parameter
+    # number 6 had an illegal value" (zero-length axis sums and products).
+    for dt in ("float64", "float32", "complex128"):
+        Z = pc.matrix(np.zeros((0, 0)), dtype=dt)
+        assert np.asarray(Z.sum(axis=0)).shape == (0,)
+        assert np.asarray(pc.vector(np.zeros(0), dtype=dt) @ Z).shape == (0,)
+        assert np.asarray(Z @ pc.vector(np.zeros(0), dtype=dt)).shape == (0,)
+        R = pc.matrix(np.zeros((3, 0)), dtype=dt)
+        np.testing.assert_array_equal(np.asarray(R @ pc.vector(np.zeros(0), dtype=dt)), np.zeros(3))
+        np.testing.assert_array_equal(np.asarray(R.sum(axis=1)), np.zeros(3))
+    out, err = capfd.readouterr()
+    assert "illegal value" not in out + err and "On entry" not in out + err
+
+
+def test_cond_matrix_rank_and_norm_edges_of_tester_e():
+    # VERIFY 123: cond of a non-square matrix returned inf for the orders that need the inverse.
+    a = np.array([[1.0, 1.0, 2.0], [3.0, 5.0, 5.0]])
+    for p in (1, -1, np.inf, -np.inf, "fro", "nuc"):
+        for M in (pc.matrix(a), pc.matrix(a).T):
+            with pytest.raises(np.linalg.LinAlgError, match="square"):
+                pc.cond(M, p)
+    assert pc.cond(pc.matrix(a)) == pytest.approx(np.linalg.cond(a))
+    # VERIFY 125: a negative tol counts every singular value; 1-D inputs are vectors.
+    assert pc.matrix_rank(pc.matrix(np.diag([1.0, 0.0])), tol=-1.0) == 2
+    assert pc.matrix_rank(pc.vector([1.0, 2.0])) == 1
+    assert pc.matrix_rank([0.0, 0.0]) == 0
+    assert pc.norm([3.0, 4.0], 1) == 7.0
+    assert pc.norm([[3.0, 4.0]], 1) == 4.0
+
+
+@pytest.mark.parametrize("dt", ["complex_float16", "complex_float32", "complex_float64"])
+def test_complex_axis_sums_add_so_inf_and_nan_stay_in_their_part(dt):
+    # VERIFY 108, 122: an axis sum was a product with ones: 0 * inf made inf + 0i nan + nan i
+    # (complex_float16 kept that route after 86 fixed the others).
+    a = np.array([[np.inf + 0j, 1], [2, 3]])
+    M = pc.matrix(a, dtype=dt)
+    for axis in (0, 1):
+        np.testing.assert_array_equal(np.asarray(M.sum(axis=axis)).astype(complex), a.sum(axis=axis))
+    b = np.array([[complex(np.nan, 1)], [2]])
+    np.testing.assert_array_equal(np.asarray(pc.matrix(b, dtype=dt).sum(axis=0)).astype(complex), b.sum(axis=0))
+    assert str(M.sum(axis=0).dtype) == dt

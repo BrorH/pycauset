@@ -270,6 +270,9 @@ namespace {
                     auto gemv = [&](bool trans, int rows, int cols, const T* mat, int ld, const T* x, int incx,
                                     T* y, int incy) {
                         const auto t = trans ? CblasTrans : CblasNoTrans;
+                        // At least 1 (an empty inner dimension gave lda 0: OpenBLAS's xerbla
+                        // message, VERIFY 72); nothing is read then.
+                        ld = std::max(ld, 1), incx = std::max(incx, 1), incy = std::max(incy, 1);
                         if constexpr (std::is_same_v<T, double>) cblas_dgemv(CblasRowMajor, t, rows, cols, 1.0, mat, ld, x, incx, 0.0, y, incy);
                         else cblas_sgemv(CblasRowMajor, t, rows, cols, 1.0f, mat, ld, x, incx, 0.0f, y, incy);
                     };

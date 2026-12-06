@@ -11,7 +11,7 @@ Also `pycauset.rank`. Every dtype, structure and view.
 
 ## Parameters
 
-* **a** (*matrix or array-like*): Any shape.
+* **a** (*matrix, vector or array-like*): Any shape; a vector (1-D) has rank 1 unless every element is zero, as NumPy.
 * **tol** (*float or None*): The threshold; `None` is NumPy's, `max(s) * max(m, n) * eps`.
 
 ## Returns

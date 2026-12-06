@@ -653,8 +653,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
 // the blocks fixed by the shape and combined in order.
 std::unique_ptr<VectorBase> sum_axis_complex(const MatrixBase& m, int axis) {
     const DataType dt = m.get_data_type();
-    if (dt != DataType::COMPLEX_FLOAT32 && dt != DataType::COMPLEX_FLOAT64)
-        throw std::logic_error("sum_axis_complex: complex64 / complex128 only");
+    if (!is_complex_dtype(dt)) throw std::logic_error("sum_axis_complex: complex dtypes only");
     const uint64_t rows = m.rows(), cols = m.cols();
     using C = std::complex<double>;
     const bool readable = rows_readable(m);
@@ -702,6 +701,12 @@ std::unique_ptr<VectorBase> sum_axis_complex(const MatrixBase& m, int axis) {
         });
         for (const auto& acc : part)
             for (uint64_t j = 0; j < cols; ++j) total[j] += acc[j];
+    }
+    if (dt == DataType::COMPLEX_FLOAT16) {  // added in double, rounded once (VERIFY 108)
+        auto out = std::make_unique<DenseVector<complex_half>>(len, std::string());
+        complex_half* p = out->data();
+        for (uint64_t q = 0; q < len; ++q) p[q] = complex_half(total[q]);
+        return out;
     }
     if (dt == DataType::COMPLEX_FLOAT32) {
         auto out = std::make_unique<DenseVector<std::complex<float>>>(len, std::string());
