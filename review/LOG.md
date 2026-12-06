@@ -3900,3 +3900,4 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   and an overflowing view in the matrix-vector scan (2 * [[1e308]] holds inf: the stored
   magnitudes' shortcut is skipped when the factor leaves the range). Complex infinities (its
   F2, F5) are 228.
+- **228 decided (maintainer)**: after R1; later, structural zeros absolute for complex too.

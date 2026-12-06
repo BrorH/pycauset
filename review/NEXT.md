@@ -41,10 +41,6 @@ element-access timing test, inv's slowdown under the reserve. Python's `open()` 
 delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 
 ## 5. Questions for the maintainer
-- **228**: complex products (`D @ X` with X complex holding inf, triangular / causal /
-  antisymmetric too) do not skip structural zeros (nan where 1 + 0j is right). Deferred under
-  "complex infinities are not R1" (R1.md §8); confirm, or the real rule's complex twin is
-  about a day's work.
 - **227**: division by zero gives NumPy's values but no RuntimeWarning (and ignores
   `np.errstate`). Following NumPy (226's answer) means warning as NumPy does; or document it.
 - **128** (proposal in VERIFY), **94**, **77**: see their rows.
