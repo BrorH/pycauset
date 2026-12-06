@@ -259,7 +259,7 @@ class MatrixBase:
     def fill(self, value: typing.Any) -> None:
         ...
 
-    def get(self, i: int, j: int) -> typing.Any:
+    def get(self, i: typing.Any, j: typing.Any) -> typing.Any:
         ...
 
     def get_backing_file(self) -> str:
@@ -304,7 +304,7 @@ class MatrixBase:
     def trace(self) -> typing.Any:
         ...
 
-    def transpose(self) -> MatrixBase:
+    def transpose(self, *args) -> MatrixBase:
         ...
 
     @property
@@ -582,7 +582,7 @@ class VectorBase:
     def fill(self, value: typing.Any) -> None:
         ...
 
-    def get(self, i: int) -> typing.Any:
+    def get(self, i: typing.Any) -> typing.Any:
         ...
 
     def get_backing_file(self) -> str:

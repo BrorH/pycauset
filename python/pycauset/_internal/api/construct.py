@@ -2,6 +2,7 @@
 constructors (symmetric, antisymmetric, hermitian), diag / diagonal, causal_matrix, causet."""
 from __future__ import annotations
 
+import array as _array
 import operator as _operator
 from typing import Any
 
@@ -29,6 +30,18 @@ def _is_scalar_0d(value: Any) -> bool:
 
 def _is_sequence_like(value: Any) -> bool:
     return _coercion.is_sequence_like(value)
+
+
+_PY_NUMBERS = frozenset((bool, int, float, complex))
+
+
+def _typed_buffer(source: Any) -> Any:
+    """A memoryview, bytearray or array.array as the typed ndarray it holds, its dtype kept (they
+    were read as Python values: an int8 memoryview became int32, array('f') float64, a uint64 one
+    overflowed; VERIFY 174)."""
+    if isinstance(source, (memoryview, bytearray, _array.array)):
+        return _np.asarray(source)
+    return source
 
 
 def _placement(storage: Any, max_in_ram_bytes: Any) -> dict[str, Any]:
@@ -88,6 +101,7 @@ def vector(
     asarray : NumPy's asarray
     """
     kwargs = _placement(storage, None)
+    source = _typed_buffer(source)
     if _is_scalar_0d(source):
         raise TypeError(
             "vector(...) constructs from data; shape allocation uses zeros/ones/empty. "
@@ -237,6 +251,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             "Scalars/0D are not supported."
         )
 
+    source = _typed_buffer(source)
     # NumPy arrays first: the common case (2.9 us per call when checked last).
     if isinstance(source, _np.ndarray):
         if source.ndim == 2:
@@ -266,10 +281,32 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         if len(source) == 0:
             return vector(source, dtype=dtype, **kwargs)  # np.asarray([]): an empty float64 1-D array
         first = source[0]
+        # Rows given as 1-D arrays or vectors: NumPy's np.array(rows) (its dtype; they raised
+        # "expects 1D input", VERIFY 173). Other row sequences (range) as lists.
+        if isinstance(first, (_np.ndarray, _native.VectorBase)) or (
+                _is_sequence_like(first) and any(isinstance(r, (_np.ndarray, _native.VectorBase)) for r in source)):
+            rows = [_np.asarray(r).reshape(-1) if isinstance(r, _native.VectorBase) else r for r in source]
+            if any(isinstance(r, _np.ndarray) and r.ndim != 1 for r in rows):
+                raise TypeError("array(...) expects 1-D or 2-D input")
+            return array(_np.asarray(rows), dtype, **kwargs)
         if _is_sequence_like(first):
             # Reject higher-rank nested sequences deterministically.
             if len(first) > 0 and _is_sequence_like(first[0]):
                 raise TypeError("array(...) expects 1-D or 2-D input")
+            if not all(isinstance(r, (list, tuple)) for r in source):
+                source = [list(r) if _is_sequence_like(r) else r for r in source]
+            # Rows of plain Python numbers: one pass over their types, then NumPy's import in the
+            # dtype the rules give (bool; any complex: complex128; ints: int32; else float64). The
+            # checks per element made a 3000 x 3000 list 10-14x NumPy's np.array (VERIFY 167).
+            kinds = {type(v) for r in source if type(r) in (list, tuple) for v in r}
+            if kinds and kinds <= _PY_NUMBERS and all(type(r) in (list, tuple) for r in source) and \
+                    len({len(r) for r in source}) == 1:
+                name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
+                    "bool" if kinds == {bool} else "complex_float64" if complex in kinds
+                    else "int32" if kinds <= {int, bool} else "float64")
+                if name in _matrix_api._NUMPY_DTYPE:
+                    return _matrix_api.Matrix(_np.array(source, dtype=_matrix_api._NUMPY_DTYPE[name]), dtype=name,
+                                              **kwargs)
 
             # Block-grid construction:
             # - All elements are matrices -> BlockMatrix

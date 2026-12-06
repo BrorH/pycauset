@@ -150,7 +150,7 @@ def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: A
 def _method_astype(self: Any, dtype: Any) -> Any:
     """A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
     truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`)."""
-    name = _matrix_api.dtype_or_raise(dtype)
+    name = _matrix_api.dtype_or_raise("float64" if dtype is None else dtype)  # NumPy's astype(None)
     if name == "bool":
         out = self != 0
         # `!=` keeps a plain triangle or diagonal only; the symmetric family's pattern is

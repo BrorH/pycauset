@@ -255,14 +255,16 @@ struct PYCAUSET_BINDINGS_HIDDEN NumpyLayout {
 
 inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
     NumpyLayout l{normalize_numpy(array_in), {}, DataType::UNKNOWN, 0, 0, 0, 0};
+    // The dtype first: a datetime64 array has no buffer (its request raised ValueError, every
+    // other unsupported dtype TypeError).
+    l.dt = pycauset_bindings::dtype_from_numpy(l.array.dtype());
+    if (l.dt == DataType::UNKNOWN) {
+        throw py::type_error("Unsupported NumPy dtype " + py::str(l.array.dtype()).cast<std::string>() + " for a pycauset object");
+    }
     l.buf = l.array.request();
     const int want = as == ImportAs::Matrix ? 2 : 1;
     if (l.buf.ndim != want) {
         throw py::value_error(want == 2 ? "Number of dimensions must be 2" : "Expected a 1D array");
-    }
-    l.dt = pycauset_bindings::dtype_from_numpy(l.array.dtype());
-    if (l.dt == DataType::UNKNOWN) {
-        throw py::type_error("Unsupported NumPy dtype " + py::str(l.array.dtype()).cast<std::string>() + " for a pycauset object");
     }
     const auto item = static_cast<py::ssize_t>(l.buf.itemsize);
     l.rows = want == 2 ? static_cast<uint64_t>(l.buf.shape[0]) : 1;

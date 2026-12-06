@@ -500,6 +500,7 @@ void bind_vector_classes(py::module_& m) {
                                "Number of dimensions (len(shape): 1, or 2 for a transposed (1, n) vector).")
         .def("__len__", [](const VectorBase& v) -> uint64_t { return v.is_transposed() ? 1 : v.size(); })  // len of shape[0]
         .def("__bool__", [](const VectorBase& v) {  // NumPy's truth value (see MatrixBase)
+            if (v.size() == 0) throw py::value_error("The truth value of an empty vector is ambiguous. Use `v.size > 0` to check that it is not empty.");
             if (v.size() != 1) {
                 throw py::value_error("The truth value of a vector with more than one element is ambiguous");
             }
@@ -524,7 +525,7 @@ void bind_vector_classes(py::module_& m) {
             "dtype",
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
-        .def("get", [](const VectorBase& v, int64_t i) { return vector_element_get(v, index_arg(i, v.size())); }, py::arg("i"))
+        .def("get", [](const VectorBase& v, const py::object& i) { return vector_element_get(v, index_arg(i, v.size())); }, py::arg("i"))
         .def("set", [](VectorBase& v, int64_t i, const py::object& value) { vector_element_set(v, index_arg(i, v.size()), value); },
              py::arg("i"), py::arg("value"))
         .def("__getitem__", &vector_getitem, py::arg("key"))

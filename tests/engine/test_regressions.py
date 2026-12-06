@@ -10143,3 +10143,66 @@ def test_block_matrix_results_pickle_and_deep_copy():
         for R in (pickle.loads(pickle.dumps(P)), copy.deepcopy(P)):
             assert type(R) is type(P)
             np.testing.assert_array_equal(np.asarray(R), np.asarray(P))
+
+
+def test_matrix_takes_rows_of_one_dimensional_arrays_vectors_and_ranges():
+    # VERIFY 173: they raised "vector(...) expects 1D input; use matrix(...)" (in a call to matrix).
+    a = np.array([1, -2, 3], np.int8)
+    for M in (pc.matrix([a, a]), pc.array([a, a]), pc.matrix([pc.vector(a), pc.vector(a)])):
+        assert M.dtype == "int8" and np.asarray(M).tolist() == [[1, -2, 3], [1, -2, 3]]
+    assert pc.matrix([range(3), range(3)]).dtype == "int32"  # Python integers, as lists of them
+    assert pc.matrix([a, a], dtype="float32").dtype == "float32"
+    with pytest.raises(ValueError):
+        pc.matrix([a, np.ones(2)])
+    with pytest.raises(TypeError):
+        pc.matrix([np.ones((2, 2))])
+
+
+def test_transpose_takes_numpys_axes():
+    # VERIFY 177: M.transpose(1, 0), np.moveaxis and np.rollaxis gave a raw signature dump.
+    A = np.arange(6.0).reshape(2, 3)
+    M = pc.matrix(A)
+    for f in (lambda X: X.transpose(), lambda X: X.transpose(1, 0), lambda X: X.transpose((1, 0)),
+              lambda X: X.transpose(0, 1), lambda X: X.transpose(None), lambda X: X.transpose(-1, 0),
+              lambda X: np.moveaxis(X, 0, 1), lambda X: np.rollaxis(X, 1), lambda X: np.transpose(X)):
+        np.testing.assert_array_equal(np.asarray(f(M)), f(A))
+    with pytest.raises(np.exceptions.AxisError):
+        M.transpose(2, 0)
+    with pytest.raises(ValueError):
+        M.transpose(0, 0)
+    with pytest.raises(ValueError):
+        M.transpose(1)
+    with pytest.raises(TypeError):
+        M.transpose(1.0, 0)
+
+
+def test_tester_l_and_k_argument_errors_and_messages():
+    # VERIFY 168 / 179: astype(None) and get(2**64, 0) gave signature dumps, bool(empty) named the
+    # wrong case, a datetime64 operand raised ValueError (every other unsupported dtype TypeError).
+    v, M = pc.vector([1.5, 2.0]), pc.matrix([[1, 2], [3, 4]])
+    assert v.astype(None).dtype == "float64"
+    with pytest.raises(IndexError):
+        M.get(2**64, 0)
+    with pytest.raises(IndexError):
+        v.get(-(2**70))
+    with pytest.raises(ValueError, match="empty"):
+        bool(pc.vector(np.zeros(0)))
+    with pytest.raises(ValueError, match="empty"):
+        bool(pc.matrix(np.zeros((0, 2))))
+    with pytest.raises(TypeError, match="Unsupported NumPy dtype"):
+        M + np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[D]")
+
+
+def test_buffers_keep_their_dtype():
+    # VERIFY 174: memoryview / array.array / bytearray were read as Python values (int8 -> int32,
+    # float32 -> float64, uint64 overflowed).
+    import array
+
+    cases = ((memoryview(np.array([1, -2, 3], np.int8)), "int8"), (memoryview(np.array([1, 2], np.float32)), "float32"),
+             (array.array("f", [1, 2]), "float32"), (bytearray(b"\x01\xff"), "uint8"),
+             (memoryview(np.array([2**64 - 1], np.uint64)), "uint64"), (array.array("h", [1, 2]), "int16"))
+    for src, dt in cases:
+        v = pc.vector(src)
+        assert v.dtype == dt and np.asarray(v).tolist() == np.asarray(src).tolist()
+        assert pc.array(src).dtype == dt
+    assert pc.matrix(memoryview(np.ones((2, 2), np.float32))).dtype == "float32"

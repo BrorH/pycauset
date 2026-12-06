@@ -379,7 +379,39 @@ void bind_matrix_classes(py::module_& m) {
             })
         .def(
             "transpose",
-            [](const MatrixBase& mat) {
+            // NumPy's axes: none, None, (1, 0) or 1, 0 reverse them; (0, 1) keeps them (a view).
+            // np.moveaxis / np.rollaxis / M.transpose(1, 0) raised a raw signature dump (VERIFY 177).
+            [](const MatrixBase& mat, const py::args& args) {
+                py::sequence axes = args;
+                if (args.size() == 1 && args[0].is_none()) axes = py::tuple();
+                else if (args.size() == 1 && py::isinstance<py::sequence>(args[0]) && !py::isinstance<py::str>(args[0]))
+                    axes = args[0].cast<py::sequence>();
+                bool keep = false;
+                if (axes.size() != 0) {
+                    if (axes.size() != 2) throw py::value_error("axes don't match array");
+                    int64_t ax[2];
+                    for (int q = 0; q < 2; ++q) {
+                        const py::object a = axes[q];
+                        if (py::isinstance<py::bool_>(a) || !PyIndex_Check(a.ptr()))
+                            throw py::type_error("an integer is required for the axes");
+                        ax[q] = py::module_::import("operator").attr("index")(a).cast<int64_t>();
+                        if (ax[q] < -2 || ax[q] > 1) {
+                            const py::object err = py::module_::import("numpy").attr("exceptions").attr("AxisError");
+                            PyErr_SetObject(err.ptr(), py::make_tuple(ax[q], 2).ptr());
+                            throw py::error_already_set();
+                        }
+                        if (ax[q] < 0) ax[q] += 2;
+                    }
+                    if (ax[0] == ax[1]) throw py::value_error("repeated axis in transpose");
+                    keep = ax[0] == 0;
+                }
+                if (keep) {
+                    auto out = mat.clone();
+                    auto* m = dynamic_cast<MatrixBase*>(out.get());
+                    if (!m) throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
+                    out.release();
+                    return std::shared_ptr<MatrixBase>(m);
+                }
                 auto out = mat.transpose("");
                 return std::shared_ptr<MatrixBase>(out.release());
             })
@@ -514,7 +546,7 @@ void bind_matrix_classes(py::module_& m) {
             "dtype",
             [](const MatrixBase& mat) { return std::string(pycauset::dtype_name(mat.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
-        .def("get", [](const MatrixBase& mat, int64_t i, int64_t j) { return element_get(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols())); },
+        .def("get", [](const MatrixBase& mat, const py::object& i, const py::object& j) { return element_get(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols())); },
              py::arg("i"), py::arg("j"))
         .def("set", [](MatrixBase& mat, int64_t i, int64_t j, const py::object& value) {
                  element_set(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols()), value);
@@ -541,6 +573,7 @@ void bind_matrix_classes(py::module_& m) {
         // NumPy's truth value: one element is its value; more (or none) is ambiguous. It was
         // always True, so `if A == B:` passed for unequal matrices.
         .def("__bool__", [](const MatrixBase& a) {
+            if (a.rows() * a.cols() == 0) throw py::value_error("The truth value of an empty matrix is ambiguous. Use `A.size > 0` to check that it is not empty.");
             if (a.rows() * a.cols() != 1) {
                 throw py::value_error("The truth value of a matrix with more than one element is ambiguous. Use pc.sum(A == B) == A.size, or compare np.asarray(...) with .all() / .any()");
             }

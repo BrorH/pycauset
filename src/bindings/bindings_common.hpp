@@ -165,6 +165,17 @@ inline uint64_t index_arg(int64_t i, uint64_t dim) {
     return static_cast<uint64_t>(i);
 }
 
+// An index given as any Python integer (2**64 too: IndexError, not a signature dump).
+inline uint64_t index_arg(const py::handle& i, uint64_t dim) {
+    if (py::isinstance<py::bool_>(i) || !PyIndex_Check(i.ptr())) throw py::type_error("an index must be an integer");
+    const py::object k = py::reinterpret_steal<py::object>(PyNumber_Index(i.ptr()));
+    if (!k) throw py::error_already_set();
+    int overflow = 0;
+    const long long v = PyLong_AsLongLongAndOverflow(k.ptr(), &overflow);
+    if (overflow != 0) throw py::index_error("index out of bounds");
+    return index_arg(static_cast<int64_t>(v), dim);
+}
+
 // A user's dtype argument (a name, a NumPy code, np.float32, np.dtype(...), int, ...) through
 // the one parser, pycauset._internal.dtypes.normalize_dtype (the native
 // constructors had their own table: pc.DenseMatrix(2, dtype="bit") raised, pc.zeros accepted
