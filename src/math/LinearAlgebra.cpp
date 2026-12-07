@@ -1861,8 +1861,15 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
             // in float64 they were finite, and (2 M) x missed the inf / nan NumPy gives (VERIFY 172).
             if (view_rounds_values(m)) return matrix_vector_multiply(*write_out(m), v);
-            if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
+            if (const auto rv = as_row_matrix(v); view_rounds_values(*rv) || factor_not_finite(*rv))
                 return matrix_vector_multiply(m, *as_vector(write_out(*rv), false));
+            // A non-finite factor is no factor of the sum ((M * inf) x was inf * (M x): -inf
+            // where NumPy has inf * 0 = nan; VERIFY 243): the view's values, its class kept (a
+            // structural zero stays 0), as the float64 product does.
+            if (factor_not_finite(m)) {
+                auto w = convert(m, m.get_data_type(), Keep::Structure);
+                return matrix_vector_multiply(factor_not_finite(*w) ? *write_out(m) : *w, v);
+            }
             std::unique_ptr<VectorBase> wide;
             if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
@@ -2675,7 +2682,12 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
         // A half / single view's values are rounded products (VERIFY 38): its own values, not the
         // factor carried to the product (as for the matrix-vector rule).
-        const bool ra = view_rounds_values(a), rb = view_rounds_values(b);
+        // (Not a square identity: its product is the scaling rule, the other operand times the
+        // identity's rounded value; written out, its zeros met inf as stored ones: VERIFY 244.)
+        auto square_identity = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::IDENTITY && m.rows() == m.cols();
+        };
+        const bool ra = view_rounds_values(a) && !square_identity(a), rb = view_rounds_values(b) && !square_identity(b);
         if (ra || rb) {
             // Its class kept (a scaled triangle's product stays triangular).
             const std::unique_ptr<MatrixBase> wa = ra ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
@@ -2789,17 +2801,23 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     }
 
     // R3 triangular. Operands are brought to TriangularMatrix<r> (cast keeps the structure);
-    // a lower or windowed triangular operand is not upper triangular and goes dense.
-    if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && mm_has_triangular_kernel(r) &&
+    // a lower or windowed triangular operand is not upper triangular and goes dense. A half result
+    // is computed in float32 / complex64 and rounded once, as the dense product (R5): it was dense,
+    // so matrix_power of a float16 triangle stored its zeros (VERIFY 225).
+    const DataType tc = r == DataType::FLOAT16 ? DataType::FLOAT32
+                      : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
+                      : r;
+    if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && mm_has_triangular_kernel(tc) &&
         !a.is_transposed() && !b.is_transposed() && !a.is_subview() && !b.is_subview()) {
-        std::unique_ptr<MatrixBase> ha = mm_triangular_ready(a, r) ? nullptr : convert(a, r, Keep::Structure);
-        std::unique_ptr<MatrixBase> hb = mm_triangular_ready(b, r) ? nullptr : convert(b, r, Keep::Structure);
+        std::unique_ptr<MatrixBase> ha = mm_triangular_ready(a, tc) ? nullptr : convert(a, tc, Keep::Structure);
+        std::unique_ptr<MatrixBase> hb = mm_triangular_ready(b, tc) ? nullptr : convert(b, tc, Keep::Structure);
         const MatrixBase& A = ha ? *ha : a;
         const MatrixBase& B = hb ? *hb : b;
-        if (mm_triangular_ready(A, r) && mm_triangular_ready(B, r)) {
+        if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
-            auto res = mm_make_triangular(r, m, saveas, mm_has_diagonal(A) && mm_has_diagonal(B));
+            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), mm_has_diagonal(A) && mm_has_diagonal(B));
             device->matmul(A, B, *res);
+            if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
         }
     }

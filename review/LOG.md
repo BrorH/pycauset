@@ -4150,8 +4150,27 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   diagonal product, inf / 0 / subnormal alike) and keeps the zeros structural. A float64 /
   complex128 identity pair the rule takes now skips those guards (a complex inf factor still
   goes the old way: complex infinities are not R1).
-- **201 (sum digits)**: not a defect. Both lazy sums equal `math.fsum`'s exact value (a view
+- **201 (sum digits)**: summation order, for the maintainer to accept (NEXT §5). Both lazy sums equal `math.fsum`'s exact value (a view
   sums its stored values and multiplies once: `sum(0.1 * C)` is 0.1 x the relation count); the
   copies add rounded terms in the engine's order (`sum(0.1 * C).copy()` 1711.2000000000032,
   NumPy's pairwise 1711.1999999999998; the AntiSymmetricMatrix copy of `-(1e300 * (C - C.T))`
   8.2e288 from 66049 terms of 1e300). Documented in Differences from NumPy.
+- **243, 244 (half)**: float16 `(M * inf).sum(axis=0)` was `[inf, -inf]` (NumPy `[inf, nan]`):
+  axis sums are `M @ ones`, and the half matrix-vector route let the device apply a non-finite
+  factor after the sum (`view_rounds_values` covers finite factors only). It now writes such a
+  view out with its class (convert, Keep::Structure; dense only if the factor stays), and a
+  non-finite vector factor likewise. `(identity(2, "float16") * 2) @ B16` had nan where B's inf met
+  a zero: the rounding guard of `dispatch_matmul` wrote the scaled identity out dense before the
+  identity's scaling rule; square identities skip that guard (the scaling is `B * s`, the view
+  rule's rounding).
+- **225 (half)**: float16 `T @ T` was dense: the triangular product rule (R3) had no half kernel.
+  It now brings a half pair to float32 / complex64 triangles, multiplies, and rounds once
+  (`convert`, Keep::Structure), the dense rule's (R5) own widening; `matrix_power` of a float16
+  triangle stays triangular and its zeros structural (an inf met them as nan). n = 1500, causal
+  0/1 values: 30 ms (float32 triangle 27, the dense half product 26).
+- **Atlas regenerated (Linux)**: 103,721 cells, **no wrong cell**, ok 66,239 (fast 65,604,
+  written out 635), unavailable 32,948, raises 4,534; 42 s of cells. The committed atlas was from
+  45a97bd (12-06 morning): 238 more cells write out first, all from earlier sessions' rules (a
+  scaled half / single view is read as its rounded values: norm, matvec, vecmat; transposed
+  half triangles under complex scalars), checked on a build of f6719d7 (tonight's start), which
+  gives the same paths; bool comparisons of transposes read in place now (18 cells).

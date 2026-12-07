@@ -47,8 +47,8 @@ On the Windows machine:
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
 4. Round 18's resume (medium and scale testers), then round 19.
-5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (58 route: maintainer call, §5; a signed zero), 224 (thread-count
-   last bits); niche 225, 243, 244. No speed item open.
+5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (58 route:
+   maintainer call, §5; a signed zero), 224 (thread-count last bits). No speed item open.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
@@ -71,6 +71,9 @@ share delete on Windows: a file a save may replace is read with `fs.open_for_rea
 - **The block solver in RAM** is level with the Arnoldi one, not faster (n = 100,000: 9.7 s
   against 8.5 s on the VM); it is for files. Fine for R1?
 - **128** (proposal in VERIFY), **94**, **77**: see their rows. The 58 GB leftover file (§4).
+- **201's sum digits**: float sums add in the engine's order (a view sums its stored values and
+  scales once), so they differ from NumPy's in the last digits; documented (Differences from
+  NumPy). Accept?
 - **219 / 58**: int64 results in [2^63, 2^64) raise OverflowError (NumPy wraps). The 2026-12-03
   storage-tier decision (uint64 from 2^63 is stored, not computed) seems to answer it: confirm.
 - Decided in session 19 (R1.md §8): 226 division by zero follows NumPy; 228 complex structural

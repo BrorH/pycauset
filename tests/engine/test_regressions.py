@@ -11543,3 +11543,67 @@ def test_a_scaled_identity_power_keeps_its_class_past_the_factor_range():
                 p = I @ I
                 assert type(p).__name__ == "IdentityMatrix"
                 assert np.array_equal(pc.to_numpy(p), ref @ ref, equal_nan=True)
+
+
+def test_float16_axis_sums_and_products_of_a_non_finite_factor_view_read_its_values():
+    # VERIFY 243: (M16 * inf).sum(axis=0) was [inf, -inf] (the factor applied after the sum;
+    # NumPy [inf, nan]); the float16 matrix-vector route carried the factor through the sum.
+    import warnings
+    a = np.array([[1, -1, 0], [2, 0, 3], [-4, 5, 0]], dtype=np.float16)
+    M = pc.matrix(a)
+    v = np.array([1, 2, 0], dtype=np.float16)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in (np.inf, -np.inf, np.nan):
+            ref = a * np.float16(s)
+            for axis in (0, 1):
+                got = pc.to_numpy((M * s).sum(axis=axis))
+                assert np.array_equal(got, ref.sum(axis=axis), equal_nan=True), (s, axis)
+            got = pc.to_numpy((M * s) @ pc.vector(v))
+            assert np.array_equal(got, ref @ v, equal_nan=True), s
+            # A structured float16 view keeps its structural zeros (0, the float32 route's).
+            T16 = pc.TriangularMatrix(3, "float16", has_diagonal=True)
+            T32 = pc.TriangularMatrix(3, "float32", has_diagonal=True)
+            for i in range(3):
+                for j in range(i, 3):
+                    T16[i, j] = T32[i, j] = float(a[i, j])
+            want = pc.to_numpy((T32 * s) @ pc.vector(v.astype(np.float32))).astype(np.float16)
+            assert np.array_equal(pc.to_numpy((T16 * s) @ pc.vector(v)), want, equal_nan=True), s
+
+
+def test_a_scaled_float16_identity_keeps_its_structural_zeros_in_a_product():
+    # VERIFY 244: (identity(2, "float16") * 2) @ B16 with inf in B had nan off the diagonal (the
+    # rounding guard wrote the identity out dense); float32 and factor -1 gave 2 * B, the identity
+    # rule (a scaling, B * s: its zeros are structural).
+    b = np.array([[np.inf, 1], [2, 3]], dtype=np.float16)
+    B = pc.matrix(b)
+    with np.errstate(all="ignore"):
+        for s in (2.0, 0.1, -3.0):
+            I = pc.identity(2, "float16") * s
+            want = pc.to_numpy(B * s)
+            assert not np.isnan(want).any()
+            assert np.array_equal(pc.to_numpy(I @ B), want, equal_nan=True), s
+            assert np.array_equal(pc.to_numpy(B @ I), want, equal_nan=True), s
+
+
+def test_a_float16_triangle_product_stays_triangular():
+    # VERIFY 225: float16 T @ T was a DenseMatrix (float32 / float64 stay triangular), so
+    # matrix_power of a float16 triangle stored its zeros, and an inf met them as nan in the next
+    # product. It is the float32 triangular product rounded once, as the dense half product.
+    rng = np.random.default_rng(7)
+    for has_diagonal in (True, False):
+        for with_inf in (False, True):
+            T16 = pc.TriangularMatrix(5, "float16", has_diagonal=has_diagonal)
+            T32 = pc.TriangularMatrix(5, "float32", has_diagonal=has_diagonal)
+            for i in range(5):
+                for j in range(i if has_diagonal else i + 1, 5):
+                    x = float(rng.integers(-3, 4))
+                    T16[i, j] = T32[i, j] = x
+            if with_inf:
+                T16[0, 4] = T32[0, 4] = float("inf")
+            with np.errstate(all="ignore"):
+                for got, ref in ((T16 @ T16, T32 @ T32), (pc.matrix_power(T16, 3), pc.matrix_power(T32, 3))):
+                    assert type(got).__name__ == "TriangularMatrix", (has_diagonal, with_inf)
+                    assert got.dtype == "float16"
+                    want = pc.to_numpy(ref).astype(np.float16)
+                    assert np.array_equal(pc.to_numpy(got), want, equal_nan=True), (has_diagonal, with_inf)

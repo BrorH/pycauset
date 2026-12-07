@@ -296,6 +296,13 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- float16 (and complex_float16) `T @ T` of two `TriangularMatrix` is a `TriangularMatrix`, as for
+  float32 / float64 (it was dense, so `matrix_power` of a float16 triangle stored its zeros).
+- float16 `(M * inf).sum(axis)` and `(M * inf) @ v` read the view's values (`[inf, nan]` as NumPy;
+  the factor was applied after the sum, `[inf, -inf]`); a structured float16 view keeps its
+  structural zeros there.
+- `(identity(n, "float16") * 2) @ B` keeps the identity's zeros structural (`2 * B`, as float32
+  and float64): it was written out dense, so an `inf` in B gave nan off the diagonal.
 - `matrix_power(s * I, k)` and `(s * I) @ (s * I)` of a float64 / complex128 `IdentityMatrix` stay
   an `IdentityMatrix` when the composed factor leaves the double range (`2.0**600 * I` squared:
   `inf`; `2.0**-600 * I`: 0); they were a `DenseMatrix` or a `DiagonalMatrix`, with the same values.
