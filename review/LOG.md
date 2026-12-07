@@ -4597,3 +4597,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   MemoryError before allocating past it; a test-only fraction (0) shows the refusal at small sizes.
   Left (VERIFY 294): other integer matvec routes past 2^53 still write the matrix out (guarded).
   The tester's 15.6 GB saved file and empty scratch folders removed.
+- **Round 22 (two testers, 40 minutes each, under an external watchdog) and the 2M attempt.**
+  Random programs (~60,000 cases): no crash; VERIFY 296 (integer products in [2^63, 2^64)
+  refused), 297 (folded factors skip the overflow the view shows). Large sizes: no wrong value;
+  VERIFY 295 (int64 overflow found only after a dense temporary). The maintainer asked for the
+  largest matrix possible (400 GB free): `benchmarks/out_of_core.py --n 2000000` (250 GB) was
+  stopped three times during the sprinkle as the machine's available memory reached 2 GB (default
+  reserve; 8 GiB reserve; 8 GiB without the resident part: unwritten 0.3-0.5 GB, available
+  ~3.3 GB). **Maintainer: memory safety joins R1, first** (R1.md §8, item 11; design
+  `features/MEMORY_SAFETY.md`): PyCauset itself must keep the machine usable, with an adaptive
+  headroom from the OS's own pressure signal, not an external tool. VERIFY 298.
