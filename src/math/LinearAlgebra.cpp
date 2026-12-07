@@ -1093,8 +1093,21 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
     return out;
 }
 
+// uint64 with a signed integer: no integer dtype holds both ranges, so the dtype rule raises;
+// the matrix product picks int64 or uint64 from the operands' value bounds (exact, raising past
+// them; NumPy computes in float64). The vector routes take it (VERIFY 57: matvec and dot raised).
+static bool uint64_with_signed(DataType a, DataType b) {
+    return (a == DataType::UINT64 && is_signed_int_dtype(b)) || (b == DataType::UINT64 && is_signed_int_dtype(a));
+}
+
 std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     if (a.size() != b.size()) throw std::invalid_argument("dot: vector sizes differ");
+    if (uint64_with_signed(a.get_data_type(), b.get_data_type())) {
+        auto row = as_row_matrix(a);
+        auto col = as_row_matrix(b);
+        col->set_transposed(true);  // n x 1
+        return dispatch_matmul(*row, *col);
+    }
     // Two unit vectors: the dot of one-hot proxies of length 3 (the same dtype and views: the same
     // products; the other terms are exact zeros, which add nothing). Both were written out first
     // (2^20 elements: 6 ms for complex128, NumPy 0.3; int8 1.8 ms, NumPy 0.4). An integer
@@ -1773,6 +1786,11 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    if (uint64_with_signed(m.get_data_type(), v.get_data_type())) {  // (dot's comment)
+        auto col = as_row_matrix(v);
+        col->set_transposed(true);  // n x 1
+        return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
+    }
     if (auto r = rect_identity_product(m, v, false)) return r;
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
@@ -1930,6 +1948,8 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
+    if (uint64_with_signed(v.get_data_type(), m.get_data_type()))  // (dot's comment)
+        return as_vector(dispatch_matmul(*as_row_matrix(v), m), v.is_transposed());
     if (auto r = rect_identity_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;

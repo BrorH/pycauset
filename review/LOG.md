@@ -4187,3 +4187,18 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   route): float64 n = 4000 4.2 / 10.6 (old 2.8), n = 512 0.13 / 0.09 (old 0.15);
   float32 n = 4000 2.7 / 4.6 (old 1.2), n = 512 0.06 / 0.03 (old 0.07); triangular float64
   n = 3000 1.9 (old 0.8, NumPy on the export 20).
+- **73, 69, 242**: an integer `sum(axis)` past 64 bits names the sum in its OverflowError (it
+  said "Integer matmul overflow"); `norm`'s page now says the singular-value norms are in the
+  input's precision (float32 / complex64: single, as `svdvals`; it said double) and lists the
+  LinAlgError for inf / nan (NumPy 2.5's `svdvals` gives nan for inf, raises for nan; PyCauset
+  refuses both before LAPACK, as `svd` documents); 242 (`norm(1e300 * I)`) found fixed.
+- **57**: int8 @ uint64 matrix-vector, vector-matrix and dot raised "no integer dtype holds both"
+  (the dtype rule's error, from the routes' first `promotion::resolve`), while matrix @ matrix,
+  `+` and `*` pick int64 / uint64 from the value bounds. The three vector routes now hand a
+  uint64-with-signed pair to `dispatch_matmul` first (1 x n / n x 1), its bounded product.
+- **97, 144 (docs)**: a block write into a symmetric-family matrix keeps the later of a mirrored
+  pair (checked: symmetric, Hermitian, antisymmetric; the antisymmetric diagonal still refuses a
+  non-zero): said in the Matrix Guide and the SymmetricMatrix page. The TriangularMatrix table
+  and the Lazy page disagreed on which dtypes give a dense `A +- A.T`: all 15 checked, it is the
+  storage tier (unsigned, float16, complex_float16), and uint64 differences; the half `U +- I`
+  rows were already triangular.

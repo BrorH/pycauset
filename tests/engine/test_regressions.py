@@ -11651,3 +11651,33 @@ def test_float_axis_sums_are_the_same_for_any_thread_count():
         for ax in (0, 1):
             got = pc.to_numpy(e.sum(axis=ax))
             assert got.shape == np.zeros(shape).sum(axis=ax).shape and not np.signbit(got).any()
+
+
+def test_an_integer_axis_sum_past_64_bits_names_the_sum():
+    # VERIFY 73: the documented OverflowError of int64 sum(axis) said "Integer matmul overflow".
+    M = pc.matrix(np.full((3, 2), 2**62, dtype=np.int64))
+    for axis, part in ((0, "column"), (1, "row")):
+        with pytest.raises(OverflowError, match=f"sum: a {part} sum does not fit int64"):
+            M.sum(axis=axis)
+    # mean(axis) still gives NumPy's float64 means.
+    assert np.array_equal(pc.to_numpy(M.mean(axis=0)), np.full((3, 2), 2.0**62).mean(axis=0))
+
+
+def test_uint64_with_a_signed_integer_in_vector_products_uses_the_value_bounds():
+    # VERIFY 57: int8 matrix @ uint64 vector (and v @ M, dot) raised "no integer dtype holds both
+    # int8 and uint64", though matrix @ matrix, + and * pick int64 / uint64 from the value bounds.
+    a = np.array([[1, -2], [3, 4]], dtype=np.int8)
+    u = np.array([5, 6], dtype=np.uint64)
+    A, U = pc.matrix(a), pc.vector(u)
+    exact = a.astype(object)
+    for got, want in ((A @ U, exact @ u.astype(object)), (U @ A, u.astype(object) @ exact),
+                      (pc.matrix(u.reshape(1, 2).repeat(2, 0)) @ pc.vector(np.array([1, -1], dtype=np.int8)),
+                       np.array([[5, 6], [5, 6]], dtype=object) @ np.array([1, -1], dtype=object))):
+        assert got.dtype in ("int64", "uint64")
+        assert pc.to_numpy(got).tolist() == list(want)
+    d = pc.dot(pc.vector(np.array([1, -2], dtype=np.int8)), U)
+    assert int(np.asarray(d).ravel()[0]) == 5 - 12
+    # Past both int64 and uint64: OverflowError, as the matrix product.
+    big = pc.vector(np.array([2**63, 2**63], dtype=np.uint64))
+    with pytest.raises(OverflowError):
+        pc.matrix(np.array([[2, 2]], dtype=np.int8)) @ big

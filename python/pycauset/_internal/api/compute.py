@@ -457,7 +457,11 @@ def divide(a: Any, b: Any) -> Any:
 
 
 def norm(x: Any, ord: Any = None) -> float:
-    """The norm of a vector or matrix with NumPy's `ord` values, computed in the engine (double precision).
+    """The norm of a vector or matrix with NumPy's `ord` values, computed in the engine.
+
+    Sums are in double precision. The singular-value norms (`2`, `-2`, `'nuc'`) come from the
+    singular values in the input's precision, as `svdvals`: float32 / complex64 input in single
+    precision (relative errors ~1e-7 to 1e-6; NumPy computes them in double and rounds).
 
     Parameters
     ----------
@@ -480,6 +484,9 @@ def norm(x: Any, ord: Any = None) -> float:
         An `ord` NumPy does not define for the input; as NumPy, the minimum of nothing (`-2`; `-1`
         with no columns, `-inf` with no rows) of an empty matrix, and `-inf` of an empty vector
         (its `inf` norm is 0).
+    numpy.linalg.LinAlgError
+        `2`, `-2` or `'nuc'` of a matrix with an infinite or nan element ("SVD did not
+        converge"), as `svdvals` (NumPy returns nan for an infinite one).
 
     Examples
     --------
@@ -587,9 +594,16 @@ def sum(x: Any, axis: int | None = None) -> Any:
             return out
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
-    if axis % 2 == 1:
-        return a @ vector(_np.ones(cols), dtype=dt)
-    return vector(_np.ones(rows), dtype=dt) @ a
+    try:
+        if axis % 2 == 1:
+            return a @ vector(_np.ones(cols), dtype=dt)
+        return vector(_np.ones(rows), dtype=dt) @ a
+    except OverflowError:
+        if dt not in ("int64", "uint64"):
+            raise
+        # The product's message named matmul (VERIFY 73).
+        raise OverflowError(f"sum: a {'row' if axis % 2 == 1 else 'column'} sum does not fit {dt} "
+                            "(PyCauset does not wrap; NumPy would)") from None
 
 
 def materialize(a: Any) -> Any:

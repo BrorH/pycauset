@@ -255,6 +255,11 @@ row = M[0, :]            # 1-D (an integer index drops its axis)
   NumPy scalar or 0-d array is cast (`np.int64(-1)` stores 255; a complex one keeps its real part,
   with `ComplexWarning`). Vectors alike.
 * Casting RHS arrays triggers `PyCausetDTypeWarning`; narrowing or float→int casts also trigger `PyCausetOverflowRiskWarning`.
+* A symmetric-family matrix (symmetric, antisymmetric, Hermitian, skew-Hermitian) stores one
+  value per pair: a block write sets its elements in row order, each also setting its mirror,
+  so where the block holds both `(i, j)` and `(j, i)` the later one stays. `S[:, :] = [[1, 2],
+  [3, 4]]` stores 3 on both sides, silently; `pc.symmetric` checks its input instead
+  (`ValueError` for that array).
 
 ```python
 rhs = np.arange(6).reshape(2, 3)

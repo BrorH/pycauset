@@ -296,6 +296,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- A uint64 vector with a signed integer matrix (or the reverse) in `@` and `dot` is exact, in
+  int64 or uint64 by the value bounds, as matrix @ matrix (it raised "no integer dtype holds both").
+- An int64 / uint64 `sum(axis)` past 64 bits raises `OverflowError: sum: a column sum does not
+  fit int64` (the message named matmul). `norm`'s page says that the singular-value norms of
+  float32 / complex64 input are computed in single precision, and lists their `LinAlgError`
+  for an infinite or nan element.
 - `sum(axis)` and `mean(axis)` of float16 / float32 / float64 matrices are the same for any
   thread count, as the docs promised (they went through BLAS, whose last bits followed the
   thread count).
