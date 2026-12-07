@@ -488,6 +488,29 @@ void heavy_items(size_t count, const Func& f) {
 // skips an x_i of 0 and adds x_i * 0 for the clear bits of a dense word, where a W-wide pass adds
 // x_i for the set bits only, and adding a zero leaves a sum unchanged (a sum that starts at +0 is
 // never -0).
+// A W-wide row (W > 1, doubles, the gather and the scatter): row i's values and gathered sums in
+// registers (the scatter's adds pair into vector adds only from locals). A macro, as the fused4
+// bodies: the AVX2 copy (bit_rows_tile_wide) compiles the same text for another target.
+#define PYCAUSET_BIT_BLOCK_ROW_BODY                                                                            \
+    Acc xi[W], a[W];                                                                                           \
+    for (int c = 0; c < W; ++c) xi[c] = x[i * W + c];                                                          \
+    for (int c = 0; c < W; ++c) a[c] = acc[(i - s0) * W + c];                                                  \
+    for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {                                                         \
+        uint64_t bits = w[q];                                                                                  \
+        const uint64_t q0 = q * 64;                                                                            \
+        if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);                                                    \
+        if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;                                          \
+        while (bits) {                                                                                         \
+            const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));                         \
+            const Acc* __restrict xj = x + j * W;                                                              \
+            for (int c = 0; c < W; ++c) a[c] += xj[c];                                                         \
+            Acc* __restrict yj = yb + (j - lo) * W;                                                            \
+            for (int c = 0; c < W; ++c) yj[c] += xi[c];                                                        \
+            bits &= bits - 1;                                                                                  \
+        }                                                                                                      \
+    }                                                                                                          \
+    for (int c = 0; c < W; ++c) acc[(i - s0) * W + c] = a[c];
+
 template <bool Checked, typename Acc, bool Gather, bool Scatter, int W>
 void bit_rows_tile(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1, const Acc* x, Acc* yb,
                    uint64_t lo, Acc* acc) {
@@ -536,33 +559,78 @@ void bit_rows_tile(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uin
             }
             acc[i - s0] = a;
         } else {
-            static_assert(!Checked && std::is_floating_point_v<Acc>, "a block pass sums floating point values");
-            Acc xi[W], a[W];  // row i's values and gathered sums in registers (the scatter's adds
-                               // pair into vector adds only from locals)
-            for (int c = 0; c < W; ++c) xi[c] = x[i * W + c];
-            for (int c = 0; c < W; ++c) a[c] = acc[(i - s0) * W + c];
-            for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
-                uint64_t bits = w[q];
-                const uint64_t q0 = q * 64;
-                if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
-                if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-                while (bits) {
-                    const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));
-                    if constexpr (Gather) {
-                        const Acc* __restrict xj = x + j * W;
-                        for (int c = 0; c < W; ++c) a[c] += xj[c];
-                    }
-                    if constexpr (Scatter) {
-                        Acc* __restrict yj = yb + (j - lo) * W;
-                        for (int c = 0; c < W; ++c) yj[c] += xi[c];
-                    }
-                    bits &= bits - 1;
-                }
-            }
-            for (int c = 0; c < W; ++c) acc[(i - s0) * W + c] = a[c];
+            static_assert(!Checked && std::is_same_v<Acc, double> && Gather && Scatter,
+                          "a block pass sums doubles, with the gather and the scatter");
+            PYCAUSET_BIT_BLOCK_ROW_BODY
         }
     }
 }
+
+// The W-wide pass's rows (bit_rows_tile, W > 1) on wider lanes, chosen once per call
+// (bit_rows_pass): the same adds in the same order, so the same values bit for bit. Each set bit
+// costs 2 W loads, 2 W adds and W stores; on the SSE2 baseline an 8-wide pass cost 3.5-3.7
+// single passes in RAM on a 10-core i9 (MSVC; 2.2 on a 4-core Linux VM), above the disk's time
+// out of core at n = 10^6. GCC / Clang: the same body compiled for AVX2 (`target`); MSVC: the body
+// over SSE2 or AVX lanes (fused_lanes).
+#if defined(PYCAUSET_HAS_AVX2_FUSED4)
+#define PYCAUSET_HAS_WIDE_BIT_TILE 1
+template <int W>
+__attribute__((target("avx2"))) void bit_rows_tile_wide(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0,
+                                                       uint64_t c1, const double* x, double* yb, uint64_t lo,
+                                                       double* acc) {
+    using Acc = double;
+    for (uint64_t i = s0; i < s1; ++i) {
+        const uint64_t f = bp.first(i), nb = bp.nbits(i);
+        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
+        if (j_lo >= j_hi) continue;
+        const uint64_t* w = bp.words(i);
+        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;
+        PYCAUSET_BIT_BLOCK_ROW_BODY
+    }
+}
+template <int W>
+auto pick_bit_rows_tile_wide() -> decltype(&bit_rows_tile<false, double, true, true, W>) {
+    return cpu_has_avx2() ? &bit_rows_tile_wide<W> : &bit_rows_tile<false, double, true, true, W>;
+}
+#elif defined(PYCAUSET_HAS_LANE_FUSED4)
+#define PYCAUSET_HAS_WIDE_BIT_TILE 1
+template <typename L, int W>
+void bit_rows_tile_lanes(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1, const double* x,
+                         double* yb, uint64_t lo, double* acc) {
+    using V = typename L::V;
+    constexpr int kN = static_cast<int>(L::n), kV = W / kN;
+    static_assert(W % kN == 0, "a block width is whole vectors");
+    for (uint64_t i = s0; i < s1; ++i) {
+        const uint64_t f = bp.first(i), nb = bp.nbits(i);
+        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
+        if (j_lo >= j_hi) continue;
+        const uint64_t* w = bp.words(i);
+        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;
+        V xi[kV], a[kV];
+        for (int v = 0; v < kV; ++v) xi[v] = L::load(x + i * W + v * kN);
+        for (int v = 0; v < kV; ++v) a[v] = L::load(acc + (i - s0) * W + v * kN);
+        for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
+            uint64_t bits = w[q];
+            const uint64_t q0 = q * 64;
+            if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
+            if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
+            while (bits) {
+                const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));
+                const double* xj = x + j * W;
+                double* yj = yb + (j - lo) * W;
+                for (int v = 0; v < kV; ++v) a[v] = L::add(a[v], L::load(xj + v * kN));
+                for (int v = 0; v < kV; ++v) L::store(yj + v * kN, L::add(L::load(yj + v * kN), xi[v]));
+                bits &= bits - 1;
+            }
+        }
+        for (int v = 0; v < kV; ++v) L::store(acc + (i - s0) * W + v * kN, a[v]);
+    }
+}
+template <int W>
+auto pick_bit_rows_tile_wide() -> decltype(&bit_rows_tile<false, double, true, true, W>) {
+    return cpu_has_avx2() ? &bit_rows_tile_lanes<fused_lanes::AvxD, W> : &bit_rows_tile_lanes<fused_lanes::Sse2D, W>;
+}
+#endif
 
 // The block widths a pass takes (bit_rows_pass's w): a caller with another count pads with zero
 // vectors.
@@ -585,9 +653,15 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w) 
     using TileFn = void (*)(const BitRows&, uint64_t, uint64_t, uint64_t, uint64_t, const Acc*, Acc*, uint64_t, Acc*);
     TileFn tile = &bit_rows_tile<Checked, Acc, Gather, Scatter, 1>;
     if constexpr (!Checked && std::is_same_v<Acc, double> && Gather && Scatter) {
+#ifdef PYCAUSET_HAS_WIDE_BIT_TILE
+        if (w == 4) tile = pick_bit_rows_tile_wide<4>();
+        else if (w == 8) tile = pick_bit_rows_tile_wide<8>();
+        else if (w == 16) tile = pick_bit_rows_tile_wide<16>();
+#else
         if (w == 4) tile = &bit_rows_tile<false, double, true, true, 4>;
         else if (w == 8) tile = &bit_rows_tile<false, double, true, true, 8>;
         else if (w == 16) tile = &bit_rows_tile<false, double, true, true, 16>;
+#endif
         else if (w != 1) throw std::logic_error("bit_rows_pass: block width not in kBitBlockWidths");
     } else if (w != 1) {
         throw std::logic_error("bit_rows_pass: a block pass is for unchecked double sums with the gather and the scatter");
@@ -610,18 +684,25 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w) 
             lo[p] = std::min(l, cols);
         }
     }
-    // Waves of consecutive ranges whose buffers fit 1 GiB (at least one range per thread; a wave
-    // of fewer than 32 runs on the pool all the same, heavy_items): all of
-    // them for a single pass (the boundaries above), several for a wide one (n = 10^6, w = 8:
-    // 64 MB a range). Each wave's buffers are added into y in range order, so the sums are the
-    // single pass's whatever the waves.
+    // Waves of consecutive ranges whose buffers fit the budget (at least one range per thread; a
+    // wave of fewer than 32 runs on the pool all the same, heavy_items): all of them for a single
+    // pass (the boundaries above), maybe several for a wide one (n = 10^6, w = 8: 64 MB a range,
+    // ~2.7 GB in all). Each wave's buffers are added into y in range order, so the sums are the
+    // single pass's whatever the waves. Each wave ends with the disk idle while its last ranges
+    // compute: n = 10^6 out of core, a 4-wide pass in two waves took 21.8 s and in one 19.0 s (a
+    // single pass's time), an 8-wide one in three 33-34 s and in one 26-27 s. So the budget is a
+    // quarter of the available memory, between 1 and 4 GiB (never below the single pass's 1 GiB).
     std::vector<uint64_t> wave{0};
     if (Scatter) {
         const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+        const double wave_budget =
+            w == 1 ? double(uint64_t{1} << 30)
+                   : std::clamp(double(pycauset::core::MemoryGovernor::instance().get_available_system_ram()) / 4.0,
+                                double(uint64_t{1} << 30), double(uint64_t{4} << 30));
         double bytes = 0.0;
         for (uint64_t p = 0; p < P; ++p) {
             const double sz = double(cols - lo[p]) * double(w) * sizeof(Acc);
-            if (p > wave.back() && bytes + sz > double(uint64_t{1} << 30) && p - wave.back() >= threads) {
+            if (p > wave.back() && bytes + sz > wave_budget && p - wave.back() >= threads) {
                 wave.push_back(p);
                 bytes = 0.0;
             }
@@ -647,8 +728,10 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w) 
     // kTile / w columns, so the x and buffer slices it touches stay in L2 (a row at a time
     // scattered over the whole buffer: 1.4x slower in RAM at n = 200,000 than the column blocks).
     // Every y_j and up_i still adds its terms in row and column order: the same sums as untiled.
-    constexpr uint64_t kRB = 128, kTile = 8192;
-    const uint64_t tile_cols = std::max<uint64_t>(64, kTile / w);
+    constexpr uint64_t kRB = 128, kTile = 8192, kTileWide = 2048;
+    // A wide pass's tiles are narrower (2,048 values of x and of the buffer: 16 KB each, L1): an
+    // 8-wide pass in RAM 5% faster than with 8,192 (n = 200,000; 16,384: 25% slower).
+    const uint64_t tile_cols = std::max<uint64_t>(64, (w > 1 ? kTileWide : kTile) / w);
     for (size_t v = 0; v + 1 < wave.size(); ++v) {
         const uint64_t p0 = wave[v], p1 = wave[v + 1];
         std::vector<uint64_t> start(p1 - p0 + 1, 0);

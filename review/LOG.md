@@ -4432,3 +4432,28 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   break: a new local `small` in Reductions.cpp (a Windows SDK macro); renamed `few`, and the
   older `small` in the same file `least` (it compiled only because the unit does not include
   windows.h). NEXT.md rewritten as the takeover note for today's Windows session.
+
+## Session 21 (2026-12-07, Windows machine): session 20 on Windows, the block solver's speed, 247
+- **Session 20's 37 commits on Windows**: fast-forwarded locally (main had not moved). VS 2022
+  (14.44) and VS 18 (14.51) compiled everything the first time, no change needed. Gates on the
+  MSVC build: engine + blockmatrix, PYCAUSET_LAZY=0, atlas (48), ruff (tracked files: ~48
+  untracked old benchmark scripts in the maintainer's tree fail it), stub, mkdocs: all pass.
+- **247 fixed on Windows**: `set_temporary` removes the name with a POSIX-semantics delete
+  (`FileDispositionInfoEx`, NTFS) on a DELETE handle from `ReOpenFile`; the regression test runs
+  on Windows (TerminateProcess) and failed there before the change. At n = 10^6 the 62.5 GB
+  matrix was live (C: free 368 -> 312 GB) with the backing directory empty.
+- **Compile cost (MSVC)**: CpuIterative.cpp was the build's longest unit, 79 s of a 91 s build
+  (the block solver joined Spectra's Arnoldi there); the solver moved, unchanged, to
+  CpuBlockKrylov.cpp. MSVC total ~1,400 CPU-s; next: Conversions 43 s, LinearAlgebra, the two
+  binding units and CompareScalar ~39-40 s each.
+- **The block solver's speed on Windows** (BLOCK_EIGENSOLVER.md §6, Windows): MSVC's SSE2
+  w-wide rows made an 8-wide pass cost 3.5-3.7 single passes in RAM (2.2 on the Linux VM); the
+  rows now run on AVX lanes chosen at run time (MSVC intrinsics; GCC / Clang the same body with
+  `target("avx2")`), 2.7-2.8, and with tiles of 2,048 values 2.6-2.7. Bit-identical to single
+  products in RAM and at n = 10^6 out of core. n = 10^6 with 1 GiB of scatter buffers: single
+  pass 18-19 s, 4-wide 21 s (2 waves), 8-wide 33 s (3 waves); top 10 width 4 411.7 s (17 passes
+  + a 16-wide check), width 8 495.6 s (13 + check), against 623 s for Spectra's 31 products.
+  Each wave ends with the disk idle: with the budget a quarter of the available memory (1-4
+  GiB), one wave: 4-wide 19 s (a single pass's time), 8-wide 26-27 s.
+- **Noted, not R1**: every loop of a long call prints its own progress bar, so a solve prints one
+  per pass (and per wave): one bar for the whole solve would need nested progress scopes.

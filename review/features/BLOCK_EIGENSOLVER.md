@@ -121,9 +121,10 @@ for w float64 vectors, **column c bit for bit `matrix_vector_multiply(a, X[:, c]
 - **Memory of the scatter**: the single pass keeps one buffer per range (64 x n doubles at most
   1 GiB); w-wide that is 64 w n. Two cuts, neither changing a value: a range's buffer starts at
   its first column (a triangle's rows start later and later: ~2/3 of the full size), and the
-  ranges run in waves of consecutive ranges whose buffers fit 1 GiB (at least one range per
-  thread), each wave added into y in range order before the next. n = 10^6, w = 8, 20 threads:
-  waves of 20 ranges, ~1-1.3 GB. `heavy_items` runs a wave of fewer than 32 ranges on the pool
+  ranges run in waves of consecutive ranges whose buffers fit a budget (at least one range per
+  thread), each wave added into y in range order before the next. The budget is a quarter of
+  the available memory, between 1 and 4 GiB (a wave's end leaves the disk idle: §6, Windows);
+  n = 10^6, w = 8: ~2.7 GB, one wave on a machine with 11 GB available. `heavy_items` runs a wave of fewer than 32 ranges on the pool
   (ParallelFor runs fewer than 32 items inline).
 - **Every other class: w single products** through the matvec entry, and the solver uses
   **w = 1** for them: w single products cost w passes, and the block method needs more products
@@ -165,8 +166,11 @@ docstring says so.
 - Different CPUs may differ in the last bits (Eigen's SIMD width; FMA allowed, R1.md §8).
 - Windows rules (CLAUDE.md): no `__int128`, no `small` / `near` / `far`; the new kernel's lambdas
   use no outer type aliases; the inner loop is a function template (no nested generic lambdas);
-  the per-call buffers are allocated once per call (not per tile). MSVC leaves the w-wide adds
-  in SSE2 (no `target("avx2")`): to be measured on the Windows machine.
+  the per-call buffers are allocated once per call (not per tile).
+- The w-wide rows on wider lanes, chosen once per call (`pick_bit_rows_tile_wide`): GCC / Clang
+  compile the same body for AVX2 (`target`), MSVC runs it over SSE2 or AVX lanes (`fused_lanes`,
+  intrinsics). The same adds in the same order: bit for bit the baseline's values (the
+  bit-identity tests run whichever the CPU takes). Measured in §6 (Windows).
 
 ## 5. Adversarial review
 
@@ -180,10 +184,11 @@ Five lenses, answered.
    inner loop's order argument is in §4.3; the test multiplies 4D and 2D closures (float64 and
    int8, factors 0.5, -2, 3; both signs; n = 33,000 and 40,000) by 8 and 16 random vectors and
    compares every column with `D @ x[:, c]` bit for bit, and runs with 1 and 4 threads.
-3. **"Memory: 1 GB of basis plus ~1.3 GB of scatter buffers takes page cache from the
-   out-of-core pass."** At n = 10^6 on 32 GB that is ~7% of RAM; the pass reads 62.5 GB, of which
-   ~25 GB stays resident at best. Fewer passes outweigh a few percent more disk reads (13 passes
-   at <= 1.1x the bytes each against 31). Recorded for the Windows measurement.
+3. **"Memory: 1 GB of basis plus the scatter buffers takes page cache from the out-of-core
+   pass."** The buffers are at most a quarter of the available memory (and 4 GiB): n = 10^6,
+   w = 8, ~2.7 GB, so with the basis ~12% of 32 GB; the pass reads 62.5 GB, of which ~25 GB stays
+   resident at best. Measured on Windows (§6): a 4-wide pass in one wave costs a single pass, an
+   8-wide one 1.4: fewer, fatter waves outweigh the page cache they take.
 4. **"A fresh-product check can fail converged values on rounding alone, and rho hides wrong
    values."** In-loop half threshold vs check full threshold covers the first; rho bounds the
    absolute error of values below rho / tol (n = 10^6: below 1.4e-5 ||A||), which no method can
@@ -231,6 +236,36 @@ A 4-wide pass costs one single pass (the disk is the limit); an 8-wide one 1.4x 
 arithmetic becomes the limit). The Windows machine (20 threads, 3.4 GB/s explicit reads: 19-21
 s a single pass at n = 10^6) has 5x the cores for 6x the bandwidth: which width wins there is
 for the A/B run (`pc._native._set_eigen_block_width(4 | 8)`).
+
+### Windows (i9-10850K, 10 cores / 20 threads, 32 GB, NVMe; MSVC 14.44; 2026-12-07)
+
+In RAM, ms per pass (best of 3; bit-identical to w single products in every case):
+
+| n | single | w = 4 | w = 8 | w = 16 | note |
+|---|---|---|---|---|---|
+| 200,000 | 353 | 653 (1.85x) | 1,228 (3.48x) | 2,606 (7.4x) | SSE2 baseline (MSVC) |
+| 200,000 | 350 | 562 (1.60x) | 978 (2.79x) | 1,938 (5.5x) | AVX lanes |
+| 200,000 | 343 | 532 (1.55x) | 917 (2.67x) | | AVX lanes, tiles of 2,048 values |
+
+The w-wide rows cost 2 w loads, 2 w adds and w stores per set bit: linear in w, so wider
+lanes and L1-sized tiles help, nothing else does without changing the summation order. Top 10
+in RAM (n = 200,000, AVX): width 4 12.5 s, width 8 15.0 s, width 1 15.3 s.
+
+Out of core, n = 10^6 (62.5 GB of bits, explicit reads; sprinkle 209-221 s):
+
+| | 1 GiB of scatter buffers (waves) | budget 1-4 GiB (one wave) |
+|---|---|---|
+| single pass | 18.2-19.3 s | (unchanged) |
+| 4-wide pass | 21.2-21.9 s (2 waves) | 18.9-19.2 s |
+| 8-wide pass | 32.9-34.3 s (3 waves) | 26.3-27.4 s |
+| top 10, width 4 | **411.7 s** (17 passes + a 16-wide check) | see below |
+| top 10, width 8 | 495.6 s (13 passes + a 16-wide check) | see below |
+| top 10, Spectra's Arnoldi (31 products, 2026-12-06) | 623 s | |
+
+Both widths give the same values (mu 79088.628403, 24655.331412, 24643.041548, ...). A wave ends
+with the disk idle while its last ranges compute; one wave makes a 4-wide pass cost a single
+pass (the disk is the limit) and an 8-wide one 1.4 (the arithmetic is). Every `D @ v`-style pass
+showed one progress bar per wave.
 
 ## 7. Go / no-go
 
