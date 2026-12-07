@@ -61,48 +61,30 @@
 namespace pycauset {
 using namespace cpu_detail;
 
-// Contract: two plain dense float64 or float32 vectors with real view factors (math's `dot`
-// sends every other dtype and view through matmul).
+// Contract: two plain dense float64 or float32 vectors, factor 1 (math's `dot`: views go through
+// dot_views, every other dtype through its own kernels).
 double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
     const uint64_t n = a.size();
     if (b.size() != n) throw std::invalid_argument("Vector dimensions mismatch");
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0))
+        throw std::logic_error("CpuSolver::dot: vectors with a view factor go through dot_views");
     auto* a_dbl = dynamic_cast<const DenseVector<double>*>(&a);
     auto* b_dbl = dynamic_cast<const DenseVector<double>*>(&b);
-    // Dense float64 / float32: fixed blocks of eight-accumulator sums in double, combined in
-    // block order, so the result does not depend on the thread count (BLAS ddot splits across
-    // its own threads) and no length goes through an int (BLAS lengths: a dot of
-    // 2^31 elements gave 0). The view factors multiply each value, as NumPy's dot of the
-    // scaled vectors (a factor applied to the sum overflowed where the values did not).
+    // Fixed blocks of one BLAS ?dot each, combined in block order, so the result does not depend
+    // on the thread count (BLAS ddot splits across its own threads) and no length goes through an
+    // int (BLAS lengths: a dot of 2^31 elements gave 0). OpenBLAS runs a ?dot of at most 10,000
+    // elements on one thread: 8,192-element blocks are deterministic, the pool runs them, and
+    // BLAS has the AVX2 / FMA kernels.
     auto dense_dot = [&](const auto* x, const auto* y) -> double {
-        const double fa = a.get_scalar().real(), fb = b.get_scalar().real();
-        // OpenBLAS runs a ?dot of at most 10,000 elements on one thread: 8,192-element blocks
-        // are deterministic, the pool runs them, and BLAS has the AVX2 / FMA kernels.
         constexpr uint64_t kBlock = 8192;
         const uint64_t blocks = (n + kBlock - 1) / kBlock;
         std::vector<double> part(blocks, 0.0);
-        const auto* __restrict xp = x;
-        const auto* __restrict yp = y;
         using E = std::remove_cv_t<std::remove_pointer_t<decltype(x)>>;
         ParallelFor(0, blocks, [&](size_t blk) {
             const uint64_t lo = static_cast<uint64_t>(blk) * kBlock, hi = std::min(n, lo + kBlock);
-            if (fa == 1.0 && fb == 1.0) {
-                const int len = static_cast<int>(hi - lo);
-                if constexpr (std::is_same_v<E, double>) part[blk] = cblas_ddot(len, xp + lo, 1, yp + lo, 1);
-                else part[blk] = cblas_dsdot(len, xp + lo, 1, yp + lo, 1);
-                return;
-            }
-            auto prod = [&](uint64_t i) { return (fa * static_cast<double>(xp[i])) * (fb * static_cast<double>(yp[i])); };
-            const uint64_t quads = (hi - lo) / 4;
-            double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-#pragma omp simd reduction(+ : a0, a1, a2, a3)
-            for (uint64_t q = 0; q < quads; ++q) {
-                a0 += prod(lo + 4 * q);
-                a1 += prod(lo + 4 * q + 1);
-                a2 += prod(lo + 4 * q + 2);
-                a3 += prod(lo + 4 * q + 3);
-            }
-            for (uint64_t i = lo + 4 * quads; i < hi; ++i) a0 += prod(i);
-            part[blk] = (a0 + a1) + (a2 + a3);
+            const int len = static_cast<int>(hi - lo);
+            if constexpr (std::is_same_v<E, double>) part[blk] = cblas_ddot(len, x + lo, 1, y + lo, 1);
+            else part[blk] = cblas_dsdot(len, x + lo, 1, y + lo, 1);
         });
         double sum = 0.0;
         for (double q : part) sum += q;

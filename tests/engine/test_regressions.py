@@ -12315,3 +12315,18 @@ def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
         c = v.copy()
         for axis in (0, 1):
             assert np.array_equal(np.asarray(v.sum(axis=axis)), np.asarray(c.sum(axis=axis))), (k, axis)
+
+
+def test_a_dot_of_scaled_vectors_multiplies_each_viewed_value():
+    # R1 9(c): defects in a scaled branch of the dense dot passed the suite: the branch was
+    # unreachable (scaled vectors go through dot_views; removed). The views' dot multiplies the
+    # viewed values (fa x)(fb y): integer values make every length exact (any order), one element
+    # pins the product's rounding.
+    rng = np.random.default_rng(0)
+    for n in range(1, 14):
+        x = rng.integers(-9, 10, n).astype(float)
+        y = rng.integers(-9, 10, n).astype(float)
+        assert pc.dot(2.0 * pc.vector(x), 3.0 * pc.vector(y)) == np.dot(2 * x, 3 * y), n
+    for _ in range(200):
+        x, y = rng.standard_normal(1), rng.standard_normal(1)
+        assert pc.dot(0.1 * pc.vector(x), (1 / 3) * pc.vector(y)) == np.dot(0.1 * x, (1 / 3) * y)

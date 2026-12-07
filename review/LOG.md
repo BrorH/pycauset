@@ -4367,3 +4367,12 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   survived: `test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis` (a view's axis
   sums are its copy's, bit for bit) now catches it. Running total: 25 defects, 8 holes, each
   closed with a test.
+- **R1 9(c), batch 4.** Caught: a spatial dimension dropped from the 64-wide sprinkle rows, the
+  contiguous gather's last element, the row packer's bit 63. Survived: two defects in
+  CpuSolver::dot's scaled branch (the tail element, the product's rounding). The branch was
+  dead: its one caller sends plain (factor 1) vectors, scaled ones go through dot_views.
+  Removed (the function refuses a factor now, as its contract says), and the live path checked
+  the same way: dot_views' first element of a chunk dropped, a value one ulp off: both caught.
+  `test_a_dot_of_scaled_vectors_multiplies_each_viewed_value` added for the views' product
+  (integer values exact at every length, one element pins the rounding). Running total: 32
+  defects (2 of them in dead code), 8 holes, each closed with a test.
