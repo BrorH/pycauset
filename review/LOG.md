@@ -4487,3 +4487,8 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   the second's 75 MB piece mid-sector; 150 MB, ~3 s). Running total: 66 defects (2 in dead code,
   5 equivalent), 17 holes, each closed with a test. Left for a Linux session (ctest): the cgroup
   reader's tightest-level choice and its v1 inactive-file key.
+- **The width-4 top 10 at n = 10^6 again, temperatures logged** (LibreHardwareMonitor running):
+  388.3 s (380.1 s this morning), the same five mu, every pass 19 s; the NVMe rose from 51 C to
+  78 C during the sprinkle and stayed there for the solve, the CPU package up to 86 C. 78 C did
+  not slow the drive, so the morning's two 58-59 s passes stay unexplained (that run was the
+  third disk-heavy one in 45 minutes; the drive may have been hotter).

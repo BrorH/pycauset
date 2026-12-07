@@ -40,10 +40,10 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
 ## 3. Next, in order
 1. **Push** (after the maintainer's answer, §5), then watch CI (Windows VS 18, sanitizers,
    Linux GCC with the AVX2 copy of the w-wide rows) until green.
-2. **The NVMe's temperature during the 10^6 runs**: two passes of one run took 58-59 s instead
-   of 19 (the third disk-heavy run in a row: throttling most likely, unconfirmed:
-   LibreHardwareMonitor was not running; it needs an elevated start by the maintainer). Rerun
-   the width-4 top 10 with temperatures logged if the numbers are to be quoted.
+2. **The slow passes of one 10^6 run** (58-59 s instead of 19, session 21) are not explained:
+   the rerun with LibreHardwareMonitor logging took 388.3 s (380.1 before), every pass 19 s with
+   the NVMe at 78 C for six minutes. Watch the temperature on the next disk-heavy runs
+   (scratchpad `temps.ps1`; the maintainer starts LibreHardwareMonitor elevated).
 3. **R1 9(c)**: the queued defects ran on Windows (LOG.md "batch 12": 8 defects, 4 holes
    closed, among them a wrong explicit read of pieces above 64 MB). Left for a Linux session
    (ctest): MemoryGovernor.cpp `read_cgroup_memory` choosing the loosest level, v1's
