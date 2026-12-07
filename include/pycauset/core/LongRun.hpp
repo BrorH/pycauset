@@ -32,6 +32,9 @@ void set_progress_after(double seconds);
 // pending interrupt. `reported` is the loop's own flag: set once a progress line was shown.
 void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_t total,
                    std::chrono::steady_clock::time_point started, bool& reported);
+// Throws pycauset::interrupted when an interrupt is pending (on the thread that started the
+// operation: waits that may last, such as the memory pause, call it every ~200 ms).
+void long_run_check_interrupt();
 // At the end of a loop that reported progress: closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 

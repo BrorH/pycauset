@@ -82,14 +82,41 @@ fills the free memory, and then every program waits for the disk: `C @ C` at n =
 (a 39 GB result): the available memory fell at the write rate, ~170 MB/s, from 26.7 GB to the
 1.2 GB floor in 163 s, with the process's private memory flat at 0.8 GB.
 
-`core/WriteBehind.hpp` keeps the **memory reserve** free (`pycauset.set_memory_reserve`; the
-placement margin, 10% of RAM, at most 2 GiB): while the mapped files could fill the memory left
-above the reserve, a background thread writes their dirty pages to disk every half second and
-releases them from the process (they stay in the system's file cache, reusable without a disk
-wait); below the reserve, kernels also pause between chunks: a pause ends after a second
-without the available memory improving, and after five seconds in any case (other programs
-may hold that memory). With it the same run kept at least 14.5 GB available throughout
-and finished in 258 s. Values never depend on it.
+`core/WriteBehind.hpp` keeps the machine usable (review/features/MEMORY_SAFETY.md). Its inputs are
+`MemoryGovernor::read_pressure()` (none / rising / high, from the OS's own signals: on Linux PSI's
+`some` and `full` stall shares, smoothed over about a second, from the cgroup's `memory.pressure`
+where there is one, MemAvailable, Dirty + Writeback; on Windows the low-memory resource
+notification, the available memory and the modified page list; on both, the memory reserve as a
+floor: high below it, rising below twice it) and PyCauset's own share (private memory, the bytes
+its writers reported, the resident parts). A background thread reads it every 200-500 ms and:
+
+- runs a **pass** (write every registered mapping's dirty pages to disk, slice by slice, and
+  release them from the process) while the mapped files could fill the memory left above the
+  reserve, while memory is rising or high, and whenever the writers reported half their budget;
+  under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
+  programs find free memory instead of waiting for reclaim;
+- keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in 32 MB
+  steps per thread; the sprinkle reports each row) and wait past the budget, about two seconds
+  of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high
+  pressure). Writers that report nothing (matrix products into a file) are bounded by the passes
+  and the machine's own dirty-data signal;
+- **pauses** kernels between chunks (ParallelFor) while the level is high and PyCauset grew in the
+  last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
+  it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
+  back all it can (nothing unwritten reported, no resident part): the shortage is then another
+  program's, and PyCauset goes on at the minimal budget, pausing again when it grows. No time
+  limit otherwise (the earlier five-second cap let a run with an 8 GiB reserve write until the
+  machine had 2 GB left). Ctrl-C ends a pause (the calling thread polls it every 200 ms).
+
+The release on Linux is `madvise(MADV_DONTNEED)` on the shared mapping after `msync` (only an
+unmapping there: the pages are in the file and the page cache). It used `posix_madvise`, whose
+`POSIX_MADV_DONTNEED` glibc ignores: a sprinkle into a 24 GB file on a 16 GB VM kept 12.6 GB of
+mapped pages in the process, programs waited for memory up to 12% of the time and a 32 MB
+allocation elsewhere took up to 1.5 s; with the release and the budget, 0.24 GB, 1.5% and 0.19 s,
+and the sprinkle and the scan were faster (147 -> 114 s, 36 -> 18 s). An opened file's mapping
+(copy-on-write) is never discarded; its pages are only marked first to reclaim (`MADV_COLD`).
+Values never depend on any of it. The proof is `tests/scale/test_memory_safety.py`
+(PYCAUSET_LONG=1): a file of 1.5x the memory, a 40% balloon process, a cgroup limit.
 
 Reading fills the memory the same way: pages read through a mapping stay in the process until
 something releases them. The passes therefore release read pages too, and cover opened files
@@ -104,9 +131,10 @@ nothing of the previous pass in memory: when it starts again the file cache hold
 the file. Each file mapping therefore keeps its first bytes out of the release, as many as fit
 in three quarters of the memory available above twice the reserve when it is mapped (less
 what earlier mappings were given). Every pass then reads that part from memory and only the
-rest from disk: 15.8 of the 62.5 GB on the 32 GB machine, 26 s a pass instead of 36. Whenever
-the available memory falls below the reserve the parts are halved (another program, or a
-kernel's own memory, needs it); they do not grow back. The pages are not locked, so no
+rest from disk: 15.8 of the 62.5 GB on the 32 GB machine, 26 s a pass instead of 36. The parts
+give way to the rest of the machine: none is given while the pressure is rising, they are halved
+at every reading while it is rising and released whole while it is high, and grow back a slice
+(256 MB) at a time once it is none and the available memory is above three times the reserve. The pages are not locked, so no
 privilege or locked-memory limit is involved: where the system takes them anyway, the scan
 reads them from disk again. On Linux the kernel's page cache decides what stays (clean file
 pages are reclaimed without help), so the release and the resident part are Windows behaviour;

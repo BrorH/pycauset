@@ -469,6 +469,38 @@ void bind_core_classes(py::module_& m) {
         pycauset::core::write_behind_flush_now();
     });
     m.def("_write_behind_throttled", []() { return pycauset::core::write_behind_throttled(); });
+    // Memory safety (core/MemoryGovernor.hpp read_pressure, core/WriteBehind.hpp): one reading of
+    // the OS's pressure and of PyCauset's own share, with the write-behind's counters (the
+    // memory-safety test samples it).
+    m.def("_memory_pressure", []() {
+        const auto r = pycauset::core::MemoryGovernor::instance().read_pressure();
+        const auto w = pycauset::core::write_behind_stats();
+        py::dict d;
+        d["level"] = static_cast<int>(r.level);
+        d["total"] = r.total;
+        d["available"] = r.available;
+        d["floor"] = r.floor;
+        d["system_dirty"] = r.system_dirty;
+        d["stall"] = r.stall;
+        d["full_stall"] = r.full_stall;
+        d["os_low"] = r.os_low;
+        d["process_private"] = r.process_private;
+        d["pending"] = w.pending;
+        d["budget"] = w.budget;
+        d["max_pending"] = w.max_pending;
+        d["pauses"] = w.pauses;
+        d["budget_waits"] = w.budget_waits;
+        d["passes"] = w.passes;
+        d["throttled"] = w.throttled;
+        d["write_speed"] = w.write_speed;
+        d["resident"] = pycauset::core::resident_bytes();
+        return d;
+    }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
+    m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
+    m.def("_set_pressure_override", [](int level) { pycauset::core::MemoryGovernor::instance().set_pressure_override(level); },
+          py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
+    m.def("_set_write_budget", [](uint64_t bytes) { pycauset::core::set_write_budget_override(bytes); },
+          py::arg("bytes"), "Internal (tests): a fixed dirty-data budget in bytes; 0: the measured one.");
     m.def("_set_io_hints", [](bool write_behind, bool read_ahead, bool resident) {
               pycauset::core::set_io_hints(write_behind, read_ahead, resident);
           },

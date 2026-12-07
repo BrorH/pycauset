@@ -124,6 +124,21 @@ record.
 6. The test (4), then docs: Storage and Memory guide (what PyCauset guarantees, the setting,
    what it costs in speed), internals/Memory and Data.md.
 
+## 5a. State (session 22, 2026-12-08)
+Built on both platforms (Windows compiled by CI only): 3.1-3.6 and the test (§4) as written
+above, with these details settled by the Linux measurements (LOG.md, session 22):
+- the Linux release was a no-op (glibc ignores `POSIX_MADV_DONTNEED`); now `MADV_DONTNEED` after
+  `msync`, and `MADV_PAGEOUT` while the pressure is rising;
+- the pause ends when the level falls, or 2 s after PyCauset gave back all it can (nothing
+  unwritten, no resident part): then the shortage is another program's and PyCauset goes on at
+  the minimal budget, pausing again as soon as it grows (a pause that never ends would hang a
+  run whenever another program holds the memory);
+- the test judges with the OS's own figures read directly (psutil, PSI, the cgroup's files),
+  not PyCauset's readings, so it can judge the old engine too (all four cases fail there).
+Left: the Windows run of the test with the balloon (the maintainer's machine), the 2M run; the
+writers that report nothing to the budget (matrix products into a file: bounded by the passes
+and the machine's dirty-data signal; report them if Windows shows the modified list growing).
+
 ## 6. Done when
 - The test passes on Linux (with and without a cgroup limit) and on Windows (the maintainer's
   machine, with the balloon).

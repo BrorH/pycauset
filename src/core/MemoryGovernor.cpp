@@ -4,9 +4,20 @@
 #include <algorithm>
 #include <fstream>
 
+#include <mutex>
+
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <pdh.h>
+#include <psapi.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "pdh.lib")
+#pragma comment(lib, "psapi.lib")
+#endif
 #elif defined(__APPLE__)
 #include <sys/types.h>
 #include <sys/sysctl.h>
@@ -32,6 +43,28 @@ std::optional<uint64_t> read_u64(const std::string& path) {
     }
 }
 }  // namespace
+
+bool read_psi_totals(const std::string& path, uint64_t& some_us, uint64_t& full_us) {
+    std::ifstream f(path);
+    if (!f) return false;
+    std::string kind, field;
+    bool some = false, full = false;
+    while (f >> kind) {
+        // kind avg10=.. avg60=.. avg300=.. total=N
+        for (int i = 0; i < 4 && (f >> field); ++i) {
+            if (field.rfind("total=", 0) != 0) continue;
+            uint64_t v = 0;
+            try {
+                v = std::stoull(field.substr(6));
+            } catch (const std::exception&) {
+                return false;
+            }
+            if (kind == "some") some_us = v, some = true;
+            else if (kind == "full") full_us = v, full = true;
+        }
+    }
+    return some && full;
+}
 
 std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_file, const std::string& cgroup_root) {
     std::ifstream self(self_cgroup_file);
@@ -189,6 +222,145 @@ void MemoryGovernor::refresh_system_stats() const {
 #endif
 }
 
+namespace {
+// The state of the pressure readings (one copy per process: CLAUDE.md's Windows rule).
+struct PressureState {
+    std::mutex m;
+    std::chrono::steady_clock::time_point last{};
+    PressureReading reading;
+    bool have = false;
+#ifdef _WIN32
+    HANDLE low = nullptr;  // the OS's low-memory notification
+    PDH_HQUERY query = nullptr;
+    PDH_HCOUNTER modified = nullptr;
+    bool pdh_tried = false;
+#elif !defined(__APPLE__)
+    std::string psi_path;  // the cgroup's memory.pressure, else the system's
+    bool psi_tried = false, psi = false;
+    uint64_t some_us = 0, full_us = 0;
+    double some_ema = 0, full_ema = 0;
+#endif
+};
+PressureState& pressure_state() {
+    static PressureState* s = new PressureState();
+    return *s;
+}
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+std::string find_psi_path() {
+    // cgroup v2: the process's own cgroup has a memory.pressure (the root does not); a stall
+    // there is what the container's limit causes. Otherwise the system's.
+    std::ifstream self("/proc/self/cgroup");
+    std::string line;
+    while (std::getline(self, line)) {
+        if (line.rfind("0::", 0) != 0) continue;
+        std::string rel = line.substr(3);
+        if (rel.empty() || rel == "/") break;
+        const std::string p = "/sys/fs/cgroup" + rel + "/memory.pressure";
+        uint64_t a = 0, b = 0;
+        if (read_psi_totals(p, a, b)) return p;
+    }
+    return "/proc/pressure/memory";
+}
+#endif
+}  // namespace
+
+PressureReading MemoryGovernor::read_pressure() {
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    const auto now = std::chrono::steady_clock::now();
+    if (st.have && now - st.last < std::chrono::milliseconds(50)) return st.reading;
+    const double dt = st.have ? std::chrono::duration<double>(now - st.last).count() : 0.0;
+    st.last = now;
+    PressureReading r;
+    r.total = get_total_system_ram();
+    r.available = get_available_system_ram();
+    r.floor = safety_margin_.load();
+#ifdef _WIN32
+    if (st.low == nullptr) st.low = CreateMemoryResourceNotification(LowMemoryResourceNotification);
+    BOOL low = FALSE;
+    if (st.low != nullptr && QueryMemoryResourceNotification(st.low, &low)) r.os_low = low != FALSE;
+    (void)dt;
+    if (!st.pdh_tried) {
+        // The modified (unwritten) page list: a performance counter, readable without privileges.
+        st.pdh_tried = true;
+        PDH_HQUERY q = nullptr;
+        if (PdhOpenQueryW(nullptr, 0, &q) == ERROR_SUCCESS) {
+            if (PdhAddEnglishCounterW(q, L"\\Memory\\Modified Page List Bytes", 0, &st.modified) == ERROR_SUCCESS)
+                st.query = q;
+            else
+                PdhCloseQuery(q);
+        }
+    }
+    if (st.query != nullptr && PdhCollectQueryData(st.query) == ERROR_SUCCESS) {
+        PDH_FMT_COUNTERVALUE v;
+        if (PdhGetFormattedCounterValue(st.modified, PDH_FMT_LARGE, nullptr, &v) == ERROR_SUCCESS && v.largeValue > 0)
+            r.system_dirty = static_cast<uint64_t>(v.largeValue);
+    }
+    PROCESS_MEMORY_COUNTERS_EX pmc;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
+        r.process_private = pmc.PrivateUsage;
+#elif !defined(__APPLE__)
+    if (!st.psi_tried) {
+        st.psi_tried = true;
+        st.psi_path = find_psi_path();
+        st.psi = read_psi_totals(st.psi_path, st.some_us, st.full_us);
+    } else if (st.psi) {
+        uint64_t some = 0, full = 0;
+        if (read_psi_totals(st.psi_path, some, full) && dt > 0) {
+            // Stalled microseconds over the elapsed ones, smoothed over about a second: one
+            // short stall does not make a "high", a lasting one does within a second.
+            const double us = dt * 1e6, a = dt / (dt + 1.0);
+            const double s = std::min(1.0, static_cast<double>(some - std::min(some, st.some_us)) / us);
+            const double f = std::min(1.0, static_cast<double>(full - std::min(full, st.full_us)) / us);
+            st.some_ema += a * (s - st.some_ema);
+            st.full_ema += a * (f - st.full_ema);
+            st.some_us = some;
+            st.full_us = full;
+        }
+    }
+    if (st.psi) {
+        r.stall = st.some_ema;
+        r.full_stall = st.full_ema;
+    }
+    {
+        std::ifstream meminfo("/proc/meminfo");
+        std::string key;
+        uint64_t kb = 0;
+        while (meminfo >> key >> kb) {
+            if (key == "Dirty:" || key == "Writeback:") r.system_dirty += kb * 1024;
+            meminfo.ignore(64, '\n');
+        }
+    }
+    {
+        std::ifstream statm("/proc/self/statm");
+        uint64_t size = 0, resident = 0, shared = 0;
+        if (statm >> size >> resident >> shared)
+            r.process_private = (resident - std::min(resident, shared)) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+    }
+#endif
+    // The levels. High: the available memory below the floor, the OS's low-memory signal, or
+    // tasks waiting for memory a large part of the time (PSI: a third of the time for some task,
+    // a tenth for all of them). Rising: below twice the floor, or waiting has begun.
+    // A reserve above half the RAM is a test setting or a mistake: no write-behind can meet it,
+    // so it does not make the level high (it still decides placement).
+    // Unwritten file data of the whole machine counts too (another program writing a lot, or
+    // a writer that reports nothing): it is memory the OS can only give back at the disk's pace.
+    // Rising past 1/16 of the RAM (at least 1 GiB), high past 1/8.
+    const bool usable_floor = r.floor <= r.total / 2;
+    const uint64_t dirty_rising = std::max<uint64_t>(r.total / 16, uint64_t{1} << 30);
+    const bool high = (usable_floor && r.available < r.floor) || r.os_low || r.stall >= 0.30 || r.full_stall >= 0.10 ||
+                      (r.total != 0 && r.system_dirty > std::max(r.total / 8, 2 * dirty_rising));
+    const bool rising = (usable_floor && r.available < 2 * r.floor) || r.stall >= 0.05 || r.full_stall >= 0.02 ||
+                        r.system_dirty > dirty_rising;
+    r.level = high ? MemoryPressure::high : rising ? MemoryPressure::rising : MemoryPressure::none;
+    if (const int o = pressure_override_.load(); o >= 0) r.level = static_cast<MemoryPressure>(std::min(o, 2));
+    last_level_.store(static_cast<int>(r.level), std::memory_order_relaxed);
+    st.reading = r;
+    st.have = true;
+    return r;
+}
+
 uint64_t MemoryGovernor::get_total_system_ram() const {
     // Total RAM doesn't change, but we refresh to be safe/consistent
     if (cached_total_ram_ == 0) refresh_system_stats();
@@ -216,11 +388,19 @@ void MemoryGovernor::reset_for_testing() {
 
 bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
     refresh_system_stats();
-    uint64_t available = cached_available_ram_;
-    uint64_t margin = safety_margin_;
-    
-    // Check if we have enough space including the safety margin
-    return available > (size_bytes + margin);
+    const uint64_t available = cached_available_ram_;
+    const uint64_t margin = safety_margin_;
+    // The OS's pressure (MEMORY_SAFETY.md 3.6): while memory is getting short a new object needs
+    // twice the margin above it; while it is short only objects up to 64 MB go to RAM (a file's
+    // pages are the OS's to reclaim, private memory is not). A reading at most 50 ms old.
+    switch (const_cast<MemoryGovernor*>(this)->read_pressure().level) {
+        case MemoryPressure::high:
+            return size_bytes <= (uint64_t{64} << 20) && available > size_bytes + margin;
+        case MemoryPressure::rising:
+            return available > size_bytes + 2 * margin;
+        default:
+            return available > size_bytes + margin;
+    }
 }
 
 bool MemoryGovernor::try_pin_memory(size_t size_bytes) {

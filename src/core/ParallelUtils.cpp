@@ -250,6 +250,7 @@ void one_thread(size_t start, size_t end, ChunkFn chunk, const void* ctx) {
     size_t quiet = 0;  // parts to run before the next clock read
     for (size_t at = start;;) {
         const size_t stop = end - at < 2 * part ? end : at + part;
+        if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
         chunk(ctx, at, stop);
         at = stop;
         if (at == end) break;
@@ -286,9 +287,22 @@ struct Shared {
 // `reported`: the calling thread's (it ticks); null for workers.
 void run_chunks(Shared& st, bool* reported) {
     for (;;) {
-        // Below the memory reserve, wait for the write-behind before taking more work
-        // (core/WriteBehind.hpp: the machine stays responsive under results larger than RAM).
-        if (pycauset::core::write_behind_throttled()) pycauset::core::write_behind_wait();
+        // While memory is short and PyCauset is what grows, wait for the write-behind before
+        // taking more work (core/WriteBehind.hpp: the machine stays usable under results larger
+        // than RAM). The wait lasts as long as that holds; on the calling thread Ctrl-C ends it,
+        // which stops the loop as a failed chunk would.
+        if (pycauset::core::write_behind_throttled()) {
+            try {
+                pycauset::core::write_behind_wait();
+            } catch (...) {
+                {
+                    std::lock_guard<std::mutex> lock(st.error_mutex);
+                    if (!st.error) st.error = std::current_exception();
+                }
+                st.failed.store(true);
+                return;
+            }
+        }
         st.in_flight.fetch_add(1);
         if (st.failed.load()) {
             st.in_flight.fetch_sub(1);

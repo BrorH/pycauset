@@ -38,6 +38,10 @@ void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_
     reported = true;
 }
 
+void long_run_check_interrupt() {
+    if (const InterruptPoll poll = g_poll.load(); poll && poll()) throw interrupted("pycauset: interrupted");
+}
+
 void long_run_finish(std::chrono::steady_clock::time_point started) {
     if (const ProgressReport report = g_report.load()) {
         const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();

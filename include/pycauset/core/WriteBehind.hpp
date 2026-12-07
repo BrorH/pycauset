@@ -10,12 +10,16 @@
 // program waits for the disk. The write-behind service keeps the memory reserve (the memory
 // governor's safety margin: 10% of RAM, at most 2 GB; `pycauset.set_memory_reserve`) free for
 // the rest of the machine:
-// - while the mapped files could fill the memory left above the reserve (or the available
-//   memory is below twice the reserve), a background thread writes the dirty pages of every
-//   registered mapping to disk every half second and releases them from the process (they
-//   stay in the system's file cache, reusable without a disk wait);
-// - below the reserve itself, kernels also pause between chunks (ParallelFor) until the
-//   writes have brought the available memory back.
+// - while the mapped files could fill the memory left above the reserve, while memory is
+//   short by the operating system's own measure (MemoryGovernor::read_pressure: Linux PSI and
+//   MemAvailable, Windows its low-memory notification), and whenever writers have reported half
+//   their dirty-data budget, a background thread writes the dirty pages of every registered
+//   mapping to disk and releases them from the process (they stay in the system's file cache,
+//   reusable without a disk wait);
+// - writers that report their bytes (write_behind_account) wait while more than the budget is
+//   unwritten, so unwritten data stays at about two seconds of the disk's writing;
+// - while memory is short and PyCauset is what grows, kernels pause between chunks
+//   (ParallelFor) until it is not; the resident parts (below) are released.
 // The machine then slows to the disk's speed instead of freezing. Values never depend on it.
 //
 // Reading counts too: pages read through a mapping stay in the process until something
@@ -28,8 +32,9 @@
 // nothing of the last pass in memory, because the file cache holds the end of the file when
 // the scan starts again. Each view therefore keeps its first bytes, as many as fit in three
 // quarters of the available memory above twice the reserve when it is mapped, out of the
-// release: every pass reads that part from memory and only the rest from disk. The part is
-// halved whenever the available memory falls below the reserve. Not locked: where the system
+// release: every pass reads that part from memory and only the rest from disk. The part gives
+// way to the rest of the machine: released whole while memory is short, halved while it is
+// getting short, grown back a slice at a time once it is not. Not locked: where the system
 // takes the pages anyway the scan reads them from disk again.
 // The state lives in WriteBehind.cpp (one copy per process, CLAUDE.md's Windows rule).
 
@@ -45,10 +50,36 @@ void write_behind_register(void* view, size_t bytes, bool writable = true);
 // Before the view is unmapped (waits for a write-behind pass that is using it).
 void write_behind_unregister(void* view);
 
-// True while the available memory is below the reserve: kernels wait between chunks.
+// True while PyCauset pauses its writers: memory is short by the OS's measure and PyCauset is
+// what grows (MEMORY_SAFETY.md 3.5). Kernels wait between chunks (ParallelFor).
 bool write_behind_throttled();
-// Blocks while throttled (at most a few seconds at a time; returns when the flag clears).
+// Blocks while throttled, for as long as that holds; on the thread that called the operation
+// (not a pool worker) a pending Ctrl-C ends it with pycauset::interrupted.
 void write_behind_wait();
+
+// The dirty-data budget (MEMORY_SAFETY.md 3.3). A kernel writing a large result reports the
+// bytes it wrote (any thread, any step size: reported in 32 MB steps per thread); past the
+// budget the writer waits for the write-behind to write them out (about two seconds of the
+// measured write speed, at least 256 MB, at most 1/16 of the RAM; 64 MB while memory is short).
+// On the thread that called the operation a pending Ctrl-C ends the wait. Report only bytes
+// written into a writable file mapping: `write_behind_tracks(p)` says whether `p` is in one.
+bool write_behind_tracks(const void* p);
+void write_behind_account(uint64_t bytes);
+
+struct WriteBehindStats {
+    uint64_t pending = 0;       // reported bytes no pass has written yet
+    uint64_t budget = 0;        // the current budget
+    uint64_t max_pending = 0;   // the most reported unwritten bytes since the last reset
+    uint64_t pauses = 0;        // pauses since the last reset
+    uint64_t budget_waits = 0;  // writers that waited for the budget since the last reset
+    uint64_t passes = 0;
+    bool throttled = false;
+    double write_speed = 0;     // bytes / s, as the passes measured it (0: not yet)
+};
+WriteBehindStats write_behind_stats();
+void reset_write_behind_stats();
+// Tests: a fixed budget in bytes (0: the measured one again).
+void set_write_budget_override(uint64_t bytes);
 
 // Read-ahead: asks the OS to start reading `bytes` at `p` (a range of a file mapping) into
 // memory now, in large requests, so a kernel scanning rows in order finds them resident

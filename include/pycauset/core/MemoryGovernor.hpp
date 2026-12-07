@@ -29,6 +29,31 @@ struct CgroupMemory {
 std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_file = "/proc/self/cgroup",
                                                const std::string& cgroup_root = "/sys/fs/cgroup");
 
+// How tight memory is, by the operating system's own measure (MEMORY_SAFETY.md 3.1):
+// none: plenty; rising: getting short (do not take more: no resident growth, files for new
+// objects); high: short (give memory back, writers wait while PyCauset is what grows).
+enum class MemoryPressure : int { none = 0, rising = 1, high = 2 };
+
+// One reading of the machine's memory and of PyCauset's own share of it.
+struct PressureReading {
+    MemoryPressure level = MemoryPressure::none;
+    uint64_t total = 0;          // RAM the process may use (a cgroup's limit included)
+    uint64_t available = 0;      // the OS's available figure (the cgroup's room, if tighter)
+    uint64_t floor = 0;          // below it the level is high: the reserve, or the OS's own low level
+    uint64_t system_dirty = 0;   // unwritten file data of the machine (Linux Dirty + Writeback,
+                                 // Windows the modified page list); 0 when unknown
+    double stall = -1;           // share of the last interval some task waited for memory (Linux
+                                 // PSI "some", smoothed); -1 without PSI
+    double full_stall = -1;      // the same for "full" (every task waited)
+    bool os_low = false;         // Windows: the OS's low-memory notification is signalled
+    uint64_t process_private = 0;  // PyCauset's process: private (anonymous) resident bytes
+                                   // (Windows: its private commit)
+};
+
+// Parses one PSI file ("some avg10=.. avg60=.. avg300=.. total=N" and a "full" line): the two
+// totals in microseconds. False when the file is missing or unreadable (a kernel without PSI).
+bool read_psi_totals(const std::string& path, uint64_t& some_us, uint64_t& full_us);
+
 class MemoryGovernor {
 public:
     static MemoryGovernor& instance();
@@ -126,6 +151,18 @@ public:
     void set_safety_margin(uint64_t bytes);
 
     /**
+     * @brief A fresh reading of the memory pressure (at most every 50 ms; between, the last
+     * reading). The write-behind thread reads it every 200-500 ms; others may use `pressure()`.
+     */
+    PressureReading read_pressure();
+    /** @brief The level of the last reading (no OS query). */
+    MemoryPressure pressure() const { return static_cast<MemoryPressure>(last_level_.load(std::memory_order_relaxed)); }
+    /**
+     * @brief Tests: force the level every reading reports (-1: the OS decides again).
+     */
+    void set_pressure_override(int level) { pressure_override_.store(level); }
+
+    /**
      * @brief Resets the governor state. FOR TESTING ONLY.
      */
     void reset_for_testing();
@@ -144,6 +181,9 @@ private:
     std::atomic<uint64_t> pinned_memory_usage_{0};
     std::atomic<uint64_t> max_pinned_memory_{0};
     std::atomic<bool> pinning_budget_override_{false};
+
+    std::atomic<int> last_level_{0};
+    std::atomic<int> pressure_override_{-1};
 
     // Cached system stats
     mutable std::atomic<uint64_t> cached_total_ram_{0};

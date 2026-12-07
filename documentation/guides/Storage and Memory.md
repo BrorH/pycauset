@@ -149,11 +149,36 @@ memory directly), so under memory pressure it is the new results that go to file
 
 The **memory reserve** is RAM PyCauset leaves free for the rest of the machine (10% of the RAM
 the process may use, a container's limit included; at most 2 GiB; `pc.set_memory_reserve(bytes)`,
-`0` to use everything). While a result larger than RAM is written, PyCauset writes its pages to disk as it goes and pauses its kernels if the free
-memory falls to the reserve: the machine slows to the disk's speed but stays usable. Reading
+`0` to use everything). It is the floor, not the whole headroom: PyCauset also follows the
+operating system's own measure of memory pressure (on Linux, PSI: how much of the time programs
+wait for memory; on Windows, its low-memory notification), and the machine's unwritten file
+data. So the headroom adapts to the machine and to whatever else runs on it, without a setting
+and without any outside tool:
+
+- **Unwritten data stays small.** While a result is written into a file, PyCauset writes its
+  pages to disk as it goes and keeps at most about two seconds of the disk's writing unwritten
+  (measured as it runs; at least 256 MB, at most 1/16 of the RAM; 64 MB while memory is short).
+  Written pages are released from the process at once: they are the OS's to reuse.
+- **When memory gets short, PyCauset gives way.** New objects go to files (only objects up to
+  64 MB still go to RAM while memory is short), the part of a large file PyCauset keeps in
+  memory for repeated passes (Windows) is halved, then released, and grows back only once
+  memory is plentiful again.
+- **It pauses while it is what grows.** When memory is short and PyCauset's own memory or
+  unwritten data is what grows, its kernels wait between chunks for as long as that holds; they
+  go on once memory comes back. If PyCauset has given back all it can and memory stays short
+  (another program holds it), it goes on taking nothing more, and pauses again as soon as it
+  grows. Ctrl-C ends a pause.
+
+The machine then slows to the disk's speed instead of freezing; values never depend on any of
+it. Measured on a 16 GB Linux machine (a sprinkle into a 24 GB file, then a scan): PyCauset's
+share of the memory stayed under 0.3 GB, the time programs waited for memory under 2%, and a
+16-32 MB allocation by another program under 0.25 s throughout (before: 13 GB held, waits up to
+12% of the time, allocations up to 1.5 s). `tests/scale/test_memory_safety.py` checks it on
+each machine, also with another program taking 40% of the memory mid-run and inside a container's
+memory limit. Reading
 a file larger than RAM is handled the same way, and PyCauset keeps the first part of such a
-file in memory (as much as fits beside the reserve) so repeated passes read only the rest from
-disk. An
+file in memory (as much as fits beside the reserve, while memory allows) so repeated passes read
+only the rest from disk. An
 operation interrupted by a shutdown or power loss starts again from the beginning (saved
 `.pycauset` files are safe: a save replaces the old file in one step).
 

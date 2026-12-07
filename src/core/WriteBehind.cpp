@@ -3,7 +3,9 @@
 #include "pycauset/core/Errors.hpp"
 #include <string>
 
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -31,6 +33,7 @@ struct View {
     size_t n;
     bool writable;  // a shared mapping: dirty pages are written to the file before the release
     size_t keep;    // the resident part: the first `keep` bytes are never released
+    size_t want;    // the resident part it was given when mapped: `keep` grows back to it
 };
 
 // Allocated once and never freed: the background thread is detached and may still run while
@@ -45,6 +48,19 @@ struct State {
     std::atomic<bool> throttled{false};
     std::atomic<uint64_t> passes{0};
     std::atomic<bool> passes_on{true}, read_ahead_on{true}, resident_on{true};  // diagnostics switches (tests)
+    // The dirty-data budget (MEMORY_SAFETY.md 3.3): bytes written into writable views since the
+    // last pass began, as the writers report them (write_behind_account), and the most that may
+    // be unwritten before writers wait for a pass. The budget follows the measured speed of the
+    // passes: about two seconds of writing, at least 256 MB, at most 1/16 of the RAM; 64 MB
+    // while memory is short.
+    std::atomic<uint64_t> pending{0};
+    std::atomic<uint64_t> budget{uint64_t{512} << 20};
+    std::atomic<uint64_t> budget_override{0};  // tests: a fixed budget (0: the measured one)
+    std::atomic<int> writable_views{0};
+    double write_speed = 0;  // bytes / s of the passes' writing (s.m)
+    std::atomic<uint64_t> pauses{0};          // pauses so far (diagnostics and tests)
+    std::atomic<uint64_t> budget_waits{0};    // writers that waited for a pass (diagnostics)
+    std::atomic<uint64_t> max_pending{0};     // the most unwritten bytes reported (diagnostics)
 };
 
 State& state() {
@@ -64,20 +80,39 @@ State& state() {
 // page file.
 constexpr size_t kSlice = size_t{256} << 20;
 
-void flush_view(const View& v, bool resident) {
+void flush_view(const View& v, bool resident, bool drop) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
     for (size_t off = 0; off < v.n; off += kSlice) {
         const size_t len = std::min(kSlice, v.n - off);
         const bool release = off >= keep;
 #ifdef _WIN32
+        (void)drop;
         if (v.writable) FlushViewOfFile(base + off, len);
         // VirtualUnlock on pages that are not locked removes them from the working set (and
         // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
         if (release) VirtualUnlock(base + off, len);
 #else
+        // madvise, not posix_madvise: glibc ignores POSIX_MADV_DONTNEED (Linux's MADV_DONTNEED
+        // discards private pages, which POSIX's must not), so the passes released nothing and a
+        // sprinkle into a 24 GB file kept 12.6 GB of mapped pages in the process; allocations
+        // elsewhere then waited for reclaim (PSI "full" 2-12%, a 32 MB allocation up to 1.5 s).
+        // On a shared mapping MADV_DONTNEED only unmaps: the written pages are in the file and
+        // stay in the page cache, clean and free to reclaim. A copy-on-write mapping (an opened
+        // file) is never discarded: its written pages exist nowhere else. Its pages are only
+        // marked as the first to reclaim (MADV_COLD, Linux 5.4).
+        // While memory is getting short, the written pages leave the page cache too
+        // (MADV_PAGEOUT, Linux 5.4: written already, so they are freed at once): a file larger
+        // than RAM gains nothing from them, and other programs then find free memory instead of
+        // waiting for the kernel to reclaim it.
         if (v.writable) msync(base + off, len, MS_SYNC);
-        if (release && v.writable) posix_madvise(base + off, len, POSIX_MADV_DONTNEED);
+#ifdef MADV_PAGEOUT
+        if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
+#endif
+        if (release && v.writable) madvise(base + off, len, MADV_DONTNEED);
+#ifdef MADV_COLD
+        else if (release) madvise(base + off, len, MADV_COLD);
+#endif
 #endif
     }
 }
@@ -97,6 +132,7 @@ size_t resident_share(const State& s, size_t bytes) {
     auto& gov = MemoryGovernor::instance();
     const uint64_t avail = gov.get_available_system_ram(), reserve = gov.get_safety_margin();
     if (reserve > gov.get_total_system_ram() / 2 || avail <= 2 * reserve) return 0;
+    if (gov.pressure() != MemoryPressure::none) return 0;  // getting short: no new resident part
     uint64_t budget = (avail - 2 * reserve) / 4 * 3, given = 0;
     for (const View& v : s.views) given += v.keep;
     if (given >= budget) return 0;
@@ -104,11 +140,60 @@ size_t resident_share(const State& s, size_t bytes) {
 #endif
 }
 
-// One pass over every registered view, holding the list lock.
-void pass_locked(State& s) {
+constexpr uint64_t kMiB = uint64_t{1} << 20;
+
+// The budget from the measured write speed and the pressure.
+void update_budget(State& s, MemoryPressure level, uint64_t total) {
+    if (const uint64_t o = s.budget_override.load()) {
+        s.budget.store(o);
+        return;
+    }
+    uint64_t b = s.write_speed > 0 ? static_cast<uint64_t>(2.0 * s.write_speed) : 512 * kMiB;
+    b = std::max<uint64_t>(b, 256 * kMiB);
+    if (total != 0) b = std::min<uint64_t>(b, std::max<uint64_t>(total / 16, 64 * kMiB));
+    if (level == MemoryPressure::high) b = 64 * kMiB;
+    s.budget.store(b);
+}
+
+// One pass over every registered view, holding the list lock. The bytes the writers reported
+// before it began are written by it; their count over its time is the write speed.
+void pass_locked(State& s, bool drop = false) {
     const bool resident = s.resident_on.load();
-    for (const View& v : s.views) flush_view(v, resident);
+    const uint64_t reported = s.pending.load();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (const View& v : s.views) flush_view(v, resident, drop);
+    const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    uint64_t cur = s.pending.load();
+    while (!s.pending.compare_exchange_weak(cur, cur - std::min(cur, reported))) {
+    }
+    if (reported >= 64 * kMiB && dt > 0.01) {
+        const double speed = static_cast<double>(reported) / dt;
+        s.write_speed = s.write_speed > 0 ? 0.7 * s.write_speed + 0.3 * speed : speed;
+    }
     s.passes.fetch_add(1, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lk(s.throttle_m);
+        s.throttle_cv.notify_all();
+    }
+}
+
+// Waits until `done()`, re-checking every 50 ms. On a thread that is not one of the pool's
+// workers (the one that called the operation) a pending Ctrl-C ends the wait with
+// pycauset::interrupted: a pause may last as long as memory is short.
+template <class Done>
+void wait_until(State& s, Done done) {
+    const bool poll = !ThreadPool::on_worker_thread();
+    auto last_poll = std::chrono::steady_clock::now();
+    std::unique_lock<std::mutex> lk(s.throttle_m);
+    while (!done()) {
+        s.throttle_cv.wait_for(lk, std::chrono::milliseconds(50));
+        if (poll && std::chrono::steady_clock::now() - last_poll > std::chrono::milliseconds(200)) {
+            last_poll = std::chrono::steady_clock::now();
+            lk.unlock();
+            long_run_check_interrupt();
+            lk.lock();
+        }
+    }
 }
 
 void set_throttled(State& s, bool on) {
@@ -121,59 +206,73 @@ void set_throttled(State& s, bool on) {
 void run(State& s) {
     auto& gov = MemoryGovernor::instance();
     std::unique_lock<std::mutex> lk(s.m);
-    bool armed = true;
-    std::chrono::steady_clock::time_point since{}, started{};
-    uint64_t best = 0;
+    std::chrono::steady_clock::time_point paused_since{};
+    uint64_t last_private = 0, last_reported = 0, last_dirty = 0;
+    bool have_last = false;
     for (;;) {
         if (s.views.empty()) {
             set_throttled(s, false);
+            have_last = false;
             s.wake.wait(lk, [&] { return !s.views.empty(); });
         }
-        const uint64_t reserve = gov.get_safety_margin();
-        uint64_t avail = gov.get_available_system_ram();
+        PressureReading r = gov.read_pressure();
+        const uint64_t reserve = r.floor;
+        const bool high = r.level == MemoryPressure::high, rising = r.level != MemoryPressure::none;
+        update_budget(s, r.level, r.total);
         // Passes run while the mapped files could fill the memory left above the reserve (a
-        // result larger than that): early and often, so each pass has at most half a second of
-        // writing to do. Started late, the first pass had ~20 GB of dirty pages to write (C @ C
-        // at n = 140,000: tens of seconds) and the memory ran out during it. Smaller file-backed
-        // work never triggers them. A pass costs in proportion to the resident pages, which the
-        // passes keep small (a 3.2 GB view: 6.7 s with every page dirty, 0.07 s after).
+        // result larger than that), while memory is short by the OS's measure, and whenever the
+        // writers have reported half their budget: early and often, so each pass has little to
+        // write. Started late, the first pass had ~20 GB of dirty pages to write (C @ C at
+        // n = 140,000: tens of seconds) and the memory ran out during it. A pass costs in
+        // proportion to the resident pages, which the passes keep small.
         uint64_t mapped = 0;
         for (const View& v : s.views) mapped += v.n;
-        const bool pressure = s.passes_on.load() && (mapped + reserve > avail || avail < 2 * reserve);
-        if (pressure) {
-            pass_locked(s);
-            avail = gov.get_available_system_ram();
+        const uint64_t reported_now = s.pending.load();
+        const bool need = s.passes_on.load() &&
+                          (mapped + reserve > r.available || r.available < 2 * reserve || rising ||
+                           reported_now >= s.budget.load() / 2);
+        // PyCauset grows: its private memory, the bytes its writers reported, or (for writers
+        // that report nothing) the machine's unwritten data while it holds writable files rose
+        // by 64 MB since the last reading.
+        const bool grew = have_last && (r.process_private > last_private + 64 * kMiB ||
+                                        reported_now > last_reported + 64 * kMiB ||
+                                        (s.writable_views.load() > 0 && r.system_dirty > last_dirty + 64 * kMiB));
+        // The resident parts give way (MEMORY_SAFETY.md 3.4): released whole while memory is
+        // short, halved while it is getting short, grown back a slice at a time when it is not.
+        if (s.resident_on.load()) {
+            for (View& v : s.views) {
+                if (high) v.keep = 0;
+                else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
+                else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
+            }
         }
-        // Below the reserve: kernels pause, for at most a second without improvement (other
-        // programs may hold the memory, which no write-behind frees); re-armed once the
-        // available memory has come back above the headroom.
-        // A pause ends after a second without real improvement (64 MB) and after 5 seconds in
-        // any case: extending it on any uptick let the jitter of the free-memory figure renew it
-        // forever (macOS CI hung so, with a test's reserve of 2^62). No pauses at all for a
-        // reserve above half the RAM (a test setting or a mistake: no write-behind can meet it).
+        if (need) pass_locked(s, rising);
+        // The pause (MEMORY_SAFETY.md 3.5): writers wait between chunks while memory is short
+        // and PyCauset is what grows, for as long as that holds (no time limit: it let a run with
+        // an 8 GiB reserve carry on writing until the machine had 2 GB left). The passes go on
+        // meanwhile, writing and releasing what PyCauset holds. When that gave back all it can
+        // (nothing unwritten reported, no resident part) and memory is still short two seconds
+        // later, the shortage is another program's: the writers go on, taking nothing more
+        // than the minimal budget, and pause again as soon as PyCauset grows. (A reserve above
+        // half the RAM, a test setting or a mistake, never makes memory "short": MemoryGovernor.)
         const auto now = std::chrono::steady_clock::now();
-        const bool can_pause = reserve <= gov.get_total_system_ram() / 2;
-        // Below the reserve the resident parts give way too: halved (the next pass releases the
-        // difference) until the memory is back. They do not grow again.
-        if (avail < reserve && can_pause && pressure)
-            for (View& v : s.views) v.keep = v.keep / 2 / kSlice * kSlice;
-        if (avail < reserve && can_pause) {
-            if (!s.throttled.load() && armed) {
+        if (!s.throttled.load()) {
+            if (high && grew) {
                 set_throttled(s, true);
-                since = started = now;
-                best = avail;
-            } else if (s.throttled.load()) {
-                if (avail > best + (uint64_t{64} << 20)) { best = avail; since = now; }
-                if (now - since > std::chrono::seconds(1) || now - started > std::chrono::seconds(5)) {
-                    set_throttled(s, false);
-                    armed = false;
-                }
+                s.pauses.fetch_add(1, std::memory_order_relaxed);
+                paused_since = now;
             }
         } else {
-            set_throttled(s, false);
-            if (avail >= 2 * reserve) armed = true;
+            uint64_t kept = 0;
+            for (const View& v : s.views) kept += v.keep;
+            const bool given_back = s.pending.load() == 0 && kept == 0;
+            if (!high || (given_back && now - paused_since > std::chrono::seconds(2))) set_throttled(s, false);
         }
-        s.wake.wait_for(lk, std::chrono::milliseconds(pressure ? 500 : 200));
+        last_private = r.process_private;
+        last_reported = s.pending.load();
+        last_dirty = r.system_dirty;
+        have_last = true;
+        s.wake.wait_for(lk, std::chrono::milliseconds(need || s.throttled.load() ? 200 : 500));
     }
 }
 
@@ -183,7 +282,9 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     if (view == nullptr || bytes == 0) return;
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
-    s.views.push_back(View{view, bytes, writable, resident_share(s, bytes)});
+    const size_t share = resident_share(s, bytes);
+    s.views.push_back(View{view, bytes, writable, share, share});
+    if (writable) s.writable_views.fetch_add(1);
     if (!s.started) {
         s.started = true;
         std::thread([&s] { run(s); }).detach();
@@ -195,17 +296,80 @@ void write_behind_unregister(void* view) {
     if (view == nullptr) return;
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
-    s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
-                  s.views.end());
+    const auto gone = std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; });
+    for (auto it = gone; it != s.views.end(); ++it)
+        if (it->writable) s.writable_views.fetch_sub(1);
+    s.views.erase(gone, s.views.end());
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
 
 void write_behind_wait() {
     State& s = state();
-    std::unique_lock<std::mutex> lk(s.throttle_m);
-    // Re-checked every 200 ms: a missed notification costs at most that.
-    while (s.throttled.load()) s.throttle_cv.wait_for(lk, std::chrono::milliseconds(200));
+    wait_until(s, [&] { return !s.throttled.load(); });
+}
+
+bool write_behind_tracks(const void* p) {
+    State& s = state();
+    if (p == nullptr || s.writable_views.load() == 0) return false;
+    std::lock_guard<std::mutex> lk(s.m);
+    const auto* q = static_cast<const char*>(p);
+    for (const View& v : s.views) {
+        const auto* b = static_cast<const char*>(v.p);
+        if (v.writable && q >= b && q < b + v.n) return true;
+    }
+    return false;
+}
+
+void write_behind_account(uint64_t bytes) {
+    // Reported in steps of 32 MB per thread: one atomic add per step, not per row.
+    thread_local uint64_t local = 0;
+    local += bytes;
+    if (local < 32 * kMiB) return;
+    State& s = state();
+    const uint64_t add = local;
+    local = 0;
+    const uint64_t now = s.pending.fetch_add(add) + add;
+    uint64_t seen = s.max_pending.load(std::memory_order_relaxed);
+    while (now > seen && !s.max_pending.compare_exchange_weak(seen, now)) {
+    }
+    if (now < s.budget.load() / 2) return;
+    s.wake.notify_all();  // a pass now, not at the next half second
+    if (now <= s.budget.load() || !s.passes_on.load() || s.writable_views.load() == 0) return;
+    s.budget_waits.fetch_add(1, std::memory_order_relaxed);
+    wait_until(s, [&] {
+        return s.pending.load() <= s.budget.load() || !s.passes_on.load() || s.writable_views.load() == 0;
+    });
+}
+
+WriteBehindStats write_behind_stats() {
+    State& s = state();
+    WriteBehindStats st;
+    st.pending = s.pending.load();
+    st.budget = s.budget.load();
+    st.max_pending = s.max_pending.load();
+    st.pauses = s.pauses.load();
+    st.budget_waits = s.budget_waits.load();
+    st.throttled = s.throttled.load();
+    st.passes = s.passes.load();
+    {
+        std::lock_guard<std::mutex> lk(s.m);
+        st.write_speed = s.write_speed;
+    }
+    return st;
+}
+
+void set_write_budget_override(uint64_t bytes) {
+    State& s = state();
+    s.budget_override.store(bytes);
+    if (bytes != 0) s.budget.store(bytes);
+}
+
+void reset_write_behind_stats() {
+    State& s = state();
+    s.max_pending.store(s.pending.load());
+    s.pauses.store(0);
+    s.budget_waits.store(0);
 }
 
 void read_ahead(const void* p, size_t bytes) {

@@ -7,10 +7,13 @@ pycauset.set_memory_reserve(limit)
 
 Set the memory reserve: RAM that PyCauset leaves free for the rest of the machine.
 
-New objects go to files when RAM minus the reserve cannot hold them. While a result larger
-than RAM is written, PyCauset writes its pages to disk and pauses its kernels when the free
-memory falls to the reserve, so the machine slows to the disk's speed instead of freezing.
-Results never depend on it.
+New objects go to files when RAM minus the reserve cannot hold them. The reserve is the
+floor of PyCauset's headroom, not all of it: PyCauset also follows the operating system's
+own measure of memory pressure (Linux PSI, Windows' low-memory notification), keeps the
+data it has not yet written to disk at about two seconds of the disk's writing, gives back
+the memory it holds when memory gets short, and pauses its kernels while memory is short
+and PyCauset is what grows (Ctrl-C ends a pause). The machine slows to the disk's speed
+instead of freezing. Results never depend on it.
 
 ## Parameters
 

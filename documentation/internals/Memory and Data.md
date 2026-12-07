@@ -79,8 +79,12 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
   minus the working set), so a container or batch job is budgeted by its own limit, not the
   host's RAM.
+- **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
+  rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
+  "Keeping the machine responsive"); the write-behind and placement use it.
 - **Placement.** A new object (or a copy-on-write copy) goes to RAM when it is below the
-  memory threshold and `can_fit_in_ram(size)` (`available > size + margin`), otherwise
+  memory threshold and `can_fit_in_ram(size)` (`available > size + margin`; twice the margin
+  while the pressure is rising; while it is high only objects up to 64 MB), otherwise
   to a temporary file. There is no registry: the OS's figure already counts PyCauset's
   own memory. Nothing already allocated is spilled: a running kernel holds raw pointers
   into its operands, and spilling one under it crashed (F-120).

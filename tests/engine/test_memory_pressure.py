@@ -1,0 +1,229 @@
+"""Memory safety's mechanisms, one at a time (review/features/MEMORY_SAFETY.md; the whole-machine
+proof is tests/scale/test_memory_safety.py): the OS's pressure signal, the dirty-data budget,
+the release of written pages, the pause and its Ctrl-C, placement under pressure."""
+from __future__ import annotations
+
+import _thread
+import sys
+import threading
+import time
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+from tests.conftest import to_np
+
+native = pc._native
+MIB = 1 << 20
+
+
+class _NoRam:
+    """Inside it every new object goes to a file (tests/engine/test_out_of_core.py)."""
+
+    def __enter__(self):
+        self.previous = native._get_ram_safety_margin()
+        native._set_ram_safety_margin(1 << 62)
+        self.threshold = pc.get_memory_threshold()
+        pc.set_memory_threshold(0)
+        return self
+
+    def __exit__(self, *exc):
+        native._set_ram_safety_margin(self.previous)
+        pc.set_memory_threshold(self.threshold)
+        return False
+
+
+class _Pressure:
+    """Every pressure reading reports `level` (0 none, 1 rising, 2 high) inside it."""
+
+    def __init__(self, level: int):
+        self.level = level
+
+    def __enter__(self):
+        native._set_pressure_override(self.level)
+        return self
+
+    def __exit__(self, *exc):
+        native._set_pressure_override(-1)
+        return False
+
+
+def _in_file(x) -> bool:
+    return x.get_backing_file() not in ("", ":memory:")
+
+
+def _wait_for(cond, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+def test_pressure_reading_is_sane():
+    q = native._memory_pressure()
+    assert q["level"] in (0, 1, 2)
+    assert 0 < q["available"] <= q["total"] * 1.01
+    assert q["floor"] == native._get_ram_safety_margin()
+    assert q["process_private"] > 0
+    if sys.platform.startswith("linux"):
+        # PSI where the kernel has it (-1 without): a share of the time.
+        assert q["stall"] == -1 or 0.0 <= q["stall"] <= 1.0
+        assert q["full_stall"] == -1 or 0.0 <= q["full_stall"] <= q["stall"] + 1e-9 or q["stall"] == -1
+
+
+def test_a_reserve_above_half_the_ram_never_makes_memory_short():
+    # A test setting or a mistake: no write-behind can meet it, so it must not pause anything
+    # (macOS CI hung so once). It still sends new objects to files.
+    previous = native._get_ram_safety_margin()
+    try:
+        native._set_ram_safety_margin(1 << 62)
+        q = native._memory_pressure()
+        assert q["stall"] >= 0.30 or q["full_stall"] >= 0.10 or q["os_low"] or q["level"] < 2
+    finally:
+        native._set_ram_safety_margin(previous)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="Windows: test_opened_file_pages_are_released_and_values_kept")
+def test_written_file_pages_leave_the_process_on_linux():
+    # The passes "released" written pages with posix_madvise(POSIX_MADV_DONTNEED), which glibc
+    # ignores: a sprinkle into a 24 GB file kept 12.6 GB of mapped pages in the process and other
+    # programs' allocations waited for reclaim. A pass now writes them and unmaps them. (Measured
+    # as the process's file-backed resident memory against the figure before the matrix existed:
+    # a pass of the write-behind's own may already have released some.)
+    def rss_file() -> int:
+        kb = 0
+        for line in open("/proc/self/status"):
+            if line.startswith(("RssFile:", "RssShmem:")):
+                kb += int(line.split()[1])
+        return kb * 1024
+
+    base = rss_file()
+    with _NoRam():
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        m.fill(1.5)  # every page written
+    assert _in_file(m)
+    native._write_behind_flush_now()
+    after = rss_file()
+    assert after - base < 32 * MIB, (base / MIB, after / MIB)
+    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # read back from the file
+
+
+def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
+    # A sprinkle's threads wrote rows between two throttle checks that were ~15 GB apart at
+    # n = 2,000,000: unwritten data grew until the machine ran short. Each row is now reported to
+    # the write-behind's budget, and writers wait for a pass past it. Same values either way.
+    n = 50_000  # 156 MB of bits
+    sp = pc.spacetime.MinkowskiDiamond(4)
+    ref = pc.causet(n=n, spacetime=sp, seed=11)
+    ref_rel = int(ref.C.sum())
+    ref_rows = to_np(ref.C[::997, :]).copy()
+    del ref
+    budget = 16 * MIB
+    native._set_write_budget(budget)
+    native._reset_write_behind_stats()
+    try:
+        with _NoRam():
+            cs = pc.causet(n=n, spacetime=sp, seed=11)
+        assert _in_file(cs.C)
+        q = native._memory_pressure()
+    finally:
+        native._set_write_budget(0)
+    # One 32 MB report step per thread past the budget at most.
+    assert q["max_pending"] <= budget + pc.get_num_threads() * 32 * MIB + 32 * MIB, q
+    if pc.get_num_threads() > 1 or q["max_pending"] > budget:
+        assert q["budget_waits"] > 0, q
+    assert int(cs.C.sum()) == ref_rel
+    np.testing.assert_array_equal(to_np(cs.C[::997, :]), ref_rows)
+
+
+def test_new_objects_go_to_files_while_memory_is_short():
+    a = np.ones((3000, 3000))  # 72 MB
+    with _Pressure(2):
+        m = pc.matrix(a)
+        small = pc.matrix(np.ones((100, 100)))
+    assert _in_file(m)  # above 64 MB: a file while memory is short
+    assert not _in_file(small)
+    np.testing.assert_array_equal(to_np(m), a)
+    m2 = pc.matrix(a)
+    assert not _in_file(m2)  # memory is fine again: RAM
+
+
+def _start_pause():
+    """A file view registered, memory "short", and PyCauset growing: the write-behind pauses."""
+    with _NoRam():
+        f = pc.zeros((512, 512), dtype=pc.float64)  # a file view keeps the write-behind running
+    assert _in_file(f)
+    native._reset_write_behind_stats()
+    native._set_pressure_override(2)
+    grow = []
+    ok = False
+    for _ in range(10):  # PyCauset's process grows (private memory) while memory is short
+        grow.append(np.ones(96 * MIB // 8))
+        if _wait_for(native._write_behind_throttled, 0.6):
+            ok = True
+            break
+    return f, grow, ok
+
+
+def test_writers_pause_while_memory_is_short_and_pycauset_grows():
+    try:
+        f, grow, ok = _start_pause()
+        assert ok, native._memory_pressure()
+        assert native._memory_pressure()["pauses"] >= 1
+        # Memory comes back: the pause ends.
+        native._set_pressure_override(0)
+        assert _wait_for(lambda: not native._write_behind_throttled(), 2.0)
+        del grow
+        np.testing.assert_array_equal(to_np(f), np.zeros((512, 512)))
+    finally:
+        native._set_pressure_override(-1)
+
+
+def test_a_pause_lasts_while_pycauset_has_memory_to_give_back():
+    # The pause had a 5 s cap after which writers went on whatever the memory: it let a run with
+    # an 8 GiB reserve write until the machine had 2 GB left. It now ends when memory comes back,
+    # or once PyCauset gave back what it can and the shortage is still there two seconds later
+    # (another program's): then PyCauset goes on taking nothing more and pauses again when it grows.
+    try:
+        f, grow, ok = _start_pause()
+        assert ok
+        t0 = time.monotonic()
+        assert _wait_for(lambda: not native._write_behind_throttled(), 6.0)
+        held = time.monotonic() - t0
+        assert held >= 1.5, held  # not an instant release: it held while the passes gave back
+        del grow, f
+    finally:
+        native._set_pressure_override(-1)
+
+
+@pytest.mark.timed
+def test_ctrl_c_ends_a_pause():
+    # A pause has no time limit while PyCauset is what grows: Ctrl-C must end it.
+    try:
+        f, grow, ok = _start_pause()
+        assert ok
+        a = pc.matrix(np.ones((2000, 2000)))
+        timer = threading.Timer(0.3, _thread.interrupt_main)
+        timer.start()
+        t0 = time.perf_counter()
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                for _ in range(200):  # each call waits at its first chunk while paused
+                    pc.materialize(a + 1.0)
+                    if not native._write_behind_throttled():
+                        native._set_pressure_override(2)
+                        grow.append(np.ones(96 * MIB // 8))
+                        _wait_for(native._write_behind_throttled, 0.6)
+        finally:
+            timer.cancel()
+        assert time.perf_counter() - t0 < 5.0
+    finally:
+        native._set_pressure_override(-1)
+    del grow, f
+    assert _wait_for(lambda: not native._write_behind_throttled(), 3.0)
+    np.testing.assert_array_equal(to_np(pc.matrix(np.ones((4, 4))) + 1.0), np.full((4, 4), 2.0))

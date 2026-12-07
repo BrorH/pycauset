@@ -1,6 +1,7 @@
 #include "pycauset/causet/Sprinkler.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include <vector>
 #include <random>
@@ -102,13 +103,20 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     // consecutive slots about the same work. Rounds of ~2^25 pairs keep Ctrl-C responsive: the
     // abort hook runs between rounds, on this thread (it may need the GIL).
     const auto row_of = [n](uint64_t r) { return (r & 1) ? n - 1 - r / 2 : r / 2; };
+    // Into a file: each row's bytes are reported to the write-behind's dirty-data budget, so
+    // unwritten rows stay at a few seconds of the disk's writing however many threads write
+    // (a round of the 2,000,000-element sprinkle wrote ~15 GB between two checks).
+    const bool to_file = core::write_behind_tracks(words);
     const uint64_t round = std::max<uint64_t>(256, (uint64_t{1} << 25) / std::max<uint64_t>(n, 1));
     for (uint64_t r0 = 0; r0 < n; r0 += round) {
         check_abort(should_abort);
         const uint64_t r1 = std::min(n, r0 + round);
         ParallelFor(r0, r1, [&](size_t r) {
             const uint64_t i = row_of(r);
-            if (i + 1 < n) spacetime.causal_row(pts.data(), n, i, words + m.get_row_offset(i) / 8);
+            if (i + 1 < n) {
+                spacetime.causal_row(pts.data(), n, i, words + m.get_row_offset(i) / 8);
+                if (to_file) core::write_behind_account((n - i - 1 + 63) / 64 * 8);
+            }
         });
     }
     return matrix;
