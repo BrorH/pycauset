@@ -26,7 +26,7 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
 - **Block eigensolver (R1.md §8, due Thursday 12-10 evening)**: built, bit-identical block
   products (checked at n = 10^6 out of core), every value checked by a fresh product. Windows,
   n = 10^6 (62.5 GB, explicit reads): single pass 18-19 s, 4-wide 19 s, 8-wide 28 s (one wave).
-  Top 10: width 4 **380 s** (17 passes + a 16-wide check), width 8 ~430 s projected (13 passes + check; 496 s
+  Top 10: width 4 **344 s** (15 passes + a 16-wide check, round 19's fixes; 380 s before), width 8 ~430 s projected (13 passes + check; 496 s
   measured with three waves a pass), Spectra's Arnoldi 623 s (31 products). In RAM width 4 is
   level with or faster than Arnoldi (n = 200,000: 12.5 s vs 15.3 s).
 - **247 fixed on Windows** (POSIX-semantics delete after mapping): a killed n = 10^6 run freed

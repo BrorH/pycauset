@@ -32,6 +32,9 @@ namespace pycauset::cpu_detail {
     // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
     // CpuSolver::eigvals_arnoldi's path for that input).
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol);
+    // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
+    // dense solver is exact and needs less (eigvals_arnoldi takes it there).
+    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries

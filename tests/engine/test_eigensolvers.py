@@ -6,6 +6,8 @@ to rounding noise and would scramble a lexicographic complex sort.
 """
 from __future__ import annotations
 
+import time
+
 import pycauset as pc
 
 import numpy as np
@@ -261,6 +263,105 @@ def test_antisymmetric_input_gives_exact_pairs(rng):
                                    rtol=0, atol=1e-6 * mu[0])
 
 
+
+@pytest.mark.filterwarnings("ignore:pycauset subtract")
+@pytest.mark.parametrize("scale", [1e-200, 1e200])
+def test_closures_and_arnoldi_at_extreme_scales(scale):
+    # The Pauli-Jordan closures scaled far (the block solver: see the test above) and a
+    # non-symmetric matrix (Arnoldi: Spectra's norms underflowed, "a matrix-vector product is not
+    # finite", or overflowed, "Schur decomposition failed"): the unscaled matrix's values times the
+    # scale.
+    C = pc.causet(n=400, seed=1).C
+    c = to_np(C).astype(np.float64)
+    sym, skew = scale * (C + C.T), scale * (C - C.T)
+    _assert_same_spectrum(to_np(pc.eigvals_arnoldi(sym, 3)) / scale, _top_k(np.linalg.eigvalsh(c + c.T), 3), 1e-8)
+    mu = np.linalg.eigvalsh(-1j * (c - c.T))
+    _assert_same_spectrum(to_np(pc.eigvals_arnoldi(skew, 4)) / scale, _top_k(1j * mu, 4), 1e-8)
+    rng = np.random.default_rng(0)
+    S = np.eye(30) + 0.1 * rng.standard_normal((30, 30))
+    d = np.r_[10.0, -8.0, 6.0, 4.0, rng.uniform(-1, 1, 26)]
+    g = S @ np.diag(d) @ np.linalg.inv(S)
+    w = to_np(pc.eigvals_arnoldi(pc.matrix(g * scale), 4)) / scale
+    np.testing.assert_allclose(w, d[:4], rtol=1e-8, atol=1e-8)
+
+
+@pytest.mark.filterwarnings("ignore:pycauset subtract")
+def test_low_rank_matrices_and_k_near_n_do_not_run_out_of_directions():
+    # A matrix whose Krylov space closes early (rank 2 or 4) grows its basis by random directions.
+    # Spectra's generator gave seeds 0 and 1 the same vector and nearby seeds near-dependent ones:
+    # k = n - 1 of a rank-2 matrix of order 10 raised "no direction left to expand the basis"
+    # (k = n - 2 and n did not), as did 14 small 4D causal sets' closures.
+    for n, k in ((10, 9), (10, 8), (11, 9), (100, 40), (100, 99)):
+        a = np.zeros((n, n))
+        a[0, 1] = a[1, 0] = 1.0
+        a[2, 5] = a[5, 2] = 2.0
+        sk = np.zeros((n, n))
+        sk[0, 1], sk[1, 0] = 3.0, -3.0
+        w = to_np(pc.eigvals_arnoldi(pc.matrix(a), k))  # (+-2 and +-1: either sign first)
+        np.testing.assert_allclose(np.sort(w[:4]), [-2, -1, 1, 2], atol=1e-12)
+        np.testing.assert_allclose(w[4:], 0, atol=1e-12)
+        ws = to_np(pc.eigvals_arnoldi(pc.matrix(sk), k))
+        np.testing.assert_allclose(ws[:2], [3j, -3j], atol=1e-12)
+        np.testing.assert_allclose(ws[2:], 0, atol=1e-12)
+    for seed in (81, 5, 12):
+        C = pc.causet(n=11, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=seed).C
+        c = to_np(C).astype(np.float64)
+        for M, dense in ((C + C.T, c + c.T), (0.5 * (C - C.T), 0.5 * (c - c.T))):
+            w = to_np(pc.eigvals_arnoldi(M, 9))
+            want = np.linalg.eigvals(dense)
+            np.testing.assert_allclose(np.sort(np.abs(w)), np.sort(np.abs(_top_k(want, 9))), atol=1e-12)
+
+
+def test_antisymmetric_pairs_are_exact_and_ordered_for_k_near_n():
+    # k near n takes the dense solver, whose mu are +- pairs only to rounding (4.358898943540673
+    # and -4.358898943540672: sorted by magnitude, -i mu came first). Exact pairs, +i mu first,
+    # as from the block solver; real parts exactly 0.
+    t = np.array([[0, 1, 2, 0], [-1, 0, 3, 1], [-2, -3, 0, 2], [0, -1, -2, 0.0]])
+    rng = np.random.default_rng(0)
+    for a in [t] + [(lambda g: g - g.T)(rng.standard_normal((n, n))) for n in (5, 6, 7, 40)]:
+        n = a.shape[0]
+        for k in range(1, n + 1):
+            w = to_np(pc.eigvals_arnoldi(pc.matrix(a), k))
+            assert np.all(w.real == 0.0)
+            for j in range(0, k - 1, 2):
+                if w.imag[j] != 0.0:
+                    assert w.imag[j] > 0 and w.imag[j + 1] == -w.imag[j], (n, k, w.imag)
+
+
+@pytest.mark.timed
+def test_k_about_half_of_n_takes_the_dense_solver():
+    # The block solver's basis reaching n spans the whole space: n = 600, k = 300 took 67 s (one
+    # product a pass, a projected problem of up to 600 solved after each), the dense solver 0.1 s.
+    q = np.random.default_rng(4).standard_normal((600, 600))
+    for a, skew in ((q + q.T, False), (q - q.T, True)):
+        t0 = time.perf_counter()
+        w = to_np(pc.eigvals_arnoldi(pc.matrix(a), 300))
+        assert time.perf_counter() - t0 < 5.0
+        ref = 1j * np.linalg.eigvalsh(-1j * a) if skew else np.linalg.eigvalsh(a)
+        _assert_same_spectrum(w, _top_k(ref, 300))
+
+
+def test_float32_input_refuses_a_tol_below_single_precision():
+    # Its products are rounded to float32: tol = 1e-10 ran every restart (minutes at m = 150)
+    # before "did not converge"; now a ValueError at once. The default tol converges.
+    s = np.random.default_rng(3).standard_normal((200, 200))
+    s = (s + s.T).astype(np.float32)
+    with pytest.raises(ValueError, match="below float32"):
+        pc.eigvals_arnoldi(pc.matrix(s), 8, m=150, tol=1e-10)
+    w = to_np(pc.eigvals_arnoldi(pc.matrix(s), 2))
+    np.testing.assert_allclose(w, _top_k(np.linalg.eigvalsh(s.astype(np.float64)), 2), rtol=1e-5)
+
+
+def test_argument_errors_name_the_arguments_given():
+    m = pc.matrix(np.eye(3))
+    with pytest.raises(ValueError, match=r"k must be positive, got 0"):
+        pc.eigvals_arnoldi(m, 0)
+    with pytest.raises(ValueError, match=r"k \(2147483648\) exceeds"):  # (the binding's int clamps it)
+        pc.eigvals_arnoldi(m, 2**31)
+    with pytest.raises(ValueError, match=r"m must be positive, got 0"):
+        pc.eigvals_arnoldi(m, 2, m=0)
+
+
 def test_values_below_the_rank_are_zeros_not_an_error():
     # k above the rank (a sparse causal set: four relations): the zero eigenvalues pass the
     # residual check at the rounding level of the products (a fresh product of a null vector is
@@ -299,11 +400,15 @@ def test_eig_skew_vectors_satisfy_the_eigen_equation(rng):
         assert resid <= 1e-8 * np.abs(w).max()
 
 
-@pytest.mark.parametrize("scale", [1e-150, 1e-16, 1e150])
+@pytest.mark.parametrize("scale", [1e-200, 1e-150, 1e-16, 1e150, 1e200, 1e300])
 def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
     # The relative test's floor was Spectra's absolute eps^(2/3): every Ritz value of a matrix of
     # norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60% (fuzz against
-    # NumPy). It is relative to the largest Ritz value now.
+    # NumPy). It is relative to the largest Ritz value now. Beyond about 1e+-155 the sums of
+    # squares (the Gram matrices that orthonormalize the basis, the check's residual norms)
+    # underflowed or overflowed: at 1e-200 wrong values passed their check (4.73, 3.0 came back as
+    # 3.16, 1.89), at 1e200 "no direction left to expand the basis". (Near 1e-300 the products
+    # themselves are subnormal, with fewer digits: no convergence, documented.)
     for seed in range(3):
         g = np.random.default_rng(seed).standard_normal((40, 40))
         for a, ref in (((g + g.T) * scale, None), ((g - g.T) * scale, "skew")):

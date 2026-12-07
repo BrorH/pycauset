@@ -1,7 +1,6 @@
 // CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, behind
 // CpuSolver::eigvals_arnoldi (CpuIterative.cpp). Its own unit: with Spectra's Arnoldi in one file the
 // two were the build's longest unit (79 s of a 91 s MSVC build).
-#include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -11,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <stdexcept>
@@ -62,6 +62,49 @@ Mat par_tmul(const CRef& A, const CRef& B) {
     return out;
 }
 
+// Random vectors for the start block and for the directions after an invariant subspace:
+// SplitMix64 (integer arithmetic: the same vectors on every platform), one stream per use.
+// Spectra's SimpleRandom gave seeds 0 and 1 the same vector (a start block of 4 had 3
+// directions), and from small nearby seeds vectors close to a few common directions (a
+// symmetric matrix of order 10 and rank 2 had no new direction left for k = 9).
+uint64_t mix64(uint64_t z) {
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+Eigen::VectorXd random_vec(uint64_t stream, Eigen::Index n) {
+    uint64_t s = mix64(stream + 0x632BE59BD9B4E019ull);
+    Eigen::VectorXd v(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        s += 0x9E3779B97F4A7C15ull;
+        v(i) = static_cast<double>(mix64(s) >> 11) * 0x1.0p-53 - 0.5;
+    }
+    return v;
+}
+
+// A sum of squares of values near 1e-200 underflows to 0, near 1e200 it overflows: the Gram
+// matrices and residual norms of a matrix scaled that far were 0 or inf (at 1e-200 wrong values
+// that passed their check, at 1e200 "no direction left to expand the basis"). Where a sum of
+// squares leaves [2^-800, 2^800], the values are first scaled by a power of two: exact, so a
+// matrix in the normal range gives the same values as without it.
+bool squares_unsafe(double q) { return !(q >= 0x1p-800 && q <= 0x1p800); }  // also 0, inf and nan
+double pow2_toward_one(double maxabs) { return std::ldexp(1.0, -std::ilogb(maxabs)); }
+
+double safe_norm(const Eigen::VectorXd& v) {
+    const double q = v.squaredNorm();
+    if (!squares_unsafe(q)) return std::sqrt(q);
+    const double mx = v.size() ? v.cwiseAbs().maxCoeff() : 0.0;
+    if (mx == 0.0 || !std::isfinite(mx)) return std::sqrt(q);
+    const double s = pow2_toward_one(mx);
+    return (v * s).norm() / s;
+}
+
+std::string tol_str(double tol) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.3g", tol);
+    return b;
+}
+
 // A Ritz item: one value (symmetric; antisymmetric mu near 0) or a pair +-i mu (mu > 0), and its
 // real basis columns in Y (cols x 1 or cols x 2: Re y, Im y).
 struct RitzItem {
@@ -106,7 +149,15 @@ public:
     // below `abs_floor`.
     static Mat gram_orth(const Mat& Z, Eigen::Index limit, double abs_floor) {
         if (Z.cols() == 0) return Z;
-        Eigen::SelfAdjointEigenSolver<Mat> es(par_tmul(Z, Z));
+        const Mat G = par_tmul(Z, Z);
+        if (squares_unsafe(G.diagonal().maxCoeff())) {  // (see squares_unsafe)
+            const double mx = Z.cwiseAbs().maxCoeff();
+            if (mx > 0.0 && std::isfinite(mx)) {
+                const double s = pow2_toward_one(mx);
+                return gram_orth(Z * s, limit, abs_floor * s);
+            }
+        }
+        Eigen::SelfAdjointEigenSolver<Mat> es(G);
         const Eigen::VectorXd ev = es.eigenvalues();  // ascending
         const double smax = std::sqrt(std::max(ev(ev.size() - 1), 0.0));
         const double floor = std::max(1e-7 * smax, abs_floor);
@@ -195,12 +246,17 @@ public:
         std::vector<double> res(count);
         for (size_t t = 0; t < count; ++t) {
             const RitzItem& it = r.items[t];
+            // (Sums of squares outside [2^-800, 2^800] by safe_norm: see squares_unsafe.)
             if (!skew_) {
-                res[t] = (AX.col(it.col) - it.mu * X.col(it.col)).norm() / X.col(it.col).norm();
+                const Eigen::VectorXd rv = AX.col(it.col) - it.mu * X.col(it.col);
+                res[t] = safe_norm(rv) / safe_norm(X.col(it.col));
             } else {  // x = xr + i xi, A x = i mu x: A xr = -mu xi, A xi = mu xr
-                const auto xr = X.col(it.col), xi = X.col(it.col + 1);
-                const double num = (AX.col(it.col) + it.mu * xi).squaredNorm() + (AX.col(it.col + 1) - it.mu * xr).squaredNorm();
-                res[t] = std::sqrt(num / (xr.squaredNorm() + xi.squaredNorm()));
+                const Eigen::VectorXd xr = X.col(it.col), xi = X.col(it.col + 1);
+                const Eigen::VectorXd ra = AX.col(it.col) + it.mu * xi, rb = AX.col(it.col + 1) - it.mu * xr;
+                const double num = ra.squaredNorm() + rb.squaredNorm(), den = xr.squaredNorm() + xi.squaredNorm();
+                res[t] = !squares_unsafe(num) && !squares_unsafe(den)
+                             ? std::sqrt(num / den)
+                             : std::hypot(safe_norm(ra), safe_norm(rb)) / std::hypot(safe_norm(xr), safe_norm(xi));
             }
         }
         return res;
@@ -257,21 +313,26 @@ namespace cpu_detail {
 
 // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
 // |value| descending, each checked by a fresh product (see CpuSolver::eigvals_arnoldi).
+uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
+    const uint64_t w = matrix_block_width(a);
+    const int64_t kk = k;
+    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(64, 2 * kk + 4 * static_cast<int64_t>(w)));
+    return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+}
+
 std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol) {
     constexpr int kMaxRestarts = 1000;
     const uint64_t n = a.rows();
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(64, 2 * kk + 4 * static_cast<int64_t>(w)));
-    const uint64_t mcap = std::min<uint64_t>(n, static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+    const uint64_t mcap = block_krylov_subspace(a, k, m);
     BlockKrylov bk(a, skew, w, mcap);
     const double eps = std::numeric_limits<double>::epsilon();
     const double eps23 = std::pow(eps, 2.0 / 3.0);
 
-    // The start: w fixed-seed vectors (Spectra's generator: the same on every platform).
+    // The start: w fixed-seed vectors (random_vec: the same on every platform).
     Mat S(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(std::min<uint64_t>(w, n)));
-    for (Eigen::Index j = 0; j < S.cols(); ++j)
-        S.col(j) = Spectra::SimpleRandom<double>(static_cast<unsigned long>(j)).random_vec(static_cast<Eigen::Index>(n));
+    for (Eigen::Index j = 0; j < S.cols(); ++j) S.col(j) = random_vec(static_cast<uint64_t>(j), static_cast<Eigen::Index>(n));
     Mat Q = bk.orth(S, S.cols());
     Mat AQ = bk.apply(Q, w);
     if ((AQ.array() == 0.0).all()) {
@@ -332,11 +393,15 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 const std::vector<double> chk = bk.residuals(r, nitems, X, AXf);
                 for (size_t t = 0; t < nitems; ++t) {
                     if (!(chk[t] <= threshold(r.items[t].mu))) {
-                        char msg[320];
+                        char msg[480];
                         std::snprintf(msg, sizeof msg,
                                       "eigvals_arnoldi: the eigenvalue %s%.17g failed its residual check "
-                                      "(||a x - w x|| = %.3g > %.3g with a fresh product)",
-                                      skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu));
+                                      "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
+                                      skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
+                                      a.get_data_type() == DataType::FLOAT32
+                                          ? "; float32 input is multiplied in single precision (its residuals stop "
+                                            "near 1e-7 of the largest value): a larger tol, or the input as float64"
+                                          : "");
                         throw std::runtime_error(msg);
                     }
                 }
@@ -357,13 +422,13 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             // The basis spans everything: the Ritz values are the eigenvalues, and their residuals
             // the rounding of the products. Not within the threshold: the products are not this
             // operator's (or too large to resolve).
-            throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + std::to_string(tol) +
+            throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
                                      " (the Krylov basis spans the whole space)");
         }
         Mat Z;
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
-                throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + std::to_string(tol) +
+                throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
                                          " (block Krylov-Schur, k=" + std::to_string(k) + ", m=" + std::to_string(mcap) +
                                          "); increase m or tol");
             }
@@ -376,16 +441,16 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         }
         const Eigen::Index room = static_cast<Eigen::Index>(std::min<uint64_t>(w, n - bk.cols_));
         Q = bk.orth(std::move(Z), room);
-        if (Q.cols() == 0) {
-            // An invariant subspace: the next directions from the generator (any orthonormal
-            // directions do for the Rayleigh-Ritz values; W stays A V).
+        // An invariant subspace: the next directions from the generator (any orthonormal
+        // directions do for the Rayleigh-Ritz values; W stays A V), from a stream of their own.
+        for (uint64_t attempt = 0; Q.cols() == 0 && attempt < 4; ++attempt) {
             Mat R(static_cast<Eigen::Index>(n), room);
             for (Eigen::Index j = 0; j < room; ++j)
-                R.col(j) = Spectra::SimpleRandom<double>(static_cast<unsigned long>(1000 + bk.passes_ * 16 + j))
-                               .random_vec(static_cast<Eigen::Index>(n));
+                R.col(j) = random_vec((uint64_t{1} << 32) + (bk.passes_ * 4 + attempt) * 64 + static_cast<uint64_t>(j),
+                                      static_cast<Eigen::Index>(n));
             Q = bk.orth(std::move(R), room);
-            if (Q.cols() == 0) throw std::runtime_error("eigvals_arnoldi: no direction left to expand the basis");
         }
+        if (Q.cols() == 0) throw std::runtime_error("eigvals_arnoldi: no direction left to expand the basis");
         if (bk.cols_ + static_cast<uint64_t>(Q.cols()) > mcap && values < kk)
             throw std::runtime_error("eigvals_arnoldi: m is too small for k (increase m)");
         bk.last_ = bk.cols_;

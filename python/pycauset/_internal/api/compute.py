@@ -1251,18 +1251,23 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
-    MPL-2.0). Deterministic: the starting vectors come from a fixed seed, and the values do not
-    depend on the thread count. Problems too small for a Krylov method use a dense solver. A
-    triangular (the causal matrix, `C.T`), diagonal or identity matrix's eigenvalues are its
+    MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
+    platform), and for the lazy causal closures and the packed classes (symmetric, antisymmetric,
+    triangular) the values do not depend on the thread count; a dense matrix's products go
+    through BLAS, whose sums can change in the last digit with the thread count. Where the Krylov
+    basis would span the whole space (n below the subspace size m, or k about n / 2 or more for
+    symmetric and antisymmetric input) a dense solver gives the values, exactly, from less
+    memory. A triangular (the causal matrix, `C.T`), diagonal or identity matrix's eigenvalues are its
     diagonal entries, read exactly without iterating; the zero matrix's are zeros.
 
     The cost is the number of passes over `a`: out of core, each one reads `a`'s file once. The
     lazy closures `k * (C - C.T)` and `k * (C + C.T)` of a causal matrix of 32,768 elements or
     more are multiplied by 4 vectors in one pass over C's bits (each product bit for bit the
     single one; out of core such a pass costs about one single product): the 10 largest
-    eigenvalues of a 4D Pauli-Jordan matrix take 17-18 passes (the Arnoldi solver this replaced
-    took 31; n = 10^6, a 62.5 GB file: 6.3 minutes against 10.4 on a 10-core machine with an
-    NVMe drive). Other matrices take one product per pass: about 30 for k = 10.
+    eigenvalues of a 4D Pauli-Jordan matrix take 15-17 passes and a final check of about three
+    passes' time (the Arnoldi solver this replaced took 31; n = 10^6, a 62.5 GB file: 5.7 minutes
+    against 10.4 on a 10-core machine with an NVMe drive). Other matrices take one product per
+    pass: about 30 for k = 10.
 
     Accuracy: a value is returned when its residual passes `tol` (see `tol`), which makes it an
     exact eigenvalue of a matrix within that residual of `a` (2-norm). For a normal `a`
@@ -1286,8 +1291,11 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     vectors in a pass (one start vector spans one direction of each eigenspace), so with one
     product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
     distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
-    NumPy 5, 5). The 4-vector passes see up to 4 copies. Each returned value is an eigenvalue to
-    `tol`; for multiplicities use `eigvalsh` or `eigvals_skew`.
+    NumPy 5, 5). The 4-vector passes see up to 4 copies. More copies can come back, depending on
+    k and the matrix (the subspace grows with k, and rounding separates the copies). Eigenvalues
+    closer together than `tol` resolves behave the same way: ten within 1e-9 of 1 among 390
+    values in [-0.5, 0.5] gave nine 1s and then -0.5 for k = 10. Each returned value is an
+    eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `eigvals_skew`.
 
     Parameters
     ----------
@@ -1300,8 +1308,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30)
         for one product per pass (from product counts on 4D Pauli-Jordan matrices:
         benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes
-        (benchmarks/block_krylov_prototype.py). A given m is raised to at least 2k + 1 (2k + 2b
-        for b vectors a pass) and lowered to at most n.
+        (benchmarks/block_krylov_prototype.py). A given m, and the default, is raised to at least
+        2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by
+        default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float
         The relative residual each eigenvalue w must reach for its unit Ritz vector x:
         symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1
@@ -1310,7 +1319,11 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`,
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
         Positive and finite. For symmetric and other normal `a`, the relative accuracy of each
-        eigenvalue.
+        eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
+        ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
+        more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
+        rescaled by powers of two, exactly); below that the products themselves lose digits
+        (subnormal numbers), and the solver raises rather than return them.
 
     Returns
     -------
@@ -1325,7 +1338,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         No convergence to `tol` (increase m or tol), a value that failed its residual check
         (unconverged values are never returned), or an inf or nan in `a`.
     ValueError
-        Non-square `a`, k / m below 1, k above n, or `tol` not positive and finite.
+        Non-square `a`, k / m below 1, k above n, `tol` not positive and finite, or below
+        float32's precision for float32 `a`.
     TypeError
         A complex matrix, or k / m not an integer.
 

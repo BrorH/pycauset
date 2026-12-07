@@ -259,7 +259,7 @@ Out of core, n = 10^6 (62.5 GB of bits, explicit reads; sprinkle 209-221 s):
 | single pass | 18.2-19.3 s | (unchanged) |
 | 4-wide pass | 21.2-21.9 s (2 waves) | 18.9-19.2 s |
 | 8-wide pass | 32.9-34.3 s (3 waves) | 26.3-27.4 s |
-| top 10, width 4 | 411.7 s (17 passes + a 16-wide check) | **380.1 s**, again 388.3 s with temperatures logged (the same passes, every one 19 s, the drive at up to 78 C; 458.9 s in a run where two passes took 58-59 s, not explained) |
+| top 10, width 4 | 411.7 s (17 passes + a 16-wide check) | 380.1 s, again 388.3 s with temperatures logged (the same passes, every one 19 s, the drive at up to 78 C; 458.9 s in a run where two passes took 58-59 s, not explained); **343.9 s** with SplitMix64 start vectors (15 passes + the check: the old generator's start block had 3 directions, VERIFY 250), the same mu |
 | top 10, width 8 | 495.6 s (13 passes + a 16-wide check) | ~430 s (13 x 28 s + the check; not run) |
 | top 10, Spectra's Arnoldi (31 products, 2026-12-06) | 623 s | |
 

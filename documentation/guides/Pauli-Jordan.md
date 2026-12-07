@@ -87,7 +87,7 @@ assert np.allclose(W - W.T, np.asarray(iD))      # W - W^T is iD
 vectors only, so `D` is never written out: the products read the bits, in RAM or in a file. It
 takes the real `D` (not `iD`) and returns its eigenvalues $\pm i\lambda$ (complex, real parts
 exactly 0, each pair $+i\lambda$ first). From 32,768 elements each pass over the bits multiplies
-8 vectors at once, so the 10 largest take 13-14 passes:
+4 vectors at once, so the 10 largest take 15-17 passes and a final check:
 
 ```python
 top4 = np.asarray(pc.eigvals_arnoldi(D4, 4))
@@ -102,11 +102,12 @@ assert np.allclose(np.abs(top4), np.abs(np.asarray(pc.eigvals_skew(D4, 4))))
 | all eigenvalues | `eigvalsh(iD)` | the dense matrix: 16 n² bytes in complex128, 8 n² in complex64 (n = 10,000: 1.6 / 0.8 GB) | O(n³) |
 | all eigenpairs | `eigh(iD)` | the dense matrix, the n x n eigenvectors and LAPACK's workspace | O(n³) |
 | the k largest, by the dense solve | `eigvals_skew(D, k)`, `eig_skew(D, k)` | the dense complex matrix (n = 12,000: 3.3 GB) | O(n³) whatever k (n = 12,000: about 3 minutes) |
-| the k largest, iteratively | `eigvals_arnoldi(D, k)` | the bits and 2m vectors of n doubles, m = max(64, 2k + 32) (n = 10⁶: 1 GB) | 13-14 passes for k = 4-10 (8 vectors a pass) |
+| the k largest, iteratively | `eigvals_arnoldi(D, k)` | the bits and 2m vectors of n doubles, m = max(64, 2k + 16) (n = 10⁶: 1 GB) | 15-17 passes for k = 10 (4 vectors a pass) and a final check |
 
 Measured on a 4D diamond of n = 1,000,000 elements (a 58 GiB causal matrix, twice the RAM):
-the 10 largest eigenvalues of `0.5 * (C - C.T)` in 747 s, 31 passes over the file (the Arnoldi solver before the 8-vector passes; at n = 600,000 on a 4-core Linux machine those took 689 s where 31 passes take ~1,160), 1.6 GB of
-process memory. (The links of so large a set are O(n³) bit work, hours to days.) The dense
+the 10 largest eigenvalues of `0.5 * (C - C.T)` in 747 s, 31 passes over the file, with the Arnoldi solver used before the 4-vector passes; with them, and with the explicit reads of large files on Windows, 344 s (15 passes of 19 s and the final check) on a 10-core machine with an NVMe drive. The Arnoldi run used 1.6 GB of process memory; the
+block solver adds its basis (about 1 GB) and the passes' buffers (up to a quarter of the
+available memory). (The links of so large a set are O(n³) bit work, hours to days.) The dense
 solvers run at NumPy's speed (the same LAPACK); building iΔ is 240-2,000x faster than the dense
 NumPy route and its products up to 11x
 ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md) has the machines and

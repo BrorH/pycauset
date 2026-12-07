@@ -52,9 +52,13 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   antisymmetric input from the Hermitian -iH, each pair kept as the real plane of its vector, so
   the values are exactly imaginary and come in exact pairs), restarts by plain algebra, and
   multiplies the returned values' Ritz vectors once more to check each residual (a failure
-  raises). Its block width is 8 where one pass multiplies several vectors (the lazy closures
+  raises). Its block width is 4 where one pass multiplies several vectors (the lazy closures
   `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one `bit_rows_pass` for all, each
-  product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 32) and max(2k + 1, 30).
+  product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
+  raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
+  subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
+  norms whose sums of squares would underflow or overflow are rescaled by a power of two. Where
+  its basis would reach n, `eigvals_arnoldi` takes the dense solver instead.
   Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 30) by default
   (from product counts on 4D Pauli-Jordan matrices, `benchmarks/arnoldi_subspace.py`: a cluster
   of four eigenvalue pairs below the largest needs about 30 Krylov vectors to separate).

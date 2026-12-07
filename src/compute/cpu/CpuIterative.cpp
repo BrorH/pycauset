@@ -32,6 +32,9 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
 #include <bit>
 #include <filesystem>
 #include <vector>
@@ -95,10 +98,28 @@ public:
         if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))
             throw std::runtime_error("eigvals_arnoldi: a matrix-vector product is not finite (inf or nan in the matrix)");
         if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
+        // Spectra squares its vectors' entries (norms, its Schur step): for a matrix scaled by
+        // 1e-200 they underflowed ("a matrix-vector product is not finite"), by 1e160 overflowed
+        // ("Schur decomposition failed"). The first nonzero product fixes a power of two that
+        // brings its largest entry near 1 when that lies outside [2^-400, 2^400] (else 1); every
+        // product is multiplied by it and the eigenvalues divided: exact, so a matrix in the
+        // normal range gives the same values as without it.
+        if (scale_ == 0.0) {
+            double mx = 0.0;
+            for (uint64_t i = 0; i < n_; ++i) mx = std::max(mx, std::abs(y_out[i]));
+            if (mx > 0.0) {
+                const int e = std::ilogb(mx);
+                scale_ = (e < -400 || e > 400) ? std::ldexp(1.0, -e) : 1.0;
+            }
+        }
+        if (scale_ != 0.0 && scale_ != 1.0)
+            for (uint64_t i = 0; i < n_; ++i) y_out[i] *= scale_;
     }
     // Whether the first product since the last reset (the solver's A v0) was exactly zero.
     bool first_product_zero() const { return first_zero_; }
-    void reset_count() { products_ = 0; first_zero_ = false; }
+    void reset_count() { products_ = 0; first_zero_ = false; scale_ = 0.0; }
+    // The factor every product was multiplied by (1 when none).
+    double scale() const { return scale_ == 0.0 ? 1.0 : scale_; }
 
 private:
     CpuSolver& solver_;
@@ -107,7 +128,14 @@ private:
     mutable DenseVector<double> x_;
     mutable uint64_t products_ = 0;
     mutable bool first_zero_ = false;
+    mutable double scale_ = 0.0;  // 0: not yet fixed
 };
+
+std::string tol_str(double tol) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.3g", tol);
+    return b;
+}
 
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
 // guard: for the zero matrix that is 0 / 0, every Ritz value was nan and the solver raised
@@ -228,7 +256,11 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     const int64_t m_given = m > 0 ? m : std::max<int64_t>(2 * static_cast<int64_t>(k) + 1, 30);
     const int64_t min_ncv = symmetric ? k + 1 : k + 2;
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m_given, std::max<int64_t>(min_ncv, 2 * k + 1)));
-    if (ncv < min_ncv || n <= 2) {
+    // The block solver's basis reaching n (k about n / 2 or more, or n below its default
+    // subspace) spans the whole space: the dense solver is exact there and needs less memory than
+    // the basis and its products (n = 600, k = 300: 67 s against 0.2).
+    if (ncv < min_ncv || n <= 2 ||
+        ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader in one call (it read each element virtually).
         auto plain = convert(a, DataType::FLOAT64);
@@ -241,16 +273,33 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(dense, Eigen::EigenvaluesOnly);
             for (int64_t i = 0; i < n; ++i) vals.emplace_back(es.eigenvalues()(i), 0.0);
         } else if (skew) {
-            // -iA is Hermitian: its real eigenvalues mu give A's i mu, exact +- pairs, real parts 0.
+            // -iA is Hermitian: its real eigenvalues mu give A's i mu, real parts 0. The spectrum is
+            // +- pairs exactly (and 0 for odd n), the solver's mu only to rounding: the ascending
+            // mu_i and mu_(n-1-i) give the pair +-(mu_(n-1-i) - mu_i) / 2, so the order is +i mu
+            // before -i mu as from the block solver (-4.358898943540673 sorted before +...672).
             const Eigen::MatrixXcd g = std::complex<double>(0.0, -1.0) * dense.cast<std::complex<double>>();
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> es(g, Eigen::EigenvaluesOnly);
-            for (int64_t i = 0; i < n; ++i) vals.emplace_back(0.0, es.eigenvalues()(i));
+            const Eigen::VectorXd mu = es.eigenvalues();
+            for (int64_t i = 0; i < n / 2; ++i) {
+                const double p = 0.5 * (mu(n - 1 - i) - mu(i));
+                vals.emplace_back(0.0, p);
+                vals.emplace_back(0.0, -p);
+            }
+            if (n % 2) vals.emplace_back(0.0, 0.0);
         } else {
             Eigen::EigenSolver<Eigen::MatrixXd> es(dense, false);
             for (int64_t i = 0; i < n; ++i) vals.push_back(es.eigenvalues()(i));
         }
         write_sorted(std::move(vals));
         return;
+    }
+    // Single-precision input is multiplied in single precision (its products are rounded to
+    // float32): a residual below its eps of the largest value is out of reach, and asking for
+    // one ran every restart before "did not converge" (minutes at m = 150).
+    if (a.get_data_type() == DataType::FLOAT32 && tol < static_cast<double>(std::numeric_limits<float>::epsilon())) {
+        throw std::invalid_argument("eigvals_arnoldi: tol=" + tol_str(tol) +
+                                    " is below float32's precision (1.19e-07): float32 input is multiplied in "
+                                    "single precision; a larger tol, or the input as float64 for more digits");
     }
     if (symmetric || skew) {
         write_sorted(block_krylov_schur(a, skew, k, m, tol));
@@ -266,12 +315,12 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     }
     eigs.compute(Spectra::SortRule::LargestMagn, kMaxRestarts, tol, Spectra::SortRule::LargestMagn);
     if (eigs.info() != Spectra::CompInfo::Successful) {
-        throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + std::to_string(tol) +
+        throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
                                  " (Arnoldi, k=" + std::to_string(k) + ", m=" + std::to_string(ncv) +
                                  "); increase m or tol");
     }
     const Eigen::VectorXcd ev = eigs.eigenvalues();
-    for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i));
+    for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / op.scale());
     write_sorted(std::move(vals));
 }
 

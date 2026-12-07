@@ -435,9 +435,9 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     double tol,
     const std::string& result_file
 ) {
-    if (k <= 0 || m < 0) {
-        throw std::invalid_argument("eigvals_arnoldi: k must be positive and m positive (0: the default)");
-    }
+    // (m = 0 is the engine's default; the Python layer passes it for m=None and refuses m=0.)
+    if (k <= 0) throw std::invalid_argument("eigvals_arnoldi: k must be positive, got " + std::to_string(k));
+    if (m < 0) throw std::invalid_argument("eigvals_arnoldi: m must be positive, got " + std::to_string(m));
     // tol <= 0 or nan ran every restart and reported "did not converge".
     if (!(tol > 0.0) || !std::isfinite(tol)) {
         throw std::invalid_argument("eigvals_arnoldi: tol must be positive and finite");

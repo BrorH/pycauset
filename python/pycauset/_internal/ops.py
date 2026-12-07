@@ -336,10 +336,12 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
     subspace size; None: the engine's default for the solver it takes (0 to the binding).
     """
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
+    k_given = k
     k = _eigen_count(k)
     a = _linalg_matrix(a, deps=deps)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
-        raise ValueError(f"eigvals_arnoldi: k ({k}) exceeds the matrix size ({a.rows()})")
+        # (the k given: the binding's int clamps 2**31 to 2**31 - 1)
+        raise ValueError(f"eigvals_arnoldi: k ({operator.index(k_given)}) exceeds the matrix size ({a.rows()})")
     if m is None:
         m = 0  # the engine's default for the solver it takes
     else:

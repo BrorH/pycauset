@@ -4492,3 +4492,24 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   78 C during the sprinkle and stayed there for the solve, the CPU package up to 86 C. 78 C did
   not slow the drive, so the morning's two 58-59 s passes stay unexplained (that run was the
   third disk-heavy one in 45 minutes; the drive may have been hotter).
+- **Round 19 (focused): two Agent testers with the user docs only** (the machine rebooted
+  between a first start and this run). Tester E, `eigvals_arnoldi`: 11 findings, VERIFY
+  248-258; the session reproduced 1-5 before acting. One wrong result in a core cell: below about
+  1e-158 the block solver's Gram matrices and residual norms underflowed (random directions,
+  then every value passed its check: 3.16, 1.89 for 4.73, 3.0 at 1e-200). Fixed with exact
+  power-of-two rescaling of sums of squares outside [2^-800, 2^800] (the normal range unchanged
+  bit for bit); 1e153 and above had overflowed the same sums. Spectra's SimpleRandom gave seeds 0
+  and 1 the same vector, so every 4-wide start block had 3 directions, and nearby seeds
+  near-dependent directions after an invariant subspace: SplitMix64 now (n = 33,000: 17 block
+  passes, was 19; n = 10^6 top 10: 15 passes + the check, **343.9 s**, was 380-388, the same mu,
+  the NVMe up to 79 C). Where the block basis would reach n the dense solver answers (n = 600,
+  k = 300: 0.12 s, was 67 s; also k = n - 1 of small matrices); its antisymmetric values are
+  exact pairs, +i mu first. float32 with tol below its eps: ValueError at once. Arnoldi at 1e-200
+  / 1e160: its products rescaled by a power of two. Docs: thread-count independence holds for
+  closures and packed classes only (dense: BLAS), the Pauli-Jordan guide's 8-vector numbers, the
+  default m, near-repeated eigenvalues. Below about 1e-280 the products are subnormal: no
+  convergence, raises (documented). Tester F, out of core: **no wrong value, crash or hang in the
+  explicit-read path** (bit-identical to the mapped route everywhere, NumPy or a coordinate
+  reference); four findings open, VERIFY 259-262: a killed `C + C` leaves its result file (its
+  name stays while it is computed), the sweep deletes files of live pids, `del` of a written
+  12.8 GB temporary takes 7-12 s writing ~8.5 GB, Ctrl-C in `C @ C` takes 2-3 s.
