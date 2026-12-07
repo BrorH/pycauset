@@ -23,6 +23,7 @@ working rules, state). Everything else is reference, read for the item you pick 
 review/
   README.md         this file
   R1.md             what R1 is, definition of done, work queue: start there
+  R2.md             R2 planning: decisions so far, estimates (nothing started before R1 ships)
   NEXT.md           the current handoff (rewritten each session, short)
   ARCHITECTURE.md   pointer: the map is documentation/internals/Architecture.md
   PLAN.md           phases & checklists

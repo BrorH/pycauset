@@ -49,6 +49,12 @@ spacetimes) and large propagator experiments. The code and its design documents 
 `experimental/physics/` (plans in `experimental/physics/docs/plans/`); they come back into the
 package after Release 1.
 
+**Causal sets held as coordinates, and a new operator layer** (maintainer, 2026-12-07): a
+sprinkled causal set keeps its points (32 MB at a million elements in 4D, where its causal
+matrix is 62.5 GB of bits) and computes its causal relations from them when needed, which is
+what puts ten million elements within reach; and one operator layer behind every structure,
+dtype and view, in place of today's many special cases. Planning notes: `review/R2.md`.
+
 **A poset builder** (maintainer, 2026-12-05; design first, nothing built yet): creating a
 causal set by hand, element by element and relation by relation ("A is in the causal past of
 B"), in a notation that is quick to write and read. Today `pycauset.synthetic.poset` takes a
