@@ -11211,3 +11211,32 @@ def test_eigvals_arnoldi_raises_for_an_inf_or_nan_element_on_every_route():
     c[0, 1] = np.nan
     with pytest.raises(RuntimeError, match="inf or nan"):
         pc.eigvals_arnoldi(pc.matrix(c + np.diag(np.arange(300.0))), 2)
+
+
+@pytest.mark.timed
+def test_the_one_and_inf_norms_read_the_matrix_once_in_parallel():
+    # VERIFY 189: norm(M, 1 / -1 / inf / -inf) made a float64 (or complex128) copy of the matrix
+    # and a second one of |M|, then summed on one thread: n = 4097 float64 120 ms (NumPy 48),
+    # complex64 300 ms (NumPy 25). The rows are read in blocks on the pool now, each sum in the
+    # same order (the same values).
+    import time
+
+    pc._native._set_derived_cache(False)
+    try:
+        a = np.random.default_rng(3).standard_normal((3001, 3001))
+        M = pc.matrix(a)
+        best = {}
+        for o in (1, np.inf):
+            ts = []
+            for _ in range(3):
+                t = time.perf_counter()
+                r = pc.norm(M, o)
+                ts.append(time.perf_counter() - t)
+            best[o] = min(ts)
+            assert r == pytest.approx(np.linalg.norm(a, o), rel=1e-14)
+        t = time.perf_counter()
+        np.linalg.norm(a, 1)
+        ref = time.perf_counter() - t
+        assert max(best.values()) < max(1.5 * ref, 0.02), (best, ref)
+    finally:
+        pc._native._set_derived_cache(True)

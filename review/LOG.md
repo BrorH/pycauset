@@ -4074,3 +4074,9 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   seeds: 0 off. The 8-wide closure route against forced width 1 (4D / 3D / 2D, n = 33,000,
   k = 1-20, both closures): the same values to 2e-13 relative; from k = 10 the 8-wide route is
   also faster in RAM (2D k = 20: 5.3 s against 7.3 s).
+- **189 (speed, fixed)**: `norm(M, 1 / -1 / inf / -inf)` read the matrix into a float64 /
+  complex128 copy and a second copy of |M|, then summed on one thread (and the first version of
+  the fix ran inline: ParallelFor runs fewer than 32 items on the calling thread). Now blocks of
+  rows on the pool, each sum in the same order: 776 norms (every class, dtype, view, nan / inf)
+  bit for bit as before. n = 4097: float64 120 -> 11-23 ms (NumPy 43-47), complex64 300 -> 73-96
+  (NumPy 27-33; hypot per element, kept).

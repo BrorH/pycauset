@@ -25,6 +25,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/StructureResolver.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -474,6 +475,63 @@ static std::vector<double> singular_values(const MatrixBase& a) {
     return out;
 }
 
+// Rows [i0, i1) of a's logical values into buf (cols wide): the row reader, else the element
+// accessor (windows of structured classes, lazy closures).
+template <typename V>
+static void read_logical_rows(const MatrixBase& a, bool readable, uint64_t i0, uint64_t i1, V* buf) {
+    if (readable && read_rows(a, i0, i1, buf)) return;
+    const uint64_t n = a.cols();
+    for (uint64_t i = i0; i < i1; ++i)
+        for (uint64_t j = 0; j < n; ++j) {
+            if constexpr (std::is_same_v<V, double>) buf[(i - i0) * n + j] = a.get_element_as_double(i, j);
+            else buf[(i - i0) * n + j] = a.get_element_as_complex(i, j);
+        }
+}
+
+// The sums of |a_ij| along each row (cols false: the inf norms) or each column (the 1 norms),
+// in double precision, every sum taken in index order (row sums over j, column sums over i):
+// the values of the serial loop over a dense float64 / complex128 copy it replaces (n = 4097:
+// 120-320 ms, 3-12x NumPy; two copies of the matrix and one thread). Blocks of rows are read in
+// parallel; row sums are per row, column sums per column range, both on the pool.
+template <typename V>
+static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
+    const uint64_t m = a.rows(), n = a.cols();
+    const bool readable = rows_readable(a);
+    std::vector<double> sums(cols ? n : m, 0.0);
+    // 2^19 values a block (8 MB complex): the rows of a block, read on the pool in tiles.
+    const uint64_t block = std::clamp<uint64_t>((uint64_t{1} << 19) / n, 1, m);
+    core::PoolScratch<V> buf(block * n);
+    // At least 64 items a loop (ParallelFor runs fewer than 32 on the calling thread).
+    const uint64_t tile_rows = std::max<uint64_t>(1, block / 64);
+    const uint64_t col_chunk = std::max<uint64_t>(16, (n + 63) / 64);
+    for (uint64_t b0 = 0; b0 < m; b0 += block) {
+        const uint64_t b1 = std::min(m, b0 + block);
+        const uint64_t tiles = (b1 - b0 + tile_rows - 1) / tile_rows;
+        ParallelFor(0, tiles, [&](size_t t) {
+            const uint64_t i0 = b0 + t * tile_rows, i1 = std::min(b1, i0 + tile_rows);
+            V* rows = buf.get() + (i0 - b0) * n;
+            read_logical_rows(a, readable, i0, i1, rows);
+            if (cols) return;
+            for (uint64_t i = i0; i < i1; ++i) {
+                const V* row = rows + (i - i0) * n;
+                double acc = 0.0;
+                for (uint64_t j = 0; j < n; ++j) acc += std::abs(row[j]);
+                sums[i] = acc;
+            }
+        });
+        if (!cols) continue;
+        // Each column's running sum gains this block's rows in order.
+        ParallelFor(0, (n + col_chunk - 1) / col_chunk, [&](size_t c) {
+            const uint64_t j0 = c * col_chunk, j1 = std::min(n, j0 + col_chunk);
+            for (uint64_t i = b0; i < b1; ++i) {
+                const V* row = buf.get() + (i - b0) * n;
+                for (uint64_t j = j0; j < j1; ++j) sums[j] += std::abs(row[j]);
+            }
+        });
+    }
+    return sums;
+}
+
 // NumPy's matrix norms: 'fro', 'nuc', 2 / -2 (largest / smallest singular value), 1 / -1
 // (max / min column sum of |a|), inf / -inf (max / min row sum). Computed in double precision.
 static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
@@ -499,10 +557,8 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
             throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
         return 0.0;
     }
-    const auto v = abs_values(a);
-    std::vector<double> sums(cols ? n : m, 0.0);
-    for (uint64_t i = 0; i < m; ++i)
-        for (uint64_t j = 0; j < n; ++j) sums[cols ? j : i] += v[i * n + j];
+    const std::vector<double> sums = is_complex_dtype(a.get_data_type()) ? abs_line_sums<std::complex<double>>(a, cols)
+                                                                         : abs_line_sums<double>(a, cols);
     const bool largest = ord == "1" || ord == "inf";
     // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
     // 1-norm of a matrix with a nan column was finite; found by the composition sweep).
