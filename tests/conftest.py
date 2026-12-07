@@ -33,6 +33,15 @@ def pytest_addoption(parser):
 
 
 def pytest_collection_modifyitems(config, items):
+    # Under the sanitizers (CI's ASan + UBSan job preloads libasan) a wall-clock bound says nothing:
+    # the instrumented engine runs several times slower, NumPy does not (the bool count measured
+    # 30 ms against 10, the 1 / inf norms 77 against 14). The timed tests skip there; the local
+    # gates judge them.
+    if "libasan" in os.environ.get("LD_PRELOAD", ""):
+        skip = pytest.mark.skip(reason="a wall-clock bound: meaningless in the sanitizer build")
+        for item in items:
+            if "timed" in item.keywords:
+                item.add_marker(skip)
     # One of N processes running the suite side by side takes every N-th test in collection
     # order, so each process gets the same mix of files and of slow tests.
     shard = config.getoption("--shard")
