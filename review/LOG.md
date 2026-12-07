@@ -4282,3 +4282,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   the shape): n = 2,000 causal set 4.0 -> 0.5 MB, twice the saved file. The export before the
   packing is still dense (n^2 bytes transiently); a packed native payload would avoid it.
   Storage and Memory documents pickling.
+- **61**: `D @ A`, `A @ D` (a diagonal, or an identity of any shape, with any other class) went
+  to R5: D written out n x n and a GEMM. R4c scales rows (columns) of the other operand read
+  in blocks (`read_rows`), with R5's values: each operand rounded to the kernel dtype (float32 /
+  complex64 for the half dtypes), one product, then the result dtype; integers exact, raising
+  past the result dtype; structural zeros skipped (R1.md §8's rule, as R4 / R4b). The result is
+  not zeroed when every element is written. n = 4000 float64: `D @ A` 470 -> 27 ms (NumPy's
+  broadcast here 35), `A @ D` 26 ms, `A @ IdentityMatrix(n, n + 7)` 41 ms (NumPy 33).
+  The loop is a function template (no lambda nested in a generic one: MSVC).

@@ -24,6 +24,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- A diagonal matrix (or an identity of any shape) times any other class scales its rows or
+  columns: `D @ A` at n = 4000 takes 27 ms (0.47 s: D was written out dense for a GEMM).
 - A bool matrix or vector (a causal matrix, a CausalSet) pickles as packed bits: 8x smaller
   (twice the saved file for a triangle). Pickling is documented in Storage and Memory.
 - `svdvals`, `eigvalsh`, `pinv`, `cond`, `matrix_rank` and `norm(M, 2 / -2 / 'nuc')` of a

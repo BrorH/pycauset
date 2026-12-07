@@ -12002,3 +12002,40 @@ def test_a_bool_matrix_pickles_as_bits():
         y = pickle.loads(pickle.dumps(x))
         assert y.shape == x.shape and str(y.dtype) == "bool"
         assert np.array_equal(pc.to_numpy(y), pc.to_numpy(x))
+
+
+def test_a_diagonal_times_a_dense_matrix_scales_its_rows_or_columns():
+    # VERIFY 61: D @ A and A @ D wrote D out n x n and ran a GEMM (n = 4000: 0.47 s, NumPy's
+    # broadcast 0.026); a rectangular identity likewise. Now a row / column scaling with R5's
+    # values (operands rounded to the kernel dtype, one product).
+    rng = np.random.default_rng(5)
+    for dt in ("float64", "float32", "float16", "complex128", "complex64", "int32", "int64", "int8"):
+        if dt.startswith("int"):
+            a = rng.integers(-5, 6, (6, 4)).astype(dt)
+            d = rng.integers(-5, 6, 6).astype(dt)
+        else:
+            im = 1j if dt.startswith("complex") else 0
+            a = (rng.standard_normal((6, 4)) + im * rng.standard_normal((6, 4))).astype(dt)
+            d = (rng.standard_normal(6) + im * rng.standard_normal(6)).astype(dt)
+        D = pc.diag(pc.vector(d))
+        A = pc.matrix(a)
+        work = "float32" if dt == "float16" else dt
+        for got, want in (((D @ A), (np.diag(d).astype(work) @ a.astype(work)).astype(dt)),
+                          ((A.T @ D), (a.T.astype(work) @ np.diag(d).astype(work)).astype(dt)),
+                          ((2 * D) @ A[0:6, 1:4], (np.diag(2 * d).astype(work) @ a[:, 1:4].astype(work)).astype(dt))):
+            g = pc.to_numpy(got)
+            # (An integer result's dtype follows the value bounds: int8 values may widen.)
+            assert (got.dtype == dt or dt.startswith("int")) and g.shape == want.shape
+            if dt.startswith("complex"):
+                assert np.allclose(g, want, rtol=1e-6, atol=0)
+            else:
+                assert np.array_equal(g, want), dt
+    # A rectangular identity (rows / columns past its diagonal are 0).
+    a = rng.standard_normal((5, 5))
+    for I in (pc.IdentityMatrix(5, 7), pc.IdentityMatrix(7, 5)):
+        assert np.array_equal(pc.to_numpy(pc.matmul(pc.matrix(a), I) if I.rows() == 5 else pc.matmul(I, pc.matrix(a))),
+                              a @ np.eye(5, 7) if I.rows() == 5 else np.eye(7, 5) @ a)
+    # Integer products past the result dtype raise, as the other exact integer products.
+    D8 = pc.diag(pc.vector(np.array([100, 2], dtype=np.int64)))
+    with pytest.raises(OverflowError):
+        pc.to_numpy(D8 @ pc.matrix(np.array([[2**62, 1], [1, 1]], dtype=np.int64)))

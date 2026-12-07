@@ -2161,7 +2161,8 @@ bool mm_has_diagonal(const MatrixBase& m) {
 //                  triangular); bit @ dense float64/float32/int32/int16 keeps the bit operand packed.
 //   R3 triangular: upper @ upper stays upper triangular (every real dtype and complex64 /
 //                  complex128).
-//   R4 diagonal:   diag @ diag stays diagonal (O(n)).
+//   R4 diagonal:   diag @ diag stays diagonal (O(n)); diag @ triangular stays triangular (R4b);
+//                  diag (or a rectangular identity) @ anything else scales rows / columns (R4c).
 //   R5 dense:      everything else; operands become DenseMatrix<c> (c = r, or float32 /
 //                  complex64 for the float16 dtypes, which have no arithmetic) and the result
 //                  is cast to r.
@@ -2725,6 +2726,93 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     return matmul_now(a, b, std::move(saveas));
 }
 
+// R4c's loop: rows [i0, i1) of the dense result `out` (n columns) from rows of X read as W
+// (`x`, xc wide) and the diagonal d. Each operand value is rounded to the kernel dtype c, as
+// R5's operands are DenseMatrix<c> (float32 / complex64 for the half dtypes); one product
+// (exact in double for real c), rounded to c, then to E. Integers exact: false when a product
+// leaves [lo, hi]. A function template, not a lambda nested in a generic one (MSVC).
+template <typename W>
+static W diag_round_to(W v, DataType c) {
+    if constexpr (std::is_same_v<W, double>) {
+        return c == DataType::FLOAT32 ? static_cast<double>(static_cast<float>(v)) : v;
+    } else if constexpr (std::is_same_v<W, std::complex<double>>) {
+        return c == DataType::COMPLEX_FLOAT32 ? std::complex<double>(std::complex<float>(v)) : v;
+    } else {
+        return v;
+    }
+}
+
+template <typename W, typename E>
+static bool diag_dense_fill(const W* x, uint64_t xc, const W* d, bool left, uint64_t i0, uint64_t i1,
+                            uint64_t cols_out, DataType c, bool u64, int128 lo, int128 hi, E* out, uint64_t n) {
+    for (uint64_t i = i0; i < i1; ++i) {
+        const W* xr = x + (i - i0) * xc;
+        E* z = out + i * n;
+        for (uint64_t j = 0; j < cols_out; ++j) {
+            const W f = left ? d[i] : d[j];
+            if constexpr (std::is_same_v<W, int64_t>) {
+                int128 v;
+                const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(f)),
+                                                     static_cast<int128>(static_cast<uint64_t>(xr[j])), &v)
+                                      : mul_overflow(static_cast<int128>(f), static_cast<int128>(xr[j]), &v);
+                if (wide || v < lo || v > hi) return false;
+                z[j] = diag_elem_from_int<E>(v);
+            } else {
+                z[j] = diag_elem<E>(std::complex<double>(diag_round_to<W>(f * diag_round_to<W>(xr[j], c), c)));
+            }
+        }
+    }
+    return true;
+}
+
+template <typename W, typename E>
+static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, DataType c, E* out,
+                              uint64_t m, uint64_t n) {
+    const uint64_t nd = std::min(D.rows(), D.cols());
+    const uint64_t xc = X.cols();
+    const uint64_t rows_out = left ? std::min(m, nd) : m;  // the rows of X read
+    const uint64_t cols_out = left ? n : std::min(nd, n);  // the columns written
+    std::vector<W> d(nd);
+    if (nd > 0 && !read_diagonal(D, d.data())) return false;
+    for (auto& v : d) v = diag_round_to<W>(v, c);
+    const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
+    const bool u64 = r == DataType::UINT64;
+    const int128 lo = static_cast<int128>(lo_d);
+    const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                      : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
+                            : static_cast<int128>(hi_d);
+    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(xc, 1));
+    std::vector<W> rows(std::min(block, rows_out) * xc);
+    const W* x = rows.data();
+    const W* dp = d.data();
+    for (uint64_t i0 = 0; i0 < rows_out; i0 += block) {
+        const uint64_t i1 = std::min(rows_out, i0 + block);
+        if (!read_rows(X, i0, i1, rows.data())) return false;
+        std::atomic<bool> overflow{false};
+        ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
+            if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, u64, lo, hi, out, n))
+                overflow.store(true, std::memory_order_relaxed);
+        }, 16);
+        if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    }
+    return true;
+}
+
+template <typename W>
+static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, MatrixBase& res) {
+    const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
+                     : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
+                     : r;
+    bool ok = false;
+    visit_matrix(res, [&](auto& typed) {
+        if constexpr (requires { typed.data(); }) {
+            if constexpr (!std::is_same_v<std::remove_pointer_t<decltype(typed.data())>, bool>)
+                ok = diag_dense_blocks<W>(D, X, left, r, c, typed.data(), res.rows(), res.cols());
+        }
+    });
+    return ok;
+}
+
 static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
@@ -2967,6 +3055,38 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                             : is_complex_dtype(r) ? run(type_tag<std::complex<double>>{}) : run(type_tag<double>{});
             if (done) {
                 debug_trace::set_last("cpu.matmul.diagonal_triangular");
+                return res;
+            }
+        }
+    }
+
+    // R4c diagonal x any other class (dense, the symmetric family, a scaled or windowed view): D @ X
+    // scales row i of X by d_i, X @ D column j by d_j; a rectangular identity is a diagonal of
+    // ones, the rows (columns) past it 0. Structural zeros are skipped, as in R4 / R4b. It was
+    // R5: D written out n x n and a GEMM (n = 4000: 0.47 s, NumPy's d[:, None] * A 0.026;
+    // VERIFY 61). The values are R5's (diag_dense_fill).
+    {
+        auto diag_like = [](const MatrixBase& x) {
+            return !x.is_subview() && ((x.get_structure() == Structure::DIAGONAL && x.rows() == x.cols()) ||
+                                       x.get_structure() == Structure::IDENTITY);
+        };
+        const bool left = diag_like(a) && !diag_like(b);
+        const bool right = !left && diag_like(b) && !diag_like(a);
+        if ((left || right) && r != DataType::BIT && m > 0 && n > 0) {
+            // Zeroed only when rows or columns lie past the diagonal (a rectangular identity).
+            const uint64_t nd = std::min((left ? a : b).rows(), (left ? a : b).cols());
+            std::unique_ptr<MatrixBase> res;
+            {
+                std::optional<UninitializedStorage> u;
+                if (nd >= (left ? m : n) && r != DataType::BIT) u.emplace();
+                res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE, saveas);
+            }
+            const bool done = mm_int(r) ? diag_dense_product<int64_t>(left ? a : b, left ? b : a, left, r, *res)
+                            : is_complex_dtype(r)
+                                ? diag_dense_product<std::complex<double>>(left ? a : b, left ? b : a, left, r, *res)
+                                : diag_dense_product<double>(left ? a : b, left ? b : a, left, r, *res);
+            if (done) {
+                debug_trace::set_last("cpu.matmul.diagonal_dense");
                 return res;
             }
         }

@@ -315,6 +315,7 @@ It supports every combination of matrix types. The result keeps the structure th
 | dense | any | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] |
 | upper triangular | upper triangular | [[docs/classes/matrix/pycauset.TriangularMatrix.md|pycauset.TriangularMatrix]] |
 | triangular | a transposed (lower) triangular | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] |
+| diagonal (or an identity of any shape) | any other class, either order | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]]: rows (columns) scaled, O(n^2) |
 | `int32` dense | `bool` triangular (a causal matrix), either order | [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (`int32`) |
 
 The result's dtype follows the promotion rules of the operands' dtypes, not the classes:
