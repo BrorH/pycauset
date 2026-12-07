@@ -4391,3 +4391,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   as uint64 were run only after `test_python_integers_and_sizes_at_their_exact_edges` was
   written (all three caught by it). Running total: 44 defects (2 in dead code), 10 holes,
   each closed with a test.
+- **R1 9(c), batch 8: comparisons.** The integer scalar's in-range test: caught. A bool
+  matrix's complemented words (B == False) leaving the last word's padding set: survived (bits
+  @ bits then counts it; `test_a_bit_compare_keeps_its_padding_clear` catches it). The closure
+  word kernel's guard against an int64 scalar past 2^53: survives and is equivalent. NumPy
+  compares a float64 array with an int64 scalar in float64, which is what the closure kernel
+  does without the guard, and an integer closure's values (-2..2) are never near such a
+  scalar. With the guard removed, `test_a_closure_compared_with_an_integer_past_two_to_the_53_is_numpys`
+  (added) passes through the closure route. The guard only sends those scalars to the general
+  kernel (kept; a candidate for removal). Running total: 47 defects (2 in dead code, 1
+  equivalent), 11 holes, each closed with a test.

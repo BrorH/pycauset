@@ -12363,3 +12363,28 @@ def test_python_integers_and_sizes_at_their_exact_edges():
     for f in (lambda: pc.zeros(2**63), lambda: pc.ones((2, 2**63)), lambda: pc.identity(2**63)):
         with pytest.raises(ValueError, match="Maximum allowed dimension"):
             f()
+
+
+def test_a_bit_compare_keeps_its_padding_clear():
+    # R1 9(c): a bool matrix compared with a scalar complements its words (B == False); without
+    # clearing the last word's padding the suite passed. bits @ bits counts whole words.
+    rng = np.random.default_rng(2)
+    b = rng.random((5, 70)) < 0.3
+    for f in (lambda m: m == False, lambda m: m != True, lambda m: m < 1, lambda m: m >= 0):  # noqa: E712
+        got, want = f(pc.matrix(b)), f(b)
+        assert np.array_equal(np.asarray(got), want)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
+            gram = np.asarray(got @ got.T)
+        assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64))
+
+
+def test_a_closure_compared_with_an_integer_past_two_to_the_53_is_numpys():
+    # NumPy compares a float64 array with an int64 scalar in float64 (10**16 + 1 is 1e16 there);
+    # the closure's word kernel and the general one give that, on both sides of the value.
+    C = pc.causal_matrix(130, populate=True, seed=1)
+    c = np.asarray(pc.to_numpy(C)).astype(float)
+    for x, xn in ((1e16 * (C - C.T), 1e16 * (c - c.T)), ((C + C.T) * 1e16, 1e16 * (c + c.T))):
+        for k in (np.int64(10**16 + 1), np.int64(-(10**16) - 1), np.int64(10**16), np.int64(2**60 + 1)):
+            for op in (operator.lt, operator.le, operator.eq, operator.gt, operator.ne):
+                assert np.array_equal(np.asarray(op(x, k)), op(xn, k)), (op, k)
