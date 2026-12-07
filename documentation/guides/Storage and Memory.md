@@ -101,7 +101,8 @@ A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its stor
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
 disk space comes back. On Windows the `del` waits while the system writes the pages it
 changed and has not yet written to the file, deleted as it is (a 12.8 GB result written in
-memory: 7-12 s; one already written out, or larger than the memory, mostly is). The file's
+memory: 7-12 s; one already written out, or larger than the memory, mostly is: its `del`
+returns at once, and the free space shows it within seconds). The file's
 name leaves the directory as soon as it is made (the
 data stays reachable through its mapping, and `A.backing_file` still names it), so its space is
 freed when the process ends however it ends, a killed run included (Ctrl-Break, Task Manager,

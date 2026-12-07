@@ -329,6 +329,12 @@ std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, cons
     } else if constexpr (std::is_same_v<V, std::complex<double>>) {  // det
         if (!finite(v0)) return std::nullopt;
         if (rel.r == std::complex<double>(1.0, 0.0)) return cj(v0);
+        // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
+        // 2^-2000), without the digits r^n would bring back: det(2.5 A) gave -0.0 where it is
+        // -6.6e193, and from -1e-320 a value 1.1e-5 off (round 20). Computed afresh then, unless
+        // |r| = 1 (a sign or a phase: exact).
+        if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
+            return std::nullopt;
         if (const auto p = power(rel.r, m.rows())) {
             const std::complex<double> d = times(*p, cj(v0));
             if (finite(d) && d != std::complex<double>(0.0, 0.0)) return d;

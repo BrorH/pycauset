@@ -4527,3 +4527,16 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   is the maintainer's call. F4: Ctrl-C latency is ParallelFor's grain (range / (threads x 16): a
   piece is ~1/16 of the call; 4,096 kernel chunks for 256 measured the same 1.9-3.2 s): docs
   corrected, a finer grain for long loops after R1.
+- **Round 20 (full, three docs-only Agent testers, ~60-80 min each; VERIFY 263-281).** Random
+  programs (G, ~600k checks): 5 wrong values; one core cell fixed at once (263: a dense window
+  times a triangular / antisymmetric matrix read the structural zeros as stored: the non-finite
+  rule passed over every windowed operand, now only over windows of structured classes), 264
+  (a scaled Hermitian with -inf on the diagonal, by route), 266 (a scaled float32 identity in a
+  double product, unrounded factor) and 272 (`v.T` as a vector to `norm`) open, 265 complex
+  infinities deferred (not R1). A physicist (H): no wrong value; `eigvals_arnoldi` with k a
+  sizeable part of n took minutes (the Ritz values after every product: now every c^3 / n^2
+  expansions where that exceeds a pass, n = 1000, k = 300 118 s -> 4.3 s; out-of-core cases
+  unchanged), the real closure times a complex vector built the dense matrix (now two real
+  passes, 2-4 s and 3.2 GB -> 0.008 s at n = 10,000). Large sizes (I): one wrong value, fixed
+  (278: det(f A) derived from a cached det(A) that underflowed); two speed rows open. **Round
+  20 is not clean** (wrong values in core cells): the count stays 0 of 2.

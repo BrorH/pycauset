@@ -1522,6 +1522,35 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     return out;
 }
 
+// A real closure k (C +- C^T) times a complex128 vector: its products with the real and the
+// imaginary part, two passes over C's bits (the float64 closure route), joined. It read the
+// closure's rows as complex values (the structure rule): n = 10,000 2-4 s and 3.2 GB, n = 20,000
+// 20 s (round 20), where each real product takes ~0.005 s. v @ M comes here too (vecmat).
+static std::unique_ptr<VectorBase> real_closure_complex_matvec(const MatrixBase& m, const VectorBase& v) {
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
+    if (!cl || cl->is_materialized() || m.is_subview() || m.rows() == 0 || is_complex_dtype(m.get_data_type()) ||
+        v.get_data_type() != DataType::COMPLEX_FLOAT64 || !cl->bit_unit())
+        return nullptr;
+    if (promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), v.get_data_type())
+            .result_dtype != DataType::COMPLEX_FLOAT64)
+        return nullptr;
+    const uint64_t n = v.size();
+    DenseVector<double> re(n, std::string()), im(n, std::string());
+    for (uint64_t i = 0; i < n; ++i) {
+        const std::complex<double> z = v.get_element_as_complex(i);
+        re.data()[i] = z.real();
+        im.data()[i] = z.imag();
+    }
+    const auto yr = matrix_vector_multiply(m, re), yi = matrix_vector_multiply(m, im);
+    if (yr->get_data_type() != DataType::FLOAT64 || yi->get_data_type() != DataType::FLOAT64) return nullptr;
+    const uint64_t rows = m.rows();
+    auto out = std::make_unique<DenseVector<std::complex<double>>>(rows, std::string());
+    for (uint64_t i = 0; i < rows; ++i)
+        out->data()[i] = std::complex<double>(yr->get_element_as_double(i), yi->get_element_as_double(i));
+    debug_trace::set_last("matvec.real_closure_complex");
+    return out;
+}
+
 // An integer closure C +- C^T (0 off C's bits, an exact integer factor) times an integer or bool
 // vector: k (C v +- C^T v) over C's bits (the bit kernels; popcounts for a bool v), exact in int64,
 // then the product rule's dtype. It went through the general integer product, the closure
@@ -1824,6 +1853,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     }
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
+    if (auto out = real_closure_complex_matvec(m, v)) return out;
     if (auto out = closure_int_matvec(m, v)) return out;
     if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
         const DataType vt = v.get_data_type();
@@ -2512,9 +2542,14 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (is_complex_dtype(da) || is_complex_dtype(db) || (!is_real_float_dtype(da) && !is_real_float_dtype(db)))
         return nullptr;
-    // (A window's structural positions are not its source's: matrix_vector_multiply's limit too.
-    // A pending product is not read here: that would compute it before the reordered product.)
-    if (a.is_subview() || b.is_subview() || pending_product_view(a) || pending_product_view(b)) return nullptr;
+    // (A window of a structured class: its structural positions are not its source's,
+    // matrix_vector_multiply's limit too. A window of a dense matrix has none, and the other
+    // operand's are still skipped: M[1:2, :] @ T had nan where T's zeros met M's nan, M @ T and
+    // the copy did not (round 20). A pending product is not read here: that would compute it
+    // before the reordered product.)
+    if ((a.is_subview() && ra.kind != StructuralRule::None) || (b.is_subview() && rb.kind != StructuralRule::None) ||
+        pending_product_view(a) || pending_product_view(b))
+        return nullptr;
     const uint64_t m = a.rows(), inner = a.cols(), n = b.cols();
     if (m == 0 || inner == 0 || n == 0) return nullptr;
     if (!is_real_float_dtype(promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype)) return nullptr;

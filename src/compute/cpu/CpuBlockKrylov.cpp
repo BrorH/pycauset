@@ -355,8 +355,47 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     }
     bk.append(Q, AQ);
 
+    // The next block from Z (its part outside the basis), or fresh directions after an
+    // invariant subspace; its product appended.
+    auto grow = [&](Mat Z, int64_t values) {
+        const Eigen::Index room = static_cast<Eigen::Index>(std::min<uint64_t>(w, n - bk.cols_));
+        Mat Qn = bk.orth(std::move(Z), room);
+        // An invariant subspace: the next directions from the generator (any orthonormal
+        // directions do for the Rayleigh-Ritz values; W stays A V), from a stream of their own.
+        for (uint64_t attempt = 0; Qn.cols() == 0 && attempt < 4; ++attempt) {
+            Mat R(static_cast<Eigen::Index>(n), room);
+            for (Eigen::Index j = 0; j < room; ++j)
+                R.col(j) = random_vec((uint64_t{1} << 32) + (bk.passes_ * 4 + attempt) * 64 + static_cast<uint64_t>(j),
+                                      static_cast<Eigen::Index>(n));
+            Qn = bk.orth(std::move(R), room);
+        }
+        if (Qn.cols() == 0) throw std::runtime_error("eigvals_arnoldi: no direction left to expand the basis");
+        if (bk.cols_ + static_cast<uint64_t>(Qn.cols()) > mcap && values < kk)
+            throw std::runtime_error("eigvals_arnoldi: m is too small for k (increase m)");
+        bk.last_ = bk.cols_;
+        const Mat AQn = bk.apply(Qn, w);
+        bk.append(Qn, AQn);
+    };
+
+    // The Ritz values cost about c^3 (the projected problem of a basis of c), a pass about n^2.
+    // Where c^3 exceeds n^2 (a small matrix, k a sizeable part of n) they are taken after every
+    // c^3 / n^2 expansions only, and always before a restart: n = 1000, k = 300 took 118 s, one
+    // product a pass and a projected problem of up to 602 solved after each. Below that (c up
+    // to n^(2/3): every out-of-core case) after every expansion, so no pass is spent past
+    // convergence.
+    uint64_t since_ritz = 0;
     int restarts = 0;
     for (;;) {
+        {
+            const double c3 = std::pow(static_cast<double>(bk.cols_), 3.0), n2 = static_cast<double>(n) * static_cast<double>(n);
+            const uint64_t stride = c3 > n2 ? static_cast<uint64_t>(c3 / n2) : 1;
+            if (bk.cols_ + w <= mcap && bk.cols_ < n && ++since_ritz < stride) {
+                const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_), l = static_cast<Eigen::Index>(bk.last_);
+                grow(bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l)), kk);
+                continue;
+            }
+            since_ritz = 0;
+        }
         const Ritz r = bk.ritz();
         if (!r.items.empty()) bk.scale_ = std::max(bk.scale_, std::abs(r.items.front().mu));
         // The items that give the k values.
@@ -439,23 +478,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             const Eigen::Index l = static_cast<Eigen::Index>(bk.last_);
             Z = bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l));
         }
-        const Eigen::Index room = static_cast<Eigen::Index>(std::min<uint64_t>(w, n - bk.cols_));
-        Q = bk.orth(std::move(Z), room);
-        // An invariant subspace: the next directions from the generator (any orthonormal
-        // directions do for the Rayleigh-Ritz values; W stays A V), from a stream of their own.
-        for (uint64_t attempt = 0; Q.cols() == 0 && attempt < 4; ++attempt) {
-            Mat R(static_cast<Eigen::Index>(n), room);
-            for (Eigen::Index j = 0; j < room; ++j)
-                R.col(j) = random_vec((uint64_t{1} << 32) + (bk.passes_ * 4 + attempt) * 64 + static_cast<uint64_t>(j),
-                                      static_cast<Eigen::Index>(n));
-            Q = bk.orth(std::move(R), room);
-        }
-        if (Q.cols() == 0) throw std::runtime_error("eigvals_arnoldi: no direction left to expand the basis");
-        if (bk.cols_ + static_cast<uint64_t>(Q.cols()) > mcap && values < kk)
-            throw std::runtime_error("eigvals_arnoldi: m is too small for k (increase m)");
-        bk.last_ = bk.cols_;
-        AQ = bk.apply(Q, w);
-        bk.append(Q, AQ);
+        grow(std::move(Z), values);
     }
 }
 

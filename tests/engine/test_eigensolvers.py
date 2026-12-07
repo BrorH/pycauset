@@ -341,6 +341,43 @@ def test_k_about_half_of_n_takes_the_dense_solver():
         _assert_same_spectrum(w, _top_k(ref, 300))
 
 
+
+@pytest.mark.timed
+def test_k_a_sizeable_part_of_n_stays_fast():
+    # Below the dense hand-off (k about n / 2), the Ritz values were taken after every product: a
+    # projected problem of up to 2k + 2 solved per pass (n = 600, k = 120: 11.5 s; n = 1000,
+    # k = 300: 118 s; the links' Pauli-Jordan matrix of a 4D set of 400, k = 120: 2.4 s). Where
+    # that costs more than a pass they are taken less often (0.4 s, 4.3 s, 0.25 s).
+    q = np.random.default_rng(600).standard_normal((600, 600))
+    a = q + q.T
+    t0 = time.perf_counter()
+    w = to_np(pc.eigvals_arnoldi(pc.matrix(a), 120))
+    assert time.perf_counter() - t0 < 4.0
+    _assert_same_spectrum(w, _top_k(np.linalg.eigvalsh(a), 120))
+
+
+@requires_lazy  # (eager: a packed antisymmetric matrix)
+@pytest.mark.filterwarnings("ignore:pycauset subtract")
+def test_the_real_closure_times_a_complex_vector_reads_the_bits():
+    # D = 0.5 (C - C.T) times a complex vector read D's rows as complex values (the dense
+    # route: n = 10,000 2-4 s and 3.2 GB, round 20): now its products with the real and the
+    # imaginary part, each over C's bits, joined; v @ D too.
+    cs = pc.causet(n=2000, seed=3)
+    D = 0.5 * (cs.C - cs.C.T)
+    c = to_np(cs.C).astype(np.float64)
+    d = 0.5 * (c - c.T)
+    rng = np.random.default_rng(0)
+    v = rng.standard_normal(2000) + 1j * rng.standard_normal(2000)
+    pc._native._debug_kernel_log_start()
+    try:
+        y = to_np(D @ pc.vector(v))
+    finally:
+        log = pc._native._debug_kernel_log_stop()
+    assert "matvec.real_closure_complex" in log
+    np.testing.assert_array_equal(y, to_np(D @ pc.vector(v.real)) + 1j * to_np(D @ pc.vector(v.imag)))
+    np.testing.assert_allclose(y, d @ v, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(to_np(pc.vector(v) @ D), v @ d, rtol=1e-12, atol=1e-12)
+
 def test_float32_input_refuses_a_tol_below_single_precision():
     # Its products are rounded to float32: tol = 1e-10 ran every restart (minutes at m = 150)
     # before "did not converge"; now a ValueError at once. The default tol converges.

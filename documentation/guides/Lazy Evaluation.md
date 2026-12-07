@@ -45,9 +45,9 @@ is computed, as the result is not triangular.
 `A / k` for other `k` is computed element by element: `A * (1/k)` is not the rounded quotient
 (`49 / 49` would be `0.9999999999999999`), and division must give NumPy's values.
 
-Chains fold: `2 * (3 * A)` stores one factor, 6. Products of `C - C.T` with a real vector read
-the bits directly, so iterative eigensolvers (`eigvals_arnoldi`) never build the full matrix (a
-complex vector goes through the dense product).
+Chains fold: `2 * (3 * A)` stores one factor, 6. Products of `C - C.T` with a vector read the
+bits directly (a complex vector as two passes, its real and imaginary parts), so iterative
+eigensolvers (`eigvals_arnoldi`) never build the full matrix.
 
 ### Products
 

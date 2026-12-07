@@ -552,3 +552,50 @@ explicit reads). Every finding re-run by the session before acting on it.
 | 260 | F2 | The leftover sweep (import, `set_backing_dir`) deletes `<kind>_<pid>_<k>.pycauset-tmp` files whose pid is a running process; the Storage guide says they are left alone. | fixed: the pid is checked on Windows too (OpenProcess, the exit code; the engine's files share delete, so a live process's file was deletable): `test_F121_two_processes_one_directory` runs on Windows now |
 | 261 | F3 | `del` of a written 12.8 GB temporary blocks 7.5-12.3 s while the system writes 8.3-8.8 GB to disk (untouched: 0.02 s); the guide says the space comes back at once. | docs corrected; open, maintainer: closing the mapping of a deleted file writes its modified pages on Windows (6 GiB: 3-6 s), `FILE_ATTRIBUTE_TEMPORARY` does not stop it, `MEM_RESET` / `DiscardVirtualMemory` refuse file-backed views (1224). Left: closing large written temporaries on a background thread (`del` returns, the write goes on), after R1 or now |
 | 262 | F4 | Ctrl-C in `C @ C` (n = 40,000, bit triangular) takes 1.8-3.3 s; the docs say within a second (an explicit-read scan: 0.22 s). | docs corrected: a loop stops when each thread ends its current piece, ~1/16 of the call (ParallelFor's grain: range / (threads x 16); 4,096 kernel chunks instead of 256 changed nothing, measured 1.9-3.2 s). Smaller pieces for long loops change the loop every operation uses: after R1 |
+
+## Round 20, tester G: random programs against NumPy (2026-12-07, Windows, snapshot 3c7134e)
+
+~31k random chains of 2-6 operations, ~186k view chains, ~270k element-wise and ~86k matmul
+class x dtype x view checks: 5 wrong values (one core cell fixed at once, the rest open).
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 263 | G1 | **A dense window times a triangular or antisymmetric matrix read the structural zeros as stored** (`M[1:2, :] @ T` with a nan in M: `[[nan, nan]]`, the copy `[[3, nan]]`; n = 1000: the whole row nan). The non-finite rule passed over every windowed operand. Complex dense x triangle: nan + nan j at a structural zero. | fixed (real): a window without structural zeros of its own goes through the rule: `test_a_dense_window_times_a_structured_matrix_skips_its_structural_zeros`. Complex: accepted for R1 (228, maintainer 2026-12-06) |
+| 264 | G2 | `H / 2` of a Hermitian matrix with -inf on the diagonal: `V[1, 1]` and `diagonal` give -inf + 0j, the export, `V[1]`, `tolist` and `sum` -inf + nan j (24b: the imaginary part stays 0). | open |
+| 265 | G3 | `(1j * X) * inf`: nan + nan j where NumPy (and the materialized `1j * X`) give nan + inf j, inf + inf j: chained complex factors fold to a factor with nan. | deferred: complex infinities are not R1 (R1.md §8) |
+| 266 | G4 | A scaled float32 identity in a double-precision product uses the unrounded factor: `(1/3) * identity(2, float32)` reads 0.3333333432674408, `int32 [3, 3] @` it gives 1.0 where the export gives 1.0000000298023224 (int64, complex64 too; a DiagonalMatrix is right). 38's rule, every route. | open (the identity rule of the matrix-vector entries, before the kernels) |
+| 267 | G5 | uint64 `[2**63, 2]` @ int64 `[[1], [-1]]` (and `dot`) raise ValueError "no integer dtype holds both" though the exact 2**63 - 2 fits int64 (docs: exact or OverflowError). Storage tier. | open |
+| 268 | G6 | `vector([2]).T @ vector([4, 5, 6]).T` (1 x 1 @ 1 x 3) raises; NumPy gives `[[8, 10, 12]]`. | open |
+| 269 | G7 | Differences from NumPy says `v + w.T` has shape (n,); it is (1, 3), as NumPy. | open (docs) |
+| 270 | G8 | Real `qr` signs differ from NumPy where a pivot is exactly 0 (27 of 18,713 small integer matrices); the docs say "signs included". | open (docs) |
+| 271 | G9 | `sum(axis=0)` of int64 reaching 2**63 returns uint64 (value right); the docs say int64 for signed input. | open (docs) |
+| 272 | G10 | `v.T` (shape (1, 3)) is a vector to some functions and a matrix to others: `norm(r, 1)` 7.0 (NumPy on the export: 4.0), `trace` works, `diagonal`, `svd`, `qr`, `pinv`, `det`, `inv` raise "1-dimensional", `norm(r, 'fro')` raises a conversion error. | open |
+| 273 | G11 | `sum` of 10,000 x 0.1: 999.9999999999603 (~350 ulps; NumPy's pairwise sum 999.9999999999999); 300-600 ulps up to 10^7, `mean` too. The docs say "the last digits". | open (low) |
+
+## Round 20, tester H: a physicist's workflows end to end (2026-12-07, Windows, snapshot 3c7134e)
+
+No wrong value, crash or hang: sprinkling in 2-12 dimensions to n = 150,000 against the
+coordinates, order methods, synthetic orders, save / load, exact path counts, the Pauli-Jordan
+spectra (2D and 4D, complex64 / complex128, the dense solvers to n = 7,000, `eigvals_arnoldi`
+against SciPy's `eigsh` to n = 150,000 out of core), the guides' examples.
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 274 | H1 | `eigvals_arnoldi` slow with k a sizeable part of n, below the dense hand-off: n = 1000, k = 300 118 s (dense 0.34 s); random symmetric 600, k = 120 11.5 s (SciPy 0.84 s); the links' Pauli-Jordan matrix, n = 400, k = 120 2.4 s. The Ritz values were taken after every product (a projected problem of up to 2k + 2 each time). | fixed: taken after every c^3 / n^2 expansions where that exceeds a pass (every product below: the out-of-core cases unchanged): 4.3 s, 0.4 s, 0.25 s: `test_k_a_sizeable_part_of_n_stays_fast` |
+| 275 | H2 | The real lazy D = 0.5 (C - C.T) times a complex vector read D's rows as complex values: n = 10,000 2-4 s and +3.2 GB, n = 20,000 20 s and 9.5 GB (the real vector: 0.005 s). Also `complex v @ D`, `D @ (complex n x 2)`. | fixed for vectors (two real passes, 0.008 s): `test_the_real_closure_times_a_complex_vector_reads_the_bits`; the n x 2 matrix product open |
+| 276 | H3 | `matrix_power` of a bool (causal) matrix: entries above 2**63 come back as uint64 (chain(70), k = 30), k = 32 raises "does not fit int64"; results that fit int64 sometimes uint64 (chain(400), k = 10). The Raises section says OverflowError past int64. | open (docs and message) |
+| 277 | H4 | Block writes into a causal matrix: `C[0:1000, :] = blk` 0.61 s at n = 8000 (a dense bool matrix 0.10 s); a 32,769 chain filled in blocks of 4,096 rows 248 s. | open (minor) |
+
+## Round 20, tester I: values at large sizes (2026-12-07, Windows, snapshot 3c7134e)
+
+Dense at 1023 / 4097 / 7919 against NumPy, linear algebra at 2000-4000 by residuals, structured
+classes, causal sets to 2 x 10^5 (C @ C to 50,000 by exact identities), out of core (91 results
+bit-identical to RAM; a 4D set of 500,000, 15.6 GB, its sums and top-4 Pauli-Jordan values),
+vectors past 2^31: one wrong value.
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 278 | I1 | **`det(f * A)` derived from a cached `det(A)` that underflowed**: 0.5 Q at n = 2000 (det -0.0), then `det(2.5 * A)` -0.0 where it is -6.6e193 (also `2.5 * A.T`); from a subnormal det 1.1e-5 off. Core cell (float64 dense, the derived-value cache). | fixed: a zero or subnormal det is not a base for |f| != 1 (computed afresh): `test_a_determinant_is_not_derived_from_one_that_underflowed` (fails on the old build) |
+| 279 | I2 | `pc.ones(n)` for a vector ~300x slower than `pc.ones((1, n))` (10^8 int8: 3.0 s vs 0.01; 2^31 + 1001: 66 s). | open (speed) |
+| 280 | I3 | Integer column sums (and `x @ A`) of large dense matrices ~3x NumPy's: int8 30,000^2 `sum(axis=0)` 2.3-2.5 s (NumPy 0.70; axis 1: 0.15), int32 20,000^2 1.0 s (0.33). | open (speed) |
+| 281 | I4 | `del` of an already flushed 10 GB causal set returned in 0.8 s and the space came back 5-10 s later; the guide said the `del` waits. | docs corrected (with 261) |

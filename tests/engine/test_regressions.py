@@ -12467,6 +12467,39 @@ def test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve():
                         f(M, np.ones((n, 2)))
 
 
+def test_a_dense_window_times_a_structured_matrix_skips_its_structural_zeros():
+    # The non-finite rule (a structural zero times anything is 0) passed over every windowed
+    # operand: M[1:2, :] @ T had nan where T's zeros met M's nan (at n = 1000 the whole row), the
+    # copy and M @ T did not (round 20). A window of a dense matrix has no structural zeros of its
+    # own; the other operand's are skipped, either side, triangular or antisymmetric.
+    M = pc.matrix([[1.0, 2.0], [3.0, np.nan]])
+    T = pc.TriangularMatrix(2, dtype="float64", has_diagonal=True)
+    T[:, :] = [[1, 1], [0, 1]]
+    A = pc.antisymmetric(np.array([[0.0, 1.0], [-1.0, 0.0]]))
+    for f in (lambda W: W @ T, lambda W: W @ A):
+        np.testing.assert_array_equal(to_np(f(M[1:2, :])), to_np(f(M[1:2, :].copy())))
+    for f in (lambda W: T.T @ W, lambda W: A @ W):
+        np.testing.assert_array_equal(to_np(f(M[:, 1:2])), to_np(f(M[:, 1:2].copy())))
+    np.testing.assert_array_equal(to_np(M[1:2, :] @ T), [[3.0, np.nan]])
+
+
+def test_a_determinant_is_not_derived_from_one_that_underflowed():
+    # det(f * A) is derived from a cached det(A) as f^n det(A); a det(A) that underflowed to -0.0
+    # or a subnormal had lost the digits f^n brings back: det(2.5 * A) gave -0.0 where it is
+    # ~1e106, and from a subnormal a value 1.1e-5 off (round 20). Computed afresh there.
+    n = 1100
+    q, _ = np.linalg.qr(np.random.default_rng(0).standard_normal((n, n)))
+    A = pc.matrix(0.5 * q)
+    assert pc.det(A) == 0.0  # |det| = 2^-1100: below the subnormals
+    want = np.linalg.det(1.25 * q)
+    np.testing.assert_allclose(pc.det(2.5 * A), want, rtol=1e-8)
+    np.testing.assert_allclose(pc.det(2.5 * A.T), want, rtol=1e-8)
+    s = 10 ** (-320.0 / n)
+    C = pc.matrix(s * q)
+    assert 0.0 < abs(pc.det(C)) < 1e-300
+    np.testing.assert_allclose(pc.det(1.4 * C), np.linalg.det(1.4 * s * q), rtol=1e-8)
+
+
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
     """inv raises NumPy's singular error for 0 * I (the factor of an identity is its whole
     diagonal) and for a diagonal with a zero at any position, the first and the last included.

@@ -48,9 +48,13 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
    78-79 C. Watch the temperature on disk-heavy runs (scratchpad `temps.ps1`).
 3. **R1 9(c)**: left for a Linux session (ctest): MemoryGovernor.cpp `read_cgroup_memory`
    choosing the loosest level, v1's `"total_inactive_file"` read as `"inactive_file"`.
-4. **A full testing round (20)** on the pushed code: the docs-only Agent testers worked well
-   (round 19: two testers, ~50-60 min each, every finding real). Round 18's workflow cannot be
-   resumed from another session; a Workflow needs the maintainer's opt-in in that session.
+4. **Round 20's open rows** (VERIFY 263-281; round 20 found wrong values in core cells, so the
+   count of clean rounds is still 0 of 2): wrong values 264 (scaled Hermitian with -inf, by
+   route), 266 (scaled float32 identity in a double product: the matrix-vector entries' identity
+   rule uses the unrounded factor), 272 (`v.T` to `norm` and the decompositions); then 267, 268,
+   269-271 (docs), 273, 275 (the closure times a complex n x 2 matrix), 276 (`matrix_power` of
+   bool: uint64 and its message), 277, 279, 280. Then round 21 (the same three testers, new
+   seeds, plus an out-of-core one).
 5. Every open VERIFY row waits on a maintainer answer (§5).
 
 ## 4. Windows notes
