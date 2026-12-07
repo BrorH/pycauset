@@ -4298,3 +4298,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   340 -> 23 ms (NumPy's copy 67 here; NumPy's slice itself is a view), `v[::-1]` 26 ms,
   `v[::3]` 7 ms; row iteration of 4000 x 4000 29 ms (NumPy's row copies 23); `A[::-1, ::-1]`
   8 ms (NumPy's copy 37). Bits keep the packed gather.
+- **60**: past one dgemm's exact range the integer product took the 128-bit triple loop (7.1 s
+  at n = 1000 with values from 2^22; int64 n = 1537 52 s). `int_matmul_via_split_dgemm`
+  (CpuMatmul.cpp): balanced base-2^w digits (w = (55 - bit_width(k)) / 2, so k 2^(2w-2) < 2^53;
+  -1 is one digit, so digits are small where values are), one dgemm per pair of non-zero digit
+  matrices, the terms summed in 128 bits with overflow checks (a partial sum past 128 bits
+  hands the product back to the 128-bit loop, which raises); the result range-checked into R.
+  int64 values to 2^28: n = 1000 0.10 s (NumPy 0.91), n = 1537 0.27 s (NumPy 3.4); uint64
+  values from 2^63 exact.

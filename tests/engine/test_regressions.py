@@ -12095,3 +12095,34 @@ def test_a_row_or_column_slice_and_a_vector_slice_read_by_one_strided_copy(dt):
     w[0] = a[2][0]  # a copy: the vector keeps its values
     assert np.array_equal(pc.to_numpy(v), a[2])
 
+
+
+def test_an_integer_matmul_past_one_dgemms_exact_range_splits_its_operands_into_exact_dgemms():
+    # VERIFY 60: values from 2^22 at n = 1000 (k 2^44 past 2^53) took the 128-bit loop, 7.1 s;
+    # int64 at n = 1537 52 s. Now balanced base-2^w digits, one exact dgemm per digit pair.
+    rng = np.random.default_rng(7)
+
+    def exact(a, b):
+        return np.array(a.astype(object).dot(b.astype(object)).tolist(), dtype=object)
+
+    cases = [
+        ("int32", rng.integers(-2**25, 2**25, (40, 300)), rng.integers(-2**25, 2**25, (300, 30))),
+        ("int64", rng.integers(-2**40, 2**40, (30, 200)), rng.integers(-2**12, 2**12, (200, 20))),
+        ("int64", rng.integers(-2**60, 2**60, (8, 3)), rng.integers(-2, 3, (3, 9))),
+        ("int64", np.array([[2**62, -2**62, 1]] * 4), np.array([[1], [1], [2**61]])),
+        ("uint64", rng.integers(2**63, 2**64 - 1, (6, 4), dtype=np.uint64), np.eye(4, 5, dtype=np.uint64)),
+    ]
+    for dt, a, b in cases:
+        a, b = a.astype(dt), b.astype(dt)
+        want = exact(a, b)
+        pc._native._debug_kernel_log_start()
+        try:
+            got = pc.to_numpy(pc.matrix(a) @ pc.matrix(b))
+        finally:
+            log = pc._native._debug_kernel_log_stop()
+        assert "cpu.matmul.int_split_dgemm" in log, (dt, log)
+        assert np.array_equal(np.array(got.tolist(), dtype=object), want), dt
+    # A result past 64 bits raises, as the 128-bit loop does.
+    big = np.full((3, 3), 2**62, dtype=np.int64)
+    with pytest.raises(OverflowError):
+        pc.to_numpy(pc.matrix(big) @ pc.matrix(big))

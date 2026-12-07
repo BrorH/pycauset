@@ -8,8 +8,11 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 - **float32 / float64 / complex:** BLAS `?gemm` (OpenBLAS), called on the operands'
   storage, in RAM or a mapped file (out of core the OS pages: [[internals/Out of Core|Out of Core]]).
 - **Integers:** exact through float64 `dgemm` when the measured operand bounds guarantee
-  every partial sum is an integer below 2^53 (F-055); otherwise integer loops parallelised
-  with `ParallelFor`. Overflow of the result dtype raises.
+  every partial sum is an integer below 2^53 (F-055); past that, each operand split into
+  balanced base-2^w digits (|digit| <= 2^(w-1), k 2^(2w-2) < 2^53), one exact `dgemm` per
+  digit pair, summed in 128 bits (`int_matmul_via_split_dgemm`: int64 n = 1537 52 s -> 0.27 s);
+  the 128-bit loop when a partial sum leaves 128 bits or the buffers do not fit in RAM.
+  Overflow of the result dtype raises.
 - **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
   of row i of the left operand, the right operand's bit row into row i of the result
   (`cpu.matmul.bit_triangular`). A dense bit product is a popcount of `row_i AND column_j` over

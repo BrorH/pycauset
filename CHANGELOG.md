@@ -24,6 +24,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- An exact integer matrix product whose values pass one float64 product's exact range (k x
+  max|a| x max|b| from 2^53) runs as a few exact float64 products: int64 at n = 1537 takes
+  0.27 s (52 s; NumPy 3.4 s).
 - A vector slice and a matrix's row or column slice (`v[1:]`, `A[0, ::-1]`, `A[:, 2]`) are one
   strided copy: `v[1:]` of 3e7 float64 takes 23 ms (0.34 s).
 - A diagonal matrix (or an identity of any shape) times any other class scales its rows or

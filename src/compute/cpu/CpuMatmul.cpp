@@ -568,6 +568,125 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     return true;
 }
 
+// Exact integer matmul past one dgemm's 2^53 bound (VERIFY 60: values from 2^22 at n = 1000 took
+// the 128-bit loop, 7.1 s; int64 at n = 1537 52 s). Each operand is split into balanced base-2^w
+// digits, v = sum_t d_t 2^(w t) with -2^(w-1) <= d_t < 2^(w-1), and k 2^(2w - 2) < 2^53, so every
+// digit product A_s @ B_t is one exact dgemm; C = sum_{s,t} 2^(w (s + t)) A_s B_t is summed in
+// 128 bits. Digits are small where the values are (-1 is one digit), so a partial sum leaves 128
+// bits only where the result is far outside 64 bits: then false (nothing written), and the
+// 128-bit loop decides. Operands are the kernel's (no window, no view factor).
+template <typename R>
+bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c) {
+    const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
+    if (m == 0 || n == 0 || k == 0) return false;
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
+    if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
+    const int kb = std::bit_width(k);
+    const int w = (55 - kb) / 2;  // kb + 2w - 2 <= 53
+    if (w < 2) return false;
+    // The digit count from the largest magnitude, one spare (balanced digits reach 2^(wp - 1)).
+    auto magnitude = [](const DenseMatrix<R>& x) {
+        const R* d = x.data();
+        const uint64_t len = x.base_rows() * x.base_cols();
+        uint64_t mx = 0;
+        for (uint64_t q = 0; q < len; ++q) {
+            const R v = d[q];
+            uint64_t u;
+            if constexpr (std::is_signed_v<R>) u = v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
+            else u = static_cast<uint64_t>(v);
+            mx = std::max(mx, u);
+        }
+        return mx;
+    };
+    const int bits = std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b)));
+    const int p = (bits + w - 1) / w + 1;
+    const uint64_t bytes = static_cast<uint64_t>(p) * (m * k + k * n) * sizeof(double) + m * n * (sizeof(double) + sizeof(int128));
+    if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) return false;
+    // Digit matrices, row-major m x k and k x n; flags: which digits are not all zero.
+    auto split = [&](const DenseMatrix<R>& x, uint64_t rows, uint64_t cols, std::vector<std::unique_ptr<DenseMatrix<double>>>& out,
+                     std::vector<char>& nonzero) {
+        out.resize(p);
+        {
+            UninitializedStorage u;  // every digit is written below
+            for (int t = 0; t < p; ++t) out[t] = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
+        }
+        std::vector<double*> dst(p);
+        for (int t = 0; t < p; ++t) dst[t] = out[t]->data();
+        const R* src = x.data() + x.row_offset() * x.base_cols() + x.col_offset();
+        const uint64_t ld = x.base_cols();
+        const bool tr = x.is_transposed();
+        const int64_t half = int64_t{1} << (w - 1);
+        const int128 mask = (int128(1) << w) - int128(1);
+        std::vector<std::atomic<char>> nz(p);
+        for (auto& f : nz) f.store(0, std::memory_order_relaxed);
+        ParallelFor(0, rows, [&](size_t i) {
+            std::vector<char> local(p, 0);
+            for (uint64_t j = 0; j < cols; ++j) {
+                int128 v = int128(tr ? src[j * ld + i] : src[i * ld + j]);
+                for (int t = 0; t < p; ++t) {
+                    const int64_t d = static_cast<int64_t>((v + int128(half)) & mask) - half;
+                    dst[t][i * cols + j] = static_cast<double>(d);
+                    local[t] |= d != 0;
+                    v = (v - int128(d)) >> w;
+                }
+            }
+            for (int t = 0; t < p; ++t)
+                if (local[t]) nz[t].store(1, std::memory_order_relaxed);
+        });
+        nonzero.resize(p);
+        for (int t = 0; t < p; ++t) nonzero[t] = nz[t].load();
+    };
+    std::vector<std::unique_ptr<DenseMatrix<double>>> ad, bd;
+    std::vector<char> anz, bnz;
+    split(a, m, k, ad, anz);
+    split(b, k, n, bd, bnz);
+    std::unique_ptr<DenseMatrix<double>> cbuf;
+    {
+        UninitializedStorage u;
+        cbuf = std::make_unique<DenseMatrix<double>>(m, n, std::string());
+    }
+    std::vector<int128> acc(m * n, int128(0));
+    const double* cd = cbuf->data();
+    std::atomic<bool> wide{false};
+    for (int s = 0; s < p; ++s) {
+        if (!anz[s]) continue;
+        for (int t = 0; t < p; ++t) {
+            if (!bnz[t]) continue;
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<int>(m), static_cast<int>(n),
+                        static_cast<int>(k), 1.0, ad[s]->data(), static_cast<int>(k), bd[t]->data(), static_cast<int>(n), 0.0,
+                        cbuf->data(), static_cast<int>(n));
+            const int sh = w * (s + t);
+            if (sh >= 126) {  // any non-zero term leaves 128 bits
+                bool any = false;
+                for (uint64_t q = 0; q < m * n && !any; ++q) any = cd[q] != 0.0;
+                if (any) return false;
+                continue;
+            }
+            const int128 scale = int128(1) << sh;
+            ParallelFor(0, m, [&](size_t i) {
+                for (uint64_t j = 0; j < n; ++j) {
+                    int128 term;
+                    const uint64_t q = i * n + j;
+                    if (mul_overflow(int128(cd[q]), scale, &term) || add_overflow(acc[q], term, &acc[q]))
+                        wide.store(true, std::memory_order_relaxed);
+                }
+            });
+            if (wide.load()) return false;
+        }
+    }
+    const int128 lo = int128((std::numeric_limits<R>::min)());
+    const int128 hi = int128((std::numeric_limits<R>::max)());
+    R* dst = c.data();
+    std::atomic<bool> overflow{false};
+    ParallelFor(0, m * n, [&](size_t q) {
+        if (acc[q] < lo || acc[q] > hi) overflow.store(true, std::memory_order_relaxed);
+        else dst[q] = static_cast<R>(acc[q]);
+    });
+    if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    c.set_scalar(1.0);
+    return true;
+}
+
 template <typename R>
 bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* c = dynamic_cast<DenseMatrix<R>*>(&result);
@@ -594,6 +713,10 @@ bool dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
     if constexpr (std::is_integral_v<T>) {
         if (try_int_matmul_via_dgemm<T>(a, b, result)) {
             debug_trace::set_last("cpu.matmul.int_via_dgemm");
+            return true;
+        }
+        if (int_matmul_via_split_dgemm<T>(*A, *B, *C)) {
+            debug_trace::set_last("cpu.matmul.int_split_dgemm");
             return true;
         }
     }
