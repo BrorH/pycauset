@@ -47,9 +47,8 @@ On the Windows machine:
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
 4. Round 18's resume (medium and scale testers), then round 19.
-5. One-liners left: 201 (sum digits; the INT32_MIN cast is 22's), 191 (56, 117 routes;
-   identity power class), 219 (58 route: maintainer call, §5; a signed zero), 224 (thread-count
-   last bits),; niche 225, 243, 244. No speed item open.
+5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (58 route: maintainer call, §5; a signed zero), 224 (thread-count
+   last bits); niche 225, 243, 244. No speed item open.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja

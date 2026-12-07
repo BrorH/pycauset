@@ -4143,3 +4143,15 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   carries a sign; complex128 / complex64, `c`, `c.copy()`, `-c`, `c * 2`, `c + u` all match
   NumPy's signs. 201's INT32_MIN cast is 22's cast decision (recorded in 201's row), not a
   one-liner.
+- **191 (rest)**: `matrix_power(2.0**600 * I, k)` was a DenseMatrix (k = 2) or a DiagonalMatrix
+  (k >= 3, the factor inf by then): `dispatch_matmul`'s out-of-range composed-factor guard wrote
+  both identities out dense, and the non-finite-factor and view-range guards turned an inf-factor
+  identity into a diagonal, all before the identity rule, which composes the factors (NumPy's
+  diagonal product, inf / 0 / subnormal alike) and keeps the zeros structural. A float64 /
+  complex128 identity pair the rule takes now skips those guards (a complex inf factor still
+  goes the old way: complex infinities are not R1).
+- **201 (sum digits)**: not a defect. Both lazy sums equal `math.fsum`'s exact value (a view
+  sums its stored values and multiplies once: `sum(0.1 * C)` is 0.1 x the relation count); the
+  copies add rounded terms in the engine's order (`sum(0.1 * C).copy()` 1711.2000000000032,
+  NumPy's pairwise 1711.1999999999998; the AntiSymmetricMatrix copy of `-(1e300 * (C - C.T))`
+  8.2e288 from 66049 terms of 1e300). Documented in Differences from NumPy.

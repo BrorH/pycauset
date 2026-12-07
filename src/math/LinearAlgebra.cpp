@@ -2611,7 +2611,20 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     {
         auto finite = [](std::complex<double> s) { return std::isfinite(s.real()) && std::isfinite(s.imag()); };
         const bool fa = finite(a.get_scalar()), fb = finite(b.get_scalar());
-        if (!fa || !fb) {
+        // Two double-precision identities the identity rule takes keep their class: the rule's
+        // composed factor is NumPy's diagonal product (inf, 0 or a subnormal there too), and the
+        // zeros stay structural, as the diagonal this branch would write (matrix_power(2.0**600 *
+        // I, k) was dense, then diagonal). Real only: complex infinities are not R1 (R1.md §8).
+        auto real_identity = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::IDENTITY && m.get_data_type() == DataType::FLOAT64;
+        };
+        auto wide_identity = [&real_identity](const MatrixBase& m) {
+            return real_identity(m) ||
+                   (m.get_structure() == Structure::IDENTITY && m.get_data_type() == DataType::COMPLEX_FLOAT64);
+        };
+        const bool square_rule = a.cols() >= std::min(a.rows(), b.cols());
+        const bool identity_rule = wide_identity(a) && wide_identity(b) && square_rule;
+        if ((!fa || !fb) && !(real_identity(a) && real_identity(b) && square_rule)) {
             // With its class: written out dense, a diagonal's or triangle's structural zeros
             // became stored ones, so (inf * D) @ (inf * D) and matrix_power(inf * T, k) had nan
             // where they are 0, and a dense class (VERIFY 230).
@@ -2632,12 +2645,13 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             const std::unique_ptr<MatrixBase> wb = fb ? nullptr : written(b);
             return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
         }
-        if (composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
+        if (!identity_rule && composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
             return dispatch_matmul(*write_out(a), *write_out(b), std::move(saveas));
         // A view whose factor takes its stored values out of range (0 * M of 1e300: (0 * M) @
         // (0 * M) was nan, the values' product 0; VERIFY 195): its values, class kept.
-        // (Not for a pending product: its factor goes to the reordered product's vector side.)
-        if (!pending_product_view(a) && !pending_product_view(b)) {
+        // (Not for a pending product: its factor goes to the reordered product's vector side.
+        // Nor for the identity rule's pair: its product is the composed factor, no sum.)
+        if (!identity_rule && !pending_product_view(a) && !pending_product_view(b)) {
             // Or a factor carried through a product of stored values that leaves the range on its
             // own (1e-300 * M of 1e300 times B of 1e10: M B is inf, the values' product 1e10).
             auto carried = [](const MatrixBase& m) {

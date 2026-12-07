@@ -54,6 +54,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   hundred times). Convert first, `pc.solve(A.astype("float64"), b)`, for NumPy's digits.
 * **`norm` of single-precision input sums in double**: `norm([3e19, 4e19])` in float32 is 5e19
   (NumPy: `inf`).
+* **Float sums add in another order than NumPy's** (`sum`, `mean`, `trace`), so they can differ
+  in the last digits, as NumPy's own pairwise sum differs from the exact one. A scaled view sums
+  its stored values and multiplies once: `pc.sum(0.1 * C)` of a causal matrix is 0.1 times its
+  relation count, where the copy `(0.1 * C).copy()` adds one stored 0.1 per relation.
 * **`pinv` treats singular values up to `max(m, n) * eps * max(s)` as zero**: NumPy's
   `pinv(a, rtol=None)`. NumPy's own default (`rcond=1e-15`) keeps more of them, which matters
   for single-precision input.

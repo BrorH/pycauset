@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `matrix_power(s * I, k)` and `(s * I) @ (s * I)` of a float64 / complex128 `IdentityMatrix` stay
+  an `IdentityMatrix` when the composed factor leaves the double range (`2.0**600 * I` squared:
+  `inf`; `2.0**-600 * I`: 0); they were a `DenseMatrix` or a `DiagonalMatrix`, with the same values.
 - `u.conj()` of a complex `UnitVector` reads `0 - 0j` at its zeros, as NumPy's conjugate (it read
   `0 + 0j` there; values were equal, only `np.signbit` told), in every route: elements, export,
   copies and the operations that read it.

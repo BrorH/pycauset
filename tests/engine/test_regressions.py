@@ -11521,3 +11521,25 @@ def test_a_conjugated_unit_vector_reads_numpys_signed_zeros():
         g = pc.to_numpy(got)
         assert np.array_equal(np.signbit(g.real), np.signbit(want.real))
         assert np.array_equal(np.signbit(g.imag), np.signbit(want.imag))
+
+
+def test_a_scaled_identity_power_keeps_its_class_past_the_factor_range():
+    # VERIFY 191: matrix_power(s * I, k) became a DenseMatrix once s**k left the double range
+    # (2**600 squared: inf; 2**-600 squared: 0); the values were right. The identity rule's
+    # composed factor is NumPy's diagonal product; the zeros are structural (0 where NumPy's
+    # third power has inf * 0 = nan: the structural-zero rule). Complex only to k = 2: complex
+    # infinities are not R1.
+    for dtype, powers in (("float64", (2, 3, 4)), ("complex128", (2,))):
+        for s in (2.0**600, 2.0**-600, 1e308, -(2.0**600)):
+            I = pc.identity(3, dtype) * s
+            ref = np.eye(3, dtype=dtype) * s
+            with np.errstate(all="ignore"):
+                for k in powers:
+                    r = pc.matrix_power(I, k)
+                    assert type(r).__name__ == "IdentityMatrix", (dtype, s, k)
+                    got, want = pc.to_numpy(r), np.linalg.matrix_power(ref, k)
+                    assert np.array_equal(np.diagonal(got), np.diagonal(want), equal_nan=True), (dtype, s, k)
+                    assert np.all(got[~np.eye(3, dtype=bool)] == 0), (dtype, s, k)
+                p = I @ I
+                assert type(p).__name__ == "IdentityMatrix"
+                assert np.array_equal(pc.to_numpy(p), ref @ ref, equal_nan=True)
