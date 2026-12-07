@@ -48,7 +48,12 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
    closed, among them a wrong explicit read of pieces above 64 MB). Left for a Linux session
    (ctest): MemoryGovernor.cpp `read_cgroup_memory` choosing the loosest level, v1's
    `"total_inactive_file"` read as `"inactive_file"` (expect holes).
-4. Round 18's resume (medium and scale testers), then round 19.
+4. **Round 19, two focused testers (docs-only, Agent tool)**: the block eigensolver (every
+   class / dtype / view, causal closures to n = 50,000, out of core vs in RAM) and the Windows
+   out-of-core scans (explicit vs mapped, wide bit matrices, save / load lifecycle, killed
+   runs). Started 2026-12-07 ~15:55 and stopped ~20 min in for a reboot of the machine, no
+   report yet: rerun both (their scripts were under the scratchpad's `round19/`, may be gone).
+   Round 18's workflow cannot be resumed from another session. Then a full round.
 5. Every open VERIFY row waits on a maintainer answer (§5).
 
 ## 4. Windows notes
