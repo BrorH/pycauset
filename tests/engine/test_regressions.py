@@ -1718,7 +1718,7 @@ def test_6_2_blas_thread_count_is_set_once():
     """PLAN 6.2 / F-014: a float64 GEMM raised OpenBLAS's process-wide thread count around each
     call and LAPACK defaulted to 8 threads; with the GIL released, another Python thread could be
     inside OpenBLAS while the count changed, which OpenBLAS does not support. The count is the
-    budget now, for every call (capped at the physical cores unless the user set a count), and
+    budget now, for every call (capped at the physical cores, VERIFY 59), and
     only set_num_threads changes it."""
     import os
     import subprocess
@@ -12139,3 +12139,25 @@ def test_slogdet_of_a_scaled_complex_float16_skew_hermitian_matrix_is_its_export
         sign, logdet = pc.slogdet(V)
         want = np.linalg.slogdet(np.asarray(pc.to_numpy(V), dtype=np.complex128))
         assert abs(logdet - want.logabsdet) < 1e-6 and abs(sign - want.sign) < 1e-6
+
+
+def test_openblas_never_gets_more_threads_than_physical_cores():
+    # VERIFY 59: an explicit count went to OpenBLAS as given; past the physical cores its workers
+    # oversubscribe the CPUs (qr n = 1500: 0.27 s on 4 threads of a 4-core VM, 3.2 s on 8; 5.6 s
+    # on 19-20 threads of a 10-core / 20-thread CPU), so `set_num_threads(get_num_threads())` fell
+    # off a cliff there. PyCauset's own pool still takes the count.
+    import warnings
+    before = pc.get_num_threads()
+    cores = pc._native._physical_cores()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pc.set_num_threads(4 * cores)
+        assert pc.get_num_threads() == 4 * cores
+        assert pc._native._blas_threads() == cores
+        pc.set_num_threads(1)
+        assert pc._native._blas_threads() == 1
+    finally:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pc.set_num_threads(before)

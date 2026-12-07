@@ -44,8 +44,6 @@ public:
     // set, else the CPUs this process may run on (the affinity mask, not the host's count).
     static void set_num_threads(size_t n);
     static size_t get_num_threads();
-    // True once the user limited threads (set_num_threads, or one of those variables).
-    static bool threads_limited();
 
     // True on threads owned by the pool. Parallel helpers called from a worker run
     // inline instead of enqueueing: a worker blocking on tasks queued behind it can
@@ -81,8 +79,8 @@ void init_thread_budget();
 // Physical cores among the CPUs this process may run on (hyperthread siblings counted once);
 // the logical count where the topology cannot be read.
 size_t physical_cores();
-// OpenBLAS's thread count: the budget when the user set one (set_num_threads, the environment
-// variables), else the budget capped at the physical cores. The engine's own kernels use every
+// OpenBLAS's thread count: the budget (set_num_threads, the environment variables, else the
+// CPUs this process may use) capped at the physical cores. The engine's own kernels use every
 // logical CPU (path counts, reductions gain from them); OpenBLAS's GEMM and LAPACK do not, and
 // LAPACK slows down past them (the Windows run: solve / det at n = 1024 3x slower on 20 threads
 // of a 10-core CPU than on 6, GEMM 8-23%), as Intel MKL defaults to physical cores too.

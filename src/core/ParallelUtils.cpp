@@ -56,7 +56,6 @@ size_t default_threads() {
     const size_t e = env_threads();
     return e ? e : affinity_cpus();
 }
-std::atomic<bool> g_threads_limited{env_threads() != 0};
 }  // namespace
 
 std::atomic<size_t> ThreadPool::global_num_threads{default_threads()};
@@ -106,9 +105,12 @@ size_t physical_cores() {
     return cores;
 }
 
+// OpenBLAS's count: the budget, at most the physical cores, an explicit count too. Past them
+// its workers oversubscribe the CPUs: qr at n = 1500 took 0.27 s on 4 threads of a 4-core VM,
+// 3.2 s on 8 and 6.6 s on 16; on a 10-core / 20-thread CPU 0.19 s on 16 and 5.6 s on 19-20
+// (VERIFY 59: `set_num_threads(get_num_threads())` fell off that cliff).
 size_t blas_threads() {
     const size_t budget = ThreadPool::get_num_threads();
-    if (ThreadPool::threads_limited()) return budget;
     return std::max<size_t>(1, std::min(budget, physical_cores()));
 }
 
@@ -119,12 +121,8 @@ thread_local bool t_is_pool_worker = false;
 void ThreadPool::set_num_threads(size_t n) {
     if (n == 0) n = 1;
     global_num_threads.store(n);
-    g_threads_limited.store(true);
 }
 
-bool ThreadPool::threads_limited() {
-    return g_threads_limited.load();
-}
 
 size_t ThreadPool::get_num_threads() {
     return global_num_threads.load();

@@ -10,7 +10,9 @@ supported.)
 
 By default PyCauset's own kernels use every CPU the process may run on, and its OpenBLAS the
 physical cores among them (a core's second hardware thread slows OpenBLAS's factorizations
-down; see `pc.set_num_threads`). `pc.set_num_threads(n)` sets both to `n`.
+down; see `pc.set_num_threads`). `pc.set_num_threads(n)` sets PyCauset's count to `n` and
+OpenBLAS's to `n` or the physical cores, whichever is fewer (more oversubscribes the CPUs:
+factorizations ran 10-30x slower).
 
 NumPy brings its own OpenBLAS. By default each thread pool (PyCauset's own threads, PyCauset's
 OpenBLAS, NumPy's OpenBLAS) can keep its threads spinning after a call (OpenBLAS for about

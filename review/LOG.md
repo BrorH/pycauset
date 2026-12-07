@@ -4320,3 +4320,9 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   m = 40 37, m = 50 27; SciPy's ARPACK `eigs` 62 of 184. Inherent in Krylov methods (a value never
   found has no residual to test); fixed (docs): the docstring says the set is the largest Arnoldi
   converged to, with the case and the remedies.
+- **59**: an explicit thread count (set_num_threads, the environment variables) went to OpenBLAS
+  as given. Reproduced here: 4-core VM, qr n = 1500 0.27 s on 4 threads, 3.2 s on 8, 6.6 s on 16
+  (OpenBLAS's workers oversubscribe the CPUs). `blas_threads()` caps every count at the physical
+  cores (the default did already); `threads_limited` had no other user and is removed. Now 8 / 16:
+  0.18 / 0.17 s (NumPy 0.21). The pool keeps the count. The maintainer's 19-20-thread case on
+  the 10-core CPU is the same cap (16 there was fast; 10 is the default): to confirm there.

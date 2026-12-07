@@ -9,7 +9,7 @@ Set the number of threads of PyCauset's thread pool and of OpenBLAS (one budget)
 
 One thread budget for the whole engine: `set_num_threads(n)` caps PyCauset's thread pool
 (element-wise, reductions, structured kernels) **and** OpenBLAS (matrix products and every
-LAPACK kernel: solve, inverse, eigen, SVD).
+LAPACK kernel: solve, inverse, eigen, SVD), OpenBLAS at most at the physical cores.
 
 ## Parameters
 
@@ -35,8 +35,10 @@ The default:
   20. On a CPU without hyperthreading both counts are the same. The OpenBLAS count is set
   once and changes only through `set_num_threads`.
 
-`set_num_threads(n)` (or one of the variables) sets both to `n`: an explicit count is used as
-given.
+`set_num_threads(n)` (or one of the variables) sets PyCauset's count to `n` and OpenBLAS's to
+`n` or the physical cores, whichever is fewer: past them OpenBLAS's workers oversubscribe the
+CPUs (qr at n = 1500 on a 4-core machine: 0.27 s on 4 threads, 3.2 s on 8; on a 10-core /
+20-thread CPU, 5.6 s on 19 or 20 threads against 0.19 s on 16).
 
 A forked child (`multiprocessing` with the fork start method) builds its own pool.
 

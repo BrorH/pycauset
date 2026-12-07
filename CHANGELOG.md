@@ -305,6 +305,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `set_num_threads(n)` gives OpenBLAS at most the physical cores: past them its factorizations
+  ran 10-30x slower (`set_num_threads(get_num_threads())` on a hyperthreaded CPU: qr at
+  n = 1500 5.6 s against 0.2).
 - A closed matrix or vector refuses element reads at its structural zeros too (a closed
   triangle's empty part, a diagonal's off-diagonal and an identity read 0).
 - A complex matrix cast to int8, int16 or int32 (`astype`, and every view: `2 * Z`, `Z.T`, a

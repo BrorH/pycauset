@@ -82,7 +82,7 @@ pycauset::int128 int128_parse(const std::string& digits) {
 void bind_core_classes(py::module_& m) {
     m.def("set_num_threads", [](size_t n) { pycauset::set_num_threads(n); }, py::arg("n"));
     m.def("get_num_threads", []() { return pycauset::ThreadPool::get_num_threads(); });
-    // OpenBLAS's count (the budget, capped at the physical cores unless the user set it).
+    // OpenBLAS's count (the budget, capped at the physical cores).
     m.def("_blas_threads", []() { return pycauset::blas_threads(); });
     m.def("_physical_cores", []() { return pycauset::physical_cores(); });
 

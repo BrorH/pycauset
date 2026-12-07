@@ -60,7 +60,7 @@ void init_thread_budget() {
     // use), as NumPy's OpenBLAS uses. GEMMs used to raise the count around each call and LAPACK
     // to default to 8: a process-wide setting changed while other Python threads (the GIL is
     // released) were inside OpenBLAS, which OpenBLAS does not support.
-    // Physical cores unless the user set a count (blas_threads, ParallelUtils.hpp).
+    // At most the physical cores (blas_threads, ParallelUtils.hpp).
     openblas_set_num_threads(static_cast<int>(blas_threads()));
 }
 using namespace cpu_detail;
