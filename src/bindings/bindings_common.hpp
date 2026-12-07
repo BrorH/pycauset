@@ -149,10 +149,14 @@ inline bool must_not_retake_gil() {
 
 // The GIL released for an engine call, taken back after; a thread that must not take it back
 // (must_not_retake_gil) is parked instead, as Python 3.14 does, and the process's exit ends it.
+// A thread already waiting for the GIL when finalization starts is still ended inside
+// PyEval_RestoreThread: the destructor lets that unwinding through (noexcept(false); pybind11's
+// dispatcher rethrows it), where a noexcept one stopped it with std::terminate (the check alone
+// left the CI failure as it was).
 class GilRelease {
 public:
     GilRelease() : state_(PyEval_SaveThread()) {}
-    ~GilRelease() {
+    ~GilRelease() noexcept(false) {
         if (must_not_retake_gil())
             for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
         PyEval_RestoreThread(state_);
