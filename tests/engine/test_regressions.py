@@ -11449,3 +11449,31 @@ def test_an_element_write_casts_a_numpy_scalar_as_numpy_does():
     with pytest.warns(np.exceptions.ComplexWarning):
         f[1] = np.complex128(1 + 2j)
     assert f[1] == 1.0
+
+
+def test_a_float_bit_view_into_uint64_keeps_its_class():
+    # VERIFY 201: (C * 0.5).astype("uint64") (and 0.5 * (C + C.T), a transposed view) was a
+    # DenseMatrix while every other dtype kept the class: the float -> uint64 route (164) writes
+    # dense, and the packing back skipped views over causal bits.
+    C = pc.causal_matrix(9, seed=3)
+    for M, cls in (((C * 0.5), pc.TriangularMatrix), ((C * 0.5).T, pc.TriangularMatrix),
+                   (3.0 * C, pc.TriangularMatrix), (0.5 * (C + C.T), pc.SymmetricMatrix)):
+        r = M.astype("uint64")
+        assert isinstance(r, cls), type(r).__name__
+        assert r.dtype == "uint64"
+        np.testing.assert_array_equal(pc.to_numpy(r), pc.to_numpy(M).astype(np.uint64))
+
+
+def test_a_scaled_skew_hermitian_view_casts_to_a_real_dtype():
+    # VERIFY 201: (inf * S).astype("float32") of a skew-Hermitian S raised "Diagonal of an
+    # antisymmetric matrix must be zero": the direct cast read the diagonal's real part as
+    # 0 * inf = nan. That real part is a structural zero (24b), as .copy().astype gives.
+    S = pc.SkewHermitianMatrix(3)
+    S[0, 1], S[1, 2], S[0, 0], S[2, 2] = 2 + 1j, 3, 1j, -2j
+    for V in (np.inf * S, S * np.inf, 2.5 * S, S.conj(), -S):
+        want = V.copy()
+        for dt in ("float32", "float64", "float16"):
+            r = V.astype(dt)
+            assert isinstance(r, pc.AntiSymmetricMatrix), type(r).__name__
+            np.testing.assert_array_equal(pc.to_numpy(r), pc.to_numpy(want.astype(dt)))
+            assert (np.diagonal(pc.to_numpy(r)) == 0).all()

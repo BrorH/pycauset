@@ -4111,3 +4111,24 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   element write: `py_to_element` (matrices and vectors) casts a NumPy scalar or 0-d array that
   the Python-number rules refuse as NumPy does (unsafe astype; only on the refusal, so the
   common writes make no NumPy call). Open: 185's `UnitVector.conj` zero signs.
+- **Compile cost, Linux (GCC, Release, a clean `ninja -j1`, each unit timed and its peak memory
+  read by a compiler launcher; the VM, otherwise idle)**: 84 units, 987 CPU-seconds (16.5 min
+  wall at one job). **Peak memory: 1.75 GB at most** (CpuIterative, Eigen + Spectra), then
+  bind_matrix 1.30 GB, bind_vector 1.24, Conversions 0.90; every unit under the 2.5 GB rule,
+  the scalar kernel units 0.42-0.64 GB (the complex diagonal sources added tonight: 0.59 / 0.64).
+  Time: bind_matrix 48 s, Conversions 44, ViewReadComplex128 38, CompareScalarInt 36,
+  CompareScalar 35, bind_vector 34, CpuIterative 34, Reductions 31, LinearAlgebra 28; the 7
+  binding units 130 s in all, binding_warnings (29 lines) 7.0 s / 480 MB, so the binding
+  headers' floor is ~7 s x 7 units, ~5% of the build: a precompiled header would save at most
+  that. On GCC the weight is the templated view readers and comparisons (Conversions, ViewRead*,
+  CompareScalar*: ~190 s, a fifth); next lead there, not the bindings.
+- **201 (part)**: `(C * 0.5).astype("uint64")` was dense (lazily and eagerly now: the row's
+  lazy / eager difference had become dense in both), every other dtype triangular:
+  float_to_uint64 (164) writes dense and `convert` did not pack views over causal bits back.
+  It packs them for that route only. 191's complex cholesky and 219's complex64 overflow
+  products deferred under R1.md §8's "complex infinities are not R1".
+- **201 (part)**: `(inf * S).astype("float32")` of a skew-Hermitian S raised "Diagonal of an
+  antisymmetric matrix must be zero": the direct cast read the diagonal's real part as
+  0 * inf = nan, then packed it antisymmetric. A Hermitian-kind view (factor, conjugation) into
+  a real dtype is now written out in its own dtype first (the packed copy applies 24b), then
+  cast; the same values as `.copy().astype`.

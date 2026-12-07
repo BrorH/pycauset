@@ -296,6 +296,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `(inf * S).astype("float32")` of a skew-Hermitian matrix raised "Diagonal of an antisymmetric
+  matrix must be zero"; it gives the antisymmetric matrix `.copy().astype` gives.
+- `(C * 0.5).astype("uint64")` of a float view over a causal matrix (or `0.5 * (C + C.T)`) keeps
+  its class, as for every other dtype (it was a `DenseMatrix`).
 - Assigning an array to part of a structured matrix (`S[0, :] = arr`, `T[mask] = arr`) casts it as
   for a dense matrix (NumPy's `astype`): a complex array into a real matrix keeps the real part
   with `ComplexWarning` (it raised `TypeError`), integers wrap as in NumPy.

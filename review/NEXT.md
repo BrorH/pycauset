@@ -5,9 +5,9 @@ This file is the current state only. **Rewrite it at the end of each session (ke
 Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 19's is f6719d7 (main).
 
 ## 1. Read, in this order
-1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`).
-3. This file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Session
-   20", for the detail. 6. review/features/BLOCK_EIGENSOLVER.md (the new solver).
+1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`). 3. This
+file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Session 20".
+6. review/features/BLOCK_EIGENSOLVER.md (the new solver).
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
@@ -23,15 +23,20 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 19's is 
   vectors per pass (`bit_rows_pass` with a width; bit for bit the single products). Linux VM,
   n = 600,000 out of core: top 10 in 14 passes / 689 s against 31 products (~1,160 s). In RAM
   level with Arnoldi. Spectra's Arnoldi stays for non-symmetric input.
-- **247 fixed on Linux / macOS** (temporary files unlinked once mapped); Windows planned in VERIFY.
-- **220 fixed on Linux** (BlasGuard.cpp: fork and exit wait for BLAS calls in flight).
+- **247 fixed on Linux / macOS** (temp files unlinked once mapped; Windows planned in VERIFY);
+  **220 fixed on Linux** (BlasGuard.cpp: fork and exit wait for BLAS calls in flight).
+- **Also fixed tonight** (each with its regression test): 189 (`norm` 1 / inf in parallel), 190
+  (spectral functions of a diagonal / identity from its diagonal), 218 (bool +- bool 4x), 234
+  (complex structured classes kept under narrowing scalars and division), 90 (array and NumPy-
+  scalar assignment cast as NumPy in every class), parts of 191, 185 and 201 (two casts); 233
+  found fixed by 239. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b).
 
 ## 3. Next, in order
 On the Windows machine:
 1. **Bring session 20 to main**: merge `claude/cool-franklin-vghdt0` (or a pull request, if the
    maintainer prefers to look first); build with VS 2022 and VS 18 (CpuSolverMatvec.cpp's
-   `bit_rows_tile<W>`, CpuIterative.cpp's Eigen code, BlasGuard.cpp's `_WIN32` branch); the
-   gates; CI on main (Windows, sanitizers, wheels).
+   `bit_rows_tile<W>`, CpuIterative.cpp's Eigen code, BlasGuard.cpp's `_WIN32` branch,
+   ScalarKernels.hpp's complex diagonal sources); the gates; CI on main (Windows, sanitizers).
 2. **The block eigensolver at n = 10^6** (explicit reads): top 10 with
    `pc._native._set_eigen_block_width(8)` and `(4)` against today's 31 products (623-801 s): on
    the VM 8 won (689 s against 801 for 4); with 20 threads and 3.4 GB/s the balance may differ.
@@ -42,35 +47,38 @@ On the Windows machine:
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
 4. Round 18's resume (medium and scale testers), then round 19.
-5. One-liners left: 201, 191, 219, 224, 185; niche 225, 233, 234, 243, 244. Speed: 218, 189, 190.
+5. One-liners left: 201 (sum digits, longdouble, INT32_MIN cast), 191 (56, 117 routes;
+   identity power class), 219 (58 route: maintainer call, §5; a signed zero), 224 (thread-count
+   last bits), 185 (`UnitVector.conj` zero signs); niche 225, 243, 244; 234's Hermitian / real
+   scalar (class). No speed item open.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
 -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/win_msvc`, copy the .pyd / .dll into
 python/pycauset (one module: no core DLL any more). VS 18: the same into build/win_msvc18
-(compile only). Known Windows items: the
-flaky element-access timing test, inv's slowdown under the reserve. Python's `open()` does not
+(compile only). Known Windows items: the flaky element-access timing test, inv's slowdown
+under the reserve. Python's `open()` does not
 share delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 - **Processes started from the Claude app that write to %LOCALAPPDATA%** land in the app's
   redirected folder (`...\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local`): a 58.2 GB
   `pycauset_exp\c1e6.bits` from 12-03 is there, not deleted (the maintainer's call). Put scale
   runs' files under a directory you name, and delete them when the run ends.
-- **Temperatures**: LibreHardwareMonitor (installed 12-06 with the maintainer's permission)
-  gives the CPU package and NVMe sensors; the Windows thermal zone does not. The maintainer is
-  fine without cool-down pauses while at home; report the NVMe temperature with scale runs.
-- Explicit reads: `_set_explicit_reads(mode, min_bytes)` (0 off, 1 automatic, 2 always) and
-  `_explicit_reads_issued()` for A/B runs and tests; `benchmarks/disk_read_probe.py` measures
-  the drive alone.
+- **Temperatures**: LibreHardwareMonitor (installed 12-06, permitted) gives CPU and NVMe
+  sensors; no cool-down pauses needed; report the NVMe temperature with scale runs.
+- Explicit reads: `_set_explicit_reads(mode, min_bytes)` (0 off, 1 auto, 2 always),
+  `_explicit_reads_issued()`; `benchmarks/disk_read_probe.py` measures the drive alone.
 
 ## 5. Questions for the maintainer
 - **Session 20's branch**: merge to main directly, or a pull request to read first?
 - **The block solver in RAM** is level with the Arnoldi one, not faster (n = 100,000: 9.7 s
   against 8.5 s on the VM); it is for files. Fine for R1?
 - **128** (proposal in VERIFY), **94**, **77**: see their rows. The 58 GB leftover file (§4).
+- **219 / 58**: int64 results in [2^63, 2^64) raise OverflowError (NumPy wraps). The 2026-12-03
+  storage-tier decision (uint64 from 2^63 is stored, not computed) seems to answer it: confirm.
 - Decided in session 19 (R1.md §8): 226 division by zero follows NumPy; 228 complex structural
   zeros after R1 (absolute zeros then); Ctrl-C with a choice (discard, or keep and continue
   later) after R1; promote shareable causal-set files as a selling point; explicit reads in R1.
-- Advised (not a decision): an M.2 heatsink would let long out-of-core runs keep the ~1.9x.
+  Advised (not a decision): an M.2 heatsink would let long out-of-core runs keep the ~1.9x.
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests (a cloud session pushes to its
@@ -103,9 +111,9 @@ they run. After a binding change: `tools/gen_stub.py`; after a docstring change:
 ## 8. Working rules
 - **Side work, standing (maintainer, 2026-12-06):** while a run is going and resources are
   spare, find where compile time, compile RAM and library size come from and cut them. Own R1
-  work first; never push the machine for it. Results in LOG.md ("Compile cost"); leads so far:
-  a precompiled header for the binding units (~5-6 s header floor each), ScalarKernels' source
-  type cross product, CpuIterative (16.8 s alone).
+  work first; never push the machine for it. Results in LOG.md ("Compile cost"). Linux / GCC
+  (session 20): 987 CPU-s, peak 1.75 GB (CpuIterative); the weight is the view readers and
+  comparisons (Conversions, ViewRead*, CompareScalar*: a fifth), the binding headers ~5%.
 - Every fix: a regression test in `tests/engine/test_regressions.py` (it must fail before the
   fix: check it) and its docs in the same commit; comments say what and why, never which
   session. A test that changes a process-wide setting restores it; one that asserts a
@@ -119,7 +127,6 @@ they run. After a binding change: `tools/gen_stub.py`; after a docstring change:
 
 ## 9. Leads that are not R1 (details in LOG.md, R1.md §7-8)
 Block products for other classes (a thin matmul: dense out-of-core symmetric matrices); explicit
-reads on Linux; a fast
-save through the reader; Ctrl-C with resume; complex structural zeros (228); the real
-skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset builder (Roadmap);
-BlockMatrix beyond experimental; resume after power loss.
+reads on Linux; a fast save through the reader; Ctrl-C with resume; complex structural zeros
+(228); the real skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset
+builder (Roadmap); BlockMatrix beyond experimental; resume after power loss.

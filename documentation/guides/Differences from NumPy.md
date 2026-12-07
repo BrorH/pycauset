@@ -140,6 +140,7 @@ round it.
 | `np.arange(n)` | no `pc.arange` | `pc.vector(np.arange(n))` |
 | random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |
 | `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
+| `longdouble` (`float128`) operands or input (`M * np.longdouble(2)`, `pc.matrix(a128)`) | `TypeError` ("Unsupported NumPy dtype") | `astype(np.float64)` first; an export can still be cast to it (above) |
 | `print(v)` of a vector | shows its shape and dtype, not its values (a matrix prints them) | `print(np.asarray(v))` |
 
 ```python

@@ -713,6 +713,15 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (keep == Keep::Structure)
         if (auto r = identity_as(a, dt)) return r;
     const Structure source_st = a.get_structure();
+    // A view (a factor, conjugation) of a Hermitian or skew-Hermitian matrix into a real dtype: its
+    // values in its own dtype first (the packed copy applies the structural rule of the diagonal,
+    // a skew-Hermitian's real part 0 under any real factor: 24b), then the cast. The direct cast
+    // read 0 * inf = nan there, and packing that as antisymmetric raised "Diagonal of an
+    // antisymmetric matrix must be zero" for (inf * S).astype("float32") (VERIFY 201).
+    if ((source_st == Structure::HERMITIAN || source_st == Structure::SKEW_HERMITIAN) && !is_complex_dtype(dt) &&
+        dt != a.get_data_type() && !a.is_subview() &&
+        (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated()))
+        return convert(*convert(a, a.get_data_type(), Keep::Structure), dt, keep);
     // A class the target dtype does not have (antisymmetric in uint8, Hermitian in a real dtype):
     // the cast is computed dense (keeping the class raised "antisymmetric matrices need a signed
     // dtype" for an antisymmetric astype("uint8")); the packing below gives the class it can.
@@ -726,9 +735,14 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     const bool negated_pairs = st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN;
     const bool has_class = dt == in || (dt != DataType::BIT && is_offered(st, dt) &&
                                         (!negated_pairs || is_real_float_dtype(dt) || is_complex_dtype(dt)));
+    // Views over causal bits keep their class in convert_body, except into uint64 from a float
+    // (float_to_uint64 is dense for every source): those are packed here too ((C * 0.5) and
+    // 0.5 * (C + C.T) astype("uint64") were dense, every other dtype kept the class; VERIFY 201).
+    const bool float_to_u64 = dt == DataType::UINT64 && (is_real_float_dtype(in) || is_complex_dtype(in));
+    const bool bit_source = dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
     if (keep != Keep::Structure || !out || !has_class || dt == DataType::BIT || out->get_structure() == st ||
         source_st == Structure::DENSE || source_st == Structure::IDENTITY || a.is_subview() ||
-        dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr)
+        (bit_source && !float_to_u64))
         return out;
     const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&a);
     const bool hd = st == Structure::TRIANGULAR && tri && tri->has_diagonal();
