@@ -4376,3 +4376,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   `test_a_dot_of_scaled_vectors_multiplies_each_viewed_value` added for the views' product
   (integer values exact at every length, one element pins the rounding). Running total: 32
   defects (2 of them in dead code), 8 holes, each closed with a test.
+- **R1 9(c), batches 5-6.** Caught: the bit matvec's byte tables (a triangle's early stop, a
+  negative bucket skipped, a lane summed twice), the 1-norm's column sums past the first row
+  block, the temp file's unlink once mapped, the metadata CRC, the payload checksum's check on
+  load. Survived: the payload checksum ignoring the fourth 8-byte lane of each 32-byte block
+  (its test flipped one byte in the first lane). `test_the_payload_checksum_covers_every_byte`
+  flips each byte of a float64 matrix and an int8 vector of 45 (blocks, tail, bytes). Stray
+  drafting notes after the checksum test removed. Running total: 40 defects (2 in dead code),
+  9 holes, each closed with a test.

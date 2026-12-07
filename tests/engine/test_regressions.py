@@ -9048,9 +9048,6 @@ def test_load_checks_the_payload_against_its_checksum(tmp_path):
         q = tmp_path / "m.pycauset"
         pc.save(obj, q)
         np.testing.assert_array_equal(to_np(pc.load(q)), to_np(obj))
-# Plus the test_3_9_C3 change (ValueError by default; the PyCausetStorageWarning under verify=False).
-# Checked: on pkg_current this test and the changed C3 fail; on a package copy with p45c+p46c+p47c
-# (Python files) both pass.
 
 
 
@@ -12330,3 +12327,22 @@ def test_a_dot_of_scaled_vectors_multiplies_each_viewed_value():
     for _ in range(200):
         x, y = rng.standard_normal(1), rng.standard_normal(1)
         assert pc.dot(0.1 * pc.vector(x), (1 / 3) * pc.vector(y)) == np.dot(0.1 * x, (1 / 3) * y)
+
+
+def test_the_payload_checksum_covers_every_byte(tmp_path):
+    # R1 9(c): a checksum ignoring the fourth 8-byte lane of each 32-byte block passed the suite
+    # (its test flipped one byte). A flipped bit anywhere in a payload fails the load: blocks of
+    # 32, the 8-byte tail and the single bytes after it.
+    from pycauset._internal import persistence
+
+    for obj in (pc.matrix(np.arange(16.0).reshape(4, 4)), pc.vector(np.arange(45, dtype=np.int8))):
+        p = tmp_path / "m.pycauset"
+        pc.save(obj, p)
+        slot = persistence._read_active_slot_and_typed_metadata(p)[0]
+        good = p.read_bytes()
+        for k in range(slot["payload_length"]):
+            raw = bytearray(good)
+            raw[slot["payload_offset"] + k] ^= 0x01
+            p.write_bytes(bytes(raw))
+            with pytest.raises(ValueError, match="does not match its checksum"):
+                pc.load(p)
