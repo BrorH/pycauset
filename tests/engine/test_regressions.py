@@ -11902,3 +11902,32 @@ def test_a_scalar_over_a_negated_float16_structured_view_is_minus_inf_at_its_zer
                 want = scalar / pc.to_numpy(V)
             got = pc.to_numpy(scalar / V)
             assert got.dtype == want.dtype and np.array_equal(got, want), (type(M).__name__, f)
+
+
+def test_float16_values_are_rounded_once_from_double():
+    # VERIFY 128: double -> float16 went through float32 (two roundings): 1 + 2^-11 + 2^-40 gave
+    # 1.0 where NumPy's single rounding gives 1.001 (astype, element writes, fill, scalar
+    # products). Now rounded to odd into float32 first, then to half: one correct rounding.
+    x = 1 + 2**-11 + 2**-40
+    want = np.float16(x)
+    assert want != np.float16(np.float32(x))  # the case double rounding gets wrong
+    M = pc.matrix(np.array([[x, -x, 65519.99, 2**-25 + 2**-70]]))
+    for dt in ("float16", "complex_float16"):
+        got = pc.to_numpy(M.astype(dt)).real
+        assert np.array_equal(got, np.array([[x, -x, 65519.99, 2**-25 + 2**-70]]).astype(np.float16))
+    H = pc.zeros((2, 2), dtype="float16")
+    H[0, 0] = x
+    assert H[0, 0] == float(want)
+    H.fill(x)
+    assert pc.to_numpy(H)[1, 1] == want
+    D = pc.DiagonalMatrix(2)
+    D[0, 0] = x
+    assert pc.to_numpy(D.astype("float16"))[0, 0] == want
+    rng = np.random.default_rng(5)
+    vals = rng.standard_normal(4000) * 10.0 ** rng.integers(-8, 6, 4000)
+    assert np.array_equal(pc.to_numpy(pc.matrix(vals.reshape(1, -1)).astype("float16"))[0], vals.astype(np.float16))
+    # The complex_float16 import of double input (VERIFY 168, route of 128: through complex64).
+    z = np.array([[x + 1j * x]])
+    for f in (lambda: pc.matrix(z, dtype="complex_float16"), lambda: pc.asarray(z, dtype="complex_float16"),
+              lambda: pc.vector(z[0], dtype="complex_float16")):
+        assert pc.to_numpy(f()).ravel()[0] == complex(want, want)

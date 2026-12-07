@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <complex>
 
 #include <cstdint>
@@ -51,6 +52,20 @@ PYCAUSET_HALF_INLINE uint16_t float_to_half_bits(float f) {
     return static_cast<uint16_t>((special & overflow) | (sub & subnormal & ~overflow) | (norm & ~subnormal & ~overflow) | sign);
 }
 
+// double -> float rounded to odd: the float nearest d toward zero, its last bit set when d is
+// not exactly a float. Its half rounding (nearest even) is then d rounded once to half
+// precision, NumPy's double -> float16: float's 24 bits exceed 2 x 11 + 2, so the odd bit keeps
+// what the second rounding needs. A plain float cast rounds twice (1 + 2^-11 + 2^-40 gave 1.0,
+// NumPy 1.001; VERIFY 128). Masks, not branches, as above.
+PYCAUSET_HALF_INLINE float double_to_float_round_odd(double d) {
+    const float f = static_cast<float>(d);
+    const double back = static_cast<double>(f);
+    uint32_t u = float_to_bits(f);
+    u -= uint32_t(std::fabs(back) > std::fabs(d));  // rounded away from zero: one step back
+    u |= uint32_t(back != d);                       // inexact: odd
+    return bits_to_float(u);
+}
+
 PYCAUSET_HALF_INLINE float half_bits_to_float(uint16_t h) {
     const uint32_t o0 = static_cast<uint32_t>(h & 0x7fffu) << 13;
     const uint32_t e = o0 & (0x7c00u << 13);
@@ -76,7 +91,7 @@ struct float16_t {
     float16_t(unsigned int v) : bits(detail::float_to_half_bits(static_cast<float>(v))) {}
 
     float16_t(float v) : bits(detail::float_to_half_bits(v)) {}
-    float16_t(double v) : bits(detail::float_to_half_bits(static_cast<float>(v))) {}
+    float16_t(double v) : bits(detail::float_to_half_bits(detail::double_to_float_round_odd(v))) {}
 
     operator float() const { return detail::half_bits_to_float(bits); }
 };

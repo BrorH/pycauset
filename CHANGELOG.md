@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- float16 values from double are rounded once, as NumPy (`astype("float16")`, element writes,
+  `fill`, a float16 matrix times a Python float): through float32 they were rounded twice, so
+  `1 + 2**-11 + 2**-40` was 1.0 (NumPy 1.001; about 50 in 10^6 values).
 - `np.uint16(2) / (-D)` of a float16 diagonal or triangle is `-inf` at the structural zeros, as
   NumPy (`+inf`: the half operand was widened with its factor folded). `pc.dot` and `pc.matmul`
   import a list beside a vector (`pc.dot([1, 2], v)` raised `TypeError`).

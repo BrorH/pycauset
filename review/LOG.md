@@ -4253,3 +4253,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   factor as a view (-a converted, then the factor -1: exact, rounding is symmetric) and the last
   branch uses it. 1,512 half cases agree with NumPy in value; the +0.0 zero signs of structured
   products stay 94's question (float32 alike).
+- **128**: double -> float16 was `float_to_half_bits(static_cast<float>(d))`, two roundings
+  (1 + 2^-11 + 2^-40 gave 1.0, NumPy 1.001). `double_to_float_round_odd` (the float nearest d
+  toward zero, last bit set when inexact; masks, no branches) before the half rounding gives the
+  single correct rounding (float's 24 bits >= 2 x 11 + 2). One constructor, so every route
+  follows (astype, writes, fill, the view rule, packed casts, complex_half). 20,000 random
+  values and the overflow / subnormal edges agree with NumPy; dense astype 3000^2 19.8 ms
+  (NumPy 49). float16 + float16 still adds in float32, as NumPy's half arithmetic does.
+  The complex_float16 import of float64 / complex128 input goes through complex128 (168's route of 128).
