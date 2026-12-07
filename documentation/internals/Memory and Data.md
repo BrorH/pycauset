@@ -33,8 +33,10 @@ siblings share one) and the view metadata.
   alive), so the number of file-backed objects is not limited by the fd limit. A temporary
   file's name is removed as soon as it is mapped (`set_temporary`; nothing reopens it by name),
   so a killed process leaves nothing behind (VERIFY 247); `MemoryMapper::live_temporary_files`
-  (`_live_temp_files`) lists the live ones. Windows deletes the file in the destructor, and the
-  import's sweep deletes a dead process's.
+  (`_live_temp_files`) lists the live ones. Windows removes the name the same way, with a
+  POSIX-semantics delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`, NTFS) on a DELETE handle
+  reopened from the file's; the open handles and the mapping keep the data. Where that fails (no
+  NTFS) the destructor deletes the file, and the import's sweep a dead process's.
 
 ### Snapshot immutability
 

@@ -47,7 +47,7 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 - **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude from products with
   vectors only, so `a` may be file-backed: the number of passes over it is the cost (one read
   of the file each). Symmetric and antisymmetric input (the class, else every element) take a
-  block Krylov-Schur solver (`CpuIterative.cpp`, design in review/features/BLOCK_EIGENSOLVER.md):
+  block Krylov-Schur solver (`CpuBlockKrylov.cpp`, design in review/features/BLOCK_EIGENSOLVER.md):
   it keeps the basis V and its products W = A V, takes Ritz pairs from the projection (for
   antisymmetric input from the Hermitian -iH, each pair kept as the real plane of its vector, so
   the values are exactly imaginary and come in exact pairs), restarts by plain algebra, and

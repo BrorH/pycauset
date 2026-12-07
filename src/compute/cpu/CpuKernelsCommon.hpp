@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -26,6 +27,11 @@
 #endif
 
 namespace pycauset::cpu_detail {
+
+    // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
+    // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
+    // CpuSolver::eigvals_arnoldi's path for that input).
+    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries

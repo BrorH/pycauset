@@ -29,7 +29,8 @@ flowchart LR
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
 | `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq` |
 | `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits; structured: over the packed storage, see below) |
-| `CpuIterative.cpp` | Arnoldi, skew eigensolvers |
+| `CpuIterative.cpp` | Arnoldi (Spectra), skew eigensolvers |
+| `CpuBlockKrylov.cpp` | block Krylov-Schur (symmetric and antisymmetric `eigvals_arnoldi`) |
 | `CpuKernelsCommon.hpp` | shared helpers |
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through

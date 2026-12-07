@@ -251,6 +251,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuElementwiseMultiplyIntWide.cpp
     src/compute/cpu/CpuElementwiseDivide.cpp
     src/compute/cpu/CpuIterative.cpp
+    src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
     src/math/Eigen.cpp
     src/math/LinearAlgebra.cpp

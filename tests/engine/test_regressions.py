@@ -11108,12 +11108,11 @@ def test_the_norm_of_a_scaled_identity_is_the_sum_of_squares_as_numpy():
             assert pc.norm(pc.identity(2) * f) == pc.norm(pc.diag(pc.vector([1.0, 1.0])) * f)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows deletes the file at close and in the next import's sweep")
 def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     # VERIFY 247: a killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
-    # POSIX removes a temporary file's name once it is mapped, so the space is freed with the
-    # process however it ends; the data stays readable through the mapping.
-    import signal
+    # A temporary file's name is removed once it is mapped (POSIX unlink; Windows a POSIX-semantics
+    # delete), so the space is freed with the process however it ends (SIGKILL, TerminateProcess);
+    # the data stays readable through the mapping.
     import subprocess
 
     code = (
@@ -11134,7 +11133,7 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
         line = p.stdout.readline()
         assert line.strip() == "ready", p.stderr.read()
         assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
-        p.send_signal(signal.SIGKILL)
+        p.kill()  # SIGKILL; TerminateProcess on Windows
         p.wait(timeout=60)
     finally:
         if p.poll() is None:

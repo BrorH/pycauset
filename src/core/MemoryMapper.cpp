@@ -119,10 +119,24 @@ void MemoryMapper::set_temporary(bool temporary) {
             live_temp_names().erase(it);
         }
     }
-#ifndef _WIN32
     // The mapping holds the data; the name only lets a killed process leave the file behind.
-    // A name that cannot be removed (a read-only directory) stays for the destructor and sweeps.
+    // A name that cannot be removed (a read-only directory, a file system without POSIX delete)
+    // stays for the destructor and sweeps.
+#ifndef _WIN32
     if (temporary && ::unlink(filename_.c_str()) == 0) unlinked_ = true;
+#else
+    // POSIX semantics (NTFS, Windows 10 1709 on): the name goes now and the open handles, the
+    // mapping and the explicit-read handle keep the data. A plain delete disposition would keep
+    // the name until the last handle closed: a killed process's file stayed. Deleting takes a
+    // handle with DELETE access; every open of the file shares delete.
+    if (temporary && hFile_ != INVALID_HANDLE_VALUE) {
+        HANDLE d = ReOpenFile(hFile_, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+        if (d != INVALID_HANDLE_VALUE) {
+            FILE_DISPOSITION_INFO_EX info{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
+            if (SetFileInformationByHandle(d, FileDispositionInfoEx, &info, sizeof(info))) unlinked_ = true;
+            CloseHandle(d);
+        }
+    }
 #endif
 }
 
