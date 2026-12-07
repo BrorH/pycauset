@@ -11223,6 +11223,8 @@ def test_eigvals_arnoldi_raises_for_an_inf_or_nan_element_on_every_route():
 
 
 @pytest.mark.timed
+@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
+                    reason="a speed bound against NumPy: the sanitizers slow the engine, not NumPy")
 def test_the_one_and_inf_norms_read_the_matrix_once_in_parallel():
     # VERIFY 189: norm(M, 1 / -1 / inf / -inf) made a float64 (or complex128) copy of the matrix
     # and a second one of |M|, then summed on one thread: n = 4097 float64 120 ms (NumPy 48),
