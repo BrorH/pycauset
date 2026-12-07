@@ -32,9 +32,10 @@ file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Sess
 - **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 63, 83,
   90, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244; 117 / 151 / 224 / 56 by
   docs. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b). Atlas: no wrong cell.
-- **R1 9(c) started on Linux**: deliberate one-line defects, each built and run against the
-  suite: tonight's kernels (11, 5 holes), older kernels (40, 6 holes and a dead branch: two bit-padding routes
-  broke bits @ bits; every bit route now swept); every hole closed with a test (LOG.md). More batches welcome.
+- **R1 9(c) on Linux**: 51 deliberate one-line defects (tonight's kernels and older ones),
+  each built and run against the suite: 11 holes, each closed with a test (two were bit padding
+  that only bits @ bits counts: every bit route now swept), a dead branch removed, 3 equivalent.
+  Not yet covered: ScalarKernels, the LU / solve wrappers, the out-of-core readers (LOG.md).
 
 ## 3. Next, in order
 On the Windows machine:
@@ -66,8 +67,7 @@ reserve. Python's `open()` does not share delete on Windows: a file a save may r
   redirected folder (`...\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local`): a 58.2 GB
   `pycauset_exp\c1e6.bits` from 12-03 is there, not deleted (the maintainer's call). Put scale
   runs' files under a directory you name, and delete them when the run ends.
-- **Temperatures**: LibreHardwareMonitor (installed 12-06, permitted) gives CPU and NVMe
-  sensors; no cool-down pauses needed; report the NVMe temperature with scale runs.
+- **Temperatures**: LibreHardwareMonitor (CPU, NVMe); report the NVMe temperature with scale runs.
 - Explicit reads: `_set_explicit_reads(mode, min_bytes)` (0 off, 1 auto, 2 always),
   `_explicit_reads_issued()`; `benchmarks/disk_read_probe.py` measures the drive alone.
 
@@ -75,17 +75,15 @@ reserve. Python's `open()` does not share delete on Windows: a file a save may r
 - **Session 20's branch**: merge to main directly, or a pull request to read first?
 - **The block solver in RAM** is level with the Arnoldi one, not faster (n = 100,000: 9.7 s
   against 8.5 s on the VM); it is for files. Fine for R1?
-- **128** (proposal in VERIFY), **94**, **77**: see their rows. The 58 GB leftover file (§4).
+- **94**, **77**: see their rows (128 fixed tonight: float16 from double rounded once). The
+  58 GB leftover file (§4).
 - **201's sum digits**: float sums add in the engine's order (a view sums its stored values and
   scales once), so they differ from NumPy's in the last digits; documented (Differences from
   NumPy). Accept?
 - **58 (done, reversible)**: a non-negative integer result past int64 is uint64 now (int64
   [5, 7] + 2**63; it raised), as Value Bounds.md says. Side effect: an int64 result whose range
   *estimate* passes 2^63 is uint64 though its values fit int64 (matrix_power). Keep?
-- Decided in session 19 (R1.md §8): 226 division by zero follows NumPy; 228 complex structural
-  zeros after R1 (absolute zeros then); Ctrl-C with a choice (discard, or keep and continue
-  later) after R1; promote shareable causal-set files as a selling point; explicit reads in R1.
-  Advised (not a decision): an M.2 heatsink would let long out-of-core runs keep the ~1.9x.
+- Decided earlier: R1.md §8 (226, 228, Ctrl-C after R1, explicit reads in R1).
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests (a cloud session pushes to its
@@ -133,7 +131,5 @@ they run. After a binding change: `tools/gen_stub.py`; after a docstring change:
   are its own; the VM's are `TIMING.md` and "Current numbers".
 
 ## 9. Leads that are not R1 (details in LOG.md, R1.md §7-8)
-Block products for other classes (a thin matmul: dense out-of-core symmetric matrices); explicit
-reads on Linux; a fast save through the reader; Ctrl-C with resume; complex structural zeros
-(228); the real skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset
-builder (Roadmap); BlockMatrix beyond experimental; resume after power loss.
+Block products for other classes; explicit reads on Linux; fast save; Ctrl-C with resume; 228;
+the skew-symmetric solver; AVX-512; `diagonal` as a view; the R2 poset builder; BlockMatrix.
