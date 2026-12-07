@@ -622,9 +622,11 @@ def causet(
         not apply.
     validate : bool
         With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
-        transitive; O(n^3) bit operations). False trusts it: on a matrix that is not an order
-        the results are not defined (`longest_chain` and `layers` assume transitivity and can
-        return a chain `is_chain` rejects; `links` raises ValueError).
+        transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their
+        sprinkle (the coordinates are regenerated from them; O(n^2)). False trusts it: on a
+        matrix that is not an order the results are not defined (`longest_chain` and `layers`
+        assume transitivity and can return a chain `is_chain` rejects; `links` raises
+        ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
 
     Returns
     -------
@@ -638,8 +640,9 @@ def causet(
         dtype bool.
     ValueError
         A negative `n`, `n` and `density` together, a density not positive and finite, a seed
-        out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a
-        strict partial order.
+        out of range, `density` or a lone `seed` with `matrix`, a `matrix` that is not a
+        strict partial order, or one given with a `spacetime` and `seed` it is not the
+        sprinkle of.
     MemoryError
         A sprinkle too large for the machine (the message gives the bytes it needs).
 

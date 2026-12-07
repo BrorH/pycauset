@@ -17,7 +17,7 @@ The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisso
 * **spacetime** (*MinkowskiDiamond or None*): The region; the 2-D causal diamond by default.
 * **seed** (*int, str or None*): The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed). With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
 * **matrix** (*causal matrix or None*): Build the set from this causal matrix instead (no coordinates): a PyCauset matrix of dtype bool, `pc.causal_matrix(data)` makes one. Its size is the set's; `density` does not apply.
-* **validate** (*bool*): With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric, transitive; O(n^3) bit operations). False trusts it: on a matrix that is not an order the results are not defined (`longest_chain` and `layers` assume transitivity and can return a chain `is_chain` rejects; `links` raises ValueError).
+* **validate** (*bool*): With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric, transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their sprinkle (the coordinates are regenerated from them; O(n^2)). False trusts it: on a matrix that is not an order the results are not defined (`longest_chain` and `layers` assume transitivity and can return a chain `is_chain` rejects; `links` raises ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
 
 ## Returns
 
@@ -26,7 +26,7 @@ The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisso
 ## Raises
 
 * **TypeError**: `n`, `density`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of dtype bool.
-* **ValueError**: A negative `n`, `n` and `density` together, a density not positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, or a `matrix` that is not a strict partial order.
+* **ValueError**: A negative `n`, `n` and `density` together, a density not positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, a `matrix` that is not a strict partial order, or one given with a `spacetime` and `seed` it is not the sprinkle of.
 * **MemoryError**: A sprinkle too large for the machine (the message gives the bytes it needs).
 
 ## Examples

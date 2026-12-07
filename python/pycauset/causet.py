@@ -140,7 +140,8 @@ class CausalSet:
                 related). If provided, sprinkling is skipped; `density` does not apply, and a
                 `seed` needs the `spacetime` it was sprinkled into.
             validate (bool): When True (default), a supplied `matrix` is validated as a
-                strict partial order (reflexive-free, antisymmetric, transitive).
+                strict partial order (reflexive-free, antisymmetric, transitive); given with a
+                `spacetime` and `seed`, it must be their sprinkle instead (one O(n^2) compare).
         """
         # An embedding (coordinates) exists for a sprinkled causet, or for an order given with
         # the spacetime and seed it was sprinkled with (load passes them). A causet made from a
@@ -230,7 +231,17 @@ class CausalSet:
                     f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
                 )
             self._matrix = matrix
-            if validate:
+            if validate and self._embedded:
+                # With its spacetime and seed the matrix must be their sprinkle, or coordinates()
+                # contradicts the order (VERIFY 103). A sprinkle is an order: one O(n^2) compare
+                # replaces the O(n^3) check.
+                sprinkled = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
+                if (sprinkled != matrix).any():
+                    raise ValueError(
+                        "CausalSet(matrix=...): the matrix is not the sprinkle of this spacetime and seed, "
+                        "so coordinates() would contradict its order; pass the matrix alone (no coordinates), "
+                        "or the seed it was sprinkled with")
+            elif validate:
                 validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
         else:
             try:

@@ -4202,3 +4202,24 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   and the Lazy page disagreed on which dtypes give a dense `A +- A.T`: all 15 checked, it is the
   storage tier (unsigned, float16, complex_float16), and uint64 differences; the half `U +- I`
   rows were already triangular.
+- **89, 91, 96 (and 90's signed case)**: structured classes broadcast an assignment's
+  right-hand side through NumPy's `broadcast_to` (the selection's shape: rows x cols, a scalar
+  index dropping its axis, or the paired length), so a length-1 index array pairs, a row
+  broadcasts, and an empty selection checks its right-hand side (shape, and one value through the
+  element rules). Element errors follow NumPy: `inf` into an integer `OverflowError`, `nan`
+  `ValueError`; a NumPy scalar into a signed dtype is range-checked after truncation (and by a
+  complex one's real part), `OverflowError` (it was cast: `int8 M[0, 0] = np.int64(300)` stored
+  44; NumPy raises for signed dtypes, casts for unsigned ones and for 0-d arrays: measured for
+  every integer dtype). A non-finite NumPy float scalar raises for unsigned dtypes too, where
+  NumPy stores a platform-dependent value (0 for uint8): a listed difference. Index errors:
+  mismatched arrays `IndexError` "shape mismatch" (NumPy's), 2-D index arrays and 2-D bool
+  arrays on one axis `IndexError` (were `TypeError`), `np.True_` the bool-scalar message, and a
+  sequence for one element `ValueError` "setting an array element with a sequence" (a bool
+  element took a list's truth value). `BM[0:0, 0:2]` deferred: a BlockMatrix has a block.
+- **103**: `causet(matrix=M, spacetime=st, seed=s)` with `validate` re-sprinkles `st` / `s` and
+  compares (`!=`, `.any()`): a mismatch raises (coordinates() would contradict the order). A
+  sprinkle is an order, so the compare replaces the O(n^3) check: n = 20,000 0.09 s (sprinkle
+  0.044, compare 0.04) where the order check took 12 s. `load` passes `validate=False`.
+- **118 (part)**: the Vector Guide's unit-vector dtype sentence corrected; `1e300 + V` found
+  right; the -0.0 cases (`-0.0 - T`, `T * np.float32(-0.0)`: +0.0 in the empty part, NumPy -0.0)
+  joined to 94's maintainer question.

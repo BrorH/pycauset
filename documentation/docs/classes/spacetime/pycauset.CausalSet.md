@@ -13,7 +13,7 @@ The `CausalSet` class represents a causal set, a discrete partial order. It is t
 *   **spacetime** (*[[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], optional*): the region to sprinkle into. Defaults to the 2D diamond.
 *   **seed** (*int | str, optional*): The random seed: an integer in `[0, 2**64)` (NumPy integers too) or a string. Defaults to a random seed. A float or a bool raises `TypeError`.
 *   **matrix** (*PyCauset matrix of dtype bool, optional*): A pre-existing order (`True` is related), normally a causal matrix (`pc.causal_matrix(data)` makes one; `load()` passes one). If provided, sprinkling is skipped and its size is the set's. A matrix of another dtype raises `TypeError` (its values would be counted as relations: `pc.causal_matrix(M)` takes its non-zeros), and so does anything that is not a PyCauset matrix. `density` does not apply (`ValueError`); a `seed` needs the `spacetime` the matrix was sprinkled into (`ValueError` alone).
-*   **validate** (*bool*): When `True` (default), a supplied `matrix` is validated as a strict partial order.
+*   **validate** (*bool*): When `True` (default), a supplied `matrix` is validated as a strict partial order (O(n³) bit operations); given with a `spacetime` and a `seed`, it must be their sprinkle instead (`ValueError` otherwise: `coordinates()` would contradict the order), an O(n²) compare. `False` trusts it.
 
 A `CausalSet` is not itself a matrix: pass `c.C` to the matrix functions (`pc.eigvalsh(c)` raises
 `TypeError` saying so).

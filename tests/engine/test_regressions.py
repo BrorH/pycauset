@@ -8621,7 +8621,8 @@ def test_a_seed_with_a_matrix_is_not_dropped():
     C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
     with pytest.raises(ValueError, match="spacetime"):
         pc.CausalSet(matrix=C3, seed=5)
-    kept = pc.CausalSet(matrix=C3, seed=5, spacetime=pc.spacetime.MinkowskiDiamond(2))
+    st = pc.spacetime.MinkowskiDiamond(2)
+    kept = pc.CausalSet(matrix=pc.causet(n=3, spacetime=st, seed=5).causal_matrix, seed=5, spacetime=st)
     assert kept.seed == 5
 
 
@@ -9464,7 +9465,7 @@ def test_a_refused_vector_write_changes_nothing():
         v[:] = [1, 2, 300, 4]
     assert np.array_equal(np.asarray(v), np.zeros(4))
     w = pc.vector(np.zeros(4, np.int32))
-    with pytest.raises(ValueError):  # a list converts element by element (an array casts as NumPy's astype)
+    with pytest.raises(OverflowError):  # a list converts element by element (an array casts as NumPy's astype)
         w[:] = [1.5, 2, np.inf, 4]
     assert np.array_equal(np.asarray(w), np.zeros(4))
     u = pc.vector(np.arange(4, dtype=np.int32)) * 2
@@ -11681,3 +11682,120 @@ def test_uint64_with_a_signed_integer_in_vector_products_uses_the_value_bounds()
     big = pc.vector(np.array([2**63, 2**63], dtype=np.uint64))
     with pytest.raises(OverflowError):
         pc.matrix(np.array([[2, 2]], dtype=np.int8)) @ big
+
+
+def test_structured_slice_writes_broadcast_as_numpy():
+    # VERIFY 89 / 91: the structured classes did not broadcast a right-hand side (T[0:2, :] =
+    # np.zeros(4), S[:, :] = np.full(4, 2.0)) nor pair a length-1 index array (T[[0, 1], [3]] =
+    # 0.0), refused an empty selection's valid value (T[0:0, :] = np.zeros(4)) and accepted an
+    # invalid one (int T[[], []] = inf; NumPy OverflowError).
+    def tri(dtype="float64"):
+        T = pc.TriangularMatrix(4, dtype, has_diagonal=True)
+        for i in range(4):
+            for j in range(i, 4):
+                T[i, j] = 1 + i + j
+        return T
+
+    T = tri()
+    ref = pc.to_numpy(T)
+    T[0:2, :] = np.array([0.0, 5.0, 6.0, 7.0])  # each row; (1, 0) is a structural zero
+    ref[0:2, :] = np.array([0.0, 5.0, 6.0, 7.0])
+    assert np.array_equal(pc.to_numpy(T), ref)
+    T = tri()
+    T[[0, 1], [3]] = 0.0
+    assert T[0, 3] == 0.0 and T[1, 3] == 0.0 and T[2, 3] == 6.0
+    S = pc.SymmetricMatrix(4)
+    S[:, :] = np.full(4, 2.0)
+    assert np.array_equal(pc.to_numpy(S), np.full((4, 4), 2.0))
+    T = tri()
+    before = pc.to_numpy(T)
+    T[0:0, :] = np.zeros(4)
+    assert np.array_equal(pc.to_numpy(T), before)
+    with pytest.raises(ValueError):
+        T[0:0, :] = np.zeros(3)  # NumPy: (0, 4) from (3,) does not broadcast
+    with pytest.raises(ValueError):
+        T[0:2, :] = np.zeros(3)
+    with pytest.raises(OverflowError):
+        tri("int32")[[], []] = np.inf
+    # VERIFY 96: an integer element took inf and nan as one ValueError; NumPy's errors differ.
+    M = pc.zeros((2, 2), dtype="int8")
+    # A NumPy float scalar raises too, into unsigned dtypes as well (NumPy stores a
+    # platform-dependent value there); a 0-d array keeps NumPy's unsafe cast.
+    for M in (pc.zeros((2, 2), dtype="int8"), pc.zeros((2, 2), dtype="uint8"),
+              pc.TriangularMatrix(2, "uint64", has_diagonal=True), pc.vector([0, 0], dtype="int32")):
+        key = 0 if isinstance(M, pc.VectorBase) else (0, 0)
+        for value in (float("inf"), -np.inf, np.float32("inf"), np.float16("-inf"), np.longdouble("inf")):
+            with pytest.raises(OverflowError, match="infinity"):
+                M[key] = value
+        for value in (float("nan"), np.float32("nan")):
+            with pytest.raises(ValueError, match="NaN"):
+                M[key] = value
+    M = pc.zeros((2, 2), dtype="int8")
+    with np.errstate(invalid="ignore"):
+        M[0, 0] = np.array(np.inf)
+        assert M[0, 0] == np.array(np.inf).astype(np.int8)
+    # NumPy range-checks a NumPy scalar into a signed dtype (after truncation; a complex one by
+    # its real part) and raises; an unsigned dtype and a 0-d array cast unsafely (VERIFY 90).
+    for M in (pc.zeros((2, 2), dtype="int8"), pc.SymmetricMatrix(2, dtype="int8"), pc.vector([0, 0], dtype="int8")):
+        key = 0 if isinstance(M, pc.VectorBase) else (0, 0)
+        for value in (np.int64(300), np.uint8(200), np.int16(-129), np.float64(128.0), np.complex64(300)):
+            with pytest.raises(OverflowError):
+                M[key] = value
+        M[key] = np.float64(-128.9)
+        assert M[key] == -128
+        with pytest.warns(np.exceptions.ComplexWarning):
+            M[key] = np.complex128(5 + 1j)
+        assert M[key] == 5
+        M[key] = np.array(300)
+        assert M[key] == 44
+    U = pc.zeros((2, 2), dtype="uint8")
+    U[0, 0] = np.int64(300)
+    assert U[0, 0] == 44
+    with pytest.raises(OverflowError):
+        pc.zeros((2, 2), dtype="int64")[0, 0] = np.uint64(2**63)
+
+
+def test_indexing_errors_have_numpys_types():
+    # VERIFY 96: mismatched index arrays raised ValueError (NumPy IndexError "shape mismatch"),
+    # a 2-D index array TypeError (an unsupported index: IndexError, as None and bool scalars),
+    # M[np.True_, 1] the generic message where M[True, 1] names bool scalars, and a vector or
+    # list for one element float()'s TypeError (NumPy: ValueError "setting an array element
+    # with a sequence"; a bool element took the list's truth value).
+    a = np.arange(16.0).reshape(4, 4)
+    for M in (pc.matrix(a), pc.TriangularMatrix(4, "float64", has_diagonal=True), pc.SymmetricMatrix(4)):
+        with pytest.raises(IndexError, match="shape mismatch"):
+            M[[0, 1], [0, 1, 2]]
+        with pytest.raises(IndexError, match="shape mismatch"):
+            M[[0, 1], [0, 1, 2]] = 1.0
+        for key in (np.array([[0, 1], [2, 3]]), (np.array([[0, 1]]), 0), (np.ones((4, 1), bool), 0)):
+            with pytest.raises(IndexError, match="1-D"):
+                M[key]
+        with pytest.raises(IndexError, match="boolean scalar"):
+            M[np.True_, 1]
+        for value in (pc.vector([1.0, 2.0]), pc.vector([1.0]), [1.0], (1.0,), np.array([1.0]), pc.matrix([[1.0]])):
+            with pytest.raises(ValueError, match="sequence"):
+                M[0, 0] = value
+    B = pc.zeros((2, 2), dtype="bool")
+    with pytest.raises(ValueError, match="sequence"):
+        B[0, 0] = [1]
+    v = pc.vector([1.0, 2.0])
+    with pytest.raises(ValueError, match="sequence"):
+        v[0] = [1.0]
+    with pytest.raises(IndexError, match="1-D"):
+        v[np.array([[0, 1]])]
+
+
+def test_a_matrix_with_a_spacetime_and_seed_must_be_their_sprinkle():
+    # VERIFY 103: causet(matrix=M, spacetime=st, seed=s) took a seed that did not make M, and
+    # coordinates() (regenerated from st and s) contradicted the order. With validate it must be
+    # their sprinkle; that compare (O(n^2)) also stands in for the O(n^3) order check.
+    st = pc.spacetime.MinkowskiDiamond(2)
+    M = pc.causet(n=100, spacetime=st, seed=7).causal_matrix
+    c = pc.causet(matrix=M, spacetime=st, seed=7)
+    sprinkled = pc.causet(n=100, spacetime=st, seed=7)
+    assert np.array_equal(pc.to_numpy(c.coordinates()), pc.to_numpy(sprinkled.coordinates()))
+    with pytest.raises(ValueError, match="not the sprinkle"):
+        pc.causet(matrix=M, spacetime=st, seed=8)
+    with pytest.raises(ValueError, match="not the sprinkle"):
+        pc.causet(matrix=M, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=7)
+    pc.causet(matrix=M, spacetime=st, seed=8, validate=False)  # trusted, as documented

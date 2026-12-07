@@ -124,7 +124,8 @@ inline void index_positions(const char* p, py::ssize_t n, py::ssize_t stride, ui
 inline SliceInfo array_slice(py::array arr, uint64_t dim) {
     const char kind = arr.dtype().kind();
     if (kind == 'b') {
-        if (arr.ndim() != 1) throw py::type_error("Boolean index array must be 1D");
+        // IndexError, NumPy's type (its result would have another number of dimensions).
+        if (arr.ndim() != 1) throw py::index_error("a boolean index array on one axis must be 1-D (a 2-D mask indexes the whole matrix)");
         if (static_cast<uint64_t>(arr.shape(0)) != dim) throw py::index_error("Boolean index length must match dimension length");
         const char* p = static_cast<const char*>(arr.data());
         const py::ssize_t n = arr.shape(0), st = arr.strides(0);
@@ -136,7 +137,8 @@ inline SliceInfo array_slice(py::array arr, uint64_t dim) {
     }
     // Only integer arrays index (a float array was truncated), as in NumPy.
     if (kind != 'i' && kind != 'u') throw py::index_error("arrays used as indices must be of integer (or boolean) type");
-    if (arr.ndim() != 1) throw py::type_error("Advanced index array must be 1D");
+    if (arr.ndim() != 1)  // NumPy's result would have one more dimension: select rows, then columns
+        throw py::index_error("index arrays must be 1-D (matrices are 2-D and vectors 1-D; select rows, then columns: M[r][:, c])");
     const char order = arr.dtype().byteorder();
     if (order == '>' || (order == '<' && std::endian::native != std::endian::little)) {
         arr = py::array(arr.attr("astype")(arr.dtype().attr("newbyteorder")("=")));
@@ -240,6 +242,8 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     if (obj.is_none()) {
         throw py::index_error("newaxis (None) would add a dimension: matrices are 2-D and vectors 1-D");
     }
+    if (py::isinstance(obj, PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("bool_"))))  // np.True_, as True
+        throw py::index_error("boolean scalar indices are not supported (use a boolean array of the axis length)");
     throw py::index_error("only integers, slices (`:`), ellipsis (`...`) and integer or boolean arrays are valid indices");
 }
 
@@ -552,7 +556,8 @@ inline uint64_t paired_length(uint64_t len_r, uint64_t len_c) {
     if (len_r == len_c) return len_r;
     if (len_r == 1) return len_c;
     if (len_c == 1) return len_r;
-    throw py::value_error("Row and column index arrays must have the same length or be broadcastable (length 1)");
+    throw py::index_error("shape mismatch: indexing arrays could not be broadcast together with shapes (" +
+                          std::to_string(len_r) + ",) (" + std::to_string(len_c) + ",)");  // NumPy's error
 }
 
 template <typename T>
@@ -780,14 +785,24 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     const auto rows = slice_positions(parsed.rows);
     const auto cols = slice_positions(parsed.cols);
     std::vector<std::pair<uint64_t, uint64_t>> targets;
+    // The selection's shape, NumPy's: two index arrays pair up into one axis (a length-1 array
+    // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy (VERIFY
+    // 89: `T[0:2, :] = np.zeros(4)` and `T[[0, 1], [3]] = 0` raised; dense took them).
+    py::tuple shape;
     if (parsed.rows.is_array && parsed.cols.is_array) {
-        if (rows.size() != cols.size()) throw py::value_error("row and column index arrays must have the same length");
-        for (size_t k = 0; k < rows.size(); ++k) targets.emplace_back(rows[k], cols[k]);
+        const uint64_t len = paired_length(rows.size(), cols.size());
+        for (uint64_t k = 0; k < len; ++k) targets.emplace_back(rows[rows.size() == 1 ? 0 : k], cols[cols.size() == 1 ? 0 : k]);
+        shape = py::make_tuple(len);
     } else {
         for (uint64_t i : rows) for (uint64_t j : cols) targets.emplace_back(i, j);
+        if (parsed.rows.is_scalar && parsed.cols.is_scalar) shape = py::make_tuple();
+        else if (parsed.rows.is_scalar) shape = py::make_tuple(cols.size());
+        else if (parsed.cols.is_scalar) shape = py::make_tuple(rows.size());
+        else shape = py::make_tuple(rows.size(), cols.size());
     }
     // numpy.asarray raises NumPy's own error for a ragged value (ensure returned null).
-    py::array values = py::module_::import("numpy").attr("asarray")(value);
+    py::module_ np = py::module_::import("numpy");
+    py::array values = np.attr("asarray")(value);
     // An array (a NumPy array or scalar, a pycauset matrix or vector) casts as dense assignment
     // casts it: NumPy's unsafe astype with its warnings (a complex array into a real class takes
     // the real part with ComplexWarning; uint8 from int64 wraps). Python values (numbers, lists,
@@ -805,10 +820,20 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
             }
         });
     }
-    py::list flat = values.attr("ravel")().attr("tolist")();
+    // NumPy's broadcast (its ValueError when the shapes do not fit), in the selection's order.
+    py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
     const size_t nvals = py::len(flat);
-    if (nvals != 1 && nvals != targets.size()) {
-        throw py::value_error("cannot broadcast " + std::to_string(nvals) + " values to " + std::to_string(targets.size()) + " elements");
+    // An empty selection writes nothing, but its value still converts (NumPy: `int M[[], []] =
+    // inf` raises OverflowError): the first value through the element rules, on a scratch read.
+    if (targets.empty()) {
+        py::list given = values.attr("ravel")().attr("tolist")();
+        if (py::len(given) > 0) {
+            const py::object first = given[0];
+            pycauset::visit_matrix(mat, [&](auto& typed) {
+                using M = std::decay_t<decltype(typed)>;
+                if constexpr (requires { element_from_py<M>(first); }) (void)element_from_py<M>(first);
+            });
+        }
     }
     // All or nothing, as NumPy: a structural violation (an off-diagonal of a diagonal matrix) or a
     // value that does not convert stopped the loop with the earlier elements already written.

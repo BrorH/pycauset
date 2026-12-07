@@ -296,6 +296,17 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `pc.causet(matrix=M, spacetime=st, seed=s)` checks that `M` is the sprinkle of `st` and `s`
+  (`ValueError` otherwise; `coordinates()`, regenerated from them, contradicted the order), an
+  O(n^2) compare in place of the O(n^3) order check (n = 20,000: 0.1 s, was 12 s).
+- Structured matrices broadcast an assignment's right-hand side as NumPy and dense matrices do
+  (`T[0:2, :] = np.zeros(4)`, `S[:, :] = np.full(4, 2.0)`, `T[ [0, 1], [3] ] = 0.0`; they raised
+  or wrote one row), and an empty selection checks its right-hand side as NumPy does
+  (`T[0:0, :] = np.zeros(4)` was refused, `int T[[], []] = inf` accepted).
+- `inf` into an integer element raises NumPy's `OverflowError` and `nan` its `ValueError` (both
+  were a `ValueError`); a NumPy float scalar raises the same, where an unsigned matrix stored
+  0. A NumPy scalar out of a signed dtype's range raises `OverflowError` as in NumPy
+  (`int8 M[0, 0] = np.int64(300)` stored 44).
 - A uint64 vector with a signed integer matrix (or the reverse) in `@` and `dot` is exact, in
   int64 or uint64 by the value bounds, as matrix @ matrix (it raised "no integer dtype holds both").
 - An int64 / uint64 `sum(axis)` past 64 bits raises `OverflowError: sum: a column sum does not

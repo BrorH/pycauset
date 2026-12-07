@@ -231,9 +231,9 @@ assert M[0, 1] == 2 and sub[0, 0] == 20
   `M[M > 5] = 0` writes them.
 * Vectors take the same keys: `v[1:3]`, `v[::-1]`, `v[ [0, 2] ]`, `v[v > 2]`, `v[...]`.
 * Any use of arrays (alone or mixed with basic) returns a copy with NumPy shape rules; two 1-D
-  array axes must have equal length, or one of them length 1. Index arrays of two or more
-  dimensions (`M[np.ix_(r, c)]`, `M[r[:, None], c]`) raise `TypeError`; select rows, then
-  columns: `M[r][:, c]`.
+  array axes must have equal length, or one of them length 1 (`IndexError` otherwise, as
+  NumPy). Index arrays of two or more dimensions (`M[np.ix_(r, c)]`, `M[r[:, None], c]`) raise
+  `IndexError`; select rows, then columns: `M[r][:, c]`.
 
 ```python
 rows = np.array([0, 1], dtype=int)
@@ -253,7 +253,12 @@ row = M[0, :]            # 1-D (an integer index drops its axis)
 * A single element follows NumPy too: a Python int must fit the dtype (`uint8 M[0, 0] = -1`
   raises `OverflowError`) and a Python complex cannot go into a real matrix (`TypeError`), while a
   NumPy scalar or 0-d array is cast (`np.int64(-1)` stores 255; a complex one keeps its real part,
-  with `ComplexWarning`). Vectors alike.
+  with `ComplexWarning`). Vectors alike. As in NumPy, a NumPy scalar into a signed integer dtype
+  must fit after truncation (`int8 M[0, 0] = np.int64(300)` raises `OverflowError`; a 0-d array
+  stores 44), and `inf` / `nan` into an integer element raise `OverflowError` / `ValueError`.
+* Every class broadcasts the right-hand side (`T[0:2, :] = np.zeros(4)`), pairs a length-1
+  index array with the other (`T[ [0, 1], [3] ] = 0.0`), and checks an empty selection's
+  right-hand side as NumPy does (`T[0:0, :] = np.zeros(3)` raises `ValueError`).
 * Casting RHS arrays triggers `PyCausetDTypeWarning`; narrowing or float→int casts also trigger `PyCausetOverflowRiskWarning`.
 * A symmetric-family matrix (symmetric, antisymmetric, Hermitian, skew-Hermitian) stores one
   value per pair: a block write sets its elements in row order, each also setting its mirror,

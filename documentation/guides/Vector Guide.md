@@ -72,8 +72,9 @@ u = pc.UnitVector(1000, 5)
 print(u[5]) # 1.0
 ```
 
-Storage is O(1) (the size and the index). Arithmetic with a unit vector gives a dense vector
-of the unit vector's dtype.
+Storage is O(1) (the size and the index). Arithmetic with a unit vector gives a dense vector,
+of the dtype the same operation on a dense vector of its dtype gives: `UnitVector(3, 0, "int8")
+* 2` is `int8`, `* 2.5` and `/ 2` are `float64`.
 
 ## Vector Arithmetic
 

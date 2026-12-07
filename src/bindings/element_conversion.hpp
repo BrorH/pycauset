@@ -55,7 +55,11 @@ inline bool is_numpy_scalar_value(const py::object& value) {
 // int must fit, a complex cannot go into a real dtype). A NumPy scalar or 0-d array those rules
 // refuse (np.int64(-1) into uint8, np.complex128 into float64) is cast as NumPy's element
 // assignment casts it: unsafe, with NumPy's ComplexWarning (255; the real part). They raised
-// (VERIFY 90). The refusal is the rare case: the common writes make no NumPy call.
+// (VERIFY 90). Except that NumPy range-checks a scalar (not a 0-d array) into a signed integer
+// dtype, after truncation and by a complex one's real part: np.int64(300) or np.float64(128.0)
+// into int8 raises OverflowError. A non-finite NumPy float scalar into any integer dtype raises
+// as a Python float does (NumPy does for signed dtypes; unsigned ones get a platform-dependent
+// value there). The refusal is the rare case: the common writes make no NumPy call.
 template <typename E>
 E py_to_element(const py::object& value) {
     auto numpy_cast = [&]() -> py::object {
@@ -67,12 +71,36 @@ E py_to_element(const py::object& value) {
             return py::module_::import("numpy").attr("asarray")(value).attr("astype")(dt).attr("item")();
         }
     };
+    constexpr bool integer = std::is_integral_v<E> && !std::is_same_v<E, bool>;
+    // A sequence for one element is NumPy's ValueError (it was float()'s TypeError, and a bool
+    // element took a list's truth value).
+    PyObject* p = value.ptr();
+    if (!PyFloat_Check(p) && !PyLong_Check(p) && !PyComplex_Check(p) &&
+        (PyList_Check(p) || PyTuple_Check(p) || py::isinstance<pycauset::MatrixBase>(value) ||
+         py::isinstance<pycauset::VectorBase>(value) ||
+         (py::isinstance<py::array>(value) && py::reinterpret_borrow<py::array>(value).ndim() > 0))) {
+        throw py::value_error("setting an array element with a sequence.");
+    }
     try {
         return py_to_element_rules<E>(value);
     } catch (const py::error_already_set& e) {
         if (!(e.matches(PyExc_OverflowError) || e.matches(PyExc_TypeError)) || !is_numpy_scalar_value(value)) throw;
+        if constexpr (integer) {
+            if (e.matches(PyExc_OverflowError) && !py::isinstance<py::array>(value)) {
+                if constexpr (std::is_signed_v<E>) throw;
+                const py::handle floating = PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("floating"));
+                if (py::isinstance(value, floating) && !std::isfinite(py_float(value))) throw;
+            }
+        }
     } catch (const py::type_error&) {
         if (!is_numpy_scalar_value(value)) throw;
+        if constexpr (integer && std::is_signed_v<E>) {
+            if (!py::isinstance<py::array>(value)) {
+                const py::handle complexfloating =
+                    PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("complexfloating"));
+                if (py::isinstance(value, complexfloating)) (void)py_to_element_rules<E>(value.attr("real"));
+            }
+        }
     }
     const py::object cast = numpy_cast();
     if (!cast) return py_to_element_rules<E>(value);  // raises again
@@ -92,7 +120,9 @@ E py_to_element_rules(const py::object& value) {
         }
         if (!PyIndex_Check(value.ptr())) {  // floats (Python or NumPy): truncate like NumPy
             const double d = py_float(value);
-            if (!std::isfinite(d)) throw py::value_error("can't assign a non-finite value to an integer matrix");
+            // NumPy's errors: inf does not fit (OverflowError), nan is not a number (ValueError).
+            if (std::isnan(d)) throw py::value_error("cannot convert float NaN to integer");
+            if (std::isinf(d)) throw_overflow("cannot convert float infinity to integer");
             const long double t = std::trunc(static_cast<long double>(d));
             if (t < static_cast<long double>(std::numeric_limits<E>::min()) ||
                 t > static_cast<long double>(std::numeric_limits<E>::max())) {

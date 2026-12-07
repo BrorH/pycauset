@@ -156,13 +156,13 @@ def test_fancy_getitem_keeps_the_dense_view_and_errors():
         pc.matrix(a)[pc.matrix(np.ones((5, 5), dtype=bool))]
     with pytest.raises(IndexError, match="boolean"):
         pc.matrix(a)[pc.matrix(a)]
-    with pytest.raises(ValueError):
+    with pytest.raises(IndexError, match="shape mismatch"):  # NumPy's error
         pc.matrix(a)[[0, 1, 2], [0, 1]]
     with pytest.raises(IndexError):
         pc.matrix(a)[[2**70]]
     with pytest.raises(ValueError):
         pc.matrix(a)[[0, [1]]]  # ragged: NumPy's error
-    with pytest.raises(TypeError):
+    with pytest.raises(IndexError, match="1-D"):
         pc.matrix(a)[np.zeros((2, 2), dtype=np.int64), 0]
 
 

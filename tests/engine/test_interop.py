@@ -229,8 +229,10 @@ def test_paired_index_arrays_on_a_structured_matrix():
     s = pc.symmetric(np.zeros((3, 3)))
     s[np.array([0, 1]), np.array([2, 2])] = np.array([4.0, 5.0])
     np.testing.assert_array_equal(to_np(s)[2, :2], [4.0, 5.0])
-    with pytest.raises(ValueError, match="same length"):
-        s[np.array([0, 1]), np.array([2])] = 1.0
+    s[np.array([0, 1]), np.array([2])] = 1.0  # a length-1 array pairs with the other, as NumPy
+    np.testing.assert_array_equal(to_np(s)[2, :2], [1.0, 1.0])
+    with pytest.raises(IndexError, match="shape mismatch"):
+        s[np.array([0, 1]), np.array([0, 1, 2])] = 1.0
 
 
 def test_eigh():
