@@ -121,6 +121,24 @@ def test_the_closure_product_is_the_same_on_both_routes():
         assert _same(on, off) and log_on == ["io.explicit"]
 
 
+def test_a_piece_above_64_mb_is_read_in_steps_that_join_exactly():
+    # One ReadFile reads at most 64 MB, so a larger piece is read in steps, each placed where the
+    # previous one ended. 30 rows of 40M bits (5 MB a row): the pass splits them into two ranges
+    # of 15 rows (two ranges at most for rows this long), so the second range's 75 MB piece is
+    # read in two steps and starts mid-sector (row 15 at byte 75,000,000). A step placed at the
+    # wrong offset gave other values on that route only (150 MB of storage, ~3 s).
+    with _Explicit():
+        rows, cols = 30, 40_000_000
+        rng = np.random.default_rng(5)
+        bits = np.unpackbits(np.frombuffer(rng.bytes(rows * cols // 8), np.uint8)).view(bool)
+        B = pc.matrix(bits.reshape(rows, cols))
+        del bits
+        v = pc.vector(rng.standard_normal(rows))
+        u = pc.vector(rng.standard_normal(cols))
+        on, off, log_on, _ = _routes(lambda: [np.asarray(v @ B), np.asarray(B @ u)])
+        assert _same(on, off) and log_on == ["io.explicit"]
+
+
 def test_a_fresh_result_is_read_explicitly_right_after_it_was_written():
     # The sprinkle writes rows through the mapping (no write gate): the first explicit scan writes
     # the mapping's dirty pages to the file (flush_for_reads) before its direct reads.

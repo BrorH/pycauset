@@ -12467,6 +12467,23 @@ def test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve():
                         f(M, np.ones((n, 2)))
 
 
+def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
+    """inv raises NumPy's singular error for 0 * I (the factor of an identity is its whole
+    diagonal) and for a diagonal with a zero at any position, the first and the last included.
+    Without the checks inv(0 * I) returned an identity of factor inf (nan for complex)."""
+    n = 5
+    for dt, pdt in (("float64", "float64"), ("int32", "int32"), ("complex128", "complex_float64")):
+        with pytest.raises(np.linalg.LinAlgError, match="singular"):
+            pc.inv(pc.IdentityMatrix(n, dtype=pdt) * 0)
+        for z in range(n):
+            d = np.arange(1, n + 1).astype(dt)
+            d[z] = 0
+            D = pc.diag(d)
+            assert type(D) is pc.DiagonalMatrix
+            with pytest.raises(np.linalg.LinAlgError, match="singular"):
+                pc.inv(D)
+
+
 def test_lstsq_drops_singular_values_below_numpys_cutoff():
     """lstsq's cutoff is NumPy's rcond = eps * max(m, n): a 100 x 2 matrix with singular values
     1 and 1e-14 has rank 1, so x stays O(1) (eps * min(m, n) would keep the small value and give

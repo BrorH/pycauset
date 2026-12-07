@@ -44,17 +44,10 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
    of 19 (the third disk-heavy run in a row: throttling most likely, unconfirmed:
    LibreHardwareMonitor was not running; it needs an elevated start by the maintainer). Rerun
    the width-4 top 10 with temperatures logged if the numbers are to be quoted.
-3. **R1 9(c), queued defects** (one at a time: apply, build, run the suite and the atlas,
-   restore with `git checkout`; a defect that passes is a hole: a test that fails with it):
-   Decompositions.cpp `inverse_compute`: the identity's zero check removed; the diagonal's
-   `if (d[i] == ...)` skipped at i = 0; `is_exactly_symmetric`'s inner loop from `j = i + 2`;
-   `is_exactly_antisymmetric`'s diagonal check removed. ScalarKernels.hpp: `(structural &&
-   nonfinite && dense_out) ? false` never true. By ctest: MemoryGovernor.cpp
-   `read_cgroup_memory` choosing the loosest level, v1's `"total_inactive_file"` read as
-   `"inactive_file"` (expect holes). **Windows-only**: RangeReader.cpp `get`'s prefetch match
-   without `pending_len_ == len`, its resident test `pos + len <= r_.resident` as
-   `pos <= r_.resident`, the >64 MB step loop's `lead` (judge: `test_explicit_reads.py`, with
-   `PYCAUSET_LONG=1` for the 10^6 test).
+3. **R1 9(c)**: the queued defects ran on Windows (LOG.md "batch 12": 8 defects, 4 holes
+   closed, among them a wrong explicit read of pieces above 64 MB). Left for a Linux session
+   (ctest): MemoryGovernor.cpp `read_cgroup_memory` choosing the loosest level, v1's
+   `"total_inactive_file"` read as `"inactive_file"` (expect holes).
 4. Round 18's resume (medium and scale testers), then round 19.
 5. Every open VERIFY row waits on a maintainer answer (§5).
 

@@ -4466,3 +4466,24 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   free 310.6 -> 368.9 GB within seconds, the backing directory empty.
 - **Noted, not R1**: every loop of a long call prints its own progress bar, so a solve prints one
   per pass (and per wave): one bar for the whole solve would need nested progress scopes.
+- **R1 9(c), batch 12 (Windows): the queued defects.** Each applied alone, built, the engine +
+  block-matrix suites and the atlas run (2.5 minutes a defect here), restored with `git checkout`.
+  Caught: the exact symmetry test from the second superdiagonal (`test_interop.py`'s small dense
+  case), ScalarKernels' structural non-finite rule never applied (14 tests). Holes, each closed
+  with a test that fails with the defect: inv's zero check on an identity's factor removed
+  (`inv(0 * I)` returned an identity of factor inf, nan for complex) and the diagonal's zero
+  check skipped at position 0 (one test for both:
+  `test_inverting_a_singular_identity_or_diagonal_raises_at_every_position`); the antisymmetry
+  test's diagonal check removed (a dense antisymmetric matrix with one diagonal element went to
+  the block solver, which did not converge and raised: the residual check held, the choice was
+  wrong; `test_a_matrix_one_element_off_symmetric_or_antisymmetric_takes_the_general_solver`,
+  also the first and last superdiagonal). RangeReader (Windows only): the prefetch match without
+  its length and the resident test as `pos <= resident` are equivalent today (every caller gets
+  exactly the range it prefetched with the same `end_of`; a range across the resident boundary
+  read through the mapping gives the same bytes); the step loop for pieces above 64 MB with
+  `lead = 0` gave wrong products on the explicit route and no test read such a piece (pieces are
+  >= 128 rows, so rows above 512 KB: 2.1-4.2 million elements, or a wide dense bool matrix):
+  `test_a_piece_above_64_mb_is_read_in_steps_that_join_exactly` (30 x 40M bits, two ranges,
+  the second's 75 MB piece mid-sector; 150 MB, ~3 s). Running total: 66 defects (2 in dead code,
+  5 equivalent), 17 holes, each closed with a test. Left for a Linux session (ctest): the cgroup
+  reader's tightest-level choice and its v1 inactive-file key.

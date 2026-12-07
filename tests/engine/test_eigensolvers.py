@@ -51,6 +51,26 @@ def test_arnoldi_nonsymmetric_matches_numpy(rng):
     assert w.dtype == np.complex128
     _assert_same_spectrum(w, _top_k(np.linalg.eigvals(a), 6))
 
+@pytest.mark.parametrize("where", ["first", "last", "diagonal"])
+def test_a_matrix_one_element_off_symmetric_or_antisymmetric_takes_the_general_solver(where, rng):
+    # The solver is chosen by an exact element check: a matrix that is (anti)symmetric except at
+    # one place next to the diagonal, or on the diagonal itself, is general (complex values,
+    # NumPy's eigvals), never one of the symmetric or skew solvers' answers.
+    n = 120
+    b = rng.standard_normal((n, n))
+    for a in (b + b.T, b - b.T):
+        a = a.copy()
+        if where == "diagonal":
+            if np.array_equal(a, a.T):
+                continue  # (a symmetric matrix's diagonal is free)
+            a[n // 2, n // 2] = 1.0
+        else:
+            i = 0 if where == "first" else n - 2
+            a[i, i + 1] += 1.0
+        w = to_np(pc.eigvals_arnoldi(pc.matrix(a), 6, 40, 1e-10))
+        assert w.dtype == np.complex128
+        _assert_same_spectrum(w, _top_k(np.linalg.eigvals(a), 6))
+
 
 @pytest.mark.parametrize("kind", ["C+C.T", "C-C.T"])
 def test_arnoldi_on_causal_matrices(kind):
