@@ -88,10 +88,11 @@ True until the product is computed.
     by the double 0.1 and rounds once, NumPy rounds 0.1 to float32 first (about a fifth of
     the elements differ by one ulp); a Python scalar the dtype cannot hold (rounded to inf or
     to 0) is NumPy's rounded value (`float32 [0, inf] * 1e-50` is `[0, nan]`);
-  * where an intermediate step would overflow or underflow: `(A * 1e10) * 1e-20` is
-    `A * 1e-10`, so 1e300 gives 1e290 where NumPy's first step gives inf (a fold that would
-    itself overflow or underflow is not made: `(M * 1e300) * 1e10` writes `M * 1e300` out
-    first, as NumPy's steps);
+  * chains fold only while every step stays in range: `(A * 1e10) * 1e-20` is `A * 1e-10`
+    (one rounding instead of two), but when the view being scaled reads inf or a value below
+    the normal range (`A * 1e10` of 1e300 reads inf), or the folded factor itself would
+    overflow or underflow (`(M * 1e300) * 1e10`), the view is written out first, as NumPy's
+    steps: `(A * 1e10) * 1e-20` of 1e300 is inf, as in NumPy;
   * for a complex element with an infinite (or nan) component, `A * -1` is a negation
     (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`), and
     `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every

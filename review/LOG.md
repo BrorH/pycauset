@@ -4679,3 +4679,12 @@ finds them without a change.
   PDH's `\Memory\Modified Page List Bytes` (pdh.lib through `#pragma comment`),
   `GetProcessMemoryInfo` (psapi.lib). The Windows machine must run the scale test with the
   balloon, then the 2M run (VERIFY 298 stays open for that).
+- **Round 22's open rows fixed: 296, 297, and 299.**
+  - **296**: an integer product whose dtype rule gives uint64 now takes `int_matmul_exact` when an operand is negative. That is `int64 [[-2^33]] @ [-2^30]`, which is 2^63. The kernel reads int64 rows and sums them with 128-bit checks; it gave a "does not fit" error before.
+  - **297**: a factor applied to a view whose values leave the normal range (`view_leaves_range`) now writes the view out first.
+    - Before, `(M * 1e200) * 1e-200` of 1e200 gave 1e200, while the view itself reads inf.
+    - Lazy Evaluation documented the old fold, `(A * 1e10) * 1e-20` of 1e300 giving 1e290. It changed with the fix: a chain folds only while every step stays in range. The old test's assertion now checks NumPy's inf, and that a fold staying in range still folds.
+    - This makes a view's value independent of whether it was written out: `X * k == X.copy() * k`.
+  - **299**: a bit matrix or a structured integer matrix times a complex64 vector now reads its rows in complex128 through the device and rounds once (`cpu.matvec.bit_complex64`). Before, C was written out as dense complex64.
+  - Each regression test fails on the old engine.
+- **Wheel tests**: `tools/test_wheel.py` now runs `-m "not timed"`. The Wheels failure on b0bfd22 was the fancy-indexing speed ratio on the shared Windows runner.

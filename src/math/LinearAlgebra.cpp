@@ -2023,6 +2023,20 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
             return out;
         }
+        // Causal bits or a structured integer matrix (C + I) times a complex64 vector: the blocked row reader
+        // in complex128 (integer values are exact there), the n results rounded once to complex64
+        // (as the half-precision results below). The general product wrote the matrix out as a
+        // dense complex64 matrix, 8 bytes an element (320 GB at n = 200,000; VERIFY 299).
+        if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY && rows_readable(m) &&
+            (m.get_data_type() == DataType::BIT || (is_int_dtype(m.get_data_type()) && st != Structure::DENSE)) &&
+            m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
+            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
+            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+            auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
+            debug_trace::set_last("cpu.matvec.bit_complex64");
+            return out;
+        }
         // Half-precision results (float16 / complex32), any structure: the same blocked row
         // reader in float64 / complex128, then the n results rounded once to the half type. The
         // general product wrote the matrix out widened first (n x n float32 / complex64):
@@ -2374,6 +2388,66 @@ static E diag_elem_from_int(int128 v) {
 // count (F1.4b).
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas);
 
+// An integer matrix product computed exactly: each element's sum in 128 bits, every product and
+// partial sum checked, stored in `target` (OverflowError past it). b is read whole as int64 (its
+// own size), a a block of rows at a time. O(n k m) 128-bit steps: for the corners the fast
+// kernels cannot take (a uint64 result from negative operands), not for speed.
+static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const MatrixBase& b, DataType target,
+                                                    const std::string& saveas) {
+    if (!rows_readable(a) || !rows_readable(b)) return nullptr;
+    const uint64_t n = a.rows(), k = a.cols(), m = b.cols();
+    std::vector<int64_t> bv(k * m);
+    if (k * m != 0 && !read_rows(b, 0, k, bv.data())) return nullptr;
+    const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
+    auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE, saveas);
+    std::atomic<bool> overflow{false}, unreadable{false};
+    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(k, 1));
+    const uint64_t blocks = (n + block - 1) / block;
+    visit_dtype(target, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            T* o = static_cast<DenseMatrix<T>&>(*out).data();
+            ParallelFor(0, blocks, [&](size_t blk) {
+                const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
+                std::vector<int64_t> av((i1 - i0) * k);
+                if (k != 0 && !read_rows(a, i0, i1, av.data())) {
+                    unreadable = true;
+                    return;
+                }
+                std::vector<int128> acc(m);
+                for (uint64_t i = i0; i < i1 && !overflow.load(std::memory_order_relaxed); ++i) {
+                    std::fill(acc.begin(), acc.end(), int128{0});
+                    for (uint64_t t = 0; t < k; ++t) {
+                        const int64_t raw = av[(i - i0) * k + t];
+                        if (raw == 0) continue;
+                        const int128 x = ua ? int128{static_cast<uint64_t>(raw)} : int128{raw};
+                        const int64_t* brow = bv.data() + t * m;
+                        for (uint64_t j = 0; j < m; ++j) {
+                            const int128 y = ub ? int128{static_cast<uint64_t>(brow[j])} : int128{brow[j]};
+                            int128 p;
+                            if (mul_overflow(x, y, &p) || add_overflow(acc[j], p, &acc[j])) {
+                                overflow = true;
+                                return;
+                            }
+                        }
+                    }
+                    for (uint64_t j = 0; j < m; ++j) {
+                        if (bounded_int_dtype(IntRange{acc[j], acc[j]}, target) != target) {
+                            overflow = true;
+                            return;
+                        }
+                        o[i * m + j] = static_cast<T>(acc[j]);
+                    }
+                }
+            });
+        }
+    });
+    if (unreadable) return nullptr;
+    if (overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    debug_trace::set_last("cpu.matmul.int_exact");
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const MatrixBase& b, DataType r, const std::string& saveas) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (!is_int_dtype(r) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
@@ -2382,9 +2456,13 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
     DataType target = product_int_dtype(*ra, *rb, a.cols(), r);
-    // uint64 (a non-negative product past int64) only from non-negative operands: a negative one
-    // would wrap in the conversion. int64 then, where the kernel raises on an actual overflow.
-    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) target = DataType::INT64;
+    // uint64 (a non-negative product past int64) from a negative operand: the operands cannot be
+    // widened to uint64 (a negative one would wrap), and int64 does not hold the result. Exact in
+    // 128 bits per element ([[-2^33]] @ [[-2^30]] = 2^63 raised "does not fit"; VERIFY 296).
+    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) {
+        if (auto out = int_matmul_exact(a, b, target, saveas)) return out;
+        target = DataType::INT64;  // (not readable as rows: the kernel raises on an actual overflow)
+    }
     if (target == r) return nullptr;  // NumPy's dtype holds it, or already 64-bit: the kernels' check decides
     auto keep = [](const MatrixBase& m) {
         auto c = m.clone();

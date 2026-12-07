@@ -29,8 +29,10 @@ def main() -> int:
     print("pycauset", pc.__version__, "smoke test ok, from", pc.__file__, flush=True)
     if sys.version_info[:2] != SUITE_PYTHON:
         return 0
+    # Not the timed tests (a wall-clock bound against NumPy), as the CI job: on a shared runner
+    # they measure the runner (a fancy-indexing ratio failed so on Windows, 12.4 against 6.2).
     return subprocess.call([sys.executable, "-m", "pytest", "-o", "pythonpath=", "-q", "-p", "no:cacheprovider",
-                            "--tb=short", "-rfEs", "tests/engine", "tests/blockmatrix"], cwd=project)
+                            "--tb=short", "-rfEs", "-m", "not timed", "tests/engine", "tests/blockmatrix"], cwd=project)
 
 
 if __name__ == "__main__":

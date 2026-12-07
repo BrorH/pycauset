@@ -1201,9 +1201,15 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
             const std::complex<double> f = compose_factors(f0, k);
             return !finite_nonzero(f) || std::abs(f) < std::numeric_limits<double>::min();
         };
+        // And when the view itself shows values out of the normal range (its factor takes a stored
+        // value past DBL_MAX / 2 or below DBL_MIN): folding would skip the inf or the 0 the view
+        // reads. M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 gave 1e200 (NumPy inf);
+        // (v * 1e-200) * 1e-200 reads 0, and then * 1e300 gave 1e-100 (VERIFY 297).
         if ((op == ScalarOpKind::Mul && fold_leaves_range(s.kind == ScalarArg::Kind::Complex ? c : c.real())) ||
             (op == ScalarOpKind::TrueDiv && c.imag() == 0.0 && !is_complex_dtype(in) && c.real() != 0.0 &&
-             fold_leaves_range(1.0 / c.real())))
+             fold_leaves_range(1.0 / c.real())) ||
+            ((op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv) && a.get_scalar() != std::complex<double>(1.0, 0.0) &&
+             view_leaves_range(a)))
             return scalar_op(*convert(a, in, Keep::Structure), op, s);
         switch (op) {
             case ScalarOpKind::Mul:

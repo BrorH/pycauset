@@ -10563,8 +10563,11 @@ def test_a_folded_factor_that_would_overflow_writes_the_view_out_first():
     T[0, 0] = 1e-300
     r = (1e300 * T) * 1e10
     assert isinstance(r, pc.TriangularMatrix) and np.asarray(r)[0, 0] == 1e10
-    # The documented fold that avoids an overflow stays.
-    assert np.asarray((pc.matrix(np.array([[1e300]])) * 1e10) * 1e-20)[0, 0] < 1e291
+    # A view that reads inf is written out before the next factor (VERIFY 297): NumPy's inf.
+    with np.errstate(all="ignore"):
+        assert np.asarray((pc.matrix(np.array([[1e300]])) * 1e10) * 1e-20)[0, 0] == np.inf
+    # One that stays in range keeps the fold.
+    assert np.isclose(np.asarray((pc.matrix(np.array([[1e280]])) * 1e10) * 1e-20)[0, 0], 1e270)
 
 
 def test_a_python_scalar_a_half_or_single_dtype_cannot_hold_is_numpys_rounded_value():
@@ -12634,23 +12637,53 @@ def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits()
 def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
     # storage is bounded by its operands' size or half the free memory, whichever is larger; past
-    # it the call raises MemoryError before anything is written. C @ v with a complex64 vector
-    # still writes C out as a dense complex64 matrix (8 bytes an element, VERIFY 299): with no
-    # share of the free memory it is refused, with the default it runs and is right. (The integer
-    # routes this test used first, VERIFY 294, are exact over the stored rows now.)
-    n = 3000
-    C = pc.causet(n=n, seed=1).C
+    # it the call raises MemoryError before anything is written. A float32 triangular matrix times
+    # a complex64 vector still writes the matrix out as dense complex64 (4x its packed storage):
+    # with no share of the free memory it is refused, with the default it runs and is right. (The
+    # routes this test used first are gone: the integer ones, VERIFY 294, are exact over the stored
+    # rows, and bits or integer classes times complex64, VERIFY 299, read their rows.)
+    n = 5000
+    F = pc.causet(n=n, seed=1).C.astype("float32")
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)
     old = pc._native._set_temp_budget_ram_fraction(0.0)
     try:
         with pytest.raises(MemoryError, match="refused"):
-            C @ v
+            F @ v
     finally:
         pc._native._set_temp_budget_ram_fraction(old)
-    want = to_np(C).astype(np.complex128) @ vn.astype(np.complex128)
-    np.testing.assert_allclose(to_np(C @ v), want, rtol=1e-4, atol=1e-3)
+    want = to_np(F).astype(np.complex128) @ vn.astype(np.complex128)
+    np.testing.assert_allclose(to_np(F @ v), want, rtol=1e-4, atol=1e-3)
+
+
+def test_bits_and_integer_classes_times_complex64_read_their_rows():
+    # VERIFY 299: C @ v with a complex64 vector wrote C out as a dense complex64 matrix (8 bytes an
+    # element: 72 MB at n = 3,000, 320 GB at 200,000); (C + I) the same. Now the rows are read in
+    # complex128 (integers exact there) and the n results rounded once: no temporary of the
+    # matrix's size (with no share of the free memory for temporaries it would be refused).
+    n = 3000
+    C = pc.causet(n=n, seed=1).C
+    Cn = to_np(C).astype(np.float64)
+    rng = np.random.default_rng(0)
+    vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
+    v = pc.vector(vn)
+    v128 = vn.astype(np.complex128)
+    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    try:
+        for name, got, want in [
+            ("C @ v", lambda: C @ v, Cn @ v128),
+            ("C.T @ v", lambda: C.T @ v, Cn.T @ v128),
+            ("v @ C", lambda: v @ C, v128 @ Cn),
+            ("(C + I) @ v", lambda: (C + pc.identity(n, dtype="int8")) @ v, (Cn + np.eye(n)) @ v128),
+            ("(3 * C) @ v", lambda: (3 * C) @ v, 3 * Cn @ v128),
+        ]:
+            r = got()
+            assert "complex_float32" in str(r.dtype) or "complex64" in str(r.dtype), name
+            # The exact sum rounded once: within one complex64 rounding of each part.
+            np.testing.assert_allclose(to_np(r), want.astype(np.complex64), rtol=2e-7, atol=1e-6, err_msg=name)
+    finally:
+        pc._native._set_temp_budget_ram_fraction(old)
 
 
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
@@ -12734,3 +12767,48 @@ def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
         assert [int(t) for t in to_np(C.T @ ok)] == want_t
     finally:
         pc._native._set_temp_budget_ram_fraction(old)
+
+
+def test_integer_products_from_negative_operands_reaching_2_63_give_uint64():
+    # VERIFY 296: a product whose bound is [2^63, 2^64) from negative operands ([[-2^33]] @
+    # [[-2^30]] = 2^63) raised "does not fit in output dtype": uint64 needs non-negative operands
+    # to widen them, and int64 does not hold the result. Exact in 128 bits now, uint64 as the
+    # element-wise product gives; past 2^64 it still raises.
+    a = pc.matrix(np.array([[-(2**33)]], dtype=np.int64))
+    b = pc.matrix(np.array([[-(2**30)]], dtype=np.int64))
+    for got in (a @ b, pc.vector(np.array([-(2**33)], dtype=np.int64)) @ b,
+                a @ pc.vector(np.array([-(2**30)], dtype=np.int64))):
+        assert "uint64" in str(got.dtype)
+        assert [int(t) for t in np.asarray(to_np(got)).ravel()] == [2**63]
+    assert "uint64" in str((a * b).dtype)  # the element-wise product agrees
+    m = pc.matrix(np.array([[-(2**33), -(2**33)], [-1, -1]], dtype=np.int64))
+    n = pc.matrix(np.array([[-(2**30), -1], [-(2**30) + 1, -1]], dtype=np.int64))
+    want = [[int(x) for x in row] for row in np.array(to_np(m), dtype=object) @ np.array(to_np(n), dtype=object)]
+    assert want[0][0] == 2**64 - 2**33
+    got = m @ n
+    assert "uint64" in str(got.dtype)
+    assert [[int(x) for x in row] for row in to_np(got)] == want
+    with pytest.raises(OverflowError):
+        pc.matrix(np.array([[-(2**33), -(2**33)]], dtype=np.int64)) @ pc.matrix(
+            np.array([[-(2**31)], [-(2**31)]], dtype=np.int64))
+
+
+def test_folding_a_factor_keeps_the_overflow_and_underflow_the_view_shows():
+    # VERIFY 297: scalar factors fold into one view factor, which skipped what the view reads:
+    # M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 gave 1e200 (NumPy: inf); (v * 1e-200)
+    # * 1e-200 reads 0, then * 1e300 gave 1e-100 (NumPy: 0). A view whose values leave the normal
+    # range is written out before the next factor.
+    import warnings
+
+    m = np.array([[1e200, 2.0], [3.0, 4.0]])
+    M = pc.matrix(m)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        np.testing.assert_array_equal(to_np((M * 1e200) * 1e-200), (m * 1e200) * 1e-200)
+        np.testing.assert_array_equal(to_np((M * 1e200) / 2.0**600), (m * 1e200) / 2.0**600)
+        v = np.array([1.0, 2.0])
+        V = pc.vector(v)
+        np.testing.assert_array_equal(to_np(((V * 1e-200) * 1e-200) * 1e300), ((v * 1e-200) * 1e-200) * 1e300)
+        np.testing.assert_array_equal(to_np(((M * 1e-200) * 1e-200) * 1e300), ((m * 1e-200) * 1e-200) * 1e300)
+        # In range: the chain still folds and is exact.
+        np.testing.assert_array_equal(to_np((M * 2.0) * 0.5), m)
