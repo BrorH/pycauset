@@ -71,7 +71,7 @@ C = pc.causal_matrix(100)
 
 ### Goal
 
-Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results follow the engine's rule, below).
+Represent a large matrix as a 2D grid of child matrices (blocks) without global densification; a grid has one dtype (the engine's promotion over its blocks; a float or complex grid casts its stored blocks to it when built), and block operations compute in it (for float and complex dtypes they agree with the same operations on the assembled matrix; integer results follow the engine's rule, below).
 
 Integer results follow the engine's rule (DType System §5.1): they never wrap, and a block whose values need it evaluates in a wider dtype (int8 blocks of 100: `B + B` is int16, 200). A result's `dtype` is the one its operands' dtypes give until it is evaluated (an element read, `np.asarray`, `pc.save`), then the promotion of its blocks' dtypes, which may be wider (each block's integer dtype is sized by that block's values). An operation with a float32 grid takes such a result in the dtype it had when the operation was created: `(B @ B) + F` with a float32 `F` computes in float32 if `B @ B` was not evaluated yet, in float64 if it was and its blocks are int32 or wider.
 

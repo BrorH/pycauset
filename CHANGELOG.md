@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- A float or complex `BlockMatrix` casts its stored blocks to its dtype when built: a float64 block
+  beside a float32 one made a float32 grid whose element reads, comparisons and slices used the
+  float64 values (`BM[0, 0]` 0.1 where the export has 0.10000000149).
 - Integer results between 2^63 and 2^64 are exact in `uint64` (`int64 [5, 7] + 2**63`, an int64
   dot, outer, sum or product of 2^63, `matrix_power` of path counts up to 2^64): they raised
   `OverflowError`, though Value Bounds says past 64 bits a result is `int64` or `uint64`.

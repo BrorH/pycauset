@@ -29,7 +29,7 @@ Views not offered (structure/dtype/view): .
 
 ## Cells with no kernel trace
 
-Kernels that set no `debug_trace` name (the path is then inferred from the counters alone): sum ×1718, mul_scalar_float ×1636, trace ×1512, getitem ×1512, mul_scalar_complex ×1497, div_scalar ×1447, rdiv_scalar ×1328, export ×1221, save_load ×1195, neg ×1008, add_scalar ×700, radd_scalar ×700, rsub_scalar ×700, det ×671, slogdet ×671, inv ×330, matmul ×75, mul ×70, add ×63, sub ×63, matvec ×63, vecmat ×63, matrix_power ×63, norm ×8.
+Kernels that set no `debug_trace` name (the path is then inferred from the counters alone): sum ×1718, mul_scalar_float ×1636, trace ×1512, getitem ×1512, mul_scalar_complex ×1497, div_scalar ×1447, rdiv_scalar ×1328, export ×1221, save_load ×1195, neg ×1008, add_scalar ×700, radd_scalar ×700, rsub_scalar ×700, det ×671, slogdet ×671, inv ×330, matmul ×75, mul ×70, matvec ×63, vecmat ×63, matrix_power ×63, add ×63, sub ×63, norm ×8.
 
 ## add (elementwise)
 

@@ -129,8 +129,12 @@ operands of an addition; DType System). Every block operation resolves its resul
 from the two grids' dtypes, before evaluation, and each tile casts its leaves to it in the
 engine first, so a block result equals the same operation on the assembled matrices (an int8
 tile beside a float32 one computes in float32). The export (`np.asarray`, `to_numpy`) has the
-grid's dtype. A grid with a matrix-like leaf that has no PyCauset dtype is `"mixed"`, and its
-tiles keep their own operations.
+grid's dtype. In a float or complex grid a stored leaf of another dtype is cast to the grid's
+dtype when the grid is built (`BlockMatrix(...)`), so element reads, comparisons and slices see
+the exported values too (a float64 leaf beside a float32 one is stored as float32); an integer
+grid keeps its leaves' dtypes (each integer dtype holds its values exactly). A grid with a
+matrix-like leaf that has no PyCauset dtype is `"mixed"`, and its tiles keep their own
+operations.
 
 Integer results: the engine chooses an integer result's dtype by its values (DType System
 §5.1), which the block layer does not know before evaluation. A `ThunkBlock`'s dtype is the

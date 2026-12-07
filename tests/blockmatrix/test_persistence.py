@@ -174,9 +174,12 @@ def test_blockmatrix_load_detects_child_replacement_via_payload_uuid(tmp_path: P
 
 
 def test_blockmatrix_save_load_roundtrip_mixed_dtypes(tmp_path: Path):
-    # Mixed leaf dtypes should round-trip per-child.
+    # Mixed leaf dtypes of an integer grid round-trip per child (a float or complex grid casts
+    # its leaves to its dtype on construction: VERIFY 126).
     A = pycauset.matrix([[1, 2], [3, 4]], dtype="int32")
-    B = pycauset.matrix([[1.5, 2.5], [3.5, 4.5]], dtype="float32")
+    B = pycauset.matrix([[1, 2], [3, 4]], dtype="int8")
+    F = BlockMatrix([[A, pycauset.matrix([[1.5, 2.5], [3.5, 4.5]], dtype="float32")]])
+    assert F.dtype == "float64" and all(b.dtype == "float64" for b in F._blocks[0])
 
     M = BlockMatrix([[A, B]])
     p = tmp_path / "bm_mixed.pycauset"

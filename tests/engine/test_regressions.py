@@ -11829,3 +11829,25 @@ def test_a_non_negative_integer_result_past_int64_is_uint64():
         i64(2**62, 1) * -3  # [-3 * 2^62, ...]: int64, and -3 * 2^62 does not fit it
     with pytest.raises(OverflowError):
         i64(2**63 - 1) + 2**63 + 2**63  # past uint64
+
+
+def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
+    # VERIFY 126: a grid of float64 and float32 leaves is float32 (the engine's promotion) and
+    # exported so, but element reads, comparisons and a slice of float64 leaves used each leaf's
+    # own values (BM[0, 0] 0.1 where the grid has 0.10000000149). The leaves are cast on
+    # construction.
+    import warnings
+
+    from pycauset._internal.blockmatrix import BlockMatrix
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        a, b = np.full((2, 2), 0.1), np.full((2, 2), 0.1, np.float32)
+        BM = BlockMatrix([[pc.matrix(a), pc.matrix(b)], [pc.matrix(b), pc.matrix(a)]])
+        X = np.asarray(BM)
+        assert BM.dtype == "float32" and X.dtype == np.float32
+        assert BM[0, 0] == float(np.float32(0.1))
+        assert np.asarray(BM == pc.matrix(X)).all()
+        assert BM[0:2, 0:2].dtype == "float32"
+        C = BlockMatrix([[pc.matrix(a.astype(np.complex128)), pc.matrix(b.astype(np.complex64))]])
+        assert C.dtype == "complex_float32" and C[0, 0] == complex(np.complex64(0.1))

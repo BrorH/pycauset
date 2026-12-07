@@ -47,6 +47,7 @@ def _leaf_operand(x: Any) -> Any:
     return x
 
 
+_FLOAT_DTYPES = {"float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
 _DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16",
            "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
 _INTEGER_DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
@@ -254,6 +255,17 @@ class BlockMatrix:
             raise ValueError("BlockMatrix needs at least one row and one column (its blocks may be empty)")
 
         self._blocks: list[list[Any]] = grid
+        # One dtype for the grid: in a float or complex grid a stored leaf of another dtype is
+        # cast to it, so element reads, comparisons and arithmetic use the values the export
+        # shows (a float64 leaf in a float32 grid read 0.1 where the grid has 0.10000000149;
+        # VERIFY 126). Operation results (thunks) take the grid dtype from their operands.
+        dt = self.dtype
+        if dt in _FLOAT_DTYPES:
+            native = _get_pycauset()._native
+            for row in grid:
+                for c, blk in enumerate(row):
+                    if isinstance(blk, native.MatrixBase) and blk.dtype != dt:
+                        row[c] = blk.astype(dt)
         self._row_partitions: list[int] = [0]
         for h in row_heights:
             self._row_partitions.append(self._row_partitions[-1] + int(h))

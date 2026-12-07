@@ -4231,3 +4231,10 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   effect: a non-negative int64 result whose *estimate* passes 2^63 is uint64 even when its values
   fit int64 (matrix_power of [[2^31 + 1]] squared): flagged for the maintainer. Tests that
   asserted the old raise now assert the exact uint64 values (and raise past uint64).
+- **126**: a float / complex BlockMatrix casts its stored leaves to the grid's dtype on
+  construction (float64 beside float32: the grid is float32, as the engine promotes), so element
+  reads, `==` and a slice of float64 leaves agree with the export; `+` and `@` already did (the
+  tiles cast). Integer grids keep their leaves (their values are exact in each). One persistence
+  test kept per-child dtypes on a float grid: it now uses an integer grid and checks the cast.
+- **Atlas** (add, sub, mul, matmul after 58's oracle change): no wrong cell; ATLAS.md changed only
+  in the order of tied counts.
