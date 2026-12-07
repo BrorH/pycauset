@@ -33,6 +33,10 @@ public:
 
     std::string get_backing_file() const;
     void close();
+    // Whether close() was called: element reads check it, since a structural zero (and an
+    // identity, which stores nothing) reads no storage and would still answer.
+    bool is_closed() const { return closed_; }
+    void require_open() const;  // throws as require_mapper after close()
 
     // --- Tiered Storage Management ---
     
@@ -119,6 +123,7 @@ protected:
                                           const std::string& fallback_prefix);
 
     std::shared_ptr<MemoryMapper> mapper_;
+    bool closed_ = false;
     
     // Metadata members
     pycauset::Structure structure_ = pycauset::Structure::UNKNOWN;

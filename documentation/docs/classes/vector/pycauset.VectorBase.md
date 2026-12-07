@@ -29,7 +29,9 @@ the matrices' (see MatrixBase); NumPy's `np.sum(v)` / `np.mean(v)` use them.
 * `v.get_backing_file()` (also the `backing_file` attribute): `":memory:"` or the file's path;
   `v.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `v.seed`: 0 (the storage's random seed; matrices drawn at random record theirs).
-* `v.close()`: drop this object's hold on the storage now (other views keep it).
+* `v.close()`: drop this object's hold on the storage now (other views keep it). Its
+  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  stores nothing, still takes part in operations.
 * `v.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `v.ndim`: 1 (NumPy's attribute).
 

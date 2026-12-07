@@ -51,7 +51,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   otherwise).
 * `A.hint(pc.MemoryHint.sequential(start, length))`: advice to the operating system on how a
   file-backed object's bytes will be read (read-ahead); values never change.
-* `A.close()`: drop this object's hold on the storage now (other views keep it).
+* `A.close()`: drop this object's hold on the storage now (other views keep it). Its
+  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  stores nothing, still takes part in operations.
 * `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `A.ndim`: 2 (NumPy's attribute).
 

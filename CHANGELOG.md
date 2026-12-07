@@ -24,6 +24,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- A bool matrix or vector (a causal matrix, a CausalSet) pickles as packed bits: 8x smaller
+  (twice the saved file for a triangle). Pickling is documented in Storage and Memory.
 - `svdvals`, `eigvalsh`, `pinv`, `cond`, `matrix_rank` and `norm(M, 2 / -2 / 'nuc')` of a
   `DiagonalMatrix` or `IdentityMatrix` read its diagonal (n = 2049: under 1 ms, 0.8-3.1 s before);
   `pinv` of one is a `DiagonalMatrix`. `norm(M, 1 / -1 / inf / -inf)` reads the matrix once, in
@@ -296,6 +298,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- A closed matrix or vector refuses element reads at its structural zeros too (a closed
+  triangle's empty part, a diagonal's off-diagonal and an identity read 0).
+- A complex matrix cast to int8, int16 or int32 (`astype`, and every view: `2 * Z`, `Z.T`, a
+  window) takes its real part as NumPy and the float casts do: through int64 `nan` and `3e9`
+  into int32 were 0 and -1294967296 (NumPy -2^31).
 - float16 values from double are rounded once, as NumPy (`astype("float16")`, element writes,
   `fill`, a float16 matrix times a Python float): through float32 they were rounded twice, so
   `1 + 2**-11 + 2**-40` was 1.0 (NumPy 1.001; about 50 in 10^6 values).

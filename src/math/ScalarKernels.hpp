@@ -760,8 +760,12 @@ std::unique_ptr<MatrixBase> run_complex_view(const DenseMatrix<In>& m, ScalarOpK
 // views. Only for what has no typed reader below (windows of structured classes, lazy and
 // closure classes); the atlas counts these calls as the `generic` path.
 template <typename R>
-inline R from_logical(std::complex<double> v) {
+inline R from_logical(std::complex<double> v, bool real_source = false) {
     if constexpr (std::is_integral_v<R>) {
+        // A float or complex value into a signed integer: its real part cast directly, as the
+        // typed float kernels and NumPy's astype (through int64, nan or 3e9 into int32 wrapped).
+        if constexpr (std::is_signed_v<R>)
+            if (real_source) return static_cast<R>(v.real());
         return static_cast<R>(static_cast<int64_t>(v.real()));
     } else if constexpr (std::is_floating_point_v<R>) {
         return static_cast<R>(v.real());
@@ -783,8 +787,9 @@ std::unique_ptr<MatrixBase> run_virtual(const MatrixBase& a, ScalarOpKind op, co
         out = std::make_unique<DenseMatrix<R>>(rows, cols, std::string());
     }
     R* dst = out->data();
+    const bool real_source = is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type());
     for_each_block(rows, cols, [&](uint64_t idx, uint64_t i, uint64_t j) {
-        dst[idx] = apply<R>(op, from_logical<R>(a.get_element_as_complex(i, j)), sv);
+        dst[idx] = apply<R>(op, from_logical<R>(a.get_element_as_complex(i, j), real_source), sv);
     });
     return out;
 }
@@ -817,6 +822,14 @@ std::unique_ptr<MatrixBase> narrow_wide(const MatrixBase& wide, ScalarOpKind op,
 template <typename R>
 std::unique_ptr<MatrixBase> run_generic(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if constexpr (std::is_integral_v<R>) {
+        // A float or complex operand into a signed integer: its real part as double, cast
+        // directly (from_logical's rule).
+        if constexpr (std::is_signed_v<R> && !std::is_same_v<R, int64_t>) {
+            if (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())) {
+                if (auto w = read_wide(a, WideKind::Float64)) return narrow_wide<R, double>(*w, op, s);
+                return run_virtual<R>(a, op, s);
+            }
+        }
         if (auto w = read_wide(a, WideKind::Int64)) return narrow_wide<R, int64_t>(*w, op, s);
     } else if constexpr (std::is_floating_point_v<R>) {
         if (auto w = read_wide(a, WideKind::Float64)) return narrow_wide<R, double>(*w, op, s);

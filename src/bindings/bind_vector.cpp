@@ -78,6 +78,7 @@ template <typename V>
 using vec_element_t = typename vec_element<V>::type;
 
 inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
+    v.require_open();  // a unit vector's zeros read no storage
     const DataType dt = v.get_data_type();
     if (is_complex_dtype(dt)) {
         return py::cast(v.get_element_as_complex(i));

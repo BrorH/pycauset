@@ -288,6 +288,15 @@ A[0, 0] = 1.0            # discards it
 d3 = pc.determinant(A)   # computed again, for the new data
 ```
 
+## Pickling (multiprocessing, joblib, `copy.deepcopy`)
+
+Matrices, vectors and causal sets pickle: the values (an explicit copy, so the export ceiling
+does not apply) and the structure class, rebuilt in RAM or a temporary file by the usual rule.
+A bool matrix (a causal matrix) is pickled as packed bits, about twice its saved file (the empty
+half of a triangle is included); other dtypes as their values, a structured class as its dense
+values, so `pc.save` is the smaller form for large structured matrices. An identity or unit
+vector pickles its factor only. A pickle is not a snapshot: it carries no checksum.
+
 ## Metadata-driven “views” (fast operations without rewriting payload)
 
 A **view** is a matrix/vector object that **shares the same payload bytes** as another object, but carries different *metadata* that changes how those bytes are interpreted.

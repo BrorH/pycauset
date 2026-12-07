@@ -50,6 +50,8 @@ def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dt
     stores nothing: its factor and conjugation are pickled as they are (its value, rounded to the
     dtype, times the unit again was not the value: (1e40 * I) of complex64 is inf + 0j, and
     (inf + 0j) * 1 came back inf + nan j, VERIFY 165)."""
+    if isinstance(arr, tuple) and arr[0] == "bits":
+        arr = _np.unpackbits(arr[1], axis=-1, count=arr[2][-1]).astype(_np.bool_).reshape(arr[2])
     # The pickled dtype, not the exported array's: a complex_float16 identity came back complex_float32.
     dt = dtype if dtype is not None else _matrix_api.dtype_or_raise(arr.dtype)
     if structure in ("unit_vector", "identity"):
@@ -83,6 +85,10 @@ def _reduce(self: Any) -> Any:
     # logical values packed as "triangular" kept the empty upper part and lost every value.
     transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
     arr = to_numpy(self.T if transposed else self, allow_huge=True)
+    if arr.dtype == _np.bool_ and structure not in ("identity", "unit_vector"):
+        # Bits, as stored: a causal matrix (or CausalSet) pickled one byte an element, 16x its
+        # saved file (VERIFY 83).
+        arr = ("bits", _np.packbits(arr, axis=-1), arr.shape)
     if structure in ("identity", "unit_vector"):
         factor = complex(self.scalar)
         if factor.imag == 0 and not str(self.dtype).startswith("complex"):

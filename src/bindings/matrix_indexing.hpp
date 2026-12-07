@@ -648,6 +648,7 @@ element_of_t<M> element_from_py(const py::object& value) {
 // Reads one element as the matching Python scalar. Floats and complex go through the
 // view-aware readers (scale factor, conjugation); integers and bits are read exactly.
 inline py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
+    mat.require_open();  // a structural zero reads no storage
     const DataType dt = mat.get_data_type();
     if (is_complex_dtype(dt)) return py::cast(mat.get_element_as_complex(i, j));
     if (is_real_float_dtype(dt)) return py::float_(mat.get_element_as_double(i, j));

@@ -42,6 +42,7 @@ void PersistentObject::close() {
     // it keep it alive.
     mapper_.reset();
     accelerator_.reset();
+    closed_ = true;
 }
 
 void PersistentObject::ensure_unique() {
@@ -195,6 +196,10 @@ MemoryMapper* PersistentObject::require_mapper() {
         throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
     }
     return mapper_.get();
+}
+
+void PersistentObject::require_open() const {
+    if (closed_) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
 }
 
 const MemoryMapper* PersistentObject::require_mapper() const {

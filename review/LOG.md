@@ -4261,3 +4261,24 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   values and the overflow / subnormal edges agree with NumPy; dense astype 3000^2 19.8 ms
   (NumPy 49). float16 + float16 still adds in float32, as NumPy's half arithmetic does.
   The complex_float16 import of float64 / complex128 input goes through complex128 (168's route of 128).
+- **168, route of 6**: a complex operand into int8 / int16 / int32 had no typed kernel and went
+  through `run_generic`'s int64 wide reader, then wrapped: nan, inf and 3e9 into int32 read 0
+  and -1294967296 (NumPy and the float kernels -2^31; int16 24064, NumPy 0). `run_generic` and
+  the virtual reader now cast the real part (Float64 wide) straight to a signed R narrower than
+  int64, the float kernels' rule; uint8 / uint16 follow through int16 / int32. uint32 of
+  out-of-range floats: NumPy gives 1294967296 for -3e9 in arrays of up to 3 elements and
+  2147483648 in longer ones (AVX2), so there is no oracle; PyCauset keeps the int64-wrapped
+  value (documented). uint64 already matched (164). 110's route checked: every float / complex
+  cast of a scaled Hermitian with an inf diagonal agrees with NumPy.
+- **168, closed reads**: `close()` drops the mapper; a structural zero (a triangle's empty part,
+  a diagonal's off-diagonal, an identity, a unit vector) reads no storage, so it still answered.
+  `PersistentObject` keeps a `closed_` flag; `element_get` / `vector_element_get` call
+  `require_open()` (one branch on the fast subscript path). An identity or unit vector still
+  takes part in operations (it stores nothing; documented on MatrixBase / VectorBase).
+  168's route of 132 / 68 (pickle / copy of `UnitVector.conj`): checked, values and zero signs
+  kept; nothing to fix. 168 is closed apart from what 132 / 94 hold.
+- **63**: a half-precision row / column from a same-dtype vector writes since 30's fix; test added.
+- **83**: a bool matrix pickles as packed bits (`np.packbits` per row; `_unpickle` unpacks with
+  the shape): n = 2,000 causal set 4.0 -> 0.5 MB, twice the saved file. The export before the
+  packing is still dense (n^2 bytes transiently); a packed native payload would avoid it.
+  Storage and Memory documents pickling.

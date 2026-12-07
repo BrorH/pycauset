@@ -80,6 +80,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   NumPy's values (`inf`, `nan`) without NumPy's `RuntimeWarning` ("divide by zero encountered"),
   and `np.errstate` / `np.seterr` do not apply. Check results with `np.isfinite` where it
   matters.
+* **`astype` of `nan`, `inf` or an out-of-range float to an integer dtype** gives NumPy's values
+  on x86 (C leaves them undefined; `nan` into int32 is -2^31), a complex value by its real part.
+  One exception: NumPy's uint32 values depend on the array's length (`-3e9` is 1294967296 in
+  an array of up to 3 elements, 2147483648 in a longer one, on x86 with AVX2); PyCauset always gives the first (int64, wrapped).
 * **`inf` or `nan` into an integer element always raises**, as NumPy does for a Python float
   (`OverflowError` for `inf`, `ValueError` for `nan`), for a NumPy float scalar too: NumPy
   raises there for signed dtypes but stores a platform-dependent value for unsigned ones

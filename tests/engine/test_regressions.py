@@ -11931,3 +11931,74 @@ def test_float16_values_are_rounded_once_from_double():
     for f in (lambda: pc.matrix(z, dtype="complex_float16"), lambda: pc.asarray(z, dtype="complex_float16"),
               lambda: pc.vector(z[0], dtype="complex_float16")):
         assert pc.to_numpy(f()).ravel()[0] == complex(want, want)
+
+
+@pytest.mark.parametrize("src", ["complex128", "complex64", "float64"])
+def test_a_float_or_complex_cast_to_a_signed_integer_reads_its_real_part_by_every_route(src):
+    # Route of 6 (VERIFY 168): a complex operand went to int8 / int16 / int32 through int64 and
+    # wrapped (nan, inf and 3e9 into int32 read 0 and -1294967296; the float path and NumPy give
+    # -2^31). Out-of-range values are NumPy's x86 values; NumPy agrees with itself there for the
+    # signed dtypes (not for uint32, whose value depends on the array's length).
+    import warnings
+    v = np.array([[np.inf, 3e9, -np.inf], [0.0, np.nan, -3e9], [0.0, 0.0, 70000.5]]).astype(src)
+    d = pc.matrix(v)
+    t = pc.TriangularMatrix(3, dtype=src, has_diagonal=True)
+    for i in range(3):
+        for j in range(i, 3):
+            t[i, j] = v[i, j]
+    for dt in ("int8", "int16", "int32", "int64", "uint8", "uint16"):
+        for m in (d, (2 * d) * 0.5, t, -t, d.T, d[0:3, 1:3], t[0:2, 0:3]):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                want = np.repeat(pc.to_numpy(m).ravel(), 16).astype(dt)[::16]
+            assert pc.to_numpy(m.astype(dt)).ravel().tolist() == want.tolist(), (dt, m)
+
+
+def test_a_closed_matrix_or_vector_refuses_element_reads_at_its_structural_zeros():
+    # VERIFY 168: after close() a triangle's empty part, a diagonal's off-diagonal and an
+    # identity's elements still read 0 (they read no storage); a stored element raised.
+    ms = [pc.TriangularMatrix(3, dtype="float64", has_diagonal=True), pc.diag(pc.vector([1.0, 2.0, 3.0])),
+          pc.identity(3), pc.identity(3, dtype="int32"), pc.matrix(np.ones((3, 3)))]
+    for m in ms:
+        m.close()
+        for read in (lambda: m[1, 0], lambda: m.get(1, 0), lambda: m[0, 0]):
+            with pytest.raises(ValueError, match="closed"):
+                read()
+    u = pc.UnitVector(3, 1)
+    u.close()
+    for read in (lambda: u[0], lambda: u.get(1)):
+        with pytest.raises(ValueError, match="closed"):
+            read()
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_a_half_precision_row_or_column_takes_a_vector_of_its_dtype(dt):
+    # VERIFY 63 (with 30): a row / column assignment from a same-dtype float16 vector raised.
+    for key, n in ((1, 3), ((slice(None), 1), 3), ((1, slice(0, 2)), 2), ((slice(0, 2), 2), 2)):
+        m = pc.matrix(np.zeros((3, 3)), dtype=dt)
+        v = pc.vector(np.arange(1.0, n + 1), dtype=dt)
+        want = pc.to_numpy(m).copy()
+        m[key] = v
+        want[key] = pc.to_numpy(v)
+        assert np.array_equal(pc.to_numpy(m), want), key
+    t = pc.TriangularMatrix(3, dtype=dt, has_diagonal=True)
+    t[0] = pc.vector([1.0, 2.0, 3.0], dtype=dt)
+    assert pc.to_numpy(t)[0].tolist() == [1, 2, 3]
+
+
+def test_a_bool_matrix_pickles_as_bits():
+    # VERIFY 83: a causal matrix (and a CausalSet) pickled its dense bool export, one byte an
+    # element: 16x the saved file.
+    import pickle
+    c = pc.causet(n=800, seed=3)
+    b = pickle.dumps(c.C)
+    assert len(b) < 800 * 800 / 8 + 4096
+    back = pickle.loads(b)
+    assert type(back) is type(c.C) and np.array_equal(pc.to_numpy(back), pc.to_numpy(c.C))
+    assert len(pickle.dumps(c)) < 800 * 800 / 8 + 8192
+    rng = np.random.default_rng(1)
+    for x in (c.C.T, pc.matrix(rng.random((5, 7)) > 0.5), pc.vector(rng.random(9) > 0.5),
+              pc.vector(rng.random(9) > 0.5).T, pc.matrix(np.zeros((0, 3), bool))):
+        y = pickle.loads(pickle.dumps(x))
+        assert y.shape == x.shape and str(y.dtype) == "bool"
+        assert np.array_equal(pc.to_numpy(y), pc.to_numpy(x))
