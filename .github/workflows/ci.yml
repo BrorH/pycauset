@@ -114,12 +114,15 @@ jobs:
         # into the source tree (F-023). testpaths: tests/engine and tests/blockmatrix.
         # faulthandler_timeout: a test that runs for 4 minutes prints every thread's stack, so
         # a hang is a named test in the log and not only the step's timeout.
-        run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs
+        # `-m "not timed"`: a wall-clock bound needs a machine without other load (the marker's
+        # definition); on the shared runners they failed by turns (a save's fixed cost, the
+        # bool count, the 1 / inf norms). The local gates run them, alone.
+        run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs -m "not timed"
 
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
         env:
           PYCAUSET_LAZY: "0"
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEs tests/engine
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" tests/engine
 
       - name: Benchmark (parity vs NumPy, report-only)
         # Visibility: this reports the numpy_time/pycauset_time
