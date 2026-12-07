@@ -46,10 +46,28 @@ extern "C" {
 }
 #undef PYCAUSET_BLAS_IMPORT
 
+// Every call marks its thread busy for its duration, so a fork or the process's exit waits for
+// it before OpenBLAS stops its worker threads (BlasGuard.cpp; VERIFY 220). Not on Windows.
+#ifndef _WIN32
+void blas_call_begin();
+void blas_call_end();
+struct BlasCall {
+    BlasCall() { blas_call_begin(); }
+    ~BlasCall() { blas_call_end(); }
+    BlasCall(const BlasCall&) = delete;
+    BlasCall& operator=(const BlasCall&) = delete;
+};
+#define PYCAUSET_BLAS_FN(ret, name, params, args) \
+    inline ret name params { const BlasCall blas_call_guard; return PYCAUSET_BLAS_SYMBOL(name) args; }
+#else
 #define PYCAUSET_BLAS_FN(ret, name, params, args) \
     inline ret name params { return PYCAUSET_BLAS_SYMBOL(name) args; }
+#endif
 #include "pycauset/compute/cpu/BlasFunctions.def"
 #undef PYCAUSET_BLAS_FN
 #undef PYCAUSET_BLAS_SYMBOL
+
+// Installs the fork and exit handlers of BlasGuard.cpp (once, when the extension loads).
+void install_blas_guard();
 
 }  // namespace pycauset

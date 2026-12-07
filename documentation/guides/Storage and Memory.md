@@ -120,6 +120,11 @@ parent's in the child). Which objects are file-backed depends on their size and 
 in a forked worker write only into objects it made itself (`A.copy()` first), or use the
 `spawn` start method, which sends copies.
 
+Forking while another thread is inside a PyCauset call is safe: the fork waits for that thread's
+BLAS or LAPACK call in progress to finish first (usually milliseconds; one large product can take seconds).
+(NumPy's OpenBLAS does not: a NumPy solve running in another thread when the process forks
+never returns.)
+
 ## RAM or file: decided when an object is made
 
 Each new matrix or vector is placed once, when it is created: in RAM if it is below the

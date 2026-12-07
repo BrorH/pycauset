@@ -238,6 +238,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatmul.cpp
+    src/compute/cpu/BlasGuard.cpp
     src/compute/cpu/CpuElementwise.cpp
     src/compute/cpu/CpuElementwiseAddInt.cpp
     src/compute/cpu/CpuElementwiseAddFloat.cpp

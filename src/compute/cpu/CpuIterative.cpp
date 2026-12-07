@@ -89,6 +89,10 @@ public:
         } else {
             for (uint64_t i = 0; i < n_; ++i) y_out[i] = y->get_element_as_double(i);
         }
+        // An inf or nan in the matrix: Spectra's Schur step failed with an unrelated message, or
+        // the values came back nan (as the block solver, which checks its products too).
+        if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))
+            throw std::runtime_error("eigvals_arnoldi: a matrix-vector product is not finite (inf or nan in the matrix)");
         if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
     }
     // Whether the first product since the last reset (the solver's A v0) was exactly zero.
@@ -599,6 +603,8 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
+        // As the iterative solvers (their products are checked): Eigen returned nan values.
+        if (!dense.allFinite()) throw std::runtime_error("eigvals_arnoldi: the matrix has an inf or nan element");
         std::vector<std::complex<double>> vals;
         if (symmetric) {
             Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(dense, Eigen::EigenvaluesOnly);

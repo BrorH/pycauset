@@ -11137,3 +11137,77 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
         for s in (p.stdin, p.stdout, p.stderr):
             s.close()
     assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+
+
+_BLAS_IN_A_THREAD = """
+import os, sys, threading, time
+import numpy as np
+import pycauset as pc
+A = pc.matrix(np.random.default_rng(0).standard_normal((600, 600)) + 600 * np.eye(600))
+b = pc.matrix(np.ones((600, 1)))
+stop = False
+def loop(solve):
+    while not stop:
+        pc.solve(A, b) if solve else A @ A
+threads = [threading.Thread(target=loop, args=(i % 2 == 0,), daemon=True) for i in range(3)]
+for t in threads:
+    t.start()
+time.sleep(0.2)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="POSIX fork")
+def test_a_fork_while_another_thread_is_in_blas_does_not_stall_that_thread():
+    # VERIFY 220: OpenBLAS's fork handler stops its worker threads; a BLAS call in flight in
+    # another thread (pc.solve, A @ A) then waited for them forever (NumPy's OpenBLAS does the
+    # same). The engine's calls hold the fork until they are done.
+    import subprocess
+
+    code = _BLAS_IN_A_THREAD + (
+        "for i in range(20):\n"
+        "    pid = os.fork()\n"
+        "    if pid == 0:\n"
+        "        os._exit(0)\n"
+        "    os.waitpid(pid, 0)\n"
+        "    time.sleep(0.01)\n"
+        "stop = True\n"
+        "for t in threads:\n"
+        "    t.join()\n"
+        "print('ok', flush=True)\n"
+    )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    out = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True, timeout=120,
+                         env=env)
+    assert out.stdout.strip() == "ok", out.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends the other threads before unloading OpenBLAS")
+def test_the_interpreter_exits_while_daemon_threads_are_in_blas():
+    # VERIFY 220: at exit OpenBLAS's destructor joined a worker thread still serving a daemon
+    # thread's dgemm, and the process never ended (1 run in 3). The engine waits for its calls
+    # in flight first, and holds new ones.
+    import subprocess
+
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    for _ in range(8):
+        out = subprocess.run([sys.executable, "-c", _BLAS_IN_A_THREAD + "print('exiting', flush=True)\n"],
+                             capture_output=True, text=True, timeout=60, env=env)
+        assert out.returncode == 0 and out.stdout.strip() == "exiting", out.stderr
+
+
+def test_eigvals_arnoldi_raises_for_an_inf_or_nan_element_on_every_route():
+    # VERIFY 191 (part): the dense route of a small problem returned nan values silently (an
+    # antisymmetric or general 3 x 3 with inf), and Arnoldi on a general 300 x 300 one raised
+    # "UpperHessenbergSchur: Schur decomposition failed". The symmetric and antisymmetric
+    # iterative routes already raised: one message family everywhere now.
+    a = np.array([[0, 1.0, 2], [-1, 0, np.inf], [-2, -np.inf, 0]])
+    b = np.random.default_rng(0).standard_normal((300, 300))
+    b = b - b.T
+    b[3, 7], b[7, 3] = np.inf, -np.inf
+    for m in (a, np.triu(np.abs(a)) + np.eye(3), b, np.abs(b) + np.triu(np.ones((300, 300))), np.abs(b)):
+        with pytest.raises(RuntimeError, match="inf or nan"):
+            pc.eigvals_arnoldi(pc.matrix(m), 2)
+    c = np.zeros((300, 300))
+    c[0, 1] = np.nan
+    with pytest.raises(RuntimeError, match="inf or nan"):
+        pc.eigvals_arnoldi(pc.matrix(c + np.diag(np.arange(300.0))), 2)

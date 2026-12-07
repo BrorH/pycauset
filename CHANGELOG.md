@@ -287,6 +287,13 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- Linux: `os.fork()` (or `multiprocessing` with fork) while another thread was in a PyCauset call
+  that uses BLAS (`solve`, a dense `A @ B`, ...) left that call waiting forever, and the
+  interpreter did not exit while a daemon thread was in one: OpenBLAS stops its worker threads
+  before a fork and at exit. A fork and the exit now wait for the BLAS call in progress.
+- Linux / macOS: a killed process left its temporary backing files (`*.pycauset-tmp`, tens of GB
+  for a large causal set) in the backing directory. A temporary file's name is removed once it is
+  mapped, so its space comes back when the process ends, however it ends.
 - `eigvals_arnoldi` of the zero matrix returns zeros (it raised "TridiagEigen: eigen
   decomposition failed" from n = 3); of a triangular, diagonal or identity matrix, its diagonal
   entries exactly (the causal matrix, every eigenvalue 0, gave "converged" values of modulus

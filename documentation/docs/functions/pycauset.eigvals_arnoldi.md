@@ -47,7 +47,7 @@ fails raises RuntimeError.
 
 ## Raises
 
-* **RuntimeError**: No convergence to `tol` (increase m or tol), or a value that failed its residual check; unconverged values are never returned.
+* **RuntimeError**: No convergence to `tol` (increase m or tol), a value that failed its residual check (unconverged values are never returned), or an inf or nan in `a`.
 * **ValueError**: Non-square `a`, k / m below 1, k above n, or `tol` not positive and finite.
 * **TypeError**: A complex matrix, or k / m not an integer.
 

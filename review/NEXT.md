@@ -1,58 +1,48 @@
-# NEXT: start here (written in session 19, 2026-12-06 evening, Windows)
+# NEXT: start here (written in session 20, 2026-12-07 night, Linux cloud VM)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~130 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 18's is 1d7398f.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 19's is f6719d7 (main).
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`).
-3. This file. 4. **`review/VERIFY.md`**: 246 findings with their state. 5. LOG.md, "Session
-   19" and "Session 19, part 2", for the detail.
+3. This file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Session
+   20", for the detail. 6. review/features/BLOCK_EIGENSOLVER.md (the new solver).
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
   last code changes 12-21. **R1 ships when two testing rounds in a row find no wrong result in
-  a core cell.** Rounds 16 and 17 found core wrong values at the edges (inf / nan / overflow
-  meeting structural zeros, rectangular identities, float32 with float64): all fixed. The count
-  starts at round 18, which has not run to the end yet (its first run died with the Claude Code
-  process; §3).
-- **Explicit reads landed** (46ba167e; maintainer: "focus all our attention on that"): the
-  out-of-core scans on Windows read the file with direct overlapped reads instead of through the
-  mapping. n = 10^6: one Pauli-Jordan pass 27.3 -> 14.6 s, row sums 26.8 -> 14.5, chain / layers
-  29.5 -> 22.9; the 12-minute top-10 eigenvalues gain only ~10% on this machine because its NVMe
-  (970 EVO, no heatsink) throttles after ~2 min at 2.5+ GB/s (Out of Core.md, BENCHMARKS.md).
-  Linux keeps the mapped route in R1. Design history: review/features/EXPLICIT_READS.md.
-- **One native module** (library size, the maintainer's side request): the engine is linked into
-  `_pycauset` (an object library), nothing exported but its init function; Windows 5.2 + 19.5 MB
-  -> 13.8 MB. Linux: hidden visibility and a version script; check `nm -D --defined-only` on the
-  first Linux build. A Linux tree with an old `python/pycauset/libpycauset_core.so` must delete it
-  (tools/build.sh does).
-- **CI**: green on 5aa0c051, Wheels included (VERIFY 246: the Linux wheel's GCC 12.2 left a
-  complex64 view's last element unrounded; the wheel now builds with gcc-toolset-13, CI's major
-  version).
+  a core cell.** The count starts at round 18 (paused on Windows: §3).
+- **Session 20's work is on the branch `claude/cool-franklin-vghdt0`, not on main** (the cloud
+  session may push only there). CI runs on main and pull requests only, so **no CI has run on
+  it, and Windows has not compiled it**. Linux: every gate in §7 passes, plus a `-Werror`
+  build with the C++ tests (ctest) in build/ci. Merge it to main (or open a pull request) first.
+- **Block eigensolver built** (R1.md §8, deadline 12-10): `eigvals_arnoldi` of symmetric and
+  antisymmetric input is block Krylov-Schur (CpuIterative.cpp), every value checked with a fresh
+  product (RuntimeError on failure); the lazy closures k (C +- C^T) from 32,768 rows multiply 8
+  vectors per pass (`bit_rows_pass` with a width; bit for bit the single products). Linux VM,
+  n = 600,000 out of core: top 10 in 14 passes / 689 s against 31 products (~1,160 s). In RAM
+  level with Arnoldi. Spectra's Arnoldi stays for non-symmetric input.
+- **247 fixed on Linux / macOS** (temporary files unlinked once mapped); Windows planned in VERIFY.
+- **220 fixed on Linux** (BlasGuard.cpp: fork and exit wait for BLAS calls in flight).
 
 ## 3. Next, in order
-**Tonight: a Linux cloud session (2026-12-06/07).** Windows-only work (explicit reads, n = 10^6 runs,
-round 18's Windows resume) waits for the Windows machine. In this order:
-1. **The block eigensolver** (R1.md §8, 2026-12-06 evening; deadline Thursday 12-10 evening):
-   (a) map `eigvals_arnoldi` end to end (Python entry, binding, CpuIterative.cpp / Spectra, the
-   matvec per class, symmetric detection, residual acceptance, tests and atlas cells) and
-   bit_rows_pass (CpuSolverMatvec.cpp); (b) a NumPy prototype counting block passes to tol 1e-6
-   for the top-k of Pauli-Jordan D = 0.5 * (C - C.T) (4D causets, n = 2,000-30,000; k = 2, 4, 10,
-   20; block 4-16) against today's 31 products: real skew-symmetric block Lanczos with thick
-   restart, and block subspace iteration; (c) a design (review/features/BLOCK_EIGENSOLVER.md) with
-   an adversarial review; (d) if time remains, build it: the solver for symmetric and
-   antisymmetric operators, a block product per class from tested kernels, one kernel "causal
-   bits x b vectors" bit-identical to b single products (summation order kept), residual check
-   per returned value, raising on failure. Spectra stays for non-symmetric input.
-2. **VERIFY 247 (core)**: a killed process leaves its `*.pycauset-tmp` backing files (40-60 GB
-   each at n = 10^6). Linux: unlink after open where the file need not be reopened by name, or a
-   start-up sweep of dead processes' temp files (pid in the name: `causal_matrix_<pid>_<k>`);
-   Windows: FILE_FLAG_DELETE_ON_CLOSE (check against the explicit-read handle, ReOpenFile).
-3. **220 (hang, Linux)**: fork / interpreter exit while another thread is in BLAS.
-4. One-liners left: 201, 191, 219, 224, 185; niche 225, 233, 234, 243, 244. Speed: 218, 189, 190.
-Round 18 (Windows) is paused: five testers and their skeptics done (findings in VERIFY once
-synthesized), the medium and scale testers left; it resumes on the Windows machine.
+On the Windows machine:
+1. **Bring session 20 to main**: merge `claude/cool-franklin-vghdt0` (or a pull request, if the
+   maintainer prefers to look first); build with VS 2022 and VS 18 (CpuSolverMatvec.cpp's
+   `bit_rows_tile<W>`, CpuIterative.cpp's Eigen code, BlasGuard.cpp's `_WIN32` branch); the
+   gates; CI on main (Windows, sanitizers, wheels).
+2. **The block eigensolver at n = 10^6** (explicit reads): top 10 with
+   `pc._native._set_eigen_block_width(8)` and `(4)` against today's 31 products (623-801 s): on
+   the VM 8 won (689 s against 801 for 4); with 20 threads and 3.4 GB/s the balance may differ.
+   Time one 8-wide pass (`pc._native._matrix_block_multiply(D, x)`, x of shape (n, 8)) against
+   `D @ v`. MSVC leaves the w-wide loop in SSE2: if the 8-wide pass costs more than ~1.5 single
+   passes, write it over AVX lanes like `fused_lanes`. Record in BLOCK_EIGENSOLVER.md §6-7.
+3. **247 on Windows**: after mapping, `SetFileInformationByHandle(FileDispositionInfoEx,
+   FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
+   share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
+4. Round 18's resume (medium and scale testers), then round 19.
+5. One-liners left: 201, 191, 219, 224, 185; niche 225, 233, 234, 243, 244. Speed: 218, 189, 190.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
@@ -73,14 +63,18 @@ share delete on Windows: a file a save may replace is read with `fs.open_for_rea
   the drive alone.
 
 ## 5. Questions for the maintainer
+- **Session 20's branch**: merge to main directly, or a pull request to read first?
+- **The block solver in RAM** is level with the Arnoldi one, not faster (n = 100,000: 9.7 s
+  against 8.5 s on the VM); it is for files. Fine for R1?
 - **128** (proposal in VERIFY), **94**, **77**: see their rows. The 58 GB leftover file (§4).
-- Decided this session (R1.md §8): 226 division by zero follows NumPy; 228 complex structural
+- Decided in session 19 (R1.md §8): 226 division by zero follows NumPy; 228 complex structural
   zeros after R1 (absolute zeros then); Ctrl-C with a choice (discard, or keep and continue
   later) after R1; promote shareable causal-set files as a selling point; explicit reads in R1.
 - Advised (not a decision): an M.2 heatsink would let long out-of-core runs keep the ~1.9x.
 
 ## 6. Branch, pushing, the maintainer
-Work on `main`, commit and push to `main`; no pull requests. **Push rarely, in batches.**
+Work on `main`, commit and push to `main`; no pull requests (a cloud session pushes to its
+assigned branch instead, and says so). **Push rarely, in batches.**
 Before a push, look for a sanitizer run in progress: a push cancels it. A prose-only push
 starts no sanitizer run. Look at CI after every push (~6 min; ~35 when a header every unit
 includes changed; Wheels ~12 min, only when the build files change). No PyPI uploads until the
@@ -124,8 +118,8 @@ they run. After a binding change: `tools/gen_stub.py`; after a docstring change:
   are its own; the VM's are `TIMING.md` and "Current numbers".
 
 ## 9. Leads that are not R1 (details in LOG.md, R1.md §7-8)
-A block eigensolver (several vectors per pass: fewer passes over the file, the one lever left
-for long out-of-core runs, which are disk- and heat-bound); explicit reads on Linux; a fast
+Block products for other classes (a thin matmul: dense out-of-core symmetric matrices); explicit
+reads on Linux; a fast
 save through the reader; Ctrl-C with resume; complex structural zeros (228); the real
 skew-symmetric solver; AVX-512 kernels; `diagonal` as a view; the R2 poset builder (Roadmap);
 BlockMatrix beyond experimental; resume after power loss.

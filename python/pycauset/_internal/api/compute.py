@@ -1286,8 +1286,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     Raises
     ------
     RuntimeError
-        No convergence to `tol` (increase m or tol), or a value that failed its residual check;
-        unconverged values are never returned.
+        No convergence to `tol` (increase m or tol), a value that failed its residual check
+        (unconverged values are never returned), or an inf or nan in `a`.
     ValueError
         Non-square `a`, k / m below 1, k above n, or `tol` not positive and finite.
     TypeError

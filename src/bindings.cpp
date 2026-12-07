@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdio>
 
+#include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -93,6 +94,7 @@ PYBIND11_MODULE(_pycauset, m) {
         }
     });
 
+    pycauset::install_blas_guard();  // fork / exit wait for BLAS calls in flight (VERIFY 220)
     pycauset::init_thread_budget();  // the OpenBLAS default (core/ParallelUtils.hpp)
 
     // The base class shells first, so every signature names them: functions bound before a class

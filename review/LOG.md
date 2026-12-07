@@ -4050,3 +4050,17 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   (`MemoryMapper::set_temporary`), `_live_temp_files` lists the live ones (set_backing_dir's
   warning and the storage tests used the directory listing). Test: SIGKILL leaves no file.
   Windows: planned in VERIFY 247 (the POSIX-semantics delete disposition), not compiled.
+- **220 (Linux fixed)**: reproduced both halves (fork while a thread is in `pc.solve`: the fork
+  returns, the solving thread never does; exit with a daemon thread in BLAS: 1 run in 3-4 hangs).
+  gdb: OpenBLAS stops its workers in its fork handler and in its destructor while another
+  thread's call is in flight. NumPy hangs the same way after a fork (5 of 6 runs) and exits fine.
+  `BlasGuard.cpp`: every BLAS wrapper marks its thread busy (per-thread flag); fork and exit wait
+  for no busy thread and hold new calls. Both new tests time out without the guard (checked by a
+  build with the install call commented out). Compiled out on Windows.
+- **191 (part)**: `eigvals_arnoldi` of a matrix with inf / nan returned nan values on the dense
+  route of small problems (an antisymmetric or general 3 x 3) and raised an unrelated Schur
+  failure on Arnoldi's: every route raises "inf or nan" now (Spectra's operator checks its
+  products as the block solver does; the dense route checks the matrix).
+- **CI-equivalent Linux build** (no CI on the branch): `-DPYCAUSET_WERROR=ON -DBUILD_TESTS=ON`
+  with `-Wall -Wextra` in build/ci (googletest 1.14 from apt: the proxy refuses GitHub archives),
+  clean; ctest 5 of 5.

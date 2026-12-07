@@ -96,6 +96,13 @@ file-backed matrices that do not fit in RAM.
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
   idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
   takes ~30 us, the length of a whole parallel loop at n = 1024).
+- **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`): OpenBLAS stops its worker
+  threads before every `fork` and in its destructor at exit, and a call in flight in another
+  thread then waited forever (VERIFY 220; NumPy's OpenBLAS does the same after a fork). Every
+  wrapper in `Blas.hpp` marks its thread busy for the call (a per-thread flag, not a shared
+  counter); a fork, and the exit before OpenBLAS's destructor, wait until no thread is busy and
+  hold new calls (until the fork is done; at exit for good, except on the exiting thread).
+  POSIX only: Windows has no fork and ends the other threads before unloading libraries.
 - **SIMD:** dense float32 / float64 `+ - * /` have AVX2 kernels, chosen at run time
   (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
   `popcount` (AVX-512 VPOPCNTDQ or POPCNT copies). Half-precision storage converts in spans
