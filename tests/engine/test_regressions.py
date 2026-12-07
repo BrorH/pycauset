@@ -12266,3 +12266,39 @@ def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():
         finally:
             pc._native._set_eigen_check_offset(old)
         assert len(pc.eigvals_arnoldi(pc.matrix(sym), 4)) == 4
+
+
+def test_an_integer_product_range_takes_the_product_of_two_negative_lows():
+    # R1 9(c): the value-bounds product without lo * lo passed the suite (every case had a
+    # non-negative or symmetric range). Both operands in [-3.5 2^30, -2^30]: the products reach
+    # 1.53 2^63, so the result is uint64 (int64 would wrap or raise).
+    a = np.array([[-3758096384, -1073741824]], dtype=np.int64)
+    want = [int(x) ** 2 for x in a[0]]
+    for got in (pc.matrix(a) * pc.matrix(a), pc.vector(a[0]) * pc.vector(a[0])):
+        assert got.dtype == "uint64"
+        assert [int(x) for x in np.asarray(got).ravel()] == want
+    assert int(pc.dot(pc.vector(a[0]), pc.vector(a[0]))) == sum(want)
+
+
+def test_a_bit_column_broadcast_against_a_wide_bit_matrix_keeps_its_padding_clear():
+    # R1 9(c): a column of bits repeated across 70 columns fills whole words; without clearing
+    # the last word's padding the suite passed: the element readers mask it, a product of two
+    # bit matrices (a popcount over whole words) does not.
+    rng = np.random.default_rng(2)
+    b = rng.random((5, 70)) < 0.3
+    for col in (np.ones((5, 1), bool), np.array([[True], [False], [True], [True], [False]])):
+        for op in ("__or__", "__and__", "__xor__"):
+            want = getattr(b, op)(col)
+            got = getattr(pc.matrix(b), op)(pc.matrix(col))
+            assert np.array_equal(np.asarray(got), want), op
+            assert int(got.sum()) == int(want.sum()), op
+            assert int((~got).sum()) == int((~want).sum()), op
+            assert bool(got.all()) == bool(want.all()) and bool(got.any()) == bool(want.any()), op
+            assert np.array_equal(np.asarray(got.sum(axis=1)), want.sum(axis=1)), op
+            ones = np.ones((70, 1))
+            assert np.array_equal(np.asarray(got @ pc.matrix(ones)), want @ ones), op
+            # Bits times bits counts whole words: padding bits counted as set.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
+                gram = np.asarray(got @ got.T)
+            assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64)), op

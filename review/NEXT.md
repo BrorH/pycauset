@@ -32,6 +32,9 @@ file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Sess
 - **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 63, 83,
   90, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244; 117 / 151 / 224 / 56 by
   docs. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b). Atlas: no wrong cell.
+- **R1 9(c) started on Linux**: deliberate one-line defects, each built and run against the
+  suite: tonight's kernels (11, 5 holes), older kernels (8, 2 holes: a bit column's broadcast
+  padding broke bits @ bits); every hole closed with a test (LOG.md). More batches welcome.
 
 ## 3. Next, in order
 On the Windows machine:

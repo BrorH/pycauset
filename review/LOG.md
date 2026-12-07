@@ -4350,3 +4350,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   `test_the_eigensolvers_fresh_residual_check_raises_when_it_fails` (through a test hook,
   `_set_eigen_check_offset`: the check multiplies by A + offset I).
   Rerun of the five with the new tests: each caught by its test.
+- **R1 9(c), batch 2: older kernels.** Eight defects: the LU pivots' parity and permutation,
+  the float min / max nan test, the links' word carry, the layers' row union, the flipped
+  comparison for a scalar on the left: caught. **Survived, now closed:** the value-bounds
+  product without lo * lo (every test range was non-negative or symmetric:
+  `test_an_integer_product_range_takes_the_product_of_two_negative_lows`, int64 operands in
+  [-3.5 2^30, -2^30] whose squares are uint64); a bit column broadcast across 70 columns
+  leaving its last word's padding set (`B | col`): every element reader masks the padding, but
+  bits @ bits counts whole words, and `g @ g.T` was wrong
+  (`test_a_bit_column_broadcast_against_a_wide_bit_matrix_keeps_its_padding_clear`; found by
+  probing twenty readers with the defect built).
