@@ -89,6 +89,10 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   NumPy's `-0.0` there (`(-D)[0, 1]`, `D * -2.5`), and its copy (`.copy()`, `pc.materialize`)
   `+0.0`, since the class stores no value there. Values are equal; only `np.signbit`, `1 / x`
   or `copysign` tell (`N / (-D)` has `-inf` where `N / (-D).copy()` has `inf`).
+* **Chained factors fold into one**: `-(2 * v)` is `v` under the factor -2, so with `v = -0.5j`
+  (stored `-0.0 - 0.5j`) it reads `(-2) * (-0.0) = +0.0` in its real part, `0.0 + 1j`; NumPy
+  goes step by step, `2 * v` is `0.0 - 1j` (its complex product `-0.0 + 0.0`) and the negation
+  `-0.0 + 1j`. Values are equal; only `np.signbit` and `1 / x` tell.
 * **Results never share writes with their operands**: `pc.diagonal(A)` is a copy, and writing
   into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
 

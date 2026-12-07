@@ -4132,3 +4132,7 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   0 * inf = nan, then packed it antisymmetric. A Hermitian-kind view (factor, conjugation) into
   a real dtype is now written out in its own dtype first (the packed copy applies 24b), then
   cast; the same values as `.copy().astype`.
+- **234 (rest)**: `H / 3` of a Hermitian (skew-Hermitian) matrix was dense in its own dtype:
+  the symmetric-family branch of the scalar kernels kept the class for real sources only. A
+  plain Hermitian-kind source under a finite real scalar (`*`, `/`, and `+` / `-` for a
+  Hermitian) keeps its kind: one pass over the stored values; bit for bit the dense route.

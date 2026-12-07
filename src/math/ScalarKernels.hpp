@@ -464,6 +464,38 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     constexpr bool real_case = !(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
                                !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
                                  std::is_same_v<In, complex_half>);
+    // A plain Hermitian / skew-Hermitian source under a finite real scalar: the same kind (x * s,
+    // x / s of every stored value; + and - keep a Hermitian's diagonal real too). A complex
+    // factor would not (H * 1j is skew-Hermitian, H * (1 + 1j) has no structure), nor an
+    // infinite one (24b: the diagonal's structural part stays 0, which the stored op does not
+    // give). H / 3 was dense (VERIFY 234).
+    if constexpr (is_symmetric_src_v<Src> && std::is_same_v<R, In> &&
+                  (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>)) {
+        const Structure hk = a.get_structure();
+        const std::complex<double> k = s.as_complex();
+        const bool herm = hk == Structure::HERMITIAN, skew = hk == Structure::SKEW_HERMITIAN;
+        const bool real_finite = k.imag() == 0.0 && std::isfinite(k.real());
+        const bool op_kind = op == ScalarOpKind::Mul || (op == ScalarOpKind::TrueDiv && k.real() != 0.0) ||
+                             (herm && (op == ScalarOpKind::Add || op == ScalarOpKind::Sub || op == ScalarOpKind::RSub));
+        const bool plain_src = !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() &&
+                               !a.is_transposed();
+        if (keep_structure && (herm || skew) && real_finite && op_kind && plain_src) {
+            std::unique_ptr<SymmetricMatrix<R>> out;
+            {
+                UninitializedStorage u;  // every byte is written below
+                out = std::make_unique<SymmetricMatrix<R>>(rows, std::string(), hk);
+            }
+            const size_t bytes = out->require_mapper()->get_data_size();
+            if (src.require_mapper()->get_data_size() == bytes) {
+                const In* x = src.data();
+                R* z = out->data();
+                ParallelForRange(0, bytes / sizeof(R), [&](size_t k0, size_t k1) {
+                    apply_span<R, In>(op, x + k0, z + k0, k1 - k0, sv, 1, 1.0);
+                });
+                return out;
+            }
+        }
+    }
     if constexpr (is_symmetric_src_v<Src>) if (keep_structure && (real_case || a.get_structure() == Structure::SYMMETRIC ||
                                                                   a.get_structure() == Structure::ANTISYMMETRIC)) {
         const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;

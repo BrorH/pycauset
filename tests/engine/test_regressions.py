@@ -11477,3 +11477,27 @@ def test_a_scaled_skew_hermitian_view_casts_to_a_real_dtype():
             assert isinstance(r, pc.AntiSymmetricMatrix), type(r).__name__
             np.testing.assert_array_equal(pc.to_numpy(r), pc.to_numpy(want.astype(dt)))
             assert (np.diagonal(pc.to_numpy(r)) == 0).all()
+
+
+def test_a_hermitian_matrix_keeps_its_kind_under_a_finite_real_scalar():
+    # VERIFY 234 (rest): H / 3 of a HermitianMatrix (and a skew-Hermitian one) was a DenseMatrix:
+    # complex division is not a view, and the kernels kept the symmetric family's class for real
+    # sources only. A finite real scalar keeps the kind (+ and - too for a Hermitian); a complex
+    # or infinite one does not. Values bit for bit the dense route's.
+    rng = np.random.default_rng(9)
+    for dt in ("complex128", "complex64"):
+        H = pc.HermitianMatrix(4, dtype=dt)
+        K = pc.SkewHermitianMatrix(4, dtype=dt)
+        for i in range(4):
+            for j in range(i, 4):
+                z = complex(*rng.standard_normal(2))
+                H[i, j] = z.real if i == j else z
+                K[i, j] = 1j * z.imag if i == j else z
+        cases = [(H, lambda X: X / 3, pc.HermitianMatrix), (H, lambda X: X / np.float32(0.1), pc.HermitianMatrix),
+                 (H, lambda X: X + 1, pc.HermitianMatrix), (H, lambda X: 1 - X, pc.HermitianMatrix),
+                 (K, lambda X: X / 3, pc.SkewHermitianMatrix), (H, lambda X: X / 1j, pc.DenseMatrix),
+                 (H, lambda X: X / np.inf, pc.DenseMatrix), (K, lambda X: X + 1, pc.DenseMatrix)]
+        for M, f, cls in cases:
+            r = f(M)
+            assert type(r) is cls, (dt, type(r).__name__, cls.__name__)
+            np.testing.assert_array_equal(pc.to_numpy(r), pc.to_numpy(f(pc.matrix(pc.to_numpy(M)))))

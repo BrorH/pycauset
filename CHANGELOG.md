@@ -31,7 +31,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - A complex structured matrix keeps its class under a scalar that narrows it to complex64
   (`np.float32(2) * D` of a complex128 `DiagonalMatrix`, `(2 * T) * np.float32(3)`), and a
   complex `DiagonalMatrix` / `IdentityMatrix` divided by a scalar stays diagonal (both were
-  `DenseMatrix`).
+  `DenseMatrix`); a `HermitianMatrix` / `SkewHermitianMatrix` divided by a real scalar keeps its kind.
 - `bool + bool` and `bool - bool` (int8 counts) are 4x faster (n = 4000 on one thread: 17 -> 4 ms).
 - The Windows binaries are under a fifth of their size (the core library and the extension, 65
   and 12 MB, are now one module of 13.8 MB) and a clean build takes under half the time: a
