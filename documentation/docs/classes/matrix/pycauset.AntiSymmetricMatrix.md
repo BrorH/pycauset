@@ -9,6 +9,9 @@ triangle (`n(n+1)/2` elements, the diagonal as zeros); writing `A[i, j]` also se
 For the same reason an integer matrix refuses its dtype's most negative value (-128 in int8, whose
 negative is not an int8): writing it, or building from data holding it with
 [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]], raises `OverflowError`.
+A cast into an integer dtype (`A.astype("int8")`) that reaches that value is a `DenseMatrix` with
+NumPy's values (`astype` wraps 128 to -128 on both sides); every other integer cast keeps the
+class.
 The Pauli–Jordan operator is antisymmetric; its spectrum is computed by
 [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]. See also
 [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]].

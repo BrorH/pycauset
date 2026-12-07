@@ -12161,3 +12161,25 @@ def test_openblas_never_gets_more_threads_than_physical_cores():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             pc.set_num_threads(before)
+
+
+def test_an_integer_cast_reaching_the_most_negative_value_leaves_the_antisymmetric_class():
+    # VERIFY 22 / 201: an integer cast keeps antisymmetry except where it reaches the dtype's most
+    # negative value, which has no mirror: the result is dense with NumPy's values, and its
+    # negation reads them (the class kept -128 on both sides and -r read the mirror as +2^31).
+    cases = [
+        (np.array([[0, -128, 3], [128, 0, -5], [-3, 5, 0]], dtype=np.int16), "int8"),
+        (np.array([[0, 384], [-384, 0]], dtype=np.int16), "int8"),
+        (np.array([[0, -2**31], [2**31, 0]], dtype=np.int64), "int32"),
+        (np.array([[0, 128.0], [-128.0, 0]]), "int8"),
+    ]
+    for src, dt in cases:
+        r = pc.antisymmetric(src).astype(dt)
+        want = src.astype(dt)
+        assert type(r).__name__ == "DenseMatrix", (src.dtype, dt)
+        assert np.array_equal(np.asarray(r), want)
+        assert np.array_equal(np.asarray(-r), -want.astype(np.int64))
+    # A cast that stays clear of it keeps the class.
+    kept = pc.antisymmetric(np.array([[0, 127], [-127, 0]], dtype=np.int16)).astype("int8")
+    assert type(kept).__name__ == "AntiSymmetricMatrix"
+    assert np.array_equal(np.asarray(kept), [[0, 127], [-127, 0]])

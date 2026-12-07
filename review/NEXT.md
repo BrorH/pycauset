@@ -25,19 +25,20 @@ file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Sess
   level with Arnoldi. Spectra's Arnoldi stays for non-symmetric input.
 - **247 fixed on Linux / macOS** (temp files unlinked once mapped; Windows planned in VERIFY);
   **220 fixed on Linux** (BlasGuard.cpp: fork and exit wait for BLAS calls in flight).
-- **Also fixed tonight** (each with its regression test): 189 (`norm` 1 / inf in parallel), 190
-  (spectral functions of a diagonal / identity from its diagonal), 218 (bool +- bool 4x), 234
-  (complex structured classes kept under narrowing scalars and division), 90 (array and NumPy-
-  scalar assignment cast as NumPy in every class), 185 (rest: `UnitVector.conj` signed zeros),
-  191 (scaled identity powers keep their class), 225 / 243 / 244 (half products), parts of 201
-  (two casts; sum digits to §5); 233 found fixed by 239. Complex-infinity one-liners of 191 /
-  219 deferred (R1.md §8, 24b). Atlas regenerated: no wrong cell (LOG).
+- **Speed 59-62 fixed**: 59 OpenBLAS never above the physical cores, an explicit count too (qr
+  n = 1500 on 16 threads 6.6 s -> 0.17 s; to confirm with 19-20 threads on the 10-core machine);
+  60 integer matmul past 2^53 by split dgemms (int64 n = 1537 52 s -> 0.27 s); 61 diagonal x any
+  class scales rows / columns (n = 4000 470 -> 27 ms); 62 slices one strided copy (340 -> 23 ms).
+- **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 63, 83,
+  90, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244; 117 / 151 / 224 / 56 by
+  docs. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b). Atlas: no wrong cell.
 
 ## 3. Next, in order
 On the Windows machine:
 1. **Bring session 20 to main**: merge `claude/cool-franklin-vghdt0` (or a pull request, if the
    maintainer prefers to look first); build with VS 2022 and VS 18 (CpuSolverMatvec.cpp's
    `bit_rows_tile<W>`, CpuIterative.cpp's Eigen code, BlasGuard.cpp's `_WIN32` branch,
+   CpuMatmul.cpp's split dgemms (`pycauset::int128`), LinearAlgebra.cpp's `diag_dense_*`,
    ScalarKernels.hpp's complex diagonal sources); the gates; CI on main (Windows, sanitizers).
 2. **The block eigensolver at n = 10^6** (explicit reads): top 10 with
    `pc._native._set_eigen_block_width(8)` and `(4)` against today's 31 products (623-801 s): on
@@ -49,16 +50,15 @@ On the Windows machine:
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
 4. Round 18's resume (medium and scale testers), then round 19.
-5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (a signed zero,
-   documented), 224 (thread-count last bits). No speed item open.
+5. Every open VERIFY row waits on a maintainer answer (§5: the zero signs of 94 / 132 / 118 /
+   179 / 219; 201's sum digits). No speed item open (59 to confirm on the 10-core machine).
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
 -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/win_msvc`, copy the .pyd / .dll into
 python/pycauset (one module: no core DLL any more). VS 18: the same into build/win_msvc18
-(compile only). Known Windows items: the flaky element-access timing test, inv's slowdown
-under the reserve. Python's `open()` does not
-share delete on Windows: a file a save may replace is read with `fs.open_for_read`.
+(compile only). Known: the flaky element-access timing test, inv's slowdown under the
+reserve. Python's `open()` does not share delete on Windows: a file a save may replace is read with `fs.open_for_read`.
 - **Processes started from the Claude app that write to %LOCALAPPDATA%** land in the app's
   redirected folder (`...\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local`): a 58.2 GB
   `pycauset_exp\c1e6.bits` from 12-03 is there, not deleted (the maintainer's call). Put scale

@@ -668,6 +668,38 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
     return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1), keep == Keep::Structure);
 }
 
+// Whether an antisymmetric integer matrix stores its dtype's most negative value, which has no
+// mirror (-(-128) is not an int8). An integer cast keeps antisymmetry otherwise (it is modular:
+// cast(-x) = -cast(x) whenever cast(x) is not the most negative value), and that value is where
+// it breaks: an int16 antisymmetric matrix holding 128 cast to int8 stored -128 on both sides,
+// and the widening negation -r read the stored value's mirror as +2^31 (VERIFY 22, 201).
+template <typename T>
+bool stores_lowest(const SymmetricMatrix<T>& m) {
+    constexpr T lowest = std::numeric_limits<T>::min();
+    const uint64_t n = m.rows();
+    const auto* base = static_cast<const uint8_t*>(m.require_mapper()->get_data());
+    std::atomic<bool> found{false};
+    ParallelFor(0, n, [&](size_t i) {
+        const T* row = reinterpret_cast<const T*>(base + m.get_row_offset(i));  // row[k] is (i, i + k)
+        unsigned hit = 0;  // no early exit: the loop vectorises
+        for (uint64_t k = 0; k < n - i; ++k) hit |= static_cast<unsigned>(row[k] == lowest);
+        if (hit) found.store(true, std::memory_order_relaxed);
+    });
+    return found.load();
+}
+
+static bool antisymmetric_stores_lowest(const MatrixBase& m) {
+    if (m.get_structure() != Structure::ANTISYMMETRIC) return false;
+    bool found = false;
+    visit_dtype(m.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && std::is_signed_v<T> && !std::is_same_v<T, bool>) {
+            if (const auto* p = dynamic_cast<const SymmetricMatrix<T>*>(&m)) found = stores_lowest<T>(*p);
+        }
+    });
+    return found;
+}
+
 // Keep::Structure keeps the class of a packed source (a triangle, the symmetric family, a
 // diagonal; not a window, whose values need not have it, nor an identity, which stores nothing).
 // The conversions above without a typed structured kernel wrote it out dense: every
@@ -729,6 +761,9 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
                                dt == DataType::BIT || is_offered(source_st, dt);
     auto out = convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
     const DataType in = a.get_data_type();
+    // An integer cast that reached the most negative value: the class cannot hold it, the values
+    // (NumPy's: the value on both sides) are written out dense.
+    if (out && dt != in && antisymmetric_stores_lowest(*out)) return write_out(*out);
     Structure st = source_st;
     if (!is_complex_dtype(dt) && st == Structure::HERMITIAN) st = Structure::SYMMETRIC;
     if (!is_complex_dtype(dt) && st == Structure::SKEW_HERMITIAN) st = Structure::ANTISYMMETRIC;

@@ -4326,3 +4326,9 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   cores (the default did already); `threads_limited` had no other user and is removed. Now 8 / 16:
   0.18 / 0.17 s (NumPy 0.21). The pool keeps the count. The maintainer's 19-20-thread case on
   the 10-core CPU is the same cap (16 there was fast; 10 is the default): to confirm there.
+- **22 / 201 (rest)**: an integer cast of an antisymmetric matrix that reaches the dtype's most
+  negative value (int16 128 -> int8 -128) kept the class holding a value without a mirror; `-r`
+  of the int32 case read the mirror as +2^31 (NumPy's values are -2^31 on both sides). An integer
+  cast is modular, so it keeps antisymmetry everywhere but at that value: `convert` scans the
+  result's stored triangle (`stores_lowest`, parallel, rows of the packed storage) and writes it
+  out dense when it is there. AntiSymmetricMatrix's page says so.
