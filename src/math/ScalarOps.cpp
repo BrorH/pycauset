@@ -972,6 +972,17 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
         const auto ra = int_range(a);
         if (!ra || ra->hi > kInt64Top) storage_tier_overflow(what);
     }
+    // A structured float16 view under a negative factor keeps its sign as a view: its empty part
+    // reads -0.0, so a quotient by it is -inf there, as NumPy's (np.uint16(2) / (-D) gave +inf;
+    // VERIFY 179); convert folds the factor into a +0.0 empty part. -a is converted (its values
+    // -f x rounded on the view, the negation of f x's: rounding is symmetric), then the factor -1.
+    const std::complex<double> f = a.get_scalar();
+    if (a.get_data_type() == DataType::FLOAT16 && f.imag() == 0.0 && std::signbit(f.real()) && std::isfinite(f.real()) &&
+        a.get_structure() != Structure::DENSE && a.get_structure() != Structure::IDENTITY && !a.is_subview()) {
+        auto w = convert(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
+        w->set_scalar(-1.0);
+        return w;
+    }
     return convert(a, compute_dtype(a.get_data_type()), Keep::Structure);
 }
 
@@ -1245,7 +1256,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // 198). The operand in its compute dtype first (exact), class kept.
     if ((in == DataType::FLOAT16 || in == DataType::COMPLEX_FLOAT16) && a.get_structure() != Structure::DENSE &&
         a.get_structure() != Structure::IDENTITY && !a.is_subview())
-        return run_exact(*convert(a, compute_dtype(in), Keep::Structure), out, op, s);
+        return run_exact(*widened_operand(a, "scalar operation"), out, op, s);
     return run_exact(a, out, op, s);
 }
 

@@ -4238,3 +4238,18 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   test kept per-child dtypes on a float grid: it now uses an integer grid and checks the cast.
 - **Atlas** (add, sub, mul, matmul after 58's oracle change): no wrong cell; ATLAS.md changed only
   in the order of tied counts.
+- **133 (docs)**: `pc.save` of a closure view (`(C - C.T).T`) or a slice of a transposed view
+  keeps class and values but not the view (factor 1, not transposed); the save / load pages said
+  "the view". They now say which views are kept; a test pins it.
+- **179 (rest)**: `pc.dot(list, v)` / `pc.dot(v, list)` / `pc.matmul(list, v)` import the
+  array-like (ops.matmul's vector branch called `@` on the raw list); orientation and
+  `diag([2**40, 1])` found fixed; a masked array (read as its data, as `np.asarray`) and
+  `np.matrix` operands (arrays: `*` element-wise) documented; the half `/ (-D)` structural +inf
+  joined to 94.
+- **179 (`/ (-D)`)**: a dtype-changing scalar over a negated float16 structured view gave +inf at
+  the structural zeros (NumPy -inf). Both half routes (`storage_tier_scalar` for unsigned scalars,
+  the last branch of `scalar_op_compute_raw` for signed ones) widened the operand with `convert`,
+  which folds the factor into a +0.0 empty part. `widened_operand` now keeps a negative finite
+  factor as a view (-a converted, then the factor -1: exact, rounding is symmetric) and the last
+  branch uses it. 1,512 half cases agree with NumPy in value; the +0.0 zero signs of structured
+  products stay 94's question (float32 alike).

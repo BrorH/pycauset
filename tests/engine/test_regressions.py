@@ -11851,3 +11851,54 @@ def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
         assert BM[0:2, 0:2].dtype == "float32"
         C = BlockMatrix([[pc.matrix(a.astype(np.complex128)), pc.matrix(b.astype(np.complex64))]])
         assert C.dtype == "complex_float32" and C[0, 0] == complex(np.complex64(0.1))
+
+
+def test_save_keeps_a_plain_view_and_saves_a_closure_view_or_slice_as_its_values(tmp_path):
+    # VERIFY 133: the save / load pages said the view is saved; a closure view ((C - C.T).T) and
+    # a slice of a transposed view are saved as their values (class kept, factor 1, not
+    # transposed). The pages say so now; a plain view (factor, transpose) is kept.
+    C = pc.causal_matrix(6, seed=1)
+    A = pc.matrix(np.arange(16.0).reshape(4, 4))
+    p = tmp_path / "x.pycauset"
+    closure = (C - C.T).T  # computed at once under PYCAUSET_LAZY=0: then a plain view, kept
+    for M, kept in ((closure, not pc._native._debug_is_closure(closure)), (A.T[0:2, 0:2], False), (2 * A.T, True)):
+        pc.save(M, p)
+        L = pc.load(p)
+        assert type(L) is type(M) and np.array_equal(pc.to_numpy(L), pc.to_numpy(M))
+        assert (L.scalar == M.scalar and L.is_transposed() == M.is_transposed()) == kept
+        p.unlink()
+
+
+def test_dot_and_matmul_import_an_array_like_beside_a_vector():
+    # VERIFY 179: pc.dot(list, v) and pc.dot(v, list) raised TypeError from `@` (np.dot takes
+    # them); the public functions import array-likes (`_import_operand`).
+    u = pc.vector([1.0, 2.0])
+    assert pc.dot([1.0, 2.0], u) == 5.0 and pc.dot(u, [1.0, 2.0]) == 5.0
+    r = pc.matmul([[1.0, 0.0], [0.0, 2.0]], u)
+    assert np.array_equal(np.asarray(r), [1.0, 4.0])
+    # Documented differences: a masked array is read as its data, an np.matrix as an array.
+    m = np.ma.array([[1.0, 2.0]], mask=[[0, 1]])
+    assert np.array_equal(pc.to_numpy(pc.matrix(m)), [[1.0, 2.0]])
+    P = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    assert np.array_equal(pc.to_numpy(P * np.matrix([[1.0, 2.0], [3.0, 4.0]])), [[1.0, 4.0], [9.0, 16.0]])
+
+
+@pytest.mark.parametrize("scalar", [np.uint16(2), np.uint8(3), np.int32(2), np.int8(-2)])
+def test_a_scalar_over_a_negated_float16_structured_view_is_minus_inf_at_its_zeros(scalar):
+    # VERIFY 179: a dtype-changing scalar over a negated float16 diagonal / triangle had +inf at
+    # the structural zeros (NumPy -inf: they read -0.0): the half operand was widened with its
+    # factor folded into a +0.0 empty part. A negative factor now stays a view of the widened copy.
+    n = 4
+    D = pc.DiagonalMatrix(n, dtype="float16")
+    T = pc.TriangularMatrix(n, "float16", has_diagonal=True)
+    for i in range(n):
+        D[i, i] = 0.1 * (i + 1)
+        for j in range(i, n):
+            T[i, j] = 0.3 + i + j
+    for M in (D, T):
+        for f in (-1.0, -2.5):
+            V = f * M
+            with np.errstate(divide="ignore"):
+                want = scalar / pc.to_numpy(V)
+            got = pc.to_numpy(scalar / V)
+            assert got.dtype == want.dtype and np.array_equal(got, want), (type(M).__name__, f)

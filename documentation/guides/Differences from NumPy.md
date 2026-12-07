@@ -130,6 +130,10 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
 * **Operators take PyCauset objects, NumPy arrays and scalars, not lists**: `A + [1, 2]` raises
   `TypeError`, and so do the comparisons (`v == [1, 2, 3]`: NumPy compares element-wise, and
   Python's fallback would compare identities); `pc.add(A, [1, 2])` works.
+* **A masked array is read as its data** (`np.ma`; its mask is dropped, as `np.asarray` drops
+  it), and an `np.matrix` operand as an array: `M * np.matrix(X)` is element-wise (NumPy's
+  `np.matrix` product is the matrix product). Fill a masked array first (`m.filled(0.0)`), and
+  use `@` for products.
 * **`pc.save` creates missing directories**: `pc.save(M, "new/dir/m.pycauset")` makes
   `new/dir`; `np.save` raises `FileNotFoundError`.
 * **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each

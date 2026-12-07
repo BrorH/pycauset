@@ -73,7 +73,8 @@ def matmul(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     if native_vector_base is not None and (
         isinstance(a, native_vector_base) or isinstance(b, native_vector_base)
     ):
-        return a @ b
+        # An array-like with a vector is imported first (pc.dot(list, v) raised; VERIFY 179).
+        return _import_operand(a, deps=deps) @ _import_operand(b, deps=deps)
 
     if native_matrix_base is not None:
         if isinstance(a, native_matrix_base) and isinstance(b, native_matrix_base):
@@ -101,6 +102,8 @@ def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
     if _is_block(x) or _is_causet(x):
         return _engine_matrix(x, deps=deps)  # raises the explicit TypeError
     arr = deps.np_module.asarray(x)
+    if arr.ndim == 0:  # None, an object, a scalar where an array is expected: not an operand
+        raise TypeError(f"unsupported operand of type {type(x).__name__}: expected a matrix, vector or array-like")
     if arr.ndim == 1:
         return deps.native._asarray(arr)
     return deps.Matrix(arr)

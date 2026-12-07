@@ -296,6 +296,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `np.uint16(2) / (-D)` of a float16 diagonal or triangle is `-inf` at the structural zeros, as
+  NumPy (`+inf`: the half operand was widened with its factor folded). `pc.dot` and `pc.matmul`
+  import a list beside a vector (`pc.dot([1, 2], v)` raised `TypeError`).
+- Docs: `pc.save` keeps a plain view (factor, transpose, conjugation) and saves a closure view or
+  a slice as its values; a masked array is read as its data and an `np.matrix` operand as an
+  array (Differences from NumPy).
 - A float or complex `BlockMatrix` casts its stored blocks to its dtype when built: a float64 block
   beside a float32 one made a float32 grid whose element reads, comparisons and slices used the
   float64 values (`BM[0, 0]` 0.1 where the export has 0.10000000149).

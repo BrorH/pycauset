@@ -56,8 +56,10 @@ class MatrixBase:
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
         The file is a snapshot: the values (the engine writes the storage straight into the
-        container), the class, dtype and view, and the derived values computed so far (cached
-        eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
+        container), the class, dtype and view (its factor, transpose and conjugation; a closure
+        view such as `C - C.T` or a slice is saved as its values, of its class), and the derived
+        values computed so far (cached eigenvalues, inverses, extremes: they are not recomputed
+        after `load`). A lazy result is
         saved with its values computed. The write is atomic: the file is replaced only once
         complete, and a later change to the object does not change the file.
 
@@ -392,8 +394,10 @@ class VectorBase:
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
         The file is a snapshot: the values (the engine writes the storage straight into the
-        container), the class, dtype and view, and the derived values computed so far (cached
-        eigenvalues, inverses, extremes: they are not recomputed after `load`). A lazy result is
+        container), the class, dtype and view (its factor, transpose and conjugation; a closure
+        view such as `C - C.T` or a slice is saved as its values, of its class), and the derived
+        values computed so far (cached eigenvalues, inverses, extremes: they are not recomputed
+        after `load`). A lazy result is
         saved with its values computed. The write is atomic: the file is replaced only once
         complete, and a later change to the object does not change the file.
 

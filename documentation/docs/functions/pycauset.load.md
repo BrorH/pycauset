@@ -28,7 +28,7 @@ ends the process with a bus error (SIGBUS) at the next read, as for any memory-m
 
 ## Returns
 
-* **matrix, vector, BlockMatrix or CausalSet**: The saved object, of the saved class, dtype and view.
+* **matrix, vector, BlockMatrix or CausalSet**: The saved object, of the saved class and dtype, its values and its view (a closure view or a slice comes back as its values, with factor 1 and not transposed).
 
 ## Raises
 
