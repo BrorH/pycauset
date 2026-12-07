@@ -4360,3 +4360,10 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   bits @ bits counts whole words, and `g @ g.T` was wrong
   (`test_a_bit_column_broadcast_against_a_wide_bit_matrix_keeps_its_padding_clear`; found by
   probing twenty readers with the defect built).
+- **R1 9(c), batch 3.** Six defects: the element-wise bit tables (two operands' patterns
+  swapped; the second row read from the first), compute_k's last column, the view reader's
+  parallel spans past the first, the generic axis sums' row blocks past the first: caught. The
+  scaled float32 view's column sums adding x * k unrounded (not the view's float32 value)
+  survived: `test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis` (a view's axis
+  sums are its copy's, bit for bit) now catches it. Running total: 25 defects, 8 holes, each
+  closed with a test.

@@ -12302,3 +12302,16 @@ def test_a_bit_column_broadcast_against_a_wide_bit_matrix_keeps_its_padding_clea
                 warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)
                 gram = np.asarray(got @ got.T)
             assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64)), op
+
+
+def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
+    # R1 9(c): the column sums of a scaled float32 view added x * k unrounded with the defect
+    # and passed the suite; the view's values are x * k rounded to float32 (ViewValue.hpp), so
+    # its sums are its copy's, bit for bit, on both axes.
+    rng = np.random.default_rng(4)
+    a = rng.standard_normal((300, 700)).astype(np.float32)
+    for k in (0.1, -3.7, 1.0 / 3.0):
+        v = k * pc.matrix(a)
+        c = v.copy()
+        for axis in (0, 1):
+            assert np.array_equal(np.asarray(v.sum(axis=axis)), np.asarray(c.sum(axis=axis))), (k, axis)
