@@ -61,7 +61,11 @@ public:
 
     std::complex<double> element_as_complex(uint64_t i) const override {
         if (i >= n_) throw std::out_of_range("Index out of bounds");
-        return i == active_index_ ? active_value() : std::complex<double>(0.0, 0.0);
+        if (i == active_index_) return active_value();
+        // The other elements are structural zeros under the view: `u.conj()` reads 0 - 0j, as
+        // NumPy's conjugate of a stored 0 (ViewValue.hpp, the one rule of the matrix classes).
+        return is_complex_dtype(data_type_) ? structural_zero<std::complex<double>>(scalar_, is_conjugated())
+                                            : structural_zero<double>(scalar_, is_conjugated());
     }
 
     std::unique_ptr<VectorBase> transpose(const std::string& saveas = "") const override {

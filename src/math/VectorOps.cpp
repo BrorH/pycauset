@@ -28,13 +28,27 @@ namespace pycauset {
 std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
     const uint64_t n = v.size();
     if (v.get_structure() == Structure::UNIT_VECTOR) {
-        // One non-zero, already through the view rule; zeros stay zero under any view.
+        // One non-zero, already through the view rule; the zeros are structural zeros under the
+        // view (UnitVector::element_as_complex): `u.conj()` writes 0 - 0j, as every reader.
         const auto& u = static_cast<const UnitVector&>(v);
         auto out = ObjectFactory::create_matrix(1, n, v.get_data_type(), Structure::DENSE, "");
         const std::complex<double> z = u.active_value();
+        const uint64_t k = u.get_active_index();
+        const std::complex<double> z0 = u.element_as_complex(k == 0 ? (n > 1 ? 1 : 0) : 0);
+        const bool signed_zero = n > 1 && (std::signbit(z0.real()) || std::signbit(z0.imag()));
         visit_matrix(*out, [&](auto& typed) {
             using E = std::decay_t<decltype(typed.get(0, 0))>;
-            const uint64_t k = u.get_active_index();
+            if constexpr (std::is_floating_point_v<E> || std::is_same_v<E, float16_t> ||
+                          std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>> ||
+                          std::is_same_v<E, complex_half>) {
+                if (signed_zero) {
+                    for (uint64_t i = 0; i < n; ++i) {
+                        if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
+                                      std::is_same_v<E, complex_half>) typed.set(0, i, E(z0));
+                        else typed.set(0, i, static_cast<E>(z0.real()));
+                    }
+                }
+            }
             if constexpr (std::is_same_v<E, bool>) typed.set(0, k, z.real() != 0.0);
             else if constexpr (std::is_same_v<E, std::complex<double>>) typed.set(0, k, z);
             else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, complex_half>) typed.set(0, k, E(z));

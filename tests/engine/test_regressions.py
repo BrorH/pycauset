@@ -11501,3 +11501,23 @@ def test_a_hermitian_matrix_keeps_its_kind_under_a_finite_real_scalar():
             r = f(M)
             assert type(r) is cls, (dt, type(r).__name__, cls.__name__)
             np.testing.assert_array_equal(pc.to_numpy(r), pc.to_numpy(f(pc.matrix(pc.to_numpy(M)))))
+
+
+def test_a_conjugated_unit_vector_reads_numpys_signed_zeros():
+    # VERIFY 185: u.conj() keeps the UnitVector class and read +0.0 imaginary parts at its
+    # zeros; NumPy's conjugate of a stored 0 is 0 - 0j (the matrix classes' views agree).
+    import math
+    u = pc.UnitVector(4, 1, "complex128")
+    expected = np.conj(np.eye(4, dtype=np.complex128)[1])
+    c = u.conj()
+    got = pc.to_numpy(c)
+    assert np.array_equal(np.signbit(got.imag), np.signbit(expected.imag))
+    assert [math.copysign(1.0, c[i].imag) for i in range(4)] == [
+        math.copysign(1.0, x) for x in expected.imag
+    ]
+    assert np.array_equal(pc.to_numpy(c.conj()), np.eye(4, dtype=np.complex128)[1])
+    assert not np.signbit(pc.to_numpy(c.conj()).imag).any()
+    for got, want in ((c.copy(), expected), (-c, -expected), (c + u, expected + np.eye(4)[1])):
+        g = pc.to_numpy(got)
+        assert np.array_equal(np.signbit(g.real), np.signbit(want.real))
+        assert np.array_equal(np.signbit(g.imag), np.signbit(want.imag))

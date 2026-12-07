@@ -4136,3 +4136,10 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   the symmetric-family branch of the scalar kernels kept the class for real sources only. A
   plain Hermitian-kind source under a finite real scalar (`*`, `/`, and `+` / `-` for a
   Hermitian) keeps its kind: one pass over the stored values; bit for bit the dense route.
+- **185 (rest)**: `UnitVector.conj()` keeps its class and read `0 + 0j` at its zeros (NumPy's
+  conjugate of a stored 0 is `0 - 0j`; the matrix classes' views already read it). Its element
+  read now uses `structural_zero` (ViewValue.hpp), and `as_row_matrix`, which export, copies
+  and every operation reading a unit vector go through, writes that value at the zeros when it
+  carries a sign; complex128 / complex64, `c`, `c.copy()`, `-c`, `c * 2`, `c + u` all match
+  NumPy's signs. 201's INT32_MIN cast is 22's cast decision (recorded in 201's row), not a
+  one-liner.

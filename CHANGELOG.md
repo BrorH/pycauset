@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `u.conj()` of a complex `UnitVector` reads `0 - 0j` at its zeros, as NumPy's conjugate (it read
+  `0 + 0j` there; values were equal, only `np.signbit` told), in every route: elements, export,
+  copies and the operations that read it.
 - `(inf * S).astype("float32")` of a skew-Hermitian matrix raised "Diagonal of an antisymmetric
   matrix must be zero"; it gives the antisymmetric matrix `.copy().astype` gives.
 - `(C * 0.5).astype("uint64")` of a float view over a causal matrix (or `0.5 * (C + C.T)`) keeps
