@@ -1,4 +1,4 @@
-# NEXT: start here (written 2026-12-07 afternoon, Windows session 21)
+# NEXT: start here (written 2026-12-07 evening, Windows session 21)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
@@ -10,7 +10,9 @@ Session 20 (Linux VM, overnight) built the block eigensolver on branch
 built it with VS 2022 and VS 18 (no change needed), passed every gate on Windows, fixed 247 on
 Windows, and made the block solver fast there: AVX lanes for the w-wide rows, one wave of
 scatter buffers where memory allows, **default block width 4** (was 8). n = 10^6 top 10:
-see §2. **Not pushed yet**: the maintainer decides fast-forward or pull request (§5); CI has
+see §2. Then 9(c) batch 12 and **round 19** (two focused docs-only testers): one wrong result in
+a core cell (the block solver below 1e-158), fixed with ten more of the solver's findings and
+two of the storage tester's (VERIFY 248-262). **Not pushed yet**: the maintainer decides fast-forward or pull request (§5); CI has
 never run on any of it (Windows, sanitizers, Linux GCC's AVX2 copy: compiled locally with
 MinGW g++ only).
 
@@ -22,15 +24,16 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
   last code changes 12-21. **R1 ships when two testing rounds in a row find no wrong result in
-  a core cell.** The count starts at round 18 (paused for Windows).
+  a core cell.** Round 19 (focused, 2026-12-07) found one (VERIFY 248, fixed): the count of
+  clean rounds is 0 of 2, starting with the next full round.
 - **Block eigensolver (R1.md §8, due Thursday 12-10 evening)**: built, bit-identical block
   products (checked at n = 10^6 out of core), every value checked by a fresh product. Windows,
   n = 10^6 (62.5 GB, explicit reads): single pass 18-19 s, 4-wide 19 s, 8-wide 28 s (one wave).
   Top 10: width 4 **344 s** (15 passes + a 16-wide check, round 19's fixes; 380 s before), width 8 ~430 s projected (13 passes + check; 496 s
   measured with three waves a pass), Spectra's Arnoldi 623 s (31 products). In RAM width 4 is
   level with or faster than Arnoldi (n = 200,000: 12.5 s vs 15.3 s).
-- **247 fixed on Windows** (POSIX-semantics delete after mapping): a killed n = 10^6 run freed
-  its 62.5 GB at once, the directory empty while it ran.
+- **247 fixed on Windows** (POSIX-semantics delete, now right after creation, VERIFY 259): a
+  killed n = 10^6 run freed its 62.5 GB at once, the directory empty while it ran.
 - **Compile cost**: CpuIterative.cpp (79 s, the MSVC build's critical path) split; the block
   solver is CpuBlockKrylov.cpp.
 - Session 20's fixes (59-62 speed, 22/201, 58, 63, 83, 89-91, 96, 103, 107, 128, 168, 185,
@@ -41,19 +44,13 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
 1. **Push** (after the maintainer's answer, §5), then watch CI (Windows VS 18, sanitizers,
    Linux GCC with the AVX2 copy of the w-wide rows) until green.
 2. **The slow passes of one 10^6 run** (58-59 s instead of 19, session 21) are not explained:
-   the rerun with LibreHardwareMonitor logging took 388.3 s (380.1 before), every pass 19 s with
-   the NVMe at 78 C for six minutes. Watch the temperature on the next disk-heavy runs
-   (scratchpad `temps.ps1`; the maintainer starts LibreHardwareMonitor elevated).
-3. **R1 9(c)**: the queued defects ran on Windows (LOG.md "batch 12": 8 defects, 4 holes
-   closed, among them a wrong explicit read of pieces above 64 MB). Left for a Linux session
-   (ctest): MemoryGovernor.cpp `read_cgroup_memory` choosing the loosest level, v1's
-   `"total_inactive_file"` read as `"inactive_file"` (expect holes).
-4. **Round 19, two focused testers (docs-only, Agent tool)**: the block eigensolver (every
-   class / dtype / view, causal closures to n = 50,000, out of core vs in RAM) and the Windows
-   out-of-core scans (explicit vs mapped, wide bit matrices, save / load lifecycle, killed
-   runs). Started 2026-12-07 ~15:55 and stopped ~20 min in for a reboot of the machine, no
-   report yet: rerun both (their scripts were under the scratchpad's `round19/`, may be gone).
-   Round 18's workflow cannot be resumed from another session. Then a full round.
+   two later runs with LibreHardwareMonitor logging had every pass at 19 s with the NVMe at
+   78-79 C. Watch the temperature on disk-heavy runs (scratchpad `temps.ps1`).
+3. **R1 9(c)**: left for a Linux session (ctest): MemoryGovernor.cpp `read_cgroup_memory`
+   choosing the loosest level, v1's `"total_inactive_file"` read as `"inactive_file"`.
+4. **A full testing round (20)** on the pushed code: the docs-only Agent testers worked well
+   (round 19: two testers, ~50-60 min each, every finding real). Round 18's workflow cannot be
+   resumed from another session; a Workflow needs the maintainer's opt-in in that session.
 5. Every open VERIFY row waits on a maintainer answer (§5).
 
 ## 4. Windows notes
@@ -82,6 +79,10 @@ build/win_msvc/_deps/eigen3-src -isystem build/win_msvc/_deps/spectra-src/includ
   uint64 side effect: see their VERIFY rows and session 20's NEXT (fe55bba §5).
 - Progress output: a solve prints one progress bar per pass (Arnoldi did too); one bar for the
   whole call needs nested progress scopes. After R1?
+- **261, `del` of a large written temporary on Windows** (7-12 s for 12.8 GB: Windows writes a
+  deleted file's modified pages when its mapping closes; no API discards them): close such
+  mappings on a background thread now (`del` returns at once, the write continues), or after
+  R1 with the docs as they are now?
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and push to `main`; no pull requests unless the maintainer asks.
