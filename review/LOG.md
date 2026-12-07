@@ -4384,3 +4384,10 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   flips each byte of a float64 matrix and an int8 vector of 45 (blocks, tail, bytes). Stray
   drafting notes after the checksum test removed. Running total: 40 defects (2 in dead code),
   9 holes, each closed with a test.
+- **R1 9(c), batch 7: the Python layer** (no compile). The bool pickle without its bit count:
+  caught. The int32 bound taking 2**31: survived. The container restarted during the run (the
+  defect then applied, the size bound `n > 2**63`, was restored by hand from git; the
+  four shard logs the killed run left in /tmp deleted); the size bound and `0, 2**63` refused
+  as uint64 were run only after `test_python_integers_and_sizes_at_their_exact_edges` was
+  written (all three caught by it). Running total: 44 defects (2 in dead code), 10 holes,
+  each closed with a test.

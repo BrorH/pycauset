@@ -12346,3 +12346,20 @@ def test_the_payload_checksum_covers_every_byte(tmp_path):
             p.write_bytes(bytes(raw))
             with pytest.raises(ValueError, match="does not match its checksum"):
                 pc.load(p)
+
+
+def test_python_integers_and_sizes_at_their_exact_edges():
+    # R1 9(c): the int32 bound taking 2**31, a size of exactly 2**63 reaching the engine, and 0
+    # with 2**63 refused as uint64 passed the suite (its values were far from the edges). The
+    # dtypes are NumPy's for each list; a size of 2**63 is NumPy's ValueError.
+    cases = [([2**31 - 1], "int32"), ([2**31], "int64"), ([-(2**31)], "int32"), ([-(2**31) - 1], "int64"),
+             ([2**63 - 1], "int64"), ([0, 2**63], "uint64"), ([2**64 - 1], "uint64")]
+    for values, dt in cases:
+        for obj in (pc.vector(values), pc.matrix([values])):
+            assert obj.dtype == dt, (values, obj.dtype)
+            assert [int(x) for x in np.asarray(obj).ravel()] == values
+    with pytest.raises(OverflowError):
+        pc.vector([2**64])
+    for f in (lambda: pc.zeros(2**63), lambda: pc.ones((2, 2**63)), lambda: pc.identity(2**63)):
+        with pytest.raises(ValueError, match="Maximum allowed dimension"):
+            f()
