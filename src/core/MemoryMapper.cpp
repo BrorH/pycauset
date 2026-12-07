@@ -105,6 +105,22 @@ static std::unordered_multiset<std::string>& live_temp_names() {
     return *names;
 }
 
+#ifdef _WIN32
+// Removes the file's name now with POSIX semantics (NTFS, Windows 10 1709 on): the open handles,
+// the mapping and the explicit-read handle keep the data. A plain delete disposition would keep
+// the name until the last handle closed: a killed process's file stayed. Deleting takes a handle
+// with DELETE access; every open of the file shares delete. False where it cannot (a file system
+// without POSIX delete, a read-only directory): the name then stays for the destructor and sweeps.
+static bool posix_delete(HANDLE file) {
+    HANDLE d = ReOpenFile(file, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+    if (d == INVALID_HANDLE_VALUE) return false;
+    FILE_DISPOSITION_INFO_EX info{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
+    const bool ok = SetFileInformationByHandle(d, FileDispositionInfoEx, &info, sizeof(info)) != 0;
+    CloseHandle(d);
+    return ok;
+}
+#endif
+
 void MemoryMapper::set_temporary(bool temporary) {
     ensure();
     if (heap_ || private_ || filename_ == ":memory:" || temporary == unlink_on_close_) return;
@@ -125,18 +141,8 @@ void MemoryMapper::set_temporary(bool temporary) {
 #ifndef _WIN32
     if (temporary && ::unlink(filename_.c_str()) == 0) unlinked_ = true;
 #else
-    // POSIX semantics (NTFS, Windows 10 1709 on): the name goes now and the open handles, the
-    // mapping and the explicit-read handle keep the data. A plain delete disposition would keep
-    // the name until the last handle closed: a killed process's file stayed. Deleting takes a
-    // handle with DELETE access; every open of the file shares delete.
-    if (temporary && hFile_ != INVALID_HANDLE_VALUE) {
-        HANDLE d = ReOpenFile(hFile_, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
-        if (d != INVALID_HANDLE_VALUE) {
-            FILE_DISPOSITION_INFO_EX info{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
-            if (SetFileInformationByHandle(d, FileDispositionInfoEx, &info, sizeof(info))) unlinked_ = true;
-            CloseHandle(d);
-        }
-    }
+    // (A new auto-named file lost its name in open_file already: posix_delete.)
+    if (temporary && !unlinked_ && hFile_ != INVALID_HANDLE_VALUE && posix_delete(hFile_)) unlinked_ = true;
 #endif
 }
 
@@ -332,6 +338,12 @@ void MemoryMapper::open_file(bool create_new) {
         if (hFile_ == INVALID_HANDLE_VALUE) {
             throw std::runtime_error("Failed to open file: " + filename_);
         }
+        // A new auto-named temporary (StorageUtils: <prefix>_<pid>_<n>.pycauset-tmp) loses its
+        // name at once, before it is sized, mapped and computed into: set_temporary, after the
+        // mapping, left it named for that time (5 ms for a 200 MB result, 0.45 s with the disk
+        // busy), and a process killed then left the file behind. Sizing, mapping, flushing and
+        // the explicit-read handle all work on the open handle of a deleted file.
+        if (create_new && filename_.ends_with(".pycauset-tmp") && posix_delete(hFile_)) unlinked_ = true;
 
         // File Header Logic
         FileHeader header;

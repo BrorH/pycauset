@@ -31,16 +31,41 @@ def _iter_temp_files(storage_root: Path) -> Iterable[Path]:
             yield Path(entry.path)
 
 
+def _windows_pid_running(pid: int) -> bool:
+    """Whether a process with this pid is running (Windows): OpenProcess, then its exit code."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    if not 0 < pid < 2**32:
+        return False
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it exists (another user's)
+    try:
+        code = wintypes.DWORD()
+        return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
 def _owned_by_live_other_process(path: Path) -> bool:
     """A temp file of another process that is still running is not ours to delete (several
-    processes may share one storage directory). On Windows a file in use cannot be deleted
-    anyway."""
+    processes may share one storage directory). On Windows too: the engine opens its files
+    sharing delete (a temporary's name is removed once it is mapped), so a live process's file
+    was deletable, and was deleted."""
     m = _TEMP_NAME.match(path.name)
-    if m is None or os.name == "nt":
+    if m is None:
         return False
     pid = int(m.group(1))
     if pid == os.getpid():
         return False
+    if os.name == "nt":
+        return _windows_pid_running(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

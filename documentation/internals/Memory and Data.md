@@ -33,10 +33,16 @@ siblings share one) and the view metadata.
   alive), so the number of file-backed objects is not limited by the fd limit. A temporary
   file's name is removed as soon as it is mapped (`set_temporary`; nothing reopens it by name),
   so a killed process leaves nothing behind (VERIFY 247); `MemoryMapper::live_temporary_files`
-  (`_live_temp_files`) lists the live ones. Windows removes the name the same way, with a
-  POSIX-semantics delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`, NTFS) on a DELETE handle
-  reopened from the file's; the open handles and the mapping keep the data. Where that fails (no
-  NTFS) the destructor deletes the file, and the import's sweep a dead process's.
+  (`_live_temp_files`) lists the live ones. Windows removes the name with a POSIX-semantics
+  delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`, NTFS) on a DELETE handle reopened from the
+  file's, right after `CreateFileW` for a new `.pycauset-tmp` file (`posix_delete` in
+  `open_file`: sizing, mapping and the explicit-read handle work on the deleted file's handle),
+  in `set_temporary` for the others; the open handles and the mapping keep the data. Where that
+  fails (no NTFS) the destructor deletes the file, and a sweep a dead process's (the pid in the
+  name, checked on Windows too: the engine's files share delete). Closing the mapping of a
+  deleted file still writes its modified pages on Windows (6 GiB: 3-6 s, measured with
+  `FILE_ATTRIBUTE_TEMPORARY` too); `MEM_RESET` and `DiscardVirtualMemory` refuse file-backed
+  views (error 1224), so `del` of a large written temporary waits for that write (VERIFY 261).
 
 ### Snapshot immutability
 

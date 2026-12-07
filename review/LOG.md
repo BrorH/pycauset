@@ -4513,3 +4513,17 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   reference); four findings open, VERIFY 259-262: a killed `C + C` leaves its result file (its
   name stays while it is computed), the sweep deletes files of live pids, `del` of a written
   12.8 GB temporary takes 7-12 s writing ~8.5 GB, Ctrl-C in `C @ C` takes 2-3 s.
+- **Round 19, tester F's four (VERIFY 259-262).** F1: a new temporary was named from
+  `CreateFileW` until `set_temporary` after the mapping: 5 ms per 200 MB result, up to 0.45 s
+  with the disk busy writing the previous result (the loop `R = C + C`). On Windows the name now
+  goes right after `CreateFileW` (`posix_delete`; tried first with ctypes: sizing, mapping,
+  flushing and an overlapped unbuffered reopen all work on the deleted file's handle); the test
+  fails 3 of 3 on the old code. F2: the sweep never checked a pid on Windows ("a file in use
+  cannot be deleted": no longer so, the files share delete): OpenProcess + the exit code now;
+  the two-process test runs on Windows. F3: closing the mapping of a deleted file writes its
+  modified pages synchronously on Windows (ctypes, 6 GiB: 3.2-5.6 s in CloseHandle of the
+  section, with or without `FILE_ATTRIBUTE_TEMPORARY`; `MEM_RESET` and `DiscardVirtualMemory`
+  fail with 1224 on file-backed views): docs corrected, the fix (closing on a background thread)
+  is the maintainer's call. F4: Ctrl-C latency is ParallelFor's grain (range / (threads x 16): a
+  piece is ~1/16 of the call; 4,096 kernel chunks for 256 measured the same 1.9-3.2 s): docs
+  corrected, a finer grain for long loops after R1.

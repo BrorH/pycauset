@@ -221,10 +221,10 @@ def test_F121_temp_names_carry_the_pid(backing_dir):
     assert f"_{os.getpid()}_" in Path(m.get_backing_file()).name
 
 
-@pytest.mark.skipif(__import__("os").name == "nt", reason="liveness check is POSIX (Windows locks open files)")
 def test_F121_two_processes_one_directory(backing_dir):
     """Two processes used to name their first file dense_float_0.tmp alike: the second
-    truncated the first's data. And one process's sweep deleted the other's live files."""
+    truncated the first's data. And one process's sweep deleted the other's live files (on
+    Windows too, until it checked the pid there: the engine's files share delete)."""
     from pycauset import _storage
 
     a, path_a = _child(backing_dir, 7.0)
@@ -250,6 +250,48 @@ def test_F121_two_processes_one_directory(backing_dir):
     stale.write_bytes(b"x")
     _storage.cleanup_storage(backing_dir)
     assert not stale.exists()
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="the name is removed at creation on Windows")
+def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
+    """A temporary file's name was removed once it was mapped: it stayed while the file was sized
+    and mapped (5 ms for a 200 MB result, 0.45 s with the disk busy), and a process killed then
+    left the file behind (round 19, `C + C` in a loop). Now it goes right after creation: a poll
+    of the directory sees a name once at most, never for several polls in a row."""
+    import os
+    import threading
+    import time
+
+    threshold = pc.get_memory_threshold()
+    pc.set_memory_threshold(0)
+    try:
+        C = pc.causet(n=20000, seed=1).C
+        runs, current, stop = {}, {}, [False]
+
+        def watch():
+            while not stop[0]:
+                names = {f for f in os.listdir(backing_dir) if f.startswith("triangular_int8")}
+                for f in names:
+                    current[f] = current.get(f, 0) + 1
+                    runs[f] = max(runs.get(f, 0), current[f])
+                for f in list(current):
+                    if f not in names:
+                        current[f] = 0
+                time.sleep(0.0005)
+
+        th = threading.Thread(target=watch)
+        th.start()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                for _ in range(20):
+                    pc.materialize(C + C)  # made and freed
+        finally:
+            stop[0] = True
+            th.join()
+        assert max(runs.values(), default=0) < 3, runs
+    finally:
+        pc.set_memory_threshold(threshold)
 
 
 def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):

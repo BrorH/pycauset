@@ -99,7 +99,10 @@ left behind. Give `set_backing_dir` a disk with more room, or work in smaller pi
 
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
-disk space comes back at once. The file's name leaves the directory as soon as it is made (the
+disk space comes back. On Windows the `del` waits while the system writes the pages it
+changed and has not yet written to the file, deleted as it is (a 12.8 GB result written in
+memory: 7-12 s; one already written out, or larger than the memory, mostly is). The file's
+name leaves the directory as soon as it is made (the
 data stays reachable through its mapping, and `A.backing_file` still names it), so its space is
 freed when the process ends however it ends, a killed run included (Ctrl-Break, Task Manager,
 `kill -9`); the disk's free space counts it while it lives, a listing of the directory does not
@@ -147,7 +150,9 @@ operation interrupted by a shutdown or power loss starts again from the beginnin
 `.pycauset` files are safe: a save replaces the old file in one step).
 
 Long calls can be stopped with **Ctrl-C** (a `KeyboardInterrupt`; their temporary results are
-deleted). PyCauset's own loops stop within a second; a LAPACK call cannot be stopped inside, so
+deleted). PyCauset's own loops stop when each thread finishes its current piece of the loop,
+about 1/16 of the call's time: under a second for most calls, 2-4 s in a 30 s `C @ C`
+(n = 40,000). A LAPACK call cannot be stopped inside, so
 `svd`, `lstsq`, `pinv`, `qr`, `eig`, `eigvals`, `solve` and the other decompositions raise the
 `KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s);
 a dense float or complex `A @ B` likewise when its BLAS product ends. And a call whose main loop runs longer than 5 seconds shows one updating line on
