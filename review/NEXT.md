@@ -32,10 +32,12 @@ file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Sess
 - **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 63, 83,
   90, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244; 117 / 151 / 224 / 56 by
   docs. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b). Atlas: no wrong cell.
-- **R1 9(c) on Linux**: 51 deliberate one-line defects (tonight's kernels and older ones),
-  each built and run against the suite: 11 holes, each closed with a test (two were bit padding
+- **R1 9(c) on Linux**: 58 deliberate one-line defects (tonight's kernels and older ones),
+  each built and run against the suite: 13 holes, each closed with a test (two were bit padding
   that only bits @ bits counts: every bit route now swept), a dead branch removed, 3 equivalent.
-  Not yet covered: ScalarKernels, the LU / solve wrappers, the out-of-core readers (LOG.md).
+  Queued, not run: ScalarKernels' non-finite rule, inv's singular checks, the exact (anti)symmetry
+  tests (scratch list in LOG.md), and the cgroup reader (ctest only). The out-of-core explicit
+  reads are Windows-only code: their defects need the Windows machine.
 
 ## 3. Next, in order
 On the Windows machine:

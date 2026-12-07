@@ -12449,3 +12449,34 @@ def test_every_bit_result_keeps_its_padding_clear():
             assert int(got.sum()) == int(want.sum()), name
             gram = np.asarray(got @ got.T)
             assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64)), name
+
+
+def test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve():
+    """solve / solve_triangular raise NumPy's singular error for a zero pivot at every position,
+    the first and the last included, on a triangle, its transpose and a diagonal."""
+    n = 5
+    for dt in ("float64", "complex128"):
+        for z in range(n):
+            u = np.triu(np.arange(1.0, n * n + 1).reshape(n, n)).astype(dt)
+            u[z, z] = 0
+            T = pc._native._pack_as(pc.matrix(u), "triangular", has_diagonal=True)
+            d = np.arange(1.0, n + 1).astype(dt)
+            d[z] = 0
+            for M in (T, T.T, pc.diag(d)):
+                for f in (pc.solve, pc.solve_triangular):
+                    with pytest.raises(np.linalg.LinAlgError, match="Singular"):
+                        f(M, np.ones((n, 2)))
+
+
+def test_lstsq_drops_singular_values_below_numpys_cutoff():
+    """lstsq's cutoff is NumPy's rcond = eps * max(m, n): a 100 x 2 matrix with singular values
+    1 and 1e-14 has rank 1, so x stays O(1) (eps * min(m, n) would keep the small value and give
+    x ~ 1e14). float32 shares the line; its cast noise (~1e-6) is the size of the gap there."""
+    rng = np.random.default_rng(0)
+    U, _ = np.linalg.qr(rng.standard_normal((100, 2)))
+    V, _ = np.linalg.qr(rng.standard_normal((2, 2)))
+    b = rng.standard_normal((100, 1))
+    A = U @ np.diag([1.0, 1e-14]) @ V.T
+    want = np.linalg.lstsq(A, b, rcond=None)[0]
+    assert np.abs(want).max() < 10
+    np.testing.assert_allclose(to_np(pc.lstsq(pc.matrix(A), pc.matrix(b))), want, rtol=1e-6, atol=1e-8)

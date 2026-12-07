@@ -4411,3 +4411,18 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   compares' values, sums, ~, all, dot, matmul, bits @ bits) still agreed; their consumers
   mask again. Both masks are kept: they keep the invariant bits @ bits relies on. Running
   total: 51 defects (2 in dead code, 3 equivalent), 11 holes, each closed with a test.
+- **R1 9(c), batches 10-11: Cholesky / QR / LU-solve wrappers, a scaled complex read.**
+  Caught: Cholesky's upper part left unzeroed, QR's reflector copy one column short, the
+  complex-result scalar kernel's integer factor dropped (atlas only), the solve's first row
+  interchange skipped, trtri's +0.0 pass one column short. Two holes, each closed with a test
+  that fails with the defect: a zero pivot at the triangle's first diagonal position was not
+  refused (the singular test had its zero in the middle;
+  `test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve` sweeps every
+  position on a triangle, its transpose and a diagonal), and lstsq's cutoff eps * min(m, n)
+  instead of NumPy's eps * max(m, n) passed (`test_lstsq_drops_singular_values_below_numpys_cutoff`:
+  100 x 2, singular values 1 and 1e-14). Running total: 58 defects (2 in dead code, 3
+  equivalent), 13 holes, each closed with a test. Queued for the next run: ScalarKernels'
+  structural non-finite rule, inv's identity / diagonal zero checks, the exact symmetry test's
+  superdiagonal, the antisymmetry test's diagonal; by ctest, the cgroup reader's tightest-level
+  choice and its v1 inactive-file key (each cgroup test has one limited level only). The
+  explicit-read route (RangeReader) is `_WIN32` code: not testable here.
