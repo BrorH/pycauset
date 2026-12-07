@@ -195,6 +195,13 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     // A transposed vector is a row: shape (1, n), indexed as NumPy indexes a (1, n) array
     // (v.T[0, 2], v.T[0], v.T[:, 1:3]); it was indexed as 1-D against its own shape.
     if (v.is_transposed()) return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), key);
+    // A slice of a dense vector: its 1 x n row's 1-D selection (math/Gather.hpp, in parallel),
+    // the view kept. Element by element through get / set, `v[1:]` of 3e7 float64 took 0.37 s,
+    // 9x NumPy's copy (VERIFY 62).
+    if (v.get_structure() == pycauset::Structure::VECTOR && py::isinstance<py::slice>(key)) {
+        (void)v.require_mapper();  // a closed vector has no storage to share
+        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
+    }
     const SliceInfo s = vector_key(v, key);
     if (s.is_scalar) return vector_element_get(v, s.index);
     const std::vector<uint64_t> pos = slice_positions(s);

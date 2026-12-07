@@ -24,6 +24,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- A vector slice and a matrix's row or column slice (`v[1:]`, `A[0, ::-1]`, `A[:, 2]`) are one
+  strided copy: `v[1:]` of 3e7 float64 takes 23 ms (0.34 s).
 - A diagonal matrix (or an identity of any shape) times any other class scales its rows or
   columns: `D @ A` at n = 4000 takes 27 ms (0.47 s: D was written out dense for a GEMM).
 - A bool matrix or vector (a causal matrix, a CausalSet) pickles as packed bits: 8x smaller

@@ -52,6 +52,13 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
 std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions rows, Positions cols, uint64_t count,
                                                 LoopRunner run = nullptr);
 
+// A slice of one row (row_fixed) or column of a dense matrix: out[q] = a(fixed, start + q step)
+// (or a(start + q step, fixed)) for q < count, as gather_dense_points without a position list
+// (`A[0, 1:]` of 3e7 elements built and read one: 0.41 s, NumPy's copy 0.07). Null when `a` is
+// not a DenseMatrix of a byte-addressed dtype (bits take gather_dense_points).
+std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixed, uint64_t fixed, int64_t start,
+                                              int64_t step, uint64_t count, LoopRunner run = nullptr);
+
 // Any class the typed row reader reads (rows_readable): the logical values (view folded in) at
 // rows x cols, each selected row read once. As a dense matrix (rows.size() x cols.size()), or with
 // `flat` a vector of rows.size() * cols.size() values (A[i, cols]). The row reader works on the

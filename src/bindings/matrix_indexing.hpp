@@ -571,6 +571,13 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
     const bool paired = r.is_array && c.is_array;
     if (!paired && !r.is_scalar && !c.is_scalar) return py::cast(slice_dense_matrix(mat, r, c));
     (void)mat.require_mapper();  // a closed matrix has no storage
+    // One integer axis and a slice on the other: a strided copy, no position list.
+    if (!paired && r.is_scalar != c.is_scalar && !(r.is_scalar ? c.is_array : r.is_array)) {
+        const SliceInfo& s = r.is_scalar ? c : r;
+        if (auto v = pycauset::gather_dense_line(mat, r.is_scalar, r.is_scalar ? r.index : c.index, s.start, s.step,
+                                                 slice_length(s), release_gil_if_large))
+            return py::cast(std::shared_ptr<VectorBase>(v.release()));
+    }
     const uint64_t count = paired ? paired_length(slice_length(r), slice_length(c)) : r.is_scalar ? slice_length(c) : slice_length(r);
     const auto rows = slice_positions(r), cols = slice_positions(c);
     auto v = pycauset::gather_dense_points(mat, rows, cols, count, release_gil_if_large);

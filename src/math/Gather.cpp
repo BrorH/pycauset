@@ -280,6 +280,45 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
     }
 }
 
+template <typename T>
+std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, uint64_t fixed, int64_t start,
+                                       int64_t step, uint64_t count, LoopRunner run) {
+    std::unique_ptr<DenseVector<T>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseVector<T>>(count, std::string());
+    }
+    const int64_t k = folded_int_factor<T>(a);
+    if (k == 1) {
+        out->set_scalar(a.get_scalar());
+        out->set_conjugated(a.is_conjugated());
+    }
+    if (count == 0) return out;
+    const auto pin = a.shared_mapper();
+    const int64_t bc = static_cast<int64_t>(a.base_cols());
+    const T* base = a.data() + a.row_offset() * a.base_cols() + a.col_offset();
+    // Element q at base[first + q * delta]: the moving axis is the storage's column axis when
+    // it is the logical column of a row-major source or the logical row of a transposed one.
+    const bool t = a.is_transposed();
+    const int64_t i0 = row_fixed ? static_cast<int64_t>(fixed) : start, j0 = row_fixed ? start : static_cast<int64_t>(fixed);
+    const int64_t first = t ? j0 * bc + i0 : i0 * bc + j0;
+    const int64_t delta = step * ((row_fixed != t) ? 1 : bc);
+    T* dst = out->data();
+    run_loop(run, count, [&] {
+        ParallelBlocks(count, 1, [&](size_t q0, size_t q1) {
+            T* __restrict d = dst;
+            if (delta == 1) {
+                std::memcpy(d + q0, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
+            } else {
+                for (size_t q = q0; q < q1; ++q) d[q] = base[first + static_cast<int64_t>(q) * delta];
+            }
+            if (k != 1)
+                for (size_t q = q0; q < q1; ++q) d[q] = scalar::wrap_scale(d[q], k);
+        });
+    });
+    return out;
+}
+
 // ---------------------------------------------------------------- any class, by rows
 
 // Up to this many consecutive selected rows are read as one tile (a symmetric row's mirrored
@@ -561,6 +600,27 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
         if (!d) return;
         debug_trace::set_last("gather_dense_points");
         out = points_dense<T>(*d, rows, cols, count, run);
+    });
+    return out;
+}
+
+std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixed, uint64_t fixed, int64_t start,
+                                              int64_t step, uint64_t count, LoopRunner run) {
+    const uint64_t len = row_fixed ? a.cols() : a.rows();
+    if (fixed >= (row_fixed ? a.rows() : a.cols()) ||
+        (count > 0 && (start < 0 || static_cast<uint64_t>(start) >= len ||
+                       start + static_cast<int64_t>(count - 1) * step < 0 ||
+                       static_cast<uint64_t>(start + static_cast<int64_t>(count - 1) * step) >= len)))
+        throw std::out_of_range("gather_dense_line: position out of range");
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(a.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
+            if (!d) return;
+            debug_trace::set_last("gather_dense_line");
+            out = line_dense<T>(*d, row_fixed, fixed, start, step, count, run);
+        }
     });
     return out;
 }

@@ -12030,6 +12030,13 @@ def test_a_diagonal_times_a_dense_matrix_scales_its_rows_or_columns():
                 assert np.allclose(g, want, rtol=1e-6, atol=0)
             else:
                 assert np.array_equal(g, want), dt
+    pc._native._debug_kernel_log_start()
+    try:
+        D = pc.diag(pc.vector(rng.standard_normal(5)))
+        pc.to_numpy(D @ pc.matrix(rng.standard_normal((5, 3))))
+    finally:
+        log = pc._native._debug_kernel_log_stop()
+    assert "cpu.matmul.diagonal_dense" in log, log
     # A rectangular identity (rows / columns past its diagonal are 0).
     a = rng.standard_normal((5, 5))
     for I in (pc.IdentityMatrix(5, 7), pc.IdentityMatrix(7, 5)):
@@ -12039,3 +12046,52 @@ def test_a_diagonal_times_a_dense_matrix_scales_its_rows_or_columns():
     D8 = pc.diag(pc.vector(np.array([100, 2], dtype=np.int64)))
     with pytest.raises(OverflowError):
         pc.to_numpy(D8 @ pc.matrix(np.array([[2**62, 1], [1, 1]], dtype=np.int64)))
+
+
+@pytest.mark.parametrize("dt", ["float64", "float32", "float16", "complex128", "complex64", "complex_float16", "int32",
+                                "int8", "uint16", "bool"])
+def test_a_row_or_column_slice_and_a_vector_slice_read_by_one_strided_copy(dt):
+    # VERIFY 62: `v[1:]` of 3e7 float64 took 0.37 s (9x NumPy's copy): a position list and a
+    # copy element by element; `A[0, 1:]` built a position list too. Now one strided copy.
+    rng = np.random.default_rng(3)
+    base = rng.integers(-3, 4, (7, 9))
+    if dt == "bool":
+        a = base > 0
+    elif dt.startswith("complex"):
+        a = base + 1j * rng.integers(-3, 4, (7, 9))
+    else:
+        a = base
+    np_dt = {"complex_float16": "complex64"}.get(dt, dt)
+    a = a.astype(np_dt)
+    M = pc.matrix(a, dtype=dt)
+    keys = [slice(None), slice(1, None), slice(None, None, -1), slice(7, 1, -2), slice(2, 3), slice(5, 2),
+            slice(0, 9, 4)]
+    views = [M, M.T, M[1:6, 2:8], M.T[1:8, 0:5]]
+    if dt != "bool":
+        views += [2 * M, -(M.T)]
+    if dt.startswith("complex"):
+        views += [M.conj()]
+    assert np.array_equal(pc.to_numpy(views[1]), a.T)
+    for m in views:
+        ref = pc.to_numpy(m)  # each view against its own export
+        for k in keys:
+            for key in ((1, k), (k, 2), (-1, k), (k, -1)):
+                got = m[key]
+                want = ref[key]
+                assert got.shape == want.shape and np.array_equal(pc.to_numpy(got), want), (key, dt)
+    v = pc.vector(a[2], dtype=dt)
+    for k in keys:
+        assert np.array_equal(pc.to_numpy(v[k]), a[2][k]), k
+    if dt != "bool":
+        assert np.array_equal(pc.to_numpy((3 * v)[1::2]), pc.to_numpy(3 * v)[1::2])
+    if dt != "bool":  # (bits: the packed gather)
+        pc._native._debug_kernel_log_start()
+        try:
+            v[1:], M[0, ::-1], M.T[1:, 2]
+        finally:
+            log = pc._native._debug_kernel_log_stop()
+        assert log.count("gather_dense_line") == 3, log
+    w = v[1:]
+    w[0] = a[2][0]  # a copy: the vector keeps its values
+    assert np.array_equal(pc.to_numpy(v), a[2])
+

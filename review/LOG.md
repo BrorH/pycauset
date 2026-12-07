@@ -4290,3 +4290,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   not zeroed when every element is written. n = 4000 float64: `D @ A` 470 -> 27 ms (NumPy's
   broadcast here 35), `A @ D` 26 ms, `A @ IdentityMatrix(n, n + 7)` 41 ms (NumPy 33).
   The loop is a function template (no lambda nested in a generic one: MSVC).
+- **62**: a dense vector's slice went through a position list (3e7 uint64) and a copy element by
+  element through get / set; a matrix's 1-D slice (`A[0, 1:]`, `A[:, 2]`) built a position list
+  for `gather_dense_points` (0.41 s at 3e7). `gather_dense_line` (Gather.cpp): one strided copy
+  of a row or column slice (memcpy in parallel blocks for a unit stride), the view kept as
+  gather_dense_points keeps it; a vector's slice is its 1 x n row's. 3e7 float64: `v[1:]`
+  340 -> 23 ms (NumPy's copy 67 here; NumPy's slice itself is a view), `v[::-1]` 26 ms,
+  `v[::3]` 7 ms; row iteration of 4000 x 4000 29 ms (NumPy's row copies 23); `A[::-1, ::-1]`
+  8 ms (NumPy's copy 37). Bits keep the packed gather.
