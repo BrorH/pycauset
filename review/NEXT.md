@@ -49,8 +49,8 @@ On the Windows machine:
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
 4. Round 18's resume (medium and scale testers), then round 19.
-5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (58 route:
-   maintainer call, §5; a signed zero), 224 (thread-count last bits). No speed item open.
+5. One-liners left: 201 (the INT32_MIN cast, 22's), 191 (56, 117 routes), 219 (a signed zero,
+   documented), 224 (thread-count last bits). No speed item open.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
@@ -76,8 +76,9 @@ share delete on Windows: a file a save may replace is read with `fs.open_for_rea
 - **201's sum digits**: float sums add in the engine's order (a view sums its stored values and
   scales once), so they differ from NumPy's in the last digits; documented (Differences from
   NumPy). Accept?
-- **219 / 58**: int64 results in [2^63, 2^64) raise OverflowError (NumPy wraps). The 2026-12-03
-  storage-tier decision (uint64 from 2^63 is stored, not computed) seems to answer it: confirm.
+- **58 (done, reversible)**: a non-negative integer result past int64 is uint64 now (int64
+  [5, 7] + 2**63; it raised), as Value Bounds.md says. Side effect: an int64 result whose range
+  *estimate* passes 2^63 is uint64 though its values fit int64 (matrix_power). Keep?
 - Decided in session 19 (R1.md §8): 226 division by zero follows NumPy; 228 complex structural
   zeros after R1 (absolute zeros then); Ctrl-C with a choice (discard, or keep and continue
   later) after R1; promote shareable causal-set files as a selling point; explicit reads in R1.

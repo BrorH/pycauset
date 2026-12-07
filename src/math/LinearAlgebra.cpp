@@ -483,8 +483,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
     }
-    const bool to_signed = r.lo < 0 || !is_unsigned_int_dtype(floor);
-    return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
+    return checked_int64_elementwise(op, a, b, past64_signed(r, floor), broadcast_shape_2d(a, b, name), r);
 }
 
 // `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN: decide here).
@@ -545,7 +544,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
             const int128 top = std::numeric_limits<int64_t>::max();
             if (ra->hi > top || rb->hi > top || r.hi > top)
-                return checked_int64_elementwise(op, a, b, r.lo < 0 || !is_unsigned_int_dtype(res_dtype),
+                return checked_int64_elementwise(op, a, b, past64_signed(r, res_dtype),
                                                  broadcast_shape_2d(a, b, name), r);
         }
         if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
@@ -892,7 +891,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
 static DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64_t k, DataType r) {
     const IntRange sum = range_scale(range_mul(ra, rb), k);
     if (const auto dt = bounded_int_dtype(sum, r)) return *dt;
-    return (sum.lo < 0 || !is_unsigned_int_dtype(r)) ? DataType::INT64 : DataType::UINT64;
+    return past64_signed(sum, r) ? DataType::INT64 : DataType::UINT64;
 }
 
 // Integer dot (the 1-D case of matmul, same dtype rule): the exact sum of products, blocks in
@@ -1218,7 +1217,7 @@ static std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b,
     std::optional<DataType> dt;
     if (mixed) dt = bounded_int_dtype(r, DataType::INT64) ? DataType::INT64 : (r.lo >= 0 ? bounded_int_dtype(r, DataType::UINT64) : std::nullopt);
     else dt = bounded_int_dtype(r, numpy_r);
-    if (!dt) return IntPlan{(r.lo < 0 || (!mixed && !is_unsigned_int_dtype(numpy_r))) ? DataType::INT64 : DataType::UINT64, false};
+    if (!dt) return IntPlan{past64_signed(r, mixed ? DataType::UINT64 : numpy_r) ? DataType::INT64 : DataType::UINT64, false};
     auto holds = [&](const IntRange& x) { return bounded_int_dtype(x, *dt) == *dt; };
     return IntPlan{*dt, holds(*ra) && holds(*rb)};
 }
@@ -2205,7 +2204,10 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     if (a.cols() == 0) return nullptr;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
-    const DataType target = product_int_dtype(*ra, *rb, a.cols(), r);
+    DataType target = product_int_dtype(*ra, *rb, a.cols(), r);
+    // uint64 (a non-negative product past int64) only from non-negative operands: a negative one
+    // would wrap in the conversion. int64 then, where the kernel raises on an actual overflow.
+    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) target = DataType::INT64;
     if (target == r) return nullptr;  // NumPy's dtype holds it, or already 64-bit: the kernels' check decides
     auto keep = [](const MatrixBase& m) {
         auto c = m.clone();

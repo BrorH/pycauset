@@ -27,7 +27,9 @@ print((small + small).dtype)   # int8
   smallest wider integer dtype that does. A result that needs a sign gets a signed type that also
   holds the unsigned operand's whole range (`uint8 - uint8` that can go negative is `int16`).
 * **Past 64 bits** the result is computed exactly in `int64` or `uint64`, and an element that does
-  not fit raises `OverflowError`. A range that only *might* pass 64 bits does not refuse the
+  not fit raises `OverflowError`: `int64` when the range needs a sign, `uint64` when it is
+  non-negative past `int64` (`int64 [5, 7] + 2**63` is `uint64`), otherwise NumPy's type's family. A
+  matrix product of two negative operands stays `int64` (converting them would wrap). A range that only *might* pass 64 bits does not refuse the
   computation: only an actual element does.
 * PyCauset never makes your data narrower: a result is never a smaller type than NumPy would give.
 

@@ -4223,3 +4223,11 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
 - **118 (part)**: the Vector Guide's unit-vector dtype sentence corrected; `1e300 + V` found
   right; the -0.0 cases (`-0.0 - T`, `T * np.float32(-0.0)`: +0.0 in the empty part, NumPy -0.0)
   joined to 94's maintainer question.
+- **58**: past 64 bits a signed floor kept int64, so results between 2^63 and 2^64 raised
+  (`int64 [5, 7] + 2**63`, an int64 dot / outer / M @ v / sum(axis) / matrix_power of 2^63) though
+  Value Bounds says "int64 or uint64". One rule now (`past64_signed`): int64 when the range needs
+  a sign, uint64 when it is non-negative past int64, else NumPy's family; the matmul widening
+  keeps int64 for negative operands (a conversion would wrap; dot reads them in 128 bits). Side
+  effect: a non-negative int64 result whose *estimate* passes 2^63 is uint64 even when its values
+  fit int64 (matrix_power of [[2^31 + 1]] squared): flagged for the maintainer. Tests that
+  asserted the old raise now assert the exact uint64 values (and raise past uint64).

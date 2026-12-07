@@ -12,7 +12,8 @@ System]]. Every block runs as written.
 
 * **Integer arithmetic never wraps.** A result dtype widens when the values need it, so it can
   depend on the values, not only on the operand types: `int8` 100 + 100 is `int16` 200 (NumPy:
-  `int8` -56), while 1 + 1 stays `int8`. Past 64 bits PyCauset raises `OverflowError`. The same
+  `int8` -56), while 1 + 1 stays `int8`. A non-negative result past `int64` is `uint64`; past 64
+  bits PyCauset raises `OverflowError`. The same
   holds for products (`C @ C` of a causal matrix is `int8`, `int16` or `int32` by its size), for
   a Python integer outside the dtype (`int8 M + 300` is `int16`; NumPy raises `OverflowError`),
   for `uint8 - uint8` that can go negative (`int16`; NumPy wraps), and for `uint64` with a

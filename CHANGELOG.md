@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- Integer results between 2^63 and 2^64 are exact in `uint64` (`int64 [5, 7] + 2**63`, an int64
+  dot, outer, sum or product of 2^63, `matrix_power` of path counts up to 2^64): they raised
+  `OverflowError`, though Value Bounds says past 64 bits a result is `int64` or `uint64`.
 - `pc.causet(matrix=M, spacetime=st, seed=s)` checks that `M` is the sprinkle of `st` and `s`
   (`ValueError` otherwise; `coordinates()`, regenerated from them, contradicted the order), an
   O(n^2) compare in place of the O(n^3) order check (n = 20,000: 0.1 s, was 12 s).

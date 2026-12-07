@@ -41,6 +41,13 @@ IntRange range_scale(IntRange a, uint64_t k);
 // The bounds-chosen dtype (see above), or none past 64 bits.
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
 
+// Past 64 bits a result is computed exactly in int64 or uint64 (guides/Value Bounds.md): int64
+// when its range needs a sign, uint64 when it is non-negative past int64 (int64 [5, 7] + 2^63;
+// it raised though every element fits uint64), otherwise NumPy's dtype's family.
+inline bool past64_signed(IntRange r, DataType floor) {
+    return r.lo < 0 || (!is_unsigned_int_dtype(floor) && r.hi <= static_cast<int128>(INT64_MAX));
+}
+
 // m's values in the wider integer dtype dt, structure kept (an identity stays one), its
 // extremes carried over (no second scan).
 std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt);

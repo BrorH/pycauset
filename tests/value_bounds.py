@@ -3,8 +3,9 @@ silently), written independently of the engine: the oracle of the atlas and of t
 
 For integer operands of + - * the interval of the result, from the operands' exact extremes,
 chooses the smallest integer dtype no narrower than NumPy's; a result that needs a sign gets a
-signed type that also holds NumPy's type's range; past 64 bits the engine computes in int64 /
-uint64 and raises OverflowError on an actual overflow.
+signed type that also holds NumPy's type's range; past 64 bits the engine computes in int64 (a
+range that needs a sign, or NumPy's unsigned type's family otherwise) or uint64 (a non-negative
+range past int64) and raises OverflowError on an actual overflow.
 """
 from __future__ import annotations
 
@@ -38,6 +39,8 @@ def bounded_dtype(op_name: str, promised: str, a, b, xdt: str, ydt: str) -> str:
         if op_name == "matmul":  # k terms, each a product of two elements
             k = a.shape[-1]
             lo, hi = k * lo, k * hi
+            if _choose(lo, hi, promised) == "uint64" and promised != "uint64" and (al < 0 or bl < 0):
+                return "int64"  # a negative operand would wrap converted to uint64
     return _choose(lo, hi, promised)
 
 
@@ -76,7 +79,7 @@ def _choose(lo: int, hi: int, promised: str) -> str:
             continue
         if tlo <= lo and hi <= thi:
             return name
-    return "int64" if lo < 0 or fsigned else "uint64"
+    return "int64" if lo < 0 or (fsigned and hi <= 2**63 - 1) else "uint64"
 
 
 def _fits(vals, dt: str) -> bool:

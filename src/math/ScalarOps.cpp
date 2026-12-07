@@ -838,7 +838,7 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     if (dt)
         if (auto r = widened_scalar_dense(a, op, rk->lo, *dt)) return r;
     if (dt) return scalar_op(*widen(a, *dt), op, s);
-    return checked_int64_scalar(a, op, rk->lo, r.lo < 0 || !is_unsigned_int_dtype(out), r);
+    return checked_int64_scalar(a, op, rk->lo, past64_signed(r, out), r);
 }
 
 }  // namespace
@@ -999,7 +999,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
             // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
             if (ra->hi > kInt64Top || rk->hi > kInt64Top || r.hi > kInt64Top || r.lo < std::numeric_limits<int64_t>::min()) {
                 const bool to_signed = mixed64 ? (bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0)
-                                               : (r.lo < 0 || !is_unsigned_int_dtype(target));
+                                               : past64_signed(r, target);
                 return checked_int64_scalar(a, op, rk->lo, to_signed, r);
             }
             if (!mixed64) {

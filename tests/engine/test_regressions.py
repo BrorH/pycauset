@@ -1091,15 +1091,16 @@ def test_zeros_needs_no_fill(dtype, storage):
 def test_F136_integer_matmul_overflow_raises(a, b, dtype):
     """C-1: products multiplied in unchecked int64 wrapped (2**31 * 2**32 gave -2**63)."""
     x, y = pc.matrix(np.array(a, dtype=dtype)), pc.matrix(np.array(b, dtype=dtype))
+    # Past int64 a non-negative product of non-negative operands is uint64 (VERIFY 58).
     exact = int(a[0][0]) * int(b[0][0])
-    if -(2**63) <= exact < 2**63:
+    if -(2**63) <= exact < 2**64:
         assert int(to_np(x @ y)[0, 0]) == exact
     else:
         with pytest.raises(OverflowError):
             x @ y
     d = pc.diag(np.array([a[0][0], 1], dtype=dtype))
     e = pc.diag(np.array([b[0][0], 1], dtype=dtype))
-    if -(2**63) <= exact < 2**63:
+    if -(2**63) <= exact < 2**64:
         assert int(to_np(d @ e)[0, 0]) == exact
     else:
         with pytest.raises(OverflowError):
@@ -3737,8 +3738,12 @@ def test_value_bounds_choose_the_elementwise_dtype():
     a = pc.matrix(np.array([[2**62, 0]], dtype=np.int64))
     b = pc.matrix(np.array([[0, 2**62]], dtype=np.int64))
     assert to_np(a + b).tolist() == [[2**62, 2**62]]  # bound [0, 2^63]; every element fits
+    r = a + a + a  # 3 * 2^62 does not fit int64: uint64 (non-negative past int64; VERIFY 58)
+    assert r.dtype == "uint64" and to_np(r).tolist() == [[3 * 2**62, 0]]
     with pytest.raises(OverflowError):
-        r = a + a + a  # 3 * 2^62 does not fit int64
+        a + a + a + a + a  # 5 * 2^62 does not fit uint64
+    with pytest.raises(OverflowError):
+        (a - b) * 3  # [-2^62, 2^62] * 3: the range needs a sign, int64, and 3 * 2^62 does not fit it
     big = pc.matrix(np.array([[2**63 + 5]], dtype=np.uint64))
     assert to_np(big + pc.matrix(np.array([[1]], dtype=np.uint64))).tolist() == [[2**63 + 6]]
     with pytest.raises(OverflowError):
@@ -8259,8 +8264,11 @@ def test_matrix_power_exact_when_only_an_intermediate_power_passes_64_bits():
         P = pc.matrix_power(C, k)
         assert isinstance(P, pc.TriangularMatrix)
         np.testing.assert_array_equal(to_np(P).astype(object), chain_power(k))
+    P = pc.matrix_power(C, 29)  # binom(68, 28) ~ 1.0e19 passes int64: uint64 (VERIFY 58)
+    assert P.dtype == "uint64"
+    np.testing.assert_array_equal(to_np(P).astype(object), chain_power(29))
     with pytest.raises(OverflowError):
-        pc.matrix_power(C, 29)  # binom(68, 28) ~ 1.0e19 passes int64, the path counts' dtype
+        pc.matrix_power(C, 32)  # binom(68, 31) ~ 2.8e19 passes uint64
     U = pc.matrix(np.triu(np.ones((n, n), np.uint8), 1))  # unsigned: uint64 holds up to 2^64 - 1
     P = pc.matrix_power(U, 40)  # binom(68, 39) ~ 1.4e19
     assert P.dtype == "uint64"
@@ -11656,12 +11664,15 @@ def test_float_axis_sums_are_the_same_for_any_thread_count():
 
 def test_an_integer_axis_sum_past_64_bits_names_the_sum():
     # VERIFY 73: the documented OverflowError of int64 sum(axis) said "Integer matmul overflow".
-    M = pc.matrix(np.full((3, 2), 2**62, dtype=np.int64))
+    M = pc.matrix(np.full((5, 5), 2**62, dtype=np.int64))  # sums of 5 * 2^62: past uint64 too
     for axis, part in ((0, "column"), (1, "row")):
         with pytest.raises(OverflowError, match=f"sum: a {part} sum does not fit int64"):
             M.sum(axis=axis)
     # mean(axis) still gives NumPy's float64 means.
-    assert np.array_equal(pc.to_numpy(M.mean(axis=0)), np.full((3, 2), 2.0**62).mean(axis=0))
+    assert np.array_equal(pc.to_numpy(M.mean(axis=0)), np.full((5, 5), 2.0**62).mean(axis=0))
+    # A sum past int64 within uint64 is exact in uint64 (VERIFY 58).
+    S = pc.matrix(np.full((3, 2), 2**62, dtype=np.int64)).sum(axis=0)
+    assert S.dtype == "uint64" and pc.to_numpy(S).tolist() == [3 * 2**62, 3 * 2**62]
 
 
 def test_uint64_with_a_signed_integer_in_vector_products_uses_the_value_bounds():
@@ -11799,3 +11810,22 @@ def test_a_matrix_with_a_spacetime_and_seed_must_be_their_sprinkle():
     with pytest.raises(ValueError, match="not the sprinkle"):
         pc.causet(matrix=M, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=7)
     pc.causet(matrix=M, spacetime=st, seed=8, validate=False)  # trusted, as documented
+
+
+def test_a_non_negative_integer_result_past_int64_is_uint64():
+    # VERIFY 58: results between 2^63 and 2^64 of signed operands raised OverflowError (int64
+    # [5, 7] + 2**63, an int64 dot / outer / product of 2^63) though Value Bounds says past 64
+    # bits a result is int64 or uint64 and only an element that fits neither raises. A
+    # non-negative range past int64 is uint64 now; a range that needs a sign stays int64.
+    i64 = lambda *x: pc.vector(np.array(x, dtype=np.int64))  # noqa: E731
+    for r, want in ((i64(5, 7) + 2**63, [2**63 + 5, 2**63 + 7]), (2**63 + i64(5, 7), [2**63 + 5, 2**63 + 7]),
+                    (i64(2**62, 1) * 3, [3 * 2**62, 3]), (i64(5, 7) - (-(2**63)), [2**63 + 5, 2**63 + 7]),
+                    (pc.outer(i64(2**32, 1), i64(2**31 + 5, 1))[0], [2**32 * (2**31 + 5), 2**32]),
+                    (pc.matrix(np.array([[2**62, 2**62], [1, 1]], np.int64)) @ i64(1, 1), [2**63, 2])):
+        assert r.dtype == "uint64" and pc.to_numpy(r).astype(object).tolist() == want
+    assert pc.dot(i64(2**62, 2**62), i64(1, 1)) == 2**63
+    assert pc.dot(i64(-(2**62), -(2**62)), i64(-1, -1)) == 2**63
+    with pytest.raises(OverflowError):
+        i64(2**62, 1) * -3  # [-3 * 2^62, ...]: int64, and -3 * 2^62 does not fit it
+    with pytest.raises(OverflowError):
+        i64(2**63 - 1) + 2**63 + 2**63  # past uint64
