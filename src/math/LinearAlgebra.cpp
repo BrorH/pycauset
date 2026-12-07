@@ -1924,6 +1924,12 @@ uint64_t set_block_width(uint64_t w) {
     return g_block_width.exchange(w);
 }
 
+static std::atomic<double> g_eigen_check_offset{0.0};  // set_eigen_check_offset
+
+double set_eigen_check_offset(double offset) { return g_eigen_check_offset.exchange(offset); }
+
+double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order_relaxed); }
+
 uint64_t matrix_block_width(const MatrixBase& m) {
     if (!closure_block_rule(m)) return 1;
     const uint64_t w = g_block_width.load();

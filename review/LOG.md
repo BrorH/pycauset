@@ -4332,3 +4332,21 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   cast is modular, so it keeps antisymmetry everywhere but at that value: `convert` scans the
   result's stored triangle (`stores_lowest`, parallel, rows of the packed storage) and writes it
   out dense when it is there. AntiSymmetricMatrix's page says so.
+- **R1 9(c), deliberate defects in tonight's kernels** (the Windows deliberate-bug run left no
+  record; this one covers the code written tonight). Eleven one-line defects, each built and run
+  against the engine and block-matrix suites, then the atlas, then restored
+  (scratchpad script, not kept). Caught at once: the diagonal product's skipped zeroing on the
+  wrong side, the strided slice copy's offset past its first block, the antisymmetric cast's
+  scan missing the last column, OpenBLAS's thread cap, the block product's scatter and gather
+  dropping a column. **Survived (holes, now closed):** the split dgemm's digit width one bit
+  wider than k 2^(2w - 2) < 2^53 allows, one digit fewer than the balanced carry needs, its
+  128-bit sum unchecked (random operands never reach the edges); the diagonal product's row
+  offset past its first block of 2^18 / cols rows (every test had one block); the eigensolver's
+  fresh residual check disabled (a correct product never fails it). New tests:
+  `test_an_integer_matmul_by_split_dgemms_is_exact_at_its_digit_bounds` (operands designed in a
+  NumPy model of the split: k = 2^kb - 1 products of 2^j with one odd term; every power of two
+  for the carry; a k = 524,287 sum past 2^128 whose terms each fit, which wrapped to
+  -1.28e16), `test_a_diagonal_times_a_wide_matrix_reads_it_in_several_row_blocks`,
+  `test_the_eigensolvers_fresh_residual_check_raises_when_it_fails` (through a test hook,
+  `_set_eigen_check_offset`: the check multiplies by A + offset I).
+  Rerun of the five with the new tests: each caught by its test.

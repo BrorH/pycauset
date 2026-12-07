@@ -12183,3 +12183,86 @@ def test_an_integer_cast_reaching_the_most_negative_value_leaves_the_antisymmetr
     kept = pc.antisymmetric(np.array([[0, 127], [-127, 0]], dtype=np.int16)).astype("int8")
     assert type(kept).__name__ == "AntiSymmetricMatrix"
     assert np.array_equal(np.asarray(kept), [[0, 127], [-127, 0]])
+
+
+def test_an_integer_matmul_by_split_dgemms_is_exact_at_its_digit_bounds():
+    # R1 9(c): one-line defects in the split (a digit wider than k 2^(2w - 2) < 2^53 allows, one
+    # digit fewer than the balanced carry needs, the 128-bit sum unchecked) passed the suite;
+    # these operands are where each one shows.
+    rng = np.random.default_rng(3)
+
+    def check(a, b):
+        want = np.array(a.astype(object).dot(b.astype(object)).tolist(), dtype=object)
+        pc._native._debug_kernel_log_start()
+        try:
+            got = pc.to_numpy(pc.matrix(a) @ pc.matrix(b))
+        finally:
+            log = pc._native._debug_kernel_log_stop()
+        assert "cpu.matmul.int_split_dgemm" in log, (a.shape, log)
+        assert np.array_equal(np.array(got.tolist(), dtype=object), want), a.shape
+
+    # Digits at the edge of the exact range: k = 2^kb - 1 products of 2^j, one of them odd.
+    for kb in (9, 10, 11, 12):
+        k = (1 << kb) - 1
+        for j in range(14, 32):
+            if not 53 < 2 * j + kb < 63:
+                continue
+            a = np.full((1, k), -(1 << j), dtype=np.int64)
+            a[0, 0] = (1 << j) - 1
+            check(a, a.T.copy())
+    # Magnitudes at every power of two: the top balanced digit carries into one more digit.
+    for k in (1, 2, 3, 5, 8, 100, 1000):
+        for j in range(30, 62):
+            if k * (1 << j) * 3 < 2**53:
+                continue
+            a = np.zeros((4, k), dtype=np.int64)
+            a[:, 0] = [1 << j, -(1 << j), (1 << j) - 1, 1 - (1 << j)]
+            b = rng.integers(-1, 2, (k, 3)).astype(np.int64)
+            b[0, :] = [1, -1, 3]
+            check(a, b)
+    # A sum past 2^128 whose every term fits 128 bits: unchecked, it wrapped to -12796434802968016.
+    k, x, y, z = 524287, -26120877838748876, 24847541005821883, 272434
+    a = np.full((1, k), x, dtype=np.int64)
+    b = np.full((k, 1), y, dtype=np.int64)
+    b[-1, 0] = z
+    with pytest.raises(OverflowError):
+        pc.to_numpy(pc.matrix(a) @ pc.matrix(b))
+
+
+def test_a_diagonal_times_a_wide_matrix_reads_it_in_several_row_blocks():
+    # R1 9(c): the diagonal product reads its dense operand 2^18 / cols rows at a time; an offset
+    # defect past the first block passed the suite (every test had one block).
+    rng = np.random.default_rng(5)
+    for dt in (np.float64, np.int64):
+        d = rng.integers(-9, 10, 9).astype(dt)
+        x = rng.integers(-9, 10, (9, 70000)).astype(dt)
+        d2 = rng.integers(-9, 10, 70000).astype(dt)
+        for left, (p, q, want) in (
+            (True, (pc.diag(d), pc.matrix(x), d[:, None] * x)),
+            (False, (pc.matrix(x), pc.diag(d2), x * d2[None, :])),
+        ):
+            pc._native._debug_kernel_log_start()
+            try:
+                got = pc.to_numpy(p @ q)
+            finally:
+                log = pc._native._debug_kernel_log_stop()
+            assert "cpu.matmul.diagonal_dense" in log, (dt, left, log)
+            assert np.array_equal(got, want), (dt, left)
+
+
+def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():
+    # R1 9(c): every value eigvals_arnoldi returns for a symmetric or antisymmetric matrix is
+    # checked with a fresh product; with the check disabled the suite passed. The test hook
+    # multiplies by A + offset I in the check only, so the check must raise. (A fresh matrix
+    # each call: the derived-value cache keeps a result.)
+    rng = np.random.default_rng(11)
+    g = rng.standard_normal((300, 300))
+    for sym in (g + g.T, g - g.T):
+        assert len(pc.eigvals_arnoldi(pc.matrix(sym), 4)) == 4
+        old = pc._native._set_eigen_check_offset(1e-3)
+        try:
+            with pytest.raises(RuntimeError, match="failed its residual check"):
+                pc.eigvals_arnoldi(pc.matrix(sym), 4)
+        finally:
+            pc._native._set_eigen_check_offset(old)
+        assert len(pc.eigvals_arnoldi(pc.matrix(sym), 4)) == 4

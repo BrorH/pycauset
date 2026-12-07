@@ -910,6 +910,10 @@ void bind_matrix_classes(py::module_& m) {
     // Internal (A/B measurements): the eigensolver's block width where a one-pass block product
     // applies; 0 restores the default. Returns the previous setting.
     m.def("_set_eigen_block_width", [](uint64_t w) { return pycauset::set_block_width(w); }, py::arg("w"));
+    // Tests only: the eigensolver's fresh residual check multiplies by A + offset I (it must then
+    // raise). Returns the previous setting.
+    m.def("_set_eigen_check_offset", [](double offset) { return pycauset::set_eigen_check_offset(offset); },
+          py::arg("offset"));
 
     m.def(
         "eigvals_arnoldi",

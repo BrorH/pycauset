@@ -115,6 +115,11 @@ uint64_t matrix_block_width(const MatrixBase& m);
 // The width matrix_block_width gives where a block pass applies (A/B measurements): 0 the
 // default (8), 1 (single products), else 4, 8 or 16. Process-wide; returns the previous setting.
 uint64_t set_block_width(uint64_t w);
+// Tests only: the symmetric eigensolver's fresh check multiplies by A + offset I instead of A, so
+// a test can see the check fail (it never fails for a correct product). 0 is the default.
+// Process-wide; returns the previous setting.
+double set_eigen_check_offset(double offset);
+double eigen_check_offset();
 
 }
 

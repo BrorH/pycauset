@@ -453,6 +453,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);
                     AXf.middleCols(j0, q) = bk.apply(X.middleCols(j0, q), cw);
                 }
+                if (const double off = eigen_check_offset(); off != 0.0) AXf += off * X;
                 const std::vector<double> chk = bk.residuals(r, nitems, X, AXf);
                 for (size_t t = 0; t < nitems; ++t) {
                     if (!(chk[t] <= threshold(r.items[t].mu))) {
