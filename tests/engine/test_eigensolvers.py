@@ -265,3 +265,17 @@ def test_eig_skew_vectors_satisfy_the_eigen_equation(rng):
     for j in range(8):
         resid = np.linalg.norm(a @ v[:, j] - w[j] * v[:, j])
         assert resid <= 1e-8 * np.abs(w).max()
+
+
+@pytest.mark.parametrize("scale", [1e-150, 1e-16, 1e150])
+def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
+    # The relative test's floor was Spectra's absolute eps^(2/3): every Ritz value of a matrix of
+    # norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60% (fuzz against
+    # NumPy). It is relative to the largest Ritz value now.
+    for seed in range(3):
+        g = np.random.default_rng(seed).standard_normal((40, 40))
+        for a, ref in (((g + g.T) * scale, None), ((g - g.T) * scale, "skew")):
+            w = np.sort(np.abs(to_np(pc.eigvals_arnoldi(pc.matrix(a), 4))))[::-1]
+            ev = np.linalg.eigvalsh(a) if ref is None else np.linalg.eigvalsh(-1j * a)
+            want = np.sort(np.abs(ev))[::-1][:4]
+            np.testing.assert_allclose(w, want, rtol=1e-5)

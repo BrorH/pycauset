@@ -34,12 +34,19 @@ exact zeros there) or keep the triangular class. For symmetric and antisymmetric
 returned value is checked once more with a fresh product of its Ritz vector; a value that
 fails raises RuntimeError.
 
+Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it multiplies
+vectors in a pass (one start vector spans one direction of each eigenspace), so with one
+product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
+distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
+NumPy 5, 5). The 8-vector passes see up to 8 copies. Each returned value is an eigenvalue to
+`tol`; for multiplicities use `eigvalsh` or `eigvals_skew`.
+
 ## Parameters
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
 * **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30) for one product per pass (from product counts on 4D Pauli-Jordan matrices: benchmarks/arnoldi_subspace.py), max(64, 2k + 32) for 8-vector passes (benchmarks/block_krylov_prototype.py). A given m is raised to at least 2k + 1 (2k + 2b for b vectors a pass) and lowered to at most n.
-* **tol** (*float*): The relative residual each eigenvalue w must reach, `||a x - w x|| <= tol * max(|w|, 3.7e-11)` for its unit Ritz vector x. Positive and finite. For symmetric and other normal `a`, the relative accuracy of each eigenvalue. Symmetric and antisymmetric `a`: or `||a x - w x|| <= 64 eps sqrt(n) |w_1|` (w_1 the largest), the rounding level of a product, which a value near 0 (k above the rank) cannot get below; such a value is then accurate to that, absolutely.
+* **tol** (*float*): The relative residual each eigenvalue w must reach for its unit Ritz vector x: symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1 the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`, an absolute floor (a matrix of norm below about 1e-5 is better scaled up first). Positive and finite. For symmetric and other normal `a`, the relative accuracy of each eigenvalue.
 
 ## Returns
 

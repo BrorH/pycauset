@@ -429,7 +429,10 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         // Converged: every wanted value's residual within half the threshold (the fresh check
         // below then passes it despite rounding in the products).
         const double rho = 64.0 * eps * std::sqrt(static_cast<double>(n)) * bk.scale_;
-        auto threshold = [&](double mu) { return std::max(tol * std::max(std::abs(mu), eps23), rho); };
+        // The floor of the relative test is relative to the matrix's scale (the largest Ritz
+        // value), not Spectra's absolute eps^(2/3): with that, every Ritz value of a matrix of
+        // norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60%.
+        auto threshold = [&](double mu) { return std::max(tol * std::max(std::abs(mu), eps23 * bk.scale_), rho); };
         bool done = false;
         Eigen::Index need = 0;
         if (values >= kk) {

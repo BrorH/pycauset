@@ -140,7 +140,9 @@ residual ||A x - theta x|| / ||x|| is compared with its threshold. A value that 
 RuntimeError naming it; nothing is returned (no fallback). In the loop the residuals must reach
 half the threshold, so rounding between W y and A (V y) cannot fail a converged value.
 
-Threshold: `max(tol * max(|theta|, eps^(2/3)), rho)` with `rho = 64 eps sqrt(n) |theta_1|`
+Threshold: `max(tol * max(|theta|, eps^(2/3) |theta_1|), rho)` with `rho = 64 eps sqrt(n) |theta_1|`
+(the floor relative to the scale since the fuzz run of §8: Spectra's absolute eps^(2/3) passed
+every Ritz value of a matrix of norm 1e-16 or 1e-150 at once, wrong by up to 60%)
 (theta_1 the largest value: ||A|| for a normal A). The first term is today's (Spectra's)
 contract. rho is new: a fresh product's rounding is of order eps sqrt(d) ||A|| (d terms per
 row), so a value near 0 (k above the rank: a sparse causal set, an odd n's zero) can never show
@@ -239,3 +241,16 @@ prototype's (13-14 for k = 10). In RAM it is level with Arnoldi (n = 100,000: 9.
 8.5 s; n = 40,000: 1.95 against 1.3-1.6 s): accepted, as a pass there costs milliseconds to a
 fraction of a second. Open for the Windows machine: the A/B of width 4 against 8 at n = 10^6
 (`pc._native._set_eigen_block_width`), and the MSVC build of the w-wide inner loop (SSE2 there).
+
+## 8. Fuzz against NumPy (after the build)
+
+`fuzz_block.py` (session scratchpad; random symmetric / antisymmetric matrices, n = 4-1,500,
+k = 1-23, default or given m, RAM or file; shapes Gaussian, low rank, integer, scaled by
+10^-150..10^150, a zero block, repeated and clustered eigenvalues), the returned magnitudes
+against `eigvalsh`'s k largest. First run (150 seeds): 28 off, two causes.
+- **The absolute floor** (fixed): matrices of norm 1e-16 (the antisymmetric part of a symmetric
+  matrix: rounding noise) to 1e-150 returned Ritz values wrong by up to 60%.
+- **Multiplicity** (documented, not a defect of this solver): with one vector a pass (every
+  class but the closures) an eigenvalue of multiplicity m > 1 comes back once (5, 5, 5, 2:
+  k = 2 gives 5, 2), as from any single-vector Krylov method (Spectra's Lanczos too); a
+  cluster within 1e-7 the same. The 8-wide passes see up to 8 copies.

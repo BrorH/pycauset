@@ -4064,3 +4064,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
 - **CI-equivalent Linux build** (no CI on the branch): `-DPYCAUSET_WERROR=ON -DBUILD_TESTS=ON`
   with `-Wall -Wextra` in build/ci (googletest 1.14 from apt: the proxy refuses GitHub archives),
   clean; ctest 5 of 5.
+- **Block solver fuzz against NumPy** (random symmetric / antisymmetric, n = 4-1,500, k = 1-23,
+  RAM or file, scaled 1e-150..1e150, low rank, repeated and clustered eigenvalues): first run 28
+  of 150 off. Fixed: the relative test's floor was Spectra's absolute eps^(2/3), so matrices of
+  norm 1e-16 (rounding noise) to 1e-150 returned Ritz values wrong by up to 60%; the floor is
+  eps^(2/3) |w_1| now (`test_block_solver_accuracy_does_not_depend_on_the_matrix_scale`, fails
+  for 1e-150 and 1e-16 without it). Documented: with one product per pass, an eigenvalue of
+  multiplicity > 1 comes back once (any single-vector Krylov method; Spectra's too). Then 400
+  seeds: 0 off. The 8-wide closure route against forced width 1 (4D / 3D / 2D, n = 33,000,
+  k = 1-20, both closures): the same values to 2e-13 relative; from k = 10 the 8-wide route is
+  also faster in RAM (2D k = 20: 5.3 s against 7.3 s).
