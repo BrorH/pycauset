@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import atexit
-import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -37,12 +36,13 @@ class Runtime:
         self._cleanup_storage(root)
         return root
 
-    def has_own_temp_files(self, root: Path) -> bool:
-        """Whether objects of this process are file-backed in `root` (temp names carry the
-        pid: `<prefix>_<pid>_<n>.pycauset-tmp`)."""
-        marker = f"_{os.getpid()}_"
+    @staticmethod
+    def has_own_temp_files(root: Path, live: list[str]) -> bool:
+        """Whether objects of this process are file-backed in `root`. `live`: the engine's list of
+        this process's live temporary files (`_live_temp_files`; on POSIX their names are no
+        longer in the directory, so the directory cannot tell)."""
         try:
-            return any(marker in p.name for p in root.glob("*.pycauset-tmp"))
+            return any(Path(name).resolve().parent == root for name in live)
         except OSError:
             return False
 
@@ -61,9 +61,11 @@ class Runtime:
         atexit.register(_finalize)
 
     def cleanup_all_roots(self) -> None:
-        """Sweep every storage root this process used: its own temporary files (objects still
-        alive at exit; POSIX deletes a mapped file, Windows keeps it and the next import's
-        sweep gets it) and leftovers of crashed runs. Files of other live processes stay."""
+        """Sweep every storage root this process used: its own temporary files (Windows: objects
+        still alive at exit keep theirs, and the next import's sweep gets them; POSIX removes a
+        temporary file's name once it is mapped) and leftovers of crashed runs (on POSIX only
+        from a crash between a file's creation and its mapping). Files of other live processes
+        stay."""
 
         roots = set(self._storage_roots_seen)
         roots.add(self.storage_root())

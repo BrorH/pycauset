@@ -24,6 +24,8 @@ pycauset::UninitializedStorage::~UninitializedStorage() { --g_uninitialized_dept
 bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0; }
 
 #include <filesystem>
+#include <mutex>
+#include <unordered_set>
 #include <cstring>
 
 #ifdef _WIN32
@@ -95,21 +97,53 @@ bool fits_free_space(int fd, size_t bytes) {
 #endif
 }  // namespace
 
+// This process's live temporary files (MemoryMapper::live_temporary_files): a multiset, as
+// adopt() swaps names between two live mappers.
+static std::mutex g_live_temp_mutex;
+static std::unordered_multiset<std::string>& live_temp_names() {
+    static auto* names = new std::unordered_multiset<std::string>();  // never destroyed: mappers outlive statics at exit
+    return *names;
+}
+
 void MemoryMapper::set_temporary(bool temporary) {
     ensure();
-    if (!heap_ && !private_ && filename_ != ":memory:") {
-        unlink_on_close_ = temporary;
-        unlink_pid_ = temporary ? mapper_process_id() : 0;
+    if (heap_ || private_ || filename_ == ":memory:" || temporary == unlink_on_close_) return;
+    if (!temporary && unlinked_) throw std::logic_error("set_temporary(false): the file's name is already removed");
+    unlink_on_close_ = temporary;
+    unlink_pid_ = temporary ? mapper_process_id() : 0;
+    {
+        std::lock_guard<std::mutex> lock(g_live_temp_mutex);
+        if (temporary) {
+            live_temp_names().insert(filename_);
+        } else if (auto it = live_temp_names().find(filename_); it != live_temp_names().end()) {
+            live_temp_names().erase(it);
+        }
     }
+#ifndef _WIN32
+    // The mapping holds the data; the name only lets a killed process leave the file behind.
+    // A name that cannot be removed (a read-only directory) stays for the destructor and sweeps.
+    if (temporary && ::unlink(filename_.c_str()) == 0) unlinked_ = true;
+#endif
+}
+
+std::vector<std::string> MemoryMapper::live_temporary_files() {
+    std::lock_guard<std::mutex> lock(g_live_temp_mutex);
+    return std::vector<std::string>(live_temp_names().begin(), live_temp_names().end());
 }
 
 MemoryMapper::~MemoryMapper() {
     close_file();
-    if (unlink_on_close_ && unlink_pid_ == mapper_process_id()) {
-        // A destructor cannot throw: a file another process holds open stays (the exit
-        // sweep of the storage directory gets it).
-        std::error_code ec;
-        std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())), ec);
+    if (unlink_on_close_) {
+        {
+            std::lock_guard<std::mutex> lock(g_live_temp_mutex);
+            if (auto it = live_temp_names().find(filename_); it != live_temp_names().end()) live_temp_names().erase(it);
+        }
+        if (!unlinked_ && unlink_pid_ == mapper_process_id()) {
+            // A destructor cannot throw: a file another process holds open stays (the exit
+            // sweep of the storage directory gets it).
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())), ec);
+        }
     }
 }
 
@@ -203,6 +237,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(private_, src.private_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
     std::swap(unlink_pid_, src.unlink_pid_);
+    std::swap(unlinked_, src.unlinked_);
     std::swap(heap_, src.heap_);
     std::swap(heap_bytes_, src.heap_bytes_);
     std::swap(hRead_, src.hRead_);

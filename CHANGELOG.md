@@ -49,6 +49,16 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   `HermitianMatrix` and a `SkewHermitianMatrix` a `SkewHermitianMatrix` (both were
   `DenseMatrix`; same values, computed over the stored triangle: complex64 n = 1024 3.1 ->
   ~1.1 ms).
+- `eigvals_arnoldi` of a symmetric or antisymmetric matrix takes a block Krylov-Schur solver
+  (Arnoldi stays for the rest). The lazy closures `k * (C - C.T)` and `k * (C + C.T)` of a causal
+  matrix of 32,768 elements or more multiply 8 vectors in one pass over C's bits, each product
+  bit for bit the single one, so the 10 largest eigenvalues of a 4D Pauli-Jordan matrix take
+  13-14 passes over the file instead of 31. Antisymmetric values are exactly imaginary and come
+  in exact pairs, +i mu first. Every returned value of these solvers is checked with a fresh
+  product, and a value that fails raises RuntimeError. A value near 0 (k above the rank) is
+  accepted at the rounding level of a product, `64 eps sqrt(n) |w_1|`: those failed to converge
+  or passed on an estimate before. `m=None` is the default for the solver taken (64 or more for
+  the 8-vector passes); the solver keeps the vectors and their products, 2 n m doubles.
 - `eigvals_arnoldi(a, k, m=None, tol=1e-6)`: the subspace size `m` is optional, default
   max(2k + 1, 30), chosen by counting matrix-vector products (each one a pass over the file out
   of core) on Pauli-Jordan matrices of 4D causal sets: the top 10 at n = 400,000 take 31

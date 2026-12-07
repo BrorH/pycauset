@@ -99,10 +99,15 @@ left behind. Give `set_backing_dir` a disk with more room, or work in smaller pi
 
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
-disk space comes back at once. PyCauset also sweeps the directory (not its subdirectories)
-for leftover files with exactly that name form; no other file is touched:
+disk space comes back at once. On Linux and macOS the file's name leaves the directory as soon as
+it is made (the data stays reachable through its mapping, and `A.backing_file` still names it),
+so its space is freed when the process ends however it ends, a killed run included; the disk's
+free space (`df`) counts it while it lives, a listing of the directory does not show it. On
+Windows the file stays in the directory while it is used. PyCauset also sweeps the directory
+(not its subdirectories) for leftover files with exactly that name form; no other file is
+touched:
 
-- **On import** (and on `set_backing_dir`): files of earlier runs that crashed.
+- **On import** (and on `set_backing_dir`): files of earlier runs that crashed or were killed.
 - **On interpreter exit**: anything still there from this run.
 
 Files of other processes that are still running are left alone (the pid is in the name), and a

@@ -30,7 +30,11 @@ siblings share one) and the view metadata.
   unmaps the file, and deletes the file if it is temporary (auto-named, a copy, or an
   explicit `.pycauset-tmp` name). A file the user named and a loaded snapshot are never deleted.
 - On POSIX a mapped file keeps no open file descriptor (the mapping keeps the file
-  alive), so the number of file-backed objects is not limited by the fd limit.
+  alive), so the number of file-backed objects is not limited by the fd limit. A temporary
+  file's name is removed as soon as it is mapped (`set_temporary`; nothing reopens it by name),
+  so a killed process leaves nothing behind (VERIFY 247); `MemoryMapper::live_temporary_files`
+  (`_live_temp_files`) lists the live ones. Windows deletes the file in the destructor, and the
+  import's sweep deletes a dead process's.
 
 ### Snapshot immutability
 

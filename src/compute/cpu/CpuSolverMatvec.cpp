@@ -370,7 +370,7 @@ const std::array<std::array<Acc, 8>, 256>& bit_lanes() {
 }
 
 template <bool Checked, typename Acc, bool Gather, bool Scatter = true>
-void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y);
+void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w = 1);
 // From this many columns the row pass (bit_rows_pass) serves every bit matrix-vector product.
 constexpr uint64_t kRowPassCols = 32768;
 
@@ -468,21 +468,175 @@ inline std::vector<uint64_t> bit_row_ranges(const BitRows& b, uint64_t parts) {
     return cut;
 }
 
+// f(k) for k in [0, count), each item on the pool even when there are fewer than ParallelFor's
+// 32 (it runs those inline): for a few items of seconds each, such as a wave of row ranges.
+template <typename Func>
+void heavy_items(size_t count, const Func& f) {
+    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
+    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
+        ParallelFor(0, count, f);
+        return;
+    }
+    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &f);
+}
+
+// The innermost loop of bit_rows_pass: rows [s0, s1) of one block over the column tile [c0, c1),
+// for W vectors at once (x, up and the buffer row-major, W values per index; W = 1 is the single
+// product). acc holds the block's gathered sums (W per row); yb is the range's scatter buffer,
+// which starts at column lo. Every up_i and y_j adds its terms in column and row order, whatever
+// W, so column c of a W-wide pass is the single pass of column c, bit for bit: the single pass
+// skips an x_i of 0 and adds x_i * 0 for the clear bits of a dense word, where a W-wide pass adds
+// x_i for the set bits only, and adding a zero leaves a sum unchanged (a sum that starts at +0 is
+// never -0).
+template <bool Checked, typename Acc, bool Gather, bool Scatter, int W>
+void bit_rows_tile(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1, const Acc* x, Acc* yb,
+                   uint64_t lo, Acc* acc) {
+    for (uint64_t i = s0; i < s1; ++i) {
+        const uint64_t f = bp.first(i), nb = bp.nbits(i);
+        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
+        if (j_lo >= j_hi) continue;
+        const uint64_t* w = bp.words(i);
+        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // row bits [b_lo, b_hi)
+        if constexpr (W == 1) {
+            const Acc xi = x[i];
+            bool dense_ok = !Checked;
+            if constexpr (std::is_floating_point_v<Acc>) dense_ok = dense_ok && std::isfinite(xi);
+            const bool scatter = Scatter && xi != Acc(0);
+            if (!scatter && !Gather) continue;
+            Acc a = acc[i - s0];
+            for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
+                uint64_t bits = w[q];
+                const uint64_t q0 = q * 64;
+                if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
+                if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
+                if (!bits) continue;
+                const Acc* xq = x + f + q0;
+                Acc* yq = Scatter ? yb + (f + q0 - lo) : nullptr;
+                if constexpr (!Checked) {
+                    if (Scatter && dense_ok && scatter && b_lo <= q0 && q0 + 64 <= b_hi && std::popcount(bits) >= 12) {
+                        // A word with many set bits: all 64 lanes y += x * bit (vectorizes;
+                        // adding x * 0 leaves a sum unchanged).
+                        static const auto& lanes = bit_lanes<Acc>();
+                        for (int byte = 0; byte < 8; ++byte) {
+                            const Acc* __restrict l = lanes[(bits >> (8 * byte)) & 0xFF].data();
+                            Acc* __restrict yy = yq + 8 * byte;
+                            for (int k = 0; k < 8; ++k) yy[k] += xi * l[k];
+                        }
+                        if constexpr (Gather)
+                            for (uint64_t t = bits; t; t &= t - 1) a += xq[std::countr_zero(t)];
+                        continue;
+                    }
+                }
+                while (bits) {
+                    const int t = std::countr_zero(bits);
+                    if constexpr (Gather) a = bit_add<Checked>(a, xq[t]);
+                    if (scatter) yq[t] = bit_add<Checked>(yq[t], xi);
+                    bits &= bits - 1;
+                }
+            }
+            acc[i - s0] = a;
+        } else {
+            static_assert(!Checked && std::is_floating_point_v<Acc>, "a block pass sums floating point values");
+            Acc xi[W], a[W];  // row i's values and gathered sums in registers (the scatter's adds
+                               // pair into vector adds only from locals)
+            for (int c = 0; c < W; ++c) xi[c] = x[i * W + c];
+            for (int c = 0; c < W; ++c) a[c] = acc[(i - s0) * W + c];
+            for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
+                uint64_t bits = w[q];
+                const uint64_t q0 = q * 64;
+                if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
+                if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
+                while (bits) {
+                    const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));
+                    if constexpr (Gather) {
+                        const Acc* __restrict xj = x + j * W;
+                        for (int c = 0; c < W; ++c) a[c] += xj[c];
+                    }
+                    if constexpr (Scatter) {
+                        Acc* __restrict yj = yb + (j - lo) * W;
+                        for (int c = 0; c < W; ++c) yj[c] += xi[c];
+                    }
+                    bits &= bits - 1;
+                }
+            }
+            for (int c = 0; c < W; ++c) acc[(i - s0) * W + c] = a[c];
+        }
+    }
+}
+
+// The block widths a pass takes (bit_rows_pass's w): a caller with another count pads with zero
+// vectors.
+inline constexpr uint64_t kBitBlockWidths[] = {1, 4, 8, 16};
+
 // One pass over the rows in storage order: y_j = sum_i bit(i, j) x_i (the scatter, M^T x) and,
-// with Gather, up_i = sum of x over the set bits of row i (M x) from the same reads. Each of up
-// to 64 contiguous row ranges scatters into its own buffer, summed in range order
-// (deterministic). Each range is read front to back with read-ahead, so a file-backed matrix
-// (out of core) is streamed once per product. The column blocks it replaces each scanned every
-// row for a strip of it: v @ C at n = 200,000 took 4.6x C @ v in RAM, and out of core the
-// threads jumped through the file and re-read pages.
+// with Gather, up_i = sum of x over the set bits of row i (M x) from the same reads, for w
+// vectors at once (x, up and y row-major n x w: index j's w values together; w one of
+// kBitBlockWidths, more than 1 only for unchecked float sums with the gather and the scatter, the
+// Pauli-Jordan block product). Each of up to 64 contiguous row ranges scatters into its own
+// buffer (from the range's first column on), summed in range order (deterministic). The ranges'
+// boundaries depend on the matrix alone, never on w or the thread count, so column c of a w-wide
+// pass is the single pass of x's column c, bit for bit. Each range is read front to back with
+// read-ahead, so a file-backed matrix (out of core) is streamed once per pass, for all w
+// vectors. The column blocks it replaces each scanned every row for a strip of it: v @ C at
+// n = 200,000 took 4.6x C @ v in RAM, and out of core the threads jumped through the file and
+// re-read pages.
 template <bool Checked, typename Acc, bool Gather, bool Scatter>
-void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y) {
+void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w) {
+    using TileFn = void (*)(const BitRows&, uint64_t, uint64_t, uint64_t, uint64_t, const Acc*, Acc*, uint64_t, Acc*);
+    TileFn tile = &bit_rows_tile<Checked, Acc, Gather, Scatter, 1>;
+    if constexpr (!Checked && std::is_same_v<Acc, double> && Gather && Scatter) {
+        if (w == 4) tile = &bit_rows_tile<false, double, true, true, 4>;
+        else if (w == 8) tile = &bit_rows_tile<false, double, true, true, 8>;
+        else if (w == 16) tile = &bit_rows_tile<false, double, true, true, 16>;
+        else if (w != 1) throw std::logic_error("bit_rows_pass: block width not in kBitBlockWidths");
+    } else if (w != 1) {
+        throw std::logic_error("bit_rows_pass: a block pass is for unchecked double sums with the gather and the scatter");
+    }
     const uint64_t cols = b.cols;
-    uint64_t parts = Scatter ? 64 : 256;  // (no buffers without the scatter)  // the buffers at most 1 GiB together
+    // The range boundaries: the buffers of a single pass at most 1 GiB together (no buffers
+    // without the scatter). Never from w: they fix the summation order.
+    uint64_t parts = Scatter ? 64 : 256;
     while (parts > 1 && double(parts) * double(cols) * sizeof(Acc) > double(uint64_t{1} << 30)) parts /= 2;
     const std::vector<uint64_t> cut = bit_row_ranges(b, parts);
     const uint64_t P = cut.size() - 1;
-    std::vector<Acc> buf(Scatter ? P * cols : 0, Acc(0));
+    // Range p's rows reach columns lo[p] .. cols - 1 only (a triangle's rows start later and
+    // later): its buffer holds those.
+    std::vector<uint64_t> lo(P, 0);
+    if (Scatter && b.tri) {
+        for (uint64_t p = 0; p < P; ++p) {
+            uint64_t l = cols;
+            for (uint64_t i = cut[p]; i < cut[p + 1]; ++i)
+                if (b.nbits(i)) l = std::min(l, b.first(i));
+            lo[p] = std::min(l, cols);
+        }
+    }
+    // Waves of consecutive ranges whose buffers fit 1 GiB (at least one range per thread; a wave
+    // of fewer than 32 runs on the pool all the same, heavy_items): all of
+    // them for a single pass (the boundaries above), several for a wide one (n = 10^6, w = 8:
+    // 64 MB a range). Each wave's buffers are added into y in range order, so the sums are the
+    // single pass's whatever the waves.
+    std::vector<uint64_t> wave{0};
+    if (Scatter) {
+        const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+        double bytes = 0.0;
+        for (uint64_t p = 0; p < P; ++p) {
+            const double sz = double(cols - lo[p]) * double(w) * sizeof(Acc);
+            if (p > wave.back() && bytes + sz > double(uint64_t{1} << 30) && p - wave.back() >= threads) {
+                wave.push_back(p);
+                bytes = 0.0;
+            }
+            bytes += sz;
+        }
+    }
+    if (wave.back() != P) wave.push_back(P);
+    uint64_t wave_max = 0;  // the largest wave's buffers (values)
+    for (size_t v = 0; v + 1 < wave.size(); ++v) {
+        uint64_t sz = 0;
+        for (uint64_t p = wave[v]; p < wave[v + 1]; ++p) sz += Scatter ? (cols - lo[p]) * w : 0;
+        wave_max = std::max(wave_max, sz);
+    }
+    std::unique_ptr<Acc[]> buf(Scatter ? new Acc[wave_max] : nullptr);
+    if constexpr (Scatter) std::fill(y, y + cols * w, Acc(0));
     // Each range reads its rows in pieces of whole rows of about kPiece bytes through a
     // RangeReader (out of core: explicit reads, ~20 in flight; documentation/internals/Out of
     // Core.md). The route is chosen once, here, for every range; the values never depend on it.
@@ -490,118 +644,83 @@ void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y) {
                                                      : pycauset::core::ReadRoute{b.base, ~uint64_t{0} / 2};
     constexpr uint64_t kPiece = uint64_t{4} << 20;
     // Within a range: blocks of kRB rows, read in storage order; each block by column tiles of
-    // kTile columns, so the x and buffer slices it touches stay in L2 (a row at a time scattered
-    // over the whole buffer: 1.4x slower in RAM at n = 200,000 than the column blocks). Every
-    // y_j and up_i still adds its terms in row and column order: the same sums as untiled.
+    // kTile / w columns, so the x and buffer slices it touches stay in L2 (a row at a time
+    // scattered over the whole buffer: 1.4x slower in RAM at n = 200,000 than the column blocks).
+    // Every y_j and up_i still adds its terms in row and column order: the same sums as untiled.
     constexpr uint64_t kRB = 128, kTile = 8192;
-    // The ranges in memory (the resident part) spread evenly among those read from disk: their
-    // compute then runs while the disk reads (all at the end, the disk sat idle while they were
-    // computed: ~0.7 GB/s for the last seconds of each pass at n = 10^6). Each range writes only
-    // its own buffer, merged in range order below, so the order of work changes no value.
-    std::vector<uint64_t> order;
-    order.reserve(P);
-    {
-        std::vector<uint64_t> disk, mem;
-        for (uint64_t p = 0; p < P; ++p)
-            (route.explicit_route() && b.offset(cut[p + 1] - 1) < route.resident ? mem : disk).push_back(p);
-        for (uint64_t d = 0, m = 0; d < disk.size() || m < mem.size();) {
-            // the next from whichever list is behind its share of the order
-            if (m < mem.size() && (d == disk.size() || m * disk.size() <= d * mem.size())) order.push_back(mem[m++]);
-            else order.push_back(disk[d++]);
+    const uint64_t tile_cols = std::max<uint64_t>(64, kTile / w);
+    for (size_t v = 0; v + 1 < wave.size(); ++v) {
+        const uint64_t p0 = wave[v], p1 = wave[v + 1];
+        std::vector<uint64_t> start(p1 - p0 + 1, 0);
+        for (uint64_t p = p0; p < p1; ++p) start[p - p0 + 1] = start[p - p0] + (Scatter ? (cols - lo[p]) * w : 0);
+        // The ranges in memory (the resident part) spread evenly among those read from disk: their
+        // compute then runs while the disk reads (all at the end, the disk sat idle while they
+        // were computed: ~0.7 GB/s for the last seconds of each pass at n = 10^6). Each range
+        // writes only its own buffer, added in range order below, so the order of work changes
+        // no value.
+        std::vector<uint64_t> order;
+        order.reserve(p1 - p0);
+        {
+            std::vector<uint64_t> disk, mem;
+            for (uint64_t p = p0; p < p1; ++p)
+                (route.explicit_route() && b.offset(cut[p + 1] - 1) < route.resident ? mem : disk).push_back(p);
+            for (uint64_t d = 0, m = 0; d < disk.size() || m < mem.size();) {
+                // the next from whichever list is behind its share of the order
+                if (m < mem.size() && (d == disk.size() || m * disk.size() <= d * mem.size())) order.push_back(mem[m++]);
+                else order.push_back(disk[d++]);
+            }
         }
-    }
-    ParallelFor(0, P, [&](size_t k) {
-        const uint64_t p = order[k];
-        Acc* yb = Scatter ? buf.data() + p * cols : nullptr;
-        const uint64_t i0 = cut[p], i1 = cut[p + 1];
-        pycauset::core::RangeReader reader(route);
-        BitRows bp = b;  // rows [s0, piece_end) at bp.base
-        uint64_t piece_end = i0;
-        Acc acc[kRB];
-        for (uint64_t s0 = i0; s0 < i1;) {
-            if (s0 >= piece_end) {  // the next piece: whole rows, at least kRB of them
-                // (full kRB-row blocks: a block reloads its column tiles of the scatter buffer, so
-                // pieces of ~32 rows at the top of a 10^6 triangle made the pass CPU-bound)
-                auto end_of = [&](uint64_t r0) {
-                    uint64_t r1 = r0 + 1;
-                    while (r1 < i1 && (r1 - r0 < kRB || b.row_end(r1) - b.offset(r0) <= kPiece)) ++r1;
-                    return r1;
-                };
-                const uint64_t o0 = b.offset(s0), r1 = end_of(s0);
-                bp.base = reader.get(o0, b.row_end(r1 - 1) - o0);
-                bp.origin = o0;
-                piece_end = r1;
-                if (r1 < i1) {  // the piece after it is read while this one is computed
-                    const uint64_t r2 = end_of(r1);
-                    reader.prefetch(b.offset(r1), b.row_end(r2 - 1) - b.offset(r1));
-                }
-            }
-            const uint64_t s1 = std::min({i1, s0 + kRB, piece_end});  // (blocks never cross a piece)
-            uint64_t lo = cols, hi = 0;  // the block's columns
-            for (uint64_t i = s0; i < s1; ++i) {
-                acc[i - s0] = Acc(0);
-                if (b.nbits(i)) { lo = std::min(lo, b.first(i)); hi = std::max(hi, b.first(i) + b.nbits(i)); }
-            }
-            for (uint64_t c0 = lo / kTile * kTile; c0 < hi; c0 += kTile) {
-                const uint64_t c1 = std::min(cols, c0 + kTile);
-                for (uint64_t i = s0; i < s1; ++i) {
-                    const uint64_t f = b.first(i), nb = b.nbits(i);
-                    const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
-                    if (j_lo >= j_hi) continue;
-                    const uint64_t* w = bp.words(i);
-                    const Acc xi = x[i];
-                    bool dense_ok = !Checked;
-                    if constexpr (std::is_floating_point_v<Acc>) dense_ok = dense_ok && std::isfinite(xi);
-                    const bool scatter = Scatter && xi != Acc(0);
-                    if (!scatter && !Gather) continue;
-                    const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // row bits [b_lo, b_hi)
-                    Acc a = acc[i - s0];
-                    for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
-                        uint64_t bits = w[q];
-                        const uint64_t q0 = q * 64;
-                        if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
-                        if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-                        if (!bits) continue;
-                        const Acc* xq = x + f + q0;
-                        Acc* yq = Scatter ? yb + f + q0 : nullptr;
-                        if constexpr (!Checked) {
-                            if (Scatter && dense_ok && scatter && b_lo <= q0 && q0 + 64 <= b_hi && std::popcount(bits) >= 12) {
-                                // A word with many set bits: all 64 lanes y += x * bit (vectorizes;
-                                // adding x * 0 leaves a sum unchanged).
-                                static const auto& lanes = bit_lanes<Acc>();
-                                for (int byte = 0; byte < 8; ++byte) {
-                                    const Acc* __restrict l = lanes[(bits >> (8 * byte)) & 0xFF].data();
-                                    Acc* __restrict yy = yq + 8 * byte;
-                                    for (int k = 0; k < 8; ++k) yy[k] += xi * l[k];
-                                }
-                                if constexpr (Gather)
-                                    for (uint64_t t = bits; t; t &= t - 1) a += xq[std::countr_zero(t)];
-                                continue;
-                            }
-                        }
-                        while (bits) {
-                            const int t = std::countr_zero(bits);
-                            if constexpr (Gather) a = bit_add<Checked>(a, xq[t]);
-                            if (scatter) yq[t] = bit_add<Checked>(yq[t], xi);
-                            bits &= bits - 1;
-                        }
+        heavy_items(p1 - p0, [&](size_t k) {
+            const uint64_t p = order[k];
+            Acc* yb = Scatter ? buf.get() + start[p - p0] : nullptr;
+            if (Scatter) std::fill(yb, yb + (cols - lo[p]) * w, Acc(0));
+            const uint64_t i0 = cut[p], i1 = cut[p + 1];
+            pycauset::core::RangeReader reader(route);
+            BitRows bp = b;  // rows [s0, piece_end) at bp.base
+            uint64_t piece_end = i0;
+            Acc acc[kRB * 16];
+            for (uint64_t s0 = i0; s0 < i1;) {
+                if (s0 >= piece_end) {  // the next piece: whole rows, at least kRB of them
+                    // (full kRB-row blocks: a block reloads its column tiles of the scatter buffer,
+                    // so pieces of ~32 rows at the top of a 10^6 triangle made the pass CPU-bound)
+                    auto end_of = [&](uint64_t r0) {
+                        uint64_t r1 = r0 + 1;
+                        while (r1 < i1 && (r1 - r0 < kRB || b.row_end(r1) - b.offset(r0) <= kPiece)) ++r1;
+                        return r1;
+                    };
+                    const uint64_t o0 = b.offset(s0), r1 = end_of(s0);
+                    bp.base = reader.get(o0, b.row_end(r1 - 1) - o0);
+                    bp.origin = o0;
+                    piece_end = r1;
+                    if (r1 < i1) {  // the piece after it is read while this one is computed
+                        const uint64_t r2 = end_of(r1);
+                        reader.prefetch(b.offset(r1), b.row_end(r2 - 1) - b.offset(r1));
                     }
-                    acc[i - s0] = a;
                 }
+                const uint64_t s1 = std::min({i1, s0 + kRB, piece_end});  // (blocks never cross a piece)
+                uint64_t c_lo = cols, c_hi = 0;  // the block's columns
+                for (uint64_t i = s0; i < s1; ++i) {
+                    if (b.nbits(i)) { c_lo = std::min(c_lo, b.first(i)); c_hi = std::max(c_hi, b.first(i) + b.nbits(i)); }
+                }
+                std::fill(acc, acc + (s1 - s0) * w, Acc(0));
+                for (uint64_t c0 = c_lo / tile_cols * tile_cols; c0 < c_hi; c0 += tile_cols)
+                    tile(bp, s0, s1, c0, std::min(cols, c0 + tile_cols), x, yb, lo[p], acc);
+                if constexpr (Gather)
+                    for (uint64_t i = s0; i < s1; ++i)
+                        for (uint64_t c = 0; c < w; ++c) up[i * w + c] = acc[(i - s0) * w + c];
+                s0 = s1;
             }
-            if constexpr (Gather)
-                for (uint64_t i = s0; i < s1; ++i) up[i] = acc[i - s0];
-            s0 = s1;
+        });
+        if constexpr (Scatter) {
+            ParallelForRange(0, cols, [&](size_t j0, size_t j1) {
+                for (uint64_t p = p0; p < p1; ++p) {
+                    const Acc* __restrict bb = buf.get() + start[p - p0];
+                    for (size_t j = std::max<size_t>(j0, lo[p]); j < j1; ++j)
+                        for (uint64_t c = 0; c < w; ++c)
+                            y[j * w + c] = bit_add<Checked>(y[j * w + c], bb[(j - lo[p]) * w + c]);
+                }
+            }, 1024);
         }
-    });
-    if constexpr (Scatter) {
-        ParallelForRange(0, cols, [&](size_t j0, size_t j1) {
-            for (size_t j = j0; j < j1; ++j) {
-                Acc acc = Acc(0);
-                for (uint64_t p = 0; p < P; ++p) acc = bit_add<Checked>(acc, buf[p * cols + j]);
-                y[j] = acc;
-            }
-        }, 1024);
     }
 }
 
@@ -1311,6 +1430,40 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     return true;
 }
 
+// Kernel contract (the block product of the iterative eigensolver, matrix_block_multiply): an
+// unmaterialized BitClosureMatrix k (C +- C^T) with no window, a real bit_unit k below 2^30 and at
+// least kRowPassCols columns (from there matrix_vector_multiply runs the row pass), x n x w
+// row-major float64 with every value finite, w one of 4, 8, 16. Writes y (n x w, row-major) =
+// k (C x +- C^T x) from one pass over the bits: column c of y is the closure's
+// matrix_vector_multiply of x's column c, bit for bit (the same row pass, its range boundaries
+// fixed by the matrix). False outside the contract (the caller multiplies column by column).
+bool CpuSolver::closure_block_ok(const MatrixBase& m) {
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
+    if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
+    const std::optional<double> unit = cl->bit_unit();
+    if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
+    const auto b = bit_rows(cl->bits());
+    return b && bit_parallel(*b) && b->cols >= kRowPassCols && b->rows == m.rows();
+}
+
+bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y) {
+    if ((w != 4 && w != 8 && w != 16) || !closure_block_ok(m)) return false;
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
+    const std::optional<double> unit = cl->bit_unit();
+    const auto b = bit_rows(cl->bits());
+    const uint64_t n = m.rows();
+    for (uint64_t i = 0; i < n * w; ++i)
+        if (!std::isfinite(x[i])) return false;
+    const double k = *unit, sg = static_cast<double>(cl->sign());
+    std::vector<double> up(n * w), down(n * w);
+    bit_rows_pass<false, double, true, true>(*b, x, up.data(), down.data(), w);
+    ParallelForRange(0, n * w, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) y[i] = k * (up[i] + sg * down[i]);
+    });
+    debug_trace::set_last("cpu.matvec.bit_closure_block");
+    return true;
+}
+
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
@@ -1332,7 +1485,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             std::vector<double> up(n), down(n);
             // C x and C^T x from one pass over the bits (two passes read a file-backed C twice).
             if (bit_parallel(*b) && b->cols >= kRowPassCols) {
-                bit_rows_pass<false, double, true>(*b, x.data(), up.data(), down.data());
+                bit_rows_pass<false, double, true, true>(*b, x.data(), up.data(), down.data(), 1);
             } else {
                 bit_gather<false>(*b, x.data(), up.data());
                 bit_scatter<false>(*b, x.data(), down.data());

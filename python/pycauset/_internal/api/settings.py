@@ -77,7 +77,8 @@ def set_backing_dir(path: str | Path) -> Path:
     # Native code allocates backing files; configure it directly.
     native._set_storage_root(str(new_root))
 
-    if old_root is not None and new_root != old_root and _runtime.has_own_temp_files(old_root):
+    live = native._live_temp_files()
+    if old_root is not None and new_root != old_root and _runtime.has_own_temp_files(old_root, live):
         warnings.warn(
             "Changing the backing directory after matrices have been created can leave "
             "some objects backed by the old directory and may complicate cleanup. "

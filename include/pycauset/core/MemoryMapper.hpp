@@ -9,6 +9,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
 
@@ -97,7 +98,13 @@ public:
     bool is_temporary() const { ensure(); return heap_ || unlink_on_close_; }
     // Only the process that made it a temporary file deletes it: a forked child (multiprocessing)
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
+    // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
+    // keeps the data), so the system frees its space when the process ends, however it ends
+    // (a killed run left 40-60 GB files: VERIFY 247). Windows deletes it in the destructor, and
+    // the import's sweep deletes a dead process's.
     void set_temporary(bool temporary);
+    // The names of this process's live temporary files (on POSIX no longer in the directory).
+    static std::vector<std::string> live_temporary_files();
 
     // Storage version and derived-value cache (review/features/DERIVED_CACHE.md). The storage
     // is the owner: every view of the same payload shares it. `bump_version` runs before any
@@ -183,6 +190,7 @@ private:
     bool private_ = false;
     bool unlink_on_close_ = false;
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
+    bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 

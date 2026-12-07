@@ -35,6 +35,12 @@ public:
     // (a factor allowed, not a conjugated complex one); y a DenseVector<T> of M's rows. The view
     // is folded into gemv's arguments (no copy). False when the classes are not these.
     bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
+    // Y = M X for w vectors at once (X, Y n x w row-major float64) from one pass over a lazy
+    // closure k (C +- C^T)'s bits; each column bit for bit the closure's matrix_vector_multiply.
+    // Contract at the definition (CpuSolverMatvec.cpp); false outside it.
+    bool closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y);
+    // Whether closure_block_multiply takes `m` (its contract but for x and w).
+    bool closure_block_ok(const MatrixBase& m);
 
     void add(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
     void subtract(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
@@ -72,7 +78,8 @@ public:
     void eig(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvector_right);
     void eigvals(const MatrixBase& in, VectorBase& eigenvalues);
 
-    void eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol);
+    // skew: `a` is exactly antisymmetric (out complex128); out float64: exactly symmetric.
+    void eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew = false);
     void eigvals_skew(const MatrixBase& a, VectorBase& out, int k);
     void eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k);
 };

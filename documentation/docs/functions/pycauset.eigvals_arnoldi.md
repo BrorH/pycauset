@@ -5,15 +5,23 @@
 pycauset.eigvals_arnoldi(a, k, m=None, tol=1e-06)
 ```
 
-The `k` eigenvalues of largest magnitude by a restarted Krylov method (Lanczos or Arnoldi).
+The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
 `a` is read only through matrix-vector products, so it is never copied or materialized: any
 structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
-Implicitly restarted Lanczos for symmetric input (detected exactly), Arnoldi otherwise
-(Spectra, MPL-2.0). Deterministic: the starting vector comes from a fixed seed. Problems too
-small for a Krylov method use a dense solver. A triangular (the causal matrix, `C.T`),
-diagonal or identity matrix's eigenvalues are its diagonal entries, read exactly without
-iterating; the zero matrix's are zeros.
+Symmetric and antisymmetric input (both detected exactly: the class, else every element)
+take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
+MPL-2.0). Deterministic: the starting vectors come from a fixed seed, and the values do not
+depend on the thread count. Problems too small for a Krylov method use a dense solver. A
+triangular (the causal matrix, `C.T`), diagonal or identity matrix's eigenvalues are its
+diagonal entries, read exactly without iterating; the zero matrix's are zeros.
+
+The cost is the number of passes over `a`: out of core, each one reads `a`'s file once. The
+lazy closures `k * (C - C.T)` and `k * (C + C.T)` of a causal matrix of 32,768 elements or
+more are multiplied by 8 vectors in one pass over C's bits (each product bit for bit the
+single one): the 10 largest eigenvalues of a 4D Pauli-Jordan matrix take 13-14 passes
+(the Arnoldi solver this replaced took 31). Other matrices take one product per pass:
+about 30 for k = 10.
 
 Accuracy: a value is returned when its residual passes `tol` (see `tol`), which makes it an
 exact eigenvalue of a matrix within that residual of `a` (2-norm). For a normal `a`
@@ -22,26 +30,24 @@ does not, and no residual test can: such a matrix's eigenvalues can move far und
 perturbations at rounding level. A causal matrix stored dense (nilpotent: every eigenvalue
 0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
 within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
-exact zeros there) or keep the triangular class.
-
-The cost is the number of matrix-vector products: out of core, each one reads `a`'s file
-once. With the default `m`, the 10 largest eigenvalues of the Pauli-Jordan matrix of a 4D
-causal set take 31 products at n = 20,000-400,000.
+exact zeros there) or keep the triangular class. For symmetric and antisymmetric `a` every
+returned value is checked once more with a fresh product of its Ritz vector; a value that
+fails raises RuntimeError.
 
 ## Parameters
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int, optional*): The Krylov subspace size: m vectors of length n are kept (8 MB each at n = 10^6). Raised to at least 2k + 1, lowered to at most n. Default max(2k + 1, 30), from product counts on 4D Pauli-Jordan matrices: k = 4-10 took 31 products (m = 2k + 1: 31-324; at n = 400,000 and k = 10, 36), a larger m took m + 1. The top pair alone (k = 2) is cheaper with m = 10: 11 products.
-* **tol** (*float*): The relative residual each eigenvalue w must reach, `||a x - w x|| <= tol * max(|w|, 3.7e-11)` for its unit Ritz vector x. Positive and finite. For symmetric and other normal `a`, the relative accuracy of each eigenvalue.
+* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30) for one product per pass (from product counts on 4D Pauli-Jordan matrices: benchmarks/arnoldi_subspace.py), max(64, 2k + 32) for 8-vector passes (benchmarks/block_krylov_prototype.py). A given m is raised to at least 2k + 1 (2k + 2b for b vectors a pass) and lowered to at most n.
+* **tol** (*float*): The relative residual each eigenvalue w must reach, `||a x - w x|| <= tol * max(|w|, 3.7e-11)` for its unit Ritz vector x. Positive and finite. For symmetric and other normal `a`, the relative accuracy of each eigenvalue. Symmetric and antisymmetric `a`: or `||a x - w x|| <= 64 eps sqrt(n) |w_1|` (w_1 the largest), the rounding level of a product, which a value near 0 (k above the rank) cannot get below; such a value is then accurate to that, absolutely.
 
 ## Returns
 
-* **DenseVector**: Length k, by descending magnitude (ties by real part, then imaginary part): float64 for symmetric `a`, complex_float64 otherwise.
+* **DenseVector**: Length k, by descending magnitude (ties by real part, then imaginary part): float64 for symmetric `a`, complex_float64 otherwise. Antisymmetric `a`: purely imaginary values (real parts exactly 0), each pair +i mu before -i mu.
 
 ## Raises
 
-* **RuntimeError**: No convergence to `tol` (increase m or tol); unconverged values are never returned.
+* **RuntimeError**: No convergence to `tol` (increase m or tol), or a value that failed its residual check; unconverged values are never returned.
 * **ValueError**: Non-square `a`, k / m below 1, k above n, or `tol` not positive and finite.
 * **TypeError**: A complex matrix, or k / m not an integer.
 

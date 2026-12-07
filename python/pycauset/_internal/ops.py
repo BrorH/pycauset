@@ -323,29 +323,26 @@ def eigvals(a: Any, *, deps: OpsDeps) -> Any:
     return deps.native.eigvals(_linalg_matrix(a, deps=deps))
 
 
-# The default Krylov subspace size is max(2k + 1, KRYLOV_MIN_SUBSPACE), chosen by matrix-vector
-# product counts on Pauli-Jordan matrices of 4D causal sets (benchmarks/arnoldi_subspace.py).
-# Below 30, small k restarted many times (k = 4, m = 9: 324 products; m = 30: 31); a larger
-# subspace costs m + 1 products where 30 already converges.
-KRYLOV_MIN_SUBSPACE = 30
-
-
 @_traced("eigvals_arnoldi")
 def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps) -> Any:
-    """Top-k eigenvalues by magnitude via restarted Lanczos/Arnoldi (native, Spectra).
-
-    Symmetric input returns real (float64) eigenvalues, otherwise complex128. The
-    matrix is only touched through matrix-vector products, so disk-backed matrices
-    work without materializing. Raises RuntimeError if the iteration does not converge
-    to `tol` (increase `m`). `m` is the Krylov subspace size (raised to at least 2k+1;
-    None: max(2k + 1, KRYLOV_MIN_SUBSPACE)).
+    """Top-k eigenvalues by magnitude: block Krylov-Schur for symmetric and antisymmetric input,
+    Arnoldi (Spectra) otherwise (native; CpuIterative.cpp). Symmetric input returns real
+    (float64) eigenvalues, otherwise complex128. The matrix is only touched through
+    matrix-vector products, so disk-backed matrices work without materializing. Raises
+    RuntimeError if the iteration does not converge to `tol` (increase `m`). `m` is the Krylov
+    subspace size; None: the engine's default for the solver it takes (0 to the binding).
     """
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k = _eigen_count(k)
     a = _linalg_matrix(a, deps=deps)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
         raise ValueError(f"eigvals_arnoldi: k ({k}) exceeds the matrix size ({a.rows()})")
-    m = _eigen_count(max(2 * k + 1, KRYLOV_MIN_SUBSPACE) if m is None else m, "m")
+    if m is None:
+        m = 0  # the engine's default for the solver it takes
+    else:
+        m = _eigen_count(m, "m")
+        if m < 1:
+            raise ValueError(f"eigvals_arnoldi: m must be positive, got {m}")
     return deps.native.eigvals_arnoldi(a, k, m, float(tol))
 
 

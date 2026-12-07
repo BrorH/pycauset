@@ -4023,3 +4023,30 @@ F-001, F-002, F-003); ctest 9/9; 0 compiler warnings in src/; sanitizers clean.
   525 s, relation fraction 46.9 (Myrheim-Meyer 4.000), future sizes 38.5, longest chain 44.4
   (height 75), layers 43.4, **top-10 Pauli-Jordan 1,257 s** (31 products, ~40 s each), private
   <= 2.7 GB; no file left. Scales as n^2 from 10^6 (1.96x the bits: 1.9-2.0x every row).
+
+## Session 20 (2026-12-06/07, night, Linux cloud VM): the block eigensolver, 247, 220
+Branch `claude/cool-franklin-vghdt0` (the session's rule: CI runs on main and pull requests only,
+so it did not run on these pushes; Windows has not compiled this code). Eigen 3.4 and Spectra
+1.0.1 from apt here (GitHub archive downloads refused by the VM's proxy), pybind11 2.12 from pip.
+- **Block eigensolver (R1.md §8)**: the map, a NumPy prototype (`benchmarks/block_krylov_prototype.py`)
+  and the design with its adversarial review (review/features/BLOCK_EIGENSOLVER.md), then built:
+  `bit_rows_pass` takes a width (the outer pass shared, the inner tile loop `bit_rows_tile<..., W>`
+  templated, picked once per call), each of the w products bit for bit the single one (tested
+  for w = 4, 8, 16, thread counts 1 and 4); `matrix_block_multiply` / `matrix_block_width`
+  (LinearAlgebra.cpp; the lazy closures k (C +- C^T) from 32,768 rows, else column by column);
+  block Krylov-Schur with W = A V kept for symmetric and antisymmetric input (CpuIterative.cpp;
+  antisymmetric from the Hermitian -iH, values exactly imaginary in exact pairs), every returned
+  value checked with a fresh product (RuntimeError on failure), threshold max(tol max(|w|,
+  eps^(2/3)), 64 eps sqrt(n) |w_1|); Spectra's Arnoldi stays for the rest. Two fixes on the way:
+  a Gram-based orthonormalization lost rank at n = 70,000-100,000 ("the block basis lost its
+  rank"): two eigen-based rounds with a 1e-7 floor; the w-wide scatter compiled to scalar adds
+  until row i's values were copied to a local array (3.2x -> 2.05-2.2x a single pass at w = 8).
+  **Measured (4 vCPUs)**: n = 600,000 out of core (22.5 GB, 1.5x RAM): single pass 36-39 s, 4-wide
+  38 s, 8-wide 52.9 s; top 10 at w = 8 689 s / 14 passes, at w = 4 801 s / 19 passes, today's 31
+  products ~1,160 s (estimated from the passes); the same values. In RAM level with Arnoldi
+  (n = 100,000: 9.7 s against 8.5 s). Default width 8; `pc._native._set_eigen_block_width` for
+  the Windows A/B.
+- **247 (Linux / macOS fixed)**: a temporary file's name is removed once it is mapped
+  (`MemoryMapper::set_temporary`), `_live_temp_files` lists the live ones (set_backing_dir's
+  warning and the storage tests used the directory listing). Test: SIGKILL leaves no file.
+  Windows: planned in VERIFY 247 (the POSIX-semantics delete disposition), not compiled.

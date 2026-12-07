@@ -231,8 +231,13 @@ def test_F121_two_processes_one_directory(backing_dir):
     b, path_b = _child(backing_dir, 3.0)
     try:
         assert path_a != path_b
-        _storage.cleanup_storage(backing_dir)  # our sweep spares their live files
-        assert Path(path_a).exists() and Path(path_b).exists()
+        # Our sweep spares their live files (on POSIX their names are gone once mapped, VERIFY
+        # 247: the sweep cannot reach them; their data must still read back below).
+        live = Path(backing_dir) / f"dense_float_{a.pid}_99.pycauset-tmp"  # a file named by a live process
+        live.write_bytes(b"x")
+        _storage.cleanup_storage(backing_dir)
+        assert live.exists()
+        live.unlink()
         for p, want in ((a, 7.0), (b, 3.0)):
             out, _ = p.communicate("\n", timeout=60)
             assert float(out.strip()) == want
@@ -297,7 +302,11 @@ def file_backed(backing_dir):
 
 
 def _tmp_files(d):
-    return sorted(p.name for p in Path(d).glob("*.pycauset-tmp"))
+    # This process's live temporary files in `d` (on POSIX their names leave the directory once
+    # mapped: VERIFY 247), and any still in the directory.
+    d = Path(d).resolve()
+    live = {Path(f).name for f in pc._native._live_temp_files() if Path(f).resolve().parent == d}
+    return sorted(live | {p.name for p in d.glob("*.pycauset-tmp")})
 
 
 def test_F123_a_temp_file_goes_with_its_last_owner(file_backed):

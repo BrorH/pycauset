@@ -9291,7 +9291,8 @@ def test_a_ragged_list_index_raises_numpys_error_instead_of_crashing():
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="POSIX fork")
 def test_a_forked_child_that_exits_leaves_the_parents_backing_files(tmp_path):
     # VERIFY 78: the child's exit destroyed its copies of the parent's objects, which deleted
-    # the parent's live temporary files.
+    # the parent's live temporary files. (Since VERIFY 247 the name leaves the directory once
+    # the file is mapped: the parent's storage stays live and readable after the child's exit.)
     import subprocess
     import sys
     import textwrap
@@ -9303,9 +9304,10 @@ def test_a_forked_child_that_exits_leaves_the_parents_backing_files(tmp_path):
         if pid == 0:
             sys.exit(0)
         os.waitpid(pid, 0)
-        assert os.path.exists(f), f
+        assert f in pc._native._live_temp_files(), f
+        assert np.array_equal(np.asarray(D), np.ones((2, 2)))
         del D
-        assert not os.path.exists(f), f
+        assert f not in pc._native._live_temp_files() and not os.path.exists(f), f
         print("ok")
     """)
     env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(pc.__file__)))
@@ -11098,3 +11100,40 @@ def test_the_norm_of_a_scaled_identity_is_the_sum_of_squares_as_numpy():
             for X in (pc.identity(2) * f, pc.identity([2, 3]) * f):
                 assert pc.norm(X) == np.linalg.norm(np.asarray(X)), (f, X.shape)
             assert pc.norm(pc.identity(2) * f) == pc.norm(pc.diag(pc.vector([1.0, 1.0])) * f)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows deletes the file at close and in the next import's sweep")
+def test_a_killed_process_leaves_no_temporary_file(tmp_path):
+    # VERIFY 247: a killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
+    # POSIX removes a temporary file's name once it is mapped, so the space is freed with the
+    # process however it ends; the data stays readable through the mapping.
+    import signal
+    import subprocess
+
+    code = (
+        "import sys, numpy as np, pycauset as pc\n"
+        f"pc.set_backing_dir({str(tmp_path)!r})\n"
+        "pc.set_memory_threshold(1)\n"
+        "a = pc.matrix(np.arange(64.0 * 64).reshape(64, 64), storage='disk')\n"
+        "b = a + a\n"
+        "assert a.backing_file.endswith('.pycauset-tmp') and len(pc._native._live_temp_files()) == 2\n"
+        "assert float(np.asarray(b)[63, 63]) == 2 * 4095.0\n"
+        "print('ready', flush=True)\n"
+        "sys.stdin.readline()\n"
+    )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, env=env)
+    try:
+        line = p.stdout.readline()
+        assert line.strip() == "ready", p.stderr.read()
+        assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+        p.send_signal(signal.SIGKILL)
+        p.wait(timeout=60)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait(timeout=60)
+        for s in (p.stdin, p.stdout, p.stderr):
+            s.close()
+    assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]

@@ -106,6 +106,15 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file = "");
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
+// Y = M X for w float64 vectors (X, Y n x w row-major): column c bit for bit
+// matrix_vector_multiply(M, X[:, c]) as float64; a lazy closure C +- C^T in one pass over its bits.
+void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y);
+// The block width the eigensolver uses for `m`: 8 where matrix_block_multiply takes one pass for
+// several vectors, else 1.
+uint64_t matrix_block_width(const MatrixBase& m);
+// The width matrix_block_width gives where a block pass applies (A/B measurements): 0 the
+// default (8), 1 (single products), else 4, 8 or 16. Process-wide; returns the previous setting.
+uint64_t set_block_width(uint64_t w);
 
 }
 

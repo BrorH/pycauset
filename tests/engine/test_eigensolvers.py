@@ -11,7 +11,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import to_np
+from tests.conftest import requires_lazy, to_np
 
 
 def _top_k(vals, k):
@@ -111,6 +111,136 @@ def test_arnoldi_clustered_spectrum_is_accurate(rng):
     a = (a + a.T) / 2
     w = to_np(pc.eigvals_arnoldi(pc.matrix(a), 3, 40, 1e-12))
     np.testing.assert_allclose(np.sort(w), np.sort(lam[:3]), rtol=0, atol=1e-9)
+
+
+# ------------------------------------------------------------------ block Krylov-Schur
+# Symmetric and antisymmetric input take the block Krylov-Schur solver (CpuIterative.cpp,
+# review/features/BLOCK_EIGENSOLVER.md): 8 vectors a pass for a lazy closure k (C +- C^T) from
+# 32,768 rows (one pass over the bits), one at a time elsewhere; every returned value is checked
+# by a fresh product.
+_BLOCK_N = 33_000  # the closure's row pass (and so its block product) starts at 32,768 rows
+
+
+@pytest.fixture(scope="module")
+def big_causet():
+    return pc.causet(n=_BLOCK_N, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=7)
+
+
+def _closures(cs):
+    with np.errstate(all="ignore"), __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore")
+        c = cs.C
+        return {
+            "0.5 (C - C.T)": 0.5 * (c - c.T),
+            "C - C.T (int8)": c - c.T,
+            "C + C.T (int8)": c + c.T,
+            "-2 (C + C.T)": -2.0 * (c + c.T),
+        }
+
+
+def _single_products(a, x):
+    return np.column_stack([to_np(a @ pc.vector(np.ascontiguousarray(x[:, j]))) for j in range(x.shape[1])])
+
+
+@requires_lazy  # the lazy closure (eager: a dense packed matrix, single products)
+@pytest.mark.parametrize("w", [4, 8, 16])
+def test_block_product_of_a_closure_is_its_single_products_bit_for_bit(big_causet, w):
+    native = pc._native
+    rng = np.random.default_rng(w)
+    x = rng.standard_normal((_BLOCK_N, w))
+    x[:, 1] = 0.0  # zero entries take another branch of the single pass
+    x[::7, 2] = 0.0
+    for name, a in _closures(big_causet).items():
+        native._debug_kernel_log_start()
+        try:
+            got = native._matrix_block_multiply(a, x)
+        finally:
+            log = native._debug_kernel_log_stop()
+        assert log.count("cpu.matvec.bit_closure_block") == 1, (name, log)
+        np.testing.assert_array_equal(got, _single_products(a, x), err_msg=name)
+
+
+@requires_lazy  # the lazy closure (eager: a dense packed matrix, single products)
+def test_block_product_does_not_depend_on_the_thread_count(big_causet):
+    a = _closures(big_causet)["0.5 (C - C.T)"]
+    x = np.random.default_rng(1).standard_normal((_BLOCK_N, 8))
+    previous = pc.get_num_threads()
+    try:
+        pc.set_num_threads(1)
+        one = pc._native._matrix_block_multiply(a, x)
+        pc.set_num_threads(max(previous, 4))
+        many = pc._native._matrix_block_multiply(a, x)
+    finally:
+        pc.set_num_threads(previous)
+    np.testing.assert_array_equal(one, many)
+
+
+def test_block_product_of_other_classes_is_single_products(rng):
+    a = rng.standard_normal((50, 50))
+    m = pc.matrix(a + a.T)
+    x = rng.standard_normal((50, 8))
+    np.testing.assert_array_equal(pc._native._matrix_block_multiply(m, x), _single_products(m, x))
+
+
+@requires_lazy  # the lazy closure (eager: a dense packed matrix, single products)
+def test_pauli_jordan_top_k_with_block_products(big_causet):
+    # The top 10 of D = 0.5 (C - C^T) at n = 33,000 by 8-wide passes: exact +-i mu pairs (+i first,
+    # real parts 0), the same values for another m and another thread count, and far fewer passes
+    # than the 31 single products of the Arnoldi solver this replaced.
+    D = _closures(big_causet)["0.5 (C - C.T)"]
+    native = pc._native
+    native._debug_kernel_log_start()
+    try:
+        w = to_np(pc.eigvals_arnoldi(D, 10))
+    finally:
+        log = native._debug_kernel_log_stop()
+    passes = log.count("cpu.matvec.bit_closure_block")
+    assert passes <= 16 and "cpu.matvec.bit_closure" not in log, passes
+    assert w.dtype == np.complex128 and np.all(w.real == 0.0)
+    np.testing.assert_array_equal(w.imag[0::2], -w.imag[1::2])
+    assert np.all(w.imag[0::2] > 0) and np.all(np.diff(w.imag[0::2]) <= 0)
+    other = to_np(pc.eigvals_arnoldi(D, 10, 96))
+    np.testing.assert_allclose(other, w, rtol=0, atol=1e-9 * abs(w[0]))
+    previous = pc.get_num_threads()
+    try:
+        pc.set_num_threads(1)
+        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 10)), w)
+    finally:
+        pc.set_num_threads(previous)
+    # The symmetric closure: real values, the largest positive (Perron), both signs below it.
+    s = to_np(pc.eigvals_arnoldi(_closures(big_causet)["C + C.T (int8)"], 6))
+    assert s.dtype == np.float64 and s[0] > 0 and np.all(np.diff(np.abs(s)) <= 0)
+    np.testing.assert_allclose(to_np(pc.eigvals_arnoldi(_closures(big_causet)["-2 (C + C.T)"], 6)), -2 * s,
+                               rtol=1e-9)
+
+
+@pytest.mark.filterwarnings("ignore:pycauset subtract")
+def test_antisymmetric_input_gives_exact_pairs(rng):
+    # The Pauli-Jordan closure below the block size and a dense antisymmetric matrix: one vector
+    # a pass, the dense solver's values, real parts exactly 0, +i mu before -i mu.
+    cs = pc.causet(n=1200, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
+    c = to_np(cs.C).astype(np.float64)
+    a = rng.standard_normal((300, 300))
+    for m, dense in ((0.5 * (cs.C - cs.C.T), 0.5 * (c - c.T)), (pc.matrix(a - a.T), a - a.T)):
+        w = to_np(pc.eigvals_arnoldi(m, 7))
+        mu = np.sort(np.linalg.eigvalsh(-1j * dense))[::-1]
+        assert np.all(w.real == 0.0)
+        np.testing.assert_allclose(w.imag, [mu[0], -mu[0], mu[1], -mu[1], mu[2], -mu[2], mu[3]],
+                                   rtol=0, atol=1e-6 * mu[0])
+
+
+def test_values_below_the_rank_are_zeros_not_an_error():
+    # k above the rank (a sparse causal set: four relations): the zero eigenvalues pass the
+    # residual check at the rounding level of the products (a fresh product of a null vector is
+    # not exactly 0), the nonzero ones match NumPy.
+    n = 400
+    c = np.zeros((n, n))
+    for i, j in ((0, 5), (1, 9), (2, 3), (10, 300)):
+        c[i, j] = 1.0
+    for a in (c - c.T, c + c.T):
+        w = to_np(pc.eigvals_arnoldi(pc.matrix(a), 12))
+        ref = _top_k(np.linalg.eigvals(a), 12)
+        np.testing.assert_allclose(np.sort(np.abs(w)), np.sort(np.abs(ref)), rtol=0, atol=1e-12)
 
 
 # ------------------------------------------------------------------ skew solvers

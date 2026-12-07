@@ -103,6 +103,9 @@ void bind_core_classes(py::module_& m) {
         "_set_storage_root",  // internal: pycauset.set_backing_dir keeps Python and the engine in step
         [](const std::string& path) { pycauset::set_storage_root(std::filesystem::path(path)); },
         py::arg("path"));
+    // Internal: this process's live temporary backing files (set_backing_dir's warning, tests).
+    // On POSIX their names are removed from the directory once mapped (VERIFY 247).
+    m.def("_live_temp_files", &MemoryMapper::live_temporary_files);
 
 
     // (norm is bound once, in bind_math.cpp; a second pair here was shadowed.)

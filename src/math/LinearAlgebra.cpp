@@ -1878,6 +1878,49 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
 }
 
+// The block product of the iterative eigensolver (CpuIterative.cpp): Y = M X for w float64
+// vectors (X and Y n x w, row-major), column c of Y bit for bit matrix_vector_multiply(M, X[:, c])
+// read as float64. Rule: a lazy closure k (C +- C^T) whose single products take the closure's
+// bit kernel (the conditions of that path in matrix_vector_multiply: real k below 2^30 and a
+// float64 product, no window, no view rule above it applying) is multiplied in one pass over its
+// bits for all w vectors (CpuSolver::closure_block_multiply: w of 4, 8 or 16, from 32,768
+// columns); every other matrix, and the closure outside that contract, column by column.
+static bool closure_block_rule(const MatrixBase& m) {
+    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
+    return cl && !cl->is_materialized() && !m.is_subview() &&
+           promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
+               DataType::FLOAT64 &&
+           !view_leaves_range(m) && !factor_not_finite(m) && ComputeContext::instance().get_device()->closure_block_ok(m);
+}
+
+static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 1, 4, 8 or 16
+
+uint64_t set_block_width(uint64_t w) {
+    if (w != 0 && w != 1 && w != 4 && w != 8 && w != 16) throw std::invalid_argument("block width: 0 (automatic), 1, 4, 8 or 16");
+    return g_block_width.exchange(w);
+}
+
+uint64_t matrix_block_width(const MatrixBase& m) {
+    if (!closure_block_rule(m)) return 1;
+    const uint64_t w = g_block_width.load();
+    return w ? w : 8;
+}
+
+void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y) {
+    const uint64_t n = m.rows();
+    if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
+    if (w > 1 && closure_block_rule(m) && ComputeContext::instance().get_device()->closure_block_multiply(m, x, w, y)) return;
+    DenseVector<double> xv(n, std::string());
+    std::vector<double> col(n);
+    for (uint64_t c = 0; c < w; ++c) {
+        for (uint64_t i = 0; i < n; ++i) xv.data()[i] = x[i * w + c];
+        const auto out = matrix_vector_multiply(m, xv);
+        if (!read_rows(*as_row_matrix(*out), 0, 1, col.data()))
+            for (uint64_t i = 0; i < n; ++i) col[i] = out->get_element_as_double(i);
+        for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
+    }
+}
+
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
     if (auto r = rect_identity_product(m, v, true)) return r;

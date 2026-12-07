@@ -326,6 +326,21 @@ static bool is_exactly_symmetric(const MatrixBase& a) {
     return true;
 }
 
+// Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): the class
+// (AntiSymmetricMatrix, a lazy C - C^T), or every element of a dense one. No tolerance.
+static bool is_exactly_antisymmetric(const MatrixBase& a) {
+    if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
+    if (a.get_structure() == Structure::ANTISYMMETRIC && !a.is_subview()) return true;
+    if (a.get_structure() != Structure::DENSE && !a.is_subview()) return false;
+    const uint64_t n = a.rows();
+    for (uint64_t i = 0; i < n; ++i) {
+        if (a.get_element_as_double(i, i) != 0.0) return false;
+        for (uint64_t j = i + 1; j < n; ++j)
+            if (a.get_element_as_double(i, j) != -a.get_element_as_double(j, i)) return false;
+    }
+    return true;
+}
+
 // The iterative eigen entries take real input only: their kernels read stored values as
 // double (complex input lost its imaginary part or failed inside).
 static void require_real(const MatrixBase& a, const char* op) {
@@ -366,8 +381,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     double tol,
     const std::string& result_file
 ) {
-    if (k <= 0 || m <= 0) {
-        throw std::invalid_argument("eigvals_arnoldi: k and m must be positive");
+    if (k <= 0 || m < 0) {
+        throw std::invalid_argument("eigvals_arnoldi: k must be positive and m positive (0: the default)");
     }
     // tol <= 0 or nan ran every restart and reported "did not converge".
     if (!(tol > 0.0) || !std::isfinite(tol)) {
@@ -378,13 +393,15 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     }
     require_real(a, "eigvals_arnoldi");
 
-    // Symmetric input -> real eigenvalues (Lanczos path, float64 output); otherwise
-    // complex128. Symmetry is decided exactly (structure, then an element check).
+    // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
+    // antisymmetric input (Pauli-Jordan's D) take the block Krylov-Schur solver, everything else
+    // Arnoldi. Both are decided exactly (the class, then an element check).
     const bool symmetric = is_exactly_symmetric(a);
+    const bool skew = !symmetric && is_exactly_antisymmetric(a);
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
                                             symmetric ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64,
                                             Structure::VECTOR, result_file);
-    ComputeContext::instance().get_device()->eigvals_arnoldi(a, *out, k, m, tol);
+    ComputeContext::instance().get_device()->eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
 

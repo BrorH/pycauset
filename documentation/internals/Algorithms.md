@@ -41,14 +41,22 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   `?heevd`, `eig` / `eigvals` call `?geev` (also for a `SymmetricMatrix` or `HermitianMatrix`:
   the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
   diagonal or identity matrix is its diagonal.
-- **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude through Spectra's
-  restarted Krylov solvers (Lanczos for symmetric input, Arnoldi otherwise). It needs only
-  matrix-vector products, so `a` may be file-backed: the product count is the cost (one read
-  of the file each). The default subspace, m = max(2k + 1, 30), comes from product counts on
-  4D Pauli-Jordan matrices (`benchmarks/arnoldi_subspace.py`): a cluster of four eigenvalue
-  pairs below the largest needs about 30 Krylov vectors to separate, so a smaller m restarts
-  many times and a larger one only adds products. Non-convergence raises (no partial
-  answers); problems too small for the Krylov parameters use the dense solver.
+- **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude from products with
+  vectors only, so `a` may be file-backed: the number of passes over it is the cost (one read
+  of the file each). Symmetric and antisymmetric input (the class, else every element) take a
+  block Krylov-Schur solver (`CpuIterative.cpp`, design in review/features/BLOCK_EIGENSOLVER.md):
+  it keeps the basis V and its products W = A V, takes Ritz pairs from the projection (for
+  antisymmetric input from the Hermitian -iH, each pair kept as the real plane of its vector, so
+  the values are exactly imaginary and come in exact pairs), restarts by plain algebra, and
+  multiplies the returned values' Ritz vectors once more to check each residual (a failure
+  raises). Its block width is 8 where one pass multiplies several vectors (the lazy closures
+  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one `bit_rows_pass` for all, each
+  product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 32) and max(2k + 1, 30).
+  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 30) by default
+  (from product counts on 4D Pauli-Jordan matrices, `benchmarks/arnoldi_subspace.py`: a cluster
+  of four eigenvalue pairs below the largest needs about 30 Krylov vectors to separate).
+  Non-convergence raises (no partial answers); problems too small for the Krylov parameters use
+  the dense solver.
 - **Skew matrices:** `eigvals_skew` / `eig_skew` use the real-antisymmetric structure
   (purely imaginary pairs).
 - **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
