@@ -8,6 +8,8 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/math/Normaliser.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -1812,8 +1814,58 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 }
 }  // namespace
 
+namespace {
+// The bound of a matrix-vector product's own storage (core/TempBudget.hpp): twice its operands'
+// storage and its result plus 64 MB, or half the memory free now, whichever is larger. A copy
+// of the matrix (a window written out, an int8 matrix widened for a float vector) runs while it
+// fits in memory; a temporary that would spill to disk (the bits of C written out as int64:
+// 320 GB at n = 200,000) is refused. It decides whether a call runs, never what it computes.
+uint64_t matvec_temp_budget(const MatrixBase& m, const VectorBase& v) {
+    uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
+    if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) ms = mp->get_data_size();
+    const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
+    const uint64_t own = 2 * (ms + vs) + (uint64_t{64} << 20);
+    const double ram = static_cast<double>(core::MemoryGovernor::instance().get_available_system_ram());
+    return std::max<uint64_t>(own, static_cast<uint64_t>(ram * core::temp_budget_ram_fraction()));
+}
+
+// A scaled bit matrix (k C, k an exact integer) times an integer or bool vector: k (C x), C x
+// over the bits (exact), then the factor (checked). Where k C x's bound passed 2^53 it went to
+// the general integer product, which wrote k C out as a dense integer matrix: (2 C) @ x with
+// int64 values near 2^40 took 818 MB at n = 5,000 for a 40 KB result, and at n = 200,000 it
+// filled the machine's memory and disk (round 21, VERIFY 293).
+template <typename T>
+std::optional<int64_t> scaled_bit_unit(const MatrixBase& m) {
+    const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m);
+    if (!b || b->is_materialized() || b->zero() != T(0) || b->diag()) return std::nullopt;
+    const std::complex<double> f = m.get_scalar();
+    if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+    const double k = static_cast<double>(b->one()) * f.real();
+    if (std::abs(k) > 9.0e15) return std::nullopt;
+    return static_cast<int64_t>(k);
+}
+std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const VectorBase& v) {
+    const DataType dv = v.get_data_type();
+    if (!(is_int_dtype(dv) || dv == DataType::BIT) || m.is_conjugated() || m.is_subview()) return nullptr;
+    std::optional<int64_t> k = scaled_bit_unit<int8_t>(m);
+    if (!k) k = scaled_bit_unit<int16_t>(m);
+    if (!k) k = scaled_bit_unit<int32_t>(m);
+    if (!k) return nullptr;
+    const auto& bits = m.get_data_type() == DataType::INT8 ? dynamic_cast<const BitScaledMatrix<int8_t>&>(m).bits()
+                     : m.get_data_type() == DataType::INT16 ? dynamic_cast<const BitScaledMatrix<int16_t>&>(m).bits()
+                                                            : dynamic_cast<const BitScaledMatrix<int32_t>&>(m).bits();
+    const auto bt = m.is_transposed() ? bits.transpose() : nullptr;
+    const auto y = matrix_vector_multiply(bt ? *bt : static_cast<const MatrixBase&>(bits), v);
+    if (!is_int_dtype(y->get_data_type())) return nullptr;
+    auto out = as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, ScalarArg::from_int64(*k)), false);
+    debug_trace::set_last("cpu.matvec.bit_scaled_int");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    const core::TempBudget budget(matvec_temp_budget(m, v), "matrix @ vector");
     if (uint64_with_signed(m.get_data_type(), v.get_data_type())) {  // (dot's comment)
         auto col = as_row_matrix(v);
         col->set_transposed(true);  // n x 1
@@ -1926,6 +1978,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             return out;
         }
     }
+    if (auto out = scaled_bit_int_matvec(m, v)) return out;
     if (auto out = int_matvec_rule(m, v)) return out;
     auto col = as_row_matrix(v);
     col->set_transposed(true);  // n x 1
@@ -1987,6 +2040,16 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
+    const core::TempBudget budget(matvec_temp_budget(m, v), "vector @ matrix");
+    // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (it went to
+    // the general integer product, which wrote k C out dense; round 21).
+    if (dynamic_cast<const BitScaledMatrix<int8_t>*>(&m) || dynamic_cast<const BitScaledMatrix<int16_t>*>(&m) ||
+        dynamic_cast<const BitScaledMatrix<int32_t>*>(&m)) {
+        if (auto r = scaled_bit_int_matvec(*m.transpose(), v)) {
+            r->set_transposed(v.is_transposed());
+            return r;
+        }
+    }
     if (uint64_with_signed(v.get_data_type(), m.get_data_type()))  // (dot's comment)
         return as_vector(dispatch_matmul(*as_row_matrix(v), m), v.is_transposed());
     if (auto r = rect_identity_product(m, v, true)) return r;

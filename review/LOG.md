@@ -4585,3 +4585,15 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   package (the testers held `python/`): pytest's `-o pythonpath=X` does not replace pyproject's
   `python`; `PYTHONPATH=X -o pythonpath=` does (an earlier "side" gate had tested the installed
   build; the change it covered, the GIL release, was then judged by CI's Linux job).
+- **The machine froze during round 21** (the maintainer: RAM and C: at 100%, browser and video
+  open; Windows restarted at 21:59). The large-size tester's last call was `(2 * C) @ x` at
+  n = 200,000 with int64 values near 2^40: past the 2^53 bound of the f64 route the product went
+  to the general integer product, which writes the scaled causal matrix out as a dense integer
+  matrix (traced at n = 5,000: `cpu.matmul.int_split_dgemm`, peak 818 MB for a 40 KB result;
+  ~320 GB at 200,000). Fixed: `BitScaledMatrix` times an integer vector is k (C x) over the bits
+  (both sides, transposes; n = 60,000 0.06-0.09 s, ~310 MB, exact). And the guard the maintainer
+  asked for: `core/TempBudget.hpp`, a bound on the storage a matrix-vector product creates for
+  itself (twice its operands' storage + 64 MB, or half the free memory, whichever is larger),
+  MemoryError before allocating past it; a test-only fraction (0) shows the refusal at small sizes.
+  Left (VERIFY 294): other integer matvec routes past 2^53 still write the matrix out (guarded).
+  The tester's 15.6 GB saved file and empty scratch folders removed.

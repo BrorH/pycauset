@@ -46,6 +46,18 @@ siblings share one) and the view metadata.
   (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
   returns at once (VERIFY 261), and a new file short of disk space waits for those closes first.
 
+### The temporary-storage bound
+
+`core/TempBudget.hpp`: an operation that returns a small result opens a `TempBudget` scope (the
+matrix-vector entries of math/LinearAlgebra.cpp: twice its operands' storage and its result
+plus 64 MB, or a share of the free memory, 0.5 by default, whichever is larger). Every storage
+created on that thread under the scope (`PersistentObject` construction, RAM or file) is charged;
+past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope
+governs; realizing a lazy result (the user's object) pauses the count. Set after a route wrote a
+causal matrix out as dense int64 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB
+machine's memory and disk (VERIFY 293). `_set_temp_budget_ram_fraction(0)` lets tests see a
+refusal at small sizes.
+
 ### Snapshot immutability
 
 A persisted `.pycauset` file behaves like an immutable snapshot once loaded:

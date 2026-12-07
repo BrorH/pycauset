@@ -14,6 +14,7 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/TempBudget.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/AccessCounter.hpp"
@@ -173,6 +174,9 @@ void bind_core_classes(py::module_& m) {
             pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
+    m.def("_set_temp_budget_ram_fraction", [](double f) { return pycauset::core::set_temp_budget_ram_fraction(f); },
+          py::arg("f"), "Internal (tests): the part of the free memory an operation's temporary-storage bound may "
+          "use beside its own (default 0.5); returns the previous value.");
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
         // A transposed vector's shape is (1, n): the 1 x n matrix it is to NumPy (norm, svd, ...).
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());

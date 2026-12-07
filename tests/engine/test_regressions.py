@@ -12601,6 +12601,56 @@ def test_an_identity_with_an_infinite_factor_converts_with_structural_zeros():
         np.testing.assert_array_equal(to_np(Y.astype("complex_float64")), to_np(Y).astype(np.complex128))
 
 
+@requires_lazy  # (eager, 2 * C is a stored int8 triangle: VERIFY 294)
+def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits():
+    # (2 * C) @ x with int64 values near 2^40: k C x's bound passes 2^53, and the product went to
+    # the general integer route, which wrote 2 * C out as a dense integer matrix: 818 MB at
+    # n = 5,000 for a 40 KB result; at n = 200,000 it filled a 32 GB machine's memory and its disk
+    # until Windows stopped responding (round 21, VERIFY 293). Now k (C x) over the bits, exact;
+    # under a temporary-storage bound of its operands' size alone (no share of the free memory)
+    # it still runs.
+    n = 5000
+    C = pc.causet(n=n, seed=1).C
+    xa = np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64)
+    x = pc.vector(xa)
+    base = [int(t) for t in to_np(C @ x)]
+    base_t = [int(t) for t in to_np(C.T @ x)]
+    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    try:
+        for f, k, ref in ((lambda: (2 * C) @ x, 2, base), (lambda: (3 * C).T @ x, 3, base_t),
+                          (lambda: x @ (2 * C), 2, base_t)):
+            pc._native._debug_kernel_log_start()
+            try:
+                y = f()
+            finally:
+                log = pc._native._debug_kernel_log_stop()
+            assert "cpu.matvec.bit_scaled_int" in log
+            assert y.dtype == "int64"
+            assert [int(t) for t in to_np(y)] == [k * r for r in ref]
+    finally:
+        pc._native._set_temp_budget_ram_fraction(old)
+
+
+def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
+    # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
+    # storage is bounded by its operands' size or half the free memory, whichever is larger; past
+    # it the call raises MemoryError before anything is written. (C + I) @ x with large int64
+    # values still writes C + I out dense (200 MB at n = 5,000): with no share of the free memory
+    # it is refused, with the default it runs and is exact.
+    n = 5000
+    C = pc.causet(n=n, seed=1).C
+    x = pc.vector(np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64))
+    S = C + pc.identity(n, dtype="int8")
+    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    try:
+        with pytest.raises(MemoryError, match="refused"):
+            S @ x
+    finally:
+        pc._native._set_temp_budget_ram_fraction(old)
+    want = [int(a) + int(b) for a, b in zip(to_np(C @ x), to_np(x))]
+    assert [int(t) for t in to_np(S @ x)] == want
+
+
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
     """inv raises NumPy's singular error for 0 * I (the factor of an identity is its whole
     diagonal) and for a diagonal with a zero at any position, the first and the last included.

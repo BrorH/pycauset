@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/TempBudget.hpp"
 
 PersistentObject::PersistentObject() = default;
 
@@ -127,6 +128,10 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         final_size = min_size_bytes;
     }
     
+    // An operation under a temporary-storage bound (TempBudget.hpp) refuses here, before anything
+    // is allocated or written.
+    if (create_new) pycauset::core::temp_budget_charge(final_size);
+
     std::string path;
     bool use_ram = false;
     if (backing_file.empty() || backing_file == ":memory:") {

@@ -219,6 +219,7 @@ set(PYCAUSET_SOURCES
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
+    src/core/TempBudget.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
     src/core/IOAccelerator.cpp

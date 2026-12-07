@@ -97,6 +97,13 @@ A new backing file reserves its disk space when it is made. When the disk has to
 the call raises `MemoryError` at once, naming the bytes it needs and the bytes free, and no file is
 left behind. Give `set_backing_dir` a disk with more room, or work in smaller pieces.
 
+**A guard against runaway temporaries.** A matrix-vector product (`M @ v`, `v @ M`) returns
+n values, and the storage it creates for itself on the way is bounded: by about twice its
+operands' own storage, or half the memory free at the time, whichever is larger. A route that
+would need more (a matrix written out in a wider dtype: a causal matrix of 200,000 elements as
+dense int64 is 320 GB) raises `MemoryError` before anything is allocated or written, instead
+of filling the machine's memory and disk. The message says so; please report such a call.
+
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
 disk space comes back. `del` returns at once; on Windows the system first writes the pages
