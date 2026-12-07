@@ -41,8 +41,10 @@ file. 4. **`review/VERIFY.md`**. 5. LOG.md, "Session 21". 6. `review/features/BL
   on Windows too.
 
 ## 3. Next, in order
-1. **Push** (after the maintainer's answer, §5), then watch CI (Windows VS 18, sanitizers,
-   Linux GCC with the AVX2 copy of the w-wide rows) until green.
+1. **CI**: everything is pushed (the maintainer: push to main without asking). Linux, Windows and
+   the sanitizers were red on the first push of sessions 20-21 and are fixed (LOG.md "CI, round
+   2-4"); confirm the run on the newest commit is green. CI runs `-m "not timed"`: the speed
+   bounds are the local gates' job.
 2. **The slow passes of one 10^6 run** (58-59 s instead of 19, session 21) are not explained:
    two later runs with LibreHardwareMonitor logging had every pass at 19 s with the NVMe at
    78-79 C. Watch the temperature on disk-heavy runs (scratchpad `temps.ps1`).
@@ -74,7 +76,6 @@ build/win_msvc/_deps/eigen3-src -isystem build/win_msvc/_deps/spectra-src/includ
 - Explicit reads: `_set_explicit_reads(mode, min_bytes)`, `_explicit_reads_issued()`.
 
 ## 5. Questions for the maintainer
-- **Sessions 20-21 to main**: fast-forward and push, or a pull request to read first?
 - **Block width 4 as the default** (was 8): measured here, 10 cores + NVMe; on the 4-core VM
   width 8 won (689 vs 801 s, before the AVX lanes and the one-wave budget). One fixed width for
   every machine (results must not depend on the machine). Fine?

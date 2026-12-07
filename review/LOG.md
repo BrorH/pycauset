@@ -4561,3 +4561,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   the GIL then either. Not reproducible on Windows (its thread exit does not unwind): CI judges.
   UBSan: the antisymmetric mirror's `-v` of int32's minimum (VERIFY 22's wrapped value) is
   unsigned arithmetic now. The Windows wheel job failed a pip download (network).
+- **CI, round 2-4 of today's pushes.** The GIL-release check alone left the Linux failure (a
+  daemon thread already waiting for the GIL when finalization starts is exited inside
+  PyEval_RestoreThread): `GilRelease`'s destructor is `noexcept(false)` now, so the forced unwind
+  passes to pybind11's dispatcher, which rethrows it: **Linux green**. Under UBSan pybind11's
+  `catch (abi::__forced_unwind&)` binds a null reference (a false positive): that test skips when
+  libubsan is preloaded. Speed tests flaked on the shared runners by turns (bool count 5.6 vs
+  5.1 ms, the 1 / inf norms under ASan, a save's fixed cost 21 vs 7 ms on Windows): the bool
+  bound is 1.5x NumPy, the norms skip under ASan, and CI runs `-m "not timed"` (the marker says
+  "run without other load"; the local gates run them alone). The R2 planning notes are
+  `review/R2.md` (maintainer's decisions of 2026-12-07).
