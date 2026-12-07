@@ -866,6 +866,16 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         // Structured complex inputs: the typed bulk-tile path (they went through a full
         // complex128 copy and a per-element operator switch: 0.25x NumPy).
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
+        // Complex diagonal and identity storage: their class kept where the op keeps zeros
+        // (complex D / 3 is not a view, Smith's division; it came out dense, VERIFY 234).
+        if (auto* m = dynamic_cast<const DiagonalMatrix<std::complex<float>>*>(&a); m && plain)
+            return run<R, std::complex<float>>(*m, a, op, s, false, false, keep_structure);
+        if (auto* m = dynamic_cast<const DiagonalMatrix<std::complex<double>>*>(&a); m && plain)
+            return run<R, std::complex<double>>(*m, a, op, s, false, false, keep_structure);
+        if (auto* m = dynamic_cast<const IdentityMatrix<std::complex<float>>*>(&a); m && plain && !a.is_subview())
+            return run<R, std::complex<float>>(*m, a, op, s, false, false, keep_structure);
+        if (auto* m = dynamic_cast<const IdentityMatrix<std::complex<double>>*>(&a); m && plain && !a.is_subview())
+            return run<R, std::complex<double>>(*m, a, op, s, false, false, keep_structure);
         // Complex symmetric-family storage under a view (a factor, conjugation; `.T` of these
         // classes is one) into the same type: the typed reader applies the view to the stored
         // rows (TypedReader::view_rows). Through the wide reader, a complex128 copy of the whole

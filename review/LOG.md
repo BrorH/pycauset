@@ -4094,3 +4094,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
 - **218 (speed, fixed)**: bool + / - bool (int8 counts) took each bit out of its word in turn.
   A 256-entry table turns 8 bits into 8 bytes; a + b is a word add, a - b is expand(u & ~v) |
   0xFF * expand(v & ~u). n = 4000: one thread 17.4 -> 4.1 ms, four 1.4 ms (NumPy 6 on the VM).
+- **233**: no longer reproduces (fixed with 239 / 240: `single_precision_product` rounds the
+  closure first, complex64 by both routes); a guard test added. A patch to the complex closure
+  product's dtype was written and dropped: that route is reached by complex128 vectors only.
+- **234 (class, fixed)**: wider than reported. A single-precision NumPy scalar narrowing a
+  structured complex128 operand to complex64 went dense for the diagonal, identity, Hermitian
+  and every view (factor, conjugation) of the others: the complex64 kernels read no complex128
+  structured storage. ScalarOps rounds the operand to the result dtype first, class kept (as the
+  dense route rounds, 240). Also complex D / 3 (any complex dtype) was dense: the complex
+  kernels gained complex diagonal / identity sources, and a view's diagonal is written out first.
+  Bit for bit the dense route's values. Left: Hermitian / real scalar is dense (class only).

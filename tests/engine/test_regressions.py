@@ -11329,3 +11329,56 @@ def test_bool_plus_and_minus_bool_count_eight_elements_at_a_time():
         assert min(best) < max(min(ref), 0.004), (best, ref)
     finally:
         pc._native._set_derived_cache(True)
+
+
+def test_a_complex_closure_times_a_single_precision_vector_is_complex64():
+    # VERIFY 233: 3j * (C + C.T) @ v (and v @ it) with v float32 (or complex64) gave complex128;
+    # the product rule (DType System §4.3) gives complex64, as for the same matrix written out.
+    # (Fixed with 239 / 240: the single-precision product rounds the double operand first.)
+    a = (np.random.default_rng(6).random((70, 70)) < 0.3)
+    C = pc.causal_matrix(np.triu(a, 1))
+    M = 3j * (C + C.T)
+    dense = pc.matrix(pc.to_numpy(M))
+    for dt in ("float32", "complex64", "float64"):
+        v = pc.vector(np.random.default_rng(7).standard_normal(70).astype(dt))
+        for got, want in ((M @ v, dense @ v), (v @ M, v @ dense)):
+            assert got.dtype == want.dtype, (dt, got.dtype, want.dtype)
+            g, w = pc.to_numpy(got), pc.to_numpy(want)
+            np.testing.assert_allclose(g, w, rtol=0, atol=1e-6 * np.abs(w).max())
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_division():
+    # VERIFY 234: np.float32(2) * a complex128 DiagonalMatrix / IdentityMatrix (complex64 by the
+    # narrower-precision rule) was a DenseMatrix, as were scaled or conjugated complex128
+    # triangles and symmetric matrices; and a complex diagonal or identity divided by a scalar
+    # (any complex dtype: Smith's division is not a view). The values are the dense route's.
+    n = 5
+    rng = np.random.default_rng(8)
+    D = pc.DiagonalMatrix(n, dtype="complex128")
+    T = pc.TriangularMatrix(n, dtype="complex128", has_diagonal=True)
+    S = pc.SymmetricMatrix(n, dtype="complex128")
+    for i in range(n):
+        D[i, i] = complex(*rng.standard_normal(2))
+        for j in range(i, n):
+            T[i, j] = complex(*rng.standard_normal(2))
+            S[i, j] = complex(*rng.standard_normal(2))
+    I = pc.IdentityMatrix(n, dtype="complex128")
+    cases = [
+        (lambda: np.float32(2) * D, pc.DiagonalMatrix), (lambda: np.complex64(1j) * D, pc.DiagonalMatrix),
+        (lambda: np.float32(2) * I, pc.IdentityMatrix), (lambda: (2 * D) * np.float32(3), pc.DiagonalMatrix),
+        (lambda: D.conj() * np.float32(3), pc.DiagonalMatrix), (lambda: (2 * T) * np.float32(3), pc.TriangularMatrix),
+        (lambda: S.conj() * np.float32(3), pc.SymmetricMatrix), (lambda: D / 3, pc.DiagonalMatrix),
+        (lambda: I / 3, pc.DiagonalMatrix), (lambda: (2 * D) / 3, pc.DiagonalMatrix),
+        (lambda: D.conj() / np.float32(3), pc.DiagonalMatrix), (lambda: (2 * I) / 3, pc.DiagonalMatrix),
+    ]
+    for f, cls in cases:
+        r = f()
+        assert isinstance(r, cls), (type(r).__name__, cls.__name__)
+    # The same values, bit for bit, as the operand written out dense.
+    for X in (D, 2 * D, D.conj(), I, 2 * I, 2 * T, S.conj()):
+        W = pc.matrix(pc.to_numpy(X))
+        for s in (np.float32(3), np.float32(0.1), np.complex64(1j)):
+            for op in (lambda a, b: a * b, lambda a, b: a / b):
+                np.testing.assert_array_equal(pc.to_numpy(op(X, s)), pc.to_numpy(op(W, s)))
+        np.testing.assert_array_equal(pc.to_numpy(X / 3), pc.to_numpy(W / 3))

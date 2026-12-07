@@ -1125,6 +1125,41 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (!float_view && !cast_view) return scalar_op(*bv->materialized_copy(), op, s);
     }
 
+    // A structured complex operand into a narrower complex result (complex128 D * np.float32(2) is
+    // complex64): the operand rounded to the result dtype first, class kept, as the dense route
+    // rounds (VERIFY 240), then the dtype-kept paths below. The complex64 kernels have no typed
+    // reader of a complex128 diagonal, identity, Hermitian or view (a factor, conjugation), so
+    // those came out dense (VERIFY 234).
+    if (is_complex_dtype(in) && is_complex_dtype(out) && out != in && a.get_structure() != Structure::DENSE &&
+        !a.is_subview()) {
+        auto narrowed = convert(a, out, Keep::Structure);
+        if (narrowed->get_structure() != Structure::DENSE) return scalar_op(*narrowed, op, s);
+    }
+
+    // A view (a factor, conjugation) of a complex diagonal or identity under an op that is not a
+    // view below (complex / is Smith's division): its diagonal written out as a plain
+    // DiagonalMatrix (O(n), rounded as the dense route reads it), whose kernel keeps the class.
+    // It came out dense ((2 * D) / 3, D.conj() / 3).
+    const Structure diag_kind = a.get_structure();
+    if (is_complex_dtype(in) && (diag_kind == Structure::DIAGONAL || diag_kind == Structure::IDENTITY) && !a.is_subview() &&
+        a.rows() == a.cols() && a.rows() > 0 && op != ScalarOpKind::Mul &&
+        (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated()) && keeps_structural_zeros(op, s)) {
+        const uint64_t n = a.rows();
+        std::vector<std::complex<double>> d(n);
+        if (read_diagonal(a, d.data())) {
+            auto plain = ObjectFactory::create_matrix(n, n, in, Structure::DIAGONAL, "");
+            bool written = false;
+            if (auto* p = dynamic_cast<DiagonalMatrix<std::complex<double>>*>(plain.get())) {
+                for (uint64_t i = 0; i < n; ++i) p->set_diagonal(i, d[i]);
+                written = true;
+            } else if (auto* q = dynamic_cast<DiagonalMatrix<std::complex<float>>*>(plain.get())) {
+                for (uint64_t i = 0; i < n; ++i) q->set_diagonal(i, std::complex<float>(d[i]));
+                written = true;
+            }
+            if (written) return scalar_op(*plain, op, s);
+        }
+    }
+
     // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.
     // Structure rule: a (skew-)Hermitian matrix times a non-real factor is neither, so its
     // class cannot be kept (H * 1j is skew-Hermitian, H * (1+1j) has no structure); those
