@@ -1,63 +1,82 @@
-# NEXT: start here (written in session 20, 2026-12-07 night, Linux cloud VM)
+# NEXT: start here (written 2026-12-07 morning, for today's Windows session)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
-~130 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
+~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
 Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 19's is f6719d7 (main).
+
+## 0. Takeover in one paragraph
+Session 20 ran overnight on a Linux cloud VM, without the Windows machine. Its 37 commits are on
+the branch **`claude/cool-franklin-vghdt0`**, not on main; **no CI has run on them and no MSVC
+has compiled them.** Main has not moved since they branched (d632804), so they come in as a
+fast-forward. Your first job is to bring them to main and make them build and pass on Windows;
+then measure the block eigensolver on the 10^6 file (R1.md §8 deadline: **Thursday 2026-12-10
+evening**); then 247 on Windows. Everything passes on Linux (gates in §7, a `-Werror` build,
+ctest). The Linux session scanned the night's C++ for the CLAUDE.md Windows rules: no
+`__int128`, no lambda nested in a generic lambda, BlasGuard's fork code behind `#ifndef _WIN32`;
+it renamed two locals called `small` (a Windows SDK macro) in Reductions.cpp. It could not compile with MSVC.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win over everything in `review/`). 3. This
 file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Session 20".
-6. review/features/BLOCK_EIGENSOLVER.md (the new solver).
+6. `review/features/BLOCK_EIGENSOLVER.md` (the new solver; §6-7 are yours to complete).
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed;
   last code changes 12-21. **R1 ships when two testing rounds in a row find no wrong result in
-  a core cell.** The count starts at round 18 (paused on Windows: §3).
-- **Session 20's work is on the branch `claude/cool-franklin-vghdt0`, not on main** (the cloud
-  session may push only there). CI runs on main and pull requests only, so **no CI has run on
-  it, and Windows has not compiled it**. Linux: every gate in §7 passes, plus a `-Werror`
-  build with the C++ tests (ctest) in build/ci. Merge it to main (or open a pull request) first.
-- **Block eigensolver built** (R1.md §8, deadline 12-10): `eigvals_arnoldi` of symmetric and
-  antisymmetric input is block Krylov-Schur (CpuIterative.cpp), every value checked with a fresh
-  product (RuntimeError on failure); the lazy closures k (C +- C^T) from 32,768 rows multiply 8
-  vectors per pass (`bit_rows_pass` with a width; bit for bit the single products). Linux VM,
-  n = 600,000 out of core: top 10 in 14 passes / 689 s against 31 products (~1,160 s). In RAM
-  level with Arnoldi. Spectra's Arnoldi stays for non-symmetric input.
-- **247 fixed on Linux / macOS** (temp files unlinked once mapped; Windows planned in VERIFY);
-  **220 fixed on Linux** (BlasGuard.cpp: fork and exit wait for BLAS calls in flight).
-- **Speed 59-62 fixed**: 59 OpenBLAS never above the physical cores, an explicit count too (qr
-  n = 1500 on 16 threads 6.6 s -> 0.17 s; to confirm with 19-20 threads on the 10-core machine);
-  60 integer matmul past 2^53 by split dgemms (int64 n = 1537 52 s -> 0.27 s); 61 diagonal x any
-  class scales rows / columns (n = 4000 470 -> 27 ms); 62 slices one strided copy (340 -> 23 ms).
-- **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 63, 83,
-  90, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244; 117 / 151 / 224 / 56 by
-  docs. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b). Atlas: no wrong cell.
-- **R1 9(c) on Linux**: 58 deliberate one-line defects (tonight's kernels and older ones),
-  each built and run against the suite: 13 holes, each closed with a test (two were bit padding
-  that only bits @ bits counts: every bit route now swept), a dead branch removed, 3 equivalent.
-  Queued, not run: ScalarKernels' non-finite rule, inv's singular checks, the exact (anti)symmetry
-  tests (scratch list in LOG.md), and the cgroup reader (ctest only). The out-of-core explicit
-  reads are Windows-only code: their defects need the Windows machine.
+  a core cell.** The count starts at round 18 (paused for Windows: §3 item 5).
+- **Block eigensolver built** (R1.md §8): `eigvals_arnoldi` of symmetric and antisymmetric input
+  is block Krylov-Schur (CpuIterative.cpp); every value checked with a fresh product
+  (RuntimeError on failure); the lazy closures k (C +- C^T) multiply 8 vectors a pass
+  (`bit_rows_pass` with a width, CpuSolverMatvec.cpp `bit_rows_tile<W>`; bit for bit 8 single
+  products). VM, n = 600,000 out of core: top 10 in 14 passes / 689 s against 31 products
+  (~1,160 s). In RAM level with Arnoldi (accepted: §5). Spectra stays for non-symmetric input.
+- **247 fixed on Linux / macOS** (temp files unlinked once mapped); **220 fixed on Linux**
+  (BlasGuard.cpp: fork and exit wait for BLAS calls in flight; a no-op on Windows).
+- **Speed 59-62 fixed**: 59 OpenBLAS never above the physical cores (qr n = 1500, 16 threads:
+  6.6 s -> 0.17 s; confirm on the 10-core machine with 19-20 threads); 60 integer matmul past
+  2^53 by split dgemms (int64 n = 1537: 52 s -> 0.27 s); 61 diagonal x any class scales rows /
+  columns (470 -> 27 ms); 62 slices one strided copy (340 -> 23 ms).
+- **Also fixed** (each with its regression test; VERIFY rows say how): 22 (rest) / 201, 58, 63,
+  83, 89, 90, 91, 96, 103, 107, 128, 168, 185, 189, 190, 191, 218, 225, 233, 234, 243, 244;
+  117 / 151 / 224 / 56 by docs. Atlas: no wrong cell (Linux).
+- **R1 9(c) on Linux**: 58 deliberate one-line defects, each built and run against the suite:
+  13 holes, each closed with a test that fails with the defect; a dead branch removed; 3
+  equivalent (LOG.md). Queued, not run: §3 item 4.
 
-## 3. Next, in order
-On the Windows machine:
-1. **Bring session 20 to main**: merge `claude/cool-franklin-vghdt0` (or a pull request, if the
-   maintainer prefers to look first); build with VS 2022 and VS 18 (CpuSolverMatvec.cpp's
-   `bit_rows_tile<W>`, CpuIterative.cpp's Eigen code, BlasGuard.cpp's `_WIN32` branch,
-   CpuMatmul.cpp's split dgemms (`pycauset::int128`), LinearAlgebra.cpp's `diag_dense_*`,
-   ScalarKernels.hpp's complex diagonal sources); the gates; CI on main (Windows, sanitizers).
+## 3. Today, on Windows, in order
+1. **Bring session 20 to main.** Ask the maintainer once: fast-forward, or a pull request they
+   read first. Then `git fetch origin claude/cool-franklin-vghdt0` and
+   `git merge --ff-only FETCH_HEAD`. Build with VS 2022 (§4; copy the .pyd) and compile with
+   VS 18 into build/win_msvc18. Most likely to break on MSVC, biggest first: CpuIterative.cpp
+   (Eigen block code), CpuSolverMatvec.cpp (`bit_rows_tile<W>`, `std::popcount`),
+   LinearAlgebra.cpp (`diag_dense_*`), CpuMatmul.cpp (split dgemms, `pycauset::int128`),
+   Reductions.cpp, ScalarKernels.hpp (complex diagonal sources), the bindings' element
+   conversion. Fix on main what breaks; then the gates (§7, with `test_explicit_reads.py`),
+   push, and watch CI (Windows, sanitizers) until green.
 2. **The block eigensolver at n = 10^6** (explicit reads): top 10 with
-   `pc._native._set_eigen_block_width(8)` and `(4)` against today's 31 products (623-801 s): on
-   the VM 8 won (689 s against 801 for 4); with 20 threads and 3.4 GB/s the balance may differ.
-   Time one 8-wide pass (`pc._native._matrix_block_multiply(D, x)`, x of shape (n, 8)) against
-   `D @ v`. MSVC leaves the w-wide loop in SSE2: if the 8-wide pass costs more than ~1.5 single
-   passes, write it over AVX lanes like `fused_lanes`. Record in BLOCK_EIGENSOLVER.md §6-7.
+   `pc._native._set_eigen_block_width(8)`, then `(4)`, against today's 31 products (623-801 s
+   in earlier runs; `benchmarks/out_of_core.py`). Time one 8-wide pass
+   (`pc._native._matrix_block_multiply(D, x)`, x of shape (n, 8)) against `D @ v`. MSVC leaves
+   the w-wide loop in SSE2: if an 8-wide pass costs more than ~1.5 single passes, write it over
+   AVX lanes chosen at run time, as `fused_lanes` in CpuSolverMatvec.cpp. Record the numbers in
+   BLOCK_EIGENSOLVER.md §6-7 and set the default width from them. Report the NVMe temperature.
 3. **247 on Windows**: after mapping, `SetFileInformationByHandle(FileDispositionInfoEx,
    FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS)` (both opens already
    share delete); un-skip `test_a_killed_process_leaves_no_temporary_file` (TerminateProcess).
-4. Round 18's resume (medium and scale testers), then round 19.
-5. Every open VERIFY row waits on a maintainer answer (§5: the zero signs of 94 / 132 / 118 /
-   179 / 219; 201's sum digits). No speed item open (59 to confirm on the 10-core machine).
+4. **R1 9(c), queued defects** (one at a time: apply, build, run the suite and the atlas,
+   restore with `git checkout`; a defect that passes is a hole: a test that fails with it):
+   Decompositions.cpp `inverse_compute`: the identity's zero check `if (s == ...) return
+   singular();` removed; the diagonal's `if (d[i] == ...)` skipped at i = 0;
+   `is_exactly_symmetric`'s inner loop from `j = i + 2`; `is_exactly_antisymmetric`'s diagonal
+   check removed. ScalarKernels.hpp: `(structural && nonfinite && dense_out) ? false` never
+   true. By ctest: MemoryGovernor.cpp `read_cgroup_memory` choosing the loosest level (`<` to
+   `>`), and v1's `"total_inactive_file"` read as `"inactive_file"`. Each cgroup test has only
+   one limited level, so expect these two to pass (holes). **Windows-only, yours alone**:
+   RangeReader.cpp `get`'s prefetch match without `pending_len_ == len`, its resident test
+   `pos + len <= r_.resident` as `pos <= r_.resident`, and the >64 MB step loop's `lead`
+   (judge: `test_explicit_reads.py`, with `PYCAUSET_LONG=1` for the 10^6 test).
+5. Round 18's resume (medium and scale testers), then round 19.
+6. Every open VERIFY row waits on a maintainer answer (§5); no speed item is open.
 
 ## 4. Windows notes
 Build: `vcvars64.bat` (VS 2022 BuildTools) then `cmake -S . -B build/win_msvc -G Ninja
@@ -74,11 +93,11 @@ reserve. Python's `open()` does not share delete on Windows: a file a save may r
   `_explicit_reads_issued()`; `benchmarks/disk_read_probe.py` measures the drive alone.
 
 ## 5. Questions for the maintainer
-- **Session 20's branch**: merge to main directly, or a pull request to read first?
-- **The block solver in RAM** is level with the Arnoldi one, not faster (n = 100,000: 9.7 s
-  against 8.5 s on the VM); it is for files. Fine for R1?
-- **94**, **77**: see their rows (128 fixed tonight: float16 from double rounded once). The
-  58 GB leftover file (§4).
+- **Session 20's branch**: fast-forward main directly, or a pull request to read first?
+- **The block solver in RAM** is level with Arnoldi, not faster (n = 100,000: 9.7 s against
+  8.5 s on the VM); it is for files. Accepted in BLOCK_EIGENSOLVER.md §7: fine for R1?
+- **94**, **77**: see their rows. The 58 GB leftover file (§4).
+- **The zero signs** of 94 / 132 / 118 / 179 / 219: see their rows.
 - **201's sum digits**: float sums add in the engine's order (a view sums its stored values and
   scales once), so they differ from NumPy's in the last digits; documented (Differences from
   NumPy). Accept?

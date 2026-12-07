@@ -4426,3 +4426,9 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   superdiagonal, the antisymmetry test's diagonal; by ctest, the cgroup reader's tightest-level
   choice and its v1 inactive-file key (each cgroup test has one limited level only). The
   explicit-read route (RangeReader) is `_WIN32` code: not testable here.
+- **Morning: Windows handoff.** A scan of the night's C++ against CLAUDE.md's Windows rules:
+  no `__int128`, no lambda nested in a generic lambda (each visitor calls a function
+  template), BlasGuard's pthread code behind `#ifndef _WIN32` (Blas.hpp's guard too). One
+  break: a new local `small` in Reductions.cpp (a Windows SDK macro); renamed `few`, and the
+  older `small` in the same file `least` (it compiled only because the unit does not include
+  windows.h). NEXT.md rewritten as the takeover note for today's Windows session.

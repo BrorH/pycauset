@@ -789,14 +789,14 @@ static std::optional<std::vector<double>> dense_axis_totals(const MatrixBase& m,
     const uint64_t rows = m.rows(), cols = m.cols();
     const T* base = d->data();
     auto value = [k](T x) { return detail::round_to_storage<T>(static_cast<double>(x) * k); };
-    const bool small = rows * cols < (uint64_t{1} << 16);  // the pool's wake-up costs more
+    const bool few = rows * cols < (uint64_t{1} << 16);  // the pool's wake-up costs more
     std::vector<double> total(axis == 0 ? cols : rows, 0.0);
     if (axis == 1) {
         auto run = [&](uint64_t i) {
             const T* row = base + i * cols;
             total[i] = k == 1.0 ? chunk_sum_real<T>(row, cols) : chunk_sum_real_scaled<T>(row, cols, k);
         };
-        if (small) {
+        if (few) {
             for (uint64_t i = 0; i < rows; ++i) run(i);
         } else {
             ParallelFor(0, rows, [&](size_t i) { run(static_cast<uint64_t>(i)); });
@@ -806,7 +806,7 @@ static std::optional<std::vector<double>> dense_axis_totals(const MatrixBase& m,
     if (rows == 0) return total;
     // Column sums per block of rows, the blocks fixed by the shape (at most 64, of at least ~32K
     // values: 64 blocks of 8 rows at n = 512 cost more in wake-ups than they saved), added in order.
-    const uint64_t per = small ? rows : std::max((rows + 63) / 64, ((uint64_t{1} << 15) + cols - 1) / cols);
+    const uint64_t per = few ? rows : std::max((rows + 63) / 64, ((uint64_t{1} << 15) + cols - 1) / cols);
     const uint64_t blocks = (rows + per - 1) / per;
     std::vector<std::vector<double>> part(blocks);
     auto block = [&](uint64_t b) {
@@ -1900,8 +1900,8 @@ bool view_leaves_range(const MatrixBase& m) {
     if (!std::isfinite(re) || !std::isfinite(im)) return true;
     if (s->nonfinite && (re == 0.0 || im != 0.0)) return true;  // 0 * inf, or a complex factor's parts
     if (s->hi == 0.0) return false;                      // all zeros
-    const double k = re + im, small = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
-    return s->hi * k > std::numeric_limits<double>::max() / 2 || s->lo * small < std::numeric_limits<double>::min();
+    const double k = re + im, least = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
+    return s->hi * k > std::numeric_limits<double>::max() / 2 || s->lo * least < std::numeric_limits<double>::min();
 }
 
 Extremes extremes(const VectorBase& v) {
