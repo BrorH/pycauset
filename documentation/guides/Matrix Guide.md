@@ -248,7 +248,12 @@ row = M[0, :]            # 1-D (an integer index drops its axis)
 * NumPy broadcast rules apply: an integer index drops its axis, so `M[:, 0] = [1, 2]` fills a
   column; a shape mismatch raises `ValueError` and nothing is written.
 * Python values convert as single-element assignment does (`int8 M[0, :] = 300` raises
-  `OverflowError`); arrays cast as NumPy's `astype`.
+  `OverflowError`); arrays cast as NumPy's `astype` (a complex array into a real matrix keeps
+  the real part, with NumPy's `ComplexWarning`), in every class.
+* A single element follows NumPy too: a Python int must fit the dtype (`uint8 M[0, 0] = -1`
+  raises `OverflowError`) and a Python complex cannot go into a real matrix (`TypeError`), while a
+  NumPy scalar or 0-d array is cast (`np.int64(-1)` stores 255; a complex one keeps its real part,
+  with `ComplexWarning`). Vectors alike.
 * Casting RHS arrays triggers `PyCausetDTypeWarning`; narrowing or float→int casts also trigger `PyCausetOverflowRiskWarning`.
 
 ```python

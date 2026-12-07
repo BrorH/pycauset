@@ -41,7 +41,46 @@ inline double py_float(const py::object& value) {
 }
 
 template <typename E>
+E py_to_element_rules(const py::object& value);
+
+// A NumPy scalar or 0-d array (np.float64 and np.complex128 are Python float / complex
+// subclasses, and NumPy scalars too).
+inline bool is_numpy_scalar_value(const py::object& value) {
+    const py::handle generic = PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("generic"));
+    if (py::isinstance(value, generic)) return true;
+    return py::isinstance<py::array>(value) && py::array::ensure(value).ndim() == 0;
+}
+
+// Python value -> element. Python numbers follow NumPy's rules for them (py_to_element_rules: an
+// int must fit, a complex cannot go into a real dtype). A NumPy scalar or 0-d array those rules
+// refuse (np.int64(-1) into uint8, np.complex128 into float64) is cast as NumPy's element
+// assignment casts it: unsafe, with NumPy's ComplexWarning (255; the real part). They raised
+// (VERIFY 90). The refusal is the rare case: the common writes make no NumPy call.
+template <typename E>
 E py_to_element(const py::object& value) {
+    auto numpy_cast = [&]() -> py::object {
+        if constexpr (std::is_same_v<E, pycauset::complex_half>) {
+            return py::object();  // no NumPy dtype
+        } else {
+            const char* name = std::is_same_v<E, pycauset::float16_t> ? "float16" : nullptr;
+            const py::object dt = name ? py::object(py::dtype(name)) : py::object(py::dtype::of<E>());
+            return py::module_::import("numpy").attr("asarray")(value).attr("astype")(dt).attr("item")();
+        }
+    };
+    try {
+        return py_to_element_rules<E>(value);
+    } catch (const py::error_already_set& e) {
+        if (!(e.matches(PyExc_OverflowError) || e.matches(PyExc_TypeError)) || !is_numpy_scalar_value(value)) throw;
+    } catch (const py::type_error&) {
+        if (!is_numpy_scalar_value(value)) throw;
+    }
+    const py::object cast = numpy_cast();
+    if (!cast) return py_to_element_rules<E>(value);  // raises again
+    return py_to_element_rules<E>(cast);
+}
+
+template <typename E>
+E py_to_element_rules(const py::object& value) {
     if constexpr (std::is_same_v<E, bool>) {
         return coerce_bit_value(value);
     } else if constexpr (std::is_integral_v<E>) {

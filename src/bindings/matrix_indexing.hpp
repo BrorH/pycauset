@@ -788,6 +788,23 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     }
     // numpy.asarray raises NumPy's own error for a ragged value (ensure returned null).
     py::array values = py::module_::import("numpy").attr("asarray")(value);
+    // An array (a NumPy array or scalar, a pycauset matrix or vector) casts as dense assignment
+    // casts it: NumPy's unsafe astype with its warnings (a complex array into a real class takes
+    // the real part with ComplexWarning; uint8 from int64 wraps). Python values (numbers, lists,
+    // tuples) keep the element setter's rules, as dense. The structured classes converted every
+    // value by the element rules (a complex array raised TypeError, VERIFY 90 / 185).
+    PyObject* vp = value.ptr();
+    const bool python_value = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || PyLong_Check(vp) ||
+                              PyFloat_Check(vp) || PyComplex_Check(vp) || vp == Py_None;
+    if (!python_value) {
+        pycauset::visit_matrix(mat, [&](auto& typed) {
+            using E = std::decay_t<decltype(typed.get(0, 0))>;
+            if constexpr (!std::is_same_v<E, pycauset::complex_half>) {
+                maybe_warn_assignment_cast<E>(values.dtype());
+                values = values.attr("astype")(assignment_dtype<E>());
+            }
+        });
+    }
     py::list flat = values.attr("ravel")().attr("tolist")();
     const size_t nvals = py::len(flat);
     if (nvals != 1 && nvals != targets.size()) {

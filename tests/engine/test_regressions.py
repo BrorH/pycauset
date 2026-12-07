@@ -11382,3 +11382,70 @@ def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_divisio
             for op in (lambda a, b: a * b, lambda a, b: a / b):
                 np.testing.assert_array_equal(pc.to_numpy(op(X, s)), pc.to_numpy(op(W, s)))
         np.testing.assert_array_equal(pc.to_numpy(X / 3), pc.to_numpy(W / 3))
+
+
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_structured_classes_cast_an_array_right_hand_side_as_dense_does():
+    # VERIFY 90 / 185: the structured classes converted an array right-hand side element by
+    # element (a complex array into a real class raised TypeError, uint8 from an int64 array
+    # raised OverflowError); dense casts it as NumPy's astype (the real part with ComplexWarning,
+    # wrapping). Python lists keep the element rules in both.
+    import warnings
+
+    def targets(dtype):
+        return {
+            "dense": pc.matrix(np.zeros((3, 3), dtype=dtype)),
+            "symmetric": pc.SymmetricMatrix(3, dtype=dtype),
+            "triangular": pc.TriangularMatrix(3, dtype=dtype, has_diagonal=True),
+        }
+
+    for name, M in targets("float64").items():
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            M[0, :] = np.array([1 + 2j, 2, 3])
+        assert pc.to_numpy(M)[0].tolist() == [1.0, 2.0, 3.0], name
+        assert any(issubclass(x.category, np.exceptions.ComplexWarning) for x in w), name
+        with pytest.raises(TypeError):
+            M[0, :] = [1 + 2j, 2, 3]
+    for name, M in targets("uint8").items():
+        M[0, :] = np.array([-1, 256, 7])
+        assert pc.to_numpy(M)[0].tolist() == [255, 0, 7], name
+        with pytest.raises(OverflowError):
+            M[0, :] = [-1, 256, 7]
+    D = pc.DiagonalMatrix(3)
+    D[[0, 1], [0, 1]] = np.array([1 + 1j, 2 - 1j])
+    assert pc.to_numpy(D).diagonal().tolist() == [1.0, 2.0, 0.0]
+
+
+def test_an_element_write_casts_a_numpy_scalar_as_numpy_does():
+    # VERIFY 90: a NumPy scalar or 0-d array on an element write was read as a Python number
+    # (uint8 M[0, 0] = np.array(-1) raised OverflowError, a complex one into a real matrix
+    # TypeError). NumPy casts it unsafely: 255, the real part with ComplexWarning. Python
+    # numbers keep NumPy's rules: -1 raises, a complex raises.
+    import warnings
+
+    for M in (pc.matrix(np.zeros((2, 2), dtype=np.uint8)), pc.SymmetricMatrix(2, dtype="uint8"),
+              pc.TriangularMatrix(2, dtype="uint8", has_diagonal=True)):
+        for v, want in ((np.array(-1), 255), (np.int64(-1), 255), (np.array(300), 44), (np.int16(7), 7)):
+            M[0, 1] = v
+            assert pc.to_numpy(M)[0, 1] == want, (type(M).__name__, v)
+        with pytest.raises(OverflowError):
+            M[0, 1] = -1
+    F = pc.matrix(np.zeros((2, 2)))
+    for v in (np.complex128(1 + 2j), np.array(1 + 2j)):
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            F[0, 0] = v
+        assert pc.to_numpy(F)[0, 0] == 1.0
+        assert any(issubclass(x.category, np.exceptions.ComplexWarning) for x in w)
+    with pytest.raises(TypeError):
+        F[0, 0] = 1 + 2j
+    v = pc.vector(np.zeros(3, dtype=np.uint8))
+    v[0] = np.int64(-1)
+    assert v[0] == 255
+    with pytest.raises(OverflowError):
+        v[0] = -1
+    f = pc.vector(np.zeros(3))
+    with pytest.warns(np.exceptions.ComplexWarning):
+        f[1] = np.complex128(1 + 2j)
+    assert f[1] == 1.0

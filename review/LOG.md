@@ -4104,3 +4104,10 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   dense route rounds, 240). Also complex D / 3 (any complex dtype) was dense: the complex
   kernels gained complex diagonal / identity sources, and a view's diagonal is written out first.
   Bit for bit the dense route's values. Left: Hermitian / real scalar is dense (class only).
+- **90 / 185 (part)**: the structured classes' slice / mask assignment converted an array
+  right-hand side element by element (a complex array into a real class raised TypeError, uint8
+  from an int64 array OverflowError); dense casts arrays as NumPy's astype. `setitem_elementwise`
+  now casts a non-Python value with the dense route's warning and astype first. And 90's
+  element write: `py_to_element` (matrices and vectors) casts a NumPy scalar or 0-d array that
+  the Python-number rules refuse as NumPy does (unsafe astype; only on the refusal, so the
+  common writes make no NumPy call). Open: 185's `UnitVector.conj` zero signs.

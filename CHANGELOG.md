@@ -296,6 +296,12 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- Assigning an array to part of a structured matrix (`S[0, :] = arr`, `T[mask] = arr`) casts it as
+  for a dense matrix (NumPy's `astype`): a complex array into a real matrix keeps the real part
+  with `ComplexWarning` (it raised `TypeError`), integers wrap as in NumPy.
+- An element write of a NumPy scalar or 0-d array casts as NumPy does (`uint8 M[0, 0] =
+  np.int64(-1)` stores 255, a complex one into a real matrix keeps the real part with
+  `ComplexWarning`); they raised. Python numbers keep NumPy's rules (`-1` raises).
 - `eigvals_skew` / `eig_skew` of a matrix with an infinite element raise LinAlgError (they returned
   nan).
 - Linux: `os.fork()` (or `multiprocessing` with fork) while another thread was in a PyCauset call
