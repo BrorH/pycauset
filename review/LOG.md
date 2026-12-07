@@ -4545,3 +4545,9 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   thread of their own (`Closer`, at most 4 waiting; a new file short of space waits for them):
   `del` of 1.9 / 6.7 GiB written temporaries 0.000 s (was ~1.5 / ~5 s), the space back ~2 / ~6 s
   later.
+- **Round 20's three open wrong values fixed**: 264 (H / s stores a Hermitian whose complex
+  arithmetic put nan in the diagonal's structural part: replaced by 0), 266 (the product's
+  identity rule now multiplies by the identity's element as it reads, rounded to its dtype;
+  the float16 identity test's expected value was the unrounded factor, now NumPy's on the
+  exports), 272 (a transposed vector, shape (1, n), is NumPy's 1 x n matrix to `norm`, the
+  linear algebra entries, `matrix_power` and `diagonal`: `_row_matrix` in the engine).

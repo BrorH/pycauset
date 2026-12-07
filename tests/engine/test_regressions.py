@@ -11579,13 +11579,14 @@ def test_float16_axis_sums_and_products_of_a_non_finite_factor_view_read_its_val
 def test_a_scaled_float16_identity_keeps_its_structural_zeros_in_a_product():
     # VERIFY 244: (identity(2, "float16") * 2) @ B16 with inf in B had nan off the diagonal (the
     # rounding guard wrote the identity out dense); float32 and factor -1 gave 2 * B, the identity
-    # rule (a scaling, B * s: its zeros are structural).
+    # rule (a scaling, B * s: its zeros are structural). s is the identity's value as it reads,
+    # rounded to float16 (0.1 -> 0.0999755859375; VERIFY 38, 266).
     b = np.array([[np.inf, 1], [2, 3]], dtype=np.float16)
     B = pc.matrix(b)
     with np.errstate(all="ignore"):
         for s in (2.0, 0.1, -3.0):
             I = pc.identity(2, "float16") * s
-            want = pc.to_numpy(B * s)
+            want = pc.to_numpy(B * float(pc.to_numpy(I)[0, 0]))
             assert not np.isnan(want).any()
             assert np.array_equal(pc.to_numpy(I @ B), want, equal_nan=True), s
             assert np.array_equal(pc.to_numpy(B @ I), want, equal_nan=True), s
@@ -12498,6 +12499,58 @@ def test_a_determinant_is_not_derived_from_one_that_underflowed():
     C = pc.matrix(s * q)
     assert 0.0 < abs(pc.det(C)) < 1e-300
     np.testing.assert_allclose(pc.det(1.4 * C), np.linalg.det(1.4 * s * q), rtol=1e-8)
+
+
+def test_a_transposed_vector_is_the_1_by_n_matrix_numpy_sees():
+    # v.T has shape (1, n), and NumPy treats its export as a 1 x n matrix: norm(v.T, 1) is its
+    # largest column (4 for [3, 4, 0]), not the vector's sum (7); 'fro', diagonal, svd, pinv and
+    # the square checks of det / inv raised "1-dimensional" or a conversion error (round 20).
+    r = pc.vector([3.0, 4.0, 0.0]).T
+    a = to_np(r)
+    assert a.shape == (1, 3)
+    for o in (None, "fro", 1, -1, 2, np.inf, -np.inf, "nuc"):
+        assert pc.norm(r, o) == pytest.approx(np.linalg.norm(a, o)), o
+    np.testing.assert_array_equal(to_np(pc.diagonal(r)), np.diagonal(a))
+    np.testing.assert_allclose(to_np(pc.svd(r, compute_uv=False)), np.linalg.svd(a, compute_uv=False))
+    np.testing.assert_allclose(to_np(pc.pinv(r)), np.linalg.pinv(a))
+    for f in (pc.det, pc.inv):
+        with pytest.raises(np.linalg.LinAlgError, match="square"):
+            f(r)
+    q = pc.vector([2.0]).T
+    assert pc.det(q) == 2.0
+    np.testing.assert_array_equal(to_np(pc.inv(q)), [[0.5]])
+    np.testing.assert_array_equal(to_np(pc.matrix_power(q, 3)), [[8.0]])
+    s = 2.5 * pc.vector([1j, 2.0]).conj().T
+    assert pc.norm(s, 1) == pytest.approx(np.linalg.norm(to_np(s), 1))
+
+
+@pytest.mark.parametrize("dt", ["float32", "complex_float32"])
+@pytest.mark.parametrize("vdt", [np.int32, np.int64])
+def test_a_scaled_single_precision_identity_multiplies_by_its_rounded_value(dt, vdt):
+    # (1/3) I of float32 reads 0.3333333432674408 by every route (VERIFY 38); its products with
+    # a wider operand used the unrounded factor: int32 [3, 3] @ it gave 1.0 where NumPy on the
+    # exports gives 1.0000000298023224 (round 20, VERIFY 266). A DiagonalMatrix was right.
+    V = (1 / 3) * pc.identity(2, dtype=dt)
+    x = pc.vector(np.array([3, 3], vdt))
+    e, xe = to_np(V), np.array([3, 3], vdt)
+    np.testing.assert_array_equal(to_np(x.T @ V).ravel(), xe @ e)
+    np.testing.assert_array_equal(to_np(V @ x), e @ xe)
+
+
+@pytest.mark.parametrize("diag", [-np.inf, np.inf, np.nan])
+def test_a_hermitian_divided_by_a_scalar_reads_its_diagonal_alike_by_every_route(diag):
+    # 24b: a Hermitian diagonal's imaginary part is a structural zero under any real factor. H / 2
+    # (a new stored matrix: complex division made -inf + nan i) read -inf + 0i through V[1, 1] and
+    # -inf + nan i through the export, V[1], tolist and sum (round 20, VERIFY 264).
+    H = pc.hermitian([[1, 2 + 1j], [2 - 1j, diag]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for V in (H / 2, H / -3, H * 0.5):
+            want = V[1, 1]
+            assert want.imag == 0.0
+            for got in (to_np(V)[1, 1], to_np(V[1])[1], V.tolist()[1][1]):
+                np.testing.assert_array_equal(got, want)
+            assert pc.sum(V).imag == 0.0
 
 
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():

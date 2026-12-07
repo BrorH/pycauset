@@ -277,6 +277,8 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
 def _linalg_matrix(a: Any, *, deps: OpsDeps) -> Any:
     """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
     LinAlgError (it raised "matrix() expects 2-D input, got 1-D", VERIFY 188)."""
+    if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
+        return deps.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix (round 20)
     if isinstance(a, deps.native.VectorBase) or (
         not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
         and deps.np_module.ndim(a) < 2
@@ -450,7 +452,11 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
             and not _is_causet(x) and deps.np_module.ndim(x) == 1:
         x = _import_operand(x, deps=deps)  # a 1-D array-like is a vector (VERIFY 125)
     if isinstance(x, deps.native.VectorBase):
-        return float(deps.native.norm(x) if ord is None else deps.native._vector_norm(x, float(ord)))
+        if getattr(x, "ndim", 1) != 2:
+            return float(deps.native.norm(x) if ord is None else deps.native._vector_norm(x, float(ord)))
+        # v.T, shape (1, n): NumPy's 1 x n matrix, whose 1-norm is its largest column (|x_j|), not
+        # the vector's sum (norm(v.T, 1) gave 7 for [3, 4, 0], NumPy 4; 'fro' raised; round 20).
+        x = deps.native._row_matrix(x)
     x = _engine_matrix(x, deps=deps)
     if ord is None or ord == "fro":
         return float(deps.native.norm(x))
@@ -487,6 +493,8 @@ def matrix_rank(a: Any, tol: Any = None, *, deps: OpsDeps) -> int:
 def matrix_power(a: Any, n: int, *, deps: OpsDeps) -> Any:
     """Integer power of a square matrix (A^n) via binary exponentiation; n < 0 inverts first."""
     # A matrix: a vector (or a 1-D list) was squared through matmul into its dot product.
+    if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
+        a = deps.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, deps.native.VectorBase) or (
         not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
         and deps.np_module.ndim(a) < 2

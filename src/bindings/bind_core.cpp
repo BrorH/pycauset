@@ -173,6 +173,10 @@ void bind_core_classes(py::module_& m) {
             pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
+    m.def("_row_matrix", [](const pycauset::VectorBase& v) {
+        // A transposed vector's shape is (1, n): the 1 x n matrix it is to NumPy (norm, svd, ...).
+        return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());
+    }, py::arg("v"), "Internal: a vector as the 1 x n matrix of its row (its values, factor and conjugation kept).");
     m.def("_is_subview", [](const pycauset::MatrixBase& a) { return a.is_subview(); }, py::arg("a"),
           "Internal: whether a is a window of another matrix's storage.");
     m.def("_diagonal", [](const pycauset::MatrixBase& a, int64_t offset) {

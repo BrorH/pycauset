@@ -492,6 +492,16 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                 ParallelForRange(0, bytes / sizeof(R), [&](size_t k0, size_t k1) {
                     apply_span<R, In>(op, x + k0, z + k0, k1 - k0, sv, 1, 1.0);
                 });
+                // The diagonal's structural part stays 0 (24b): complex arithmetic on -inf + 0i
+                // gives -inf + nan i (x / 2, x * 2: NumPy's too), which the element read
+                // corrected and the export, rows and sum did not (H / 2: V[1, 1] -inf + 0i, its
+                // export -inf + nan i; round 20, VERIFY 264). Only a nan made there is replaced.
+                char* base = reinterpret_cast<char*>(z);
+                for (uint64_t i = 0; i < rows; ++i) {
+                    R& d = *reinterpret_cast<R*>(base + out->get_row_offset(i));
+                    if (herm && std::isnan(d.imag())) d = R(d.real(), 0);
+                    if (skew && std::isnan(d.real())) d = R(0, d.imag());
+                }
                 return out;
             }
         }

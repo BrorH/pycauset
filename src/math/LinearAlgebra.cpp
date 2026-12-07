@@ -2906,7 +2906,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         return res;
     }
     auto identity_times = [&](const MatrixBase& id, const MatrixBase& other) {
-        const std::complex<double> s = view_value(1.0, id.get_scalar(), id.is_conjugated());
+        // The identity's element as it reads (a scaled single-precision view rounds its value to
+        // its dtype: (1/3) I of float32 is 0.3333333432674408 everywhere else, and an int32
+        // [3, 3] @ it gave 1.0 where the export gives 1.0000000298023224; VERIFY 38's rule, 266).
+        const std::complex<double> s = id.rows() > 0 ? id.get_element_as_complex(0, 0)
+                                                     : view_value(1.0, id.get_scalar(), id.is_conjugated());
         // An integer result multiplies by an exact integer: a Python float 1.0 promoted int64 /
         // uint64 to float64 and back, rounding above 2^53.
         const bool int_factor = is_integer_or_bit(r) && scalar::is_exact_int_factor(s);
