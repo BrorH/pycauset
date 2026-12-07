@@ -1258,10 +1258,11 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
 
     The cost is the number of passes over `a`: out of core, each one reads `a`'s file once. The
     lazy closures `k * (C - C.T)` and `k * (C + C.T)` of a causal matrix of 32,768 elements or
-    more are multiplied by 8 vectors in one pass over C's bits (each product bit for bit the
-    single one): the 10 largest eigenvalues of a 4D Pauli-Jordan matrix take 13-14 passes
-    (the Arnoldi solver this replaced took 31). Other matrices take one product per pass:
-    about 30 for k = 10.
+    more are multiplied by 4 vectors in one pass over C's bits (each product bit for bit the
+    single one; out of core such a pass costs about one single product): the 10 largest
+    eigenvalues of a 4D Pauli-Jordan matrix take 17-18 passes (the Arnoldi solver this replaced
+    took 31; n = 10^6, a 62.5 GB file: 6.3 minutes against 10.4 on a 10-core machine with an
+    NVMe drive). Other matrices take one product per pass: about 30 for k = 10.
 
     Accuracy: a value is returned when its residual passes `tol` (see `tol`), which makes it an
     exact eigenvalue of a matrix within that residual of `a` (2-norm). For a normal `a`
@@ -1285,7 +1286,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     vectors in a pass (one start vector spans one direction of each eigenspace), so with one
     product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
     distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
-    NumPy 5, 5). The 8-vector passes see up to 8 copies. Each returned value is an eigenvalue to
+    NumPy 5, 5). The 4-vector passes see up to 4 copies. Each returned value is an eigenvalue to
     `tol`; for multiplicities use `eigvalsh` or `eigvals_skew`.
 
     Parameters
@@ -1298,7 +1299,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of
         m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30)
         for one product per pass (from product counts on 4D Pauli-Jordan matrices:
-        benchmarks/arnoldi_subspace.py), max(64, 2k + 32) for 8-vector passes
+        benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes
         (benchmarks/block_krylov_prototype.py). A given m is raised to at least 2k + 1 (2k + 2b
         for b vectors a pass) and lowered to at most n.
     tol : float

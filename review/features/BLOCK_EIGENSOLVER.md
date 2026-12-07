@@ -153,9 +153,10 @@ docstring says so.
 
 ### 4.5 Defaults
 
-- Block width: 8 for the closure from 32,768 rows, else 1 (above).
+- Block width: 4 for the closure from 32,768 rows, else 1 (above; 8 until the Windows
+  measurements of §6: out of core a 4-wide pass costs a single pass, an 8-wide one 1.4-1.5).
 - m: `m=None` now means "the engine's default for the solver it takes" (Python passes 0):
-  max(2k + 1, 30) for w = 1 and Arnoldi (as today), max(64, 2k + 4w) for w = 8 (k = 20: 72).
+  max(2k + 1, 30) for w = 1 and Arnoldi (as today), max(64, 2k + 4w) for w > 1 (w = 4: k = 20 gives 64).
   A given m is used as given, raised to 2k + 2w (room for the wanted values plus a block).
 
 ### 4.6 Determinism, platforms
@@ -258,8 +259,8 @@ Out of core, n = 10^6 (62.5 GB of bits, explicit reads; sprinkle 209-221 s):
 | single pass | 18.2-19.3 s | (unchanged) |
 | 4-wide pass | 21.2-21.9 s (2 waves) | 18.9-19.2 s |
 | 8-wide pass | 32.9-34.3 s (3 waves) | 26.3-27.4 s |
-| top 10, width 4 | **411.7 s** (17 passes + a 16-wide check) | see below |
-| top 10, width 8 | 495.6 s (13 passes + a 16-wide check) | see below |
+| top 10, width 4 | 411.7 s (17 passes + a 16-wide check) | **380.1 s** (the same passes; 458.9 s in a run where two passes took 58-59 s: the drive throttling, most likely) |
+| top 10, width 8 | 495.6 s (13 passes + a 16-wide check) | ~430 s (13 x 28 s + the check; not run) |
 | top 10, Spectra's Arnoldi (31 products, 2026-12-06) | 623 s | |
 
 Both widths give the same values (mu 79088.628403, 24655.331412, 24643.041548, ...). A wave ends
@@ -269,13 +270,16 @@ showed one progress bar per wave.
 
 ## 7. Go / no-go
 
-**Go, built (2026-12-07), block width 8.** Out of core, where the solver matters, 8 vectors a
-pass take 14 passes and 689 s against ~1,160 s for today's 31 products (1.7x) on a machine where
-an 8-wide pass costs 1.4 single passes; width 4 takes 19 passes, 801 s. The pass counts are the
-prototype's (13-14 for k = 10). In RAM it is level with Arnoldi (n = 100,000: 9.7 s against
-8.5 s; n = 40,000: 1.95 against 1.3-1.6 s): accepted, as a pass there costs milliseconds to a
-fraction of a second. Open for the Windows machine: the A/B of width 4 against 8 at n = 10^6
-(`pc._native._set_eigen_block_width`), and the MSVC build of the w-wide inner loop (SSE2 there).
+**Go, built (2026-12-07); block width 4 since the Windows measurements.** Out of core, where the
+solver matters: on the Windows machine (10 cores, NVMe at ~3.4 GB/s) a 4-wide pass costs a
+single pass and an 8-wide one 1.5 (in one wave, AVX lanes), so the top 10 at n = 10^6 take
+**380 s with width 4** (17 passes + the check) against ~430 s with width 8 (13 + the check) and
+623 s for Spectra's 31 products (1.64x). On the 4-core Linux VM width 8 won (689 s against 801 s
+at n = 600,000), measured before the AVX lanes and the one-wave budget; a faster disk or more
+cores favour 4, a slower disk 8. One width for every machine: the values depend on it (to
+rounding) and must not depend on the machine; 4 is also faster in RAM (n = 200,000: 12.5 s
+against 15.0 s for 8 and 15.3 s single) and takes half the scatter buffers. In RAM it is level
+with Arnoldi or faster: accepted, as a pass there costs a fraction of a second.
 
 ## 8. Fuzz against NumPy (after the build)
 

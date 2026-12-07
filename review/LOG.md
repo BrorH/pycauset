@@ -4455,5 +4455,14 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   + a 16-wide check), width 8 495.6 s (13 + check), against 623 s for Spectra's 31 products.
   Each wave ends with the disk idle: with the budget a quarter of the available memory (1-4
   GiB), one wave: 4-wide 19 s (a single pass's time), 8-wide 26-27 s.
+- **Default block width 4** (was 8): with one wave, n = 10^6 top 10 in **380.1 s** at width 4
+  (17 passes of ~19 s + a 16-wide check of 55 s), the same five mu as width 8 and the earlier
+  runs; width 8 ~430 s projected (13 x 28 s + the check). A run before it took 458.9 s: two
+  of its passes took 58-59 s, then the passes were back to 19 s (the third disk-heavy run in
+  45 minutes: the drive throttling, most likely; no temperature log, LibreHardwareMonitor not
+  running). The Pauli-Jordan test now checks width 4 (20 passes at n = 33,000) and width 8
+  (the same values to 1e-9 of the largest).
+- **247 at scale**: the confirmation run's predecessor, killed (Stop-Process) mid-solve: C:
+  free 310.6 -> 368.9 GB within seconds, the backing directory empty.
 - **Noted, not R1**: every loop of a long call prints its own progress bar, so a solve prints one
   per pass (and per wave): one bar for the whole solve would need nested progress scopes.

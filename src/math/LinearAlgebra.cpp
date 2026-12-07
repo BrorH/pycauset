@@ -1933,7 +1933,11 @@ double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order
 uint64_t matrix_block_width(const MatrixBase& m) {
     if (!closure_block_rule(m)) return 1;
     const uint64_t w = g_block_width.load();
-    return w ? w : 8;
+    // 4 by default: out of core a 4-wide pass costs a single pass (the disk is the limit) and an
+    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (n = 10^6, 10 cores:
+    // BLOCK_EIGENSOLVER.md section 6); in RAM too. One width everywhere: the values (to rounding)
+    // depend on it, and must not on the machine.
+    return w ? w : 4;
 }
 
 void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y) {

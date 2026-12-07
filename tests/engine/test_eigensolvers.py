@@ -184,9 +184,10 @@ def test_block_product_of_other_classes_is_single_products(rng):
 
 @requires_lazy  # the lazy closure (eager: a dense packed matrix, single products)
 def test_pauli_jordan_top_k_with_block_products(big_causet):
-    # The top 10 of D = 0.5 (C - C^T) at n = 33,000 by 8-wide passes: exact +-i mu pairs (+i first,
-    # real parts 0), the same values for another m and another thread count, and far fewer passes
-    # than the 31 single products of the Arnoldi solver this replaced.
+    # The top 10 of D = 0.5 (C - C^T) at n = 33,000 by 4-wide passes (the default): exact +-i mu
+    # pairs (+i first, real parts 0), the same values for another m, another thread count and
+    # 8-wide passes, and far fewer passes than the 31 single products of the Arnoldi solver this
+    # replaced.
     D = _closures(big_causet)["0.5 (C - C.T)"]
     native = pc._native
     native._debug_kernel_log_start()
@@ -195,7 +196,18 @@ def test_pauli_jordan_top_k_with_block_products(big_causet):
     finally:
         log = native._debug_kernel_log_stop()
     passes = log.count("cpu.matvec.bit_closure_block")
-    assert passes <= 16 and "cpu.matvec.bit_closure" not in log, passes
+    assert passes <= 22 and "cpu.matvec.bit_closure" not in log, passes
+    previous = native._set_eigen_block_width(8)
+    try:
+        native._debug_kernel_log_start()
+        try:
+            w8 = to_np(pc.eigvals_arnoldi(D, 10))
+        finally:
+            passes8 = native._debug_kernel_log_stop().count("cpu.matvec.bit_closure_block")
+    finally:
+        native._set_eigen_block_width(previous)
+    assert passes8 <= 16, passes8
+    np.testing.assert_allclose(w8, w, rtol=0, atol=1e-9 * abs(w[0]))
     assert w.dtype == np.complex128 and np.all(w.real == 0.0)
     np.testing.assert_array_equal(w.imag[0::2], -w.imag[1::2])
     assert np.all(w.imag[0::2] > 0) and np.all(np.diff(w.imag[0::2]) <= 0)
