@@ -128,7 +128,8 @@ Dense matrices support NumPy-style indexing: basic slices are views; advanced (i
 
 Factorizations and eigen problems (`solve`, `inv`, `det`, `cholesky`, `qr`, `lu`, `svd`,
 `eigh`, `eig`, `lstsq`, `pinv`, `matrix_rank`, `cond`) copy the matrix into a LAPACK work
-buffer, so they need it to fit in RAM, also when it is file-backed. Matrix products and
+buffer, so they need it to fit in RAM, also when it is file-backed (a `DiagonalMatrix` or
+`IdentityMatrix` is answered from its diagonal: no work buffer). Matrix products and
 element-wise operations stream through larger-than-RAM matrices, and
 [[docs/functions/pycauset.eigvals_arnoldi.md|eigvals_arnoldi]] finds the largest eigenvalues
 of a file-backed matrix through matrix-vector products only.

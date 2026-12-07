@@ -1375,7 +1375,8 @@ def pinv(a: Any) -> Any:
     in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-    is. Through `svd` and the engine's matmul.
+    is. Through `svd` and the engine's matmul; a `DiagonalMatrix` or `IdentityMatrix` from its
+    diagonal (1 / d above the cutoff, else 0), in O(n).
 
     Parameters
     ----------
@@ -1384,8 +1385,8 @@ def pinv(a: Any) -> Any:
 
     Returns
     -------
-    DenseMatrix
-        n x m, in the LAPACK dtype.
+    DenseMatrix or DiagonalMatrix
+        n x m, in the LAPACK dtype; a `DiagonalMatrix` for a diagonal or identity `a`.
 
     Raises
     ------
@@ -1530,6 +1531,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that differs).
+    numpy.linalg.LinAlgError
+        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 
     Examples
     --------
@@ -1583,6 +1586,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that differs).
+    numpy.linalg.LinAlgError
+        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 
     Examples
     --------

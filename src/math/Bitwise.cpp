@@ -7,6 +7,7 @@
 //   kernels:    words of packed bits (64 elements per operation); one flat loop per integer T
 // Before: only dense bool matrices had & | ^ (every integer dtype and every structure raised),
 // and ~ went through per-class methods.
+#include <array>
 #include "pycauset/math/Bitwise.hpp"
 
 #include <algorithm>
@@ -675,6 +676,15 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     });
 }
 
+// Byte t of kExpandBits[m] is bit t of m: 8 bits as 8 bytes of 0 / 1.
+static constexpr std::array<uint64_t, 256> make_expand_bits() {
+    std::array<uint64_t, 256> t{};
+    for (uint64_t m = 0; m < 256; ++m)
+        for (uint64_t b = 0; b < 8; ++b) t[m] |= ((m >> b) & 1u) << (8 * b);
+    return t;
+}
+static constexpr std::array<uint64_t, 256> kExpandBits = make_expand_bits();
+
 // a + b (sign +1) or a - b (sign -1) for two bool matrices of equal shape: int8 counts (bit
 // arithmetic counts; int8: every value is in [-1, 2]),
 // straight from the packed words (both operands as plain bits).
@@ -699,12 +709,19 @@ std::unique_ptr<MatrixBase> bit_counts(const MatrixBase& a, const MatrixBase& b,
         const uint64_t* wx = px + i * stride;
         const uint64_t* wy = py + i * stride;
         int8_t* __restrict row = z + i * cols;
-        const int8_t sg = static_cast<int8_t>(sign);
         for (uint64_t j0 = jb; j0 < je; j0 += 64) {
             const uint64_t u = wx[j0 / 64], v = wy[j0 / 64];
+            // 8 counts at a time, as 8 bytes of one word: a + b is expand(u) + expand(v) (each
+            // byte 0-2, no carry); a - b is 1 where only u is set and 0xFF (-1) where only v is.
+            const uint64_t p = sign > 0 ? u : u & ~v, q = sign > 0 ? v : v & ~u;
             const uint64_t len = std::min<uint64_t>(64, cols - j0);
-            for (uint64_t k = 0; k < len; ++k)
-                row[j0 + k] = static_cast<int8_t>(static_cast<int8_t>((u >> k) & 1u) + sg * static_cast<int8_t>((v >> k) & 1u));
+            for (uint64_t k = 0; k < len; k += 8) {
+                const uint64_t ep = kExpandBits[(p >> k) & 0xFFu], eq = kExpandBits[(q >> k) & 0xFFu];
+                const uint64_t w = sign > 0 ? ep + eq : ep | (eq * 0xFFu);
+                unsigned char bytes[8];
+                for (int t = 0; t < 8; ++t) bytes[t] = static_cast<unsigned char>(w >> (8 * t));
+                std::memcpy(row + j0 + k, bytes, std::min<uint64_t>(8, len - k));
+            }
         }
     });
     return out;

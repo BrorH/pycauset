@@ -4080,3 +4080,17 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   rows on the pool, each sum in the same order: 776 norms (every class, dtype, view, nan / inf)
   bit for bit as before. n = 4097: float64 120 -> 11-23 ms (NumPy 43-47), complex64 300 -> 73-96
   (NumPy 27-33; hypot per element, kept).
+- **190 (speed, fixed)**: `svdvals`, `eigvalsh`, `pinv`, `cond`, `matrix_rank`, `norm(M, 2 / -2 /
+  'nuc')` of a DiagonalMatrix / IdentityMatrix wrote it out and ran dense LAPACK (n = 2049:
+  0.8-3.1 s). Structure rules in Decompositions.cpp read the typed diagonal, rounded to the
+  LAPACK precision: |d| sorted for the singular values (the four that go through them), the real
+  parts sorted for eigvalsh, a DiagonalMatrix of 1 / d above the cutoff for pinv. Inf / nan and
+  windows keep the dense route. Every dtype x view (T, conj, scaled, identity x scalar) against
+  NumPy: 0 off; n = 2049 under 1 ms. inverse_compute's local `set_complex` became a file-level
+  function (pinv uses it).
+- **191 (part)**: `eigvals_skew` / `eig_skew` of an exactly skew-symmetric matrix with inf
+  returned nan (zheevd, info 0); they raise LinAlgError "Eigenvalues did not converge" now, as
+  NumPy's eigvalsh (nan cannot pass the skew check).
+- **218 (speed, fixed)**: bool + / - bool (int8 counts) took each bit out of its word in turn.
+  A 256-entry table turns 8 bits into 8 bytes; a + b is a word add, a - b is expand(u & ~v) |
+  0xFF * expand(v & ~u). n = 4000: one thread 17.4 -> 4.1 ms, four 1.4 ms (NumPy 6 on the VM).

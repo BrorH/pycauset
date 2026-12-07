@@ -14,7 +14,8 @@ singular values of single-precision input (a rank-2 float32 6 x 6 matrix: entrie
 in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
-is. Through `svd` and the engine's matmul.
+is. Through `svd` and the engine's matmul; a `DiagonalMatrix` or `IdentityMatrix` from its
+diagonal (1 / d above the cutoff, else 0), in O(n).
 
 ## Parameters
 
@@ -22,7 +23,7 @@ is. Through `svd` and the engine's matmul.
 
 ## Returns
 
-* **DenseMatrix**: n x m, in the LAPACK dtype.
+* **DenseMatrix or DiagonalMatrix**: n x m, in the LAPACK dtype; a `DiagonalMatrix` for a diagonal or identity `a`.
 
 ## Raises
 

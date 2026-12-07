@@ -2,6 +2,7 @@
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -658,6 +659,10 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
                                          const char* op) {
     const uint64_t n = a.rows();
     auto data = to_memory_flat_real_square(a);  // folds in the matrix scalar
+    // ?heevd returns nan for an infinite element with info 0 (an exactly skew-symmetric matrix has
+    // no nan: nan != -nan fails the check). NumPy's eigvalsh / eigh raise here.
+    if (!std::all_of(data.begin(), data.end(), [](double x) { return std::isfinite(x); }))
+        throw linalg_error("Eigenvalues did not converge");
     h.assign(n * n, {});
     for (uint64_t idx = 0; idx < n * n; ++idx) h[idx] = std::complex<double>(0.0, data[idx]);
     data.clear();

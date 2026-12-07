@@ -11240,3 +11240,92 @@ def test_the_one_and_inf_norms_read_the_matrix_once_in_parallel():
         assert max(best.values()) < max(1.5 * ref, 0.02), (best, ref)
     finally:
         pc._native._set_derived_cache(True)
+
+
+@pytest.mark.timed
+def test_the_spectral_functions_of_a_diagonal_matrix_read_its_diagonal():
+    # VERIFY 190: svdvals, eigvalsh, pinv, cond, matrix_rank and norm(M, 2 / -2 / 'nuc') of a
+    # DiagonalMatrix or IdentityMatrix wrote it out and ran dense O(n^3) LAPACK: n = 2049 took
+    # 0.8-3.1 s. Its diagonal answers them (|d| sorted, d sorted, 1 / d above the cutoff).
+    import time
+
+    pc._native._set_derived_cache(False)
+    try:
+        n = 2049
+        d = np.random.default_rng(4).standard_normal(n)
+        d[7] = 0.0
+        D = pc.DiagonalMatrix(n)
+        for i, x in enumerate(d):
+            D[i, i] = x
+        cases = [
+            (lambda: pc.svdvals(D), np.sort(np.abs(d))[::-1]),
+            (lambda: pc.eigvalsh(D), np.sort(d)),
+            (lambda: pc.matrix_rank(D), n - 1),
+            (lambda: pc.norm(D, "nuc"), np.abs(d).sum()),
+            (lambda: pc.matrix_rank(pc.IdentityMatrix(n) * 3), n),
+            (lambda: pc.cond(pc.IdentityMatrix(n) * 3), 1.0),
+        ]
+        for f, want in cases:
+            t = time.perf_counter()
+            r = f()
+            took = time.perf_counter() - t
+            r = r if np.isscalar(r) else pc.to_numpy(r)
+            np.testing.assert_allclose(r, want, rtol=1e-13)
+            assert took < 0.1, took
+        t = time.perf_counter()
+        P = pc.pinv(D)
+        assert time.perf_counter() - t < 0.1
+        assert isinstance(P, pc.DiagonalMatrix)
+        want = np.where(d == 0, 0.0, 1.0 / np.where(d == 0, 1.0, d))
+        np.testing.assert_allclose(np.diagonal(pc.to_numpy(P)), want, rtol=1e-15)
+    finally:
+        pc._native._set_derived_cache(True)
+
+
+def test_eigvals_skew_and_eig_skew_raise_for_an_infinite_element():
+    # VERIFY 191: an exactly skew-symmetric matrix with inf (A[0, 1] = inf, A[1, 0] = -inf) gave nan
+    # eigenvalues without an error (?heevd returns info 0). NumPy's eigvalsh / eigh raise there.
+    a = np.zeros((4, 4))
+    a[0, 1], a[1, 0] = np.inf, -np.inf
+    a[2, 3], a[3, 2] = 1.0, -1.0
+    M = pc.matrix(a)
+    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
+        pc.eigvals_skew(M, 2)
+    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
+        pc.eig_skew(M, 2)
+
+
+@pytest.mark.timed
+@pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
+def test_bool_plus_and_minus_bool_count_eight_elements_at_a_time():
+    # VERIFY 218: bool + bool and bool - bool (int8 counts) took each bit out of its word one at
+    # a time: n = 4000 17.4 ms on one thread, 3x NumPy's np.add(a, b, dtype=int8) on four. Now 8
+    # bits become 8 bytes per table lookup. Values on every tail length and a transposed view.
+    import time
+
+    rng = np.random.default_rng(5)
+    for shape in ((3, 1), (5, 63), (7, 64), (9, 65), (4, 131)):
+        a, b = rng.integers(0, 2, shape).astype(bool), rng.integers(0, 2, shape).astype(bool)
+        A, B = pc.matrix(a), pc.matrix(b)
+        np.testing.assert_array_equal(pc.to_numpy(A + B), np.add(a, b, dtype=np.int8))
+        np.testing.assert_array_equal(pc.to_numpy(A - B), np.subtract(a, b, dtype=np.int8))
+        np.testing.assert_array_equal(pc.to_numpy(A.T - B.T), np.subtract(a.T, b.T, dtype=np.int8))
+    pc._native._set_derived_cache(False)
+    try:
+        a, b = rng.integers(0, 2, (4000, 4000)).astype(bool), rng.integers(0, 2, (4000, 4000)).astype(bool)
+        A, B = pc.matrix(a), pc.matrix(b)
+        best = []
+        for _ in range(3):
+            t = time.perf_counter()
+            A + B
+            A - B
+            best.append(time.perf_counter() - t)
+        ref = []
+        for _ in range(3):
+            t = time.perf_counter()
+            np.add(a, b, dtype=np.int8)
+            np.subtract(a, b, dtype=np.int8)
+            ref.append(time.perf_counter() - t)
+        assert min(best) < max(min(ref), 0.004), (best, ref)
+    finally:
+        pc._native._set_derived_cache(True)

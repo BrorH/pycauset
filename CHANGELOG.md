@@ -24,6 +24,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- `svdvals`, `eigvalsh`, `pinv`, `cond`, `matrix_rank` and `norm(M, 2 / -2 / 'nuc')` of a
+  `DiagonalMatrix` or `IdentityMatrix` read its diagonal (n = 2049: under 1 ms, 0.8-3.1 s before);
+  `pinv` of one is a `DiagonalMatrix`. `norm(M, 1 / -1 / inf / -inf)` reads the matrix once, in
+  parallel (2-10x faster, the same values).
+- `bool + bool` and `bool - bool` (int8 counts) are 4x faster (n = 4000 on one thread: 17 -> 4 ms).
 - The Windows binaries are under a fifth of their size (the core library and the extension, 65
   and 12 MB, are now one module of 13.8 MB) and a clean build takes under half the time: a
   parallel loop's scheduler is compiled once, not once per kernel, and the engine is linked into
@@ -287,6 +292,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `eigvals_skew` / `eig_skew` of a matrix with an infinite element raise LinAlgError (they returned
+  nan).
 - Linux: `os.fork()` (or `multiprocessing` with fork) while another thread was in a PyCauset call
   that uses BLAS (`solve`, a dense `A @ B`, ...) left that call waiting forever, and the
   interpreter did not exit while a daemon thread was in one: OpenBLAS stops its worker threads

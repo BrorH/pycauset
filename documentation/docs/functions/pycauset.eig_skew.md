@@ -33,6 +33,7 @@ Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
 
 * **TypeError**: A complex matrix.
 * **ValueError**: `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a zero diagonal, checked element by element; the message names the first pair that differs).
+* **numpy.linalg.LinAlgError**: An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 
 ## Examples
 

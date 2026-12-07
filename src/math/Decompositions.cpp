@@ -153,9 +153,60 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
                                                             [&] { return svd_compute(a, full_matrices, true); });
 }
 
+// A float32 / float64 vector of the given values (the real results of the diagonal rules).
+static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, bool single) {
+    auto out = ObjectFactory::create_vector(v.size(), single ? DataType::FLOAT32 : DataType::FLOAT64, Structure::VECTOR, "");
+    if (auto* od = dynamic_cast<DenseVector<double>*>(out.get())) std::copy(v.begin(), v.end(), od->data());
+    else if (auto* of = dynamic_cast<DenseVector<float>*>(out.get())) std::transform(v.begin(), v.end(), of->data(), [](double x) { return static_cast<float>(x); });
+    else throw std::logic_error("real_vector: unexpected vector class");
+    return out;
+}
+
+// Structure rule for the spectral functions of a diagonal or identity matrix (VERIFY 190: they
+// ran the dense O(n^3) LAPACK solve, 0.8-3.1 s at n = 2049): its diagonal, read typed (no
+// window: a window of a diagonal matrix need not be diagonal), each entry rounded to the
+// precision LAPACK would compute in (single for float16 / float32 / complex64, as NumPy).
+// Empty when the rule does not apply or an entry is inf / nan (the dense route raises or gives
+// nan there, as NumPy).
+static std::vector<std::complex<double>> lapack_diagonal(const MatrixBase& a, bool& single) {
+    const Structure st = a.get_structure();
+    if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || a.is_subview()) return {};
+    const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    single = dt == DataType::FLOAT32 || dt == DataType::COMPLEX_FLOAT32;
+    std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
+    if (d.empty() || !read_diagonal(a, d.data())) return {};
+    for (auto& z : d) {
+        if (single) z = std::complex<double>(std::complex<float>(z));
+        if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return {};
+    }
+    return d;
+}
+
+// The singular values of a diagonal or identity matrix: |d_i| by descending size (the svd
+// kernel's s dtype); nullptr when the rule does not apply.
+static std::unique_ptr<VectorBase> diagonal_singular_values(const MatrixBase& a) {
+    bool single = false;
+    const auto d = lapack_diagonal(a, single);
+    if (d.empty()) return nullptr;
+    std::vector<double> s(d.size());
+    for (size_t i = 0; i < d.size(); ++i) s[i] = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
+    std::sort(s.begin(), s.end(), std::greater<double>());
+    auto out = real_vector(s, single);
+    debug_trace::set_last("svdvals.diagonal");
+    return out;
+}
+
 static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_compute(
     const MatrixBase& a, bool full_matrices, bool compute_uv)
 {
+    if (!compute_uv) {
+        if (auto s = diagonal_singular_values(a)) {
+            const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+            auto u = ObjectFactory::create_matrix(a.rows(), 0, dt, Structure::DENSE, "");
+            auto vt = ObjectFactory::create_matrix(0, a.cols(), dt, Structure::DENSE, "");
+            return std::make_tuple(std::move(u), std::move(s), std::move(vt));
+        }
+    }
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
     // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
     // written out first (complex SVD used to fall back to NumPy).
@@ -246,6 +297,17 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 // called every triangle singular) and the silent NumPy fallback in Python.
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
+// Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
+static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
+    visit_matrix(m, [&](auto& typed) {
+        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        if constexpr (std::is_same_v<E, float> || std::is_same_v<E, double>) typed.set(i, j, static_cast<E>(z.real()));
+        else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>>)
+            typed.set(i, j, E(z));
+        else throw std::logic_error("set_complex: the matrix is not in a LAPACK dtype");
+    });
+}
+
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
     return derived_algebra::inverse(a, "inv", [&] { return inverse_compute(a); });
@@ -257,15 +319,6 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const DataType dt = lapack_dtype(in, in);
     const Structure st = a.get_structure();
     auto singular = []() -> std::unique_ptr<MatrixBase> { throw linalg_error("inverse: matrix is singular"); };
-    auto set_complex = [](MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
-        visit_matrix(m, [&](auto& typed) {
-            using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (std::is_same_v<E, float> || std::is_same_v<E, double>) typed.set(i, j, static_cast<E>(z.real()));
-            else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>>)
-                typed.set(i, j, E(z));
-            else throw std::logic_error("inverse: result is not in a LAPACK dtype");
-        });
-    };
     if (n == 0) return make_matrix(Structure::DENSE, dt, 0, 0);
 
     if (st == Structure::IDENTITY) {
@@ -715,6 +768,20 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
 
 static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
     require_square(in, "eigvalsh");
+    {
+        // Structure rule (lapack_diagonal): a diagonal matrix's eigenvalues by ascending value;
+        // as ?syevd / ?heevd, the real parts (a Hermitian matrix's diagonal is real).
+        bool single = false;
+        const auto d = lapack_diagonal(in, single);
+        if (!d.empty()) {
+            std::vector<double> w(d.size());
+            for (size_t i = 0; i < d.size(); ++i) w[i] = d[i].real();
+            std::sort(w.begin(), w.end());
+            auto out = real_vector(w, single);
+            debug_trace::set_last("eigvalsh.diagonal");
+            return out;
+        }
+    }
     DataType dt;
     auto h = lapack_input(in, dt);
     auto w = ObjectFactory::create_vector(in.rows(), real_dtype(dt), Structure::VECTOR, "");
@@ -729,7 +796,33 @@ std::unique_ptr<VectorBase> eigvalsh(const MatrixBase& in) {
 // Moore-Penrose pseudoinverse, NumPy's pinv: A = U S V^H, A+ = V S+ U^H, singular values at or
 // below max(m, n) * eps * max(s) treated as zero (NumPy's rtol=None; its default is rcond=1e-15).
 // V S+ is formed in place (columns of V^H scaled) and multiplied by U^H through dispatch_matmul.
+// Structure rule for a square diagonal or identity matrix (lapack_diagonal): the diagonal of
+// 1 / d_i for |d_i| above the cutoff, else 0, as a DiagonalMatrix in the LAPACK dtype (inv's
+// class); nullptr when the rule does not apply.
+static std::unique_ptr<MatrixBase> diagonal_pinv(const MatrixBase& a) {
+    if (a.rows() != a.cols()) return nullptr;
+    bool single = false;
+    const auto d = lapack_diagonal(a, single);
+    if (d.empty()) return nullptr;
+    const uint64_t n = a.rows();
+    double smax = 0.0;
+    for (const auto& z : d) smax = std::max(smax, single ? static_cast<double>(static_cast<float>(std::abs(z))) : std::abs(z));
+    const double eps = single ? std::numeric_limits<float>::epsilon() : std::numeric_limits<double>::epsilon();
+    const double cutoff = single ? static_cast<double>(static_cast<float>(n) * static_cast<float>(eps) * static_cast<float>(smax))
+                                 : static_cast<double>(n) * eps * smax;
+    const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
+    for (uint64_t i = 0; i < n; ++i) {
+        const double mag = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
+        const std::complex<double> r = mag > cutoff ? scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]) : 0.0;
+        set_complex(*out, i, i, r);
+    }
+    debug_trace::set_last("cpu.pinv.diagonal");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
+    if (auto p = diagonal_pinv(a)) return p;
     auto [u, s, vt] = svd(a, false);
     const uint64_t m = a.rows(), n = a.cols(), k = s->size();
     const DataType dt = u->get_data_type();
