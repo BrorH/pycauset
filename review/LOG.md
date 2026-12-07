@@ -4571,3 +4571,17 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   bound is 1.5x NumPy, the norms skip under ASan, and CI runs `-m "not timed"` (the marker says
   "run without other load"; the local gates run them alone). The R2 planning notes are
   `review/R2.md` (maintainer's decisions of 2026-12-07).
+- **Round 21 (three docs-only testers; VERIFY 282-292).** Random programs (J, ~47,400
+  programs): a **crash** (a scaled rectangular identity times another identity recursed until
+  the stack ran out: the factor-moving rule bounced between the two; two identities now give
+  the plain product times the composed factor), a dtype loss (the moved factor made int64
+  float64, and float64 with float32 is float32: the plain identity takes the pair's result
+  dtype), identities with an infinite factor converted with nan off the diagonal or inf + nan i
+  (convert writes them out first), four open (a zero-sign, a bad write error, nan order in a
+  transposed max, a v.T mask), one deferred (complex infinities). A physicist (K): **no wrong
+  value**; `eigvals_arnoldi`'s dense hand-off used Eigen's solvers, 6-15x LAPACK's (n = 2000,
+  k = 1000: 23 s -> 1.8 s, now eigvalsh / eigvals_skew's LAPACK). Round 21 is not clean (the
+  crash, J2, J4, J5 in core cells): 0 of 2. Gates on these ran against a side copy of the
+  package (the testers held `python/`): pytest's `-o pythonpath=X` does not replace pyproject's
+  `python`; `PYTHONPATH=X -o pythonpath=` does (an earlier "side" gate had tested the installed
+  build; the change it covered, the GIL release, was then judged by CI's Linux job).

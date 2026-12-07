@@ -2659,10 +2659,44 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated());
     };
     if (rect_identity(a) || rect_identity(b)) {
+        // Two identities: s t (I @ J), the plain product (an identity, or the diagonal of k ones)
+        // scaled once. Moving the factor to the other identity made it a scaled rectangular
+        // identity in turn, and the product called itself until the stack ran out ((2 *
+        // identity((3, 2))) @ identity((2, 4)) crashed the process; round 21).
+        if (a.get_structure() == Structure::IDENTITY && b.get_structure() == Structure::IDENTITY) {
+            // k >= min(m, n): an identity of the composed factor (matmul_now's identity rule).
+            if (a.cols() >= std::min(a.rows(), b.cols())) return matmul_now(a, b, std::move(saveas));
+            // Narrower: the first k diagonal places hold the composed factor, every other place is
+            // a structural zero on both sides, so 0 whatever the factor (inf too).
+            const auto pa = ObjectFactory::create_matrix(a.rows(), a.cols(), a.get_data_type(), Structure::IDENTITY, "");
+            const auto pb = ObjectFactory::create_matrix(b.rows(), b.cols(), b.get_data_type(), Structure::IDENTITY, "");
+            const auto prod = dispatch_matmul(*pa, *pb, "");
+            const std::complex<double> f = compose_factors(view_value(1.0, a.get_scalar(), a.is_conjugated()),
+                                                           view_value(1.0, b.get_scalar(), b.is_conjugated()));
+            const ScalarArg arg = is_integer_or_bit(prod->get_data_type()) && scalar::is_exact_int_factor(f)
+                                      ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
+                                  : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
+            auto out = scalar_op(*prod, ScalarOpKind::Mul, arg);
+            if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) {
+                if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
+                    out = convert(*out, out->get_data_type(), Keep::Structure);
+                const uint64_t k = a.cols();
+                for (uint64_t i = 0; i < out->rows(); ++i)
+                    for (uint64_t j = 0; j < out->cols(); ++j)
+                        if (i != j || i >= k) out->set_element_as_double(i, j, 0.0);
+            }
+            return out;
+        }
         const MatrixBase& id = rect_identity(a) ? a : b;
         const MatrixBase& other = rect_identity(a) ? b : a;
         const std::complex<double> f = view_value(1.0, id.get_scalar(), id.is_conjugated());
-        auto plain = ObjectFactory::create_matrix(id.rows(), id.cols(), id.get_data_type(), Structure::IDENTITY, "");
+        // The plain identity in the pair's own result dtype: scaling the other operand changes its
+        // dtype (int64 * 2.0 is float64), and float64 with a float32 identity is float32, where
+        // int64 with float32 is float64 (int64 @ (2 * identity((2, 3), float32)) was float32,
+        // 2147483648 for 2147483650; round 21).
+        const DataType pr = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
+        auto plain = ObjectFactory::create_matrix(id.rows(), id.cols(), pr == DataType::BIT ? id.get_data_type() : pr,
+                                                  Structure::IDENTITY, "");
         const ScalarArg arg = is_integer_or_bit(id.get_data_type()) && scalar::is_exact_int_factor(f)
                                   ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                               : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
@@ -2742,6 +2776,11 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                      sa->lo * sb->lo < std::numeric_limits<double>::min()))
                     la = carried(a), lb = carried(b);
             }
+            // (Not an identity: converted with its class it is the same scaled identity, and the
+            // product called itself until the stack ran out: (2 * identity((3, 2))) @
+            // identity((2, 4)) crashed, round 21. Its products are matmul_now's identity rules.)
+            la = la && a.get_structure() != Structure::IDENTITY;
+            lb = lb && b.get_structure() != Structure::IDENTITY;
             if (la || lb) {
                 const std::unique_ptr<MatrixBase> wa = la ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
                 const std::unique_ptr<MatrixBase> wb = lb ? convert(b, b.get_data_type(), Keep::Structure) : nullptr;
@@ -2752,10 +2791,10 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         // factor carried to the product (as for the matrix-vector rule).
         // (Not a square identity: its product is the scaling rule, the other operand times the
         // identity's rounded value; written out, its zeros met inf as stored ones: VERIFY 244.)
-        auto square_identity = [](const MatrixBase& m) {
-            return m.get_structure() == Structure::IDENTITY && m.rows() == m.cols();
-        };
-        const bool ra = view_rounds_values(a) && !square_identity(a), rb = view_rounds_values(b) && !square_identity(b);
+        // (Nor a rectangular identity: converted with its class it is the same view again; the
+        // rounded value is read where it is written out.)
+        const bool ra = view_rounds_values(a) && a.get_structure() != Structure::IDENTITY,
+                   rb = view_rounds_values(b) && b.get_structure() != Structure::IDENTITY;
         if (ra || rb) {
             // Its class kept (a scaled triangle's product stays triangular).
             const std::unique_ptr<MatrixBase> wa = ra ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;

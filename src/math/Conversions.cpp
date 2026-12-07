@@ -735,6 +735,11 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
         return exact(v.real(), t) && exact(v.imag(), t);
     };
     if (!holds(in) || !holds(dt)) return nullptr;
+    // A real non-finite factor into a complex dtype: as an identity of factor inf + 0i its
+    // diagonal read 1 * (inf + 0i) = inf + nan i (complex arithmetic), where the cast of the real
+    // inf is inf + 0i (round 21): written out instead (convert's identity rule).
+    if (is_complex_dtype(dt) && !is_complex_dtype(in) && (!std::isfinite(v.real()) || !std::isfinite(v.imag())))
+        return nullptr;
     auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::IDENTITY, "");
     out->set_scalar(v);
     debug_trace::set_last("convert.identity");
@@ -745,6 +750,21 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (keep == Keep::Structure)
         if (auto r = identity_as(a, dt)) return r;
     const Structure source_st = a.get_structure();
+    // A real identity with a non-finite factor (I * inf, I * nan), written out: the factor on the
+    // diagonal and 0 at every other place, a structural zero whatever the factor (its reads and
+    // the export give that), then cast as plain values. Through the factor, a rectangular one
+    // read 0 * inf = nan off the diagonal (materialize, X + 0; astype("int32") gave INT_MIN
+    // everywhere), and a real one into a complex dtype inf + nan i on it (round 21).
+    if (source_st == Structure::IDENTITY && !a.is_subview() && !is_complex_dtype(a.get_data_type())) {
+        const std::complex<double> f = a.is_conjugated() ? std::conj(a.get_scalar()) : a.get_scalar();
+        if (f.imag() == 0.0 && !std::isfinite(f.real()) && (a.rows() != a.cols() || is_complex_dtype(dt))) {
+            auto plain = ObjectFactory::create_matrix(a.rows(), a.cols(), DataType::FLOAT64, Structure::DENSE, "");
+            const double d = a.rows() > 0 && a.cols() > 0 ? a.get_element_as_double(0, 0) : 0.0;
+            for (uint64_t i = 0; i < std::min(a.rows(), a.cols()); ++i) plain->set_element_as_double(i, i, d);
+            debug_trace::set_last("convert.identity_nonfinite");
+            return dt == DataType::FLOAT64 ? std::move(plain) : convert(*plain, dt, keep);
+        }
+    }
     // A view (a factor, conjugation) of a Hermitian or skew-Hermitian matrix into a real dtype: its
     // values in its own dtype first (the packed copy applies the structural rule of the diagonal,
     // a skew-Hermitian's real part 0 under any real factor: 24b), then the cast. The direct cast

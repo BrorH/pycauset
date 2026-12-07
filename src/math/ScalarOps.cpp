@@ -879,6 +879,14 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
 
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
+    // A real rectangular identity with a non-finite factor: its values first (convert writes the
+    // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part read
+    // 0 * inf = nan (X + 0 of identity((2, 3)) * inf; round 21). A square one keeps its class here.
+    if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() &&
+        !is_complex_dtype(a.get_data_type())) {
+        const std::complex<double> f = a.get_scalar();
+        if (f.imag() == 0.0 && !std::isfinite(f.real())) return scalar_op(*convert(a, a.get_data_type(), Keep::Structure), op, s);
+    }
     auto out = scalar_op_compute(a, op, s);
     if (out && is_int_dtype(out->get_data_type()) && s.kind == ScalarArg::Kind::Int && !s.beyond_64_bits &&
         (op == ScalarOpKind::Add || op == ScalarOpKind::Sub || op == ScalarOpKind::RSub || op == ScalarOpKind::Mul) &&

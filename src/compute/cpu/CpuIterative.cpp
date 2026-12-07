@@ -137,6 +137,10 @@ std::string tol_str(double tol) {
     return b;
 }
 
+// LAPACK's skew solve of eigvals_skew (below): mu ascending, -iA's eigenvalues.
+std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
+                                         const char* op);
+
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
 // guard: for the zero matrix that is 0 / 0, every Ritz value was nan and the solver raised
 // ("TridiagEigen: eigen decomposition failed"). The first product is checked; only when it is
@@ -269,19 +273,22 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         // As the iterative solvers (their products are checked): Eigen returned nan values.
         if (!dense.allFinite()) throw std::runtime_error("eigvals_arnoldi: the matrix has an inf or nan element");
         std::vector<std::complex<double>> vals;
+        // Symmetric and antisymmetric: LAPACK, as eigvalsh and eigvals_skew (Eigen's solvers here
+        // took 6-15x their time once the basis reached n: n = 2000, k = 1000 19-23 s against
+        // 1.3-3.4; round 21).
         if (symmetric) {
-            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(dense, Eigen::EigenvaluesOnly);
-            for (int64_t i = 0; i < n; ++i) vals.emplace_back(es.eigenvalues()(i), 0.0);
+            DenseVector<double> w(static_cast<uint64_t>(n), std::string());
+            eigvalsh(*plain, w);  // ascending
+            for (int64_t i = 0; i < n; ++i) vals.emplace_back(w.data()[i], 0.0);
         } else if (skew) {
             // -iA is Hermitian: its real eigenvalues mu give A's i mu, real parts 0. The spectrum is
             // +- pairs exactly (and 0 for odd n), the solver's mu only to rounding: the ascending
             // mu_i and mu_(n-1-i) give the pair +-(mu_(n-1-i) - mu_i) / 2, so the order is +i mu
             // before -i mu as from the block solver (-4.358898943540673 sorted before +...672).
-            const Eigen::MatrixXcd g = std::complex<double>(0.0, -1.0) * dense.cast<std::complex<double>>();
-            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> es(g, Eigen::EigenvaluesOnly);
-            const Eigen::VectorXd mu = es.eigenvalues();
+            std::vector<std::complex<double>> h;
+            const std::vector<double> mu = skew_hermitian_solve(*plain, h, false, "eigvals_arnoldi");  // ascending
             for (int64_t i = 0; i < n / 2; ++i) {
-                const double p = 0.5 * (mu(n - 1 - i) - mu(i));
+                const double p = 0.5 * (mu[static_cast<size_t>(n - 1 - i)] - mu[static_cast<size_t>(i)]);
                 vals.emplace_back(0.0, p);
                 vals.emplace_back(0.0, -p);
             }

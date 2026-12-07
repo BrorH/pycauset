@@ -599,3 +599,24 @@ vectors past 2^31: one wrong value.
 | 279 | I2 | `pc.ones(n)` for a vector ~300x slower than `pc.ones((1, n))` (10^8 int8: 3.0 s vs 0.01; 2^31 + 1001: 66 s). | open (speed) |
 | 280 | I3 | Integer column sums (and `x @ A`) of large dense matrices ~3x NumPy's: int8 30,000^2 `sum(axis=0)` 2.3-2.5 s (NumPy 0.70; axis 1: 0.15), int32 20,000^2 1.0 s (0.33). | open (speed) |
 | 281 | I4 | `del` of an already flushed 10 GB causal set returned in 0.8 s and the space came back 5-10 s later; the guide said the `del` waits. | docs corrected (with 261) |
+
+## Round 21 (three docs-only Agent testers, 2026-12-07 evening, Windows, snapshot 0e10ffa)
+
+| # | id | Finding | State |
+|---|---|---|---|
+| 282 | J1 | **Crash**: `(2 * identity((3, 2))) @ identity((2, 4))` (also `-I`, the factor on the right) killed the process with a stack overflow: the rule that moves a rectangular identity's factor onto the other operand made the other identity a scaled rectangular one, and the two called each other. | fixed: two identities give the plain product times the composed factor (structural zeros 0 under inf): `test_products_of_scaled_rectangular_identities_do_not_recurse` |
+| 283 | J2 | int64 @ `2 * identity((2, 3), float32)` was float32 (2147483648 for 2147483650); complex64 likewise: the moved factor made the other operand float64, and float64 with float32 is float32. | fixed: the plain identity in the pair's own result dtype: `test_a_scaled_rectangular_identity_keeps_the_pairs_result_dtype` |
+| 284 | J3 | `N / -(0.5 * C)`: +inf where the view reads -0.0 (NumPy on the values: -inf); int64 / (diag(float32) * -2.5) likewise. The docs say -inf. | open (the zero-sign family, 94 / 132 / 118 / 179 / 219) |
+| 285 | J4 | `identity((2, 3)) * inf`: `materialize`, `X + 0` gave nan off the diagonal, `astype("int32")` INT_MIN everywhere (reads and export right). | fixed: convert writes a non-finite real identity out (factor on the diagonal, 0 elsewhere) before casting; scalar ops on a rectangular one go through it: `test_an_identity_with_an_infinite_factor_converts_with_structural_zeros` |
+| 286 | J5 | `(identity(2) * inf).astype("complex_float64")`: inf + nan j on the diagonal (NumPy inf + 0j). | fixed with 285 (no identity of complex factor inf + 0i from a real one) |
+| 287 | J6 | A write into `2 * H` (Hermitian, inf on the diagonal) raises "not one the class can hold"; reads and `copy` work. | open (bad error) |
+| 288 | J7 | `max` / `min` of a transposed complex matrix with several nan: the first nan in storage order, not NumPy's. | open (minor) |
+| 289 | J8 | `v.T[v.T > 0]` raises IndexError (NumPy: the masked values). | open (bad error) |
+| 290 | J9 | complex64 products whose parts overflow: inf + nan j where NumPy gives inf - inf j. | deferred: complex infinities are not R1 |
+| 291 | K1 | `eigvals_arnoldi`'s dense hand-off (the basis reaching n) used Eigen's solvers: n = 2000, k = 1000 19-23 s, `eigvals_skew` / `eigvalsh` 1.3-3.4 s. | fixed: LAPACK (the eigvalsh and eigvals_skew routines) |
+| 292 | K2 | A transitive-percolation set loses its seed on save / load (`seed` None after; the order is identical). | open (minor) |
+
+Tester K (a physicist's workflows) found no wrong value: sprinkles in 2-6D to n = 150,000 against
+the coordinates (an O(n log n) reference in 2D), path counts, propagator algebra, save / load,
+cache freshness after writes, thread-count identity, the Pauli-Jordan spectra (to n = 5,000 dense,
+150,000 by `eigvals_arnoldi` against SciPy), out of core, every guide example.

@@ -12560,6 +12560,49 @@ def test_a_hermitian_divided_by_a_scalar_reads_its_diagonal_alike_by_every_route
             assert pc.sum(V).imag == 0.0
 
 
+def test_products_of_scaled_rectangular_identities_do_not_recurse():
+    # (s I) @ J moved s onto J, which made it a scaled rectangular identity in turn: the product
+    # called itself until the stack ran out and the process died (round 21). Two identities give
+    # the plain product times both factors; every place but the first k diagonal ones is a
+    # structural zero (0 under an infinite factor).
+    I32, I24 = pc.identity((3, 2)), pc.identity((2, 4))
+    for A, B in ((2 * I32, I24), (-I32, I24), (I32, 2 * I24), (2.5 * I32, 3 * I24),
+                 (2 * pc.identity((3, 2), dtype="float16"), I24)):
+        np.testing.assert_array_equal(to_np(A @ B), to_np(A) @ to_np(B))
+    with np.errstate(all="ignore"):
+        np.testing.assert_array_equal(to_np((np.inf * I32) @ I24), [[np.inf, 0, 0, 0], [0, np.inf, 0, 0], [0, 0, 0, 0]])
+    Ai, Bi = 3 * pc.identity((3, 2), dtype="int32"), pc.identity((2, 4), dtype="int32")
+    np.testing.assert_array_equal(to_np(Ai @ Bi), to_np(Ai) @ to_np(Bi))
+    np.testing.assert_array_equal(to_np((2 * pc.identity(3)) @ pc.identity((3, 4))), 2 * np.eye(3, 4))
+
+
+def test_a_scaled_rectangular_identity_keeps_the_pairs_result_dtype():
+    # int64 @ (2 * identity((2, 3), float32)) is float64 as NumPy's on the exports; moving the
+    # factor onto the int64 operand made it float64, and float64 with float32 is float32: the
+    # product came out float32, 2147483648 for 2147483650 (round 21).
+    a = pc.matrix(np.array([[2**30 + 1, 7]]))
+    for dt in ("float32", "complex_float32"):
+        I = 2 * pc.identity((2, 3), dtype=dt)
+        got, want = to_np(a @ I), np.array([[2**30 + 1, 7]]) @ to_np(I)
+        assert got.dtype == want.dtype, dt
+        np.testing.assert_array_equal(got, want)
+
+
+def test_an_identity_with_an_infinite_factor_converts_with_structural_zeros():
+    # Its reads and the export give the factor on the diagonal and 0 elsewhere; materialize, X + 0
+    # and astype gave nan off the diagonal of a rectangular one (astype("int32"): INT_MIN
+    # everywhere), and astype(complex) inf + nan i on a square one's diagonal (round 21).
+    with np.errstate(all="ignore"):
+        X = pc.identity((2, 3)) * np.inf
+        want = to_np(X)
+        np.testing.assert_array_equal(want, [[np.inf, 0, 0], [0, np.inf, 0]])
+        np.testing.assert_array_equal(to_np(pc.materialize(X)), want)
+        np.testing.assert_array_equal(to_np(X + 0), want + 0)
+        np.testing.assert_array_equal(to_np(X.astype("int32")), want.astype(np.int32))
+        Y = pc.identity(2) * np.inf
+        np.testing.assert_array_equal(to_np(Y.astype("complex_float64")), to_np(Y).astype(np.complex128))
+
+
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
     """inv raises NumPy's singular error for 0 * I (the factor of an identity is its whole
     diagonal) and for a diagonal with a zero at any position, the first and the last included.

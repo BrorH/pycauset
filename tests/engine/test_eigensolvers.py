@@ -339,6 +339,13 @@ def test_k_about_half_of_n_takes_the_dense_solver():
         assert time.perf_counter() - t0 < 5.0
         ref = 1j * np.linalg.eigvalsh(-1j * a) if skew else np.linalg.eigvalsh(a)
         _assert_same_spectrum(w, _top_k(ref, 300))
+    # The hand-off itself is LAPACK's (eigvalsh / eigvals_skew): Eigen's solvers there took 6-15x
+    # their time (n = 2000, k = 1000: 19-23 s against 1.3-3.4; round 21).
+    q = np.random.default_rng(5).standard_normal((1500, 1500))
+    for a in (q + q.T, q - q.T):
+        t0 = time.perf_counter()
+        pc.eigvals_arnoldi(pc.matrix(a), 750)
+        assert time.perf_counter() - t0 < 4.0
 
 
 
