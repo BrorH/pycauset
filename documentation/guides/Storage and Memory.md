@@ -99,10 +99,10 @@ left behind. Give `set_backing_dir` a disk with more room, or work in smaller pi
 
 A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its storage: it is deleted when the last
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
-disk space comes back. On Windows the `del` waits while the system writes the pages it
-changed and has not yet written to the file, deleted as it is (a 12.8 GB result written in
-memory: 7-12 s; one already written out, or larger than the memory, mostly is: its `del`
-returns at once, and the free space shows it within seconds). The file's
+disk space comes back. `del` returns at once; on Windows the system first writes the pages
+the result changed and had not yet written to its file, deleted as it is, on a thread of
+PyCauset's own, so the free space shows it a few seconds later (6.7 GB: about 6 s). A new
+file that needs that space waits for it. The file's
 name leaves the directory as soon as it is made (the
 data stays reachable through its mapping, and `A.backing_file` still names it), so its space is
 freed when the process ends however it ends, a killed run included (Ctrl-Break, Task Manager,

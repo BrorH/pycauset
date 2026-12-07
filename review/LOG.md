@@ -4540,3 +4540,8 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   passes, 2-4 s and 3.2 GB -> 0.008 s at n = 10,000). Large sizes (I): one wrong value, fixed
   (278: det(f A) derived from a cached det(A) that underflowed); two speed rows open. **Round
   20 is not clean** (wrong values in core cells): the count stays 0 of 2.
+- **Pushed** (maintainer: "just put the code up there"): 47 commits, sessions 20-21, fast-forward
+  of origin/main. **261 in R1** (maintainer): nameless temporaries of 64 MB or more close on a
+  thread of their own (`Closer`, at most 4 waiting; a new file short of space waits for them):
+  `del` of 1.9 / 6.7 GiB written temporaries 0.000 s (was ~1.5 / ~5 s), the space back ~2 / ~6 s
+  later.

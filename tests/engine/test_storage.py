@@ -294,6 +294,34 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
         pc.set_memory_threshold(threshold)
 
 
+@pytest.mark.timed
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows writes a deleted file's pages on close")
+def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
+    """Closing a written temporary's mapping writes its modified pages to the deleted file on
+    Windows, synchronously: `del` of a 12.8 GB result took 7-12 s (VERIFY 261). Large temporaries
+    close on a thread of their own: `del` returns at once and the space comes back when the
+    write is done."""
+    import shutil
+    import time
+
+    threshold = pc.get_memory_threshold()
+    pc.set_memory_threshold(0)
+    try:
+        n = 16000  # 1.9 GiB
+        Z = pc.zeros((n, n))
+        Z.fill(1.5)
+        free0 = shutil.disk_usage(backing_dir).free
+        t0 = time.perf_counter()
+        del Z
+        assert time.perf_counter() - t0 < 0.5
+        t0 = time.perf_counter()
+        while shutil.disk_usage(backing_dir).free < free0 + 0.9 * n * n * 8 and time.perf_counter() - t0 < 60:
+            time.sleep(0.1)
+        assert shutil.disk_usage(backing_dir).free >= free0 + 0.9 * n * n * 8
+    finally:
+        pc.set_memory_threshold(threshold)
+
+
 def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):
     """msync used an unaligned start (EINVAL, ignored), so flushes did nothing. It is aligned
     and checked now (a failure raises); save flushes the source first."""

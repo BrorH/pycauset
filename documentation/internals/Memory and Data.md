@@ -42,7 +42,9 @@ siblings share one) and the view metadata.
   name, checked on Windows too: the engine's files share delete). Closing the mapping of a
   deleted file still writes its modified pages on Windows (6 GiB: 3-6 s, measured with
   `FILE_ATTRIBUTE_TEMPORARY` too); `MEM_RESET` and `DiscardVirtualMemory` refuse file-backed
-  views (error 1224), so `del` of a large written temporary waits for that write (VERIFY 261).
+  views (error 1224). So a nameless temporary of 64 MB or more is closed on a thread of its own
+  (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
+  returns at once (VERIFY 261), and a new file short of disk space waits for those closes first.
 
 ### Snapshot immutability
 

@@ -31,6 +31,9 @@ bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0
 #ifdef _WIN32
 #include <windows.h>
 #include <process.h>  // _getpid
+#include <condition_variable>
+#include <deque>
+#include <thread>
 #else
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -300,6 +303,77 @@ static size_t get_granularity() {
 }
 
 #ifdef _WIN32
+namespace {
+// Closing a written temporary's mapping writes its modified pages to the file, deleted as it is,
+// synchronously in CloseHandle of the section (ctypes: 6 GiB 3-6 s, with FILE_ATTRIBUTE_TEMPORARY
+// too; MEM_RESET and DiscardVirtualMemory refuse file-backed views): `del` of a 12.8 GB result
+// took 7-12 s (VERIFY 261). A temporary of kAsyncCloseBytes or more (its name already gone: no
+// one can open it again) is closed on a thread of its own and `del` returns at once. At most
+// kMaxPendingCloses wait; past that the caller closes its own (the disk is the limit either
+// way). A new file that finds too little free space waits for them first (drain_closes).
+constexpr uint64_t kAsyncCloseBytes = uint64_t{64} << 20;
+constexpr size_t kMaxPendingCloses = 4;
+struct PendingClose {
+    void* view;
+    HANDLE read, mapping, file;
+};
+void close_now(const PendingClose& c) {
+    if (c.view) UnmapViewOfFile(c.view);
+    if (c.read) CloseHandle(c.read);
+    if (c.mapping) CloseHandle(c.mapping);
+    if (c.file != INVALID_HANDLE_VALUE) CloseHandle(c.file);
+}
+struct Closer {
+    std::mutex m;
+    std::condition_variable work, idle;
+    std::deque<PendingClose> queue;
+    size_t busy = 0;
+    Closer() {
+        std::thread([this] {
+            for (;;) {
+                PendingClose c;
+                {
+                    std::unique_lock<std::mutex> lk(m);
+                    work.wait(lk, [&] { return !queue.empty(); });
+                    c = queue.front();
+                    queue.pop_front();
+                    ++busy;
+                }
+                close_now(c);
+                {
+                    std::lock_guard<std::mutex> lk(m);
+                    --busy;
+                }
+                idle.notify_all();
+            }
+        }).detach();
+    }
+    bool offer(const PendingClose& c) {
+        {
+            std::lock_guard<std::mutex> lk(m);
+            if (queue.size() + busy >= kMaxPendingCloses) return false;
+            queue.push_back(c);
+        }
+        work.notify_one();
+        return true;
+    }
+    bool pending() {
+        std::lock_guard<std::mutex> lk(m);
+        return !queue.empty() || busy != 0;
+    }
+    void drain() {
+        std::unique_lock<std::mutex> lk(m);
+        idle.wait(lk, [&] { return queue.empty() && busy == 0; });
+    }
+};
+// Never destroyed: a static destructor that joined the thread at the module's unload would
+// deadlock under the loader lock; the process's exit ends the thread and closes what is left.
+Closer& closer() {
+    static Closer* c = new Closer();
+    return *c;
+}
+}  // namespace
+
 void MemoryMapper::open_file(bool create_new) {
     if (filename_ == ":memory:") {
         // NOTE: We intentionally do NOT auto-pin ":memory:" backing via
@@ -410,8 +484,17 @@ void MemoryMapper::open_file(bool create_new) {
             ULARGE_INTEGER avail{};
             const std::filesystem::path dir =
                 std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())).parent_path();
-            if (GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
-                static_cast<unsigned long long>(total_required_size) > avail.QuadPart) {
+            auto too_little = [&] {
+                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
+                       static_cast<unsigned long long>(total_required_size) > avail.QuadPart;
+            };
+            // Temporaries still closing (Closer) free their space when done: waited for first.
+            bool short_of_space = too_little();
+            if (short_of_space && closer().pending()) {
+                closer().drain();
+                short_of_space = too_little();
+            }
+            if (short_of_space) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
                 backing_size_failed(filename_, total_required_size, true,
@@ -558,6 +641,17 @@ void MemoryMapper::close_file() {
         mapped_ptr_ = nullptr;
         heap_ = false;
         return;
+    }
+    if (base_ptr_ && unlinked_ && data_size_ >= kAsyncCloseBytes) {  // (see Closer)
+        pycauset::core::write_behind_unregister(base_ptr_);
+        if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_})) {
+            base_ptr_ = nullptr;
+            mapped_ptr_ = nullptr;
+            hRead_ = nullptr;
+            hMapping_ = NULL;
+            hFile_ = INVALID_HANDLE_VALUE;
+            return;
+        }
     }
     if (base_ptr_) {
         pycauset::core::write_behind_unregister(base_ptr_);
