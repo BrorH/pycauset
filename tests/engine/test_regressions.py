@@ -12634,21 +12634,23 @@ def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits()
 def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
     # storage is bounded by its operands' size or half the free memory, whichever is larger; past
-    # it the call raises MemoryError before anything is written. (C + I) @ x with large int64
-    # values still writes C + I out dense (200 MB at n = 5,000): with no share of the free memory
-    # it is refused, with the default it runs and is exact.
-    n = 5000
+    # it the call raises MemoryError before anything is written. C @ v with a complex64 vector
+    # still writes C out as a dense complex64 matrix (8 bytes an element, VERIFY 299): with no
+    # share of the free memory it is refused, with the default it runs and is right. (The integer
+    # routes this test used first, VERIFY 294, are exact over the stored rows now.)
+    n = 3000
     C = pc.causet(n=n, seed=1).C
-    x = pc.vector(np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64))
-    S = C + pc.identity(n, dtype="int8")
+    rng = np.random.default_rng(0)
+    vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
+    v = pc.vector(vn)
     old = pc._native._set_temp_budget_ram_fraction(0.0)
     try:
         with pytest.raises(MemoryError, match="refused"):
-            S @ x
+            C @ v
     finally:
         pc._native._set_temp_budget_ram_fraction(old)
-    want = [int(a) + int(b) for a, b in zip(to_np(C @ x), to_np(x))]
-    assert [int(t) for t in to_np(S @ x)] == want
+    want = to_np(C).astype(np.complex128) @ vn.astype(np.complex128)
+    np.testing.assert_allclose(to_np(C @ v), want, rtol=1e-4, atol=1e-3)
 
 
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
@@ -12680,3 +12682,55 @@ def test_lstsq_drops_singular_values_below_numpys_cutoff():
     want = np.linalg.lstsq(A, b, rcond=None)[0]
     assert np.abs(want).max() < 10
     np.testing.assert_allclose(to_np(pc.lstsq(pc.matrix(A), pc.matrix(b))), want, rtol=1e-6, atol=1e-8)
+
+
+# ---------------------------------------------------------------- exact integer matrix-vector products
+def test_integer_matvec_past_2_53_is_exact_without_writing_the_matrix_out():
+    # VERIFY 294: (C + I) @ x, an eager 2 * C and a stored int8 matrix with int64 values near 2^40
+    # (sums past the float64 route's 2^53) went to the general product, which wrote the matrix out
+    # as a dense integer matrix (200 MB at n = 5,000; past the free memory it was refused). Now an
+    # exact kernel over the stored rows: no temporary of the matrix's size (with no share of the
+    # free memory for temporaries it would be refused), every value exact.
+    n = 3000
+    C = pc.causet(n=n, seed=1).C
+    Cn = to_np(C).astype(np.int64)
+    xn = np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64)
+    x = pc.vector(xn)
+    I8 = pc.identity(n, dtype="int8")
+    cases = {
+        "C + I": (C + I8, Cn + np.eye(n, dtype=np.int64)),
+        "2 * C (eager)": (pc.materialize(2 * C) if hasattr(pc, "materialize") else 2 * C, 2 * Cn),
+        "int8 dense": (pc.matrix((Cn * 3 - 1).astype(np.int8)), Cn * 3 - 1),
+    }
+    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    try:
+        for name, (M, Mn) in cases.items():
+            got = M @ x
+            assert [int(t) for t in to_np(got)] == [int(t) for t in Mn @ xn], name  # no overflow: exact in int64
+            assert str(got.dtype) in ("int64", "<class 'numpy.int64'>") or "int64" in str(got.dtype), name
+    finally:
+        pc._native._set_temp_budget_ram_fraction(old)
+
+
+def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
+    # VERIFY 295: C @ v whose sums overflow int64 built a dense temporary of 40-56 bytes per
+    # element before raising OverflowError (n = 5,001: ~1 GB). With no share of the free memory
+    # for temporaries the old route was refused with MemoryError; now OverflowError, found by the
+    # exact 128-bit sums. Every orientation, and the sums that fit still exact.
+    n = 5001
+    C = pc.causet(n=n, seed=1).C
+    big = pc.vector(np.full(n, 2**61, dtype=np.int64))
+    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    try:
+        for name, f in [("C @ v", lambda: C @ big), ("C.T @ v", lambda: C.T @ big), ("v @ C", lambda: big @ C)]:
+            with pytest.raises(OverflowError):
+                f()
+        Cn = to_np(C).astype(object)
+        xn = np.full(n, 2**50 + 3, dtype=np.int64)
+        ok = pc.vector(xn)
+        want = [int(t) for t in Cn @ xn.astype(object)]
+        assert [int(t) for t in to_np(C @ ok)] == want
+        want_t = [int(t) for t in Cn.T @ xn.astype(object)]
+        assert [int(t) for t in to_np(C.T @ ok)] == want_t
+    finally:
+        pc._native._set_temp_budget_ram_fraction(old)

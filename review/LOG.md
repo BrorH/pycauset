@@ -4607,3 +4607,75 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   ~3.3 GB). **Maintainer: memory safety joins R1, first** (R1.md §8, item 11; design
   `features/MEMORY_SAFETY.md`): PyCauset itself must keep the machine usable, with an adaptive
   headroom from the OS's own pressure signal, not an external tool. VERIFY 298.
+
+## Session 22 (2026-12-07/08, night, Linux cloud VM): memory safety (R1 item 11)
+
+VM: 16 GB RAM (cgroup v1; the governor's total 14.3 GB from a parent limit), 4 cores, virtio
+disk (~370-430 MB/s measured by the passes), kernel 6.18 with PSI. Build: GitHub archive
+downloads are refused by this session's proxy, so pybind11 came from pip (`-Dpybind11_DIR`) and
+Eigen, Spectra and GoogleTest from apt (`libeigen3-dev libspectra-dev libgtest-dev`); CMake
+finds them without a change.
+
+- **Measured first (b76ba7f, no change):** a 4D sprinkle at n = 620,000 (a 24 GB file, 1.5x the
+  memory), then `C.sum()`, sampled every 200 ms (MemAvailable, Dirty, Writeback, PSI, the
+  process's RssAnon / RssFile, and a 32 MB allocate-and-touch probe). Sprinkle 147 s, sum 36 s.
+  MemAvailable never below 14.8 GB, Dirty at most 0.79 GB: by the old governor's figures nothing
+  was wrong. But the process held **12.97 GB of mapped file pages**, free memory sat at the
+  kernel's floor (~1.9 GB) from 84 s on, PSI memory "full" (every task waiting) reached 12% (avg10;
+  8-12% through the scan), and the probe took up to **1.48 s** (median 58 ms; idle 23 ms; the
+  median is the four busy cores, not memory). **Cause:** the write-behind released pages with
+  `posix_madvise(POSIX_MADV_DONTNEED)`, which glibc ignores (Linux's MADV_DONTNEED discards
+  private pages, POSIX's must not), so on Linux the passes released nothing, ever. MemAvailable
+  counts mapped file pages as available; reclaiming them is what other programs waited for.
+- **Built (MEMORY_SAFETY.md 3.1-3.6, Linux and Windows code; Windows compiled by CI):**
+  `MemoryGovernor::read_pressure()` (none / rising / high from the OS: Linux PSI some / full
+  stall shares from the totals' deltas, smoothed over ~1 s, the cgroup's memory.pressure where v2
+  has one, MemAvailable, Dirty + Writeback; Windows `CreateMemoryResourceNotification`, the
+  modified page list through PDH, `GetProcessMemoryInfo`; the reserve as the floor; a reserve
+  above half the RAM never makes it high). The write-behind: a real release on Linux
+  (`madvise(MADV_DONTNEED)` on shared views after `msync`; `MADV_COLD` for copy-on-write views,
+  never discarded; under pressure `MADV_PAGEOUT` first so the page cache does not hold the
+  written file either); a dirty-data budget (writers report bytes in 32 MB steps per thread and
+  wait past it; ~2 s of the measured write speed, 256 MB to 1/16 of the RAM, 64 MB at high); the
+  sprinkle reports each row; resident parts that give way (none given while rising, halved while
+  rising, released at high, grown back a slice at a time); the pause without the 5 s cap (high
+  and PyCauset grew; ends when the level falls, or 2 s after PyCauset gave back all it can);
+  Ctrl-C ends a pause and a budget wait (the calling thread polls; a new
+  `long_run_check_interrupt`); one-thread loops check the pause too (they never did);
+  placement asks the pressure (rising: twice the margin; high: only <= 64 MB in RAM).
+- **Same measurement after:** sprinkle 147 -> 114 s, sum 36 -> 18 s; RssFile 12.97 -> 0.24-2.1 GB;
+  Dirty 0.79 -> 0.13 GB; PSI peak 12 -> 1.5%; probe max 1.48 -> 0.19 s. Budget 746-862 MB from
+  a measured 373-431 MB/s; 330-406 passes; no pause needed.
+- **The proof, `tests/scale/test_memory_safety.py`** (PYCAUSET_LONG=1; MEMORY_SAFETY.md §4). A
+  worker process sprinkles a file of 1.5x the memory it may use, then `C.sum()` and `C @ ones`
+  (the two scans must agree); a sampler reads the OS directly, not through PyCauset (psutil's
+  available memory or the cgroup's room, PSI totals; the clock read after PSI), plus a 16 MB
+  allocate-and-touch probe, every 100 ms. Asserted: completes (no OOM kill), PSI "full" >= 10%
+  over a 1 s window for at most 5 s in a row, available below the reserve at most 5 s, unwritten
+  bytes within the budget's ceiling, probe p99 < 1 s and max < 3 s. Cases: `machine`, `balloon`
+  (a child process takes and touches 40% of the memory 8 s in and holds it), `cgroup` and
+  `cgroup_balloon` (the worker joins a fresh v1 / v2 memory cgroup limited to min(3 GB, 1/3 RAM);
+  skipped where none can be made). **Old engine (b76ba7f): all four fail** (machine: 27.2 s
+  stalled, PSI full to 99%; balloon 36.6 s; cgroup 5.1 / 5.8 s with full to 73-82%). **New: all
+  four pass**: machine n = 586,619 sprinkle 92 s, sum 17 s, matvec 23 s, 0.0 s stalled (max
+  full 9%), max unwritten 160 MB, probe max 9 ms; cgroup 0.0 s stalled (max 10%), 128 MB
+  unwritten; and faster (cgroup sprinkle 27 -> 20 s, sum 4 -> 2 s; machine sprinkle 138 -> 92 s).
+  The pause never had to act on Linux here (the budget and the release were enough).
+  Mechanism tests (tests/engine/test_memory_pressure.py, 8): the reading, a test-sized reserve
+  never "high", the Linux release (fails on the old engine: 183 MB stayed), the sprinkle's budget
+  (a 16 MB override, values equal), placement under "high", the pause entering and ending, the
+  pause holding ~2 s while PyCauset gives back, Ctrl-C ending a pause. C++: PSI parsing, and the
+  two 9(c) holes NEXT listed in `read_cgroup_memory` (two limited levels, the tighter wins either
+  way; v1 discounts `total_inactive_file`, not the cgroup's own `inactive_file`).
+- **VERIFY 294 / 295 fixed** (NEXT §3 item 2): `int_matvec_exact`, an exact integer matrix-vector
+  product over the stored rows (int64 reads of the view's values, 128-bit checked sums, the
+  product rule's dtype, OverflowError from the checked sums): taken by integer products whose
+  bound passes the float64 route's 2^53 and by bits times integers whose sums may pass int64.
+  `(C + I) @ x` near 2^40 and `C @ v` overflowing are exact / raise with no temporary of the
+  matrix's size (both regression tests fail on the old engine with the guard's MemoryError).
+  The guard test moved to a route still dense: `C @ v` with a complex64 vector writes C out as
+  complex64 (new VERIFY 299, open). VERIFY 300: the glibc no-op above.
+- Windows code written, not compiled here (CI compiles it): `CreateMemoryResourceNotification`,
+  PDH's `\Memory\Modified Page List Bytes` (pdh.lib through `#pragma comment`),
+  `GetProcessMemoryInfo` (psapi.lib). The Windows machine must run the scale test with the
+  balloon, then the 2M run (VERIFY 298 stays open for that).

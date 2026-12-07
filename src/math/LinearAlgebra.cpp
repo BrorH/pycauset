@@ -24,6 +24,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/StructureResolver.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -1386,6 +1387,8 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
     return out;
 }
 
+static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r);
+
 namespace {
 // Structure rule for matrix-vector products: a bit matrix (dense or causal triangular, not a
 // window, no scale) times a real vector whose result is int8..int64, uint8..uint32, float32 or
@@ -1451,6 +1454,10 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     // (n values), and the sums are taken in that.
     if (m0.get_data_type() == DataType::BIT && is_int_dtype(v.get_data_type()) && is_int_dtype(rd)) {
         const auto ra = int_range(m0), rb = int_range(v);
+        if (ra && rb && !bounded_int_dtype(range_scale(range_mul(*ra, *rb), m0.cols()), DataType::INT64)) {
+            // Sums that may pass int64: no bit kernel sums them; exact in 128 bits, checked.
+            if (auto out = int_matvec_exact(m0, v, rd)) return out;
+        }
         if (ra && rb) {
             const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
             if (target != rd && is_int_dtype(target) && target != v.get_data_type()) {
@@ -1645,6 +1652,72 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
 // dtype the product rule picks (product_int_dtype). The general product widened the whole
 // matrix first: int matvec at n = 1024 1.0-2.2 ms, a diagonal one 1.35, NumPy 0.5.
 // Null: not this case (the general product's exact kernels decide).
+// Integer matrix-vector products whose sums may pass 2^53 (every case int_matvec_rule's float64
+// route does not take), and bits times integers whose sums may pass int64: exact, over the
+// stored rows read a block at a time as int64 (the view's values), each row's sum in 128 bits with
+// every product and partial sum checked; then each sum checked against the dtype the product rule
+// picks (OverflowError past it, as the general product). They went to the general product,
+// which wrote the matrix out as a dense integer matrix first: `(C + I) @ x` with int64 values
+// near 2^40 took 200 MB at n = 5,000 (VERIFY 294), `C @ v` whose sums overflow int64 ~1 GB
+// at n = 5,001 before raising (VERIFY 295). O(n) memory besides a block of rows.
+// Null: not readable as int64 rows (the general product decides).
+static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r) {
+    if (m.rows() == 0 || m.cols() == 0 || !rows_readable(m) || dynamic_cast<const BitClosureMatrix*>(&m) ||
+        m.get_structure() == Structure::IDENTITY)
+        return nullptr;
+    const auto ra = int_range(m), rb = int_range(v);
+    if (!ra || !rb) return nullptr;
+    const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
+    if (!is_int_dtype(target)) return nullptr;
+    const uint64_t rows = m.rows(), cols = m.cols();
+    std::vector<int64_t> x(cols);
+    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    // uint64 elements are read as their bits in int64: taken back as unsigned.
+    const bool ux = v.get_data_type() == DataType::UINT64, um = m.get_data_type() == DataType::UINT64;
+    std::vector<int128> y(rows);
+    std::atomic<bool> overflow{false}, unreadable{false};
+    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / cols);
+    const uint64_t blocks = (rows + block - 1) / block;
+    ParallelFor(0, blocks, [&](size_t b) {
+        if (overflow.load(std::memory_order_relaxed) || unreadable.load(std::memory_order_relaxed)) return;
+        const uint64_t i0 = b * block, i1 = std::min(rows, i0 + block);
+        const core::PoolScratch<int64_t> buf((i1 - i0) * cols);
+        if (!read_rows(m, i0, i1, buf.get())) {
+            unreadable = true;
+            return;
+        }
+        for (uint64_t i = i0; i < i1; ++i) {
+            const int64_t* row = buf.get() + (i - i0) * cols;
+            int128 acc{0}, p;
+            for (uint64_t j = 0; j < cols; ++j) {
+                if (row[j] == 0) continue;  // (bits and triangles: most of a row)
+                const int128 a = um ? int128{static_cast<uint64_t>(row[j])} : int128{row[j]};
+                const int128 c = ux ? int128{static_cast<uint64_t>(x[j])} : int128{x[j]};
+                if (mul_overflow(a, c, &p) || add_overflow(acc, p, &acc)) {
+                    overflow = true;
+                    return;
+                }
+            }
+            y[i] = acc;
+        }
+    });
+    if (unreadable) return nullptr;
+    if (overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    for (const int128& value : y)
+        if (bounded_int_dtype(IntRange{value, value}, target) != target)
+            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    auto out = ObjectFactory::create_vector(rows, target, Structure::VECTOR, "");
+    visit_dtype(target, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            T* o = static_cast<DenseVector<T>&>(*out).data();
+            for (uint64_t i = 0; i < rows; ++i) o[i] = static_cast<T>(y[i]);
+        }
+    });
+    debug_trace::set_last("cpu.matvec.int_exact");
+    return out;
+}
+
 static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
@@ -1658,7 +1731,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     if (!ra || !rb) return nullptr;
     const IntRange bound = range_scale(range_mul(*ra, *rb), m.cols());
     const int128 lim = int128{1} << 53;
-    if (bound.lo < -lim || bound.hi > lim) return nullptr;
+    if (bound.lo < -lim || bound.hi > lim) return int_matvec_exact(m, v, r);
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
     auto wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
     ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
