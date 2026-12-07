@@ -12126,3 +12126,16 @@ def test_an_integer_matmul_past_one_dgemms_exact_range_splits_its_operands_into_
     big = np.full((3, 3), 2**62, dtype=np.int64)
     with pytest.raises(OverflowError):
         pc.to_numpy(pc.matrix(big) @ pc.matrix(big))
+
+
+def test_slogdet_of_a_scaled_complex_float16_skew_hermitian_matrix_is_its_exports():
+    # VERIFY 151 (route of 120 / 121): n = 2, 2.5 * K was off by 2e-3; checked since at float32
+    # precision (the half values are computed in complex64).
+    for seed in range(4):
+        rng = np.random.default_rng(seed)
+        z = rng.standard_normal((2, 2)) + 1j * rng.standard_normal((2, 2))
+        K = pc._native._pack_as(pc.matrix(z - z.conj().T, dtype="complex_float16"), "skew_hermitian", True)
+        V = 2.5 * K
+        sign, logdet = pc.slogdet(V)
+        want = np.linalg.slogdet(np.asarray(pc.to_numpy(V), dtype=np.complex128))
+        assert abs(logdet - want.logabsdet) < 1e-6 and abs(sign - want.sign) < 1e-6

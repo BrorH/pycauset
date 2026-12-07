@@ -4306,3 +4306,17 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   hands the product back to the 128-bit loop, which raises); the result range-checked into R.
   int64 values to 2^28: n = 1000 0.10 s (NumPy 0.91), n = 1537 0.27 s (NumPy 3.4); uint64
   values from 2^63 exact.
+- **117 / 151 / 224 (thread-count last bits)**: fixed (docs). Measured at n = 1000 on 1 / 2 / 4
+  threads: PyCauset's own kernels (sums along every axis, element-wise, norm, dot, trace, mean,
+  max, the symmetric product) give identical bits; `A @ v` and `A @ A` (OpenBLAS) differ in the
+  last bits, as NumPy's do. Lazy Evaluation promised "the same bits on every run and machine";
+  it now promises deterministic folding and thread-independent bits for PyCauset's kernels,
+  and says BLAS / LAPACK results can differ between thread counts and CPUs. 151's other
+  routes: 120 / 121 checked (slogdet of a scaled complex_float16 skew-Hermitian within 2e-8;
+  test added), 57 fixed earlier.
+- **56 (and 191's route)**: `eigvals_arnoldi` of a general matrix skips a nearly-equal-modulus
+  eigenvalue on random matrices (the spectrum's edge: 53.59, 53.15, 53.08). Measured n = 1025,
+  8 seeds, k = 1-10, A and A.T: 52 of 368 values replaced by a slightly smaller eigenvalue;
+  m = 40 37, m = 50 27; SciPy's ARPACK `eigs` 62 of 184. Inherent in Krylov methods (a value never
+  found has no residual to test); fixed (docs): the docstring says the set is the largest Arnoldi
+  converged to, with the case and the remedies.

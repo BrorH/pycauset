@@ -34,6 +34,13 @@ exact zeros there) or keep the triangular class. For symmetric and antisymmetric
 returned value is checked once more with a fresh product of its Ritz vector; a value that
 fails raises RuntimeError.
 
+Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
+the largest the method converged to, not certainly the k largest. Where many eigenvalues
+share nearly one modulus (the edge of a random matrix's spectrum: 53.59, 53.15, 53.08) it
+can return a slightly smaller one in place of a larger (n = 1025, k <= 10: about 1 value in
+7; SciPy's ARPACK `eigs` 1 in 3). No residual test detects a value that was never found; a
+larger m makes it rarer, and `eigvals` finds every eigenvalue where n allows.
+
 Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it multiplies
 vectors in a pass (one start vector spans one direction of each eigenspace), so with one
 product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next

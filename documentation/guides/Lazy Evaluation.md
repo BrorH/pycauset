@@ -97,8 +97,12 @@ True until the product is computed.
     `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every
     other factor is NumPy's complex product.
 
-  Results are deterministic: the same program gives the same bits on every run and machine.
-  For NumPy's exact steps, `pc.materialize` the intermediate result.
+  The folding is deterministic: the same program folds the same way on every run and
+  machine. PyCauset's own kernels (element-wise operations, sums along any axis, norms, the
+  packed and symmetric products) give the same bits whatever the thread count; products and
+  decompositions that go to BLAS / LAPACK (a dense `@`, `solve`, `eigh`, `svd`, ...) can differ
+  in the last bits between thread counts and CPUs, as NumPy's do. For NumPy's exact steps,
+  `pc.materialize` the intermediate result.
 * **No aliasing.** Writing into `A` never changes an earlier `B = 2 * A` or `A.T` (unlike
   NumPy, where `a.T` shares memory with `a`). Writing into a lazy result is allowed; it is
   stored at that point.
