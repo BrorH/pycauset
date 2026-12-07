@@ -30,9 +30,11 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
-// NumPy's a.sum(axis) of a complex64 / complex128 matrix (axis 0: column sums, 1: row sums), in
-// its dtype: additions only, in an order fixed by the shape (any thread count, the same bits).
-std::unique_ptr<VectorBase> sum_axis_complex(const MatrixBase& m, int axis);
+// NumPy's a.sum(axis) of a float or complex matrix (axis 0: column sums, 1: row sums), in its
+// dtype: additions only, in double / complex128, in an order fixed by the shape (any thread
+// count, the same bits). nullptr for a real class the row reader does not read (a closure over
+// bits: its product route counts bits).
+std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis);
 // The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
 std::optional<double> closure_frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds

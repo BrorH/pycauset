@@ -28,8 +28,10 @@ file. 4. **`review/VERIFY.md`**: 247 findings with their state. 5. LOG.md, "Sess
 - **Also fixed tonight** (each with its regression test): 189 (`norm` 1 / inf in parallel), 190
   (spectral functions of a diagonal / identity from its diagonal), 218 (bool +- bool 4x), 234
   (complex structured classes kept under narrowing scalars and division), 90 (array and NumPy-
-  scalar assignment cast as NumPy in every class), parts of 191, 185 and 201 (two casts); 233
-  found fixed by 239. Complex-infinity one-liners of 191 / 219 deferred (R1.md §8, 24b).
+  scalar assignment cast as NumPy in every class), 185 (rest: `UnitVector.conj` signed zeros),
+  191 (scaled identity powers keep their class), 225 / 243 / 244 (half products), parts of 201
+  (two casts; sum digits to §5); 233 found fixed by 239. Complex-infinity one-liners of 191 /
+  219 deferred (R1.md §8, 24b). Atlas regenerated: no wrong cell (LOG).
 
 ## 3. Next, in order
 On the Windows machine:

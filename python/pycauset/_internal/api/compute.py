@@ -516,6 +516,9 @@ _SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int6
               "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
 
 
+_FLOAT_SUM_DTYPES = ("float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64")
+
+
 def sum(x: Any, axis: int | None = None) -> Any:
     """The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
 
@@ -574,12 +577,14 @@ def sum(x: Any, axis: int | None = None) -> Any:
         return vector([_native.sum(a)], dtype=dt)
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    if str(a.dtype) in ("complex_float16", "complex_float32", "complex_float64") and isinstance(a, _native.MatrixBase) \
-            and not a._pending:
-        # Additions only (a product with ones turned inf + 0i into nan + nan i, as NumPy's own
-        # a @ ones does; its a.sum(axis) adds). A product not computed yet keeps the ones-vector
-        # form: (ones @ A) @ B, two matrix-vector products.
-        return _native._sum_axis_complex(a, axis % 2)
+    if str(a.dtype) in _FLOAT_SUM_DTYPES and isinstance(a, _native.MatrixBase) and not a._pending:
+        # Additions only, in an order fixed by the shape: a product with ones turned inf + 0i
+        # into nan + nan i (NumPy's a.sum(axis) adds), and BLAS's real products had last bits
+        # that depended on the thread count. A product not computed yet keeps the ones-vector
+        # form: (ones @ A) @ B, two matrix-vector products; a closure over bits its bit kernels.
+        out = _native._sum_axis_float(a, axis % 2)
+        if out is not None:
+            return out
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
     if axis % 2 == 1:

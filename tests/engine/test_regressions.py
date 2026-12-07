@@ -11607,3 +11607,47 @@ def test_a_float16_triangle_product_stays_triangular():
                     assert got.dtype == "float16"
                     want = pc.to_numpy(ref).astype(np.float16)
                     assert np.array_equal(pc.to_numpy(got), want, equal_nan=True), (has_diagonal, with_inf)
+
+
+def test_float_axis_sums_are_the_same_for_any_thread_count():
+    # VERIFY 107: real float sum(axis) / mean(axis) went to BLAS gemv (a product with ones), whose
+    # last bits depended on the thread count (sum's docs promise the same result for any).
+    rng = np.random.default_rng(5)
+    saved = pc.get_num_threads()
+    try:
+        for dtype, n in (("float64", 700), ("float32", 1000), ("float16", 300), ("complex128", 300)):
+            e = 2 if dtype == "float16" else 6
+            a = rng.standard_normal((n, n)) * 10.0 ** rng.integers(-e, e, (n, n))
+            if dtype == "complex128":
+                a = a + 1j * rng.standard_normal((n, n))
+            a = a.astype(dtype)
+            M = pc.matrix(a)
+            runs = {}
+            for t in (1, 2, 4):
+                pc.set_num_threads(t)
+                runs[t] = [pc.to_numpy(M.sum(axis=ax)) for ax in (0, 1)] + [
+                    pc.to_numpy(M.mean(axis=ax)) for ax in (0, 1)]
+            for t in (2, 4):
+                for got, want in zip(runs[t], runs[1]):
+                    assert np.array_equal(got, want, equal_nan=True), (dtype, t)
+            with np.errstate(all="ignore"):
+                ref = a.astype(np.complex128 if dtype.startswith("complex") else np.float64)
+                for ax in (0, 1):
+                    tol = {"float64": 1e-12, "float32": 1e-5, "float16": 2e-3, "complex128": 1e-12}[dtype]
+                    want = ref.sum(axis=ax)
+                    got = runs[1][ax].astype(want.dtype)
+                    scale = np.abs(ref).sum(axis=ax)
+                    assert np.all(np.abs(got - want) <= tol * scale + 1e-300), (dtype, ax)
+    finally:
+        pc.set_num_threads(saved)
+    # Zero signs as NumPy's (its sums start at +0.0: a column of -0.0 sums to +0.0), and the sum
+    # of nothing.
+    for z in (-np.zeros((3, 2)), np.zeros((3, 2))):
+        for ax in (0, 1):
+            got = pc.to_numpy(pc.matrix(z).sum(axis=ax))
+            assert np.array_equal(np.signbit(got), np.signbit(z.sum(axis=ax)))
+    for shape in ((0, 3), (3, 0)):
+        e = pc.matrix(np.zeros(shape))
+        for ax in (0, 1):
+            got = pc.to_numpy(e.sum(axis=ax))
+            assert got.shape == np.zeros(shape).sum(axis=ax).shape and not np.signbit(got).any()

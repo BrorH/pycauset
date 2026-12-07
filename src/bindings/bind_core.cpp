@@ -120,10 +120,12 @@ void bind_core_classes(py::module_& m) {
     },
           py::arg("x"));
 
-    m.def("_sum_axis_complex", [](const pycauset::MatrixBase& mat, int axis) {
-        return std::shared_ptr<pycauset::VectorBase>(::maybe_without_gil(
-            mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum_axis_complex(mat, axis); }).release());
-    }, py::arg("x").none(false), py::arg("axis"), "Internal: a complex64 / complex128 matrix's sum along an axis (pc.sum).");
+    m.def("_sum_axis_float", [](const pycauset::MatrixBase& mat, int axis) -> py::object {
+        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum_axis_float(mat, axis); });
+        if (!out) return py::none();
+        return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
+    }, py::arg("x").none(false), py::arg("axis"),
+          "Internal: a float or complex matrix's sum along an axis (pc.sum); None where the product route reads it.");
     m.def("_extremes", [](const pycauset::MatrixBase& mat) {
         const auto e = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::extremes(mat); });
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));

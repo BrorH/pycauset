@@ -296,6 +296,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `sum(axis)` and `mean(axis)` of float16 / float32 / float64 matrices are the same for any
+  thread count, as the docs promised (they went through BLAS, whose last bits followed the
+  thread count).
 - float16 (and complex_float16) `T @ T` of two `TriangularMatrix` is a `TriangularMatrix`, as for
   float32 / float64 (it was dense, so `matrix_power` of a float16 triangle stored its zeros).
 - float16 `(M * inf).sum(axis)` and `(M * inf) @ v` read the view's values (`[inf, nan]` as NumPy;

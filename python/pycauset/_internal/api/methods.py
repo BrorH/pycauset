@@ -16,7 +16,7 @@ from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from .compute import _NO_VALUE, _axis_of, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
-from .construct import asarray, diagonal, vector
+from .construct import asarray, diagonal
 from .io import save, to_numpy
 
 UnitVector = _native.UnitVector
@@ -112,17 +112,14 @@ def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any
             return float("nan")  # NumPy's mean of nothing (it raised ZeroDivisionError)
         return sum(self) / n
     axis = _axis_of(self, axis, "mean")
-    if str(self.dtype) == "float16" and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
+    half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(self.dtype))
+    if half and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
         # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean, 60000,
-        # is not): float32 ones, then the means rounded once to float16.
-        ones = vector(_np.ones(self.shape[axis]), dtype="float32")
-        s = self @ ones if axis % 2 == 1 else ones @ self
-        return _native._cast(s / self.shape[axis], "float16")
-    if str(self.dtype) == "complex_float16" and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
-        # The same in complex64 (VERIFY 199: summed in complex_float16 a row of 66 x 1000 was
-        # inf + nan j); a cast, as a product with ones would make 0 * inf parts nan.
-        s = sum(_native._cast(self, "complex_float32"), axis=axis)
-        return _native._cast(s / self.shape[axis], "complex_float16")
+        # is not); complex_float16 likewise in complex64 (VERIFY 199: a row of 66 x 1000 was
+        # inf + nan j). The sums of the cast (additions only: a product with ones made 0 * inf
+        # parts nan, and BLAS's last bits followed the thread count), the means rounded once.
+        s = sum(_native._cast(self, half), axis=axis)
+        return _native._cast(s / self.shape[axis], str(self.dtype))
     try:
         s = sum(self, axis=axis)
     except OverflowError:

@@ -4174,3 +4174,16 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   scaled half / single view is read as its rounded values: norm, matvec, vecmat; transposed
   half triangles under complex scalars), checked on a build of f6719d7 (tonight's start), which
   gives the same paths; bool comparisons of transposes read in place now (18 cells).
+- **`tests.atlas.large` (Linux, 8e03191, n = 1030 / 386, RAM)**: 25,386 cells, ok 16,581,
+  unavailable 7,719, raises (as NumPy) 1,086, **no wrong cell** (the Windows run's counts), 18 min.
+- **107**: real float `sum(axis)` / `mean(axis)` were `M @ ones` through BLAS gemv, whose last
+  bits followed the thread count (float64 n = 700 / 1500, float32 n = 1000: every axis). The
+  complex axis kernel (additions in complex128, blocks fixed by the shape) is now one template
+  for real and complex (`sum_axis_float`); a plain float32 / float64 DenseMatrix is read
+  straight from storage (`chunk_sum_real`, the full sum's four accumulators). A real diagonal /
+  identity and closures over bits keep the product route (O(n), bit kernels). Blocks hold at
+  least ~32K values (64 blocks of 8 rows at n = 512 cost more in wake-ups). NumPy 2's sums
+  start at +0.0 (a column of -0.0 sums to +0.0): kept. Timings (ms, PyCauset / NumPy; "old" the BLAS
+  route): float64 n = 4000 4.2 / 10.6 (old 2.8), n = 512 0.13 / 0.09 (old 0.15);
+  float32 n = 4000 2.7 / 4.6 (old 1.2), n = 512 0.06 / 0.03 (old 0.07); triangular float64
+  n = 3000 1.9 (old 0.8, NumPy on the export 20).
