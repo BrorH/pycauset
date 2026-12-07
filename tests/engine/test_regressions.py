@@ -12388,3 +12388,64 @@ def test_a_closure_compared_with_an_integer_past_two_to_the_53_is_numpys():
         for k in (np.int64(10**16 + 1), np.int64(-(10**16) - 1), np.int64(10**16), np.int64(2**60 + 1)):
             for op in (operator.lt, operator.le, operator.eq, operator.gt, operator.ne):
                 assert np.array_equal(np.asarray(op(x, k)), op(xn, k)), (op, k)
+
+
+def test_every_bit_result_keeps_its_padding_clear():
+    # R1 9(c): two routes (a broadcast bit column, B == False) left the last word's padding set,
+    # which every element reader masks and bits @ bits counts. Every route that makes a bool
+    # matrix 70 wide: its values, its count, and its product with its transpose.
+    rng = np.random.default_rng(5)
+    n, m = 6, 70
+    b = rng.random((n, m)) < 0.4
+    c = rng.random((n, m)) < 0.4
+    x = rng.standard_normal((n, m))
+    i8 = rng.integers(-3, 4, (n, m)).astype(np.int8)
+    B, Cm, X, I8 = pc.matrix(b), pc.matrix(c), pc.matrix(x), pc.matrix(i8)
+    col = rng.random((n, 1)) < 0.5
+    row = rng.random((1, m)) < 0.5
+    cases = {
+        "~B": (lambda: ~B, ~b),
+        "B&C": (lambda: B & Cm, b & c),
+        "B|C": (lambda: B | Cm, b | c),
+        "B^C": (lambda: B ^ Cm, b ^ c),
+        "B==C": (lambda: B == Cm, b == c),
+        "B!=C": (lambda: B != Cm, b != c),
+        "B<=C": (lambda: B <= Cm, b <= c),
+        "B==F": (lambda: B == False, b == False),  # noqa: E712
+        "B!=T": (lambda: B != True, b != True),  # noqa: E712
+        "B<1": (lambda: B < 1, b < 1),
+        "B>=0": (lambda: B >= 0, b >= 0),
+        "B>-1": (lambda: B > -1, b > -1),
+        "B<=2": (lambda: B <= 2, b <= 2),
+        "X>0": (lambda: X > 0, x > 0),
+        "X<=0": (lambda: X <= 0, x <= 0),
+        "X==X": (lambda: X == X, x == x),
+        "X!=0.5": (lambda: X != 0.5, x != 0.5),
+        "I8>=-3": (lambda: I8 >= -3, i8 >= -3),
+        "I8<9": (lambda: I8 < 9, i8 < 9),
+        "-X<1e9": (lambda: -X < 1e9, -x < 1e9),
+        "2*X>-1e9": (lambda: 2 * X > -1e9, 2 * x > -1e9),
+        "B|col": (lambda: B | pc.matrix(col), b | col),
+        "B^row": (lambda: B ^ pc.matrix(row), b ^ row),
+        "B&~row": (lambda: B & ~pc.matrix(row), b & ~row),
+        "col==B": (lambda: pc.matrix(col) == B, col == b),
+        "X>col": (lambda: X > pc.matrix(col.astype(float)), x > col),
+        "B|True": (lambda: B | True, b | True),
+        "B^True": (lambda: B ^ True, b ^ True),
+        "~B.T.T": (lambda: (~B).T.T, ~b),
+        "astype": (lambda: X.astype("bool"), x.astype(bool)),
+        "I8 astype": (lambda: (I8 * 0 + 1).astype("bool"), np.ones((n, m), bool)),
+        "copy": (lambda: (~B).copy(), ~b),
+        "slice": (lambda: (~pc.matrix(np.ones((n, m + 5), bool)))[:, :m] | True, np.ones((n, m), bool)),
+        "ones": (lambda: pc.ones((n, m), dtype="bool"), np.ones((n, m), bool)),
+        "full": (lambda: pc.matrix(np.ones((n, m), bool)) | B, np.ones((n, m), bool)),
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, (f, want) in cases.items():
+            got = f()
+            assert got.dtype == "bool", name
+            assert np.array_equal(np.asarray(got), want), name
+            assert int(got.sum()) == int(want.sum()), name
+            gram = np.asarray(got @ got.T)
+            assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64)), name

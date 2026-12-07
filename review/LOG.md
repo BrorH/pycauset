@@ -4401,3 +4401,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   (added) passes through the closure route. The guard only sends those scalars to the general
   kernel (kept; a candidate for removal). Running total: 47 defects (2 in dead code, 1
   equivalent), 11 holes, each closed with a test.
+- **R1 9(c), batch 9: bit padding** (two holes above were padding). New
+  `test_every_bit_result_keeps_its_padding_clear`: 35 routes that make a 70-wide bool matrix
+  (bitwise, comparisons with matrices, scalars, rows and columns, views, casts, copies,
+  slices, fills), each checked for values, count and bits @ bits; all agree on the current
+  build. Defects: `~`'s last-word mask and its trailing words: caught. The triangle-to-bits
+  conversion's mask and the unit-vector compare's bool fill mask: equivalent. Built
+  together, every consumer tried (the closure compares, C == True, C | C.T, unit-vector
+  compares' values, sums, ~, all, dot, matmul, bits @ bits) still agreed; their consumers
+  mask again. Both masks are kept: they keep the invariant bits @ bits relies on. Running
+  total: 51 defects (2 in dead code, 3 equivalent), 11 holes, each closed with a test.
