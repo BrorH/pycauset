@@ -5,8 +5,11 @@
 #include <pybind11/stl.h>
 #include <pybind11/complex.h>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <initializer_list>
+#include <thread>
 #include <utility>
 
 namespace py = pybind11;
@@ -127,6 +130,40 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 // PYCAUSET_PY_ONCE gives a reference to a never-destroyed object; hold it as a py::handle (a
 // `const py::object&` bound to it reads to GCC 13 as a dangling temporary).
 
+// The main thread's id (set when the module loads): the thread that finalizes the interpreter.
+inline std::atomic<unsigned long> g_main_thread_ident{0};
+
+// Whether this thread must not take the GIL back: the interpreter is finalizing and this is not
+// the thread finalizing it. Python ends such a thread with pthread_exit when it takes the GIL
+// (before 3.14), and on Linux that unwinds the stack like an exception: through a destructor
+// (noexcept) it called std::terminate, "terminate called without an active exception", and the
+// process aborted at exit (CI, test_the_interpreter_exits_while_daemon_threads_are_in_blas).
+inline bool must_not_retake_gil() {
+#if PY_VERSION_HEX >= 0x030D0000
+    const bool finalizing = Py_IsFinalizing() != 0;
+#else
+    const bool finalizing = _Py_IsFinalizing() != 0;
+#endif
+    return finalizing && PyThread_get_thread_ident() != g_main_thread_ident.load();
+}
+
+// The GIL released for an engine call, taken back after; a thread that must not take it back
+// (must_not_retake_gil) is parked instead, as Python 3.14 does, and the process's exit ends it.
+class GilRelease {
+public:
+    GilRelease() : state_(PyEval_SaveThread()) {}
+    ~GilRelease() {
+        if (must_not_retake_gil())
+            for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+        PyEval_RestoreThread(state_);
+    }
+    GilRelease(const GilRelease&) = delete;
+    GilRelease& operator=(const GilRelease&) = delete;
+
+private:
+    PyThreadState* state_;
+};
+
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
 // The operands' storage is pinned first (shared_mapper() by value), so a
 // close() from another thread cannot free memory the kernel reads; the threading
@@ -137,7 +174,7 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f)
     std::vector<std::shared_ptr<MemoryMapper>> pins;
     pins.reserve(operands.size());
     for (const auto* o : operands) pins.push_back(o->shared_mapper());
-    py::gil_scoped_release release;
+    GilRelease release;
     return f();
 }
 

@@ -147,7 +147,7 @@ template <typename E>
 void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
     if (rows == 0 || cols == 0) return;
     const bool parallel = rows * cols * sizeof(E) >= (size_t{1} << 20);
-    std::optional<py::gil_scoped_release> release;
+    std::optional<GilRelease> release;
     if (parallel) release.emplace();
     if (s1 == 1 && (rows == 1 || s0 == static_cast<ptrdiff_t>(cols))) {  // contiguous
         // ParallelCopy: workers by size (all of them on an 8 MiB copy was 1.8x slower than 4).
@@ -210,7 +210,7 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
         }
     };
     if (rows * cols >= (uint64_t{1} << 20)) {
-        py::gil_scoped_release release;
+        GilRelease release;
         pycauset::ParallelFor(0, rows, row);
     } else {
         for (uint64_t i = 0; i < rows; ++i) row(i);

@@ -18,6 +18,7 @@ std::atomic<bool> g_progress_on{true};
 
 bool python_interrupt_pending() {
     if (PyGILState_Check()) return PyErr_CheckSignals() != 0;
+    if (must_not_retake_gil()) return true;  // stop: the call unwinds and its thread is parked
     py::gil_scoped_acquire gil;
     return PyErr_CheckSignals() != 0;
 }
@@ -40,6 +41,7 @@ void python_progress(double fraction, double elapsed, double remaining, bool don
         std::snprintf(line, sizeof line, "\rpycauset: %3.0f%% after %s, about %s left   ", 100.0 * fraction, a, b);
     }
     const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
     PyGILState_STATE st{};
     if (!held) st = PyGILState_Ensure();
     PySys_WriteStderr("%s", line);
@@ -48,6 +50,7 @@ void python_progress(double fraction, double elapsed, double remaining, bool don
 }  // namespace
 
 PYBIND11_MODULE(_pycauset, m) {
+    g_main_thread_ident = py::module_::import("threading").attr("main_thread")().attr("ident").cast<unsigned long>();
     pycauset::core::set_interrupt_poll(&python_interrupt_pending);
     pycauset::core::set_progress_report(&python_progress);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
@@ -59,7 +62,7 @@ PYBIND11_MODULE(_pycauset, m) {
     // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).
     MemoryMapper::set_runner([](const std::function<void()>& body) {
         if (PyGILState_Check()) {
-            py::gil_scoped_release release;
+            GilRelease release;
             body();
         } else {
             body();

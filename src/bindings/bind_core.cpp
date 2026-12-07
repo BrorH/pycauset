@@ -361,7 +361,7 @@ void bind_core_classes(py::module_& m) {
         bool ok = true;
         unsigned long err = 0;  // errno / GetLastError() of a failed write
         {
-            py::gil_scoped_release release;
+            GilRelease release;
             constexpr uint64_t chunk = 64ull << 20;
             for (uint64_t done = 0; done < size;) {
                 const uint64_t want = std::min(chunk, size - done);
@@ -409,7 +409,7 @@ void bind_core_classes(py::module_& m) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const auto* p = static_cast<const unsigned char*>(mapper->get_data());
         const uint64_t n = mapper->get_data_size();
-        py::gil_scoped_release release;  // `mapper` (by value) keeps the storage alive
+        GilRelease release;  // `mapper` (by value) keeps the storage alive
         constexpr uint64_t P1 = 11400714785074694791ULL, P2 = 14029467366897019727ULL, P3 = 1609587929392839161ULL,
                            P4 = 9650029242287828579ULL, P5 = 2870177450012600261ULL;
         auto rotl = [](uint64_t x, int r) { return (x << r) | (x >> (64 - r)); };
@@ -461,7 +461,7 @@ void bind_core_classes(py::module_& m) {
     // Write-behind (core/WriteBehind.hpp): passes so far, a pass now, the throttle flag (tests).
     m.def("_write_behind_passes", []() { return pycauset::core::write_behind_passes(); });
     m.def("_write_behind_flush_now", []() {
-        py::gil_scoped_release nogil;
+        GilRelease nogil;
         pycauset::core::write_behind_flush_now();
     });
     m.def("_write_behind_throttled", []() { return pycauset::core::write_behind_throttled(); });

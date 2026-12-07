@@ -141,7 +141,7 @@ void export_copy(void* dst, const void* src, size_t bytes, uint64_t elements) {
         std::memcpy(dst, src, bytes);
         return;
     }
-    py::gil_scoped_release release;
+    GilRelease release;
     pycauset::ParallelCopy(dst, src, bytes);
 }
 
@@ -163,7 +163,7 @@ py::object export_numpy(const MatrixBase& mat) {
         py::array_t<bool> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
         bool* dst = out.mutable_data();
         const auto* base = reinterpret_cast<const char*>(t->data());
-        py::gil_scoped_release release;
+        GilRelease release;
         pycauset::ParallelFor(0, rows, [&](size_t i) {
             bool* o = dst + i * cols;
             const uint64_t fc = std::min<uint64_t>(t->first_col(i), cols), len = t->row_bits(i);
@@ -173,7 +173,7 @@ py::object export_numpy(const MatrixBase& mat) {
         return out;
     }
     if (!plain) {
-        py::gil_scoped_release release;
+        GilRelease release;
         h = dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt);
     }
     const MatrixBase& src = h ? *h : mat;
@@ -184,7 +184,7 @@ py::object export_numpy(const MatrixBase& mat) {
         const auto& b = static_cast<const DenseMatrix<bool>&>(src);
         const uint64_t* words = b.data();
         const uint64_t stride = b.stride_bytes() / 8;
-        py::gil_scoped_release release;
+        GilRelease release;
         pycauset::ParallelFor(0, rows, [&](size_t i) { pycauset::unpack_bits(words + i * stride, 0, cols, dst + i * cols); });
         return out;
     }

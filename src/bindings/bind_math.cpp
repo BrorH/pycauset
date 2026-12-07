@@ -21,7 +21,7 @@ void bind_math_ops(py::module_& m) {
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint32_t> r;
         {
-            py::gil_scoped_release nogil;
+            GilRelease nogil;
             r = pycauset::chain_ranks(*c);
         }
         py::array_t<int64_t> out(static_cast<py::ssize_t>(r.size()));
@@ -32,7 +32,7 @@ void bind_math_ops(py::module_& m) {
     m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint64_t> chain;
         {
-            py::gil_scoped_release nogil;
+            GilRelease nogil;
             chain = pycauset::longest_chain(*c);
         }
         py::array_t<int64_t> out(static_cast<py::ssize_t>(chain.size()));

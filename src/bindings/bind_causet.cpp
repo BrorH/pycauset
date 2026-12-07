@@ -17,6 +17,7 @@ using namespace pycauset;
 // received). Passed into the sprinkle loop so Ctrl+C reliably halts it.
 // The sprinkle runs without the GIL (other Python threads keep going); the check takes it.
 static bool python_interrupt_pending() {
+    if (must_not_retake_gil()) return true;  // (bindings_common.hpp)
     py::gil_scoped_acquire gil;
     return PyErr_CheckSignals() != 0;
 }
@@ -29,7 +30,7 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
     // Ctrl-C: pycauset::interrupted, translated to the pending KeyboardInterrupt (bindings.cpp).
     std::unique_ptr<MatrixBase> base;
     {
-        py::gil_scoped_release nogil;
+        GilRelease nogil;
         base = Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
     }
 

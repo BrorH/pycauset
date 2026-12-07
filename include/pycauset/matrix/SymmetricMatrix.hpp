@@ -253,6 +253,10 @@ private:
     // view and its materialized copy would read different zero signs; -v commutes.
     static T negate(T v) {
         if constexpr (std::is_same_v<T, bool>) return v;  // never reached: bool is never antisymmetric
+        // A signed integer's minimum has no negation (stored only through casts that wrap, VERIFY
+        // 22): -v was undefined (UBSan, int32); unsigned arithmetic wraps it to itself, as before.
+        else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+            return static_cast<T>(0u - static_cast<std::make_unsigned_t<T>>(v));
         else return static_cast<T>(-v);
     }
     static T conj_of(T v) {

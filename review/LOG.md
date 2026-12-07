@@ -4551,3 +4551,13 @@ so it did not run on these pushes; Windows has not compiled this code). Eigen 3.
   the float16 identity test's expected value was the unrounded factor, now NumPy's on the
   exports), 272 (a transposed vector, shape (1, n), is NumPy's 1 x n matrix to `norm`, the
   linear algebra entries, `matrix_power` and `diagonal`: `_row_matrix` in the engine).
+- **CI on the push (8fd455e)**: every Linux job failed one test,
+  `test_the_interpreter_exits_while_daemon_threads_are_in_blas` (session 20's, never run on CI
+  before): "terminate called without an active exception", exit -6. Python before 3.14 ends a
+  daemon thread that takes the GIL back during finalization with pthread_exit, a forced unwind
+  on glibc; through pybind11's `gil_scoped_release` destructor (noexcept) it is std::terminate.
+  The bindings' GIL release is `GilRelease` now: such a thread (not the finalizing main thread)
+  is parked instead, as Python 3.14 does; the interrupt poll and the progress line do not take
+  the GIL then either. Not reproducible on Windows (its thread exit does not unwind): CI judges.
+  UBSan: the antisymmetric mirror's `-v` of int32's minimum (VERIFY 22's wrapped value) is
+  unsigned arithmetic now. The Windows wheel job failed a pip download (network).
