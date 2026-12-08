@@ -13046,3 +13046,222 @@ def test_integer_column_sums_are_not_slower_than_numpy():
         a.sum(axis=0)
     theirs = time.perf_counter() - t0
     assert ours < 1.5 * theirs, (ours, theirs)
+
+
+def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_reserved():
+    # VERIFY 313: the disk was reserved in full before the call failed, so other writers
+    # saw a full disk and the error counted 0 bytes free. The free space it names is the
+    # disk's, measured before anything was reserved.
+    import os
+    import re
+
+    def free_bytes(path):
+        st = os.statvfs(path)
+        return st.f_bavail * st.f_frsize
+
+    # A first refusal names the backing directory; the second asks for 1.5x its free space.
+    with pytest.raises(MemoryError) as e:
+        pc.zeros((1 << 26, 1 << 26))  # 32 PB
+    where = os.path.dirname(re.search(r"backing file (\S+?\.pycauset-tmp)", str(e.value)).group(1))
+    n = int(((free_bytes(where) * 1.5) / 8) ** 0.5) + 1
+    with pytest.raises(MemoryError) as e:
+        pc.zeros((n, n))
+    named = re.search(r"(\d+) bytes free", str(e.value))
+    assert named, str(e.value)
+    assert int(named.group(1)) >= 0.5 * free_bytes(where), str(e.value)
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float32", "complex64", "complex128"])
+def test_a_causal_matrix_and_its_views_times_a_single_or_complex_vector_read_the_bits(dt):
+    # VERIFY 315, 316: these vector dtypes had no bit kernel. Complex vectors read C's rows as
+    # complex values (20-40x the float64 product); float32 and complex64 with a view of C wrote
+    # the view out as an n x n matrix (refused at n = 50,000). Now two float64 passes over the
+    # bits, rounded once; NumPy's values (the matrix in the result dtype, PyCauset's rule).
+    from pycauset import _native as nt
+
+    rng = np.random.default_rng(5)
+    n = 257
+    C = pc.causal_matrix(n, seed=4)
+    x = rng.standard_normal(n) + (1j * rng.standard_normal(n) if dt.startswith("complex") else 0)
+    x = x.astype(dt)
+    v = pc.vector(x)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        views = {"C": C, "C.T": C.T, "C + C.T": C + C.T, "C - C.T": C - C.T, "2 * C": 2 * C,
+                 "-2.5 * C.T": -2.5 * C.T, "0.5 * (C - C.T)": 0.5 * (C - C.T)}
+        for name, M in views.items():
+            Mn = to_np(M)
+            for left in (False, True):
+                r = v @ M if left else M @ v
+                trace = nt._debug_last_kernel_trace()
+                plain_bits = dt == "float32" and name in ("C", "C.T")  # the float32 bit kernel
+                assert trace == "cpu.matvec.bit" if plain_bits else trace.endswith("bit_split"), (name, left, trace)
+                got = to_np(r)
+                ref = (x @ Mn if left else Mn @ x)
+                assert got.dtype == np.dtype(dt), (name, got.dtype)
+                tol = 1e-5 if dt != "complex128" else 1e-12
+                np.testing.assert_allclose(got, ref, rtol=tol, atol=tol * np.abs(ref).max(), err_msg=f"{name} {left}")
+
+
+@requires_lazy
+@pytest.mark.timed
+def test_a_causal_matrix_times_a_complex_vector_is_not_slower_than_two_real_products():
+    # VERIFY 316: C @ v of a complex128 v took 20-40x the float64 product.
+    rng = np.random.default_rng(6)
+    n = 6000
+    C = pc.causal_matrix(n, seed=4)
+    xr = pc.vector(rng.standard_normal(n))
+    xc = pc.vector(rng.standard_normal(n) + 1j * rng.standard_normal(n))
+
+    def best(f):
+        f()
+        t = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            f()
+            t.append(time.perf_counter() - t0)
+        return min(t)
+
+    real, cplx = best(lambda: C @ xr), best(lambda: C @ xc)
+    assert cplx <= 5 * real + 0.002, (cplx, real)
+
+
+@pytest.mark.timed
+def test_bits_times_int64_values_past_the_int64_bound_take_the_bit_kernel():
+    # VERIFY 317: C @ v whose bound passes int64 read C's rows as int64 for 128-bit sums (22-84 s
+    # at n = 150,000, the bit kernel 3). Now two int64 bit passes over the halves of v, exact.
+    rng = np.random.default_rng(7)
+    n = 6000
+    C = pc.causal_matrix(n, seed=8)
+    big = rng.integers(-(2**55), 2**55, n)
+    small = pc.vector(rng.integers(-100, 100, n))
+
+    def best(f):
+        f()
+        t = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            f()
+            t.append(time.perf_counter() - t0)
+        return min(t)
+
+    v = pc.vector(big)
+    assert best(lambda: C @ v) <= 4 * best(lambda: C @ small) + 0.003
+    exact = [sum(int(b) for b, s in zip(big, row) if s) for row in to_np(C[:40, :])]
+    assert [int(y) for y in to_np(C @ v)[:40]] == exact
+    with pytest.raises(OverflowError):
+        C @ pc.vector(np.full(n, 2**62, np.int64))
+
+
+def test_bits_times_int64_halves_are_exact_and_raise_past_the_dtype():
+    # VERIFY 317 (values): the two-halves route against exact Python sums, signed and unsigned,
+    # both sides, including -2**63 and results that need uint64.
+    rng = np.random.default_rng(9)
+    n = 150
+    C = pc.causal_matrix(n, seed=10)
+    c = to_np(C).astype(object)
+    for x in (rng.integers(-(2**62), 2**62, n) // n, rng.integers(0, 2**63, n, dtype=np.uint64) // n,
+              np.full(n, 2**62, np.int64) // n * 3, np.full(n, -(2**63), np.int64)):
+        for left in (False, True):
+            M = c.T if left else c
+            ref = [sum(int(a) * int(b) for a, b in zip(row, x)) for row in M]
+            fits = all(-(2**63) <= r < 2**63 for r in ref) or all(0 <= r < 2**64 for r in ref)
+            v = pc.vector(x)
+            if fits:
+                assert [int(y) for y in to_np(v @ C if left else C @ v)] == ref
+            else:
+                with pytest.raises(OverflowError):
+                    v @ C if left else C @ v
+
+
+def test_a_causal_matrix_power_past_int64_is_uint64_on_every_route():
+    # VERIFY 276: a non-negative power whose entries pass int64 came back uint64 from squaring
+    # but raised "does not fit int64" from the capped route (an intermediate square past 64
+    # bits). R1's rule: a non-negative result past int64 is uint64, exact; past uint64 raises.
+    from math import comb
+
+    from pycauset import synthetic
+
+    C = synthetic.chain(70).C
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for k in (29, 30, 33, 40, 41, 68):
+            # paths of k steps from i to j in a chain: comb(j - i - 1, k - 1)
+            top = comb(68, k - 1)
+            if top >= 2**64:
+                with pytest.raises(OverflowError, match="uint64"):
+                    pc.matrix_power(C, k)
+                continue
+            r = pc.matrix_power(C, k)
+            m = to_np(r)
+            assert int(m[0, 69]) == top, k
+            if top > 2**63 - 1:
+                assert r.dtype == "uint64", (k, r.dtype)
+
+
+@requires_lazy
+def test_a_single_or_half_precision_chain_of_factors_does_not_fold_past_its_range():
+    # VERIFY 318: the fold rule judged the range in float64, so a float32 / float16 chain folded
+    # through inf and through values below its normal range, where NumPy's steps give inf or 0.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        a = np.array([[3e38, 1.0]], dtype=np.float32)
+        M = pc.matrix(a)
+        np.testing.assert_array_equal(to_np((2 * M) / 4), (a * 2) / 4)
+        b = np.array([[1e-20]], dtype=np.float32)
+        np.testing.assert_array_equal(to_np((pc.matrix(b) * 1e-30) * 1e30), (b * np.float32(1e-30)) * np.float32(1e30))
+        h = np.array([[-6e-08]], dtype=np.float16)
+        got = to_np(2 * (0.5 * pc.matrix(h)))
+        assert got[0, 0] == 0.0 and np.signbit(got[0, 0])
+        S = pc.matrix(np.array([[3e38, 1.0], [1.0, 2.0]], dtype=np.float32))
+        np.testing.assert_array_equal(to_np((3 * S.T) / 4), (np.float32([[3e38, 1], [1, 2]]).T * 3) / 4)
+
+
+def test_a_factor_carried_through_a_matrix_vector_product_does_not_overflow_on_its_own():
+    # VERIFY 319: (k D) @ v formed D v before the factor: inf where NumPy's k D values times v
+    # are finite (float32 diagonal 3e38; v @ (0.25 A) of a float64 dense 1.5e308).
+    d = np.array([3e38, 1.0], dtype=np.float32)
+    D = pc.diag(pc.vector(d))
+    v = np.array([3.0, 1.0], dtype=np.float32)
+    ref = np.diag(d * np.float32(0.25)) @ v
+    np.testing.assert_allclose(to_np((0.25 * D) @ pc.vector(v)), ref, rtol=1e-6)
+    np.testing.assert_allclose(to_np(pc.vector(v) @ (0.25 * D)), ref, rtol=1e-6)
+    a = np.array([[1.5e308, 0.0], [0.0, 1.0]])
+    w = np.array([3.0, 1.0])
+    np.testing.assert_allclose(to_np(pc.vector(w) @ (0.25 * pc.matrix(a))), w @ (0.25 * a))
+    np.testing.assert_allclose(to_np((0.25 * pc.matrix(a)) @ pc.vector(w)), (0.25 * a) @ w)
+
+
+def test_a_scaled_rectangular_identity_times_a_vector_has_numpys_dtype_and_values():
+    # VERIFY 320, 321: x @ (3 I) of int32 x and a float32 identity was float32 (NumPy float64,
+    # 16777217 * 3 exact); an int16 -I times a uint64 vector raised "no integer dtype holds
+    # both" though the values fit int64.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        x = np.array([16777217, 1, 2], dtype=np.int32)
+        r = pc.vector(x) @ (3 * pc.identity((3, 2), dtype="float32"))
+        ref = x @ (3 * np.eye(3, 2, dtype=np.float32))
+        assert r.dtype == "float64"
+        np.testing.assert_array_equal(to_np(r), ref)
+        u = np.array([1, 2, 3, 4], dtype=np.uint64)
+        r = (-pc.identity((3, 4), dtype="int16")) @ pc.vector(u)
+        assert r.dtype == "int64"
+        np.testing.assert_array_equal(to_np(r), [-1, -2, -3])
+        r = pc.vector(u[:3]) @ (-pc.identity((3, 4), dtype="int16"))
+        np.testing.assert_array_equal(to_np(r), [-1, -2, -3, 0])
+        r = (3 * pc.identity((3, 4), dtype="uint64")) @ pc.vector(np.array([1, -2, 3, 4], dtype=np.int8))
+        np.testing.assert_array_equal(to_np(r), [3, -6, 9])
+
+
+@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+def test_a_python_float_with_half_precision_is_numpys_half_value(dt):
+    # VERIFY 322: float16 [0.1] - 0.1 was -2.4e-05 (the scalar applied in float32); NumPy 2 rounds
+    # a Python float to the array's float16 first: 0.
+    a = np.array([[0.1, 0.3, 7.0]], dtype=np.float16)
+    m = pc.matrix(a)
+    if dt == "complex_float16":
+        m = m.astype("complex_float16")
+    for got, ref in ((m - 0.1, a - 0.1), (0.1 - m, 0.1 - a), (m / 0.1, a / 0.1), (m + 0.1, a + 0.1)):
+        g = to_np(got)
+        np.testing.assert_array_equal(g.real if dt == "complex_float16" else g, ref)

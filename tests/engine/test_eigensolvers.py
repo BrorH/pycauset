@@ -380,7 +380,7 @@ def test_the_real_closure_times_a_complex_vector_reads_the_bits():
         y = to_np(D @ pc.vector(v))
     finally:
         log = pc._native._debug_kernel_log_stop()
-    assert "matvec.real_closure_complex" in log
+    assert "matvec.bit_split" in log
     np.testing.assert_array_equal(y, to_np(D @ pc.vector(v.real)) + 1j * to_np(D @ pc.vector(v.imag)))
     np.testing.assert_allclose(y, d @ v, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(to_np(pc.vector(v) @ D), v @ d, rtol=1e-12, atol=1e-12)

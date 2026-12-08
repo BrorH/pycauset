@@ -277,7 +277,9 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
 - A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
   widened by the value bounds as the value needs; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
   integer matrix raises `OverflowError`, as NumPy 2), a `float` the matrix's float dtype (float64 with an integer matrix), a
-  `complex` the complex of the matrix's precision (complex128 with an integer matrix).
+  `complex` the complex of the matrix's precision (complex128 with an integer matrix). With a
+  float16 / complex_float16 matrix it is rounded to half precision first, as NumPy's, under every
+  operation but `*` (a factor: Lazy Evaluation's last digit): float16 `[0.1] - 0.1` is 0.
 - Division by a Python `int` is float64 (§2.5, as NumPy; `int8 M / np.int8(1)` is float32), and an integer matrix with a NumPy
   scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) follows §7: the
   exact result in int64 when it fits (here), uint64 when non-negative, else `OverflowError`.

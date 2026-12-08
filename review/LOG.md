@@ -4716,3 +4716,30 @@ finds them without a change.
     - 312, fixed: a write into `c.C` left the seed and coordinates standing.
 - **288 fixed**: complex max / min of a transpose holding a nan now returns NumPy's first nan, in row-major order.
 - **280 partly fixed**: integer column sums use a column-block kernel. int8 at 8000^2 takes 0.017 s; it took 0.087 s, and NumPy takes 0.033 s. Integer `x @ A` is still open.
+
+### Round 23, tester C (large sizes): fixes
+- Tester C ran n = 20k-500k (15.6 GB, about RAM) sprinkles, products, element-wise ops,
+  save/load and Ctrl-C, with a sampler of PSI and MemAvailable: no wrong value; the machine
+  stayed responsive (worst 16 MB alloc + touch 87 ms, MemAvailable never below 6 GB).
+- VERIFY 313: an over-sized backing file filled the whole disk for ~0.4 s before failing
+  (`fallocate` reserves blocks as it goes). The free space is now checked first on Linux too.
+- VERIFY 315/316: `bit_split_product`: a causal matrix or a real view of its bits times a
+  float32 / complex vector is two float64 bit-kernel passes (real, imaginary), rounded once.
+  n = 20,000: complex `C @ v` 2-3 s -> 0.01 s; float32 `(2 * C) @ v` 5 s -> 0.012 s;
+  complex64 `(C + C.T) @ v` refused at 50k -> runs. Replaces `real_closure_complex_matvec`.
+- VERIFY 317: bits times int64 values whose bound passes int64 read C's rows as int64 for
+  128-bit sums. Now x = hi 2^32 + lo, two passes of the int64 bit kernel, joined in 128 bits and
+  checked: n = 6,000 18 ms -> 1 ms; n = 20,000 0.03 s whether it overflows or not.
+- Plain `C @ float32 v` keeps its own float32 bit kernel (the split route excludes it).
+- Open: 314 (int64 / complex128 cast views).
+- VERIFY 276: `matrix_power` of a non-negative matrix past int64 is uint64 on both routes
+  (the capped route raised "does not fit int64" where squaring gave uint64).
+- Docs: 269 (`v + w.T` shape), 270 (`qr` signs of rank-deficient input), 271 (with 58).
+- 314 (int64 / complex128 cast views `2**31 * C`, `1j * C`) deferred: new view classes at ~36
+  kernel sites; the physics forms (`0.5j * (C - C.T)`, real k * C) are views already.
+
+### Round 24, tester A (random programs, seeds 2400-2499): 5 findings, 3 wrong values, all fixed
+- 318 fold range in the view's own dtype; 319 a carried factor through a matvec; 320 / 321
+  scaled rectangular identity times a vector (dtype; integer route); 322 float16 weak scalar.
+- So round 24 is not clean either (0 of 2). Wrong values were in float32 / float16 views and
+  scaled identities, the same areas as round 23: the next round should push there again.

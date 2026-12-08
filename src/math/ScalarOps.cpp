@@ -863,8 +863,13 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
     const bool half = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16;
     const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
     if (!half && !single) return std::nullopt;
+    // Half precision under any operation but `*` (a factor, applied in double): the scalar is
+    // NumPy's float16 value. The half kernels applied it in float32 (float16 [0.1] - 0.1 gave
+    // -2.4e-05 for NumPy's 0; round 24, VERIFY 322).
+    const bool to_half = half && op != ScalarOpKind::Mul;
     auto round_part = [&](double x) {
         if (!std::isfinite(x) || x == 0.0) return x;
+        if (to_half) return static_cast<double>(static_cast<float>(float16_t(x)));
         const double big = half ? 65520.0 : static_cast<double>(std::numeric_limits<float>::max());
         if (half ? std::abs(x) >= big : !std::isfinite(static_cast<double>(static_cast<float>(x))))
             return std::copysign(std::numeric_limits<double>::infinity(), x);

@@ -1864,9 +1864,10 @@ inline void add_magnitude(StoredMagnitudes& acc, double x) {
 }
 template <typename T>
 inline void add_magnitude(StoredMagnitudes& acc, const T& v) {
-    if constexpr (std::is_same_v<T, std::complex<double>>) {
-        add_magnitude(acc, v.real());
-        add_magnitude(acc, v.imag());
+    if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>> ||
+                  std::is_same_v<T, complex_half>) {
+        add_magnitude(acc, static_cast<double>(v.real()));
+        add_magnitude(acc, static_cast<double>(v.imag()));
     } else {
         add_magnitude(acc, static_cast<double>(v));
     }
@@ -1897,7 +1898,7 @@ bool bit_view_magnitudes(const MatrixBase& m, StoredMagnitudes& out) {
 
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
-    if (m.is_subview() || (dt != DataType::FLOAT64 && dt != DataType::COMPLEX_FLOAT64)) return std::nullopt;
+    if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
     if (const auto* bv = dynamic_cast<const BitView*>(&m)) {
         if (bv->is_materialized()) return std::nullopt;
         StoredMagnitudes out;
@@ -1917,7 +1918,9 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<StoredMagnitudes> {
         using M = std::decay_t<decltype(typed)>;
         using T = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>) {
+        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>> || std::is_same_v<T, float> ||
+                      std::is_same_v<T, std::complex<float>> || std::is_same_v<T, float16_t> ||
+                      std::is_same_v<T, complex_half>) {
             const Structure st = m.get_structure();
             const uint64_t rows = m.rows(), cols = m.cols();
             if (st == Structure::DIAGONAL || st == Structure::IDENTITY) {
@@ -1956,7 +1959,25 @@ bool view_leaves_range(const MatrixBase& m) {
     if (s->nonfinite && (re == 0.0 || im != 0.0)) return true;  // 0 * inf, or a complex factor's parts
     if (s->hi == 0.0) return false;                      // all zeros
     const double k = re + im, least = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
-    return s->hi * k > std::numeric_limits<double>::max() / 2 || s->lo * least < std::numeric_limits<double>::min();
+    // The range of the view's own dtype: a float32 / float16 view's values are rounded to it on
+    // every read, as NumPy's every step is ((2 * M) / 4 of 3e38 in float32 folded to 1.5e38
+    // where the steps give inf; round 24, VERIFY 318).
+    double top = std::numeric_limits<double>::max(), low = std::numeric_limits<double>::min();
+    switch (m.get_data_type()) {
+        case DataType::FLOAT32:
+        case DataType::COMPLEX_FLOAT32:
+            top = std::numeric_limits<float>::max();
+            low = std::numeric_limits<float>::min();
+            break;
+        case DataType::FLOAT16:
+        case DataType::COMPLEX_FLOAT16:
+            top = 65504.0;
+            low = 6.103515625e-05;  // 2^-14, float16's least normal value
+            break;
+        default:
+            break;
+    }
+    return s->hi * k > top / 2 || s->lo * least < low;
 }
 
 Extremes extremes(const VectorBase& v) {

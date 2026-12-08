@@ -767,16 +767,19 @@ void MemoryMapper::open_file(bool create_new) {
                 // If it fails (e.g. not supported by FS), fallback to ftruncate.
                 // The blocks are reserved, not a sparse size: a sparse file larger than the
                 // disk's free space died with SIGBUS at the first write past it (VERIFY 99).
-                // Linux: fallocate, ftruncate only where the file system has no fallocate,
-                // after a check of the free space; elsewhere that check and ftruncate.
+                // Linux: a check of the free space, then fallocate (ftruncate only where the
+                // file system has no fallocate); elsewhere that check and ftruncate.
                 const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };
 #ifdef __linux__
+                // The free space is checked first: fallocate of more than the disk holds
+                // reserved every free block before it failed, so for a moment any other
+                // writer to that disk got ENOSPC, and the error then counted 0 bytes free.
+                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
                 int rc;
                 do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
                 if (rc != 0) {
                     const int err = errno;
                     if (err != EOPNOTSUPP && err != ENOSYS) size_failed(fd, total_required_size, err);
-                    if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
                     if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
                 }
 #else

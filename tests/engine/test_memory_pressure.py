@@ -158,7 +158,8 @@ def test_new_objects_go_to_files_while_memory_is_short():
     assert _in_file(m)  # above 64 MB: a file while memory is short
     assert not _in_file(small)
     np.testing.assert_array_equal(to_np(m), a)
-    m2 = pc.matrix(a)
+    with _Pressure(0):  # (forced: the machine itself may be short while the suite runs)
+        m2 = pc.matrix(a)
     assert not _in_file(m2)  # memory is fine again: RAM
 
 
@@ -167,6 +168,10 @@ def _start_pause():
     with _NoRam():
         f = pc.zeros((512, 512), dtype=pc.float64)  # a file view keeps the write-behind running
     assert _in_file(f)
+    # From "fine" (forced: the machine itself may be short while the suite runs), so the pause
+    # counted below is this one.
+    native._set_pressure_override(0)
+    _wait_for(lambda: not native._write_behind_throttled(), 3.0)
     native._reset_write_behind_stats()
     native._set_pressure_override(2)
     grow = []

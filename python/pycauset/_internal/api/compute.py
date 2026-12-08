@@ -1734,8 +1734,10 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     """The QR decomposition `a = Q R` (NumPy's `linalg.qr`).
 
     The same factorization as NumPy's (`?geqrf` + `?orgqr`), computed as the LQ of the transposed
-    buffer (`?gelqf` + `?orglq`). R's diagonal is real. For real input Q and R are NumPy's, signs
-    included. For complex input a row of R, with the matching column of Q, can be -1 times
+    buffer (`?gelqf` + `?orglq`). R's diagonal is real. For real input of full rank Q and R are
+    NumPy's, signs included; past a pivot that is 0 to rounding (a rank-deficient matrix, about
+    one in 400 small integer matrices) a row of R and the matching column of Q can be -1 times
+    NumPy's, as either is a factorization. For complex input a row of R, with the matching column of Q, can be -1 times
     NumPy's: where that diagonal entry is real to rounding (the last row of many 2 x 2 Hermitian
     matrices), LAPACK reflects it only if its imaginary part is not exactly 0, and the two routes
     round differently. `Q @ R` is `a` either way. Every dtype, structure and view, in NumPy's LAPACK dtype:
@@ -2033,8 +2035,10 @@ def matrix_power(a: Any, n: int) -> Any:
     numpy.linalg.LinAlgError
         Non-square `a`, or `n < 0` with a singular `a`.
     OverflowError
-        An integer entry of `a^n` does not fit int64 (uint64 for an unsigned `a`). For an `a` with
-        negative entries, also an entry of an intermediate power that does not fit.
+        An integer entry of `a^n` does not fit int64 (uint64 for an unsigned `a`, and for a
+        non-negative `a` such as a causal matrix, whose powers are non-negative: such a result
+        passing int64 is uint64, as Value Bounds says). For an `a` with negative entries, also an
+        entry of an intermediate power that does not fit.
 
     Notes
     -----

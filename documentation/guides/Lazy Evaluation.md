@@ -45,9 +45,12 @@ is computed, as the result is not triangular.
 `A / k` for other `k` is computed element by element: `A * (1/k)` is not the rounded quotient
 (`49 / 49` would be `0.9999999999999999`), and division must give NumPy's values.
 
-Chains fold: `2 * (3 * A)` stores one factor, 6. Products of `C - C.T` with a vector read the
-bits directly (a complex vector as two passes, its real and imaginary parts), so iterative
-eigensolvers (`eigvals_arnoldi`) never build the full matrix.
+Chains fold: `2 * (3 * A)` stores one factor, 6. Products of a causal matrix `C`, `C.T`,
+`C +- C.T` and their real multiples with a vector read the bits directly, so iterative
+eigensolvers (`eigvals_arnoldi`) never build the full matrix. A float32 or complex vector takes
+two float64 passes over the bits (its real and imaginary parts), rounded once to the result
+dtype; a float32 vector with a factor that float32 does not hold (`0.1 * C`) rounds the matrix to
+float32 first, which writes it out.
 
 ### Products
 
@@ -90,13 +93,17 @@ True until the product is computed.
     to 0) is NumPy's rounded value (`float32 [0, inf] * 1e-50` is `[0, nan]`);
   * chains fold only while every step stays in range: `(A * 1e10) * 1e-20` is `A * 1e-10`
     (one rounding instead of two), but when the view being scaled reads inf or a value below
-    the normal range (`A * 1e10` of 1e300 reads inf), or the folded factor itself would
+    the normal range of its own dtype (`A * 1e10` of 1e300 reads inf; float32 `2 * M` of 3e38
+    reads inf), or the folded factor itself would
     overflow or underflow (`(M * 1e300) * 1e10`), the view is written out first, as NumPy's
     steps: `(A * 1e10) * 1e-20` of 1e300 is inf, as in NumPy;
   * for a complex element with an infinite (or nan) component, `A * -1` is a negation
     (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`), and
     `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every
-    other factor is NumPy's complex product.
+    other factor is NumPy's complex product;
+  * a factor carried into a matrix-vector product is applied after the sum; where that sum
+    leaves the result dtype's range on its own (`(0.25 * D) @ v` of 3e38 in float32: inf, or
+    below the normal range), the product is taken again on the view's values, NumPy's.
 
   The folding is deterministic: the same program folds the same way on every run and
   machine. PyCauset's own kernels (element-wise operations, sums along any axis, norms, the

@@ -128,9 +128,11 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
 
 - **Create:** a new file is sized once and reads as zeros. Its blocks are reserved, never a
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
-  past it (VERIFY 99). Linux uses `fallocate`; `ftruncate` is used only where the file system has
-  no `fallocate`, and only after a free-space check (`fstatvfs`). macOS does that check and
-  `ftruncate`; Windows uses `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
+  past it (VERIFY 99). Every platform checks the free space first (`fstatvfs`; Windows
+  `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
+  it failed, so other writers to that disk saw it full for a moment (VERIFY 313). Linux then uses
+  `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
+  `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData`, which skipped the zeroing,
   exposed stale disk contents and is gone, review 3.5 C-9.) A new file that fits in RAM is
   pre-faulted (`MAP_POPULATE` / a prefetch).
