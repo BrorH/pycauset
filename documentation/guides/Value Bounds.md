@@ -68,7 +68,9 @@ default, so they show the later calls. `pc.max` and `pc.min` are timed as the pa
 * `-A` of an unsigned matrix with a non-zero element is signed; NumPy wraps.
 * `uint64` combined with a signed integer is computed exactly in `int64` or `uint64`; NumPy gives
   `float64`, which rounds above 2^53. In a product (`@`, `dot`), uint64 values of 2^63 or more
-  with a signed operand raise `OverflowError` (convert one operand first, e.g. to `float64`).
+  with a signed operand raise `OverflowError` (convert one operand first, e.g. to `float64`),
+  except with a square identity of an integer factor, whose product is `*` by that factor
+  (`(-1 * identity(2, int8)) @ uint64 [2**63, 1]` is int64 `[-2**63, -1]`).
 * `C @ C` of a causal matrix counts paths, at most n - 2, so it is `int8` for n <= 129, `int16` up
   to 32,769 and `int32` beyond (half the memory of int32 for typical sizes). Other `bool @ bool`
   products count into `int32`. `bool + bool` and `bool - bool` are `int8` (values in [-1, 2]), and

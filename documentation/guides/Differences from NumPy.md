@@ -26,7 +26,10 @@ System]]. Every block runs as written.
   uses `int64` (`uint64`). Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
 * **`float32` with `float64` stays `float32`**, and `complex64` with `float64`, or `complex128`
   with `float32`, is `complex64`, with a `PyCausetDTypeWarning`; NumPy widens (`complex128`). The same for a NumPy `float32` scalar:
-  `float64 M * np.float32(2)` is `float32`. Half precision (`float16`, `complex_float16`) with a
+  `float64 M * np.float32(2)` is `float32`. A NumPy `float64` / `complex128` scalar with a
+  `float32` / `complex64` operand is likewise rounded to it first, then the arithmetic runs in
+  single precision: `float32 M / np.float64(3.4028238e38)` divides by `inf` (0), where NumPy's
+  float64 result is a finite float32 value. Comparisons are exact (the scalar is not rounded). Half precision (`float16`, `complex_float16`) with a
   wider float widens, as in NumPy.
 * **Integer / integer of 8 or 16 bits is `float32`** (which holds both operands exactly); NumPy
   gives `float64`. With a 32 or 64-bit integer, or a Python `int`, it is `float64`,

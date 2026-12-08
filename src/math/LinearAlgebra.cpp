@@ -3465,6 +3465,18 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         // bound is non-negative, else int64, where the exact accumulation raises past 64 bits.
         // Only when both operands' values fit the chosen type (a conversion must not wrap them);
         // otherwise the TypeError below (NumPy computes in float64).
+        // A square identity with an exact integer factor first: f X element by element, each
+        // element one term, exact as `*` is (DType System §7; (-1 * identity(2, int8)) @ uint64
+        // [2**63, 1] raised though [-2**63, -1] fits int64; round 31, VERIFY 367).
+        if (saveas.empty())
+            for (const bool left : {true, false}) {
+                const MatrixBase& id = left ? a : b;
+                const MatrixBase& x = left ? b : a;
+                if (id.get_structure() != Structure::IDENTITY || id.rows() != id.cols() || id.is_subview()) continue;
+                const std::complex<double> f = identity_factor(id);
+                if (scalar::is_exact_int_factor(f))
+                    return scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
+            }
         const auto ra = int_range(a), rb = int_range(b);
         if (ra && rb && a.cols() > 0) {
             const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
@@ -3476,8 +3488,9 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             // computes in int64; such values raise OverflowError). It was the dtype rule's
             // ValueError "no integer dtype holds both" (VERIFY 267).
             throw std::overflow_error(
-                "matmul: uint64 values of 2**63 or more with a signed integer operand do not fit int64, in which "
-                "PyCauset computes uint64; convert one operand first (e.g. to float64)");
+                "matmul: a uint64 operand with values of 2**63 or more and a signed integer operand: PyCauset "
+                "computes their product in int64, which does not hold those values; convert one operand first "
+                "(e.g. to float64)");
         }
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;

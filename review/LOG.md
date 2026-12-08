@@ -4878,3 +4878,9 @@ finds them without a change.
   maintainer's session 11 decision, now on its page), 366 (docs). The 363 rule matches the dense route bit for bit for eig / eigh / lu / qr /
   cholesky; solve gives NumPy's b / d (PyCauset's dense route multiplied by 1 / d); svd gives
   exact zeros where LAPACK's divide and conquer leaves ~3e-16. Round 30: not clean (0 of 2).
+- Round 31 tester A (fuzzer seeds 3600-3699, df34a53): one wrong result (367: a scaled
+  identity with uint64 from 2**63 and a signed operand raised, though the product is the
+  element-wise `*` the docs promise), fixed; one documented rule written down for NumPy
+  scalars (368). Everything else in its list (scalars of every kind both sides, integer
+  reductions near 2**64, lazy C @ C reads, astype, writes, save / load of 455 views) clean.
+  Round 31 is not clean (0 of 2).

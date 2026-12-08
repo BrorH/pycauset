@@ -1025,7 +1025,7 @@ def test_F130_signed_uint64_error_names_the_dtypes():
     # past int64 and a signed operand raises R1's uint64 OverflowError (VERIFY 267).
     neg = pc.matrix(np.full((2, 2), -1, np.int8))
     big = pc.matrix(np.full((2, 2), 2**63 + 5, np.uint64))
-    with pytest.raises(OverflowError, match="uint64 values of 2"):
+    with pytest.raises(OverflowError, match="uint64 operand with values of 2"):
         neg @ big
 
 
@@ -13781,3 +13781,21 @@ def test_qr_of_a_full_rank_matrix_has_numpys_signs_where_a_pivot_is_exactly_zero
         x = rng.integers(0, 2, (rng.integers(1, 6), rng.integers(1, 6))).astype(float)
         np.testing.assert_allclose(np.asarray(pc.qr(pc.matrix(x), "r")), np.linalg.qr(x, "r"), atol=1e-12)
 
+
+
+def test_a_scaled_identity_times_uint64_from_2_63_is_the_scalar_product():
+    # VERIFY 367: (-1 * identity(2, int8)) @ uint64 [2**63, 1] raised OverflowError ("uint64
+    # values of 2**63 or more with a signed integer operand"), though the product is -1 * v,
+    # [-2**63, -1] in int64, and the docs call identity products exact as `*` is (round 31 A).
+    v = pc.vector(np.array([2**63, 1], dtype=np.uint64))
+    n_id = pc.identity(2, dtype="int8") * -1
+    for r in (n_id @ v, v @ n_id):
+        assert r.dtype == "int64" and to_np(r).tolist() == [-2**63, -1]
+    w = pc.vector(np.array([-5, 7], dtype=np.int64))
+    r = (pc.identity(2, dtype="uint64") * 3) @ w
+    assert r.dtype == "int64" and to_np(r).tolist() == [-15, 21]
+    m = pc.matrix(np.array([[2**63, 1], [3, 2**64 - 1]], dtype=np.uint64))
+    with pytest.raises(OverflowError):  # -(2**64 - 1) fits no 64-bit dtype
+        n_id @ m
+    with pytest.raises(OverflowError, match="uint64 operand with values of 2"):
+        pc.matrix(np.array([[1, -1]], dtype=np.int64)) @ m
