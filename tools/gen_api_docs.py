@@ -90,7 +90,10 @@ def render(name: str, fn: object) -> str:
     documented = [h.split(":")[0].strip() for h, _ in entries(sec.get("Parameters", ""))]
     if documented != names:
         raise ValueError(f"pycauset.{name}: Parameters {documented} do not match the signature {names}")
-    out = [MARKER, f"# pycauset.{name}", "", "```python", sig, "```", "", summary, ""]
+    # Front matter first: the search ranks a function's own page above the pages mentioning it,
+    # so its exact name and Enter open it.
+    out = ["---", "search:", "  boost: 10", "---", MARKER, f"# pycauset.{name}", "", "```python", sig, "```", "",
+           summary, ""]
     for title in ("Parameters", "Returns", "Raises"):
         if title not in sec:
             continue

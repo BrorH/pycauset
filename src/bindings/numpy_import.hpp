@@ -100,30 +100,8 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
     maybe_warn_float_underpromotion(op_name, op, a.get_data_type(), b.get_data_type());
 }
 
-inline void maybe_warn_bit_promotes_to_int32(const char* op_name, promotion::BinaryOp op, DataType da, DataType db) {
-    if (!(da == DataType::BIT && db == DataType::BIT)) {
-        return;
-    }
-
-    const auto decision = promotion::resolve(op, da, db);
-    if (!is_int_dtype(decision.result_dtype)) {
-        return;
-    }
-
-    std::string message;
-    message.reserve(256);
-    message += "pycauset ";
-    message += op_name;
-    // The integer dtype is the value bounds' (C @ C is int8 / int16 / int32 by n): the warning
-    // says what differs from NumPy, not a dtype it may not be (it claimed int32).
-    message += ": bit operands are counted in an integer dtype (NumPy keeps bool, where True + True is True).";
-
-    bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
-}
-
 inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
     maybe_warn_float_underpromotion(name, op, da, db);
-    maybe_warn_bit_promotes_to_int32(name, op, da, db);
 }
 
 // vector @ matrix, the one binding path: the vector classes' `__matmul__` and the matrix

@@ -47,16 +47,29 @@ void python_progress(double fraction, double elapsed, double remaining, bool don
     PySys_WriteStderr("%s", line);
     if (!held) PyGILState_Release(st);
 }
+
+void python_notice(const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    PySys_WriteStderr("\n%s\n", text);
+    if (!held) PyGILState_Release(st);
+}
 }  // namespace
 
 PYBIND11_MODULE(_pycauset, m) {
     g_main_thread_ident = py::module_::import("threading").attr("main_thread")().attr("ident").cast<unsigned long>();
     pycauset::core::set_interrupt_poll(&python_interrupt_pending);
     pycauset::core::set_progress_report(&python_progress);
+    pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
     m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
           "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
+    m.def("_set_long_call_inline_below", [](double s) { pycauset::core::set_long_call_inline_below(s); },
+          py::arg("seconds"),
+          "Internal (tests): LAPACK calls estimated under this many seconds run without the watching thread (default 1).");
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).

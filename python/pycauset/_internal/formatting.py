@@ -1,90 +1,95 @@
+"""How matrices and vectors print: NumPy's own printer on the values NumPy would show.
+
+`str(x)` is what `print(np.asarray(x))` prints and `repr(x)` reads like NumPy's array repr with
+the class in front (`DiagonalMatrix([[1., 0.], [0., 2.]])`), under NumPy's print options
+(`np.set_printoptions`: threshold, edgeitems, precision). A large object is not exported: only
+the elements NumPy's summary shows (`edgeitems` at each end of each axis) are read, so printing
+a file-backed matrix of any size reads a few dozen elements. A lazy float or complex product not
+computed yet (`A @ B`) is never computed by printing: its shown columns come from one product
+with a thin selector matrix (two thin products, Lazy Evaluation), as reading an element of it
+would compute the whole product.
+"""
 from __future__ import annotations
 
 from typing import Any
 
 _np: Any | None = None
-_EDGE_ITEMS: int = 4
+
+# NumPy dtypes that show PyCauset's half-precision complex values.
+_DISPLAY_DTYPE = {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}
 
 
-def configure(*, np_module: Any | None, edge_items: int = 4) -> None:
-    global _np, _EDGE_ITEMS
+def configure(*, np_module: Any | None) -> None:
+    global _np
     _np = np_module
-    _EDGE_ITEMS = int(edge_items)
 
 
-def _edge_indices(length: int) -> tuple[list[int], list[int], bool]:
-    if length <= _EDGE_ITEMS * 2:
-        return list(range(length)), [], False
-    head = list(range(_EDGE_ITEMS))
-    tail = list(range(length - _EDGE_ITEMS, length))
-    return head, tail, True
+def _display_dtype(x: Any) -> str:
+    d = str(x.dtype)
+    return _DISPLAY_DTYPE.get(d, d)
 
 
-def _format_value(value: Any) -> str:
-    if isinstance(value, _np.generic):
-        value = value.item()
-    if isinstance(value, bool):
-        return "1" if value else "0"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return f"{value:g}"
-    return str(value)
+def _picks(length: int, edge: int) -> list[int]:
+    """The indices NumPy's summary shows on one axis, with one stand-in for the hidden middle
+    (NumPy summarises an axis longer than 2 * edgeitems and never shows its middle)."""
+    if length > 2 * edge:
+        return list(range(edge)) + [edge] + list(range(length - edge, length))
+    return list(range(length))
 
 
-def _format_matrix_row(
-    matrix: Any,
-    row_index: int,
-    col_head: list[int],
-    col_tail: list[int],
-    truncated: bool,
-) -> str:
-    # `get` returns the value with every view applied (factor, transpose, conjugation): it was
-    # multiplied by the factor a second time, as a complex number.
-    entries: list[str] = [_format_value(matrix.get(row_index, col)) for col in col_head]
-    if truncated:
-        entries.append("...")
-    entries.extend(_format_value(matrix.get(row_index, col)) for col in col_tail)
-    return " ".join(entries)
+def _shown_values(x: Any) -> tuple[Any, bool]:
+    """A small NumPy array holding the elements NumPy would show of x, and whether NumPy's summary
+    applies (x has more elements than the print threshold)."""
+    np = _np
+    opts = np.get_printoptions()
+    shape = tuple(int(s) for s in x.shape)
+    size = 1
+    for s in shape:
+        size *= s
+    if size <= opts["threshold"]:
+        return np.asarray(x), False
+    edge = int(opts["edgeitems"])
+    dt = _display_dtype(x)
+    if len(shape) == 1:
+        idx = _picks(shape[0], edge)
+        return np.array([x[i] for i in idx], dtype=dt), True
+    rows, cols = _picks(shape[0], edge), _picks(shape[1], edge)
+    if getattr(x, "ndim", 2) == 2 and not hasattr(x, "_pending"):  # a transposed vector, (1, n)
+        return np.array([[x[0, j] for j in cols]], dtype=dt), True
+    if x._pending and np.dtype(dt).kind in "fc":
+        # The shown columns as one product with a selector: A @ (B @ S), never the n x n product.
+        from .. import matrix as _matrix
+
+        sel = np.zeros((shape[1], len(cols)), dtype=dt)
+        sel[cols, range(len(cols))] = 1
+        part = np.asarray(x @ _matrix(sel))
+        return np.asarray(part[rows, :], dtype=dt), True
+    return np.array([[x[i, j] for j in cols] for i in rows], dtype=dt), True
 
 
-def matrix_str(self: Any) -> str:
-    if hasattr(self, "rows") and hasattr(self, "cols"):
-        rows = self.rows()
-        cols = self.cols()
-    else:
-        raise TypeError("matrix_str requires rows()/cols()")
+def _formatted(x: Any, separator: str, prefix: str) -> str:
+    np = _np
+    values, summarised = _shown_values(x)
+    opts = {"threshold": values.size - 1} if summarised else {}
+    with np.printoptions(**opts):
+        return np.array2string(values, separator=separator, prefix=prefix)
 
-    info = [f"shape=({rows}, {cols})"]
 
-    if hasattr(self, "seed") and self.seed != 0:
-        info.append(f"seed={self.seed}")
+def array_str(x: Any) -> str:
+    """What NumPy prints for the same values: print(x) == print(np.asarray(x))."""
+    return _formatted(x, " ", "")
 
-    header = f"{self.__class__.__name__}({', '.join(info)})"
 
-    if rows == 0 or cols == 0:
-        return header + "\n[]"
-
-    row_head, row_tail, rows_truncated = _edge_indices(rows)
-    col_head, col_tail, cols_truncated = _edge_indices(cols)
-
-    lines = [header, "["]
-    for row_index in row_head:
-        row_repr = _format_matrix_row(self, row_index, col_head, col_tail, cols_truncated)
-        lines.append(f" [{row_repr}]")
-    if rows_truncated:
-        lines.append(" ...")
-    for row_index in row_tail:
-        row_repr = _format_matrix_row(self, row_index, col_head, col_tail, cols_truncated)
-        lines.append(f" [{row_repr}]")
-    lines.append("]")
-    return "\n".join(lines)
+def array_repr(x: Any) -> str:
+    """NumPy's array repr with the class: DenseVector([1., 2.], dtype=float32)."""
+    name = type(x).__name__
+    body = _formatted(x, ", ", name + "(")
+    return f"{name}({body}, dtype={x.dtype})"
 
 
 class MatrixMixin:
     def __str__(self) -> str:
-        return matrix_str(self)
+        return array_str(self)
 
     def __repr__(self) -> str:
-        shape = getattr(self, "shape", None)
-        return f"<{self.__class__.__name__} shape={shape} dtype={getattr(self, 'dtype', None)}>"
+        return array_repr(self)

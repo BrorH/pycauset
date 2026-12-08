@@ -140,8 +140,6 @@ Policy notes:
 
 ## Current implemented warnings
 
-- bit + bit / bit - bit / bit @ bit count in an integer dtype (`PyCausetDTypeWarning`; NumPy keeps
-  bool): int8 for + and -, the value bounds' int8 / int16 / int32 for `C @ C`
 - a float or complex result narrower than one of its float / complex operands (`float32` with
   `float64`, `complex64` with `complex128` or `float64`; half precision with a wider float
   widens, so nothing to warn):

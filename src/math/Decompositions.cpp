@@ -645,6 +645,48 @@ static void require_skew(const MatrixBase& a, const char* op) {
                                     "differ past 2**53, where float64 rounds them equal)");
 }
 
+// The Pauli-Jordan operator iD = i a (C - C^T) is complex but i times a real matrix, which the
+// iterative and skew solvers take (half the memory; their kernels read real values). For a
+// complex closure whose every value is i times a real one (decided from its constants and view,
+// exactly), the real closure B with the same bits and iD = i B; null otherwise. Its eigenpairs
+// are B's with the eigenvalues times i (the maintainer: top-k must work on iD).
+static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a) {
+    if (a.is_subview() || a.rows() != a.cols()) return nullptr;
+    const auto* c = dynamic_cast<const BitClosure<std::complex<double>>*>(&a);
+    if (!c || c->is_materialized()) {
+        // A stored complex antisymmetric matrix (iD computed, or built from values) whose every
+        // real part is exactly 0: its imaginary parts as a real antisymmetric matrix (read once).
+        if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
+        const uint64_t n = a.rows();
+        auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t j = i + 1; j < n; ++j) {
+                const std::complex<double> z = a.get_element_as_complex(i, j);
+                if (z.real() != 0.0 || !std::isfinite(z.imag())) return nullptr;
+                b->set(i, j, z.imag());
+            }
+        return b;
+    }
+    const std::complex<double> one = view_value(c->one(), a.get_scalar(), a.is_conjugated());
+    const std::complex<double> zero = view_value(c->zero(), a.get_scalar(), a.is_conjugated());
+    if (one.real() != 0.0 || zero != std::complex<double>(0.0, 0.0) || !std::isfinite(one.imag())) return nullptr;
+    // A transposed antisymmetric closure is its negative (C - C^T)^T = -(C - C^T).
+    const double unit = (a.is_transposed() && c->sign() < 0) ? -one.imag() : one.imag();
+    return std::make_unique<BitClosure<double>>(a.rows(), c->bits().shared_mapper(), c->sign(), unit, 0.0);
+}
+
+// i w as a complex128 vector (the eigenvalues of iD = i B from B's).
+static std::unique_ptr<VectorBase> times_i(const VectorBase& w, const std::string& result_file) {
+    const uint64_t k = w.size();
+    std::vector<std::complex<double>> x(k);
+    if (k && !read_rows(*as_row_matrix(w), 0, 1, x.data()))
+        for (uint64_t i = 0; i < k; ++i) x[i] = w.get_element_as_complex(i);
+    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
+    auto& d = dynamic_cast<DenseVector<std::complex<double>>&>(*out);
+    for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
+    return out;
+}
+
 // The k eigenvalues of largest magnitude, through matrix-vector products only (CpuSolver::
 // eigvals_arnoldi). Structure rule there, next to the result order it shares: a triangular,
 // diagonal or identity matrix (no window, every element finite) gives its diagonal entries,
@@ -666,6 +708,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
+    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol, ""), result_file);
     require_real(a, "eigvals_arnoldi");
 
     // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
@@ -691,6 +734,8 @@ std::unique_ptr<VectorBase> eigvals_skew(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_skew: matrix must be square");
     }
+    if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC)
+        return times_i(*eigvals_skew(*b, k, ""), result_file);
     require_real(a, "eigvals_skew");
     require_skew(a, "eigvals_skew");
 
@@ -711,6 +756,10 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     }
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eig_skew: matrix must be square");
+    }
+    if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
+        auto wv = eig_skew(*b, k, result_file);
+        return std::make_pair(times_i(*wv.first, result_file.empty() ? "" : result_file + "_vals"), std::move(wv.second));
     }
     require_real(a, "eig_skew");
     require_skew(a, "eig_skew");

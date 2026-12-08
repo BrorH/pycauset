@@ -100,7 +100,7 @@ def test_F016_export_guard_is_by_size_only(tmp_path):
 def test_vector_indexing_and_repr():
     v = pc.vector(np.arange(4.0))
     assert v[-1] == 3.0 and v[0] == 0.0
-    assert repr(v) == "<DenseVector shape=(4,) dtype=float64 transposed=False>"
+    assert repr(v) == "DenseVector([0., 1., 2., 3.], dtype=float64)"
 
 
 def test_column_times_row_vector_is_outer():
@@ -187,7 +187,8 @@ def test_vector_element_types(data):
 
 def test_transposed_vector_repr_and_str():
     v = pc.vector(np.arange(3.0)).T
-    assert repr(v) == str(v) == "<DenseVector shape=(1, 3) dtype=float64 transposed=True>"
+    assert repr(v) == "DenseVector([[0., 1., 2.]], dtype=float64)"  # NumPy's (1, 3)
+    assert str(v) == str(np.arange(3.0)[None, :])
 
 
 def test_matvec_promotion_with_an_integer_side():

@@ -189,7 +189,11 @@ deleted). PyCauset's own loops stop when each thread finishes its current piece 
 about 1/16 of the call's time: under a second for most calls, 2-4 s in a 30 s `C @ C`
 (n = 40,000). A LAPACK call cannot be stopped inside, so
 `svd`, `lstsq`, `pinv`, `qr`, `eig`, `eigvals`, `solve` and the other decompositions raise the
-`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s);
+`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s).
+The eigensolvers (`eigh`, `eigvalsh`, `eig`, `eigvals`) show the progress line below for theirs,
+with an estimate of the time left (the routine timed on a quarter-size problem the first time,
+then on its own last call), and on Ctrl-C say at once that the call stops when the routine ends
+and in about how long;
 a dense float or complex `A @ B` likewise when its BLAS product ends. And a call whose main loop runs longer than 5 seconds shows one updating line on
 stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
 or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.

@@ -347,6 +347,15 @@ class CausalSet:
 
     # --- causal structure ---
 
+    def pauli_jordan(self, d: int | None = None, density: float | None = None):
+        """The Pauli-Jordan matrix iΔ of this set, a lazy complex128 view over the bits of C (2D) or
+        of the links (4D); `pycauset.pauli_jordan` has the details. `d` defaults to the
+        spacetime's dimension, `density` to this set's."""
+        from ._internal.api.construct import _pauli_jordan_of
+
+        d = self._spacetime.dimension() if d is None else int(d)
+        return _pauli_jordan_of(self._matrix, d, self.density if density is None else density, self.links)
+
     def links(self):
         """Transitive reduction (Hasse / link matrix): ``L = C & ~(C @ C > 0)``, the pairs
         ``i \u227a j`` with nothing between them, a bool ``TriangularMatrix`` (packed bits, like

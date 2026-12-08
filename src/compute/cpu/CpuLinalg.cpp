@@ -11,6 +11,9 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -19,6 +22,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -87,6 +91,54 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
     else return LAPACKE_zheevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
 }
 
+// Seconds a cubic LAPACK routine is expected to take at size n on this machine: the routine
+// timed once a process (per routine, dtype and job) on a matrix of a quarter of the size (500 to
+// 2000: about 1/64 of the call's own time), scaled by n^3. A rough figure (500 x 500 used 20
+// threads too poorly: 4x too long at n = 4000), for the progress line of long calls;
+// sizes below 1500 are not estimated (0: long_call runs them inline). `time_small(n0)` runs the
+// routine at n0 and returns its seconds.
+template <typename TimeSmall>
+double cubic_estimate(std::atomic<double>& per_n3, lapack_int n, TimeSmall time_small) {
+    if (n < 1500) return 0.0;
+    double c = per_n3.load(std::memory_order_relaxed);
+    if (c <= 0.0) {
+        const lapack_int n0 = std::clamp<lapack_int>(n / 4, 500, 2000);
+        c = time_small(n0) / (static_cast<double>(n0) * n0 * n0);
+        per_n3.store(c, std::memory_order_relaxed);
+    }
+    const double nd = static_cast<double>(n);
+    return c * nd * nd * nd;
+}
+
+// A deterministic n0 x n0 test matrix (Hermitian when `hermitian`), for cubic_estimate.
+template <typename T>
+std::vector<T> sample_matrix(lapack_int n0, bool hermitian) {
+    std::vector<T> a(static_cast<size_t>(n0) * n0);
+    for (lapack_int i = 0; i < n0; ++i)
+        for (lapack_int j = 0; j < n0; ++j) {
+            const double x = std::sin(0.37 * (i + 1) * (j + 2) + (hermitian ? 0.11 * (i + j) : 0.0));
+            if constexpr (is_complex_v<T>) a[static_cast<size_t>(i) * n0 + j] = T(x, hermitian ? 0.0 : 0.5 * x);
+            else a[static_cast<size_t>(i) * n0 + j] = T(x);
+        }
+    return a;
+}
+
+// After a long call: its own time per n^3 replaces the estimate's (a call at its full size
+// uses the machine as the next ones will).
+inline void learn_cubic(std::atomic<double>& per_n3, lapack_int n, double seconds) {
+    if (n >= 1500) {
+        const double nd = static_cast<double>(n);
+        per_n3.store(seconds / (nd * nd * nd), std::memory_order_relaxed);
+    }
+}
+
+template <typename F>
+double seconds_of(F f) {
+    const auto t0 = std::chrono::steady_clock::now();
+    f();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
 // dst (row-major n x n) = src read column-major, conjugated for complex T: the eigenvectors
 // of A from those of A^T. Blocked for cache use.
 template <typename T>
@@ -112,7 +164,19 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w, "eigh");
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
-    const lapack_int info = heevd<T>(v ? 'V' : 'N', n, a.data(), wv.data());
+    // One LAPACK call: minutes at n = 10^4 on a laptop. On a thread of its own, with a progress
+    // line and Ctrl-C's notice (core::long_call).
+    static std::atomic<double> per_n3[2];
+    const char job = v ? 'V' : 'N';
+    const double est = cubic_estimate(per_n3[v ? 1 : 0], n, [job](lapack_int n0) {
+        auto s = sample_matrix<T>(n0, true);
+        std::vector<real_of_t<T>> sw(static_cast<size_t>(n0));
+        return seconds_of([&] { (void)heevd<T>(job, n0, s.data(), sw.data()); });
+    });
+    lapack_int info = 0;
+    learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
+        core::long_call(v ? "eigh" : "eigvalsh", est, [&] { info = heevd<T>(job, n, a.data(), wv.data()); });
+    }));
     // NumPy's LinAlgError and message (it was RuntimeError; a NaN or infinity can stop ?heevd
     // converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
@@ -125,6 +189,19 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
 }
 
 // --- General eigen decomposition (?geev), right eigenvectors.
+// One ?geev call, row-major: complex T fills w (wi unused); real T fills wr, wi.
+template <typename T>
+lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_int ldvr) {
+    if constexpr (std::is_same_v<T, std::complex<float>>)
+        return LAPACKE_cgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, nullptr, 1, vr, ldvr);
+    else if constexpr (std::is_same_v<T, std::complex<double>>)
+        return LAPACKE_zgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, nullptr, 1, vr, ldvr);
+    else if constexpr (std::is_same_v<T, float>)
+        return LAPACKE_sgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
+    else
+        return LAPACKE_dgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
+}
+
 template <typename T>
 bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
@@ -139,21 +216,32 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     lapack_int info = 0;
     require_finite(a.data(), a.size(), "Array must not contain infs or NaNs");  // NumPy's eig message
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
+    static std::atomic<double> per_n3[2];
+    const double est = cubic_estimate(per_n3[v ? 1 : 0], n, [jobvr](lapack_int n0) {
+        auto s = sample_matrix<T>(n0, false);
+        std::vector<T> svr(jobvr == 'V' ? static_cast<size_t>(n0) * n0 : 1);
+        if constexpr (is_complex_v<T>) {
+            std::vector<T> sw(static_cast<size_t>(n0));
+            return seconds_of([&] { (void)geev_call<T>(jobvr, n0, s.data(), sw.data(), nullptr, svr.data(), jobvr == 'V' ? n0 : 1); });
+        } else {
+            std::vector<T> swr(static_cast<size_t>(n0)), swi(static_cast<size_t>(n0));
+            return seconds_of([&] { (void)geev_call<T>(jobvr, n0, s.data(), swr.data(), swi.data(), svr.data(), jobvr == 'V' ? n0 : 1); });
+        }
+    });
+    const char* what = v ? "eig" : "eigvals";
     if constexpr (is_complex_v<T>) {
-        if constexpr (std::is_same_v<T, std::complex<float>>)
-            info = LAPACKE_cgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a.data(), n, wv.data(), nullptr, 1, vr.data(), ldvr);
-        else
-            info = LAPACKE_zgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a.data(), n, wv.data(), nullptr, 1, vr.data(), ldvr);
+        learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
+            core::long_call(what, est, [&] { info = geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
+        }));
         if (v) {
             auto& vm = out_matrix<C>(*v, "eig");
             std::copy(vr.begin(), vr.end(), vm.data());
         }
     } else {
         std::vector<T> wr(n), wi(n);
-        if constexpr (std::is_same_v<T, float>)
-            info = LAPACKE_sgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a.data(), n, wr.data(), wi.data(), nullptr, 1, vr.data(), ldvr);
-        else
-            info = LAPACKE_dgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a.data(), n, wr.data(), wi.data(), nullptr, 1, vr.data(), ldvr);
+        learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
+            core::long_call(what, est, [&] { info = geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
+        }));
         C* wp = wv.data();
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
         if (v) {

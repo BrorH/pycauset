@@ -39,10 +39,15 @@ def test_float_underpromotion_warns_every_call_and_returns_float32():
         np.testing.assert_array_equal(np.asarray(c), np.diag([2.0, 3.0]).astype(np.float32))
 
 
-def test_bit_arithmetic_warns_and_counts():
+def test_bit_arithmetic_counts_without_a_warning():
+    # The maintainer (2026-12-08): the warning that bits are counted fired on every Pauli-Jordan
+    # expression 0.5j * (C - C.T) and on C @ C, and helped no one (NumPy's bool - bool raises).
     a = pc.matrix(np.ones((2, 2), dtype=bool))
     out, w = _caught(lambda: a + a)
-    assert _of(w, pc.PyCausetDTypeWarning, "bit operands are counted in an integer dtype")
+    C = pc.causet(n=20, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1).C
+    _, w2 = _caught(lambda: (0.5j * (C - C.T), C @ C, pc.vector(np.ones(3, bool)) + pc.vector(np.ones(3, bool)),
+                             pc.matrix_power(C, 3)))
+    assert not _of(w + w2, pc.PyCausetDTypeWarning, "")
     assert out.dtype == "int8"  # bool + bool is in [0, 2] (PLAN F1.4b, session 12; int32 before)
     np.testing.assert_array_equal(np.asarray(out), np.full((2, 2), 2))
 

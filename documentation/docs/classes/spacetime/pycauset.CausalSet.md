@@ -94,6 +94,18 @@ there is no sprinkling to regenerate them from, so this raises `ValueError` (and
 `plot_embedding` and `plot_hasse`; `plot_causal_matrix` works). A loaded causal set keeps what it
 had when saved.
 
+### pauli_jordan
+
+```py
+def pauli_jordan(self, d=None, density=None) -> AntiSymmetricMatrix
+```
+
+The Pauli-Jordan matrix iΔ of this set: `0.5j * (C - C.T)` in 2D, `1j * a * (L - L.T)` with
+`a = sqrt(density) / (2 pi sqrt(6))` in 4D, a lazy complex128 view over the bits. `d` defaults to
+the spacetime's dimension, `density` to the set's. The same as
+[[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]; the
+[[guides/Pauli-Jordan|Pauli-Jordan]] guide shows its spectrum.
+
 ### links
 
 ```py

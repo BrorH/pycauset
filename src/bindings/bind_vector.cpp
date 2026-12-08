@@ -476,11 +476,6 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
         const VectorBase& x = reflected ? *b : a;
         const VectorBase& y = reflected ? a : *b;
         maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), x.get_data_type(), y.get_data_type());
-        if (op == Arith::Add || op == Arith::Sub) {
-            maybe_warn_bit_promotes_to_int32(op == Arith::Add ? "add" : "subtract",
-                                             op == Arith::Add ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
-                                             x.get_data_type(), y.get_data_type());
-        }
         const VectorBinaryOp vop = op == Arith::Add ? VectorBinaryOp::Add
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
                                  : op == Arith::Mul ? VectorBinaryOp::Mul : VectorBinaryOp::Div;

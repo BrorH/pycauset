@@ -1,3 +1,7 @@
+---
+search:
+  boost: 10
+---
 <!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
 # pycauset.bitwise_or
 

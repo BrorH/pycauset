@@ -251,15 +251,12 @@ py::object export_numpy(const MatrixBase& mat) {
 // operands all come here. The warnings are advisory and never change the result.
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    maybe_warn_bit_promotes_to_int32("matmul", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
     return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b, ""); }).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::MatrixVectorMultiply, a.get_data_type(),
                                     v.get_data_type());
-    maybe_warn_bit_promotes_to_int32("matmul", promotion::BinaryOp::MatrixVectorMultiply, a.get_data_type(),
-                                     v.get_data_type());
     return std::shared_ptr<VectorBase>(without_gil({&a, &v}, [&] { return pycauset::matrix_vector_multiply(a, v); }).release());
 }
 
@@ -297,10 +294,6 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const MatrixBase& x = reflected ? *b : a;
     const MatrixBase& y = reflected ? a : *b;
     maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), x, y);
-    if (op == Arith::Add)
-        maybe_warn_bit_promotes_to_int32("add", promotion::BinaryOp::Add, x.get_data_type(), y.get_data_type());
-    if (op == Arith::Sub)
-        maybe_warn_bit_promotes_to_int32("subtract", promotion::BinaryOp::Subtract, x.get_data_type(), y.get_data_type());
     const uint64_t elements = std::max(x.rows() * x.cols(), y.rows() * y.cols());
     std::unique_ptr<MatrixBase> out = maybe_without_gil(elements, {&x, &y}, [&]() -> std::unique_ptr<MatrixBase> {
         switch (op) {

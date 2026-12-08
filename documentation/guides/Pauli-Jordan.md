@@ -3,8 +3,9 @@
 The Pauli-Jordan function $i\Delta = i(K_R - K_A)$ of a causal set is the commutator of a free
 scalar field on it, and its eigendecomposition gives the Sorkin-Johnston vacuum. In PyCauset it
 is a multiple of `C - C.T` (2D) or `L - L.T` (4D): a lazy view over the bits of the causal or
-link matrix, so building it costs nothing and its products with vectors run on the bits. There
-is no named function for it: build it from the expressions below. Every block runs as written.
+link matrix, so building it costs nothing and its products with vectors run on the bits.
+`pc.pauli_jordan(c)` (or `c.pauli_jordan()`) builds it; the expressions below are what it
+returns. Every block runs as written.
 
 ## Build it
 
@@ -25,6 +26,7 @@ import numpy as np
 c = pc.causet(n=600, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
 C = c.C
 
+iD = pc.pauli_jordan(c)    # the same as 0.5j * (C - C.T)
 iD = 0.5j * (C - C.T)      # complex128 AntiSymmetricMatrix: a view over C's bits
 D = 0.5 * (C - C.T)        # the real antisymmetric Delta (iD = 1j * D), also over the bits
 assert iD.is_lazy and D.is_lazy
@@ -39,7 +41,7 @@ c4 = pc.causet(n=1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
 L = c4.links()                                   # a bool TriangularMatrix, one bit per pair
 a = np.sqrt(c4.density) / (2 * np.pi * np.sqrt(6))
 D4 = a * (L - L.T)                               # real antisymmetric, a view over L's bits
-iD4 = 1j * D4
+iD4 = 1j * D4                                    # what pc.pauli_jordan(c4) returns
 ```
 
 ## The whole spectrum
@@ -63,7 +65,8 @@ assert np.allclose(np.asarray(w32), np.asarray(w), atol=1e-5 * float(np.abs(np.a
 
 The real antisymmetric $\Delta$ has the eigenvalues $\pm i\lambda$. `eigvals_skew(D, k)` and
 `eig_skew(D, k)` return the `k` largest, `+i` first within a pair (the same dense solve, whatever
-`k` is):
+`k` is). They take `iD` itself too, and then return its eigenvalues (real, as complex values):
+`pc.eigvals_skew(iD, k)` is `1j * pc.eigvals_skew(D, k)`.
 
 ```python
 lam = np.asarray(pc.eigvals_skew(D, 10))    # +i l1, -i l1, +i l2, -i l2, ...
@@ -85,8 +88,8 @@ assert np.allclose(W - W.T, np.asarray(iD))      # W - W^T is iD
 
 `eigvals_arnoldi(D, k)` finds the `k` eigenvalues of largest magnitude from products with
 vectors only, so `D` is never written out: the products read the bits, in RAM or in a file. It
-takes the real `D` (not `iD`) and returns its eigenvalues $\pm i\lambda$ (complex, real parts
-exactly 0, each pair $+i\lambda$ first). From 32,768 elements each pass over the bits multiplies
+takes the real `D` and returns its eigenvalues $\pm i\lambda$ (complex, real parts exactly 0,
+each pair $+i\lambda$ first); given `iD` it returns those times `i`, the real eigenvalues of `iD`. From 32,768 elements each pass over the bits multiplies
 4 vectors at once, so the 10 largest take 15-17 passes and a final check:
 
 ```python

@@ -59,7 +59,10 @@ extra:
   logo_text: docs/assets/logo/logo-text-colour.png
 
 plugins:
-  - search
+  # Words split on dots too, so `eig_skew` matches the page titled pycauset.eig_skew (it was one
+  # word, pycauset.eig_skew, and a search for a function's name listed the pages mentioning it).
+  - search:
+      separator: '[\s\-\.]+'
   - roamlinks
   - callouts
 
@@ -167,6 +170,7 @@ nav:
       - docs/functions/pycauset.bool.md
       - docs/functions/pycauset.causal_matrix.md
       - docs/functions/pycauset.causet.md
+      - docs/functions/pycauset.pauli_jordan.md
       - docs/functions/pycauset.cholesky.md
       - docs/functions/pycauset.clear_io_traces.md
       - docs/functions/pycauset.compute_k.md

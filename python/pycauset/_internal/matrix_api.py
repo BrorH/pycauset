@@ -144,7 +144,7 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
 
 
 def register_native_matrices(*classes: Any) -> None:
-    """Install the shared __str__/__repr__ on the native matrix classes."""
+    """Install the shared __str__/__repr__ (formatting.py) on the native matrix and vector classes."""
     for cls in classes:
         if cls is not None:
             cls.__str__ = MatrixMixin.__str__

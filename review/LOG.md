@@ -5086,3 +5086,13 @@ finds them without a change.
   pauses, 594 s in all; max CPU 86 C, NVMe 78 C; min available 3.65 GB (floor 2 GiB); a 16 MB
   allocation at most 11 ms. Files gone at the end. VERIFY 298 closed. Odd: the top-k row printed
   "products (passes over C) 0" (1M printed 31): the counter, not the result; check it.
+- The maintainer pushed review/LINUX_TEST_NOTES.md (his own use on a 4-core laptop, PyCauset
+  0.6.2.dev79: an old install) and put all seven items into R1 (R1.md §8, queue item 12). Done the
+  same afternoon (VERIFY 449-454): printing values as NumPy (str and repr, a few elements read,
+  lazy products not computed); the bit-counting warning removed; eigensolver LAPACK calls on a
+  watched thread with a progress line, a self-calibrating estimate and an immediate Ctrl-C notice
+  (core::long_call; measured: eigvalsh n = 6000 estimated 30 s, took 29.7); iD into the top-k
+  solvers by structure; `pc.pauli_jordan` / `c.pauli_jordan()`; docs search splitting on dots and
+  boosting function pages. Left of the seven: a memory refusal before a LAPACK call that would not
+  fit, the same watching for svd and the other decompositions, and the one `pc.eig(M, k=...)`
+  for any matrix (after R1, the maintainer's "later" part).

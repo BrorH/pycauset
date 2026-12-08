@@ -43,7 +43,11 @@ section "Session 23"). 6. LOG.md, "Session 23".
    is the likely one: a second Python thread was in a NumPy comparison) and crashed while dumping;
    not seen before, the tests pass repeatedly on Windows. If it repeats, reproduce on Linux
    (`-p no:randomly`, that test alone in a loop) before anything else: a hang is a crash-class bug.
-1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
+1. **Queue item 12 (R1.md §8, the maintainer's laptop notes)**: done 2026-12-08 except a memory
+   refusal before a LAPACK call that would not fit, long_call for svd / solve / the other
+   decompositions, and the comparison broadcast message. Land those by 12-17. Then reinstall
+   PyCauset on the maintainer's Linux laptop from main (it ran 0.6.2.dev79).
+2. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
    rules in this session's briefs: a watchdog for every script, `WATCHDOG_DISK_GB`, files under
    ~10 GB at once, the machine in use). Each round: A, the differential fuzzer with a
    "concentrate on" list naming the code changed since the last round; B, one area per round

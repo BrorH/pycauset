@@ -216,16 +216,13 @@ def test_causal_matrix_of_a_size_without_population():
 
 
 
-def test_str_shows_class_shape_and_elides_large_matrices():
-    s = str(pc.matrix(np.arange(400).reshape(20, 20)))
-    lines = s.splitlines()
-    assert lines[0] == "DenseMatrix(shape=(20, 20))"
-    rows = [ln for ln in lines if ln.startswith(" [")]
-    assert len(rows) == 8 and " ..." in s  # 4 edge rows each side, 4 edge items per row
-    assert rows[0] == " [0 1 2 3 ... 16 17 18 19]" and rows[-1].endswith("396 397 398 399]")
-    small = str(pc.causal_matrix(np.triu(np.ones((3, 3), dtype=bool), 1))).splitlines()
-    assert small == ["TriangularMatrix(shape=(3, 3))", "[", " [0 1 1]", " [0 0 1]", " [0 0 0]", "]"]
-    assert repr(pc.matrix(np.eye(2))) == "<DenseMatrix shape=(2, 2) dtype=float64>"
+def test_str_and_repr_print_values_as_numpy_does():
+    # The maintainer (2026-12-08): print(w) of an eigvalsh result showed only a summary.
+    a = np.arange(400).reshape(20, 20)
+    assert str(pc.matrix(a)) == str(a)
+    t = np.triu(np.ones((3, 3), dtype=bool), 1)
+    assert str(pc.causal_matrix(t)) == str(t)
+    assert repr(pc.matrix(np.eye(2))) == "DenseMatrix([[1., 0.],\n             [0., 1.]], dtype=float64)"
 
 
 @pytest.mark.parametrize("p", [0.5, 0.3])

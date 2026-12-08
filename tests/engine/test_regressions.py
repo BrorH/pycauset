@@ -1268,12 +1268,11 @@ def test_singular_matrix_is_a_value_error():
 
 def test_3_8_C2_printing_shows_view_values_once():
     """Review 3.8 C-2: str() multiplied each value by the view factor again, as a complex."""
-    A = pc.matrix(np.array([[1.0, 2.0], [3.0, 4.0]]))
-    assert "[2 4]" in str(A * 2) and "[6 8]" in str(A * 2)
-    assert "[-1 -2]" in str(-A)
-    assert "[0.5 1]" in str(A / 2)
-    assert "[3 6]" in str(pc.matrix(np.array([[1, 2]], np.int8)) * 3)
-    assert "[2 6]" in str(A.T * 2)
+    a = np.array([[1.0, 2.0], [3.0, 4.0]])
+    A = pc.matrix(a)
+    for got, want in ((A * 2, a * 2), (-A, -a), (A / 2, a / 2), (A.T * 2, a.T * 2),
+                      (pc.matrix(np.array([[1, 2]], np.int8)) * 3, np.array([[3, 6]], np.int8))):
+        assert str(got) == str(want)  # NumPy's print of the view's values
     assert "j" not in str(A * 2)
 
 
@@ -4447,12 +4446,9 @@ def test_long_bool_vectors_count_and_divide_in_spans():
     rng = np.random.default_rng(8)
     a, b = rng.random(n) < 0.5, rng.random(n) < 0.5
     X, Y = pc.vector(a), pc.vector(b)
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        assert int(pc.dot(X, Y)) == int(np.count_nonzero(a & b))
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        np.testing.assert_array_equal(_np_of(X + Y), a.astype(np.int32) + b.astype(np.int32))
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        np.testing.assert_array_equal(_np_of(X - Y), a.astype(np.int32) - b.astype(np.int32))
+    assert int(pc.dot(X, Y)) == int(np.count_nonzero(a & b))
+    np.testing.assert_array_equal(_np_of(X + Y), a.astype(np.int32) + b.astype(np.int32))
+    np.testing.assert_array_equal(_np_of(X - Y), a.astype(np.int32) - b.astype(np.int32))
     assert np.array_equal(_np_of(X == Y), a == b) and np.array_equal(_np_of(X < Y), a < b)
 
 
@@ -4504,10 +4500,8 @@ def test_bool_symmetric_and_diagonal_paths(n):
     s = c | c.T
     x = rng.random(n) < 0.5
     X = pc.vector(x)
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        assert np.array_equal(np.asarray(S @ X), s.astype(np.int64) @ x)
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        assert np.array_equal(np.asarray(X @ S), x.astype(np.int64) @ s)
+    assert np.array_equal(np.asarray(S @ X), s.astype(np.int64) @ x)
+    assert np.array_equal(np.asarray(X @ S), x.astype(np.int64) @ s)
     assert (pc.max(S), pc.min(S)) == (s.max(), s.min())
     full = pc.causal_matrix(np.triu(np.ones((n, n), bool), 1))
     assert pc.min(full | full.T) == 0 and pc.max(full | full.T) == 1  # the diagonal is False
@@ -4516,8 +4510,7 @@ def test_bool_symmetric_and_diagonal_paths(n):
     for i in range(n):
         D[i, i], E[i, i] = bool(d[i]), bool(e[i])
     dd, ee = np.diag(d), np.diag(e)
-    with pytest.warns(pc.PyCausetDTypeWarning):
-        r = D + E
+    r = D + E
     assert type(r) is pc.DiagonalMatrix and np.array_equal(np.asarray(r), dd.astype(np.int64) + ee)
     for got, want in ((D == E, dd == ee), (D < E, dd < ee), (D != E, dd != ee)):
         assert np.array_equal(np.asarray(got), want)
@@ -7676,8 +7669,7 @@ def test_a_1d_ndarray_times_a_matrix_warns_like_every_other_spelling():
         assert r.dtype == "float32" and r.shape == (3,)
         np.testing.assert_allclose(np.asarray(r), v32 @ m, rtol=1e-6)
     B = pc.matrix(np.array([[True, False], [True, True]]))
-    with pytest.warns(pc.PyCausetDTypeWarning, match="bit operands"):
-        r = np.array([True, True]) @ B
+    r = np.array([True, True]) @ B
     np.testing.assert_array_equal(np.asarray(r), [2, 1])
     with warnings.catch_warnings():  # same dtypes: nothing to say
         warnings.simplefilter("error")
@@ -15000,3 +14992,104 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+
+
+def test_printing_shows_numpys_values_and_reads_only_what_it_shows():
+    """VERIFY 449 (the maintainer's own use): print(w) of an eigvalsh result, and the (w, V) of
+    eigh, showed only summaries. str is now NumPy's print of the values (summarised past the
+    print threshold, reading only the shown elements); repr is NumPy's with the class. Printing a
+    lazy float product does not compute it."""
+    w = pc.eigvalsh(pc.matrix(np.diag([1.0, 2.0, 3.0])))
+    assert str(w) == str(np.array([1.0, 2.0, 3.0])) and repr(w) == "DenseVector([1., 2., 3.], dtype=float64)"
+    for x in (np.arange(5000.0), np.arange(40000.0).reshape(200, 200), np.arange(3000).reshape(1, 3000) % 7,
+              np.eye(50, dtype=bool), (np.arange(2000) * (1 + 1j)).astype(np.complex64)):
+        p = pc.vector(x) if x.ndim == 1 else pc.matrix(x)
+        assert str(p) == str(x), x.shape
+    with np.printoptions(precision=3, threshold=10, edgeitems=2):
+        x = np.linspace(0, 1, 100).reshape(10, 10)
+        assert str(pc.matrix(x)) == str(x)
+    a = np.random.default_rng(0).random((600, 600))
+    A = pc.matrix(a)
+    P = A @ A
+    s = str(P)
+    from tests.conftest import LAZY
+
+    assert P._pending or not LAZY  # not computed by printing (PYCAUSET_LAZY=0: computed when formed)
+    want = a @ a
+    with np.printoptions(precision=4):
+        assert str(pc.matrix(want)).split()[:3] == str(want).split()[:3]
+    assert s.split()[0] == str(want).split()[0]
+    C = pc.causet(n=3000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4).C
+    assert repr(C).startswith("TriangularMatrix([[False,") and repr(C).endswith("dtype=bool)")
+
+
+def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
+    """VERIFY 450 (the maintainer's own use): eigvalsh of a 10,000 x 10,000 complex matrix ran
+    silently for minutes on a laptop and Ctrl-C did nothing until LAPACK ended. The routine now
+    runs beside a watching thread: a progress line with an estimate, and on Ctrl-C a notice at
+    once, then KeyboardInterrupt when the routine ends."""
+    import _thread
+    import threading
+
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((1200, 1200)) + 1j * rng.standard_normal((1200, 1200))
+    H = pc.matrix(a + a.conj().T)
+    native = pc._native
+    native._set_long_call_inline_below(0.0)
+    try:
+        threading.Timer(0.05, _thread.interrupt_main).start()
+        with pytest.raises(KeyboardInterrupt):
+            pc.eigh(H)
+    finally:
+        native._set_long_call_inline_below(1.0)
+    assert "Ctrl-C: eigh is one LAPACK call" in capsys.readouterr().err
+    w = np.asarray(pc.eigvalsh(pc.matrix(np.diag([3.0, 1.0, 2.0]))))
+    np.testing.assert_array_equal(w, [1.0, 2.0, 3.0])
+
+
+def test_top_k_eigen_solvers_take_the_pauli_jordan_operator():
+    """VERIFY 451 (the maintainer's own use): eigvals_skew(iD, 5) of iD = 0.5j * (C - C.T) raised
+    "real matrices only", as did eig_skew and eigvals_arnoldi; only the full eigvalsh worked. iD
+    is i times the real closure 0.5 (C - C.T), decided from its constants: the solvers take that
+    and multiply the eigenvalues by i."""
+    C = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=2).C
+    for M in (0.5j * (C - C.T), (0.5j * (C - C.T)).T, -0.5j * (C - C.T)):
+        want = np.linalg.eigvalsh(np.asarray(M))
+        want = np.sort(want[np.argsort(-np.abs(want))][:6])
+        for w in (pc.eigvals_skew(M, 6), pc.eigvals_arnoldi(M, 6)):
+            w = np.asarray(w)
+            assert w.dtype == np.complex128 and np.all(w.imag == 0)
+            np.testing.assert_allclose(np.sort(w.real), want, atol=1e-8)
+        w, V = pc.eig_skew(M, 4)
+        V, w = np.asarray(V), np.asarray(w)
+        assert np.abs(np.asarray(M) @ V - V * w).max() < 1e-10
+    with pytest.raises(TypeError, match="real matrices only"):  # other complex matrices: not yet
+        pc.eigvals_skew(pc.matrix(np.array([[0, 1j], [1, 0]])), 1)
+
+
+def test_the_named_pauli_jordan_function():
+    from tests.conftest import LAZY
+
+    """VERIFY 452 (the maintainer, 2026-12-08: one of the R1 additions): pc.pauli_jordan(c) and
+    c.pauli_jordan() build iΔ, 0.5j (C - C.T) in 2D and 1j a (L - L.T), a = sqrt(rho) / (2 pi
+    sqrt 6), in 4D: lazy complex128 views over the bits, which the eigensolvers take."""
+    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    Cn = np.asarray(c.C).astype(float)
+    for iD in (pc.pauli_jordan(c), c.pauli_jordan(), pc.pauli_jordan(c.C)):
+        assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex_float64"
+        assert iD.is_lazy or not LAZY
+        np.testing.assert_allclose(np.asarray(iD), 0.5j * (Cn - Cn.T))
+    w = np.sort(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 4)).real)
+    ref = np.linalg.eigvalsh(0.5j * (Cn - Cn.T))
+    np.testing.assert_allclose(w, np.sort(ref[np.argsort(-np.abs(ref))][:4]), atol=1e-8)
+    c4 = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+    L = np.asarray(c4.links()).astype(float)
+    a = np.sqrt(c4.density) / (2 * np.pi * np.sqrt(6))
+    np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c4)), 1j * a * (L - L.T))
+    np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c4.C, d=4, density=c4.density)), 1j * a * (L - L.T))
+    with pytest.raises(ValueError, match="density"):
+        pc.pauli_jordan(c4.C, d=4)
+    with pytest.raises(ValueError, match="2 and 4 dimensions"):
+        pc.pauli_jordan(c, d=3)
+    with pytest.raises(TypeError):
+        pc.pauli_jordan(np.eye(2))

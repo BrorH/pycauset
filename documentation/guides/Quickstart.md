@@ -45,10 +45,8 @@ paths = C @ C                  # number of 2-step paths between each pair (int8 
 R = C + C.T                    # the comparability matrix: a lazy view over C's bits
 ```
 
-`C @ C` counts on the packed bits; `C + C.T` costs no memory until it is read. Both print a
-`PyCausetDTypeWarning` the first time ("bit operands are counted in an integer dtype"):
-NumPy's `bool @ bool` answers "is there a path", PyCauset's "how many". To silence it:
-`warnings.simplefilter("ignore", pc.PyCausetDTypeWarning)`.
+`C @ C` counts on the packed bits; `C + C.T` costs no memory until it is read. NumPy's
+`bool @ bool` answers "is there a path", PyCauset's "how many" (Differences from NumPy).
 
 ## 3. Structured matrices
 

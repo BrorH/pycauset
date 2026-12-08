@@ -19,8 +19,8 @@ System]]. Every block runs as written.
   for `uint8 - uint8` that can go negative (`int16`; NumPy wraps), and for `uint64` with a
   signed operand (exact, or `OverflowError`; NumPy gives `float64`). See
   [[guides/Value Bounds|Value Bounds]].
-* **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`; the first such
-  call emits a `PyCausetDTypeWarning`. `bool * bool` stays bool, as in NumPy.
+* **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`, without a
+  warning (NumPy's `bool - bool` raises). `bool * bool` stays bool, as in NumPy.
 * **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
   `int`, and `uint` is `uint32`), widened to `int64` or `uint64` when a value needs it; NumPy
   uses `int64` (`uint64`). Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
