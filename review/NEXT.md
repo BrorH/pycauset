@@ -16,8 +16,11 @@ on the pre-session engine and pass now. Round 24's speed tester then found that 
 itself slowed a 1.15 GB file-backed dgemm from 17 s to 236 s (VERIFY 324: a "rising" level from
 the machine's own dirty data released the operands' pages mid-product); pages are now released
 only when memory is short *now*, and the four cases pass again on that build. Testing rounds
-23-25 each found wrong values in core cells (all fixed: rows 301-303, 318-322, 325-329), so the
-clean-round count is still 0 of 2. Round 26 ran on 8c601e2 (see LOG.md for its outcome).
+23-26 each found wrong values in core cells (all fixed: rows 301-303, 318-322, 325-329,
+332-334; 332 a segfault), so the clean-round count is still 0 of 2. Round 26's linear-algebra
+tester (B) found no wrong value at all; its fuzzer (A) found three, two of them regressions
+from this session's own new speed routes. Round 27 (a fuzzer and a mutation / in-place / I/O
+tester) ran on 83338d7: see LOG.md for its outcome.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
@@ -74,6 +77,9 @@ rows 313-331. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
   ../pc_old <commit>`, then build it the same way. Run with `PYTHONPATH=../pc_old/python
   -o pythonpath=`.
 - `tools/pytest_shards.py` exits 1 when no `timed` test is selected (the atlas): read the counts.
+- `tools/extreme_sweep.py` (`PYTHONPATH=python:.`): every atlas structure x dtype x view times
+  extreme int / float operands against NumPy, ~10 min. Run it after touching a product route:
+  a new route must take every class the dispatcher can hand it (rows 332, 333).
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too now.
 
 ## 5. Questions for the maintainer (open)

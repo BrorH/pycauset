@@ -4796,3 +4796,10 @@ finds them without a change.
   cache): no wrong value, dtype or crash. Findings: 339 (the trace page promised O(n^2) for
   every product; docs), 336-338 (an unchecked float32 tol on small input; misleading errors).
 - So round 26: tester A found one crash and two wrong values (332-334), tester B none.
+
+### Round 27, tester A (random programs, seeds 2800-2899): 2 findings, both regressions
+- 340 an integer identity's dtype dropped from products (my 333 fix kept any integer dtype the
+  scaled operand had, not only a wider one); 341 a float16 / complex64 identity written out by
+  a fold came back dense, nan off the diagonal. Both checked against the round 27 build.
+- ~5,500 random chains plus 1,500 targeted big-integer products found nothing else: the
+  2**62-2**64 class that crashed in round 26 is clean.

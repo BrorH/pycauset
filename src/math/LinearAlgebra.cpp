@@ -3063,8 +3063,11 @@ std::unique_ptr<MatrixBase> identity_scaled_operand(const MatrixBase& other, con
     else out = scalar_op(other, ScalarOpKind::Mul, arg);
     // An integer the factor widened by its value bounds keeps its width: converted back to the
     // pair's dtype it wrapped (int8 [[100, 1]] @ (3 * identity((2, 3), int8)) gave 44; round 26).
+    // Narrower than the pair's integer dtype, it widens to that (A int32 @ identity uint32 is int64).
     const DataType od = out->get_data_type();
-    if (r != DataType::UNKNOWN && od != r && !(is_int_dtype(r) && is_int_dtype(od))) out = convert(*out, r, Keep::Structure);
+    const bool kept_wider = is_int_dtype(r) && is_int_dtype(od) &&
+                            promotion::resolve(promotion::BinaryOp::Add, r, od).result_dtype == od;
+    if (r != DataType::UNKNOWN && od != r && !kept_wider) out = convert(*out, r, Keep::Structure);
     return out;
 }
 

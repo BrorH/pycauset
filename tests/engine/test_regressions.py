@@ -13397,3 +13397,32 @@ def test_error_messages_name_the_problem_as_numpy_does():
             pc.norm(pc.vector([3.0, 4.0]), o)
     with pytest.raises(np.linalg.LinAlgError, match="^Singular matrix"):
         pc.inv(pc.matrix(np.zeros((3, 3))))
+
+
+def test_an_integer_operand_times_an_identity_of_another_integer_dtype_has_numpys_dtype():
+    # VERIFY 340: int32 A @ identity(uint32) was int32 (NumPy int64), uint16 v @ identity(uint64)
+    # uint16, bool @ bool identity int8 (the dense rule: int32): the identity's dtype was dropped.
+    a = np.array([[1, 2], [3, 4]], dtype=np.int32)
+    i = pc.identity(2, dtype="uint32")
+    for r in (pc.matrix(a) @ i, i @ pc.matrix(a), pc.matrix(a) @ i[0:2, 0:2]):
+        assert r.dtype == "int64"
+        np.testing.assert_array_equal(to_np(r), a)
+    assert (pc.vector(np.array([1, 2], dtype=np.uint16)) @ pc.identity(2, dtype="uint64")).dtype == "uint64"
+    assert (pc.matrix(np.array([[200, 1], [2, 3]], dtype=np.uint8)) @ pc.identity(2, dtype="int8")).dtype == "int16"
+    b = pc.matrix(np.ones((2, 2), dtype=bool))
+    assert (b @ pc.identity(2, dtype="bool")).dtype == (b @ pc.matrix(np.eye(2, dtype=bool))).dtype
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "float64", "complex_float32"])
+def test_a_scaled_identity_written_out_by_a_fold_keeps_its_structural_zeros(dt):
+    # VERIFY 341: (identity(3, float16) * 65504) * 1e30 became a DenseMatrix whose off-diagonal
+    # zeros read 0 * inf = nan (documented: a structural zero stays 0 under an inf factor).
+    big = {"float16": 65504.0, "float32": 3e38, "float64": 1e308, "complex_float32": 3e38}[dt]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        x = (pc.identity(3, dtype=dt) * big) * 1e30
+        e = to_np(x)
+    assert type(x).__name__ in ("DiagonalMatrix", "IdentityMatrix")
+    assert x[0, 1] == 0 and np.all(e[~np.eye(3, dtype=bool)] == 0)
+    assert np.all(np.isinf(e.real[np.eye(3, dtype=bool)]))
+    assert type((pc.identity(3, dtype=dt) * 2.0) * 3).__name__ in ("DiagonalMatrix", "IdentityMatrix")
