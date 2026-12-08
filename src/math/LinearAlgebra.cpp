@@ -2186,6 +2186,29 @@ std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const Vec
     const auto y = matrix_vector_multiply(bt ? *bt : static_cast<const MatrixBase&>(bits), v);
     if (!is_int_dtype(y->get_data_type())) return nullptr;
     auto out = as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, ScalarArg::from_int64(*k)), false);
+    // The dtype of the product of k C's dtype with the vector's, as the dense route gives
+    // (product_int_dtype; exact: the bound holds every value): it was C x's dtype times k, so
+    // (2 C) @ uint8 v was uint8 (NumPy and the dense copy int16) and @ bool v int32 (int8).
+    // A signed matrix with a uint64 vector: the uint64 rule (int64 when it holds both operands and
+    // the bound, else uint64 when the bound is non-negative; v @ (2 C) was uint64, the dense copy
+    // int64).
+    const DataType dm = m.get_data_type();
+    const auto ra = int_range(m), rb = int_range(v);
+    if (ra && rb) {
+        DataType t = DataType::UNKNOWN;
+        if (uint64_with_signed(dm, dv)) {
+            const IntRange bound = range_scale(range_mul(*ra, *rb), m.cols());
+            auto fits_in = [](const IntRange& x, DataType d) { return bounded_int_dtype(x, d).has_value(); };
+            const bool in64 = fits_in(bound, DataType::INT64) && fits_in(*ra, DataType::INT64) && fits_in(*rb, DataType::INT64);
+            t = in64 ? DataType::INT64 : bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+        } else {
+            const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
+            if (is_int_dtype(r)) t = product_int_dtype(*ra, *rb, m.cols(), r);
+        }
+        const auto ro = int_range(*as_row_matrix(*out));
+        if (is_int_dtype(t) && t != out->get_data_type() && ro && bounded_int_dtype(*ro, t))
+            out = as_vector(convert(*as_row_matrix(*out), t), false);
+    }
     debug_trace::set_last("cpu.matvec.bit_scaled_int");
     return out;
 }
@@ -3582,12 +3605,19 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 const std::complex<double> f = identity_factor(id);
                 if (!scalar::is_exact_int_factor(f)) continue;
                 auto r = scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
-                // A uint64 identity with a narrower signed operand: at least int64, as `I * X` and
-                // a dense uint64 eye give (identity(2, uint64) @ int8 X was int8: narrower than
-                // NumPy's float64, which Value Bounds never gives).
-                const DataType rd = r->get_data_type();
-                if (id.get_data_type() == DataType::UINT64 && is_signed_int_dtype(rd) && rd != DataType::INT64)
-                    return widen(*r, DataType::INT64);
+                // The dtype the rule below gives a dense operand (int64 when it holds both operands
+                // and the bound, else uint64 when the bound is non-negative), where it holds the
+                // result: f X alone kept X's dtype, so identity(uint64) @ int8 X was int8 (narrower
+                // than NumPy's float64) and identity(int8) @ uint64 X uint64 (a dense eye int64).
+                const auto ia = int_range(a), ib = int_range(b);
+                if (ia && ib) {
+                    const IntRange bound = range_scale(range_mul(*ia, *ib), a.cols());
+                    auto fits_in = [](const IntRange& v, DataType t) { return bounded_int_dtype(v, t).has_value(); };
+                    const bool in64 = fits_in(bound, DataType::INT64) && fits_in(*ia, DataType::INT64) && fits_in(*ib, DataType::INT64);
+                    const DataType t = in64 ? DataType::INT64 : bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+                    const auto rr = int_range(*r);
+                    if (t != DataType::UNKNOWN && t != r->get_data_type() && rr && fits_in(*rr, t)) return widen(*r, t);
+                }
                 return r;
             }
         const auto ra = int_range(a), rb = int_range(b);

@@ -265,8 +265,9 @@ raises `OverflowError` (`int8 [-2] - uint64 [2**63 + 5]`). A product (`@`) is co
 int64 when both operands' values and the result's fit it, otherwise in uint64 when the signed
 operand has no negative value (`uint64 [2**63] @ int64 zeros` is uint64 zeros); otherwise no
 type holds both and it raises `OverflowError` (convert one first); a product with an
-identity, whose elements are each one term, is exact as `*` is (`identity(2, int8) @ uint64
-[2**63, 1]` is uint64). Bitwise operations
+identity has the dtype the same rule gives a dense eye, and where no type holds both it is
+still exact, as `*` is, its elements being each one term (`identity(2, int8) @ uint64 [1, 2]`
+is int64, `identity(2, int8) @ uint64 [2**63, 1]` uint64). Bitwise operations
 raise `TypeError` there, as NumPy does.
 
 ## 9) Matrix with scalar

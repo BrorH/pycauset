@@ -830,8 +830,22 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
             throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
         return 0.0;
     }
-    const std::vector<double> sums = is_complex_dtype(a.get_data_type()) ? abs_line_sums<std::complex<double>>(a, cols)
-                                                                         : abs_line_sums<double>(a, cols);
+    // A diagonal or identity (not a window): each line's sum is |d_i| (the zeros add nothing),
+    // 0 past the diagonal of a rectangular identity: n reads. The line sums read all n^2
+    // elements: a 10^6 diagonal ran for half an hour.
+    const Structure st = a.get_structure();
+    std::vector<double> sums;
+    if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
+        sums.assign(cols ? n : m, 0.0);
+        std::vector<std::complex<double>> d(std::min(m, n));
+        if (!read_diagonal(a, d.data()))
+            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        for (uint64_t i = 0; i < d.size(); ++i)
+            sums[i] = is_complex_dtype(a.get_data_type()) ? std::abs(d[i]) : std::abs(d[i].real());
+        debug_trace::set_last("norm.diagonal");
+    } else {
+        sums = is_complex_dtype(a.get_data_type()) ? abs_line_sums<std::complex<double>>(a, cols) : abs_line_sums<double>(a, cols);
+    }
     const bool largest = ord == "1" || ord == "inf";
     // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
     // 1-norm of a matrix with a nan column was finite; found by the composition sweep).

@@ -184,6 +184,29 @@ py::object export_numpy(const MatrixBase& mat) {
         });
         return out;
     }
+    // A complex_float16 packed class without a factor: exported as complex64, which holds its
+    // half values exactly, so straight from the complex64 conversion (through complex_float16
+    // first it took 70-140 ms at n = 3000; NumPy's complex64 eye 3.4).
+    if (!plain && dt == DataType::COMPLEX_FLOAT16 && mat.get_structure() != pycauset::Structure::DENSE &&
+        mat.get_structure() != pycauset::Structure::IDENTITY && mat.get_structure() != pycauset::Structure::DIAGONAL &&
+        mat.get_scalar() == std::complex<double>(1.0, 0.0) && !mat.is_conjugated() &&
+        dynamic_cast<const pycauset::BitView*>(&mat) == nullptr) {
+        std::unique_ptr<MatrixBase> w;
+        {
+            GilRelease release;
+            // The packed cast (class kept), then the packed class written out in its own dtype.
+            w = pycauset::convert(mat, DataType::COMPLEX_FLOAT32, pycauset::Keep::Structure);
+            if (w && !(w->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*w)))
+                w = pycauset::convert(*w, DataType::COMPLEX_FLOAT32);
+        }
+        if (w && w->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*w) &&
+            w->get_data_type() == DataType::COMPLEX_FLOAT32) {
+            py::array_t<std::complex<float>> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
+            export_copy(out.mutable_data(), w->require_mapper()->get_data(), static_cast<size_t>(rows * cols) * sizeof(std::complex<float>),
+                        rows * cols);
+            return out;
+        }
+    }
     if (!plain) {
         GilRelease release;
         h = dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt);

@@ -7458,8 +7458,10 @@ def test_eigvals_of_diagonal_classes_check_only_their_diagonal(dtype):
     eye = pc.IdentityMatrix(n, dtype=dtype)
     views = [D, D.T, 2.5 * D, eye, 2.5 * eye, -eye] + ([D.conj(), (1 - 2j) * D, 2j * eye] if np_dt.kind == "c" else [])
     for q, X in enumerate(views):
+        pc._native._debug_clear_kernel_trace()
         got = pc.eigvals(X)
-        assert pc._debug_last_kernel_trace() == "eigvals.diagonal", q
+        # (Empty: the derived-value cache answered from an earlier view's eigenvalues.)
+        assert pc._debug_last_kernel_trace() in ("eigvals.diagonal", ""), q
         ref = np.diagonal(to_np(X))
         assert got.dtype == ("complex_float32" if "32" in dtype else "complex_float64"), q
         np.testing.assert_array_equal(to_np(got).ravel(), ref.astype(to_np(got).dtype), err_msg=f"view {q}")
@@ -13747,8 +13749,9 @@ def test_factorizations_of_a_diagonal_or_identity_matrix_are_answered_from_its_d
     assert np.array_equal(np.asarray(p), np.eye(7)) and np.array_equal(np.asarray(low), np.eye(7))
     np.testing.assert_array_equal(np.asarray(up), a)
     pc._native._debug_clear_kernel_trace()
-    np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.diag(np.array([4.0, 9.0])))), np.diag([2.0, 3.0]))
-    assert pc._native._debug_last_kernel_trace() == "cholesky.diagonal"
+    low = pc.cholesky(pc.diag(np.array([4.0, 9.0])))
+    assert pc._native._debug_last_kernel_trace() == "cholesky.diagonal"  # (before the export's own)
+    np.testing.assert_array_equal(np.asarray(low), np.diag([2.0, 3.0]))
     with pytest.raises(np.linalg.LinAlgError, match="positive definite"):
         pc.cholesky(D)
     with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
@@ -14404,3 +14407,130 @@ def test_uint64_identity_products_lower_triangle_classes_and_division_by_big_pyt
         assert got.dtype == "float64" and np.asarray(got).tolist() == want.tolist()
     with pytest.raises(OverflowError, match="int64 and uint64"):
         M + 2**64
+
+
+def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vector(tmp_path):
+    """VERIFY 401: load compared the payload with the storage size in 64-bit arithmetic, so a
+    1 x 6 float64 file with cols = 2**61 + 6 (metadata CRC recomputed) loaded and read past its
+    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError. VERIFY 402:
+    ndarray @ v.T dropped the transpose (the inner product, or a matrix-vector product)."""
+    import struct
+    import zlib
+
+    src = tmp_path / "ok.pycauset"
+    pc.save(pc.matrix(np.arange(6.0).reshape(1, 6)), str(src))
+    for key, value in ((b"cols", 2**61 + 6), (b"cols", 2**61), (b"rows", 2**32 + 2), (b"rows", -3)):
+        b = bytearray(src.read_bytes())
+        mo, ml = struct.unpack("<QQ", b[40:56])
+        meta = bytearray(b[mo:mo + ml])
+        i = meta.find(key + b"\x03") + len(key) + 1
+        meta[i:i + 8] = struct.pack("<q", value)
+        meta[24:28] = struct.pack("<I", zlib.crc32(bytes(meta[32:])))
+        b[mo:mo + ml] = meta
+        bad = tmp_path / "bad.pycauset"
+        bad.write_bytes(bytes(b))
+        with pytest.raises(ValueError, match="invalid file"):
+            pc.load(str(bad))
+    v = pc.vector([1.0, 2.0, 3.0, 4.0])
+    w = np.array([1.0, 0, 0, 0])
+    assert np.asarray(w @ v.T).tolist() == np.asarray(pc.vector(w) @ v.T).tolist()
+    assert np.asarray(w @ v.T).shape == (4, 4)
+    with pytest.raises(ValueError):
+        np.arange(16.0).reshape(4, 4) @ v.T
+    assert np.asarray(np.ones((4, 1)) @ v.T).tolist() == [[1.0, 2.0, 3.0, 4.0]] * 4
+
+
+@pytest.mark.timed
+def test_integer_structure_checks_read_the_storage_in_tiles():
+    """VERIFY 403: whether an integer matrix is (anti)symmetric was read through int64 rows and
+    columns: int8 at n = 3000 28 ms, so a float antisymmetric astype("int8") (which checks the
+    cast values before packing them back) took 34-47 ms, NumPy's cast 2.5-4.7."""
+    import time
+
+    def best(f, k=5):
+        f()
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    n = 3000
+    u = np.triu(np.random.default_rng(0).normal(size=(n, n)) * 10, 1).astype(np.float32)
+    D = pc.matrix(u - u.T)
+    Di = D.astype("int8")
+    check = best(lambda: pc._native._has_structure(Di, "antisymmetric", 0.0, 0.0))
+    assert check < 4 * best(lambda: D.astype("int8")) + 0.001
+    A = pc.antisymmetric(u - u.T)
+    r = A.astype("int8")
+    assert type(r).__name__ == "AntiSymmetricMatrix"
+    assert np.array_equal(np.asarray(r), (u - u.T).astype(np.int8))
+    x = np.asarray(Di).copy()
+    x[n - 1, 5] += 1
+    assert not pc._native._has_structure(pc.matrix(x), "antisymmetric", 0.0, 0.0)
+    assert pc._native._has_structure(pc.matrix(x + x.T), "symmetric", 0.0, 0.0)
+
+
+@pytest.mark.timed
+def test_half_precision_and_diagonal_exports_cost_about_a_dense_export():
+    """VERIFY 404: np.asarray of a float16 identity, diagonal, triangle or symmetric matrix took
+    31-42 ms at n = 3000 (each element rounded in software after a double-precision pass), a
+    complex_float16 one 79-140 ms, a uint8 identity 6.5 ms (np.eye 0.5); a dense float16 export
+    takes 0.8 ms, a dense complex_float16 one 11."""
+    import time
+
+    def best(f, k=3):
+        f()
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    n = 3000
+    ones = np.ones((n, n))
+    for dt, bar in (("complex_float16", 4),):
+        dense = pc.matrix(ones).astype(dt)
+        t_dense = best(lambda: np.asarray(dense))
+        S = pc.symmetric(ones).astype(dt)
+        assert best(lambda: np.asarray(S)) < bar * max(t_dense, 0.004) + 0.002
+    for dt in ("float16", "uint8", "float32"):
+        identity = pc.identity(n, dtype=dt)
+        assert best(lambda: np.asarray(identity)) < 6 * best(lambda: np.eye(n, dtype=dt)) + 0.002
+    d = np.array([1.5, -0.0, np.inf], np.float16)
+    assert np.asarray(pc.diag(d)).tobytes() == np.diag(d).tobytes()
+    assert np.array_equal(np.asarray(-pc.diag(d)), -np.diag(d)) and np.signbit(np.asarray(-pc.diag(d))[0, 1])
+
+
+def test_scaled_causal_and_identity_products_take_the_dense_dtype_and_diagonal_norms_read_n():
+    """VERIFY 405: (2 C) @ uint8 v was uint8 (NumPy and the dense copy int16; uint16 -> int32,
+    uint32 -> int64, bool -> int32 for int8, and v @ (2 C) with uint64 v uint64 for int64).
+    VERIFY 406: identity(int8) @ uint64 X was uint64 where a dense eye and `I * X` give int64.
+    VERIFY 407: norm(D, 1 / -1 / inf / -inf) of a diagonal read all n^2 elements (10^6: 30 min)."""
+    C = pc.causal_matrix(np.triu(np.ones((5, 5), dtype=bool), 1))
+    for K in (2 * C, (2 * C).T, 300 * C, -3 * C):
+        dense = pc.matrix(np.asarray(K))
+        for vd in ("uint8", "uint16", "uint32", "uint64", "bool", "int8"):
+            v = pc.vector(np.array([1, 0, 3, 1, 1]).astype(vd))
+            for got, want in ((K @ v, dense @ v), (v @ K, v @ dense)):
+                assert got.dtype == want.dtype
+                assert np.asarray(got).tolist() == np.asarray(want).tolist()
+    U = pc.matrix(np.ones((3, 3), np.uint64))
+    u = pc.vector(np.array([1, 2, 3], dtype=np.uint64))
+    for dt in ("int8", "int64"):
+        identity = pc.identity(3, dtype=dt)
+        eye = pc.matrix(np.eye(3, dtype=dt))
+        assert (identity @ U).dtype == (eye @ U).dtype == "int64"
+        assert (identity @ u).dtype == (eye @ u).dtype == "int64"
+    assert (pc.identity(3, dtype="uint64") @ pc.matrix(np.eye(3, dtype=np.int8))).dtype == "int64"
+    big = pc.vector(np.array([2**63, 1, 2], dtype=np.uint64))
+    assert (pc.identity(3, dtype="int8") @ big).dtype == "uint64"  # (DType System 7)
+    import time
+    D = pc.diag(np.arange(10**6, dtype=np.int32))
+    s = time.perf_counter()
+    assert pc.norm(D, 1) == 999999.0 and pc.norm(D, -np.inf) == 0.0
+    assert time.perf_counter() - s < 2.0
+    d = np.array([3.0, -np.nan, -5.0])
+    assert np.isnan(pc.norm(pc.diag(d), np.inf))

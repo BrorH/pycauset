@@ -38,6 +38,13 @@ _PAYLOAD_LAYOUT = {
 }
 
 
+# Bits per element of each dtype (bool is bit-packed).
+_ELEMENT_BITS = {
+    "bool": 1, "int8": 8, "uint8": 8, "int16": 16, "uint16": 16, "int32": 32, "uint32": 32,
+    "int64": 64, "uint64": 64, "float16": 16, "float32": 32, "float64": 64,
+    "complex_float16": 32, "complex_float32": 64, "complex_float64": 128,
+}
+
 
 def _crc32(data: bytes) -> int:
     return zlib.crc32(data) & 0xFFFFFFFF
@@ -765,6 +772,23 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
         storage_rows, storage_cols = rows, 1
     elif structure not in ("dense", "identity") and rows != cols:
         raise ValueError(f"{structure} matrix requires rows == cols (got rows={rows}, cols={cols})")
+    # The shape against the payload in exact integers, before the engine sizes the storage in
+    # 64-bit arithmetic: cols = 2**61 + 6 of a 1 x 6 float64 file wrapped to 48 bytes, loaded, and
+    # read past the payload (a segfault); a negative or 2**32-scale shape raised RuntimeError.
+    # Every layout stores at least its elements (the strict triangle for the packed classes).
+    if not (0 <= rows < 2**63 and 0 <= cols < 2**63):
+        raise ValueError(f"invalid file: shape {(rows, cols)} out of range")
+    width = _ELEMENT_BITS.get(dtype)
+    if width is None:
+        raise ValueError(f"invalid file: unknown dtype {dtype!r}")
+    count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[
+        _PAYLOAD_LAYOUT[structure]]
+    need = (count * width + 7) // 8
+    if structure not in ("identity", "unit_vector") and need > int(active_slot["payload_length"]):
+        raise ValueError(
+            f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
+            f"{dtype} matrix of shape {(rows, cols)} needs at least {need}"
+        )
     obj = deps.native._open_storage(
         structure, dtype, storage_rows, storage_cols, str(path), data_offset, seed, scalar, is_transposed,
         bool(metadata.get("has_diagonal", False)),

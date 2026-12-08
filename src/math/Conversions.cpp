@@ -875,10 +875,72 @@ static std::unique_ptr<MatrixBase> identity_as_diagonal(const MatrixBase& a, Dat
     return out;
 }
 
+// A diagonal or identity (not a window) written out dense in its own dtype: zeroed storage and
+// the n diagonal values as they read (export, np.asarray: uint8 identity(3000) 7.8 ms, np.eye
+// 0.5; float16 49 ms through the double-precision pass). Only where the off-diagonal zeros read
+// +0 (a negated float view reads -0.0 there) and a double holds every value (not int64 / uint64).
+// Null: not this case.
+template <typename T>
+static bool fill_diagonal_dense(const MatrixBase& a, MatrixBase& out) {
+    auto* d = dynamic_cast<DenseMatrix<T>*>(&out);
+    if (!d) return false;
+    T* p = d->data();
+    const uint64_t k = std::min(a.rows(), a.cols()), cols = a.cols();
+    std::vector<std::complex<double>> v(k);
+    if (!read_diagonal(a, v.data()))
+        for (uint64_t i = 0; i < k; ++i) v[i] = a.get_element_as_complex(i, i);
+    for (uint64_t i = 0; i < k; ++i) {
+        const std::complex<double> z = v[i];
+        if constexpr (std::is_same_v<T, complex_half>) p[i * cols + i] = T(z);
+        else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) p[i * cols + i] = T(static_cast<typename T::value_type>(z.real()), static_cast<typename T::value_type>(z.imag()));
+        else if constexpr (std::is_same_v<T, float16_t>) p[i * cols + i] = float16_t(z.real());
+        else p[i * cols + i] = static_cast<T>(z.real());
+    }
+    return true;
+}
+
+static std::unique_ptr<MatrixBase> diagonal_dense(const MatrixBase& a, DataType dt) {
+    const Structure st = a.get_structure();
+    if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || a.is_subview() || dt != a.get_data_type() ||
+        dt == DataType::BIT || dt == DataType::INT64 || dt == DataType::UINT64)
+        return nullptr;
+    if (a.rows() > 1 && a.cols() > 1) {
+        const std::complex<double> z = a.get_element_as_complex(0, 1);
+        if (std::signbit(z.real()) || std::signbit(z.imag()) || z.real() != 0.0 || z.imag() != 0.0) return nullptr;
+    }
+    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE, "");  // zeroed
+    bool done = false;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool> && !std::is_same_v<T, int64_t> && !std::is_same_v<T, uint64_t>)
+            done = fill_diagonal_dense<T>(a, *out);
+    });
+    if (!done) return nullptr;
+    debug_trace::set_last("convert.diagonal_dense");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     if (keep == Keep::Structure) {
         if (auto r = identity_as(a, dt)) return r;
         if (auto r = identity_as_diagonal(a, dt)) return r;
+    }
+    if (keep == Keep::Dense) {
+        if (auto r = diagonal_dense(a, dt)) return r;
+        // A half-precision packed class without a factor, dense in its own dtype: its values are
+        // halves, exact in single precision, so through float32 / complex64 (the typed packed
+        // readers) and back, exactly, where the double-precision pass rounded each element in
+        // software (float16 symmetric n = 3000 43 ms, complex_float16 142).
+        const DataType in = a.get_data_type();
+        // (Only a plain dense result is taken: the caller reads it as dense storage. Not a
+        // conjugated view: its conversion to another dtype goes through its own dtype first,
+        // which came back here, without end.)
+        if ((in == DataType::FLOAT16 || in == DataType::COMPLEX_FLOAT16) && dt == in && a.get_structure() != Structure::DENSE &&
+            a.get_structure() != Structure::IDENTITY && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
+            !a.is_conjugated() && dynamic_cast<const BitView*>(&a) == nullptr && dynamic_cast<const BitClosureMatrix*>(&a) == nullptr) {
+            auto r = convert(*convert(a, compute_dtype(in), Keep::Dense), dt, Keep::Dense);
+            if (r && r->get_structure() == Structure::DENSE && is_plain(*r) && r->get_data_type() == dt) return r;
+        }
     }
     const Structure source_st = a.get_structure();
     // A real identity with a non-finite factor (I * inf, I * nan), written out: the factor on the
@@ -1046,6 +1108,33 @@ int int_width(DataType dt) {
     }
 }
 
+// A plain dense integer matrix's storage, n x n, compared with its transpose in 64 x 64 tiles
+// (rows of tiles in parallel; each element against its mirror once): x == y, or for `anti`
+// x + y == 0 in the dtype's wrapping arithmetic and a zero diagonal. The row-and-column reader
+// read both as int64: int8 at n = 3000 28 ms (an antisymmetric float32 astype("int8") 34 ms).
+template <typename T>
+bool tiled_structure(const T* p, uint64_t n, bool anti) {
+    constexpr uint64_t kTile = 64;
+    const uint64_t tiles = (n + kTile - 1) / kTile;
+    std::atomic<bool> ok{true};
+    ParallelFor(0, tiles, [&](size_t bi) {
+        const uint64_t i0 = bi * kTile, i1 = std::min(n, i0 + kTile);
+        for (uint64_t j0 = i0; j0 < n && ok.load(std::memory_order_relaxed); j0 += kTile) {
+            const uint64_t j1 = std::min(n, j0 + kTile);
+            bool good = true;
+            for (uint64_t i = i0; i < i1; ++i)
+                for (uint64_t j = std::max(j0, i); j < j1; ++j) {
+                    const T x = p[i * n + j], y = p[j * n + i];
+                    good &= anti ? static_cast<T>(static_cast<uint64_t>(x) + static_cast<uint64_t>(y)) == T(0) &&
+                                       (j != i || x == T(0))
+                                 : x == y;
+                }
+            if (!good) ok.store(false, std::memory_order_relaxed);
+        }
+    });
+    return ok.load();
+}
+
 }  // namespace
 
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
@@ -1058,6 +1147,17 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     debug_trace::set_last("has_structure");
     const uint64_t n = a.rows();
     std::atomic<bool> ok{true};
+    if (is_int_dtype(dt) && a.get_structure() == Structure::DENSE && !a.is_transposed() && !a.is_subview() &&
+        a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+        std::optional<bool> r;
+        visit_dtype(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
+                if (const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a))
+                    r = tiled_structure<T>(d->data(), n, s == Structure::ANTISYMMETRIC);
+        });
+        if (r) return *r;
+    }
     if (is_integer_or_bit(dt)) {
         // Exact, in the dtype's own wrapping arithmetic (NumPy's -A of int8 -128 is -128; packing
         // such a matrix as antisymmetric then raises OverflowError, pack_as).

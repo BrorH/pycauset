@@ -793,7 +793,15 @@ void bind_vector_classes(py::module_& m) {
             py::arg("other"), py::is_operator())
         .def(
             "__rmatmul__",
-            [](const VectorBase& a, const py::array& b) -> py::object {
+            [](const py::object& self, const py::array& b) -> py::object {
+                const VectorBase& a = self.cast<const VectorBase&>();
+                // A transposed vector is the (1, n) row of `@`: the array converted and the
+                // product taken as with a PyCauset operand (ndarray @ v.T dropped the transpose:
+                // the inner product for a 1-D array, a matrix-vector product for an (n, n) one).
+                if (a.is_transposed()) {
+                    py::object lhs = b.ndim() == 1 ? py::cast(vector_from_numpy(b)) : py::cast(matrix_from_numpy(b));
+                    return py::module_::import("operator").attr("matmul")(lhs, self);
+                }
                 if (b.ndim() == 1) return vector_dot(*vector_from_numpy(b), a);
                 if (b.ndim() == 2) {
                     auto m = matrix_from_numpy(b);

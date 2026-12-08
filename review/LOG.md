@@ -4942,3 +4942,11 @@ finds them without a change.
   diagonal past int64 dense; fixed) and an error (400: integer / Python int past 64 bits raised;
   fixed). Empty products, norms, lazy products, broadcasts and writes clean. Round 35 is not
   clean (0 of 2).
+- Round 35 tester B (indexing, NumPy interop, persistence, conversions; seeds 4500-4599,
+  c15afbd): a crash (401: a crafted file with a shape whose size wraps in 64 bits loaded and
+  segfaulted on read; fixed) and a wrong result (402: ndarray @ v.T dropped the transpose;
+  fixed); speed 403, 404 fixed, 410-412 open.
+- Round 36 tester A (fuzzer, seeds 4600-4699, ab7c46d): a wrong (narrower) dtype (405: a scaled
+  causal matrix times an unsigned vector; fixed), identity product dtypes (406), diagonal norms
+  O(n^2) (407, half an hour at 10^6), eigvalsh docs (408); all fixed; 409 open. Round 36 is
+  not clean (0 of 2). Its tester B was not started (the build moved under it); round 37 next.

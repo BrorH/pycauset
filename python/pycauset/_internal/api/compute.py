@@ -1269,7 +1269,8 @@ def eigvalsh(a: Any) -> Any:
     Raises
     ------
     numpy.linalg.LinAlgError
-        Not square; an inf or nan element ("Eigenvalues did not converge", as NumPy).
+        Not square. (An inf or nan element does not raise, as in NumPy: the values are LAPACK's,
+        nan for an inf, and a nan may give finite values.)
 
     Examples
     --------
