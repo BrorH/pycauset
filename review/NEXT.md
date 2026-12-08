@@ -63,6 +63,10 @@ rows 313-353. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`.
 
 ## 4. Notes for either machine
+- `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
+  extreme values against exact integers (~15,000 cases, a few minutes). Run it after any change
+  to value bounds, identities or integer products: a VALUE line is a bug; RAISE lines are
+  documented when the product range rule or the uint64-with-signed rule explains them.
 - **Linux VM**:
   - `pip install scipy-openblas64==0.3.34.481.3 pybind11`
   - `cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -Dpybind11_DIR=$(python -m pybind11 --cmakedir)`
