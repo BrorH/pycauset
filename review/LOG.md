@@ -4856,3 +4856,11 @@ finds them without a change.
   with lazy results and views alive, concurrent save / load, fork during a call: no wrong
   value, race, crash, hang or leaked file. One docs sentence overstated thread-count
   determinism (355: symmetric matrix products go to BLAS); corrected.
+- Round 29 tester A (fuzzer seeds 3200-3299): six findings, all also in the pre-session
+  engine; one (finding 3) was already fixed by 354. Fixed 356-360: integer identity factor
+  products past 2**53 (exact integer scalar steps instead of a double), a rectangular identity
+  at 1e20 `.T @` itself (nan -> 0 as NumPy), the rounded float16 / float32 identity factor,
+  `sum(axis)` of int64 whose sums are non-negative past int64 (uint64, as documented; the
+  exact fallback reads each row once, only after the product's range rule refuses), and
+  float -> uint8 / uint16 through int32 on every path (a vector's astype wrapped from int64).
+  Round 29 is not clean (0 of 2).

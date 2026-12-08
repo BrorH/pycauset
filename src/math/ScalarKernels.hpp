@@ -143,6 +143,9 @@ R convert_in(In v) {
     if constexpr (std::is_same_v<In, bool>) {
         return static_cast<R>(v ? 1 : 0);
     } else if constexpr (std::is_integral_v<R> || std::is_floating_point_v<R>) {
+        // A float into uint8 / uint16 through int32, as NumPy on x86 (from_logical's rule).
+        if constexpr (std::is_unsigned_v<R> && sizeof(R) < 4 && std::is_floating_point_v<In>)
+            return static_cast<R>(static_cast<int32_t>(v));
         return static_cast<R>(v);
     } else if constexpr (std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) {
         return static_cast<R>(v);  // complex to complex
@@ -776,6 +779,10 @@ inline R from_logical(std::complex<double> v, bool real_source = false) {
         // typed float kernels and NumPy's astype (through int64, nan or 3e9 into int32 wrapped).
         if constexpr (std::is_signed_v<R>)
             if (real_source) return static_cast<R>(v.real());
+        // uint8 / uint16 through int32, as NumPy on x86 and as the typed path (float -> int16 /
+        // int32 -> uint): 3.8e12 into uint8 is 0, not 3.8e12 mod 256 (a vector's astype gave 164).
+        if constexpr (sizeof(R) < 4)
+            if (real_source) return static_cast<R>(static_cast<int32_t>(v.real()));
         return static_cast<R>(static_cast<int64_t>(v.real()));
     } else if constexpr (std::is_floating_point_v<R>) {
         return static_cast<R>(v.real());
@@ -832,9 +839,11 @@ std::unique_ptr<MatrixBase> narrow_wide(const MatrixBase& wide, ScalarOpKind op,
 template <typename R>
 std::unique_ptr<MatrixBase> run_generic(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if constexpr (std::is_integral_v<R>) {
-        // A float or complex operand into a signed integer: its real part as double, cast
-        // directly (from_logical's rule).
-        if constexpr (std::is_signed_v<R> && !std::is_same_v<R, int64_t>) {
+        // A float or complex operand into a signed integer, uint8 or uint16: its real part as
+        // double, cast directly (from_logical's rule).
+        // uint8 / uint16 too: through int32 (convert_in), not wrapped from int64.
+        if constexpr (!std::is_same_v<R, bool> && !std::is_same_v<R, int64_t> && !std::is_same_v<R, uint32_t> &&
+                      !std::is_same_v<R, uint64_t>) {
             if (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())) {
                 if (auto w = read_wide(a, WideKind::Float64)) return narrow_wide<R, double>(*w, op, s);
                 return run_virtual<R>(a, op, s);

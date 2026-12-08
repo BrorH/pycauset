@@ -616,9 +616,20 @@ def sum(x: Any, axis: int | None = None) -> Any:
     except OverflowError:
         if dt not in ("int64", "uint64"):
             raise
-        # The product's message named matmul (VERIFY 73).
-        raise OverflowError(f"sum: a {'row' if axis % 2 == 1 else 'column'} sum does not fit {dt} "
-                            "(PyCauset does not wrap; NumPy would)") from None
+    # The product's range rule refused: its bound needs a sign and passes int64, though the sums
+    # themselves may not ([[2**62] * 3, [1, 2, -3]] summed along rows is [3 * 2**62, 0], uint64;
+    # round 29). Each sum exactly (an exact int each), then the documented choice: int64 when
+    # they fit it, uint64 when non-negative, else the error.
+    lines = [a[i, :] for i in range(rows)] if axis % 2 == 1 else [a[:, j] for j in range(cols)]
+    sums = [int(_native.sum(x)) for x in lines]
+    if dt == "int64" and all(-(2**63) <= v < 2**63 for v in sums):
+        return vector(_np.array(sums, dtype=_np.int64))
+    if all(0 <= v < 2**64 for v in sums):
+        return vector(_np.array(sums, dtype=_np.uint64))
+    # The product's message named matmul (VERIFY 73).
+    fits = "uint64" if dt == "uint64" else "int64 / uint64"
+    raise OverflowError(f"sum: a {'row' if axis % 2 == 1 else 'column'} sum does not fit {fits} "
+                        "(PyCauset does not wrap; NumPy would)")
 
 
 def materialize(a: Any) -> Any:

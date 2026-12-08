@@ -13623,3 +13623,46 @@ def test_an_integer_product_with_a_rectangular_identity_ignores_every_dropped_va
     assert r.dtype == "uint64" and to_np(r).tolist() == [[2, 4, 6], [8, 10, 12]]
     with pytest.raises(OverflowError):  # a kept value past 64 bits still raises
         (pc.identity([3, 2], dtype="uint16") * 2) @ pc.matrix(u[[2, 0], :].copy())
+
+
+def test_identity_products_keep_integer_factors_and_rounded_float_factors_exact():
+    # VERIFY 356: an integer identity's factor product past 2**53 went through a double
+    # ((2**31 + 1) * I @ (2**31 + 1) * I was off by one); 357: a rectangular float32 identity
+    # with factor 1e20, A.T @ A, gave nan off the diagonal (inf * 0) where NumPy gives 0; 358:
+    # I @ (0.1 * float16 identity) used 0.1, not the stored float16 value (round 29 tester A).
+    k = 2**31 + 1
+    sq = pc.identity(2, dtype="int64") * k
+    for r in (sq @ sq, sq * sq):
+        assert to_np(r).tolist() == [[k * k, 0], [0, k * k]]
+    assert (sq @ sq)[0, 0] == k * k
+    j = pc.identity([1, 2], dtype="int64") * k
+    assert to_np(j.T @ j).tolist() == [[k * k, 0], [0, 0]]
+    a = pc.identity([2, 3], dtype="float32") * 1e20
+    with np.errstate(all="ignore"):
+        want = np.asarray(to_np(a)).T @ np.asarray(to_np(a))
+        assert np.array_equal(to_np(a.T @ a), want)
+    h = pc.identity(2, dtype="float16") * 0.1
+    assert (pc.identity(2, dtype="int32") @ h)[0, 0] == float(np.float16(0.1))
+
+
+def test_an_axis_sum_past_int64_with_negative_elements_is_uint64_when_the_sums_are_not_negative():
+    # VERIFY 359: the sums [3 * 2**62, 0] fit uint64, but the elements' signed range passed int64
+    # and the row-sum product raised OverflowError (round 29 tester A).
+    a = np.array([[2**62] * 3, [1, 2, -3]], dtype=np.int64)
+    r = pc.matrix(a).sum(axis=1)
+    assert r.dtype == "uint64" and to_np(r).tolist() == [3 * 2**62, 0]
+    r = pc.matrix(a.T.copy()).sum(axis=0)
+    assert r.dtype == "uint64" and to_np(r).tolist() == [3 * 2**62, 0]
+    with pytest.raises(OverflowError, match="does not fit"):
+        pc.matrix(np.array([[2**62] * 3, [-2**62] * 3], dtype=np.int64)).sum(axis=1)
+
+
+def test_a_vector_astype_to_uint8_or_uint16_gives_numpys_values_for_out_of_range_floats():
+    # VERIFY 360: a vector's astype wrapped from int64 (3.8e12 into uint8 was 164), the matrix
+    # path went through int32 as NumPy on x86 (0) (round 29 tester A).
+    x = np.array([3806875178404.0, -5.0, 300.7, -3e9, -70000.5])
+    for dt in ("uint8", "uint16"):
+        with np.errstate(all="ignore"):
+            want = x.astype(dt)
+        assert to_np(pc.vector(x).astype(dt)).tolist() == want.tolist()
+        assert to_np(pc.matrix(x[None]).astype(dt)).tolist() == [want.tolist()]

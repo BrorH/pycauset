@@ -164,6 +164,18 @@ std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result)
 }
 }  // namespace
 
+// Two exact integer factors (an integer identity's) whose product double does not hold exactly:
+// past 2**53 it was rounded into the composed factor ((k I) @ (k I) for k = 2**31 + 1 read
+// 4611686022722355200 for ...201, and element reads raised "non-integer scale factor"; round 29).
+// The callers apply the two factors one after the other instead (scalar_op is exact for an
+// integer factor and writes the result out when a factor passes 2**53).
+static bool int_factors_compose_inexact(std::complex<double> s, std::complex<double> t) {
+    if (!scalar::is_exact_int_factor(s) || !scalar::is_exact_int_factor(t)) return false;
+    const int128 p = static_cast<int128>(static_cast<int64_t>(s.real())) * static_cast<int128>(static_cast<int64_t>(t.real()));
+    const int128 lim = int128{1} << 53;
+    return p > lim || p < -lim;
+}
+
 // Structure rule: identity (+ - *) identity of one dtype is a scaled identity, O(1), for every
 // dtype whose result dtype is the operands' (bool + bool counts in int32: the general path).
 // The factor is the combined value of the two views: conj?(s_a) op conj?(s_b).
@@ -186,6 +198,11 @@ static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const Matr
         case promotion::BinaryOp::Subtract: f = value(a) - value(b); break;
         default: f = value(a) * value(b); break;
     }
+    // An integer factor double does not hold exactly (past 2**53): the general path, exact.
+    if (is_integer_or_bit(dt) && (std::abs(f.real()) > 9007199254740992.0 ||
+                                  (op != promotion::BinaryOp::Add && op != promotion::BinaryOp::Subtract &&
+                                   int_factors_compose_inexact(value(a), value(b)))))
+        return nullptr;
     auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(a.clone().release()));
     out->set_conjugated(false);
     out->set_scalar(f);
@@ -3192,12 +3209,20 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             const auto pa = ObjectFactory::create_matrix(a.rows(), a.cols(), a.get_data_type(), Structure::IDENTITY, "");
             const auto pb = ObjectFactory::create_matrix(b.rows(), b.cols(), b.get_data_type(), Structure::IDENTITY, "");
             const auto prod = dispatch_matmul(*pa, *pb, "");
+            if (is_integer_or_bit(prod->get_data_type()) && int_factors_compose_inexact(identity_factor(a), identity_factor(b)))
+                return scalar_op(*scalar_op(*prod, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(identity_factor(a).real()))),
+                                 ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(identity_factor(b).real())));
             const std::complex<double> f = compose_factors(identity_factor(a), identity_factor(b));
             const ScalarArg arg = is_integer_or_bit(prod->get_data_type()) && scalar::is_exact_int_factor(f)
                                       ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                                   : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
             auto out = scalar_op(*prod, ScalarOpKind::Mul, arg);
-            if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) {
+            // Non-finite as the result reads it: a factor finite in double can be inf in the
+            // result's dtype (1e40 in float32: (1e20 * identity((2, 3), float32)).T @ itself
+            // read nan off the diagonal; round 29). (0, 0) is a diagonal place (k >= 1).
+            const std::complex<double> e0 = a.cols() > 0 && out->rows() > 0 && out->cols() > 0
+                                                ? out->get_element_as_complex(0, 0) : std::complex<double>(0.0, 0.0);
+            if (!std::isfinite(f.real()) || !std::isfinite(f.imag()) || !std::isfinite(e0.real()) || !std::isfinite(e0.imag())) {
                 if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
                     out = convert(*out, out->get_data_type(), Keep::Structure);
                 const uint64_t k = a.cols();
@@ -3478,9 +3503,17 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 rt = *t;
             }
         }
+        // Each factor as its elements read (a scaled float16 / float32 / complex64 identity rounds
+        // it to its dtype, VERIFY 38's rule): identity(int32) @ (0.1 * identity(float16)) read 0.1
+        // where the operand holds 0.0999755859375 (round 29).
+        const std::complex<double> fa = identity_factor(a), fb = identity_factor(b);
+        if (is_integer_or_bit(r) && saveas.empty() && int_factors_compose_inexact(fa, fb)) {
+            const auto plain = ObjectFactory::create_matrix(m, n, r, Structure::IDENTITY, "");
+            return scalar_op(*scalar_op(*plain, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fa.real()))),
+                             ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fb.real())));
+        }
         auto res = ObjectFactory::create_matrix(m, n, rt, Structure::IDENTITY, saveas);
-        res->set_scalar(compose_factors(view_value(1.0, a.get_scalar(), a.is_conjugated()),
-                                        view_value(1.0, b.get_scalar(), b.is_conjugated())));
+        res->set_scalar(compose_factors(fa, fb));
         return res;
     }
     auto identity_times = [&](const MatrixBase& id, const MatrixBase& other) {
