@@ -1,6 +1,7 @@
 """Operations: products, element-wise arithmetic, reductions, linear algebra, bitwise."""
 from __future__ import annotations
 
+import builtins
 import numbers as _numbers
 from typing import Any
 
@@ -620,8 +621,12 @@ def sum(x: Any, axis: int | None = None) -> Any:
     # themselves may not ([[2**62] * 3, [1, 2, -3]] summed along rows is [3 * 2**62, 0], uint64;
     # round 29). Each sum exactly (an exact int each), then the documented choice: int64 when
     # they fit it, uint64 when non-negative, else the error.
-    lines = [a[i, :] for i in range(rows)] if axis % 2 == 1 else [a[:, j] for j in range(cols)]
-    sums = [int(_native.sum(x)) for x in lines]
+    # Blocks of lines exported as exact Python ints (a line at a time took 4.6 us a row).
+    t = a if axis % 2 == 1 else a.T
+    n_lines, width = (rows, cols) if axis % 2 == 1 else (cols, rows)
+    step = builtins.max(1, (1 << 20) // builtins.max(1, width))
+    sums = [int(builtins.sum(line)) for i0 in range(0, n_lines, step)
+            for line in t[i0:builtins.min(n_lines, i0 + step), :].tolist()]
     if dt == "int64" and all(-(2**63) <= v < 2**63 for v in sums):
         return vector(_np.array(sums, dtype=_np.int64))
     if all(0 <= v < 2**64 for v in sums):
