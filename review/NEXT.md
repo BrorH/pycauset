@@ -23,13 +23,17 @@ from this session's own new speed routes. Round 27 (83338d7): the fuzzer found t
 regressions (340, 341), the mutation / I/O tester no wrong value (slow slice writes, 342-345,
 made fast). Round 28 (179de9d): the fuzzer found five integer / identity findings (346-350; 346,
 347 caused by the 340 fix), the causal-set tester no wrong value (351-353: lazy C @ C element
-reads, huge-sprinkle errors). All fixed with tests. Round 29 (f5e3b3a: a fuzzer, and a threads /
-file-backed / object-lifetime tester) ran next: see LOG.md.
+reads, huge-sprinkle errors). All fixed with tests. Round 29 (f5e3b3a): the threads / file-backed
+/ lifetime tester found no wrong value (one docs sentence, 355); the fuzzer found five more
+(356-360: identity factor products past 2**53, a rectangular identity at 1e20, unrounded half
+identity factors, uint64 axis sums, float -> uint8 / uint16 casts on vectors), none of them
+regressions; fixed in 12d6160. Round 30 (12d6160: the fuzzer, seeds 3400-3499, and a
+linear-algebra tester, seeds 3500-3599) runs next: see LOG.md.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-353. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
+rows 313-360. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
@@ -49,7 +53,7 @@ rows 313-353. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`; tonight's
    fuzzer brief added a "concentrate on" list (windows of scaled views; mixed int / float /
    complex products with a factor on either side; uint64 with signed; half / single ranges).
-   New seeds each round (29 used 3200-3399). List every open row as known. The wrong values
+   New seeds each round (30 uses 3400-3599). List every open row as known. The wrong values
    now come almost only from integer dtype corners (uint64 with signed / bool, identities,
    value bounds past 64 bits): a change there gets a sweep over every int dtype pair first.
 2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then
