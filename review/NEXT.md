@@ -1,110 +1,94 @@
-# NEXT: start here (written 2026-12-09 morning, end of session 22's second night, Linux cloud VM)
+# NEXT: start here (written 2026-12-08 afternoon, end of session 23, the maintainer's Windows PC)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 21's is 78c4583,
-session 22's first morning one 8c601e2, the round-37 one 72bffbc.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 22's last one is 7ca3edd.
 
 ## 0. Takeover in one paragraph
-Session 22 did R1 item 11, **memory safety** (Linux done and proven by
-`tests/scale/test_memory_safety.py`; the Windows run is the maintainer's), then testing rounds
-23-37. Every round found something, so the **clean-round count is 0 of 2**, but the findings
-moved from wrong values in common cells to corners: integer dtype rules (uint64 with signed,
-identities, value bounds past 64 bits), crafted files, copies of causal sets, and O(n^2) paths
-hiding behind O(n) classes (diagonal / identity casts, norms, comparisons). Rounds 35-37 (since
-c15afbd): 398-421 fixed with tests (wrong results: 398, 402, 405, 414, 418; a crash: 401), 422
-open (negated float16 exports, speed). After round 37, found while measuring 409: a bool / half
-diagonal `== 1` wrote n x n bits (423, a MemoryError at 10^6), and the diagonal matrix-vector
-kernels were 2-4x slower than needed (409 part); both fixed in the last commit. **Round 38**
-(seeds 5000-5199, fuzzer A on the round-37 code paths, tester B on lazy evaluation / reductions
-/ broadcasting) on 72bffbc: tester B reported **no wrong value** (424-427 open, speed and messages);
-tester A (the fuzzer) had not reported at handoff. If LOG.md has no "Round 38 tester A" entry,
-run a fuzzer on the current commit (seeds 5000-5099) and count round 38 by its result plus B's.
-Unfinished idea (not committed): a 2-D bool mask read on a non-dense class (VERIFY 410, 10-14x)
-gathers element by element; when the mask selects at least an eighth of the matrix, write it
-out once (`write_out`) and take `gather_dense_points` (in `matrixbase_getitem_dispatch`,
-src/bindings/matrix_indexing.hpp). Needs the old-vs-new sweep over every class / dtype / view
-and mask density before it goes in.
+Session 23 took over on Windows from the Linux cloud session. It built with VS 2022 and VS 18,
+fixed a Windows-only gate failure in the memory-safety code (the write budget's report steps,
+then reported bytes counted per file: 428, 438), ran the **Windows memory-safety proof** (the
+`machine` case **passed**; the `balloon` case is not done, see §5), re-ran round 38's fuzzer
+(it found wrong values: round 38 is **not clean**) and fixed everything it found (429-437), and
+ran round 39: tester B (threads / storage) found no wrong value; tester A found a data loss
+this session had introduced (439: a loaded identity re-saved into a file load refused; fixed),
+so round 39 is **not clean** either. Everything round 39 found is fixed or documented and
+listed (439-448). **Clean-round count: 0 of 2.** VERIFY 324's dgemm check holds on Windows.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
-4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-427. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
+4. `review/features/MEMORY_SAFETY.md` §5a and §6. 5. `review/VERIFY.md`, rows 398-438 (the
+section "Session 23"). 6. LOG.md, "Session 23".
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
   last code changes are on 12-21. **R1 ships when two testing rounds in a row find no wrong
-  result in a core cell.** So far 0 of 2. The wrong values of rounds 23-25 cluster in a few
-  places: float32 / float16 views with factors near the range ends (folding, factors carried
-  through products), scaled and rectangular identities, half-precision Python scalars, uint64
-  with signed integers. Each round found fewer, in narrower corners.
-- **Memory safety (item 11)**: done on Linux. **Left: the Windows run** of
-  `tests/scale/test_memory_safety.py` (machine and balloon cases) on the maintainer's machine,
-  then the 2,000,000-element run (VERIFY 298 stays open until both pass).
+  result in a core cell.** So far 0 of 2. Round 38's wrong values were in corners: astype to
+  uint64 past its range on Windows (NumPy's MSVC build differs from its GCC one), -A of int64
+  -2^63, real structured matrices times complex vectors holding inf. The O(n^2)-on-O(n)-classes
+  family (diagonals, uint64 past 2^63) keeps turning up: check every diagonal / identity route.
+- **Memory safety (item 11)**: Linux proven. Windows: `machine` case passed (n = 906,012, a 48 GB
+  file on the 32 GB machine in use: never below the floor, no stall, max unwritten 434 MB, a 16 MB
+  allocation p99 13 ms, min available 6.56 GB). **Left: the `balloon` case and the 2M run** (§5).
+  VERIFY 298 stays open until both pass.
 - **Definition-of-done boxes open** (R1.md §5): honest docs (f); verified beyond its own tests
   (the clean rounds); the five additions (the named Pauli-Jordan function waits on the
-  maintainer); "no operation takes seconds" (to re-measure); the machine stays usable (Windows).
+  maintainer); "no operation takes seconds" (to re-measure on a quiet machine); the machine stays
+  usable (the Windows balloon case and 2M run).
 
 ## 3. Next, in order
-1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`. Each round
-   is two docs-only testers on a private copy of the package: A, the differential fuzzer with a
+1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
+   rules in this session's briefs: a watchdog for every script, `WATCHDOG_DISK_GB`, files under
+   ~10 GB at once, the machine in use). Each round: A, the differential fuzzer with a
    "concentrate on" list naming the code changed since the last round; B, one area per round
    (rotated: indexing / interop / persistence; linear algebra / causal sets / block matrices;
-   lazy evaluation / reductions / broadcasting; threads / storage; speed). New seeds each round
-   (38 used 5000-5199; 39 uses 5200-5399). List every open row as known. Before a fix goes in:
-   an old-vs-new sweep (pickle the results of every dtype x view x op on both builds, compare;
-   tonight's sweeps were 2000-32000 cases each), then the regression test against the old build.
-   **O(n) classes with O(n^2) paths** were the night's main find: check every new diagonal /
-   identity route for a write-out (`pack_as`, `convert.diagonal_dense` in the kernel trace).
-2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then
-   `PYCAUSET_LONG=1 python -m pytest tests/scale/test_memory_safety.py -v -s`; then
-   `benchmarks/out_of_core.py --n 2000000`; and a file-backed dgemm timed at level 0 vs the
-   natural level (VERIFY 324's check on Windows, where the release is `VirtualUnlock` /
-   `DiscardVirtualMemory`).
-3. **Open rows**: 424, 425 (bool diagonal / int8 symmetric broadcasts 7-31x), 426, 427
-   (error messages), 409 (diagonal O(n) ops still 5-20x NumPy's 1-D work), 410-412 (mask reads /
-   bool symmetric, near the 10x bar), 422 (negated float16 exports), 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
-   by route), 284 (zero signs), 323 (complex infinity: not R1, R1.md §8), 314 (deferred: cast
-   views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar), 345 (structured block writes ~18x).
-4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`.
+   lazy evaluation / reductions / broadcasting; threads / storage (round 39); speed: round 40).
+   New seeds each round (40: 5400-5599). Round 40's A concentrates on 439-446's code: save of
+   identities / unit vectors, diagonal_row routes (bool / signed diagonals with bools, scalars,
+   bitwise), scaled half diagonals in products, load's metadata checks, mask reads (410), the
+   write budget's per-file counts. Before a fix: the old-vs-new sweep (session 23's
+   `sweep.py` pattern: pickle every dtype x class x view of the touched ops on both builds,
+   compare), then the regression test against the old build (`../pc_old` worktree, built with
+   the same VS 2022 commands into its own build dir).
+2. **Windows memory safety** (needs the maintainer, §5): the balloon case, the 2M run.
+3. **Open rows**: 447 (a deleted sprinkled file's space comes back 15-50 s later on Windows: find
+   what the asynchronous close still has to write after the write-behind's passes; a dense file
+   filled in one pass takes 1-2 s), 445, 446's comparison wording, 448, 443 / 444 (deferred), 424 (float64 D * column 3.5x here), 425 (at NumPy's speed here: Linux 7-22x),
+   411 (bool symmetric + row 5.7x, in a matmul 4.7x the dense product: write the bool operand out
+   as dense bits and take the popcount kernel, ~19 ms against 76 at n = 2000), 412, 409, 422
+   (negated / scaled float16 exports 3.7x, complex32 ~8x), 305 (the maintainer's), 311, 284, 323
+   (not R1), 314, speed leads 277, 280, 330, 331, 345. All under the 10x bar on Windows.
+4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`, quiet machine.
 
 ## 4. Notes for either machine
 - `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
-  extreme values against exact integers (~15,000 cases, a few minutes). Run it after any change
-  to value bounds, identities or integer products: a VALUE line is a bug; RAISE lines are
-  documented when the product range rule or the uint64-with-signed rule explains them.
-- **Linux VM**:
-  - `pip install scipy-openblas64==0.3.34.481.3 pybind11`
-  - `cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release -Dpybind11_DIR=$(python -m pybind11 --cmakedir)`
-    (FetchContent's downloads are refused here)
-  - `tools/build.sh`
-  - For ctest: apt `libeigen3-dev libspectra-dev libgtest-dev` and
-    `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/usr/src/googletest`.
-  - PSI is present (`/proc/pressure/memory`), the cgroup is v2 (root writable), there is no
-    swap, and the cgroup sees about 14.3 GB.
+  extreme values against exact integers. A VALUE line is a bug; the 3 RAISE lines (seed 5200)
+  are the documented product range rule (the same on the old build).
+- `tools/extreme_sweep.py` (`PYTHONPATH="python;."` on Windows): 15 lines, all strict_triangular
+  with f64huge: documented structural zeros under inf (the same on the old build).
 - **Windows** (the maintainer's PC, in use while agents work): `vcvars64.bat` (VS 2022), `cmake
   -S . -B build/win_msvc -G Ninja -DCMAKE_BUILD_TYPE=Release`, `cmake --build build/win_msvc`,
-  copy `_pycauset.pyd` into python/pycauset; VS 18 into build/win_msvc18 (compile only) after a
-  header change. Temperatures: LibreHardwareMonitor (the maintainer starts it).
-- **Testers hold a private copy of the package** (`cp -r python/pycauset <scratch>/pkg/`, run
-  with `PYTHONPATH=<scratch>/pkg`), so builds and gates can go on while they work. Their load
-  (load average 9-13 on 4 cores) slows the gates about 3x.
-- An old-engine worktree for checking that a new test fails before the fix: `git worktree add
-  ../pc_old <commit>`, then build it the same way. Run with `PYTHONPATH=../pc_old/python
-  -o pythonpath=`.
+  copy `_pycauset.pyd` into python/pycauset; VS 18 (`C:\Program Files (x86)\Microsoft Visual
+  Studio\18\BuildTools`) into build/win_msvc18, compile only, after a header change.
+  Temperatures: LibreHardwareMonitor's CSV log (`%USERPROFILE%\Tools\LibreHardwareMonitor`).
+  Bash scripts that run while you edit them break (bash reads them as it goes): write a new file.
+- Windows frees a deleted, just-unmapped big file's space lazily (minutes): two scale runs back
+  to back can hold both files on the disk at once.
+- **Testers hold a private copy of the package** (`cp -r python/pycauset <scratch>/pkg/`).
 - `tools/pytest_shards.py` exits 1 when no `timed` test is selected (the atlas): read the counts.
-- `tools/extreme_sweep.py` (`PYTHONPATH=python:.`): every atlas structure x dtype x view times
-  extreme int / float operands against NumPy, ~10 min. Run it after touching a product route:
-  a new route must take every class the dispatcher can hand it (rows 332, 333).
-- CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too now.
+- CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
+- **The Windows balloon case and the 2M run.** The session's permission classifier refused to
+  start the balloon case (a second process takes 40% of RAM on your PC while PyCauset runs), and
+  the 2M run writes a 250 GB file, against "never write more than ~10 GB of files at once".
+  Run them yourself, or say they may run unattended:
+  `PYCAUSET_LONG=1 python -m pytest "tests/scale/test_memory_safety.py::test_machine_stays_usable[balloon]" -v -s`
+  then `python benchmarks/out_of_core.py --n 2000000 --dir <a drive with 300 GB free>`.
 - **The named Pauli-Jordan function** (one of the five additions): its name and what it returns.
-- **305**: float16 (and complex32) times a complex Python scalar: complex32 (PyCauset's own
-  dtype) or NumPy's complex64?
-- **297 changed a documented behaviour**: `(A * 1e10) * 1e-20` of 1e300 is now inf, as NumPy's
-  (the view reads inf). Folding still applies while every step stays in range. Say so if you
-  wanted the old fold.
+  It blocks R1.
+- **305**: float16 (and complex32) times a complex Python scalar: complex32 or NumPy's complex64?
+- **297**: `(A * 1e10) * 1e-20` of 1e300 is inf now, as NumPy's. Say so if you wanted the fold.
 - **Block width 4 as the default** and the block solver in RAM: fine for R1?
 - **94**, **77**, the zero signs (94 / 132 / 118 / 179 / 219 / 284), **201**'s sum digits,
   **58**'s uint64 side effect: their VERIFY rows.
@@ -112,10 +96,10 @@ rows 313-427. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and **push to `main` without asking** (maintainer, 2026-12-07); before a
 push: `git fetch`, check `origin/main` is an ancestor (fast-forward), and that no sanitizer run is
-in progress (a push cancels it). Push in batches; look at CI after every push (~6 min; ~20-35
-when a header every unit includes changed). No PyPI uploads. **Keep working without being told
-to continue**; stop only for a decision that is the maintainer's. At the end of a turn: done,
-next, plan health, in plain words. **Never open a plot or browser window.**
+in progress (a push cancels it). Look at CI after every push (~16 min; ~25-35 when a header every
+unit includes changed). No PyPI uploads. **Keep working without being told to continue**; stop
+only for a decision that is the maintainer's. At the end of a turn: done, next, plan health, in
+plain words. **Never open a plot or browser window.**
 
 ## 7. Gates (before every commit)
 ```
@@ -126,17 +110,18 @@ ruff check $(git ls-files python tests benchmarks tools | grep '\.py$')
 PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
-Run them in the background; **never build while they run** (a Python change mid-run also
-reaches the later processes). After a binding change: `tools/gen_stub.py`; after a docstring
-change: `tools/gen_api_docs.py`. A forced pressure level (`_set_pressure_override`) applies at
-once now; tests that force one restore -1.
+Run them in the background, each step's output in its own file; **never build while they run**.
+After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
+A test that changes a process-wide setting restores it; the write-behind's counters are shared by
+every test in a process (flush with `_write_behind_flush_now()` before resetting its stats).
 
 ## 8. Working rules
 - **Safety is the product's job** (maintainer, 2026-12-07): no external tool makes a run safe;
-  PyCauset's own guards do, and `tests/scale/test_memory_safety.py` proves it.
+  PyCauset's own guards do, and `tests/scale/test_memory_safety.py` proves it. (A watchdog may
+  still fence a run as a last resort; if it fires, the run failed.)
 - Every fix: a regression test that fails before the fix (check it against the old build), its
-  docs in the same commit; comments say what and why, never which session. A test that changes a
-  process-wide setting restores it; one asserting a wall-clock bound carries `@pytest.mark.timed`.
+  docs in the same commit; comments say what and why, never which session. A test asserting a
+  wall-clock bound carries `@pytest.mark.timed`.
 - No finding is explained away: fixed, deferred (listed) or accepted by the maintainer.
 - Testers: docs-only Agent subagents (they may not read the sources or tests); every finding
   re-run by the session before acting on it.

@@ -61,7 +61,9 @@ Some operations never need the elements:
 
 * `P @ x` and `x @ P` for a vector `x` (float or complex result) are `A @ (B @ x)` and
   `(x @ A) @ B`: two matrix-vector products instead of an n x n x n product. A chain
-  `A @ B @ C` is kept the same way, so `(A @ B @ C) @ x` is three matrix-vector products.
+  `A @ B @ C` of float or complex matrices is kept the same way, so `(A @ B @ C) @ x` is three
+  matrix-vector products. A chain of causal matrices (`C @ C @ C`, path counts) is computed when
+  it is formed (n = 20,000: 12 s): write `C @ (C @ (C @ v))` for its products with a vector.
 * `P @ X` for a narrow `X` (a few columns) is `A @ (B @ X)` when that costs less.
 * The same holds for views of a product and for products nested in a chain: `(2 * (A @ B)).T @ x`
   is `B.T @ (A.T @ (2 * x))`, at any depth. (An integer multiple of `C @ C`, `3 * (C @ C)`, is

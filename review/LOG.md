@@ -5054,3 +5054,15 @@ finds them without a change.
   route (444: docs), two messages (445, 446: open). 266,518 random operations, 105,000 diagonal
   comparisons, 221,520 structured comparisons, 96,000 vector norms, 45,000 astype and 4,812
   negations clean. **Round 39 is not clean (439 is a wrong result in save / load): 0 of 2.**
+- 446 fixed (a uint64 row's sum past its dtype gives the matrices' message).
+- VERIFY 324's check on Windows: a 1.15 GB file-backed dgemm (n = 12,000, both operands and the
+  result in files) 11.5 s at the natural pressure level, 11.7 s forced to level 0, 11.5 s again:
+  the write-behind costs nothing there.
+- Round 39 tester B (threads and storage, seeds 5300-5399, d726e56): **no wrong value, dtype or
+  crash** (thread counts 1-64 bitwise equal for integers and sprinkles; 27,000 calls from 8
+  Python threads with the thread count toggled; 8,512 RAM-vs-file comparisons; 532 save / load
+  cases; out of core at n = 250,000 and 300,000 with 40 sampled rows checked against the
+  coordinates; available memory never below 16.5 GB of 21.3, a 16 MB allocation at most
+  12.6 ms). Findings: 447 (a deleted sprinkled file's space comes back 15-50 s later; docs
+  fixed, open), 448 (causal chains computed when formed; docs fixed). Round 39 stays not clean
+  because of tester A's 439.

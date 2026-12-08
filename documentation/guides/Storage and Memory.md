@@ -108,7 +108,9 @@ A temporary backing file (`<prefix>_<pid>_<n>.pycauset-tmp`) belongs to its stor
 object using it goes (a matrix and its views share one). `del` a big intermediate and its
 disk space comes back. `del` returns at once; on Windows the system first writes the pages
 the result changed and had not yet written to its file, deleted as it is, on a thread of
-PyCauset's own, so the free space shows it a few seconds later (6.7 GB: about 6 s). A new
+PyCauset's own, so the free space shows it later: a few seconds for a result written in one
+pass (6.7 GB: about 6 s), but up to about 50 s for a sprinkled causal matrix (1.3 GB at
+n = 150,000), so a loop that sprinkles and deletes holds several of them on the disk at once. A new
 file that needs that space waits for it. The file's
 name leaves the directory as soon as it is made (the
 data stays reachable through its mapping, and `A.backing_file` still names it), so its space is

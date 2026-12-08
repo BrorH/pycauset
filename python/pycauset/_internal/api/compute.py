@@ -591,7 +591,14 @@ def sum(x: Any, axis: int | None = None) -> Any:
         # v.T is (1, n), as NumPy's row (its axes were read as a vector's: VERIFY 114).
         if axis == 0:
             return _native._cast(a.T, dt)  # each column's one element
-        return vector([_native.sum(a)], dtype=dt)
+        total = _native.sum(a)
+        # An exact integer sum past the dtype: the matrices' message (it was "int too big to
+        # convert" from building the vector).
+        if isinstance(total, int) and dt.startswith(("int", "uint")):
+            info = _np.iinfo(dt)
+            if not info.min <= total <= info.max:
+                raise OverflowError(f"sum: a row sum does not fit {dt} (PyCauset does not wrap; NumPy would)")
+        return vector([total], dtype=dt)
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
     if str(a.dtype) in _FLOAT_SUM_DTYPES and isinstance(a, _native.MatrixBase) and not a._pending:

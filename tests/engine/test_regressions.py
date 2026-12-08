@@ -14991,3 +14991,12 @@ def test_crafted_metadata_values_of_the_wrong_type_raise_value_error(tmp_path):
         p = tmp_path / f"ok{k}.pycauset"
         pc.save(obj, p)
         np.testing.assert_array_equal(np.asarray(pc.load(p)), np.asarray(obj))
+
+
+def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
+    """VERIFY 446: u.sum(axis=1) of a uint64 row (a transposed vector) past uint64 raised
+    "OverflowError: int too big to convert"; a matrix says the row sum does not fit."""
+    u = pc.vector(np.array([-1, -2, 3], np.int64)).T.astype("uint64")
+    with pytest.raises(OverflowError, match="row sum does not fit uint64"):
+        u.sum(axis=1)
+    assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
