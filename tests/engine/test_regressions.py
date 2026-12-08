@@ -13918,3 +13918,187 @@ def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather
             assert pc._native._debug_last_kernel_trace() == "gather_dense_points"
             np.testing.assert_array_equal(got, ref[key])
             assert got.dtype == ref[key].dtype
+
+
+def test_complex_float16_writes_and_list_constructors_round_float64_values_once():
+    """VERIFY 373: an array, a PyCauset vector or a list written into complex_float16 (and
+    pc.matrix / pc.vector of a list with dtype complex_float16) went through complex64 first, so a
+    float64 value just above a half midpoint was rounded twice, to the wrong neighbour:
+    14548.00048828125 gave 14544, float16 14552. astype and the NumPy-array constructor were right."""
+    x = 14548.00048828125
+    vals = np.array([x, -x, 1.0009765625 + 2**-30, 3.5, 2.0**-24 * 1.5000001, 65519.99])
+    z = vals + 1j * vals[::-1]
+    ref = vals.astype(np.float16).astype(np.float32) + 1j * vals[::-1].astype(np.float16).astype(np.float32)
+    n = len(z)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m = pc.zeros((1, n), dtype="complex_float16")
+        m[:, :] = z.reshape(1, n)
+        v = pc.zeros(n, dtype="complex_float16")
+        v[:] = z
+        w = pc.zeros(n, dtype="complex_float16")
+        w[:] = pc.vector(z)
+        r = pc.zeros((1, n), dtype="complex_float16")
+        r[0, :] = pc.vector(z)
+        real = pc.zeros((1, n), dtype="complex_float16")
+        real[:, :] = vals.reshape(1, n)
+        got = [m, v, w, r, pc.matrix([list(z)], dtype="complex_float16"), pc.vector(list(z), dtype="complex_float16"),
+               pc.matrix(z.reshape(1, n), dtype="complex_float16")]
+    for g in got:
+        np.testing.assert_array_equal(np.asarray(g).ravel(), ref.astype(np.complex64))
+    np.testing.assert_array_equal(np.asarray(real).ravel().real, vals.astype(np.float16).astype(np.float32))
+
+
+def test_an_empty_vector_still_converts_the_value_written_into_it():
+    """VERIFY 375: v[:] = nan / 1 + 2j / 300 into an empty int8 vector raised nothing (NumPy raises
+    ValueError, TypeError, OverflowError; a non-empty vector's empty selection raised already)."""
+    v = pc.zeros(0, dtype="int8")
+    with pytest.raises(ValueError):
+        v[:] = float("nan")
+    with pytest.raises(TypeError):
+        v[:] = 1 + 2j
+    with pytest.raises(OverflowError):
+        v[:] = 300
+    v[:] = 5
+    v[:] = []
+    assert np.asarray(v).shape == (0,)
+
+
+def test_datetime_and_timedelta_values_are_refused_in_writes():
+    """VERIFY 376: np.datetime64("2020-01-01") written into an int32 element stored 18262, and an
+    array of them raised "cannot include dtype 'M' in a buffer". Writes refuse them as the
+    constructors do."""
+    m = pc.zeros((2, 2), dtype="int32")
+    v = pc.zeros(2, dtype="float64")
+    for value in (np.datetime64("2020-01-01"), np.timedelta64(5, "D"), np.array(["2020-01-01"], dtype="M8[D]"),
+                  [np.timedelta64(1, "D")]):
+        with pytest.raises(TypeError, match="Unsupported NumPy dtype"):
+            m[0, 0] = value if np.ndim(value) == 0 else value[0]
+        with pytest.raises(TypeError, match="Unsupported NumPy dtype"):
+            m[0, :1] = value
+        with pytest.raises(TypeError, match="Unsupported NumPy dtype"):
+            v[:1] = value
+    np.testing.assert_array_equal(np.asarray(m), 0)
+
+
+@pytest.mark.timed
+def test_bool_block_writes_from_a_bool_matrix_and_strided_bool_writes_are_word_copies():
+    """VERIFY 374: M[:, :] = P of two 2000 x 2000 bool matrices took 15 ms (NumPy 0.3): the value
+    was copied through int64 rows; M[:, ::2] = b[:, ::2] set one bit at a time on one thread (14 ms,
+    NumPy 0.9). Same values."""
+    import time
+
+    rng = np.random.default_rng(374)
+    a = rng.random((70, 130)) < 0.5
+    b = rng.random((70, 130)) < 0.5
+    m = pc.matrix(a)
+    m[:, :] = pc.matrix(b)
+    np.testing.assert_array_equal(np.asarray(m), b)
+    m2 = pc.matrix(a)
+    m2[::-1, :] = m2  # aliased: the value is copied first
+    np.testing.assert_array_equal(np.asarray(m2), a[::-1])
+    for rows, cols in ((slice(None), slice(None, None, 2)), (slice(1, None, 3), slice(None, None, -3)),
+                       (slice(None, None, -1), [129, 0, 129, 64])):
+        ref = a.copy()
+        val = rng.random(ref[rows][:, cols].shape) < 0.5
+        out = pc.matrix(a)
+        ref[rows][:, cols]  # (shape only)
+        r_idx = np.arange(70)[rows]
+        ref[np.ix_(r_idx, np.asarray(np.arange(130)[cols]))] = val
+        out[rows, cols] = pc.matrix(val) if isinstance(cols, list) else val
+        np.testing.assert_array_equal(np.asarray(out), ref)
+
+    def best(f):
+        out = 1e9
+        for _ in range(5):
+            t = time.perf_counter()
+            f()
+            out = min(out, time.perf_counter() - t)
+        return out
+
+    big_a = rng.random((2000, 2000)) < 0.5
+    big_b = rng.random((2000, 2000)) < 0.5
+    big = pc.matrix(big_a)
+    src = pc.matrix(big_b)
+    ref = big_a.copy()
+    whole = best(lambda: ref.__setitem__((slice(None), slice(None)), big_b))
+    strided = best(lambda: ref.__setitem__((slice(None), slice(None, None, 2)), big_b[:, ::2]))
+    assert best(lambda: big.__setitem__((slice(None), slice(None)), src)) < 5 * whole + 0.001
+    assert best(lambda: big.__setitem__((slice(None), slice(None, None, 2)), big_b[:, ::2])) < 6 * strided + 0.001
+
+
+def test_numpy_scalar_and_zero_d_writes_into_structured_blocks_cast_as_numpy():
+    """VERIFY 377: S[0, 1:3] = np.int64(300) of an int8 symmetric matrix stored the wrapped 44 (a
+    triangle -128, an antisymmetric np.uint64(2**63) 0); element and dense block writes raise
+    NumPy's OverflowError. VERIFY 380: a 0-d array was not cast as NumPy casts it in a block
+    write (M[0, :] = np.array(300.) raised; NumPy stores 44) or for nan (ValueError)."""
+    s = pc.symmetric(np.zeros((3, 3), np.int8))
+    t = pc.TriangularMatrix(3, dtype="int8", has_diagonal=True)
+    a = pc.antisymmetric(np.zeros((3, 3), np.int8))
+    for m, value in ((s, np.int64(300)), (t, np.int32(128)), (a, np.uint64(2**63))):
+        with pytest.raises(OverflowError):
+            m[0, 1:3] = value
+        np.testing.assert_array_equal(np.asarray(m), 0)
+    u = pc.symmetric(np.zeros((3, 3), np.uint8))
+    ref = np.zeros((3, 3), np.uint8)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for value in (np.float64(-1.0), np.float32(-1.5), np.complex128(2 + 1j)):
+            u[0, 1:3] = value
+            ref[0, 1:3] = value
+            ref[1:3, 0] = ref[0, 1:3]
+            np.testing.assert_array_equal(np.asarray(u), ref)
+        m = pc.matrix(np.zeros((2, 2), np.int8))
+        m[0, :] = np.array(300.0)
+        np.testing.assert_array_equal(np.asarray(m)[0], [44, 44])
+        v = pc.vector(np.zeros(2, np.int32))
+        w = np.zeros(2, np.int32)
+        v[0] = np.array(np.nan)
+        w[0] = np.array(np.nan)
+        v[:] = np.array(300.0)
+        w[:] = np.array(300.0)
+        np.testing.assert_array_equal(np.asarray(v), w)
+
+
+def test_uint64_products_with_a_signed_operand_of_zeros_are_computed_in_uint64():
+    """VERIFY 378: uint64 [[2**63, 1], [0, 5]] @ an int64 zero matrix raised OverflowError ("no
+    integer type holds both"): the bound [0, 0] chose int64, which does not hold 2**63, though
+    uint64 holds both operands (with [[1, 0], [0, 0]] it was uint64 already). A negative signed
+    value still raises."""
+    u = pc.matrix(np.array([[2**63, 1], [0, 5]], np.uint64))
+    z = pc.matrix(np.zeros((2, 2), np.int64))
+    for got in (u @ z, z @ u, pc.dot(u, pc.matrix(np.zeros((2, 2), np.int8))), u @ pc.vector(np.zeros(2, np.int64))):
+        assert got.dtype == "uint64"
+        np.testing.assert_array_equal(np.asarray(got), 0)
+    with pytest.raises(OverflowError, match="negative"):
+        u @ pc.matrix(np.array([[-1, 0], [0, 0]], np.int64))
+
+
+def test_structured_matrices_times_a_factor_past_int64_keep_their_class():
+    """VERIFY 379: identity(n, int8) * 2**63 (and a diagonal, symmetric, triangular or causal
+    matrix times 2**63 or np.uint64(2**63), and -D of a uint64 diagonal
+    holding 2**63) wrote a dense n x n uint64 result: 550 MB at n = 6000, where * 2**62 kept the
+    class."""
+    rng = np.random.default_rng(379)
+    n = 6
+    tri = pc._native._pack_as(pc.matrix(np.triu(rng.integers(0, 2, (n, n))).astype(np.uint8)), "triangular", True)
+    big_diag = pc.diag(pc.vector(np.array([0, 1, 2**63, 3, 1, 0], np.uint64)))
+    cases = [
+        (pc.identity(n, dtype="int8"), 2**63, pc.DiagonalMatrix),
+        (-1 * pc.identity(n, dtype="int8"), np.uint64(2**63), pc.DiagonalMatrix),
+        (pc.identity(n, dtype="uint64"), 2**64 - 1, pc.DiagonalMatrix),
+        (pc.diag(pc.vector(rng.integers(0, 2, n).astype(np.uint8))), 2**63, pc.DiagonalMatrix),
+        (big_diag, -1, pc.DiagonalMatrix),
+        (pc.symmetric(np.ones((n, n), np.uint8)), np.uint64(2**63), pc.SymmetricMatrix),
+        (tri, 2**63, pc.TriangularMatrix),
+        (tri.T, 2**63 + 7, pc.TriangularMatrix),
+        (pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1)), 2**63, pc.TriangularMatrix),
+    ]
+    for m, f, cls in cases:
+        want = np.asarray(m).astype(object) * int(f)
+        for got in (m * f, f * m):
+            assert isinstance(got, cls), (type(m).__name__, f, type(got).__name__)
+            np.testing.assert_array_equal(np.asarray(got).astype(object), want)
+    neg = -big_diag
+    assert isinstance(neg, pc.DiagonalMatrix) and neg.dtype == "int64"
+    np.testing.assert_array_equal(np.asarray(neg).astype(object), -np.asarray(big_diag).astype(object))

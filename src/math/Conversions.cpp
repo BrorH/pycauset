@@ -440,6 +440,18 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
         uint64_t* words = out->data();
         const uint64_t stride = out->stride_bytes() / 8;
+        // A plain dense bit matrix: its rows are already the output's words (through int64 rows, a
+        // 2000 x 2000 copy took 12 ms; M[:, :] = P of two bool matrices 15 ms, NumPy 0.3).
+        if (const auto* db = dynamic_cast<const DenseMatrix<bool>*>(&a); db && is_plain(a) && rows == a.base_rows() &&
+                                                                             cols == a.base_cols()) {
+            debug_trace::set_last("convert.bit_copy");
+            const auto* src = reinterpret_cast<const char*>(db->data());
+            const uint64_t ss = db->stride_bytes(), ds = out->stride_bytes(), nb = std::min(ss, ds);
+            ParallelBlocks(rows, ds / 8, [&](size_t i0, size_t i1) {
+                for (size_t i = i0; i < i1; ++i) std::memcpy(reinterpret_cast<char*>(words) + i * ds, src + i * ss, nb);
+            });
+            return out;
+        }
         // A plain bit triangle (a causal matrix): each packed row shifted into place, word by
         // word (through int64 rows, ~C at n = 4000 took 0.05 s, NumPy 0.01 s).
         if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&a); t && is_plain(a)) {

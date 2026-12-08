@@ -4893,3 +4893,16 @@ finds them without a change.
   arrays and masks through the row gather: bool v[idx] 32 -> 6.4 ms). Left: float16
   transpose export 2.3x NumPy, complex norm1 3x (hypot), uint8 arithmetic 2-4x (the int16
   intermediate of the storage tier), causal any() (not the same work as NumPy's).
+- Round 32 tester A (fuzzer seeds 3800-3899, ce5c7ed): two wrong-value buckets, both fixed:
+  377 (a NumPy scalar written into a block of a symmetric, antisymmetric or triangular matrix
+  wrapped silently: int8 `S[0, 1:3] = np.int64(300)` stored 44) and 380 (a 0-d array was not
+  cast as NumPy casts it in block writes or for nan). 378: `uint64 2**63 @ int64 zeros`
+  raised, now uint64. 379: a structured matrix times an integer past int64 was written out
+  dense (`identity(6000, int8) * 2**63` 550 MB, now a diagonal in 0.2 ms; all structured
+  classes keep their class, values checked against Python ints over 13 classes x 9 factors x
+  both sides). Round 32 is not clean (0 of 2).
+- Round 32 tester B (writes and conversions, seeds 3900-3999, ce5c7ed): 373 (complex_float16
+  writes and list constructors rounded twice through complex64: wrong neighbour), 374 (bool
+  block writes: `M[:, :] = P` 15 -> 0.22 ms, strided 14 -> 2.3 ms), 375 (an empty vector
+  skipped the value's conversion), 376 (datetime64 / timedelta64 written as their counts;
+  now refused as the constructors refuse them). All fixed with tests that fail on ce5c7ed.

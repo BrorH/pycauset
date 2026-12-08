@@ -260,8 +260,10 @@ int64`, `int8 & uint8 -> int16`). No integer dtype holds a signed range and uint
 then gives `float64`, which silently rounds above 2^53. PyCauset computes `+ - *` and products
 exactly instead (value bounds, §5.1): the result is int64 when its possible values fit int64,
 otherwise uint64 when they are non-negative, and an element that does not fit the chosen type
-raises `OverflowError` (`int8 [-2] - uint64 [2**63 + 5]`). A product (`@`) needs both operands'
-values in that type, otherwise it raises `OverflowError` (convert one first); a product with an
+raises `OverflowError` (`int8 [-2] - uint64 [2**63 + 5]`). A product (`@`) is computed in
+int64 when both operands' values and the result's fit it, otherwise in uint64 when the signed
+operand has no negative value (`uint64 [2**63] @ int64 zeros` is uint64 zeros); otherwise no
+type holds both and it raises `OverflowError` (convert one first); a product with an
 identity, whose elements are each one term, is exact as `*` is (`identity(2, int8) @ uint64
 [2**63, 1]` is uint64). Bitwise operations
 raise `TypeError` there, as NumPy does.

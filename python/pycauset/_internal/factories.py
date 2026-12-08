@@ -40,7 +40,9 @@ def vector_factory(
     if not isinstance(data, np_module.ndarray):
         values = list(data)
         target = target or _infer_sequence_dtype(values, np_module=np_module)
-        data = np_module.array(values, dtype=matrix_api._NUMPY_DTYPE.get(target, "complex64"))
+        # (complex_float16 through complex128: rounded once to half by from_array.)
+        wire = "complex128" if target == "complex_float16" else matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        data = np_module.array(values, dtype=wire)
         if data.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
     return matrix_api.from_array(data, target, storage=storage, max_in_ram_bytes=limit)

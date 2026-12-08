@@ -51,6 +51,34 @@ inline bool is_numpy_scalar_value(const py::object& value) {
     return py::isinstance<py::array>(value) && py::array::ensure(value).ndim() == 0;
 }
 
+// A datetime64 / timedelta64 value (a NumPy scalar or array, a list of them) is refused as the
+// constructors refuse those dtypes: an int32 element took np.datetime64("2020-01-01") as 18262,
+// and an array of them raised "cannot include dtype 'M' in a buffer". (NumPy itself stores the
+// count for some target dtypes and raises for others.)
+inline void refuse_time_values(const py::object& value) {
+    PyObject* p = value.ptr();
+    if (PyLong_CheckExact(p) || PyFloat_CheckExact(p) || PyComplex_CheckExact(p) || PyBool_Check(p)) return;  // the common case
+    auto is_time = [](const py::handle h) {
+        return py::isinstance(h, PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("datetime64"))) ||
+               py::isinstance(h, PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("timedelta64")));
+    };
+    py::object probe = value;
+    if (!py::isinstance<py::array>(value)) {
+        if (is_time(value)) probe = py::module_::import("numpy").attr("asarray")(value);
+        else if (!(py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value))) return;
+        else {
+            bool any_time = false;
+            for (const py::handle item : value) any_time = any_time || is_time(item);
+            if (!any_time) return;
+            probe = py::module_::import("numpy").attr("asarray")(value);
+        }
+    }
+    const py::object dt = probe.attr("dtype");
+    const std::string kind = dt.attr("kind").cast<std::string>();
+    if (kind == "M" || kind == "m")
+        throw py::type_error("Unsupported NumPy dtype " + py::str(dt).cast<std::string>() + " for a pycauset object");
+}
+
 // Python value -> element. Python numbers follow NumPy's rules for them (py_to_element_rules: an
 // int must fit, a complex cannot go into a real dtype). A NumPy scalar or 0-d array those rules
 // refuse (np.int64(-1) into uint8, np.complex128 into float64) is cast as NumPy's element
@@ -81,10 +109,15 @@ E py_to_element(const py::object& value) {
          (py::isinstance<py::array>(value) && py::reinterpret_borrow<py::array>(value).ndim() > 0))) {
         throw py::value_error("setting an array element with a sequence.");
     }
+    refuse_time_values(value);  // (returns at once for Python numbers)
     try {
         return py_to_element_rules<E>(value);
     } catch (const py::error_already_set& e) {
-        if (!(e.matches(PyExc_OverflowError) || e.matches(PyExc_TypeError)) || !is_numpy_scalar_value(value)) throw;
+        // (A 0-d array's nan into an integer dtype, ValueError for a float, is cast as NumPy casts
+        // it too: np.array(np.nan) into int32 is -2**31, as `np.array(np.inf)` already was.)
+        const bool zero_d_nan = e.matches(PyExc_ValueError) && py::isinstance<py::array>(value) && is_numpy_scalar_value(value);
+        if (!zero_d_nan && (!(e.matches(PyExc_OverflowError) || e.matches(PyExc_TypeError)) || !is_numpy_scalar_value(value)))
+            throw;
         if constexpr (integer) {
             if (e.matches(PyExc_OverflowError) && !py::isinstance<py::array>(value)) {
                 if constexpr (std::is_signed_v<E>) throw;
@@ -92,6 +125,8 @@ E py_to_element(const py::object& value) {
                 if (py::isinstance(value, floating) && !std::isfinite(py_float(value))) throw;
             }
         }
+    } catch (const py::value_error&) {
+        if (!(py::isinstance<py::array>(value) && is_numpy_scalar_value(value))) throw;
     } catch (const py::type_error&) {
         if (!is_numpy_scalar_value(value)) throw;
         if constexpr (integer && std::is_signed_v<E>) {

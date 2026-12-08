@@ -379,15 +379,17 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
 // pybind11 has no NumPy type for the half-precision elements ("NumPy type info missing for
 // struct pycauset::float16_t" on every array assigned into a float16 / complex_float16 slice):
 // an array reaches float16 as NumPy float16 bits (the same IEEE half, NumPy's own rounding) and
-// complex_float16, which has no NumPy dtype, as complex64, each part then rounded to half.
+// complex_float16, which has no NumPy dtype, as complex128, each part then rounded once to half
+// (through complex64 a float64 value near a half midpoint was rounded twice, to the wrong
+// neighbour: 14548.00048828125 gave 14544, float16 14552).
 template <typename T>
 using assignment_wire_t = std::conditional_t<std::is_same_v<T, pycauset::float16_t>, uint16_t,
-                          std::conditional_t<std::is_same_v<T, pycauset::complex_half>, std::complex<float>, T>>;
+                          std::conditional_t<std::is_same_v<T, pycauset::complex_half>, std::complex<double>, T>>;
 
 template <typename T>
 inline py::dtype assignment_dtype() {
     if constexpr (std::is_same_v<T, pycauset::float16_t>) return py::dtype("float16");
-    else if constexpr (std::is_same_v<T, pycauset::complex_half>) return py::dtype("complex64");
+    else if constexpr (std::is_same_v<T, pycauset::complex_half>) return py::dtype("complex128");
     else return py::dtype::of<T>();
 }
 
@@ -500,8 +502,10 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
         const py::dtype src_dtype = arr.dtype();
         auto buf = arr.request();
         if (buf.ndim == 0) {
+            // The 0-d array itself to the element rules (they cast it as NumPy does: 300. into int8
+            // is 44, nan into int32 -2**31); through .item() it was a Python float, refused.
             maybe_warn_assignment_cast<T>(src_dtype);
-            out.scalar = py_to_element<T>(value.attr("item")());
+            out.scalar = py_to_element<T>(value);
             out.is_scalar = true;
             return out;
         }
@@ -873,7 +877,32 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pa
     return done;
 }
 
-inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, const py::object& value) {
+// A NumPy scalar or 0-d array for a block write into a structured class: converted once by the
+// element rules (NumPy's, as an element write and dense block writes take it: np.int64(300) into
+// int8 raises, np.float64(-1.0) into uint8 is 255), then written as that exact Python value. Through
+// NumPy's unsafe astype it wrapped (S[0, 1:3] = np.int64(300) stored 44), and through the Python
+// rules it refused casts NumPy makes.
+inline py::object block_scalar_value(const MatrixBase& mat, const py::object& value) {
+    py::object out;
+    pycauset::visit_matrix(mat, [&](const auto& typed) {
+        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        const E x = py_to_element<E>(value);
+        if constexpr (std::is_same_v<E, bool>) out = py::bool_(x);
+        else if constexpr (std::is_integral_v<E>) out = py::int_(x);
+        else if constexpr (std::is_same_v<E, pycauset::float16_t>) out = py::float_(static_cast<double>(static_cast<float>(x)));
+        else if constexpr (std::is_floating_point_v<E>) out = py::float_(static_cast<double>(x));
+        else {
+            const std::complex<double> z = static_cast<std::complex<double>>(x);
+            out = py::reinterpret_steal<py::object>(PyComplex_FromDoubles(z.real(), z.imag()));
+        }
+    });
+    return out;
+}
+
+inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, const py::object& value_in) {
+    const bool zero_d = !PyLong_CheckExact(value_in.ptr()) && !PyFloat_CheckExact(value_in.ptr()) &&
+                        !PyComplex_CheckExact(value_in.ptr()) && is_numpy_scalar_value(value_in);
+    const py::object value = zero_d ? block_scalar_value(mat, value_in) : value_in;
     const auto rows = slice_positions(parsed.rows);
     const auto cols = slice_positions(parsed.cols);
     std::vector<std::pair<uint64_t, uint64_t>> targets;
@@ -1292,6 +1321,7 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
 }
 
 inline void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value) {
+    refuse_time_values(value);
     if (auto m = mask_key(key, mat.rows(), mat.cols(), &mat)) {
         fold_value_view_for_write(mat);
         const auto pos = pycauset::mask_positions(m->rows, release_gil_if_large);

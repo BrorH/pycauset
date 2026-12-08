@@ -3485,17 +3485,20 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         const auto ra = int_range(a), rb = int_range(b);
         if (ra && rb && a.cols() > 0) {
             const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
-            const DataType t = bounded_int_dtype(sum, DataType::INT64) ? DataType::INT64
-                             : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
-            auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
+            // int64 when it holds both operands and the bound; else uint64 when the bound is
+            // non-negative (a uint64 operand from 2**63 times a signed operand of zeros has the
+            // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63).
+            auto fits_in = [](const IntRange& x, DataType t) { return bounded_int_dtype(x, t).has_value(); };
+            const bool in64 = fits_in(sum, DataType::INT64) && fits_in(*ra, DataType::INT64) && fits_in(*rb, DataType::INT64);
+            const DataType t = in64 ? DataType::INT64 : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
+            auto fits = [&](const IntRange& x) { return fits_in(x, t); };
             if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t), saveas);
             // uint64 values of 2^63 or more with a signed operand: the uint64 rule (R1.md §8: uint64
             // computes in int64; such values raise OverflowError). It was the dtype rule's
             // ValueError "no integer dtype holds both" (VERIFY 267).
             throw std::overflow_error(
-                "matmul: a uint64 operand with values of 2**63 or more and a signed integer operand: PyCauset "
-                "computes their product in int64, which does not hold those values; convert one operand first "
-                "(e.g. to float64)");
+                "matmul: a uint64 operand with values of 2**63 or more and a signed integer operand with "
+                "negative values: no integer type holds both; convert one operand first (e.g. to float64)");
         }
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;

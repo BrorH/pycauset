@@ -625,6 +625,36 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             }
             return true;
         }
+        // Any other column list of an untransposed target: a row's bits set without a branch, rows
+        // in parallel when they are distinct (they own their words). Through put() below, one bit at
+        // a time on one thread: M[:, ::2] = b[:, ::2] at n = 2000 14 ms, NumPy 0.9.
+        if (!paired && !t) {
+            const bool col_varies = !as_column && vc != 1;
+            const auto rows_body = [&](size_t r0, size_t r1) {
+                for (size_t rr = r0; rr < r1; ++rr) {
+                    uint64_t* row = w + rp[rr] * ss;
+                    const auto [vi, vj0] = vpos(rr, 0);
+                    const uint64_t* src = vw + vi * vs;
+                    // The current word kept in a register while the positions stay in it (a
+                    // read-modify-write of memory per bit serialised the loop).
+                    uint64_t cw = cp[0] >> 6, acc = row[cw];
+                    for (uint64_t cc = 0; cc < nc; ++cc) {
+                        const uint64_t x = bit_of(src, col_varies ? cc : vj0) ? 1 : 0;
+                        const uint64_t sj = cp[cc];
+                        if ((sj >> 6) != cw) {
+                            row[cw] = acc;
+                            cw = sj >> 6;
+                            acc = row[cw];
+                        }
+                        acc = (acc & ~(uint64_t{1} << (sj & 63))) | (x << (sj & 63));
+                    }
+                    row[cw] = acc;
+                }
+            };
+            if (distinct && nr > 1) ParallelBlocks(nr, nc, rows_body);
+            else rows_body(0, nr);
+            return true;
+        }
         const auto put = [&](uint64_t i, uint64_t j, uint64_t rr, uint64_t cc) {
             const auto [vi, vj] = vpos(rr, cc);
             const bool x = bit_of(vw + vi * vs, vj);

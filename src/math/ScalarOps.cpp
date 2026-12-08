@@ -370,8 +370,56 @@ namespace {
 // actual overflow. `range` is the result's exact range: when the target holds all of it, no
 // element can overflow and a op k is taken modulo 2^64 (exact there), no 128-bit arithmetic
 // (-x of a uint64 vector into int64: 4 ms at 2^20, NumPy's wrapping 0.7).
+std::unique_ptr<MatrixBase> widened_scalar_packed(const MatrixBase& a, ScalarOpKind op, int128 k, DataType dt);
+
+// k * A (and -A) of a structured square A whose result fits the 64-bit type t (k or A past int64): A's
+// class of dtype t, not a dense n x n result (identity(n, int8) * 2**63 wrote n^2 uint64 values:
+// 550 MB and 325 ms at n = 6000, where * 2**62 is a DiagonalMatrix). An identity becomes a
+// diagonal (its factor is a float64, which does not hold such values); a bit, storage-tier or
+// scaled operand is converted to t first (its values fit t). Null: not this case.
+std::unique_ptr<MatrixBase> structured_mul64(const MatrixBase& a, ScalarOpKind op, int128 k, DataType t,
+                                             const IntRange& ra) {
+    const Structure st = a.get_structure();
+    if (st == Structure::DENSE || a.is_subview() || a.rows() != a.cols() || a.rows() == 0 || a.is_conjugated())
+        return nullptr;
+    const uint64_t n = a.rows();
+    if (st == Structure::IDENTITY) {
+        const int128 v = n == 1 || ra.lo != 0 ? ra.lo : ra.hi;  // the diagonal value (range [min(0, v), max(0, v)])
+        const uint64_t vv = static_cast<uint64_t>(v);
+        const uint64_t prod = op == ScalarOpKind::Mul ? vv * static_cast<uint64_t>(k) : 0 - vv;  // exact mod 2^64: it fits t
+        std::unique_ptr<MatrixBase> out;
+        if (t == DataType::INT64) {
+            auto d = std::make_unique<DiagonalMatrix<int64_t>>(n, std::string());
+            std::fill(d->data(), d->data() + n, static_cast<int64_t>(prod));
+            out = std::move(d);
+        } else {
+            auto d = std::make_unique<DiagonalMatrix<uint64_t>>(n, std::string());
+            std::fill(d->data(), d->data() + n, prod);
+            out = std::move(d);
+        }
+        debug_trace::set_last("scalar.structured_mul64");
+        return out;
+    }
+    if (st != Structure::TRIANGULAR && st != Structure::SYMMETRIC && st != Structure::ANTISYMMETRIC &&
+        st != Structure::DIAGONAL)
+        return nullptr;
+    if (auto r = widened_scalar_packed(a, op, k, t)) return r;
+    if (!bounded_int_dtype(ra, t)) return nullptr;
+    auto w = convert(a, t, Keep::Structure);
+    if (!w || w->get_structure() != st) return nullptr;
+    return widened_scalar_packed(*w, op, k, t);
+}
+
 std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed,
                                                  const IntRange& range) {
+    if (op == ScalarOpKind::Mul || (op == ScalarOpKind::RSub && k == 0)) {  // the ops that keep zeros
+        const int128 lo64 = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+        const int128 hi64 = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                      : static_cast<int128>(std::numeric_limits<uint64_t>::max());
+        const auto ra = int_range(a);
+        if (ra && range.lo >= lo64 && range.hi <= hi64)
+            if (auto r = structured_mul64(a, op, k, to_signed ? DataType::INT64 : DataType::UINT64, *ra)) return r;
+    }
     const uint64_t rows = a.rows(), cols = a.cols();
     const bool ua = a.get_data_type() == DataType::UINT64;
     std::vector<int64_t> x(rows * cols);
@@ -584,11 +632,15 @@ std::unique_ptr<MatrixBase> widened_scalar_packed(const MatrixBase& a, ScalarOpK
     std::unique_ptr<MatrixBase> out;
     visit_dtype(a.get_data_type(), [&](auto itag) {
         using In = typename decltype(itag)::type;
-        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool> && !is_storage_tier_element_v<In>) {
+        if constexpr (std::is_integral_v<In> && !std::is_same_v<In, bool>) {
+            constexpr bool narrow_ok = !is_storage_tier_element_v<In>;  // (unsigned: 64-bit results only)
             switch (dt) {
-                case DataType::INT16: if constexpr (sizeof(In) < 2) out = widened_packed_kernel<int16_t, In>(a, op, k); break;
-                case DataType::INT32: if constexpr (sizeof(In) < 4) out = widened_packed_kernel<int32_t, In>(a, op, k); break;
-                case DataType::INT64: if constexpr (sizeof(In) < 8) out = widened_packed_kernel<int64_t, In>(a, op, k); break;
+                case DataType::INT16: if constexpr (narrow_ok && sizeof(In) < 2) out = widened_packed_kernel<int16_t, In>(a, op, k); break;
+                case DataType::INT32: if constexpr (narrow_ok && sizeof(In) < 4) out = widened_packed_kernel<int32_t, In>(a, op, k); break;
+                // (64-bit results also from 64-bit operands: products past int64, k * A exact
+                // modulo 2^64 because the result fits; structured_mul64 above.)
+                case DataType::INT64: out = widened_packed_kernel<int64_t, In>(a, op, k); break;
+                case DataType::UINT64: out = widened_packed_kernel<uint64_t, In>(a, op, k); break;
                 default: break;
             }
         }

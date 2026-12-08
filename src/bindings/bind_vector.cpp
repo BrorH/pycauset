@@ -296,6 +296,7 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
 // v[key] = value: a scalar, or an array-like with one entry per selected element (or one).
 inline void vector_setitem(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
+    pycauset_bindings::refuse_time_values(value);
     if (!(PyLong_Check(key.ptr()) && !v.is_transposed()) && vector_setitem_as_row(v, key, value)) return;
     SliceInfo s;
     if (v.is_transposed()) {
@@ -344,6 +345,14 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     if (nv != 1 && nv != pos.size()) {
         throw py::value_error("could not broadcast input array from shape (" + std::to_string(nv) + ",) into shape (" +
                               std::to_string(pos.size()) + ",)");
+    }
+    // An empty selection still converts a single value, as NumPy (an empty int8 vector took
+    // nan, 1 + 2j and 300 without an error; a non-empty vector's empty selection raised): into a
+    // one-element scratch vector of the dtype, the element setter's rules and errors.
+    if (pos.empty() && nv == 1) {
+        auto scratch = pycauset::ObjectFactory::create_vector(1, v.get_data_type(), pycauset::Structure::VECTOR);
+        vector_element_set(*scratch, 0, flat[0]);
+        return;
     }
     // All or nothing, as matrices: a value that does not convert (int8 300) stopped the loop with
     // the earlier elements written. The written elements get their old values back.

@@ -90,8 +90,11 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 * **`inf` or `nan` into an integer element always raises**, as NumPy does for a Python float
   (`OverflowError` for `inf`, `ValueError` for `nan`), for a NumPy float scalar too: NumPy
   raises there for signed dtypes but stores a platform-dependent value for unsigned ones
-  (`uint8 a[0] = np.float64(np.inf)` is 0). A 0-d array (`np.array(np.inf)`) is cast as NumPy
-  casts it.
+  (`uint8 a[0] = np.float64(np.inf)` is 0). A 0-d array (`np.array(np.inf)`,
+  `np.array(300.)`) is cast as NumPy casts it, into an element or a block of any class.
+* **`datetime64` / `timedelta64` values are refused** (`TypeError`, as the constructors refuse
+  those dtypes) in element and block writes; NumPy stores their integer counts
+  (`np.datetime64("2020-01-01")` into int32 is 18262).
 * **A Hermitian matrix's diagonal stays real** (a skew-Hermitian one's imaginary) under every
   real factor: `2 * H` with `H[0, 0] = inf` reads `inf + 0j` (NumPy's complex product gives
   `inf + nan j`), and `H * inf` keeps a 0 imaginary part on the diagonal. The part that is not
