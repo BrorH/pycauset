@@ -307,6 +307,19 @@ static void real_cast_loop(const I* x, O* z, uint64_t n) {
     });
 }
 
+// A window (rows x cols of a storage row stride `stride`, starting at x): the same loop per row.
+template <typename O, typename I>
+static void real_cast_rows(const I* x, uint64_t stride, O* z, uint64_t rows, uint64_t cols) {
+    const uint64_t per = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(cols, 1));
+    ParallelForRange(0, rows, [x, z, stride, cols](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) {
+            const I* __restrict xr = x + i * stride;
+            O* __restrict zr = z + i * cols;
+            for (uint64_t k = 0; k < cols; ++k) zr[k] = real_cast<O>(xr[k]);
+        }
+    }, per);
+}
+
 // A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
 // through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
 // int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact; inf and values from 2^64 give 0);
@@ -349,8 +362,8 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
     // compiler from a saturating vector pack), integers into floats rounded once. A float into
     // uint64 keeps its own rule (float_to_uint64).
     if (const DataType in = a.get_data_type(); is_real_dtype_no_bit(in) && dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 &&
-        !(dt == DataType::UINT64 && !is_int_dtype(in)) && a.get_structure() == Structure::DENSE && is_plain(a) &&
-        a.rows() == a.base_rows() && a.cols() == a.base_cols()) {
+        !(dt == DataType::UINT64 && !is_int_dtype(in)) && a.get_structure() == Structure::DENSE && !a.is_transposed() &&
+        a.get_scalar() == std::complex<double>(1.0, 0.0)) {
         std::unique_ptr<MatrixBase> out;
         visit_dtype(in, [&](auto itag) {
             using I = typename decltype(itag)::type;
@@ -363,10 +376,15 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                             UninitializedStorage u;  // every element is written below
                             res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
                         }
-                        const I* x = static_cast<const DenseMatrix<I>&>(a).data();
+                        const auto& d = static_cast<const DenseMatrix<I>&>(a);
                         O* z = res->data();
                         debug_trace::set_last("convert.real_cast");
-                        real_cast_loop(x, z, rows * cols);
+                        // A window (a.T[...] is excluded above) is read a stored row at a time
+                        // (through the general path, 18x the whole matrix's time).
+                        if (a.is_subview())
+                            real_cast_rows(d.data() + a.row_offset() * a.base_cols() + a.col_offset(), a.base_cols(), z, rows, cols);
+                        else
+                            real_cast_loop(d.data(), z, rows * cols);
                         out = std::move(res);
                     }
                 });

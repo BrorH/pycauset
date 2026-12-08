@@ -13799,3 +13799,61 @@ def test_a_scaled_identity_times_uint64_from_2_63_is_the_scalar_product():
         n_id @ m
     with pytest.raises(OverflowError, match="uint64 operand with values of 2"):
         pc.matrix(np.array([[1, -1]], dtype=np.int64)) @ m
+
+
+def test_extremes_and_casts_of_a_window_read_its_stored_rows():
+    """VERIFY 369: the min / max of a window (a[1:, 1:], its transpose) went through the
+    element-wise reader (an int8 4000 x 4000 window's max: 16 ms, NumPy 0.9), and so did every
+    integer + - * on windows, which reads both operands' ranges; a window's astype took the general
+    conversion (18x the whole matrix's). Both read the window's stored rows now, same values."""
+    rng = np.random.default_rng(369)
+    for dt in (np.int8, np.uint16, np.int32, np.uint64, np.float32, np.float64):
+        a = rng.integers(0 if np.dtype(dt).kind == "u" else -90, 90, (37, 41)).astype(dt)
+        if np.dtype(dt).kind == "f":
+            a[5, 7] = np.nan
+        m = pc.matrix(a)
+        views = ((m[3:30, 2:39], a[3:30, 2:39]), (m[3:30, 2:39].T, a[3:30, 2:39].T), (m.T[2:39, 3:30], a.T[2:39, 3:30]))
+        for view, ref in views:
+            for f in ("min", "max"):
+                pc._native._debug_clear_kernel_trace()
+                got = getattr(view, f)()
+                assert pc._native._debug_last_kernel_trace() == "extremes.dense"
+                np.testing.assert_array_equal(np.float64(got), np.float64(getattr(ref, f)()))
+        w = m[3:30, 2:39]
+        for target in ("int16", "float64", "complex64", "uint8"):
+            pc._native._debug_clear_kernel_trace()
+            got = w.astype(target)
+            assert pc._native._debug_last_kernel_trace() == "convert.real_cast"
+            with np.errstate(invalid="ignore"):
+                np.testing.assert_array_equal(np.asarray(got), a[3:30, 2:39].astype(target))
+
+
+@pytest.mark.timed
+def test_integer_and_storage_tier_arithmetic_on_windows_is_not_many_times_the_plain_case():
+    """VERIFY 370: int8 W + W on a 4000 x 4000 window took 68 ms (NumPy 1.9; the same values
+    copied out, 1 ms): the strided kernel read 64 columns per call and merged the result's extremes
+    per piece. uint8 + uint8 (a storage-tier dtype, computed in int16) copied both operands into
+    int16 first: 11.7 ms, NumPy 2.7. Now within a few times the plain int8 case."""
+    import time
+
+    rng = np.random.default_rng(370)
+    a = rng.integers(-5, 6, (2000, 2000)).astype(np.int8)
+    m = pc.matrix(a)
+    w = m[1:, 1:]
+    plain = pc.matrix(a[1:, 1:].copy())
+    u = pc.matrix(a[1:, 1:].astype(np.uint8) % 6)
+
+    def best(f):
+        out = 1e9
+        for _ in range(5):
+            t = time.perf_counter()
+            f()
+            out = min(out, time.perf_counter() - t)
+        return out
+
+    base = best(lambda: plain + plain)
+    np.testing.assert_array_equal(np.asarray(w + w), a[1:, 1:] + a[1:, 1:])
+    np.testing.assert_array_equal(np.asarray(u * u), (a[1:, 1:].astype(np.uint8) % 6) ** 2)
+    assert best(lambda: w + w) < 8 * base + 0.002
+    assert best(lambda: w * w) < 8 * base + 0.002
+    assert best(lambda: u + u) < 10 * base + 0.003

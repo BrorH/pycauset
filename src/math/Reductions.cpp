@@ -1380,9 +1380,39 @@ std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<doubl
 template <typename T>
 std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>& d) {
     const std::complex<double> f = m.get_scalar();
-    if (m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real())) return std::nullopt;
+    if (f.imag() != 0.0 || !std::isfinite(f.real())) return std::nullopt;
     if constexpr (std::is_integral_v<T>) {
         if (!scalar::is_exact_int_factor(f)) return std::nullopt;
+    }
+    const auto span = pick_minmax_span<T>();
+    if (m.is_subview()) {
+        // A window: a rectangle of the storage, each stored row of it contiguous. The extremes do
+        // not depend on the order the values are read in (a nan makes both nan), so each stored
+        // row goes through the span kernel, rows in parallel. Through the element-wise reader the
+        // max of a 4000 x 4000 int8 window took 16 ms (NumPy 0.9), and an integer W + W, which
+        // reads both operands' ranges, 68 ms.
+        const bool tr = d.is_transposed();
+        const uint64_t srows = tr ? m.cols() : m.rows(), scols = tr ? m.rows() : m.cols();
+        const uint64_t bc = d.base_cols();
+        const T* x = d.data() + d.row_offset() * bc + d.col_offset();
+        const uint64_t per = std::max<uint64_t>(1, ((uint64_t{1} << 18) / sizeof(T)) / std::max<uint64_t>(scols, 1));
+        const uint64_t groups = (srows + per - 1) / per;
+        struct Part { T lo, hi; bool nan; };
+        std::vector<Part> part(groups);
+        ParallelFor(0, groups, [&](size_t g) {
+            const uint64_t r0 = g * per, r1 = std::min(srows, r0 + per);
+            Part q{x[r0 * bc], x[r0 * bc], false};
+            for (uint64_t r = r0; r < r1; ++r) span(x + r * bc, scols, q.lo, q.hi, q.nan);
+            part[g] = q;
+        });
+        T lo = part[0].lo, hi = part[0].hi;
+        bool nan = false;
+        for (const auto& q : part) {
+            lo = q.lo < lo ? q.lo : lo;
+            hi = hi < q.hi ? q.hi : hi;
+            nan |= q.nan;
+        }
+        return viewed_extremes<T>(lo, hi, nan, f);
     }
     const T* x = d.data();
     const uint64_t len = m.rows() * m.cols();
@@ -1393,7 +1423,6 @@ std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>
     const uint64_t chunks = (len + chunk - 1) / chunk;
     struct Part { T lo, hi; bool nan; };
     std::vector<Part> part(chunks);
-    const auto span = pick_minmax_span<T>();
     ParallelFor(0, chunks, [&](size_t c) {
         const uint64_t k0 = c * chunk, k1 = std::min(len, k0 + chunk);
         Part q{x[k0], x[k0], false};

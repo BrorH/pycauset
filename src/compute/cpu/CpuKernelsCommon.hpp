@@ -232,6 +232,18 @@ namespace pycauset::cpu_detail {
             }
             pycauset::view_values(src, sj, n, s, conj, out);
         } else if constexpr (std::is_integral_v<T>) {
+            // A contiguous row (sj == 1, a window or plain storage): a copy, or a converting loop
+            // that vectorizes (with a run-time stride it ran one element at a time).
+            if (sj == 1) {
+                if constexpr (std::is_same_v<T, U>) {
+                    std::memcpy(out, src, n * sizeof(T));
+                } else {
+                    const U* __restrict s1 = src;
+                    T* __restrict o1 = out;
+                    for (uint64_t q = 0; q < n; ++q) o1[q] = static_cast<T>(s1[q]);
+                }
+                return;
+            }
             for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(src[static_cast<int64_t>(q) * sj]);
         } else {
             if (r.scaled) {

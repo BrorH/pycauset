@@ -1100,15 +1100,21 @@ namespace {
             if (res_plain && make_strided_reader(a, rows, cols, ra) && make_strided_reader(b, rows, cols, rb)) {
                 T* res_data = res_dense->data();
                 constexpr uint64_t TILE = 64;
+                // Column pieces: 64 where an operand is read down a storage column (a transpose,
+                // so a tile's reads stay in cache), else 1024 (a window's rows are contiguous; at
+                // 64 the per-piece reader call and extremes merge made an int8 window's W + W
+                // 35x NumPy).
+                constexpr uint64_t WIDE = 1024;
+                const uint64_t piece = (ra.sj > 1 || rb.sj > 1) ? TILE : WIDE;
                 // The result's extremes measured while written (integers), a block per task.
                 BlockExtremes<T> ext(tiles_and_spans_tasks(rows, cols, TILE));
                 // Row tiles x column spans: a vector (one row) ran on one thread.
                 tiles_and_spans(rows, cols, TILE, [&](uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je, size_t task) {
                     bool first = true;
-                    for (uint64_t j0 = jb; j0 < je; j0 += TILE) {
-                        const uint64_t j1 = std::min<uint64_t>(je, j0 + TILE);
-                        T bufa[TILE];
-                        T bufb[TILE];
+                    T bufa[WIDE];
+                    T bufb[WIDE];
+                    for (uint64_t j0 = jb; j0 < je; j0 += piece) {
+                        const uint64_t j1 = std::min<uint64_t>(je, j0 + piece);
                         const uint64_t w = j1 - j0;
                         for (uint64_t i = i0; i < i1; ++i) {
                             ra.row(i, j0, j1, bufa);

@@ -4884,3 +4884,9 @@ finds them without a change.
   scalars (368). Everything else in its list (scalars of every kind both sides, integer
   reductions near 2**64, lazy C @ C reads, astype, writes, save / load of 455 views) clean.
   Round 31 is not clean (0 of 2).
+- Round 31 tester B (speed, seeds 3700-3799, df34a53): no wrong value. Confirmed on a quiet
+  machine: integer arithmetic on windows 35-60x NumPy (fixed: 369 window extremes and casts
+  by stored rows, 370 wider strided pieces and storage-tier operands converted while read;
+  int8 `W + W` 68 -> 5.6 ms); still open from its list: float16 window export (51 ms vs 2.7),
+  complex sum / norm1 / norminf of 10^5 elements (~1-2 ms vs 0.05-0.08), bool symmetric
+  slice export (13 ms vs 0.08), bool vector reversal / fancy index (47 / 22 ms vs 3.3 / 1.2).

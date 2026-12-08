@@ -594,10 +594,15 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         }
         if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
         // Storage-tier operands in their compute dtype (structure kept), so the structure rules
-        // and kernels see a fast-tier operation.
+        // and kernels see a fast-tier operation. A dense one is not copied: the strided reader
+        // converts it while reading (the two widening copies were most of uint8 + uint8: 11.7 ms
+        // at 4000 x 4000, NumPy 2.7).
+        auto needs_widening = [](const MatrixBase& m) {
+            return is_storage_tier(m.get_data_type()) && m.get_structure() != Structure::DENSE;
+        };
         std::unique_ptr<MatrixBase> wa, wb;
-        if (is_storage_tier(type_a)) wa = convert(a, compute_dtype(type_a), Keep::Structure);
-        if (is_storage_tier(type_b)) wb = convert(b, compute_dtype(type_b), Keep::Structure);
+        if (needs_widening(a)) wa = convert(a, compute_dtype(type_a), Keep::Structure);
+        if (needs_widening(b)) wb = convert(b, compute_dtype(type_b), Keep::Structure);
         auto wide = elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, "", c);
         auto out = convert(*wide, res_dtype, Keep::Structure);
         if (const auto e = kept_extremes(*wide)) record_extremes(*out, *e);  // the same values
