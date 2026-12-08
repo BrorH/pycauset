@@ -4769,3 +4769,23 @@ finds them without a change.
   not rounded to half. Each has a test failing on the round-25 build (196042e).
 - Round 25 is not clean: 0 of 2. Same areas again (scaled views, half precision, factor
   carrying). The next round: scaled windows, mixed int/float products, uint64.
+
+### Round 26, tester A (random programs, seeds 2600-2699): 1 crash, 2 wrong values, 1 doc
+- 332 a segfault: bool identity / diagonal @ int64 with |x| >= 2^62 (tonight's halves route,
+  317, took a matrix with no bit kernel and read its null pass). 333 a scaled rectangular
+  integer identity in a matrix product wrapped (the scaled operand narrowed back). 334 a scaled
+  rectangular float16 / float32 / complex32 identity multiplied by the unrounded factor.
+  335 DType System §7 named the wrong exception.
+- 332 and 333 were regressions: the pre-session engine had them right. Two of the round's
+  three code findings came from this session's own new routes: the routes added for speed
+  need the same class coverage as the old (every structure the dispatcher can hand them).
+- Round 26 is not clean: 0 of 2.
+- CI on 8c601e2: Windows failed one test (`os.statvfs`, missing there): `shutil.disk_usage`.
+- `test_a_reserve_above_half_the_ram_never_makes_memory_short` failed in the gates while a
+  tester wrote files (2 GB of the machine's dirty data: a legitimate high level). It now
+  accepts that signal too.
+- A sweep of every atlas structure x dtype x view (plain, T, factors, window, conj * 2j) times
+  extreme vectors and matrices (int64 / uint64 near 2^62-2^64, float32 near 3e38, float16
+  near 65504 and subnormal, complex64, float64 1e308) against NumPy on the exports found
+  nothing past 332-334 and the documented rules (structural zeros under inf, a single
+  result's double operand rounded first, complex infinities, partial sums overflowing).

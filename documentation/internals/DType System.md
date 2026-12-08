@@ -257,7 +257,9 @@ then gives `float64`, which silently rounds above 2^53. PyCauset computes `+ - *
 exactly instead (value bounds, §5.1): the result is int64 when its possible values fit int64,
 otherwise uint64 when they are non-negative, and an element that does not fit the chosen type
 raises `OverflowError` (`int8 [-2] - uint64 [2**63 + 5]`). A product (`@`) needs both operands'
-values in that type, otherwise it raises `ValueError` (convert one first). Bitwise operations
+values in that type, otherwise it raises `OverflowError` (convert one first); a product with an
+identity, whose elements are each one term, is exact as `*` is (`identity(2, int8) @ uint64
+[2**63, 1]` is uint64). Bitwise operations
 raise `TypeError` there, as NumPy does.
 
 ## 9) Matrix with scalar

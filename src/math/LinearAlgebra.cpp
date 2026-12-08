@@ -1457,6 +1457,10 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     if ((vd != DataType::INT64 && vd != DataType::UINT64) || m0.cols() >= (uint64_t{1} << 31) || m0.rows() == 0 ||
         m0.cols() == 0)
         return nullptr;
+    // Bit storage only (the passes are the bit kernel's): a bool identity or diagonal has no bit
+    // kernel, and its null pass was read (a segfault at |x| >= 2^62; round 26).
+    const bool bit_m = dynamic_cast<const TriangularMatrix<bool>*>(&m0) || dynamic_cast<const DenseMatrix<bool>*>(&m0);
+    if (!bit_m || m0.is_subview() || m0.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const auto ra = int_range(m0), rb = int_range(v);
     if (!ra || !rb || ra->lo < 0 || ra->hi > 1) return nullptr;
     const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
@@ -1473,6 +1477,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     }
     auto pass = [&](const DenseVector<int64_t>& part) -> std::vector<int64_t> {
         auto y = bit_matvec_rule(m0, part, DataType::INT64);
+        if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
         std::vector<int64_t> out(y->size());
         if (!out.empty() && !read_rows(*as_row_matrix(*y), 0, 1, out.data()))
             throw std::runtime_error("matmul: an integer bit product could not be read back");
@@ -3056,15 +3061,26 @@ std::unique_ptr<MatrixBase> identity_scaled_operand(const MatrixBase& other, con
     std::unique_ptr<MatrixBase> out;
     if (float_rank(d) > 0 && float_rank(d) < float_rank(r)) out = scalar_op(*convert(other, r, Keep::Structure), ScalarOpKind::Mul, arg);
     else out = scalar_op(other, ScalarOpKind::Mul, arg);
-    if (r != DataType::UNKNOWN && out->get_data_type() != r) out = convert(*out, r, Keep::Structure);
+    // An integer the factor widened by its value bounds keeps its width: converted back to the
+    // pair's dtype it wrapped (int8 [[100, 1]] @ (3 * identity((2, 3), int8)) gave 44; round 26).
+    const DataType od = out->get_data_type();
+    if (r != DataType::UNKNOWN && od != r && !(is_int_dtype(r) && is_int_dtype(od))) out = convert(*out, r, Keep::Structure);
     return out;
+}
+
+// A scaled identity's factor as its elements read (a float16 / float32 / complex64 identity
+// rounds it to its dtype, VERIFY 38's rule): the unrounded factor gave 0.1 for
+// (0.1 * identity((3, 2), float16)) @ ones where the export holds 0.0999755859375 (round 26).
+static std::complex<double> identity_factor(const MatrixBase& id) {
+    return id.rows() > 0 && id.cols() > 0 ? id.get_element_as_complex(0, 0)
+                                          : view_value(1.0, id.get_scalar(), id.is_conjugated());
 }
 
 std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left) {
     if (m.get_structure() != Structure::IDENTITY || m.rows() == m.cols() ||
         (m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated()))
         return nullptr;
-    const std::complex<double> f = view_value(1.0, m.get_scalar(), m.is_conjugated());
+    const std::complex<double> f = identity_factor(m);
     const DataType md = m.get_data_type(), vd = v.get_data_type();
     const bool int_factor = is_integer_or_bit(md) && scalar::is_exact_int_factor(f);
     const ScalarArg arg = int_factor ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
@@ -3119,8 +3135,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             const auto pa = ObjectFactory::create_matrix(a.rows(), a.cols(), a.get_data_type(), Structure::IDENTITY, "");
             const auto pb = ObjectFactory::create_matrix(b.rows(), b.cols(), b.get_data_type(), Structure::IDENTITY, "");
             const auto prod = dispatch_matmul(*pa, *pb, "");
-            const std::complex<double> f = compose_factors(view_value(1.0, a.get_scalar(), a.is_conjugated()),
-                                                           view_value(1.0, b.get_scalar(), b.is_conjugated()));
+            const std::complex<double> f = compose_factors(identity_factor(a), identity_factor(b));
             const ScalarArg arg = is_integer_or_bit(prod->get_data_type()) && scalar::is_exact_int_factor(f)
                                       ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                                   : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
@@ -3137,7 +3152,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         }
         const MatrixBase& id = rect_identity(a) ? a : b;
         const MatrixBase& other = rect_identity(a) ? b : a;
-        const std::complex<double> f = view_value(1.0, id.get_scalar(), id.is_conjugated());
+        const std::complex<double> f = identity_factor(id);
         // The plain identity in the pair's own result dtype: scaling the other operand changes its
         // dtype (int64 * 2.0 is float64), and float64 with a float32 identity is float32, where
         // int64 with float32 is float64 (int64 @ (2 * identity((2, 3), float32)) was float32,

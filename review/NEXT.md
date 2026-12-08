@@ -1,64 +1,56 @@
-# NEXT: start here (written 2026-12-08 early morning, session 22, Linux cloud VM)
+# NEXT: start here (written 2026-12-08, end of session 22's night, Linux cloud VM)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 21's is 78c4583.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 21's is 78c4583,
+session 22's morning one 8c601e2.
 
 ## 0. Takeover in one paragraph
 Session 22 (Linux VM, 16 GB, 4 cores) did R1 item 11, **memory safety**, on both platforms (the
-Windows side compiled and tested by CI only). PyCauset now reads the OS's own pressure signal
-(Linux PSI and MemAvailable, cgroup-aware; Windows' low-memory notification and the modified
-page list). It keeps a dirty-data budget sized from the measured write speed, and really releases
-written pages on Linux: glibc's `posix_madvise` was a no-op, so a sprinkle kept 12.6 GB mapped.
-Resident parts give way under pressure, the pause has no cap, and new objects are placed by
-pressure. `tests/scale/test_memory_safety.py` proves it: all four cases fail on the old engine and
-pass on the new (`PYCAUSET_LONG=1`). The session then fixed most of the open VERIFY rows
-(267, 268, 273, 279, 287, 289, 292, 294-297, 299) and ran testing round 23. Tester A (random
-programs) found 9, two of them wrong values in core cells, now fixed. Tester B (a physicist)
-found no wrong value. Tester C (large sizes): see §2.
+Windows side compiled and tested by CI only). PyCauset reads the OS's own pressure signal (Linux
+PSI and MemAvailable, cgroup-aware; Windows' low-memory notification and the modified page list),
+keeps a dirty-data budget sized from the measured write speed, really releases written pages on
+Linux, lets resident parts give way, pauses writers without a cap, and places new objects by
+pressure. `tests/scale/test_memory_safety.py` (`PYCAUSET_LONG=1`) proves it: all four cases fail
+on the pre-session engine and pass now. Round 24's speed tester then found that the write-behind
+itself slowed a 1.15 GB file-backed dgemm from 17 s to 236 s (VERIFY 324: a "rising" level from
+the machine's own dirty data released the operands' pages mid-product); pages are now released
+only when memory is short *now*, and the four cases pass again on that build. Testing rounds
+23-25 each found wrong values in core cells (all fixed: rows 301-303, 318-322, 325-329), so the
+clean-round count is still 0 of 2. Round 26 ran on 8c601e2 (see LOG.md for its outcome).
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 294-312. 6. LOG.md, "Session 22".
+rows 313-331. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
   last code changes are on 12-21. **R1 ships when two testing rounds in a row find no wrong
-  result in a core cell.** So far 0 of 2: round 23's random-program tester found two wrong values
-  (301: a scaled identity times a float16 operand; 303: a float16 vector holding inf), both
-  fixed. Round 24 is the next chance for 1 of 2.
-- **Memory safety (item 11)**: done on Linux, with the evidence in LOG.md (session 22). **Left:
-  the Windows run** of `tests/scale/test_memory_safety.py` (balloon case) on the maintainer's
-  machine, then the 2,000,000-element run (VERIFY 298 stays open until both pass).
-- **Definition-of-done boxes open** (R1.md §5):
-  - honest docs (f);
-  - verified beyond its own tests (the clean rounds);
-  - the five additions (the named Pauli-Jordan function waits on the maintainer);
-  - "no operation takes seconds" (to re-measure);
-  - the machine stays usable (the Windows run above).
+  result in a core cell.** So far 0 of 2. The wrong values of rounds 23-25 cluster in a few
+  places: float32 / float16 views with factors near the range ends (folding, factors carried
+  through products), scaled and rectangular identities, half-precision Python scalars, uint64
+  with signed integers. Each round found fewer, in narrower corners.
+- **Memory safety (item 11)**: done on Linux. **Left: the Windows run** of
+  `tests/scale/test_memory_safety.py` (machine and balloon cases) on the maintainer's machine,
+  then the 2,000,000-element run (VERIFY 298 stays open until both pass).
+- **Definition-of-done boxes open** (R1.md §5): honest docs (f); verified beyond its own tests
+  (the clean rounds); the five additions (the named Pauli-Jordan function waits on the
+  maintainer); "no operation takes seconds" (to re-measure); the machine stays usable (Windows).
 
 ## 3. Next, in order
-1. **Windows** (on the maintainer's PC; needs the maintainer):
-   - Build with VS 2022, then VS 18 compile-only (MemoryGovernor and WriteBehind use pdh/psapi).
-   - `PYCAUSET_LONG=1 python -m pytest tests/scale/test_memory_safety.py -v -s`: the machine and
-     balloon cases. There are no cgroups on Windows, so those cases skip.
-   - Then `benchmarks/out_of_core.py --n 2000000` with nothing external watching. If the modified
-     page list grows anyway, report the writers that report nothing (matrix products into files;
-     MEMORY_SAFETY.md §5a).
-2. **Round 24**: the three tester briefs are in `review/TESTERS.md`. Use new seeds, and list
-   rows 301-312 as known.
-   - Tester A's fuzzer was the productive one.
-   - Point it at identities, half precision and non-finite values: that is where round 23 found
-     things.
-3. **Open rows**:
-   - 305: float16 x complex scalar gives complex32 (NumPy complex64): a dtype-rule question for
-     the maintainer.
-   - 311: `matrix_power` dtypes by route.
-   - 288: complex max/min nan order on transposes.
-   - 284: the zero-sign family; the maintainer's question.
-   - 277, 280: speed.
-   - Then the older rows: 267-271 (the rest), 275-276.
+1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`; tonight's
+   fuzzer brief added a "concentrate on" list (windows of scaled views; mixed int / float /
+   complex products with a factor on either side; uint64 with signed; half / single ranges).
+   New seeds each round (26 used 2600-2799). List every open row as known.
+2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then
+   `PYCAUSET_LONG=1 python -m pytest tests/scale/test_memory_safety.py -v -s`; then
+   `benchmarks/out_of_core.py --n 2000000`; and a file-backed dgemm timed at level 0 vs the
+   natural level (VERIFY 324's check on Windows, where the release is `VirtualUnlock` /
+   `DiscardVirtualMemory`).
+3. **Open rows**: 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
+   by route), 284 (zero signs), 323 (complex infinity: not R1, R1.md §8), 314 (deferred: cast
+   views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar).
 4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`.
 
 ## 4. Notes for either machine

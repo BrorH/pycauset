@@ -82,7 +82,10 @@ def test_a_reserve_above_half_the_ram_never_makes_memory_short():
     try:
         native._set_ram_safety_margin(1 << 62)
         q = native._memory_pressure()
-        assert q["stall"] >= 0.30 or q["full_stall"] >= 0.10 or q["os_low"] or q["level"] < 2
+        # High only from the machine's own signals (stall, the OS's low flag, its unwritten data
+        # past 1/8 of the RAM: another program writing; it failed so under a tester's files).
+        dirty_high = q["total"] and q["system_dirty"] > max(q["total"] // 8, 2 * max(q["total"] // 16, 1 << 30))
+        assert q["stall"] >= 0.30 or q["full_stall"] >= 0.10 or q["os_low"] or dirty_high or q["level"] < 2
     finally:
         native._set_ram_safety_margin(previous)
 

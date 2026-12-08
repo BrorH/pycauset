@@ -13056,8 +13056,9 @@ def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_rese
     import re
 
     def free_bytes(path):
-        st = os.statvfs(path)
-        return st.f_bavail * st.f_frsize
+        import shutil
+
+        return shutil.disk_usage(path).free
 
     # A first refusal names the backing directory; the second asks for 1.5x its free space.
     with pytest.raises(MemoryError) as e:
@@ -13323,3 +13324,47 @@ def test_a_subnormal_python_float_with_half_precision_is_numpys_half_value():
         ref = h * 1e-7
     np.testing.assert_array_equal(to_np(pc.vector(h) * 1e-7), ref)
     np.testing.assert_array_equal(to_np(pc.matrix(h.reshape(1, 3)) * 1e-7), ref.reshape(1, 3))
+
+
+@pytest.mark.parametrize("value", [2**62, -(2**62) - 1, 2**63 - 1])
+def test_a_bool_identity_or_diagonal_times_a_large_int64_vector_is_exact(value):
+    # VERIFY 332: bool identity / diagonal @ an int64 vector with |x| >= 2^62 crashed the process
+    # (the bit route's halves took a matrix with no bit kernel); NumPy is exact here.
+    x = np.array([value, 1], dtype=np.int64)
+    v = pc.vector(x)
+    for m in (pc.identity(2, dtype="bool"), pc.diag(np.array([True, True]))):
+        np.testing.assert_array_equal(to_np(m @ v), x)
+        np.testing.assert_array_equal(to_np(v @ m), x)
+    u = pc.vector(np.array([2**64 - 1, 1], dtype=np.uint64))
+    np.testing.assert_array_equal(to_np(pc.identity(2, dtype="bool") @ u), [2**64 - 1, 1])
+
+
+def test_a_scaled_rectangular_integer_identity_in_a_matrix_product_does_not_wrap():
+    # VERIFY 333: int8 [[100, 1]] @ (3 * identity((2, 3), int8)) was int8 [[44, 3, 0]]: the
+    # scaled operand, widened to int16 by its bounds, was converted back to int8.
+    a = np.array([[100, 1]], dtype=np.int8)
+    r = pc.matrix(a) @ (pc.identity((2, 3), dtype="int8") * 3)
+    assert r.dtype == "int16"
+    np.testing.assert_array_equal(to_np(r), [[300, 3, 0]])
+    b = np.array([[2**30 - 1, 1]], dtype=np.int32)
+    r = pc.matrix(b) @ (pc.identity((2, 3), dtype="int32") * 5)
+    np.testing.assert_array_equal(to_np(r), [[5 * (2**30 - 1), 5, 0]])
+    c = np.full((3, 2), 100, dtype=np.uint8)
+    r = (pc.identity((2, 3), dtype="uint8") * 100) @ pc.matrix(c)
+    np.testing.assert_array_equal(to_np(r), np.full((2, 2), 10000))
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "complex_float16"])
+def test_a_scaled_rectangular_single_or_half_identity_multiplies_by_its_rounded_value(dt):
+    # VERIFY 334: (0.1 * identity((3, 2), float16)) @ ones gave 0.1, where the identity's elements
+    # (and NumPy's product of the exports) hold 0.0999755859375; float32 and complex32 likewise.
+    i = pc.identity((3, 2), dtype=dt) * 0.1
+    e = to_np(i)
+    w = e.astype(np.complex128 if "complex" in dt else np.float64)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        np.testing.assert_array_equal(to_np(i @ pc.vector(np.ones(2))), w @ np.ones(2))
+        np.testing.assert_array_equal(to_np(pc.vector(np.ones(3)) @ i), np.ones(3) @ w)
+        np.testing.assert_array_equal(to_np(i @ pc.matrix(np.ones((2, 2)))), w @ np.ones((2, 2)))
+        k = np.ones((2, 2), dtype=np.int64)
+        np.testing.assert_array_equal(to_np(i @ pc.matrix(k)), e @ k)
