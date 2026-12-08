@@ -4972,3 +4972,16 @@ finds them without a change.
 - test_ctrl_c_ends_a_pause failed twice in the timed-alone step while another heavy PyCauset
   process ran beside it (the pause did not start within 10 x 0.6 s); passes alone and in the
   timed step on a quiet machine (6 runs). Watch it.
+- 409 (part): the diagonal matrix-vector kernel copied x twice (wide, then W) and read d through
+  get(i, i); now x once into pooled scratch and d by pointer. 4032 D @ x / x @ D cases equal to
+  the old build; complex128 n = 10^6 16 -> 3.8 ms (NumPy 2.5).
+- 423 (found measuring 409): `bool_diagonal == 1` at n = 10^6 raised MemoryError (a 125 GB bit
+  matrix): the scalar-diagonal compare refused bool and half dtypes, so the dense path wrote the
+  pattern out and packed it. Now the diagonal case reads any dtype; 32760 cases equal.
+- 409 (more): an integer diagonal times a vector checked each product's range through
+  bounded_int_dtype; now the bound of all products once (the operands' ranges), then a plain
+  store. 7776 integer cases (every dtype pair, values at the limits, sum(axis)) equal; int32
+  n = 10^6 37 -> 7.8 ms.
+- Handoff gates: two timed tests (bool + bool, complex vector sums) failed while round 38's
+  testers loaded the machine (load average 6.6); they fail on the previous build under the same
+  load and pass alone. NEXT.md rewritten; round 38 was still running at handoff.

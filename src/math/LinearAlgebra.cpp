@@ -1963,6 +1963,16 @@ static bool diagonal_ints(const MatrixBase& m, std::vector<int128>& d) {
     return true;
 }
 
+// y_i = d_i x_i stored as T, every product known to fit T (the caller's bound).
+template <typename T>
+static bool store_diagonal_products(const int128* d, const int64_t* x, bool ux, uint64_t n, T* o) {
+    for (uint64_t i = 0; i < n; ++i) {
+        const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
+        o[i] = static_cast<T>(d[i] * c);
+    }
+    return true;
+}
+
 // An integer or bool diagonal times an integer vector: y_i = d_i x_i, exact, n products in the
 // dtype the product rule picks (x @ D comes here as D^T @ x). It read all n^2 elements through
 // the row reader: int8 at n = 4000 4.4 ms, bool 12 ms (the axis sums of `D != 0`, so `any(axis)`).
@@ -1978,6 +1988,32 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
     if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
     const bool ux = v.get_data_type() == DataType::UINT64;
     auto out = ObjectFactory::create_vector(n, target, Structure::VECTOR, "");
+    // The products' bound from d's and x's ranges: inside the target, each product is stored
+    // without its own range check (per element it cost 29 ms at n = 10^6, NumPy's d * x 0.3).
+    if (n > 0) {
+        IntRange rd{d[0], d[0]}, rx;
+        rx.lo = rx.hi = ux ? int128{static_cast<uint64_t>(x[0])} : int128{x[0]};
+        for (uint64_t i = 0; i < n; ++i) {
+            const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
+            if (d[i] < rd.lo) rd.lo = d[i];
+            if (rd.hi < d[i]) rd.hi = d[i];
+            if (c < rx.lo) rx.lo = c;
+            if (rx.hi < c) rx.hi = c;
+        }
+        if (bounded_int_dtype(range_mul(rd, rx), target) == target) {
+            bool stored = false;
+            visit_dtype(target, [&](auto tag) {
+                using T = typename decltype(tag)::type;
+                if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+                    stored = store_diagonal_products(d.data(), x.data(), ux, n, static_cast<DenseVector<T>&>(*out).data());
+                }
+            });
+            if (stored) {
+                debug_trace::set_last("cpu.matvec.int_diagonal");
+                return out;
+            }
+        }
+    }
     std::vector<int128> y(n);
     for (uint64_t i = 0; i < n; ++i) {
         const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};

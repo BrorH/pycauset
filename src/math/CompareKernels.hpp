@@ -429,10 +429,13 @@ static std::unique_ptr<MatrixBase> compare_structured_scalar(const MatrixBase& m
         return nullptr;
     } else {
     const DataType dt = m.get_data_type();
-    if (dt == DataType::FLOAT16 || dt == DataType::BIT) return nullptr;
+    // (The diagonal case reads any dtype through the diagonal reader: a bool diagonal == 1 was
+    // written out as n x n bits and packed, 125 GB at n = 10^6. The triangle rows need a typed row
+    // function: no bits or halves there.)
+    if ((dt == DataType::FLOAT16 || dt == DataType::BIT) && st != Structure::DIAGONAL) return nullptr;
     // Complex values: the diagonal case only (a complex diagonal or identity >= k was compared
     // dense, n^2 complex128 values, then packed: 6 ms at n = 1024, NumPy 1.2).
-    if (is_complex_dtype(dt) && (st != Structure::DIAGONAL || dt == DataType::COMPLEX_FLOAT16)) return nullptr;
+    if (is_complex_dtype(dt) && st != Structure::DIAGONAL) return nullptr;
     const MatrixBase* pk = nullptr;
     const auto hk = read_as(k, wide_dtype(k.get_data_type()), pk);
     const uint64_t n = m.rows();

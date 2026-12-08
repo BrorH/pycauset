@@ -1,6 +1,7 @@
 // CpuSolver: matrix-vector products (dense_gemv, matrix_vector_multiply) and their kernels: the bit
 // kernels, the packed / structured and half-precision ones (split from CpuSolver.cpp for compile
 // memory: the file took 3.3 GB).
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -1677,24 +1678,35 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
         // from operands float32 holds exactly: promotion widens anything else to 64 bits).
         using Wide = std::conditional_t<is_std_complex_v<W>, std::complex<double>, double>;
+        auto finish = [&](W raw) -> W {  // the view applied to (A_raw x)_i
+            if constexpr (is_std_complex_v<W>) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
+            else return static_cast<W>(sv.real() * raw);
+        };
+        if (st == Structure::DIAGONAL) {
+            // x read once into pooled scratch and the stored diagonal by pointer (two vector
+            // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
+            auto* d = dynamic_cast<const DiagonalMatrix<W>*>(&m);
+            if (!d) return false;
+            const core::PoolScratch<Wide> xs(n);
+            if (!read_rows(*as_row_matrix(v), 0, 1, xs.get())) return false;
+            const Wide* xp = xs.get();
+            const W* dd = d->data();
+            W* y = out->data();
+            for (uint64_t i = 0; i < n; ++i) {
+                W xi = static_cast<W>(xp[i]);
+                if constexpr (is_std_complex_v<W>) if (cj) xi = std::conj(xi);
+                y[i] = finish(dd[i] * xi);
+            }
+            out->set_scalar(1.0);
+            debug_trace::set_last("cpu.matvec.diagonal");
+            return true;
+        }
         std::vector<Wide> xw(n);
         if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return false;
         std::vector<W> x(n);
         for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
         if constexpr (is_std_complex_v<W>) if (cj) for (auto& e : x) e = std::conj(e);
         W* y = out->data();
-        auto finish = [&](W raw) -> W {  // the view applied to (A_raw x)_i
-            if constexpr (is_std_complex_v<W>) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
-            else return static_cast<W>(sv.real() * raw);
-        };
-        if (st == Structure::DIAGONAL) {
-            auto* d = dynamic_cast<const DiagonalMatrix<W>*>(&m);
-            if (!d) return false;
-            for (uint64_t i = 0; i < n; ++i) y[i] = finish(d->get(i, i) * x[i]);
-            out->set_scalar(1.0);
-            debug_trace::set_last("cpu.matvec.diagonal");
-            return true;
-        }
         const TriangularMatrixBase* tri = nullptr;
         bool diag = true;
         if (auto* t = dynamic_cast<const TriangularMatrix<W>*>(&m)) { tri = t; diag = t->has_diagonal(); }

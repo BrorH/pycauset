@@ -1,63 +1,35 @@
-# NEXT: start here (written 2026-12-08, end of session 22's night, Linux cloud VM)
+# NEXT: start here (written 2026-12-09 morning, end of session 22's second night, Linux cloud VM)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
 Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 21's is 78c4583,
-session 22's morning one 8c601e2.
+session 22's first morning one 8c601e2, the round-37 one 72bffbc.
 
 ## 0. Takeover in one paragraph
-Session 22 (Linux VM, 16 GB, 4 cores) did R1 item 11, **memory safety**, on both platforms (the
-Windows side compiled and tested by CI only). PyCauset reads the OS's own pressure signal (Linux
-PSI and MemAvailable, cgroup-aware; Windows' low-memory notification and the modified page list),
-keeps a dirty-data budget sized from the measured write speed, really releases written pages on
-Linux, lets resident parts give way, pauses writers without a cap, and places new objects by
-pressure. `tests/scale/test_memory_safety.py` (`PYCAUSET_LONG=1`) proves it: all four cases fail
-on the pre-session engine and pass now. Round 24's speed tester then found that the write-behind
-itself slowed a 1.15 GB file-backed dgemm from 17 s to 236 s (VERIFY 324: a "rising" level from
-the machine's own dirty data released the operands' pages mid-product); pages are now released
-only when memory is short *now*, and the four cases pass again on that build. Testing rounds
-23-26 each found wrong values in core cells (all fixed: rows 301-303, 318-322, 325-329,
-332-334; 332 a segfault), so the clean-round count is still 0 of 2. Round 26's linear-algebra
-tester (B) found no wrong value at all; its fuzzer (A) found three, two of them regressions
-from this session's own new speed routes. Round 27 (83338d7): the fuzzer found two
-regressions (340, 341), the mutation / I/O tester no wrong value (slow slice writes, 342-345,
-made fast). Round 28 (179de9d): the fuzzer found five integer / identity findings (346-350; 346,
-347 caused by the 340 fix), the causal-set tester no wrong value (351-353: lazy C @ C element
-reads, huge-sprinkle errors). All fixed with tests. Round 29 (f5e3b3a): the threads / file-backed
-/ lifetime tester found no wrong value (one docs sentence, 355); the fuzzer found five more
-(356-360: identity factor products past 2**53, a rectangular identity at 1e20, unrounded half
-identity factors, uint64 axis sums, float -> uint8 / uint16 casts on vectors), none of them
-regressions; fixed in 12d6160. Round 30 (12d6160): the fuzzer found one wrong-value bucket
-(361: NumPy float64 scalars rounded in comparisons) and slow real astype (362); the
-linear-algebra tester no wrong value on normal input, but diagonal / identity factorizations
-ran dense (363, up to 17.7 s and an 80 GB file at n = 100,000), qr signs of zero pivots (364).
-All fixed (e968aad, df34a53). Round 31 (df34a53): the fuzzer found one wrong result (367: a
-scaled identity with uint64 from 2**63 and a signed operand raised); the speed tester no wrong
-value, slow paths fixed (369-372: integer / storage-tier arithmetic on windows, window extremes
-and casts, complex vector sums and norms, bool slices, vector index arrays; 31ef61d, ce5c7ed).
-Round 32 (ce5c7ed): the fuzzer found NumPy scalars and 0-d arrays written into blocks of
-structured matrices wrapped or refused (377, 380), uint64 2**63 @ signed zeros raising (378) and
-structured matrices times integers past int64 written out dense (379); the indexing tester
-complex_float16 double rounding (373), slow bool block writes (374), an empty vector's write
-(375), datetime values written as counts (376). All fixed. Round 33 (3f22a5f): the fuzzer found no
-wrong value in ~40,000 cases (one divergence documented, 382); the lazy / cache / mixed-class
-tester one wrong value (383: a negated integer symmetric divisor's zeros read as -0.0) and slow
-lazy reads through views (384), transposed broadcasts (385), classes (387, 388). All fixed;
-also 381 (every vector slice write copied the whole vector). Round 34 (f32312f) was **clean in
-values**: both testers found no wrong value or dtype (classes 389, errors 391-393, speed
-394-396 fixed; 397 open). Round 35 (c15afbd): the fuzzer found a wrong (narrower) dtype, 398
-(a uint64 identity @ int8 X kept int8), plus 399-400; its indexing / interop / persistence
-tester a crash (401: a crafted file's wrapped size) and a wrong result (402: ndarray @ v.T).
-Round 36 (ab7c46d, fuzzer only): a wrong (narrower) dtype (405) and 406-408. Round 37
-(6afb6ea): wrong values (414: a deepcopied / pickled CausalSet lost its seed; 418: int64 skew
-check through float64), norms of scaled diagonals O(n^2) in memory (417), 413 (diagonal casts
-n x n), 415, 416, 419-421. All fixed (422 open); the count is 0 of 2. Round 38 next (seeds
-5000-5199).
+Session 22 did R1 item 11, **memory safety** (Linux done and proven by
+`tests/scale/test_memory_safety.py`; the Windows run is the maintainer's), then testing rounds
+23-37. Every round found something, so the **clean-round count is 0 of 2**, but the findings
+moved from wrong values in common cells to corners: integer dtype rules (uint64 with signed,
+identities, value bounds past 64 bits), crafted files, copies of causal sets, and O(n^2) paths
+hiding behind O(n) classes (diagonal / identity casts, norms, comparisons). Rounds 35-37 (since
+c15afbd): 398-421 fixed with tests (wrong results: 398, 402, 405, 414, 418; a crash: 401), 422
+open (negated float16 exports, speed). After round 37, found while measuring 409: a bool / half
+diagonal `== 1` wrote n x n bits (423, a MemoryError at 10^6), and the diagonal matrix-vector
+kernels were 2-4x slower than needed (409 part); both fixed in the last commit. **Round 38**
+(seeds 5000-5199, fuzzer A on the round-37 code paths, tester B on lazy evaluation / reductions
+/ broadcasting) was running on 72bffbc at handoff: if LOG.md has no "Round 38" entry, its
+reports were lost with the session: run round 38 again on the current commit (briefs: copy
+the round-37 ones described in §3).
+Unfinished idea (not committed): a 2-D bool mask read on a non-dense class (VERIFY 410, 10-14x)
+gathers element by element; when the mask selects at least an eighth of the matrix, write it
+out once (`write_out`) and take `gather_dense_points` (in `matrixbase_getitem_dispatch`,
+src/bindings/matrix_indexing.hpp). Needs the old-vs-new sweep over every class / dtype / view
+and mask density before it goes in.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-422. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
+rows 313-423. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
@@ -74,18 +46,23 @@ rows 313-422. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
   maintainer); "no operation takes seconds" (to re-measure); the machine stays usable (Windows).
 
 ## 3. Next, in order
-1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`; tonight's
-   fuzzer brief added a "concentrate on" list (windows of scaled views; mixed int / float /
-   complex products with a factor on either side; uint64 with signed; half / single ranges).
-   New seeds each round (38 uses 5000-5199). List every open row as known. The wrong values
-   now come almost only from integer dtype corners (uint64 with signed / bool, identities,
-   value bounds past 64 bits): a change there gets a sweep over every int dtype pair first.
+1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`. Each round
+   is two docs-only testers on a private copy of the package: A, the differential fuzzer with a
+   "concentrate on" list naming the code changed since the last round; B, one area per round
+   (rotated: indexing / interop / persistence; linear algebra / causal sets / block matrices;
+   lazy evaluation / reductions / broadcasting; threads / storage; speed). New seeds each round
+   (38 used 5000-5199; 39 uses 5200-5399). List every open row as known. Before a fix goes in:
+   an old-vs-new sweep (pickle the results of every dtype x view x op on both builds, compare;
+   tonight's sweeps were 2000-32000 cases each), then the regression test against the old build.
+   **O(n) classes with O(n^2) paths** were the night's main find: check every new diagonal /
+   identity route for a write-out (`pack_as`, `convert.diagonal_dense` in the kernel trace).
 2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then
    `PYCAUSET_LONG=1 python -m pytest tests/scale/test_memory_safety.py -v -s`; then
    `benchmarks/out_of_core.py --n 2000000`; and a file-backed dgemm timed at level 0 vs the
    natural level (VERIFY 324's check on Windows, where the release is `VirtualUnlock` /
    `DiscardVirtualMemory`).
-3. **Open rows**: 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
+3. **Open rows**: 409 (diagonal O(n) ops still 5-20x NumPy's 1-D work), 410-412 (mask reads /
+   bool symmetric, near the 10x bar), 422 (negated float16 exports), 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
    by route), 284 (zero signs), 323 (complex infinity: not R1, R1.md §8), 314 (deferred: cast
    views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar), 345 (structured block writes ~18x).
 4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`.

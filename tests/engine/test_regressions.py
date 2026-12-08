@@ -14649,3 +14649,50 @@ def test_skew_eigenvalues_check_int64_values_exactly():
                 f(M, 2)
     ok = pc.matrix(np.array([[0, 2**62], [-2**62, 0]], np.int64))
     assert np.allclose(np.sort(np.abs(np.asarray(pc.eigvals_skew(ok, 2)).imag)), [2.0**62, 2.0**62])
+
+
+@pytest.mark.timed
+def test_a_diagonal_times_a_vector_reads_x_once():
+    """VERIFY 409 (part): D @ x copied x twice and read d through the accessor: complex128 at
+    n = 10^6 16 ms, NumPy's d * x 2.5; an integer one checked each product's range."""
+    import time
+
+    def best(f):
+        t = []
+        for _ in range(7):
+            s = time.perf_counter()
+            f()
+            t.append(time.perf_counter() - s)
+        return min(t)
+
+    n = 10**6
+    d = (np.arange(n) % 5 + 1) * (1 - 1j)
+    x = np.ones(n, np.complex128) * 2j
+    D, X = pc.diag(pc.vector(d)), pc.vector(x)
+    assert np.array_equal(np.asarray(D @ X), d * x) and np.array_equal(np.asarray(X @ D.conj()), x * np.conj(d))
+    assert best(lambda: D @ X) < 4 * best(lambda: d * x) + 0.0005
+    # An integer diagonal: each product's range was checked one by one (int32 37 ms, NumPy 0.55);
+    # now once from the operands' ranges.
+    di = (np.arange(n) % 5).astype(np.int32)
+    Di, Xi = pc.diag(pc.vector(di)), pc.vector(np.ones(n, np.int32))
+    assert np.array_equal(np.asarray(Di @ Xi), di.astype(np.int32))
+    assert best(lambda: Di @ Xi) < 30 * best(lambda: di * np.ones(n, np.int32)) + 0.003
+
+
+@pytest.mark.timed
+def test_a_bool_or_half_diagonal_compared_with_a_scalar_reads_n_values():
+    """VERIFY 423: a bool, float16 or complex32 diagonal compared with a scalar (`D == 1`, a
+    diagonal result) was written out as n x n bits and packed again: 125 GB at n = 10^6 (a
+    MemoryError), 20000: 50 MB and ~0.1 s."""
+    import time
+
+    n = 20000
+    d = np.arange(n) % 3
+    for D in (pc.diag(pc.vector(d == 1)), pc.diag(pc.vector(d.astype(np.float16))),
+              pc.diag(pc.vector(d.astype(np.complex64))).astype("complex_float16")):
+        values = np.asarray(D.diagonal())
+        for k, want in ((1, values == 1), (0.5, values >= 0.5)):
+            s = time.perf_counter()
+            r = D == k if k == 1 else D >= k
+            assert time.perf_counter() - s < 0.02
+            assert type(r).__name__ == "DiagonalMatrix" and np.array_equal(np.asarray(r.diagonal()), want)
