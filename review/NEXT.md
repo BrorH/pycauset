@@ -17,9 +17,9 @@ open (negated float16 exports, speed). After round 37, found while measuring 409
 diagonal `== 1` wrote n x n bits (423, a MemoryError at 10^6), and the diagonal matrix-vector
 kernels were 2-4x slower than needed (409 part); both fixed in the last commit. **Round 38**
 (seeds 5000-5199, fuzzer A on the round-37 code paths, tester B on lazy evaluation / reductions
-/ broadcasting) was running on 72bffbc at handoff: if LOG.md has no "Round 38" entry, its
-reports were lost with the session: run round 38 again on the current commit (briefs: copy
-the round-37 ones described in §3).
+/ broadcasting) on 72bffbc: tester B reported **no wrong value** (424-427 open, speed and messages);
+tester A (the fuzzer) had not reported at handoff. If LOG.md has no "Round 38 tester A" entry,
+run a fuzzer on the current commit (seeds 5000-5099) and count round 38 by its result plus B's.
 Unfinished idea (not committed): a 2-D bool mask read on a non-dense class (VERIFY 410, 10-14x)
 gathers element by element; when the mask selects at least an eighth of the matrix, write it
 out once (`write_out`) and take `gather_dense_points` (in `matrixbase_getitem_dispatch`,
@@ -29,7 +29,7 @@ and mask density before it goes in.
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-423. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
+rows 313-427. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
@@ -61,7 +61,8 @@ rows 313-423. 6. LOG.md, the session 22 entries from "Round 35 tester A" on.
    `benchmarks/out_of_core.py --n 2000000`; and a file-backed dgemm timed at level 0 vs the
    natural level (VERIFY 324's check on Windows, where the release is `VirtualUnlock` /
    `DiscardVirtualMemory`).
-3. **Open rows**: 409 (diagonal O(n) ops still 5-20x NumPy's 1-D work), 410-412 (mask reads /
+3. **Open rows**: 424, 425 (bool diagonal / int8 symmetric broadcasts 7-31x), 426, 427
+   (error messages), 409 (diagonal O(n) ops still 5-20x NumPy's 1-D work), 410-412 (mask reads /
    bool symmetric, near the 10x bar), 422 (negated float16 exports), 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
    by route), 284 (zero signs), 323 (complex infinity: not R1, R1.md §8), 314 (deferred: cast
    views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar), 345 (structured block writes ~18x).

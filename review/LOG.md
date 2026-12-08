@@ -4985,3 +4985,9 @@ finds them without a change.
 - Handoff gates: two timed tests (bool + bool, complex vector sums) failed while round 38's
   testers loaded the machine (load average 6.6); they fail on the previous build under the same
   load and pass alone. NEXT.md rewritten; round 38 was still running at handoff.
+- Round 38 tester B (lazy evaluation, reductions, broadcasting; seeds 5100-5199, 72bffbc): **no
+  wrong value, dtype or crash** (~4,500 lazy expressions with reads before / after writes and
+  laziness off, every reduction over 10 classes x 15 dtypes x 7 views, ~79,000 broadcast
+  checks). Speed 424, 425 and messages 426, 427 open (re-run by the session: they reproduce).
+  Note: PYCAUSET_LAZY=0 is read by tests/conftest.py only, not by the engine. Tester A of round
+  38 had not reported at handoff.
