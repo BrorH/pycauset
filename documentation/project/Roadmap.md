@@ -55,6 +55,13 @@ matrix is 62.5 GB of bits) and computes its causal relations from them when need
 what puts ten million elements within reach; and one operator layer behind every structure,
 dtype and view, in place of today's many special cases. Planning notes: `review/R2.md`.
 
+**Element-wise math functions** (maintainer, 2026-12-08: a must): `np.exp(M)`, `np.log(M)`,
+`np.sqrt(M)`, `abs(M)`, `M ** k` and the trigonometric family on every class, dtype and view,
+with NumPy's values and dtypes. In Release 1 they raise `TypeError` (convert first:
+`pc.matrix(np.exp(np.asarray(M)))`, dense and in RAM). A function that keeps 0 at 0 (`abs`,
+`sqrt`, `sin`, powers) keeps the matrix's class; one that does not (`exp`, `log`, `cos`) gives
+a dense result.
+
 **A poset builder** (maintainer, 2026-12-05; design first, nothing built yet): creating a
 causal set by hand, element by element and relation by relation ("A is in the causal past of
 B"), in a notation that is quick to write and read. Today `pycauset.synthetic.poset` takes a
