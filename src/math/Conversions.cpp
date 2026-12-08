@@ -296,6 +296,17 @@ static inline O real_cast(I v) {
     }
 }
 
+// The loop over n elements, in a function template: a lambda nested in generic lambdas must not
+// take their type aliases (MSVC resolves them from another instantiation; CLAUDE.md).
+template <typename O, typename I>
+static void real_cast_loop(const I* x, O* z, uint64_t n) {
+    ParallelForRange(0, n, [x, z](size_t k0, size_t k1) {
+        const I* __restrict xr = x;  // (no aliasing: the loop vectorizes)
+        O* __restrict zr = z;
+        for (size_t k = k0; k < k1; ++k) zr[k] = real_cast<O>(xr[k]);
+    });
+}
+
 // A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
 // through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
 // int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact; inf and values from 2^64 give 0);
@@ -355,11 +366,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                         const I* x = static_cast<const DenseMatrix<I>&>(a).data();
                         O* z = res->data();
                         debug_trace::set_last("convert.real_cast");
-                        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                            const I* __restrict xr = x;
-                            O* __restrict zr = z;
-                            for (size_t k = k0; k < k1; ++k) zr[k] = real_cast<O>(xr[k]);
-                        });
+                        real_cast_loop(x, z, rows * cols);
                         out = std::move(res);
                     }
                 });

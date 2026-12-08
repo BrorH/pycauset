@@ -63,7 +63,7 @@ F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 | `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
 | `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
 | `cholesky` | `?potrf('U')` on `A^T`: `L` lands in the buffer's lower triangle |
-| `qr` | `?gelqf` + `?orglq` / `?unglq` on `A^T`: the LQ of `A^T` is NumPy's QR of `A` transposed (same signs) |
+| `qr` | `?geqrf` + `?orgqr` / `?ungqr` on a column-major copy (NumPy's routine and layout: its signs, also of zero pivots) |
 | `pinv` | via `svd` (a diagonal or identity matrix: from its diagonal, as `svdvals`, `eigvalsh`, `inv`, `eigvals` and `det`) |
 | `lstsq` | `?gelsd` (NumPy's routine and cutoff), on column-major copies |
 | `eig`, `eigvals` | `?geev` (row-major: the transposes are small next to it) |

@@ -24,7 +24,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 
 ## Raises
 
-* **numpy.linalg.LinAlgError**: `a` is not square or is singular.
+* **numpy.linalg.LinAlgError**: `a` is not square or is singular. (An inf or nan in `a` or `b` is not an error: it spreads through the elimination, and which elements of the result it reaches can differ from NumPy's, whose kernels skip different zero products.)
 * **ValueError**: `b`'s rows differ from `a`'s.
 
 ## Examples

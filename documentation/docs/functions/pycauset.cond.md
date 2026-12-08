@@ -16,6 +16,10 @@ The condition number (NumPy's `linalg.cond`).
 
 * **float**: `inf` for a singular matrix, as NumPy.
 
+## Raises
+
+* **numpy.linalg.LinAlgError**: An inf or nan element with p None / 2 / -2 ("SVD did not converge", as every SVD-based function: NumPy's result there depends on the platform); `p` other than None / 2 / -2 on a non-square matrix.
+
 ## Examples
 
 ```python

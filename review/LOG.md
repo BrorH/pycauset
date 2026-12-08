@@ -4870,3 +4870,11 @@ finds them without a change.
   and one speed bucket (362: real-dtype astype through the per-element complex path, up to
   200x NumPy). Both fixed. Round 30 is not clean (0 of 2). Also: sum(axis)'s exact fallback
   reads blocks of lines (8x faster, 5dae4b8).
+- Round 30 tester B (linear algebra and decompositions, seeds 3500-3599, 12d6160): no wrong
+  value or dtype on normal input in ~25 sweeps. Fixed 363 (diagonal / identity factorizations
+  now answered from the diagonal, with LAPACK's values and orders, as the docs promised: svd at
+  n = 3000 17.7 s -> 0.15 s, solve of a 100,000 diagonal 80 GB -> 7 ms), 364 (qr through
+  NumPy's own ?geqrf route: signs of zero pivots), 365 (cond raising on inf: kept, the
+  maintainer's session 11 decision, now on its page), 366 (docs). The 363 rule matches the dense route bit for bit for eig / eigh / lu / qr /
+  cholesky; solve gives NumPy's b / d (PyCauset's dense route multiplied by 1 / d); svd gives
+  exact zeros where LAPACK's divide and conquer leaves ~3e-16. Round 30: not clean (0 of 2).

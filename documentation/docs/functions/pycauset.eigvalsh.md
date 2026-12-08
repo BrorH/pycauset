@@ -22,7 +22,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 
 ## Raises
 
-* **numpy.linalg.LinAlgError**: Not square.
+* **numpy.linalg.LinAlgError**: Not square; an inf or nan element ("Eigenvalues did not converge", as NumPy).
 
 ## Examples
 

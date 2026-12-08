@@ -204,10 +204,11 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
-// shapes of the outputs say which). The row-major buffer is the column-major A^T, and the LQ
-// of A^T (?gelqf + ?orglq / ?unglq) is NumPy's QR of A (?geqrf + ?orgqr) transposed: the
-// same reflectors and signs, A^T = L Q with R = L^T and Q_A = Q^T. Read row-major, the
-// column-major L is R in the buffer's upper triangle and the column-major Q is Q_A.
+// shapes of the outputs say which). NumPy's routine on NumPy's layout: ?geqrf + ?orgqr / ?ungqr
+// on a column-major copy. (The LQ of the row-major buffer, A^T, has the same reflectors in exact
+// arithmetic, but a subcolumn whose leading entry is exactly 0 after the earlier reflectors
+// came out +0 there and -0 in NumPy's route, and the reflector's sign follows it: a row of R and
+// a column of Q of a full-rank matrix were -1 times NumPy's; VERIFY 364.)
 template <typename T>
 bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     std::vector<T> a;
@@ -216,33 +217,38 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
     if (qm.rows() != in.rows() || (qc != k && qc != m) || rr != qc || rm.cols() != in.cols()) contract("qr");
+    // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
+    const lapack_int w = std::max(n, qc);
+    std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
+    for (lapack_int i = 0; i < m; ++i)
+        for (lapack_int j = 0; j < n; ++j) c[static_cast<size_t>(j) * m + i] = a[static_cast<size_t>(i) * n + j];
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
-    debug_trace::set_last("cpu.qr.gelqf");
+    debug_trace::set_last("cpu.qr.geqrf");
+    const lapack_int ld = std::max<lapack_int>(m, 1);
     if (k > 0) {
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgelqf(LAPACK_COL_MAJOR, n, m, a.data(), n, tau.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgelqf(LAPACK_COL_MAJOR, n, m, a.data(), n, tau.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cgelqf(LAPACK_COL_MAJOR, n, m, a.data(), n, tau.data());
-        else info = LAPACKE_zgelqf(LAPACK_COL_MAJOR, n, m, a.data(), n, tau.data());
-        if (info != 0) throw std::runtime_error("qr: ?gelqf failed");
+        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        else info = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
     auto& r = out_matrix<T>(rm, "qr");
     T* rp = r.data();
     for (lapack_int i = 0; i < rr; ++i)
-        for (lapack_int j = 0; j < n; ++j) rp[i * n + j] = (i < k && j >= i) ? a[i * n + j] : T(0);
-    // The reflectors, as the column-major qc x m matrix (row-major m x qc) ?orglq expands in place.
+        for (lapack_int j = 0; j < n; ++j) rp[static_cast<size_t>(i) * n + j] = (i < k && j >= i) ? c[static_cast<size_t>(j) * m + i] : T(0);
     auto& qo = out_matrix<T>(qm, "qr");
     T* q = qo.data();
-    std::fill(q, q + static_cast<size_t>(m) * qc, T(0));
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < std::min(qc, n); ++j) q[i * qc + j] = a[i * n + j];
     if (qc > 0) {
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sorglq(LAPACK_COL_MAJOR, qc, m, k, q, qc, tau.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dorglq(LAPACK_COL_MAJOR, qc, m, k, q, qc, tau.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cunglq(LAPACK_COL_MAJOR, qc, m, k, q, qc, tau.data());
-        else info = LAPACKE_zunglq(LAPACK_COL_MAJOR, qc, m, k, q, qc, tau.data());
-        if (info != 0) throw std::runtime_error("qr: ?orglq failed");
+        for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
+        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        else info = LAPACKE_zungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }
+    for (lapack_int i = 0; i < m; ++i)
+        for (lapack_int j = 0; j < qc; ++j) q[static_cast<size_t>(i) * qc + j] = c[static_cast<size_t>(j) * m + i];
     return true;
 }
 

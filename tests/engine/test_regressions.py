@@ -2776,7 +2776,9 @@ def test_3_6_C17_triangular_solve_is_one_trsm():
         rhs = b[: ref.shape[0]]
         pc._debug_clear_kernel_trace()
         x = pc.solve_triangular(M, rhs)
-        assert pc._debug_last_kernel_trace() == "cpu.solve.trsm"
+        # (A diagonal matrix is answered from its diagonal: VERIFY 363.)
+        want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.trsm"
+        assert pc._debug_last_kernel_trace() == want
         np.testing.assert_allclose(np.asarray(x), np.linalg.solve(ref, rhs))
     for S in (pc.TriangularMatrix(3), pc.diag([1.0, 0.0, 2.0])):  # strictly triangular / a zero pivot
         with pytest.raises(np.linalg.LinAlgError, match="Singular"):
@@ -13705,3 +13707,77 @@ def test_astype_of_a_plain_real_matrix_or_vector_is_one_typed_cast_loop():
     pc._native._debug_clear_kernel_trace()
     pc.vector(np.array([0.5, -2.0], dtype=np.float16)).copy()
     assert pc._native._debug_last_kernel_trace() == "convert.real_cast"
+
+
+def test_factorizations_of_a_diagonal_or_identity_matrix_are_answered_from_its_diagonal():
+    # VERIFY 363: solve, lstsq, cholesky, lu, qr, eig, eigh and svd of a DiagonalMatrix or
+    # IdentityMatrix wrote it out dense and ran LAPACK (svd at n = 3000 17.7 s, lstsq 6.4 s;
+    # solve of a diagonal at n = 100,000 sized an 80 GB file), though the docs say they are
+    # answered from the diagonal (round 30 tester B). The values are LAPACK's on that diagonal.
+    d = np.array([3.0, -2.0, 0.5, -2.0, 3.0, 1.0, -7.0])
+    b = np.array([1.0, -2.0, 3.0, 0.25, 5.0, -1.0, 2.0])
+    D, a = pc.diag(d), np.diag(d)
+    cases = {
+        "solve.diagonal": lambda x: pc.solve(x, pc.matrix(b[:, None])),  # (a vector's result is
+        "lstsq.diagonal": lambda x: pc.lstsq(x, pc.matrix(b[:, None])),  # converted after: its trace)
+        "lu.diagonal": pc.lu, "qr.diagonal": pc.qr, "eig.diagonal": pc.eig, "eigh.diagonal": pc.eigh,
+        "svd.diagonal": pc.svd,
+    }
+    for trace, f in cases.items():
+        pc._native._debug_clear_kernel_trace()
+        f(D)
+        assert pc._native._debug_last_kernel_trace() == trace
+    np.testing.assert_array_equal(np.asarray(pc.solve(D, pc.vector(b))), np.linalg.solve(a, b))
+    np.testing.assert_allclose(np.asarray(pc.lstsq(D, pc.vector(b))), np.linalg.lstsq(a, b)[0], rtol=1e-15)
+    w, v = pc.eigh(D)
+    nw, nv = np.linalg.eigh(a)
+    np.testing.assert_array_equal(np.asarray(w), nw)
+    np.testing.assert_array_equal(np.asarray(v), nv)  # LAPACK's order of equal eigenvalues too
+    w, v = pc.eig(D)
+    np.testing.assert_array_equal(np.asarray(w), np.linalg.eig(a)[0])
+    np.testing.assert_array_equal(np.asarray(v), np.eye(7))
+    u, s, vt = pc.svd(D)
+    np.testing.assert_array_equal(np.asarray(s), np.linalg.svd(a)[1])
+    np.testing.assert_allclose(np.asarray(u) * np.asarray(s) @ np.asarray(vt), a, atol=1e-15)
+    q, r = pc.qr(D)
+    np.testing.assert_array_equal(np.asarray(q), np.eye(7))
+    np.testing.assert_array_equal(np.asarray(r), a)
+    p, low, up = pc.lu(D)
+    assert np.array_equal(np.asarray(p), np.eye(7)) and np.array_equal(np.asarray(low), np.eye(7))
+    np.testing.assert_array_equal(np.asarray(up), a)
+    pc._native._debug_clear_kernel_trace()
+    np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.diag(np.array([4.0, 9.0])))), np.diag([2.0, 3.0]))
+    assert pc._native._debug_last_kernel_trace() == "cholesky.diagonal"
+    with pytest.raises(np.linalg.LinAlgError, match="positive definite"):
+        pc.cholesky(D)
+    with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+        pc.solve(pc.diag(np.array([1.0, 0.0])), pc.vector(np.ones(2)))
+    # A complex pivot: ?geqrf's reflector (NumPy's Q and R).
+    z = np.array([1 + 1j, -2.0 + 0.5j, 3.0 + 0j])
+    q, r = pc.qr(pc.diag(z))
+    nq, nr = np.linalg.qr(np.diag(z))
+    np.testing.assert_allclose(np.asarray(q), nq, atol=1e-15)
+    np.testing.assert_allclose(np.asarray(r), nr, atol=1e-15)
+    # The size the docs promise: no dense work buffer.
+    n = 100_000
+    x = pc.solve(pc.diag(np.arange(1.0, n + 1)), pc.vector(np.ones(n)))
+    assert np.asarray(x)[[0, -1]].tolist() == [1.0, 1.0 / n]
+    x = pc.solve(pc.identity(n) * 2.0, pc.vector(np.ones(n)))
+    assert np.asarray(x)[[0, -1]].tolist() == [0.5, 0.5]
+
+
+def test_qr_of_a_full_rank_matrix_has_numpys_signs_where_a_pivot_is_exactly_zero():
+    # VERIFY 364: the LQ of the transposed buffer left +0 where NumPy's ?geqrf leaves -0 in a
+    # subcolumn's leading entry, and the next reflector's sign follows it: a row of R (and a
+    # column of Q) of this full-rank matrix was -1 times NumPy's (round 30 tester B).
+    a = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 0.0]])
+    for mode in ("reduced", "complete"):
+        q, r = pc.qr(pc.matrix(a), mode)
+        nq, nr = np.linalg.qr(a, mode)
+        np.testing.assert_allclose(np.asarray(q), nq, atol=1e-15)
+        np.testing.assert_allclose(np.asarray(r), nr, atol=1e-15)
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        x = rng.integers(0, 2, (rng.integers(1, 6), rng.integers(1, 6))).astype(float)
+        np.testing.assert_allclose(np.asarray(pc.qr(pc.matrix(x), "r")), np.linalg.qr(x, "r"), atol=1e-12)
+

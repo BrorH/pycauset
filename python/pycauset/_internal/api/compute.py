@@ -1185,6 +1185,13 @@ def cond(a: Any, p: Any = None) -> float:
     float
         `inf` for a singular matrix, as NumPy.
 
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        An inf or nan element with p None / 2 / -2 ("SVD did not converge", as every SVD-based
+        function: NumPy's result there depends on the platform); `p` other than None / 2 / -2
+        on a non-square matrix.
+
     Examples
     --------
     import pycauset as pc
@@ -1259,7 +1266,7 @@ def eigvalsh(a: Any) -> Any:
     Raises
     ------
     numpy.linalg.LinAlgError
-        Not square.
+        Not square; an inf or nan element ("Eigenvalues did not converge", as NumPy).
 
     Examples
     --------
@@ -1753,14 +1760,12 @@ def cholesky(a: Any) -> Any:
 def qr(a: Any, mode: str = 'reduced') -> Any:
     """The QR decomposition `a = Q R` (NumPy's `linalg.qr`).
 
-    The same factorization as NumPy's (`?geqrf` + `?orgqr`), computed as the LQ of the transposed
-    buffer (`?gelqf` + `?orglq`). R's diagonal is real. For real input of full rank Q and R are
-    NumPy's, signs included; past a pivot that is 0 to rounding (a rank-deficient matrix, about
-    one in 400 small integer matrices) a row of R and the matching column of Q can be -1 times
-    NumPy's, as either is a factorization. For complex input a row of R, with the matching column of Q, can be -1 times
-    NumPy's: where that diagonal entry is real to rounding (the last row of many 2 x 2 Hermitian
-    matrices), LAPACK reflects it only if its imaginary part is not exactly 0, and the two routes
-    round differently. `Q @ R` is `a` either way. Every dtype, structure and view, in NumPy's LAPACK dtype:
+    NumPy's routine on NumPy's layout (`?geqrf` + `?orgqr` / `?ungqr` on a column-major copy), so
+    Q and R are NumPy's, signs included, also past a pivot that is 0 to rounding (where the sign
+    of the next reflector follows the sign of a zero). R's diagonal is real. A `DiagonalMatrix`
+    or `IdentityMatrix` is answered from its diagonal (LAPACK's reflectors of it: Q the identity
+    for real pivots), Q and R in its class.
+    Every dtype, structure and view, in NumPy's LAPACK dtype:
     integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
 
@@ -1902,7 +1907,9 @@ def solve(a: Any, b: Any) -> Any:
     Raises
     ------
     numpy.linalg.LinAlgError
-        `a` is not square or is singular.
+        `a` is not square or is singular. (An inf or nan in `a` or `b` is not an error: it
+        spreads through the elimination, and which elements of the result it reaches can
+        differ from NumPy's, whose kernels skip different zero products.)
     ValueError
         `b`'s rows differ from `a`'s.
 
