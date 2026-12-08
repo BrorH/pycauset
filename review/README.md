@@ -25,6 +25,7 @@ review/
   R1.md             what R1 is, definition of done, work queue: start there
   R2.md             R2 planning: decisions so far, estimates (nothing started before R1 ships)
   NEXT.md           the current handoff (rewritten each session, short)
+  TESTERS.md        the docs-only tester briefs (random programs, a physicist, large sizes)
   ARCHITECTURE.md   pointer: the map is documentation/internals/Architecture.md
   PLAN.md           phases & checklists
   FINDINGS.md       issue log, F-001...

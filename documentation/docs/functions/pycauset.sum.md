@@ -17,7 +17,7 @@ summed from C's bits). Float sums are deterministic: the same for any thread cou
 
 ## Returns
 
-* **int, float, complex or DenseVector**: With `axis=None`: an exact `int` for integer and bool input (`OverflowError` only beyond 128 bits), `float` for real, `complex` for complex. With an axis: a vector of NumPy's dtype (int64 for signed integers and bool, uint64 for unsigned, the input's float or complex type otherwise); an integer sum beyond 64 bits raises `OverflowError` (NumPy wraps).
+* **int, float, complex or DenseVector**: With `axis=None`: an exact `int` for integer and bool input (`OverflowError` only beyond 128 bits), `float` for real, `complex` for complex (summed in double precision and not rounded to a float16 / float32 input's dtype: float16 `[60000, 60000]` sums to 120000.0 where NumPy's float16 sum is inf; `mean` likewise). With an axis: a vector of NumPy's dtype (int64 for signed integers and bool, or uint64 when a non-negative sum passes int64, exact; uint64 for unsigned, the input's float or complex type otherwise); an integer sum beyond 64 bits raises `OverflowError` (NumPy wraps).
 
 ## Raises
 

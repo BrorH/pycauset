@@ -544,9 +544,12 @@ def sum(x: Any, axis: int | None = None) -> Any:
     -------
     int, float, complex or DenseVector
         With `axis=None`: an exact `int` for integer and bool input (`OverflowError` only beyond 128
-        bits), `float` for real, `complex` for complex. With an axis: a vector of NumPy's dtype
-        (int64 for signed integers and bool, uint64 for unsigned, the input's float or complex type
-        otherwise); an integer sum beyond 64 bits raises `OverflowError` (NumPy wraps).
+        bits), `float` for real, `complex` for complex (summed in double precision and not rounded
+        to a float16 / float32 input's dtype: float16 `[60000, 60000]` sums to 120000.0 where
+        NumPy's float16 sum is inf; `mean` likewise). With an axis: a vector of NumPy's dtype
+        (int64 for signed integers and bool, or uint64 when a non-negative sum passes int64, exact;
+        uint64 for unsigned, the input's float or complex type otherwise); an integer sum beyond 64
+        bits raises `OverflowError` (NumPy wraps).
 
     Raises
     ------
@@ -596,8 +599,16 @@ def sum(x: Any, axis: int | None = None) -> Any:
     rows, cols = a.shape
     try:
         if axis % 2 == 1:
-            return a @ vector(_np.ones(cols), dtype=dt)
-        return vector(_np.ones(rows), dtype=dt) @ a
+            out = a @ vector(_np.ones(cols), dtype=dt)
+        else:
+            out = vector(_np.ones(rows), dtype=dt) @ a
+        # The product's value bounds give uint64 when the bound passes int64 and no value is
+        # negative; sums of a signed matrix that all fit int64 are int64 as NumPy's (round 23:
+        # [[2**62, 1]] * 2 rows summed to uint64). A sum past int64 stays exact in uint64 (VERIFY 58).
+        if dt == "int64" and str(out.dtype) == "uint64":
+            if not len(out) or int(out.max()) <= _np.iinfo(_np.int64).max:
+                out = out.astype("int64")
+        return out
     except OverflowError:
         if dt not in ("int64", "uint64"):
             raise

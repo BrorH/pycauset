@@ -603,7 +603,12 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta["n"] = int(causet_obj.n)
             meta["spacetime"] = {"type": "MinkowskiDiamond", "args": {"dimension": causet_obj.spacetime.dimension()}}
             meta["seed"] = int(causet_obj._seed)
-            meta["embedded"] = bool(causet_obj._embedded)  # coordinates exist
+            # Coordinates exist (and the seed makes the order) only while C holds the order the set
+            # was made with: after a write into C the file keeps the order alone.
+            unchanged = causet_obj._unchanged()
+            meta["embedded"] = bool(causet_obj._embedded and unchanged)
+            # A random synthetic order keeps its generator's seed without coordinates.
+            meta["seed_kept"] = bool(causet_obj._seed_kept and unchanged)
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = deps.native._structure_of(payload_obj)
@@ -834,8 +839,11 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
             raise ValueError(f"unsupported spacetime in file: {st.get('type')!r}")
         # Written by save(), which only saves valid orders: no O(n^3) validation on load.
         embedded = bool(metadata.get("embedded", True))
-        return deps.CausalSet(n=int(metadata["n"]), spacetime=MinkowskiDiamond(int(st["args"]["dimension"])),
-                              seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
+        c = deps.CausalSet(n=int(metadata["n"]), spacetime=MinkowskiDiamond(int(st["args"]["dimension"])),
+                           seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
+        if not embedded and metadata.get("seed_kept", False):
+            c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
+        return c
     return obj
 
 

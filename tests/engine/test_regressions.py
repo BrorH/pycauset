@@ -9,6 +9,7 @@ from __future__ import annotations
 import operator
 import os
 import sys
+import time
 import warnings
 
 import pycauset as pc
@@ -1020,11 +1021,11 @@ def test_F130_numpy_float64_scalars_are_numpy_scalars():
 
 
 def test_F130_signed_uint64_error_names_the_dtypes():
-    # Element-wise these compute exactly now (F-035b, value bounds); a product whose operands do
-    # not both fit int64 / uint64 still raises, naming the dtypes.
+    # Element-wise these compute exactly now (F-035b, value bounds); a product with uint64 values
+    # past int64 and a signed operand raises R1's uint64 OverflowError (VERIFY 267).
     neg = pc.matrix(np.full((2, 2), -1, np.int8))
     big = pc.matrix(np.full((2, 2), 2**63 + 5, np.uint64))
-    with pytest.raises(ValueError, match="int8 and uint64"):
+    with pytest.raises(OverflowError, match="uint64 values of 2"):
         neg @ big
 
 
@@ -8205,12 +8206,15 @@ def test_a_refused_write_into_a_scaled_view_leaves_the_view_unchanged():
     K = pc.SkewHermitianMatrix(2)
     K[0, 1] = 1 + 1j
     K[0, 0] = 1j
-    for V, value in ((-2.0 * H, 1 + 1j), (H2 * np.inf, 1 + 1j), (K * np.inf, 5.0)):
-        before, factor = to_np(V), V.scalar
-        with pytest.raises(ValueError, match="cannot write into this view"):
-            V[0, 1] = value
-        assert V.scalar == factor
-        np.testing.assert_array_equal(to_np(V), before)
+    # The fold reads a Hermitian (skew-Hermitian) diagonal as the view does (real: -inf + 0j, not
+    # the complex product's -inf + nan j), so these views are values the class holds and the
+    # write goes through (VERIFY 287).
+    for V, value, mirror in ((-2.0 * H, 1 + 1j, 1 - 1j), (H2 * np.inf, 1 + 1j, 1 - 1j), (K * np.inf, 5.0, -5.0)):
+        with np.errstate(all="ignore"):
+            want = to_np(V).copy()
+        V[0, 1] = value
+        want[0, 1], want[1, 0] = value, mirror
+        np.testing.assert_array_equal(to_np(V), want)
     # A view the class can hold is folded and written as before.
     V = -2.0 * H2
     V[0, 1] = 1 + 1j
@@ -12684,6 +12688,12 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
             np.testing.assert_allclose(to_np(r), want.astype(np.complex64), rtol=2e-7, atol=1e-6, err_msg=name)
     finally:
         pc._native._set_temp_budget_ram_fraction(old)
+    # Dense bool and integer matrices keep the general product (round 23: the route took a dense
+    # bool matrix, which the device refuses: "kernel contract").
+    B = np.array([[True, False], [True, True]])
+    w = np.array([1, 2 + 1j], np.complex64)
+    for M in (pc.matrix(B), pc.matrix(B).T, pc.matrix(B.astype(np.int16))):
+        np.testing.assert_array_equal(to_np(M @ pc.vector(w)), to_np(M).astype(np.complex64) @ w)
 
 
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
@@ -12812,3 +12822,182 @@ def test_folding_a_factor_keeps_the_overflow_and_underflow_the_view_shows():
         np.testing.assert_array_equal(to_np(((M * 1e-200) * 1e-200) * 1e300), ((m * 1e-200) * 1e-200) * 1e300)
         # In range: the chain still folds and is exact.
         np.testing.assert_array_equal(to_np((M * 2.0) * 0.5), m)
+
+
+def test_a_one_element_row_times_a_row_is_numpys_matrix():
+    # VERIFY 268: (1, 1) @ (1, 3) raised "a row times a row"; NumPy gives [[8, 10, 12]].
+    r = pc.vector([2]).T @ pc.vector([4, 5, 6]).T
+    assert isinstance(r, pc.MatrixBase)
+    assert np.array_equal(np.asarray(r), np.array([[2]]) @ np.array([[4, 5, 6]]))
+    r = pc.vector([2.0]).T @ pc.vector([3.0]).T
+    assert isinstance(r, pc.MatrixBase) and np.asarray(r).tolist() == [[6.0]]
+    with pytest.raises(ValueError):
+        pc.vector([1, 2]).T @ pc.vector([4, 5, 6]).T
+
+
+def test_a_transposed_bool_vector_masks_a_row():
+    # VERIFY 289: v.T[v.T > 0] raised IndexError; NumPy's (1, n) mask selects the values.
+    a = np.array([1.0, -2.0, 3.0])
+    v = pc.vector(a)
+    assert np.asarray(v.T[v.T > 0]).tolist() == a[None, :][a[None, :] > 0].tolist()
+    M = pc.matrix(a[None, :])
+    assert np.asarray(M[v.T > 0]).tolist() == [1.0, 3.0]
+    y = v.T
+    y[y < 0] = 0
+    assert np.asarray(y).tolist() == [[1.0, 0.0, 3.0]]
+    with pytest.raises(IndexError):
+        pc.matrix(np.ones((2, 3)))[v.T > 0]
+
+
+def test_uint64_past_2_63_in_a_product_with_signed_integers_raises_overflow():
+    # VERIFY 267: the dtype rule's ValueError "no integer dtype holds both"; R1's uint64 rule:
+    # values of 2^63 or more with a signed operand raise OverflowError.
+    u = np.array([2**63, 2], np.uint64)
+    for f in (lambda: pc.vector(u) @ pc.matrix(np.array([[1], [-1]])),
+              lambda: pc.vector(u) @ pc.vector(np.array([1, -1])),
+              lambda: pc.matrix(u[None, :]) @ pc.matrix(np.array([[1], [-1]]))):
+        with pytest.raises(OverflowError):
+            f()
+    r = pc.vector(np.array([3, 2], np.uint64)) @ pc.matrix(np.array([[1], [-1]]))
+    assert np.asarray(r).tolist() == [1]
+
+
+def test_a_percolation_set_keeps_its_seed_through_save_and_load(tmp_path):
+    # VERIFY 292: the seed was None after load (the order identical).
+    c = pc.synthetic.transitive_percolation(0.3, 40, seed=12345)
+    c.save(tmp_path / "c.pycauset")
+    d = pc.CausalSet.load(tmp_path / "c.pycauset")
+    assert d.seed == 12345
+    assert np.array_equal(np.asarray(d.causal_matrix), np.asarray(c.causal_matrix))
+    e = pc.synthetic.chain(5)
+    e.save(tmp_path / "e.pycauset")
+    assert pc.CausalSet.load(tmp_path / "e.pycauset").seed is None
+
+
+def test_a_write_into_a_scaled_hermitian_with_an_infinite_diagonal_keeps_the_viewed_values():
+    # VERIFY 287: the fold computed the diagonal as a complex product (inf + nan j) and refused
+    # the write; the view reads inf + 0j.
+    for k in (2, -2.5):
+        V = k * pc.hermitian(np.array([[np.inf, 1 + 1j], [1 - 1j, 2]]))
+        before = np.asarray(V).copy()
+        assert before[0, 0] == k * np.inf + 0j
+        V[0, 1] = 5 + 1j
+        want = before.copy()
+        want[0, 1], want[1, 0] = 5 + 1j, 5 - 1j
+        assert np.array_equal(np.asarray(V), want)
+
+
+def test_float_sums_are_pairwise_as_numpys():
+    # VERIFY 273: four running accumulators summed 10,000 x 0.1 to 999.9999999999603 (~350 ulps
+    # from NumPy's pairwise 999.9999999999999); 300-600 ulps up to 10^7, mean too.
+    rng = np.random.default_rng(273)
+    for a in (np.full(10_000, 0.1), np.full(1_000_003, 0.1), rng.random(200_001)):
+        want = np.sum(a)
+        ulp = np.spacing(want)
+        assert abs(pc.sum(pc.vector(a)) - want) <= 4 * ulp
+        assert abs(pc.sum(pc.matrix(a.reshape(1, -1))) - want) <= 4 * ulp
+        assert abs(pc.vector(a).mean() * a.size - want) <= 8 * ulp
+    c = np.full(10_000, 0.1 + 0.1j)
+    got = pc.sum(pc.vector(c))
+    assert abs(got.real - 1000.0) <= 4 * np.spacing(1000.0) and abs(got.imag - 1000.0) <= 4 * np.spacing(1000.0)
+
+
+def test_a_scaled_identity_scales_a_narrower_float_operand_in_the_results_precision():
+    # Round 23 (A1): (3 I) @ x of float16 moved the factor onto x in float16 (711.5 * 3 = 2134.5
+    # rounded to 2134) though the result is float64; NumPy 2134.5. Rectangular identities and
+    # matrices too, and (A9) a scaled float16 identity times int8 keeps NumPy's float16.
+    x = np.array([711.5, 1], np.float16)
+    v = pc.vector(x)
+    for I, In in ((pc.identity(2) * 3.0, np.eye(2) * 3.0), (pc.identity((3, 2)) * 3.0, np.eye(3, 2) * 3.0)):
+        np.testing.assert_array_equal(to_np(I @ v), In @ x)
+        np.testing.assert_array_equal(to_np(I @ pc.matrix(x.reshape(2, 1))), In @ x.reshape(2, 1))
+    np.testing.assert_array_equal(to_np(v @ (pc.identity(2) * 3.0)), x @ (np.eye(2) * 3.0))
+    r = pc.identity((5, 3), dtype="float16") * 2.0 @ pc.matrix(np.ones((3, 2), np.int8))
+    assert r.dtype == "float16"
+    np.testing.assert_array_equal(to_np(r), (np.eye(5, 3, dtype=np.float16) * 2) @ np.ones((3, 2), np.int8))
+
+
+def test_axis_sums_of_a_signed_matrix_are_int64_when_the_bound_passes_it():
+    # Round 23 (A4): the value bounds gave uint64 for [[2**62, 1]] * 2 rows (docs and NumPy: int64).
+    a = np.array([[2**62, 1], [2**62, 1]], np.int64)
+    r = pc.sum(pc.matrix(a), axis=1)
+    assert r.dtype == "int64" and to_np(r).tolist() == a.sum(axis=1).tolist()
+    assert pc.sum(pc.diag(pc.vector(np.array([2**62, 2**62]))), axis=0).dtype == "int64"
+    r = pc.sum(pc.matrix(a), axis=0)  # 2**63: past int64, exact in uint64 (VERIFY 58; NumPy wraps)
+    assert r.dtype == "uint64" and to_np(r).tolist() == [2**63, 2]
+    assert pc.sum(pc.matrix(np.array([[2**63, 1]], np.uint64)), axis=1).dtype == "uint64"
+
+
+def test_an_antisymmetric_matrix_into_an_unsigned_dtype_is_dense_with_numpys_values():
+    # Round 23 (A8): the docs said it raises; it gives NumPy's values as a DenseMatrix.
+    a = np.array([[0, 2.5], [-2.5, 0]])
+    r = pc.antisymmetric(a).astype("uint8")
+    assert isinstance(r, pc.DenseMatrix)
+    with np.errstate(all="ignore"):
+        assert to_np(r).tolist() == a.astype(np.int64).astype(np.uint8).tolist()
+
+
+def test_a_half_vector_with_an_inf_keeps_numpys_inf_past_the_half_range():
+    # Round 23 (A3): the finite terms were summed in float16 (2 * -60000 = -inf) and the inf
+    # term added to them gave nan; NumPy accumulates half products in float32: inf.
+    w = np.array([np.inf, -60000.0], np.float16)
+    for X in (np.array([[1, 2]], np.uint8), np.array([[1, 2], [3, 4]], np.int8)):
+        r = pc.matrix(X) @ pc.vector(w)
+        assert r.dtype == "float16"
+        np.testing.assert_array_equal(to_np(r), X @ w)
+        np.testing.assert_array_equal(to_np(pc.vector(w) @ pc.matrix(X.T.copy())), w @ X.T)
+
+
+@pytest.mark.timed
+def test_a_vector_fill_is_one_bulk_write():
+    # VERIFY 279: fill wrote element by element through Python objects: pc.ones(10**8, "int8")
+    # 3 s, ~300x the matrix's fill.
+    pc.ones(10, dtype="int8")
+    t0 = time.perf_counter()
+    v = pc.ones(10**7, dtype="int8")
+    dt = time.perf_counter() - t0
+    assert to_np(v[:5]).tolist() == [1] * 5 and int(pc.sum(v)) == 10**7
+    assert dt < 0.1, dt
+    w = pc.vector(np.zeros(4))
+    w.fill(2.5)
+    assert to_np(w).tolist() == [2.5] * 4
+    u = pc.vector(np.zeros(3, np.int16)).T
+    u.fill(7)
+    assert to_np(u).tolist() == [[7, 7, 7]]
+
+
+def test_floats_past_the_range_cast_to_narrow_integers_as_the_dense_class_does():
+    # Round 23 (VERIFY 307): antisymmetric / Hermitian / skew-Hermitian float values past a narrow
+    # integer's range went through int64 (2.5e10 -> 47616 in uint16); NumPy (x86) and the dense
+    # class give 0.
+    a = np.array([[0, 2.5e10], [-2.5e10, 0]])
+    K = pc.SkewHermitianMatrix(2, "complex_float64")
+    K[0, 1] = 2.5e10 + 1j
+    H = pc.hermitian(np.array([[1, 2.5e10 + 1j], [2.5e10 - 1j, 2]]))
+    for M in (pc.antisymmetric(a), K, H):
+        for dt in ("uint16", "int16", "uint8", "int32"):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                want = to_np(pc.matrix(to_np(M)).astype(dt))
+                got = to_np(M.astype(dt))
+            assert got.tolist() == want.tolist(), (type(M).__name__, dt)
+
+
+def test_a_write_into_a_sprinkled_order_drops_its_seed_and_coordinates(tmp_path):
+    # Round 23 (B2): after c.C[i, j] = False the set (and its saved file) kept seed=1 and the
+    # sprinkle's coordinates, which contradict the written order (the constructor refuses that).
+    c = pc.causet(n=50, seed=1)
+    assert c.seed == 1 and c.coordinates().shape == (50, 2)
+    i, j = map(int, c.longest_chain()[:2])
+    c.C[i, j] = False
+    assert c.seed is None and "seed=" not in repr(c)
+    with pytest.raises(ValueError, match="written to"):
+        c.coordinates()
+    c.save(tmp_path / "w.pycauset")
+    d = pc.CausalSet.load(tmp_path / "w.pycauset")
+    assert d.seed is None and not d.C[i, j]
+    with pytest.raises(ValueError):
+        d.coordinates()
+    p = pc.synthetic.transitive_percolation(0.5, 10, seed=3)
+    p.C[0, 9] = not p.C[0, 9]
+    assert p.seed is None

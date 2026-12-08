@@ -224,6 +224,9 @@ class MatrixBase:
     def _slogdet(self) -> tuple:
         ...
 
+    def _storage_version(self) -> int:
+        ...
+
     def _to_numpy_fast(self, allow_huge: builtins.bool=False) -> typing.Any:
         ...
 

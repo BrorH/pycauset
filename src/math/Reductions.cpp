@@ -182,34 +182,59 @@ int128 chunk_sum_int(const T* __restrict p, uint64_t len, int64_t k) {
     return acc;  // len < 2^40 values below 2^64: no overflow
 }
 
-// Sum of len stored floats in double, four accumulators (one would serialise on the add).
+// NumPy's pairwise summation of get(i0) .. get(i0 + len - 1): blocks of at most 128 in eight
+// accumulators (lanes a vectorizer keeps in registers), halves of longer ranges added. The order
+// is fixed by the length alone (deterministic whatever the threads). The error grows with
+// log(len), not len: four running accumulators summed 10,000 x 0.1 to 999.9999999999603, ~350
+// ulps from NumPy's 999.9999999999999 (VERIFY 273). Accumulators start at +0.0, as NumPy's sum
+// (a column of -0.0 sums to +0.0).
+template <typename Acc, typename Get>
+static Acc pairwise_sum(const Get& get, uint64_t i0, uint64_t len) {
+    if (len < 8) {
+        Acc r{};
+        for (uint64_t q = 0; q < len; ++q) r += get(i0 + q);
+        return r;
+    }
+    if (len <= 128) {
+        Acc r0{}, r1{}, r2{}, r3{}, r4{}, r5{}, r6{}, r7{};
+        uint64_t q = 0;
+        for (; q + 8 <= len; q += 8) {
+            r0 += get(i0 + q); r1 += get(i0 + q + 1); r2 += get(i0 + q + 2); r3 += get(i0 + q + 3);
+            r4 += get(i0 + q + 4); r5 += get(i0 + q + 5); r6 += get(i0 + q + 6); r7 += get(i0 + q + 7);
+        }
+        Acc res = ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7));
+        for (; q < len; ++q) res += get(i0 + q);
+        return res;
+    }
+    uint64_t h = len / 2;
+    h -= h % 8;
+    return pairwise_sum<Acc>(get, i0, h) + pairwise_sum<Acc>(get, i0 + h, len - h);
+}
+
+// Partial sums combined as a balanced tree (pairwise: the chunk sums of a long vector added
+// one after another lost ~8 ulps at 10^6 elements). Fixed by the count alone.
+template <typename Acc, typename Combine>
+static Acc tree_combine(const std::vector<Acc>& p, size_t lo, size_t hi, const Combine& combine) {
+    if (hi - lo == 0) return Acc{};
+    if (hi - lo == 1) return combine(Acc{}, p[lo]);
+    const size_t mid = lo + (hi - lo) / 2;
+    return combine(tree_combine(p, lo, mid, combine), tree_combine(p, mid, hi, combine));
+}
+
+// Sum of len stored floats in double (pairwise).
 template <typename T>
 double chunk_sum_real(const T* __restrict p, uint64_t len) {
-    double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-    uint64_t i = 0;
-    for (; i + 4 <= len; i += 4) {
-        a0 += static_cast<double>(p[i]); a1 += static_cast<double>(p[i + 1]);
-        a2 += static_cast<double>(p[i + 2]); a3 += static_cast<double>(p[i + 3]);
-    }
-    for (; i < len; ++i) a0 += static_cast<double>(p[i]);
-    return (a0 + a1) + (a2 + a3);
+    return pairwise_sum<double>([p](uint64_t i) { return static_cast<double>(p[i]); }, 0, len);
 }
 
 // The same with each value times the view factor k first, as NumPy sums the scaled elements:
-// k * sum overflowed where the elements did not and hid an inf - inf.
+// k * sum overflowed where the elements did not and hid an inf - inf. Each value the view's:
+// the product rounded to the storage's precision (float32: VERIFY 38, 109 / 120: 1e300 * A of
+// float32 summed to 6e300 where its values are +-inf).
 template <typename T>
 double chunk_sum_real_scaled(const T* __restrict p, uint64_t len, double k) {
-    double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-    uint64_t i = 0;
-    // Each value the view's: the product rounded to the storage's precision (float32: VERIFY 38,
-    // 109 / 120: 1e300 * A of float32 summed to 6e300 where its values are +-inf).
-    auto v = [k](T x) { return detail::round_to_storage<T>(static_cast<double>(x) * k); };
-    for (; i + 4 <= len; i += 4) {
-        a0 += v(p[i]); a1 += v(p[i + 1]);
-        a2 += v(p[i + 2]); a3 += v(p[i + 3]);
-    }
-    for (; i < len; ++i) a0 += v(p[i]);
-    return (a0 + a1) + (a2 + a3);
+    return pairwise_sum<double>(
+        [p, k](uint64_t i) { return detail::round_to_storage<T>(static_cast<double>(p[i]) * k); }, 0, len);
 }
 
 // Sum over every logical element of a dense / triangular / symmetric-family matrix of its
@@ -236,9 +261,7 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
                     const uint64_t b = c * B;
                     part[c] = chunk(p + b, std::min(total, b + B) - b);
                 });
-                Acc acc{};
-                for (const Acc& x : part) acc = combine(acc, x);
-                return acc;
+                return tree_combine(part, 0, part.size(), combine);
             }
         }
         const uint64_t tile = std::clamp<uint64_t>(rows / 32, 1, 32);
@@ -256,9 +279,7 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
             part[t] = chunk(raw.data(), (r1 - r0) * cols);
         });
         if (!ok) return std::nullopt;
-        Acc acc{};
-        for (const Acc& x : part) acc = combine(acc, x);
-        return acc;
+        return tree_combine(part, 0, part.size(), combine);
     }
 }
 
@@ -701,22 +722,10 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     return sum_generic(m);
 }
 
-// A row's sum in four accumulators (lanes a vectorizer keeps in one register), the order fixed
-// by the length alone (chunk_sum_real's for real rows). They start at +0.0, as NumPy's sum (a
-// column of -0.0 sums to +0.0).
+// A row's sum, pairwise (pairwise_sum: the order fixed by the length alone).
 template <typename C>
 static C row_total(const C* row, uint64_t n) {
-    if constexpr (std::is_same_v<C, double>) return chunk_sum_real<double>(row, n);
-    C a0{}, a1{}, a2{}, a3{};
-    uint64_t j = 0;
-    for (; j + 4 <= n; j += 4) {
-        a0 += row[j];
-        a1 += row[j + 1];
-        a2 += row[j + 2];
-        a3 += row[j + 3];
-    }
-    for (; j < n; ++j) a0 += row[j];
-    return (a0 + a1) + (a2 + a3);
+    return pairwise_sum<C>([row](uint64_t j) { return row[j]; }, 0, n);
 }
 
 // It was a matrix-vector product with ones: the complex products gave 0 * inf = nan (a column
@@ -1024,15 +1033,12 @@ std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
                 else acc += detail::round_to_storage<T>(view_value(f[q], s, false).real());
             }
         } else {
-            for (uint64_t q = 0; q < len; ++q) {
-                if constexpr (kC) acc += view_value(x[k0 + q], s, cj);
-                else acc += view_value(x[k0 + q], s, false).real();
-            }
+            if constexpr (kC) acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, cj); }, k0, len);
+            else acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, false).real(); }, k0, len);
         }
         part[c] = acc;
     });
-    W total{};
-    for (const W& p : part) total += p;
+    const W total = tree_combine(part, 0, part.size(), [](const W& a, const W& b) { return a + b; });
     ReductionValue out;
     if constexpr (kC) {
         out.kind = ReductionValue::Kind::Complex;

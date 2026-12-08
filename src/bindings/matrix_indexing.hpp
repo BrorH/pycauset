@@ -684,7 +684,14 @@ auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double>
                          std::is_same_v<E, pycauset::complex_half>) {
         // (complex_half, the complex_float16 element, fell to the real branch below: a write
         // into a view of one dropped every imaginary part.)
-        return static_cast<E>(pycauset::view_value(typed.get(i, j), s, conj));
+        std::complex<double> z = pycauset::view_value(typed.get(i, j), s, conj);
+        // A Hermitian (skew-Hermitian) diagonal as the view reads it: real (imaginary) under a
+        // real factor, `2 * H` with inf on it reads inf + 0j where the complex product gives
+        // inf + nan j, which the class refused when a write folded the view (VERIFY 287).
+        const auto st = typed.get_structure();
+        if (i == j && (st == pycauset::Structure::HERMITIAN || st == pycauset::Structure::SKEW_HERMITIAN))
+            z = pycauset::hermitian_diagonal(z, s, st == pycauset::Structure::SKEW_HERMITIAN);
+        return static_cast<E>(z);
     } else {
         return static_cast<E>(pycauset::view_value(typed.get(i, j), s, false).real());
     }
@@ -881,6 +888,14 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     // of A[i, j] (0.4 us).
     PyObject* k = key.ptr();
     if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return std::nullopt;
+    // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0] (VERIFY 289).
+    if (py::isinstance<VectorBase>(key)) {
+        const auto& kv = key.cast<const VectorBase&>();
+        if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
+            std::shared_ptr<MatrixBase> row(pycauset::as_row_matrix(kv).release());
+            return mask_key(py::cast(row), rows, cols, target);
+        }
+    }
     const auto shape_error = [&](uint64_t r, uint64_t c) {
         return py::index_error("boolean index of shape (" + std::to_string(r) + ", " + std::to_string(c) +
                                ") does not match the matrix's (" + std::to_string(rows) + ", " + std::to_string(cols) + ")");

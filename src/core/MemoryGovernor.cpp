@@ -265,6 +265,16 @@ std::string find_psi_path() {
 #endif
 }  // namespace
 
+void MemoryGovernor::set_pressure_override(int level) {
+    // The cached reading goes too: within its 50 ms the old level was still reported, so a
+    // test's placement right after setting "high" went by the machine's level (CI, a fast runner).
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    pressure_override_.store(level);
+    st.have = false;
+    if (level >= 0) last_level_.store(std::min(level, 2), std::memory_order_relaxed);
+}
+
 PressureReading MemoryGovernor::read_pressure() {
     PressureState& st = pressure_state();
     std::lock_guard<std::mutex> lk(st.m);

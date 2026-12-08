@@ -779,7 +779,33 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     // dtype" for an antisymmetric astype("uint8")); the packing below gives the class it can.
     const bool offered_there = source_st == Structure::DENSE || source_st == Structure::IDENTITY ||
                                dt == DataType::BIT || is_offered(source_st, dt);
-    auto out = convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
+    // Floats of the negated-pair and Hermitian classes into an integer dtype: their values
+    // dense first, then the dense cast (NumPy's x86 values past the target's range: float64
+    // 2.5e10 to uint16 is 0, as the dense, triangular and diagonal classes give; these classes
+    // cast through int64 and gave 47616; round 23).
+    const bool via_dense = (source_st == Structure::ANTISYMMETRIC || source_st == Structure::HERMITIAN ||
+                            source_st == Structure::SKEW_HERMITIAN) &&
+                           (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())) &&
+                           is_int_dtype(dt) && dt != DataType::UINT64 && dynamic_cast<const BitView*>(&a) == nullptr &&
+                           dynamic_cast<const BitClosureMatrix*>(&a) == nullptr;  // (views over bits: small values, class kept)
+    std::unique_ptr<MatrixBase> dense_src;
+    if (via_dense) dense_src = write_out(a);
+    // (A dense source's cast is the same with either keep; Structure takes the unsigned detour
+    // through the compute dtype, as a dense matrix's astype does.)
+    auto out = via_dense ? convert_body(*dense_src, dt, Keep::Structure)
+                         : convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
+    if (via_dense && keep == Keep::Structure) {
+        // The class back where the cast values still form it (values past the range can break a
+        // pair: 2.5e10 and -2.5e10 both INT_MIN in int32).
+        const Structure target = source_st == Structure::HERMITIAN ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC;
+        // (The dtype's most negative value has no negative: such values stay dense, as NumPy's.)
+        if (is_offered(target, dt) && has_structure(*out, target, 0.0, 0.0)) {
+            try {
+                out = pack_as(*out, target, false);
+            } catch (const std::overflow_error&) {
+            }
+        }
+    }
     const DataType in = a.get_data_type();
     // An integer cast that reached the most negative value: the class cannot hold it, the values
     // (NumPy's: the value on both sides) are written out dense.

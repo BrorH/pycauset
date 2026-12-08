@@ -158,9 +158,10 @@ public:
     /** @brief The level of the last reading (no OS query). */
     MemoryPressure pressure() const { return static_cast<MemoryPressure>(last_level_.load(std::memory_order_relaxed)); }
     /**
-     * @brief Tests: force the level every reading reports (-1: the OS decides again).
+     * @brief Tests: force the level every reading reports (-1: the OS decides again), from the
+     * next reading on (the cached one is dropped).
      */
-    void set_pressure_override(int level) { pressure_override_.store(level); }
+    void set_pressure_override(int level);
 
     /**
      * @brief Resets the governor state. FOR TESTING ONLY.

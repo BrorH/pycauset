@@ -599,7 +599,34 @@ void bind_vector_classes(py::module_& m) {
         .def("__getitem__", &vector_getitem, py::arg("key"))
         .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
         .def("fill", [](VectorBase& v, const py::object& value) {
-            for (uint64_t i = 0; i < v.size(); ++i) vector_element_set(v, i, value);
+            // v[:] = value: the bulk write through the vector's row (its casts and checks). Element
+            // by element through Python objects, pc.ones(10**8, dtype="int8") took 3 s, 300x the
+            // matrix's fill (VERIFY 279).
+            // A dense vector: the matrix's typed fill over its 1 x n row (one parallel store; the
+            // general write of a broadcast scalar took 77 ms for 10^7 int8, the row's fill 6 ms).
+            // The row shares the storage: its fill copies a shared one (copy on write), which the
+            // vector then takes, and the factor the vector carried no longer applies.
+            if (v.get_structure() == pycauset::Structure::VECTOR && v.size() > 0) {
+                auto row = pycauset::as_row_matrix(v);
+                if (row->shared_mapper() == v.shared_mapper()) {
+                    row->set_transposed(false);
+                    bool done = false;
+                    pycauset::visit_matrix(*row, [&](auto& typed) {
+                        using M = std::remove_reference_t<decltype(typed)>;
+                        if constexpr (requires { typed.fill(pycauset_bindings::indexing::element_from_py<M>(value)); }) {
+                            typed.fill(pycauset_bindings::indexing::element_from_py<M>(value));
+                            done = true;
+                        }
+                    });
+                    if (done) {
+                        if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
+                        v.set_scalar(1.0);
+                        v.set_conjugated(false);
+                        return;
+                    }
+                }
+            }
+            vector_setitem(v, py::slice(py::none(), py::none(), py::none()), value);
         }, py::arg("value"))
         .def(
             "__repr__",
@@ -716,6 +743,10 @@ void bind_vector_classes(py::module_& m) {
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
                 // Col @ Row -> Outer product; Row @ Row is undefined (a (1, n) by a (1, n), as
                 // NumPy: it was the inner product, VERIFY 187); otherwise dot.
+                // A (1, 1) row times a (1, k) row (k >= 1) is NumPy's (1, k) matrix: the outer product of the
+                // single element with the row (VERIFY 268).
+                if (a.is_transposed() && b->is_transposed() && a.size() == 1)
+                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b, "").release()));
                 if (a.is_transposed() && b->is_transposed() && b->size() != 1)
                     throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
                                           std::to_string(b->size()) + "): the inner product is v.T @ w");

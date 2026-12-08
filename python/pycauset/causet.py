@@ -252,6 +252,9 @@ class CausalSet:
                     f"sprinkling {self._n} elements needs {self._n * d * 8:.3g} bytes of RAM for the "
                     f"coordinates and about {self._n * (self._n - 1) / 16:.3g} bytes for the causal "
                     f"matrix (one bit per pair), more than this machine could allocate ({e})") from None
+        # The order as made: a write into C afterwards (c.C[i, j] = False) makes it another order,
+        # which its seed no longer makes and its coordinates contradict.
+        self._made_version = self._matrix._storage_version()
 
     @property
     def causal_matrix(self):
@@ -300,7 +303,11 @@ class CausalSet:
         makes the same set again. For a random synthetic order (`pycauset.synthetic`), its
         generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
         a set built from a matrix alone and for the other synthetic orders."""
-        return self._seed if self._seed_kept else None
+        return self._seed if self._seed_kept and self._unchanged() else None
+
+    def _unchanged(self) -> bool:
+        """Whether the causal matrix still holds the order the set was made with."""
+        return self._matrix._storage_version() == self._made_version
 
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
@@ -497,7 +504,7 @@ class CausalSet:
         return plot_causal_matrix(self, **kwargs)
 
     def __repr__(self):
-        seed = f" seed={self._seed}" if self._seed_kept else ""
+        seed = f" seed={self._seed}" if self._seed_kept and self._unchanged() else ""
         return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"
 
     def __len__(self):
@@ -524,6 +531,10 @@ class CausalSet:
                 "this causal set was built from a matrix: it has no coordinates (no sprinkling "
                 "to regenerate them from). Plot its matrix (plot_causal_matrix) instead."
             )
+        if not self._unchanged():
+            raise ValueError(
+                "this causal set's matrix was written to after it was sprinkled: its order is no "
+                "longer the sprinkle, so the sprinkle's coordinates would contradict it")
         if indices is None and self.n > 100000 and not force:
             # (ValueError: it raised UserWarning, a Warning class, as an exception.)
             raise ValueError(

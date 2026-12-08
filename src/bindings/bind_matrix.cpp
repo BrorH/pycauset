@@ -345,6 +345,12 @@ void bind_matrix_classes(py::module_& m) {
         .def("close", &MatrixBase::close)
         // Read-ahead / drop hints for the whole storage. The accelerator is looked up per call:
         // a handle kept in Python dangled after the next storage swap.
+        // The storage's version (a write gives it a new one; 0: no storage): CausalSet notices a
+        // write into its matrix after it was made.
+        .def("_storage_version", [](const MatrixBase& m) -> uint64_t {
+            const auto mp = m.shared_mapper();
+            return mp ? mp->version() : 0;
+        })
         .def("_io_prefetch", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->prefetch(0, SIZE_MAX);
         })

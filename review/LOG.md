@@ -4688,3 +4688,29 @@ finds them without a change.
   - **299**: a bit matrix or a structured integer matrix times a complex64 vector now reads its rows in complex128 through the device and rounds once (`cpu.matvec.bit_complex64`). Before, C was written out as dense complex64.
   - Each regression test fails on the old engine.
 - **Wheel tests**: `tools/test_wheel.py` now runs `-m "not timed"`. The Wheels failure on b0bfd22 was the fancy-indexing speed ratio on the shared Windows runner.
+- **More of round 22's open rows fixed: 267, 268, 273, 279, 287, 289, 292.**
+  - **267**: R1's uint64 rule. A product with uint64 values of 2^63 or more and a signed operand raises `OverflowError`; it was the dtype rule's `ValueError`.
+  - **268**: a (1, 1) row times a (1, m) row gives the (1, m) matrix.
+  - **273**: float sums are NumPy's pairwise sum: blocks of 128 in eight accumulators, and the chunk sums combined as a tree. 10,000 x 0.1 now gives 999.9999999999999, as NumPy; it was 999.9999999999603.
+  - **279**: a vector's `fill` is the matrix's typed fill over its row. `pc.ones(10**7, "int8")` takes 0.013 s; it took 0.30 s.
+  - **287**: the fold before a write reads a Hermitian diagonal by the view rule, so `2 * H` with inf on its diagonal can be written into. The old test that expected those writes to be refused now checks the written values.
+  - **289**: a transposed bool vector is a (1, n) mask.
+  - **292**: the file keeps a percolation set's seed.
+- **CI on 78c4583**:
+  - The Windows job (compile and tests) is green: the memory-safety code compiles under MSVC.
+  - The Linux test job and the sanitizer job failed `test_new_objects_go_to_files_while_memory_is_short`. A forced pressure level applied only from the next fresh reading, and the 50 ms cached reading still gave the machine's level. Setting a level now drops the cached reading (VERIFY 310).
+- **Round 23, tester A (random programs, ~15,000 seeds): 9 findings** (VERIFY 301-309).
+  - **302 was this session's own regression** (unpushed): the 299 route took dense bool matrices, which the device refuses.
+  - **Fixed:**
+    - 301, 309: scaled identities. The factor was applied in a narrower operand's precision, and a rectangular one gave the wrong dtype.
+    - 303: a float16 vector holding inf summed its finite terms in float16.
+    - 304: int64 axis sums came out as uint64.
+    - 307: out-of-range casts of the negated-pair and Hermitian classes.
+    - 308 and 306: docs only.
+  - **Open:** 305, float16 times a complex scalar gives complex32 where NumPy gives complex64 (a dtype-rule question).
+  - **Wrong values in core cells:** 301 (a scaled identity) and 303. **So round 23 is not clean**: still 0 of 2.
+- **Round 23, tester B (a physicist's workflows): no wrong value, no crash, nothing more than 10x slower than NumPy.**
+  - Checked: sprinkle statistics against theory (relations, links, Myrheim-Meyer), the Pauli-Jordan spectrum and the Sorkin-Johnston W, `eigvals_arnoldi` at n = 20,000-40,000, propagators, save/load, and every code block of the physics guides.
+  - Two low findings:
+    - 311, open: `matrix_power` dtypes by route.
+    - 312, fixed: a write into `c.C` left the seed and coordinates standing.

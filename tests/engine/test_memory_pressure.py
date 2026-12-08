@@ -141,6 +141,15 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     np.testing.assert_array_equal(to_np(cs.C[::997, :]), ref_rows)
 
 
+def test_a_forced_level_applies_at_once():
+    # The 50 ms cached reading kept the machine's level after the override was set (CI: the
+    # placement test below found its 72 MB matrix in RAM).
+    for level in (2, 1, 0, 2):
+        native._memory_pressure()  # a fresh reading, cached
+        with _Pressure(level):
+            assert native._memory_pressure()["level"] == level
+
+
 def test_new_objects_go_to_files_while_memory_is_short():
     a = np.ones((3000, 3000))  # 72 MB
     with _Pressure(2):

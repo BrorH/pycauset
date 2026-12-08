@@ -156,7 +156,8 @@ scalar = v1.T @ v2  # 32
 scalar = v1 @ v2    # 32
 ```
 
-A row times a row (`v1.T @ v2.T`, length over 1) raises `ValueError`, as NumPy's `(1, n) @ (1, n)`.
+A row times a row (`v1.T @ v2.T`) raises `ValueError` when the left row is longer than 1, as NumPy's
+`(1, n) @ (1, m)`; a `(1, 1)` row times a `(1, m)` row is NumPy's `(1, m)` matrix.
 `pc.dot` and `v.dot` with a transposed vector are `@`: `pc.dot(v1, v2.T)` is the outer product
 below. `pc.solve(A, v.T)` and `pc.lstsq` read `v.T` as the `(1, n)` matrix it is.
 

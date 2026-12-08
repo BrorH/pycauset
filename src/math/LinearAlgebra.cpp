@@ -1816,7 +1816,11 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     for (uint64_t k : bad) xs[k] = 0.0;
     auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
     std::copy(xs.begin(), xs.end(), row->data());
-    const auto v0 = as_vector(convert(*row, vd), v.is_transposed());
+    // A float16 vector's finite part in float32, as NumPy's half products accumulate: in
+    // float16 a finite term past its range was already -inf, and the vector's inf added to it
+    // gave nan ([[1, 2]] uint8 @ [inf, -60000] float16: NumPy inf; round 23).
+    const DataType want = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
+    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 ? DataType::FLOAT32 : vd), v.is_transposed());
     // The matrix's own non-finite values are 0 in the product too, and their terms added below:
     // a stored inf times the vector's zeroed entry was nan (diag([inf, 1]) @ [inf, 1] gave
     // [nan, 1]; (2 * M) @ v of a dense M too; VERIFY 229).
@@ -1859,6 +1863,10 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     }
     add_nonfinite_terms<double>(*out, extra, hit) || add_nonfinite_terms<float>(*out, extra, hit) ||
         add_nonfinite_terms<float16_t>(*out, extra, hit);
+    if (want == DataType::FLOAT16 && out->get_data_type() != want) {
+        const bool t = out->is_transposed();
+        out = as_vector(convert(*as_row_matrix(*out), want), t);
+    }
     debug_trace::set_last(left ? "vecmat.nonfinite" : "matvec.nonfinite");
     return out;
 }
@@ -2023,12 +2031,13 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
             return out;
         }
-        // Causal bits or a structured integer matrix (C + I) times a complex64 vector: the blocked row reader
+        // Causal bits or a structured integer matrix (C + I) times a complex64 vector (not dense
+        // classes: the device takes no dense bool or integer matrix here): the blocked row reader
         // in complex128 (integer values are exact there), the n results rounded once to complex64
         // (as the half-precision results below). The general product wrote the matrix out as a
         // dense complex64 matrix, 8 bytes an element (320 GB at n = 200,000; VERIFY 299).
         if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY && rows_readable(m) &&
-            (m.get_data_type() == DataType::BIT || (is_int_dtype(m.get_data_type()) && st != Structure::DENSE)) &&
+            (m.get_data_type() == DataType::BIT || is_int_dtype(m.get_data_type())) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
@@ -2845,6 +2854,30 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
 }  // namespace
 
 namespace {
+// The precision of a float / complex dtype (0 for integers and bits).
+int float_rank(DataType d) {
+    switch (d) {
+        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 1;
+        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 2;
+        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 3;
+        default: return 0;
+    }
+}
+
+// An identity's factor moved onto the other operand of its product ((s I) @ X = s X), in the
+// product's result dtype r. An operand of a narrower float type is widened first: the factor
+// applied in its own precision rounded where the product's does not ((3 I) @ x of float16
+// 711.5 gave 2134, NumPy 2134.5; round 23). The scaled operand ends in r unless r is UNKNOWN (an int8 operand
+// times 2.0 is float64, and a float16 identity's product with it is float16; round 23).
+std::unique_ptr<MatrixBase> identity_scaled_operand(const MatrixBase& other, const ScalarArg& arg, DataType r) {
+    const DataType d = other.get_data_type();
+    std::unique_ptr<MatrixBase> out;
+    if (float_rank(d) > 0 && float_rank(d) < float_rank(r)) out = scalar_op(*convert(other, r, Keep::Structure), ScalarOpKind::Mul, arg);
+    else out = scalar_op(other, ScalarOpKind::Mul, arg);
+    if (r != DataType::UNKNOWN && out->get_data_type() != r) out = convert(*out, r, Keep::Structure);
+    return out;
+}
+
 std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left) {
     if (m.get_structure() != Structure::IDENTITY || m.rows() == m.cols() ||
         (m.get_scalar() == std::complex<double>(1.0, 0.0) && !m.is_conjugated()))
@@ -2854,7 +2887,8 @@ std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const Vec
     const ScalarArg arg = is_integer_or_bit(m.get_data_type()) && scalar::is_exact_int_factor(f)
                               ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                           : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
-    const auto sv = as_vector(scalar_op(*as_row_matrix(v), ScalarOpKind::Mul, arg), v.is_transposed());
+    const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), v.get_data_type()).result_dtype;
+    const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r), v.is_transposed());
     return left ? vector_matrix_multiply(*sv, *plain) : matrix_vector_multiply(*plain, *sv);
 }
 }  // namespace
@@ -2914,7 +2948,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         const ScalarArg arg = is_integer_or_bit(id.get_data_type()) && scalar::is_exact_int_factor(f)
                                   ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                               : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
-        const auto scaled = scalar_op(other, ScalarOpKind::Mul, arg);
+        const auto scaled = identity_scaled_operand(other, arg, pr == DataType::BIT ? DataType::UNKNOWN : pr);
         return rect_identity(a) ? dispatch_matmul(*plain, *scaled, std::move(saveas))
                                 : dispatch_matmul(*scaled, *plain, std::move(saveas));
     }
@@ -3128,6 +3162,12 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                              : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
             auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
             if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t), saveas);
+            // uint64 values of 2^63 or more with a signed operand: the uint64 rule (R1.md §8: uint64
+            // computes in int64; such values raise OverflowError). It was the dtype rule's
+            // ValueError "no integer dtype holds both" (VERIFY 267).
+            throw std::overflow_error(
+                "matmul: uint64 values of 2**63 or more with a signed integer operand do not fit int64, in which "
+                "PyCauset computes uint64; convert one operand first (e.g. to float64)");
         }
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
@@ -3169,9 +3209,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         const bool int_factor = is_integer_or_bit(r) && scalar::is_exact_int_factor(s);
         const ScalarArg arg = int_factor ? ScalarArg::from_int64(static_cast<int64_t>(s.real()))
                             : s.imag() == 0.0 ? ScalarArg::from_double(s.real()) : ScalarArg::from_complex(s);
-        auto out = scalar_op(other, ScalarOpKind::Mul, arg);  // integer-safe, promotes
-        if (out->get_data_type() != r) out = convert(*out, r, Keep::Structure);
-        return out;
+        return identity_scaled_operand(other, arg, r);  // integer-safe, promotes
     };
     if (sa == Structure::IDENTITY && a.rows() == a.cols()) return identity_times(a, b);
     if (sb == Structure::IDENTITY && b.rows() == b.cols()) return identity_times(b, a);
