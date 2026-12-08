@@ -9,13 +9,13 @@ search:
 pycauset.set_progress(enabled)
 ```
 
-Show progress for long calls: one updating line on stderr with the time left.
+Show the progress bar of long calls: one line on stderr, rewritten in place.
 
-A call whose main loop runs longer than 5 seconds prints `pycauset: 37% after 1 min 10 s,
-about 2 min 00 s left` and, when it ends, `pycauset: done in 3 min 10 s`. The fraction is of
-the loop's items (rows, blocks), so the estimate is rough when they differ in cost. On by
-default. Ctrl-C stops long calls either way (a LAPACK decomposition when its LAPACK step
-ends).
+Any operation that runs longer than 5 seconds shows
+`pycauset eigenvalues [#########-----------]  44%  1 min 05 s spent, ~1 min 21 s left`:
+the operation's name, a bar, the share done, the time spent and the time left, twice a
+second, erased when it ends (Storage and Memory, "Long calls"). On by default. Ctrl-C stops
+long calls either way (one LAPACK routine when it ends, with a notice at once).
 
 ## Parameters
 

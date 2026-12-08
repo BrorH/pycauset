@@ -1,4 +1,6 @@
 #pragma once
+#include "pycauset/core/LongRun.hpp"
+#include <optional>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/gil_safe_call_once.h>
@@ -173,13 +175,48 @@ private:
 // close() from another thread cannot free memory the kernel reads; the threading
 // rule still holds (do not close or write an object another thread computes with). Nothing in
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
+// From core::watch_from_elements() operand elements on (2^18: calls of milliseconds and more)
+// the call runs watched (core::run_watched): on a thread of its own, this one polling for Ctrl-C
+// and drawing the progress line (named by the innermost OperationName on this thread's stack:
+// the Python layer's or the operator's).
 template <typename F>
-auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f) {
+auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
     pins.reserve(operands.size());
-    for (const auto* o : operands) pins.push_back(o->shared_mapper());
+    for (const auto* o : operands) {
+        pins.push_back(o->shared_mapper());
+        elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
+    }
     GilRelease release;
-    return f();
+    if (elements < pycauset::core::watch_from_elements()) return f();
+    using R = decltype(f());
+    if constexpr (std::is_void_v<R>) {
+        pycauset::core::run_watched([&] { f(); });
+    } else {
+        std::optional<R> out;
+        pycauset::core::run_watched([&] { out.emplace(f()); });
+        return std::move(*out);
+    }
+}
+
+template <typename F>
+auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f) {
+    return without_gil_sized(0.0, operands, std::forward<F>(f));
+}
+
+// The same for work given by its size alone (no operands to pin).
+template <typename F>
+auto released_and_watched(double elements, F&& f) {
+    GilRelease release;
+    if (elements < pycauset::core::watch_from_elements()) return f();
+    using R = decltype(f());
+    if constexpr (std::is_void_v<R>) {
+        pycauset::core::run_watched([&] { f(); });
+    } else {
+        std::optional<R> out;
+        pycauset::core::run_watched([&] { out.emplace(f()); });
+        return std::move(*out);
+    }
 }
 
 // The same for element-wise operations, scalar operations and reductions, which are fast: the
@@ -189,7 +226,7 @@ inline constexpr uint64_t kGilFreeElements = 1u << 14;
 template <typename F>
 auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     if (elements < kGilFreeElements) return f();
-    return without_gil(operands, std::forward<F>(f));
+    return without_gil_sized(static_cast<double>(elements), operands, std::forward<F>(f));
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's

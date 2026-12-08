@@ -5086,7 +5086,7 @@ finds them without a change.
   pauses, 594 s in all; max CPU 86 C, NVMe 78 C; min available 3.65 GB (floor 2 GiB); a 16 MB
   allocation at most 11 ms. Files gone at the end. VERIFY 298 closed. Odd: the top-k row printed
   "products (passes over C) 0" (1M printed 31): the counter, not the result; check it.
-- The maintainer pushed review/LINUX_TEST_NOTES.md (his own use on a 4-core laptop, PyCauset
+- The maintainer pushed review/LINUX_TEST_NOTES.md (their own use on a 4-core laptop, PyCauset
   0.6.2.dev79: an old install) and put all seven items into R1 (R1.md §8, queue item 12). Done the
   same afternoon (VERIFY 449-454): printing values as NumPy (str and repr, a few elements read,
   lazy products not computed); the bit-counting warning removed; eigensolver LAPACK calls on a
@@ -5096,3 +5096,13 @@ finds them without a change.
   boosting function pages. Left of the seven: a memory refusal before a LAPACK call that would not
   fit, the same watching for svd and the other decompositions, and the one `pc.eig(M, k=...)`
   for any matrix (after R1, the maintainer's "later" part).
+- The maintainer then asked for Ctrl-C and the progress line on **any** long call, named, with
+  time spent and left, on by default and toggled, and printing for every object (VERIFY 456,
+  457). Every call over 2^18 operand elements now runs on a worker thread that the calling thread
+  watches (core::run_watched); loops, products, LU, inverses and triangular solves stop within
+  ~1 s (panelled BLAS, a stop flag the loop workers read); a single LAPACK routine stops when it
+  ends, announced at once with a learned estimate (compute/cpu/WorkEstimate). Names come from
+  `_internal/operation_names.py` (every public function and heavy method) and the bindings. The
+  wrapper frame broke two things, both fixed: warnings' fixed stacklevels (now one helper that
+  finds the user's frame) and the stub's signatures (`__signature__` on the wrapper). Printing:
+  1,865 objects swept, all NumPy's values; CausalSet and BlockMatrix print values too.

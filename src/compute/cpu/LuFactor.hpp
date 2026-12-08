@@ -23,6 +23,8 @@
 #include <type_traits>
 
 #include "pycauset/compute/cpu/Blas.hpp"
+#include "pycauset/compute/cpu/WorkEstimate.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 
 namespace pycauset::lu_detail {
@@ -55,6 +57,15 @@ static inline T times(const T& x, const T& y) {
 template <typename T>
 constexpr int64_t kSmallTriangle = is_complex<T>::value ? 32 : 64;
 
+// Columns per panel of a BLAS call with m x n output and inner size k: the whole when it is
+// small (under 2 x 10^10 flops: a tenth of a second here), else panels of 512 columns or more.
+inline blas_int column_panel(blas_int m, blas_int n, blas_int k) {
+    const double flops = 2.0 * double(m) * double(n) * double(k);
+    if (flops < 2e10 || n < 1024) return std::max<blas_int>(n, 1);
+    const blas_int panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::max<blas_int>(2, n / 512));
+    return (n + panels - 1) / panels;
+}
+
 // B := inv(L) B for the unit lower triangle of the n1 x n1 block at `a` (column-major).
 template <typename T>
 static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda, T* b) {
@@ -70,24 +81,40 @@ static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda,
         }
         return;
     }
-    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, n2, 1.0, a, lda, b, lda);
-    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, n2, 1.0f, a, lda, b, lda);
-    else {
-        const T one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, n2, &one, a, lda, b, lda);
-        else cblas_ctrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, n2, &one, a, lda, b, lda);
+    // B's columns are independent: large solves in column panels, Ctrl-C between them.
+    const blas_int step = column_panel(n1, n2, n1);
+    for (blas_int c0 = 0; c0 < n2; c0 += step) {
+        if (c0) core::long_run_check_interrupt();
+        const blas_int w = std::min(step, n2 - c0);
+        T* bp = b + static_cast<size_t>(c0) * lda;
+        if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0, a, lda, bp, lda);
+        else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0f, a, lda, bp, lda);
+        else {
+            const T one(1);
+            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
+            else cblas_ctrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
+        }
     }
 }
 
 // C := C - A B (A m x k, B k x n, C m x n; column-major, one leading dimension).
 template <typename T>
 static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, const T* b, T* c, blas_int ld) {
-    if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, n, k, -1.0, a, ld, b, ld, 1.0, c, ld);
-    else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, n, k, -1.0f, a, ld, b, ld, 1.0f, c, ld);
-    else {
-        const T minus(-1), one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, n, k, &minus, a, ld, b, ld, &one, c, ld);
-        else cblas_cgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, n, k, &minus, a, ld, b, ld, &one, c, ld);
+    // C's columns are independent: large products in column panels, Ctrl-C between them (the top
+    // level's product is about an eighth of the factorization: seconds at n = 16,000).
+    const blas_int step = column_panel(m, n, k);
+    for (blas_int c0 = 0; c0 < n; c0 += step) {
+        if (c0) core::long_run_check_interrupt();
+        const blas_int w = std::min(step, n - c0);
+        const T* bp = b + static_cast<size_t>(c0) * ld;
+        T* cp = c + static_cast<size_t>(c0) * ld;
+        if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0, a, ld, bp, ld, 1.0, cp, ld);
+        else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0f, a, ld, bp, ld, 1.0f, cp, ld);
+        else {
+            const T minus(-1), one(1);
+            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
+            else cblas_cgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
+        }
     }
 }
 
@@ -171,6 +198,7 @@ static lapack_int factor_panel(int64_t m, int64_t n, T* a, int64_t lda, lapack_i
 template <typename T>
 static lapack_int factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
     if (n <= kPanel || m <= kPanel) return factor_panel(m, n, a, lda, ipiv);
+    core::long_run_check_interrupt();  // Ctrl-C between the recursion's BLAS calls
     const int64_t k = std::min(m, n), n1 = k / 2, n2 = n - n1;
     lapack_int info = factor(m, n1, a, lda, ipiv);  // the left n1 columns
     T* right = a + n1 * lda;
@@ -195,7 +223,11 @@ namespace pycauset {
 template <typename T>
 static lapack_int lu_factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
     if (m <= 0 || n <= 0) return 0;
-    return lu_detail::factor<T>(m, n, a, lda, ipiv);
+    // The whole factorization as one step of the operation's progress line (its BLAS calls
+    // check for Ctrl-C between them).
+    constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
+    const double work = double(m) * double(n) * double(std::min(m, n)) * (cplx ? 4.0 : 1.0);
+    return cpu::blocking(cpu::Work::Lu, work, [&] { return lu_detail::factor<T>(m, n, a, lda, ipiv); });
 }
 
 }  // namespace pycauset

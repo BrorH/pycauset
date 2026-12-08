@@ -319,8 +319,7 @@ inline std::pair<uint64_t, uint64_t> slice_shape(const SliceInfo& r, const Slice
 // the storage pins): nothing in it reads an engine object another thread could change.
 inline void release_gil_if_large(uint64_t work, void (*loop)(const void*), const void* ctx) {
     if (work >= (uint64_t{1} << 18)) {
-        GilRelease release;
-        loop(ctx);
+        released_and_watched(static_cast<double>(work), [&] { loop(ctx); });
     } else {
         loop(ctx);
     }

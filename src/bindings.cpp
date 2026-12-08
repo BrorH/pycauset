@@ -1,6 +1,10 @@
 #include "bindings/bindings_common.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <memory>
+#include <string>
 #include <cstdio>
 
 #include "pycauset/compute/cpu/Blas.hpp"
@@ -30,15 +34,40 @@ void format_seconds(double s, char* out, size_t n) {
     else std::snprintf(out, n, "%ld s", t);
 }
 
-void python_progress(double fraction, double elapsed, double remaining, bool done) {
+// One line, rewritten in place (at most twice a second; the watcher draws it so):
+//   pycauset eigenvalues          [########------------]  41%  12 s spent, ~17 s left
+// The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
+constexpr int kBarWidth = 20;
+constexpr int kLineWidth = 86;
+std::atomic<int64_t> g_last_draw_ns{0};
+
+void python_progress(const char* name, double fraction, double elapsed, double remaining, bool done) {
     if (!g_progress_on.load()) return;
-    char a[32], b[32], line[160];
-    format_seconds(elapsed, a, sizeof a);
+    char line[256];
     if (done) {
-        std::snprintf(line, sizeof line, "\rpycauset: done in %s%-32s\n", a, "");
+        std::snprintf(line, sizeof line, "\r%*s\r", kLineWidth, "");
     } else {
-        format_seconds(remaining, b, sizeof b);
-        std::snprintf(line, sizeof line, "\rpycauset: %3.0f%% after %s, about %s left   ", 100.0 * fraction, a, b);
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+        int64_t last = g_last_draw_ns.load();
+        if (now - last < 400'000'000 || !g_last_draw_ns.compare_exchange_strong(last, now)) return;
+        char bar[kBarWidth + 1], pct[8] = "", spent[32], left[48] = "";
+        if (fraction >= 0.0) {
+            const int filled = std::clamp(static_cast<int>(fraction * kBarWidth + 0.5), 0, kBarWidth);
+            for (int k = 0; k < kBarWidth; ++k) bar[k] = k < filled ? '#' : '-';
+            std::snprintf(pct, sizeof pct, "%3.0f%%", 100.0 * std::min(fraction, 0.99));
+        } else {  // unknown: a block moving along the bar
+            const int at = static_cast<int>(elapsed * 2.0) % (kBarWidth - 3);
+            for (int k = 0; k < kBarWidth; ++k) bar[k] = (k >= at && k < at + 4) ? '#' : '-';
+        }
+        bar[kBarWidth] = 0;
+        format_seconds(elapsed, spent, sizeof spent);
+        if (remaining >= 0.0) {
+            char r[32];
+            format_seconds(remaining, r, sizeof r);
+            std::snprintf(left, sizeof left, ", ~%s left", r);
+        }
+        std::snprintf(line, sizeof line, "\rpycauset %-22.22s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;
@@ -67,16 +96,33 @@ PYBIND11_MODULE(_pycauset, m) {
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
     m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
           "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
-    m.def("_set_long_call_inline_below", [](double s) { pycauset::core::set_long_call_inline_below(s); },
-          py::arg("seconds"),
-          "Internal (tests): LAPACK calls estimated under this many seconds run without the watching thread (default 1).");
+    m.def("_set_watch_from_elements", [](double e) { pycauset::core::set_watch_from_elements(e); },
+          py::arg("elements"),
+          "Internal (tests): engine calls run watched (Ctrl-C, progress) from this many operand elements on (default 2**18).");
+    // `with pycauset._native._Operation("eigenvalues"):` names the operation its engine calls'
+    // progress lines report (core::OperationName; the outermost name stays).
+    struct PyOperation {
+        std::string name;
+        std::unique_ptr<pycauset::core::OperationName> scope;
+    };
+    py::class_<PyOperation>(m, "_Operation")
+        .def(py::init([](std::string name) { return PyOperation{std::move(name), nullptr}; }), py::arg("name"))
+        .def("__enter__", [](PyOperation& o) {
+            o.scope = std::make_unique<pycauset::core::OperationName>(o.name.c_str());
+            return py::none();
+        })
+        .def("__exit__", [](PyOperation& o, py::args) {
+            o.scope.reset();
+            return false;
+        });
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).
     MemoryMapper::set_runner([](const std::function<void()>& body) {
         if (PyGILState_Check()) {
-            GilRelease release;
-            body();
+            // Watched: a lazy product computed on its first read is the long part of that read.
+            pycauset::core::OperationName name("computing a lazy result");
+            released_and_watched(1e18, [&] { body(); });
         } else {
             body();
         }

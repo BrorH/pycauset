@@ -46,8 +46,48 @@
 
 #include "CpuKernelsCommon.hpp"
 #include "pycauset/core/Int128.hpp"
+#include "pycauset/core/LongRun.hpp"
 
 namespace pycauset {
+
+namespace {
+// C = op(A) op(B), row-major ?gemm (alpha 1, beta 0). A large product (from 2 x 10^10 flops: a
+// tenth of a second here) runs as row panels of C, one ?gemm each: Ctrl-C between them, and the
+// panels done are the progress line's fraction (core::long_run_tick). As one call a product of
+// n = 11,000 ran 4 s past Ctrl-C (20 s on a laptop). Each panel keeps 256 rows or more.
+template <typename T>
+void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
+                  const T* b, blas_int ldb, T* c, blas_int ldc) {
+    constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
+    const double flops = 2.0 * double(M) * double(N) * double(K) * (cplx ? 4.0 : 1.0);
+    blas_int panels = 1;
+    if (flops > 2e10 && M >= 512) panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
+    const blas_int step = (M + panels - 1) / panels;
+    const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's
+    const auto started = std::chrono::steady_clock::now();
+    bool reported = false;
+    for (blas_int i0 = 0; i0 < M; i0 += step) {
+        const blas_int rows = std::min(step, M - i0);
+        const T* ap = a_rows ? a + static_cast<size_t>(i0) * lda : a + i0;
+        T* cp = c + static_cast<size_t>(i0) * ldc;
+        if constexpr (std::is_same_v<T, double>) {
+            cblas_dgemm(CblasRowMajor, ta, tb, rows, N, K, 1.0, ap, lda, b, ldb, 0.0, cp, ldc);
+        } else if constexpr (std::is_same_v<T, float>) {
+            cblas_sgemm(CblasRowMajor, ta, tb, rows, N, K, 1.0f, ap, lda, b, ldb, 0.0f, cp, ldc);
+        } else {
+            const T one(1), zero(0);
+            if constexpr (std::is_same_v<T, std::complex<double>>)
+                cblas_zgemm(CblasRowMajor, ta, tb, rows, N, K, &one, ap, lda, b, ldb, &zero, cp, ldc);
+            else
+                cblas_cgemm(CblasRowMajor, ta, tb, rows, N, K, &one, ap, lda, b, ldb, &zero, cp, ldc);
+        }
+        if (panels > 1)
+            core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(i0 + rows), static_cast<size_t>(M),
+                                started, reported);
+    }
+    if (reported) core::long_run_finish(started);
+}
+}  // namespace
 
 void set_num_threads(size_t n) {
     ThreadPool::set_num_threads(n);
@@ -289,27 +329,8 @@ namespace {
                     return true;
                 }
 
-                if constexpr (std::is_same_v<T, double>) {
-                    cblas_dgemm(
-                        CblasRowMajor,
-                        t_a ? CblasTrans : CblasNoTrans,
-                        t_b ? CblasTrans : CblasNoTrans,
-                        M, N, K,
-                        1.0, a_data, lda,
-                        b_data, ldb,
-                        0.0, c_data, ldc
-                    );
-                } else {
-                    cblas_sgemm(
-                        CblasRowMajor,
-                        t_a ? CblasTrans : CblasNoTrans,
-                        t_b ? CblasTrans : CblasNoTrans,
-                        M, N, K,
-                        1.0f, a_data, lda,
-                        b_data, ldb,
-                        0.0f, c_data, ldc
-                    );
-                }
+                gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda,
+                                b_data, ldb, c_data, ldc);
 
                 c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
                 return true;
@@ -418,29 +439,8 @@ namespace {
                 const int lda_i = static_cast<int>(lda);
                 const int ldb_i = static_cast<int>(ldb);
                 const int ldc_i = static_cast<int>(ldc);
-                if constexpr (std::is_same_v<T, double>) {
-                    cblas_dgemm(
-                        CblasRowMajor,
-                        t_a ? CblasTrans : CblasNoTrans,
-                        t_b ? CblasTrans : CblasNoTrans,
-                        M, N, K,
-                        1.0,
-                        a_data, lda_i,
-                        b_data, ldb_i,
-                        0.0,
-                        c_data, ldc_i);
-                } else {
-                    cblas_sgemm(
-                        CblasRowMajor,
-                        t_a ? CblasTrans : CblasNoTrans,
-                        t_b ? CblasTrans : CblasNoTrans,
-                        M, N, K,
-                        1.0f,
-                        a_data, lda_i,
-                        b_data, ldb_i,
-                        0.0f,
-                        c_data, ldc_i);
-                }
+                gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda_i,
+                                b_data, ldb_i, c_data, ldc_i);
                 c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
                 return;
             }
@@ -456,15 +456,10 @@ namespace {
                 const T one(1), zero(0);
                 const auto ta = t_a ? (ca ? CblasConjTrans : CblasTrans) : (ca ? CblasConjNoTrans : CblasNoTrans);
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
-                if constexpr (std::is_same_v<T, std::complex<double>>) {
-                    cblas_zgemm(CblasRowMajor, ta, tb, static_cast<int>(m), static_cast<int>(n), static_cast<int>(k),
-                                &one, a_data, static_cast<int>(lda), b_data, static_cast<int>(ldb), &zero, c_data,
-                                static_cast<int>(ldc));
-                } else {
-                    cblas_cgemm(CblasRowMajor, ta, tb, static_cast<int>(m), static_cast<int>(n), static_cast<int>(k),
-                                &one, a_data, static_cast<int>(lda), b_data, static_cast<int>(ldb), &zero, c_data,
-                                static_cast<int>(ldc));
-                }
+                (void)one;
+                (void)zero;
+                gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), a_data,
+                                static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), c_data, static_cast<blas_int>(ldc));
                 auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
                 c_dense->set_scalar(compose_factors(factor(*a_dense), factor(*b_dense)));
                 return;
@@ -551,9 +546,9 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     // Integer-valued doubles: products of exact integers below 2^53 are exact; the bound
     // covers the largest partial sum.
     if (static_cast<long double>(k) * ma * mb >= 9007199254740992.0L) return false;
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<int>(m), static_cast<int>(n),
-                static_cast<int>(k), 1.0, A, static_cast<int>(k), B, static_cast<int>(n), 0.0,
-                Cbuf->data(), static_cast<int>(n));
+    gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
+                         static_cast<blas_int>(k), A, static_cast<blas_int>(k), B, static_cast<blas_int>(n), Cbuf->data(),
+                         static_cast<blas_int>(n));
     const double lo = static_cast<double>((std::numeric_limits<R>::lowest)());
     const double hi = static_cast<double>((std::numeric_limits<R>::max)());
     R* dst = c.data();
@@ -652,9 +647,9 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         if (!anz[s]) continue;
         for (int t = 0; t < p; ++t) {
             if (!bnz[t]) continue;
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<int>(m), static_cast<int>(n),
-                        static_cast<int>(k), 1.0, ad[s]->data(), static_cast<int>(k), bd[t]->data(), static_cast<int>(n), 0.0,
-                        cbuf->data(), static_cast<int>(n));
+            gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
+                                 static_cast<blas_int>(k), ad[s]->data(), static_cast<blas_int>(k), bd[t]->data(),
+                                 static_cast<blas_int>(n), cbuf->data(), static_cast<blas_int>(n));
             const int sh = w * (s + t);
             if (sh >= 126) {  // any non-zero term leaves 128 bits
                 bool any = false;
@@ -809,19 +804,14 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             const auto M = static_cast<blas_int>(rows), N = static_cast<blas_int>(w), ld = static_cast<blas_int>(n);
             const T* a0 = ad + i0 * n + i0;
             const T* b0 = bd + i0 * n + i0;
-            if constexpr (std::is_same_v<T, double>) {
-                cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, 1.0, a0, ld, b0, ld, 0.0, cd, N);
-            } else if constexpr (std::is_same_v<T, float>) {
-                cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, N, 1.0f, a0, ld, b0, ld, 0.0f, cd, N);
+            core::long_run_check_interrupt();  // Ctrl-C between the row blocks
+            if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
+                gemm_watched<T>(CblasNoTrans, CblasNoTrans, M, N, N, a0, ld, b0, ld, cd, N);
             } else {
                 // A conjugated operand is BLAS's conj op (its factor conjugated in triangular_kernel).
-                const T one(1), zero(0);
                 const auto ta = A.is_conjugated() ? CblasConjNoTrans : CblasNoTrans;
                 const auto tb = B.is_conjugated() ? CblasConjNoTrans : CblasNoTrans;
-                if constexpr (std::is_same_v<T, std::complex<double>>)
-                    cblas_zgemm(CblasRowMajor, ta, tb, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
-                else
-                    cblas_cgemm(CblasRowMajor, ta, tb, M, N, N, &one, a0, ld, b0, ld, &zero, cd, N);
+                gemm_watched<T>(ta, tb, M, N, N, a0, ld, b0, ld, cd, N);
             }
             for (uint64_t r = 0; r < rows; ++r) {
                 const uint64_t i = i0 + r, f = C.has_diagonal() ? i : i + 1;

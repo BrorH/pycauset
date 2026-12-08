@@ -370,10 +370,12 @@ void bind_core_classes(py::module_& m) {
         const uint64_t size = mapper->get_data_size();
         bool ok = true;
         unsigned long err = 0;  // errno / GetLastError() of a failed write
-        {
-            GilRelease release;
+        released_and_watched(static_cast<double>(size) / 8.0, [&] {
             constexpr uint64_t chunk = 64ull << 20;
+            const auto started = std::chrono::steady_clock::now();
+            bool reported = false;
             for (uint64_t done = 0; done < size;) {
+                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), done, size, started, reported);  // Ctrl-C, progress
                 const uint64_t want = std::min(chunk, size - done);
                 const uint64_t pos = offset + done;
 #ifdef _WIN32
@@ -398,7 +400,8 @@ void bind_core_classes(py::module_& m) {
 #endif
                 done += static_cast<uint64_t>(wrote);
             }
-        }
+            if (reported) pycauset::core::long_run_finish(started);
+        });
         // NumPy's class for a failed write, with the system's reason (a full disk was a bare
         // RuntimeError "writing the payload failed": VERIFY 160); save adds the path.
         if (!ok) {
@@ -419,7 +422,10 @@ void bind_core_classes(py::module_& m) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const auto* p = static_cast<const unsigned char*>(mapper->get_data());
         const uint64_t n = mapper->get_data_size();
-        GilRelease release;  // `mapper` (by value) keeps the storage alive
+        // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
+        return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
+        const auto started = std::chrono::steady_clock::now();
+        bool reported = false;
         constexpr uint64_t P1 = 11400714785074694791ULL, P2 = 14029467366897019727ULL, P3 = 1609587929392839161ULL,
                            P4 = 9650029242287828579ULL, P5 = 2870177450012600261ULL;
         auto rotl = [](uint64_t x, int r) { return (x << r) | (x >> (64 - r)); };
@@ -427,6 +433,8 @@ void bind_core_classes(py::module_& m) {
         uint64_t v[4] = {P1 + P2, P2, 0, 0 - P1};
         uint64_t i = 0;
         for (; i + 32 <= n; i += 32) {
+            if ((i & ((uint64_t{64} << 20) - 1)) == 0)
+                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), i, n, started, reported);
             uint64_t w[4];
             std::memcpy(w, p + i, 32);
             for (int l = 0; l < 4; ++l) v[l] = mix(v[l], w[l]);
@@ -443,7 +451,9 @@ void bind_core_classes(py::module_& m) {
         h ^= h >> 29;
         h *= P3;
         h ^= h >> 32;
+        if (reported) pycauset::core::long_run_finish(started);
         return h;
+        });
     };
     m.def("_payload_checksum", [payload_checksum](const pycauset::MatrixBase& mat) { return payload_checksum(mat.shared_mapper()); },
           py::arg("obj"));

@@ -108,6 +108,7 @@ inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, 
 // classes' `__rmatmul__` for a 1-D ndarray (which called the engine directly and so gave a
 // result narrower than NumPy's without the dtype warning).
 inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
+    pycauset::core::OperationName name("vector-matrix product");
     warn_product("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
     return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
 }
@@ -122,11 +123,8 @@ inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase&
 // rows x cols elements at src (strides s0, s1 in items) into the row-major dst. Parallel, with
 // the GIL released, from 1 MB.
 template <typename E>
-void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
-    if (rows == 0 || cols == 0) return;
+void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
     const bool parallel = rows * cols * sizeof(E) >= (size_t{1} << 20);
-    std::optional<GilRelease> release;
-    if (parallel) release.emplace();
     if (s1 == 1 && (rows == 1 || s0 == static_cast<ptrdiff_t>(cols))) {  // contiguous
         // ParallelCopy: workers by size (all of them on an 8 MiB copy was 1.8x slower than 4).
         pycauset::ParallelCopy(dst, src, rows * cols * sizeof(E));
@@ -162,6 +160,16 @@ void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint6
     if (parallel) pycauset::ParallelFor(0, rows, row); else for (uint64_t i = 0; i < rows; ++i) row(i);
 }
 
+// From 1 MiB on without the GIL (other Python threads run meanwhile), watched (Ctrl-C, progress).
+template <typename E>
+void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
+    if (rows == 0 || cols == 0) return;
+    if (rows * cols * sizeof(E) >= (size_t{1} << 20))
+        released_and_watched(static_cast<double>(rows) * static_cast<double>(cols), [&] { copy_strided_body(src, s0, s1, rows, cols, dst); });
+    else
+        copy_strided_body(src, s0, s1, rows, cols, dst);
+}
+
 // NumPy bools (one byte each, 0 or 1) into packed rows of 64-bit words (stride in words).
 inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
                        uint64_t stride_words) {
@@ -188,8 +196,7 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
         }
     };
     if (rows * cols >= (uint64_t{1} << 20)) {
-        GilRelease release;
-        pycauset::ParallelFor(0, rows, row);
+        released_and_watched(static_cast<double>(rows) * static_cast<double>(cols), [&] { pycauset::ParallelFor(0, rows, row); });
     } else {
         for (uint64_t i = 0; i < rows; ++i) row(i);
     }

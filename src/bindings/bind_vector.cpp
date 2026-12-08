@@ -433,6 +433,7 @@ inline bool other_is_row(const py::object& other) {
 // the inversion: v | None, v ^ None and None & v of an integer vector returned ~v.)
 inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op,
                                  bool invert = false) {
+    pycauset::core::OperationName name("bitwise operation");
     auto ra = pycauset::as_row_matrix(a);
     std::unique_ptr<MatrixBase> out;
     if (invert) {
@@ -453,6 +454,7 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
 }
 
 inline py::object vector_arith(const VectorBase& a, const py::object& other_in, Arith op, bool reflected) {
+    pycauset::core::OperationName name("element-wise arithmetic");
     // A 0-d array is a scalar of its dtype, as in NumPy and matrix_arith (VERIFY 113).
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
@@ -496,6 +498,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
+    pycauset::core::OperationName name("comparison");
     check_vector_broadcast(v, other, false);
     // A unit vector against a scalar: a fill plus the active bit (no n-element write-out). Python
     // ints past int64 keep huge_int_compare's route.

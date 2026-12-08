@@ -19,6 +19,11 @@ void start_log();
 void log_only(const char* value);
 std::vector<std::string> stop_log();
 
+// This thread's trace state, and writing another thread's for a while (an operation's worker
+// thread writes its caller's, core::run_watched; nullptr: its own again).
+void* current_state();
+void use_state(void* state);
+
 // Separate IO accelerator trace channel so IO hints don't clobber kernel traces.
 void set_last_io(const char* value);
 void clear_io();

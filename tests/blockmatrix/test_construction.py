@@ -49,10 +49,13 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
             # D block (bottom-right)
             self.assertEqual(bm.get(2, 2), 4.0)
 
-            s = str(bm)
-            self.assertIn("BlockMatrix(", s)
-            self.assertIn("row_partitions", s)
-            self.assertIn("col_partitions", s)
+            s = str(bm)  # stored blocks: the values, as NumPy prints them
+            import numpy
+
+            self.assertEqual(s, str(numpy.asarray(bm)))
+            self.assertIn("BlockMatrix(", repr(bm))
+            self.assertIn("row_partitions", repr(bm))
+            self.assertIn("col_partitions", repr(bm))
 
             # Explicit NumPy conversion assembles the blocks (it used to recurse and fail,
             # hidden by a catch-all here).

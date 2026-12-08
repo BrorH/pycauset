@@ -20,6 +20,8 @@ uint64_t get_memory_threshold();
 // threshold for the call, so other threads' objects went to files meanwhile.
 // Returns the previous override, to restore.
 int64_t set_thread_memory_threshold(int64_t bytes);
+// This thread's override (-1: none), for an operation's worker thread to take on.
+int64_t thread_memory_threshold();
 // The threshold that places an object created on this thread.
 uint64_t placement_threshold();
 

@@ -7,6 +7,7 @@
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
+#include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include <complex>
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -486,10 +487,14 @@ template <typename T>
 lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_t<T>* s, T* u, lapack_int ldu, T* vt) {
     // Column-major problem: n x m matrix (lda n); its U' (n x .) goes to vt (ld n), its
     // VT' (. x m) to u (ld = A's U columns).
-    if constexpr (std::is_same_v<T, double>) return LAPACKE_dgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-    else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-    else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-    else return LAPACKE_cgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+    // One LAPACK call: a blocking step of the operation (svd, svdvals, pinv, matrix_rank, norm 2).
+    const double work = double(m) * n * std::min(m, n) * (is_std_complex_v<T> ? 4.0 : 1.0);
+    return cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
+        if constexpr (std::is_same_v<T, double>) return LAPACKE_dgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+        else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+        else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+        else return LAPACKE_cgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+    });
 }
 
 template <typename T>
@@ -551,14 +556,23 @@ lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
 }
 
 // B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n).
+// B's rows (right-hand sides) are independent: many of them (inv: n) in panels of about
+// 2 x 10^10 flops, Ctrl-C between them (one ?trsm of inv at n = 11,000 ran 11 s past Ctrl-C).
 template <typename T>
 void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
-    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, 1.0, f, n, b, nrhs);
-    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, 1.0f, f, n, b, nrhs);
-    else {
-        const T one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, &one, f, n, b, nrhs);
-        else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, nrhs, n, &one, f, n, b, nrhs);
+    const double per_row = double(n) * double(n);
+    const int h = std::clamp<int>(static_cast<int>(2e10 / std::max(per_row, 1.0)), 256, std::max(nrhs, 256));
+    for (int r0 = 0; r0 < nrhs; r0 += h) {
+        if (r0) core::long_run_check_interrupt();
+        const int rows = std::min(h, nrhs - r0);
+        T* bp = b + r0;  // column-major nrhs x n: row r0, leading dimension nrhs
+        if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, 1.0, f, n, bp, nrhs);
+        else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, 1.0f, f, n, bp, nrhs);
+        else {
+            const T one(1);
+            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, &one, f, n, bp, nrhs);
+            else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, &one, f, n, bp, nrhs);
+        }
     }
 }
 
@@ -633,10 +647,13 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     lapack_int rank = 0, info = 0;
     const auto M = static_cast<lapack_int>(m), N = static_cast<lapack_int>(n), K = static_cast<lapack_int>(k);
     const auto LDB = static_cast<lapack_int>(ldb);
-    if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-    else if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-    else if constexpr (std::is_same_v<T, std::complex<double>>) info = LAPACKE_zgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-    else info = LAPACKE_cgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+    const double lwork = double(M) * N * std::min(M, N) * (is_std_complex_v<T> ? 4.0 : 1.0);
+    info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
+        if constexpr (std::is_same_v<T, double>) return LAPACKE_dgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+        else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+        else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+        else return LAPACKE_cgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+    });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
     if (info < 0) throw std::runtime_error("lstsq: illegal argument to gelsd");
     for (uint64_t i = 0; i < n; ++i)
@@ -699,6 +716,66 @@ static void plus_zero_upper(R* p, uint64_t n, uint64_t parts) {
     }
 }
 
+// ?trtri of the upper triangle of the row-major n x n block at `a` (leading dimension ld).
+template <typename T>
+lapack_int trtri_call(lapack_int n, T* a, lapack_int ld) {
+    if constexpr (std::is_same_v<T, double>) return LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
+    else if constexpr (std::is_same_v<T, float>) return LAPACKE_strtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
+    else if constexpr (std::is_same_v<T, std::complex<double>>)
+        return LAPACKE_ztrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, reinterpret_cast<lapack_complex_double*>(a), ld);
+    else return LAPACKE_ctrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, reinterpret_cast<lapack_complex_float*>(a), ld);
+}
+
+// B := alpha op(T) B (left) or alpha B op(T) (right) for the upper triangle T, row-major ?trmm.
+template <typename T>
+void trmm_call(bool left, lapack_int m, lapack_int n, double alpha, const T* t, lapack_int ldt, T* b, lapack_int ldb) {
+    const auto side = left ? CblasLeft : CblasRight;
+    if constexpr (std::is_same_v<T, double>)
+        cblas_dtrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, alpha, t, ldt, b, ldb);
+    else if constexpr (std::is_same_v<T, float>)
+        cblas_strmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, static_cast<float>(alpha), t, ldt, b, ldb);
+    else {
+        const T al(static_cast<typename T::value_type>(alpha));
+        if constexpr (std::is_same_v<T, std::complex<double>>)
+            cblas_ztrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, &al, t, ldt, b, ldb);
+        else
+            cblas_ctrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, &al, t, ldt, b, ldb);
+    }
+}
+
+// The upper triangle's inverse in place, by blocks: inv [[A, B], [0, D]] is
+// [[inv A, -inv A B inv D], [0, inv D]]: ?trtri below 1024, the corner's two ?trmm in panels with
+// Ctrl-C between them (one ?trtri of an n = 11,000 matrix ran 12 s past Ctrl-C). The same n^3 / 3
+// work as ?trtri. Returns ?trtri's info: the 1-based index of a zero on the diagonal, or 0.
+template <typename T>
+lapack_int trtri_blocked(lapack_int n, T* a, lapack_int ld) {
+    if (n <= 1024) return trtri_call<T>(n, a, ld);
+    const lapack_int n1 = n / 2, n2 = n - n1;
+    T* A = a;
+    T* B = a + n1;
+    T* D = a + static_cast<size_t>(n1) * ld + n1;
+    lapack_int info = trtri_blocked<T>(n1, A, ld);
+    if (info) return info;
+    core::long_run_check_interrupt();
+    info = trtri_blocked<T>(n2, D, ld);
+    if (info) return info + n1;
+    // Panels of about 2 x 10^10 flops (a tenth of a second here), 256 wide or more.
+    auto panel = [](double per_unit, lapack_int count) {
+        return std::clamp<lapack_int>(static_cast<lapack_int>(2e10 / std::max(per_unit, 1.0)), 256, std::max<lapack_int>(count, 256));
+    };
+    const lapack_int cw = panel(double(n1) * n1, n2);  // B := inv(A) B, B's columns independent
+    for (lapack_int c0 = 0; c0 < n2; c0 += cw) {
+        core::long_run_check_interrupt();
+        trmm_call<T>(true, n1, std::min(cw, n2 - c0), 1.0, A, ld, B + c0, ld);
+    }
+    const lapack_int rh = panel(double(n2) * n2, n1);  // B := -B inv(D), B's rows independent
+    for (lapack_int r0 = 0; r0 < n1; r0 += rh) {
+        core::long_run_check_interrupt();
+        trmm_call<T>(false, std::min(rh, n1 - r0), n2, -1.0, D, ld, B + static_cast<size_t>(r0) * ld, ld);
+    }
+    return 0;
+}
+
 // The upper triangle of a dense, plain n x n matrix replaced by its inverse (?trtri; the part
 // below the diagonal is not read or written). A zero on the diagonal raises (singular).
 void CpuSolver::triangular_inverse(MatrixBase& a) {
@@ -709,12 +786,13 @@ void CpuSolver::triangular_inverse(MatrixBase& a) {
     debug_trace::set_last("cpu.inverse.trtri");
     const lapack_int ln = static_cast<lapack_int>(n);
     lapack_int info = 0;
-    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, d->data(), ln);
-    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) info = LAPACKE_strtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, f->data(), ln);
-    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a))
-        info = LAPACKE_ztrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, reinterpret_cast<lapack_complex_double*>(z->data()), ln);
-    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a))
-        info = LAPACKE_ctrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, reinterpret_cast<lapack_complex_float*>(c->data()), ln);
+    const bool cplx = is_complex_dtype(a.get_data_type());
+    // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
+    core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), true);
+    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) info = trtri_blocked<double>(ln, d->data(), ln);
+    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) info = trtri_blocked<float>(ln, f->data(), ln);
+    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a)) info = trtri_blocked<std::complex<double>>(ln, z->data(), ln);
+    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a)) info = trtri_blocked<std::complex<float>>(ln, c->data(), ln);
     else throw std::logic_error("triangular_inverse: float32/float64/complex64/complex128 only");
     if (info > 0) throw pycauset::linalg_error("Singular matrix");
     if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));

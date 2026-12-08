@@ -15035,14 +15035,15 @@ def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
     a = rng.standard_normal((1200, 1200)) + 1j * rng.standard_normal((1200, 1200))
     H = pc.matrix(a + a.conj().T)
     native = pc._native
-    native._set_long_call_inline_below(0.0)
+    native._set_watch_from_elements(0.0)
     try:
         threading.Timer(0.05, _thread.interrupt_main).start()
         with pytest.raises(KeyboardInterrupt):
             pc.eigh(H)
     finally:
-        native._set_long_call_inline_below(1.0)
-    assert "Ctrl-C: eigh is one LAPACK call" in capsys.readouterr().err
+        native._set_watch_from_elements(262144.0)
+    err = capsys.readouterr().err
+    assert "pycauset eigenvalues and vectors: stopping (Ctrl-C) when its current BLAS / LAPACK step ends" in err
     w = np.asarray(pc.eigvalsh(pc.matrix(np.diag([3.0, 1.0, 2.0]))))
     np.testing.assert_array_equal(w, [1.0, 2.0, 3.0])
 
@@ -15093,3 +15094,49 @@ def test_the_named_pauli_jordan_function():
         pc.pauli_jordan(c, d=3)
     with pytest.raises(TypeError):
         pc.pauli_jordan(np.eye(2))
+
+
+
+def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(capsys):
+    """VERIFY 456 (the maintainer, 2026-12-08: "any operation could take a long time"): a long
+    call shows one line with the operation's name, a bar, the time spent and the time left (it
+    showed "pycauset: 37% after ..." for parallel loops only, nothing for BLAS / LAPACK calls), and
+    Ctrl-C stops it at its next check (a dense product ran 4 s past Ctrl-C, inv 11 s, a triangular
+    integer product 12 s)."""
+    import _thread
+    import threading
+
+    native = pc._native
+    rng = np.random.default_rng(8)
+    a = pc.matrix(rng.standard_normal((3500, 3500)))  # det: ~0.5 s here, several draws
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        pc.det(a)
+        err = capsys.readouterr().err
+        assert "pycauset determinant" in err and "[" in err and "spent" in err, err[-300:]
+        # Ctrl-C during a dense product: its panels stop at the next one.
+        b = pc.matrix(rng.standard_normal((4000, 4000)))
+        threading.Timer(0.3, _thread.interrupt_main).start()
+        t = time.perf_counter()
+        with pytest.raises(KeyboardInterrupt):
+            for _ in range(50):
+                pc.materialize(b @ b)
+        assert time.perf_counter() - t < 20
+        assert "stopping (Ctrl-C)" in capsys.readouterr().err
+        np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(np.diag([2.0, 4.0])))), np.diag([0.5, 0.25]))
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+
+
+def test_a_causal_set_and_a_block_matrix_print_their_values():
+    """VERIFY 449 (part): print(c) of a causal set printed only its summary line, print(B) of a
+    block matrix only its block layout; now the values as NumPy prints them (repr unchanged)."""
+    from pycauset._internal.blockmatrix import BlockMatrix
+
+    c = pc.causet(n=100, seed=1)
+    assert str(c) == repr(c) + "\n" + str(np.asarray(c.C))
+    B = BlockMatrix([[pc.matrix(np.eye(2)), pc.matrix(np.ones((2, 2)))],
+                     [pc.matrix(np.zeros((2, 2))), pc.matrix(np.eye(2))]])
+    assert str(B) == str(np.asarray(B)) and repr(B).startswith("BlockMatrix(shape=(4, 4)")

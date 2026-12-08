@@ -23,6 +23,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -91,52 +92,10 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
     else return LAPACKE_zheevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
 }
 
-// Seconds a cubic LAPACK routine is expected to take at size n on this machine: the routine
-// timed once a process (per routine, dtype and job) on a matrix of a quarter of the size (500 to
-// 2000: about 1/64 of the call's own time), scaled by n^3. A rough figure (500 x 500 used 20
-// threads too poorly: 4x too long at n = 4000), for the progress line of long calls;
-// sizes below 1500 are not estimated (0: long_call runs them inline). `time_small(n0)` runs the
-// routine at n0 and returns its seconds.
-template <typename TimeSmall>
-double cubic_estimate(std::atomic<double>& per_n3, lapack_int n, TimeSmall time_small) {
-    if (n < 1500) return 0.0;
-    double c = per_n3.load(std::memory_order_relaxed);
-    if (c <= 0.0) {
-        const lapack_int n0 = std::clamp<lapack_int>(n / 4, 500, 2000);
-        c = time_small(n0) / (static_cast<double>(n0) * n0 * n0);
-        per_n3.store(c, std::memory_order_relaxed);
-    }
-    const double nd = static_cast<double>(n);
-    return c * nd * nd * nd;
-}
-
-// A deterministic n0 x n0 test matrix (Hermitian when `hermitian`), for cubic_estimate.
+// n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
 template <typename T>
-std::vector<T> sample_matrix(lapack_int n0, bool hermitian) {
-    std::vector<T> a(static_cast<size_t>(n0) * n0);
-    for (lapack_int i = 0; i < n0; ++i)
-        for (lapack_int j = 0; j < n0; ++j) {
-            const double x = std::sin(0.37 * (i + 1) * (j + 2) + (hermitian ? 0.11 * (i + j) : 0.0));
-            if constexpr (is_complex_v<T>) a[static_cast<size_t>(i) * n0 + j] = T(x, hermitian ? 0.0 : 0.5 * x);
-            else a[static_cast<size_t>(i) * n0 + j] = T(x);
-        }
-    return a;
-}
-
-// After a long call: its own time per n^3 replaces the estimate's (a call at its full size
-// uses the machine as the next ones will).
-inline void learn_cubic(std::atomic<double>& per_n3, lapack_int n, double seconds) {
-    if (n >= 1500) {
-        const double nd = static_cast<double>(n);
-        per_n3.store(seconds / (nd * nd * nd), std::memory_order_relaxed);
-    }
-}
-
-template <typename F>
-double seconds_of(F f) {
-    const auto t0 = std::chrono::steady_clock::now();
-    f();
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+double cube_work(double n) {
+    return n * n * n * (is_complex_v<T> ? 4.0 : 1.0);
 }
 
 // dst (row-major n x n) = src read column-major, conjugated for complex T: the eigenvectors
@@ -164,19 +123,11 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w, "eigh");
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
-    // One LAPACK call: minutes at n = 10^4 on a laptop. On a thread of its own, with a progress
-    // line and Ctrl-C's notice (core::long_call).
-    static std::atomic<double> per_n3[2];
+    // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
+    // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
     const char job = v ? 'V' : 'N';
-    const double est = cubic_estimate(per_n3[v ? 1 : 0], n, [job](lapack_int n0) {
-        auto s = sample_matrix<T>(n0, true);
-        std::vector<real_of_t<T>> sw(static_cast<size_t>(n0));
-        return seconds_of([&] { (void)heevd<T>(job, n0, s.data(), sw.data()); });
-    });
-    lapack_int info = 0;
-    learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
-        core::long_call(v ? "eigh" : "eigvalsh", est, [&] { info = heevd<T>(job, n, a.data(), wv.data()); });
-    }));
+    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
+                                          [&] { return heevd<T>(job, n, a.data(), wv.data()); });
     // NumPy's LinAlgError and message (it was RuntimeError; a NaN or infinity can stop ?heevd
     // converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
@@ -216,32 +167,16 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     lapack_int info = 0;
     require_finite(a.data(), a.size(), "Array must not contain infs or NaNs");  // NumPy's eig message
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
-    static std::atomic<double> per_n3[2];
-    const double est = cubic_estimate(per_n3[v ? 1 : 0], n, [jobvr](lapack_int n0) {
-        auto s = sample_matrix<T>(n0, false);
-        std::vector<T> svr(jobvr == 'V' ? static_cast<size_t>(n0) * n0 : 1);
-        if constexpr (is_complex_v<T>) {
-            std::vector<T> sw(static_cast<size_t>(n0));
-            return seconds_of([&] { (void)geev_call<T>(jobvr, n0, s.data(), sw.data(), nullptr, svr.data(), jobvr == 'V' ? n0 : 1); });
-        } else {
-            std::vector<T> swr(static_cast<size_t>(n0)), swi(static_cast<size_t>(n0));
-            return seconds_of([&] { (void)geev_call<T>(jobvr, n0, s.data(), swr.data(), swi.data(), svr.data(), jobvr == 'V' ? n0 : 1); });
-        }
-    });
-    const char* what = v ? "eig" : "eigvals";
+    const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (is_complex_v<T>) {
-        learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
-            core::long_call(what, est, [&] { info = geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
-        }));
+        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
         if (v) {
             auto& vm = out_matrix<C>(*v, "eig");
             std::copy(vr.begin(), vr.end(), vm.data());
         }
     } else {
         std::vector<T> wr(n), wi(n);
-        learn_cubic(per_n3[v ? 1 : 0], n, seconds_of([&] {
-            core::long_call(what, est, [&] { info = geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
-        }));
+        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
         C* wp = wv.data();
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
         if (v) {
@@ -278,10 +213,12 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
     // ?potrf('U') on the column-major A^T (its upper triangle is A's lower one): A^T = U^H U,
     // so A = U^T conj(U) and L = U^T, which is the column-major U read row-major. L is in the
     // buffer's lower triangle as it stands, real or complex.
-    if constexpr (std::is_same_v<T, float>) info = LAPACKE_spotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-    else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-    else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-    else info = LAPACKE_zpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+    info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
+        if constexpr (std::is_same_v<T, float>) return LAPACKE_spotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        else if constexpr (std::is_same_v<T, double>) return LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        else return LAPACKE_zpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+    });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
     auto& o = out_matrix<T>(out, "cholesky");
@@ -315,10 +252,13 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     debug_trace::set_last("cpu.qr.geqrf");
     const lapack_int ld = std::max<lapack_int>(m, 1);
     if (k > 0) {
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-        else info = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        const double work = double(m) * n * k * (is_complex_v<T> ? 4.0 : 1.0);
+        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+            if constexpr (std::is_same_v<T, float>) return LAPACKE_sgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+            else if constexpr (std::is_same_v<T, double>) return LAPACKE_dgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+            else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+            else return LAPACKE_zgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+        });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
     auto& r = out_matrix<T>(rm, "qr");
@@ -329,10 +269,14 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     T* q = qo.data();
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
-        if constexpr (std::is_same_v<T, float>) info = LAPACKE_sorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-        else if constexpr (std::is_same_v<T, double>) info = LAPACKE_dorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-        else if constexpr (std::is_same_v<T, std::complex<float>>) info = LAPACKE_cungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-        else info = LAPACKE_zungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        core::long_run_check_interrupt();  // between the two LAPACK steps
+        const double work = double(m) * qc * k * (is_complex_v<T> ? 4.0 : 1.0);
+        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+            if constexpr (std::is_same_v<T, float>) return LAPACKE_sorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+            else if constexpr (std::is_same_v<T, double>) return LAPACKE_dorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+            else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+            else return LAPACKE_zungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+        });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }
     for (lapack_int i = 0; i < m; ++i)

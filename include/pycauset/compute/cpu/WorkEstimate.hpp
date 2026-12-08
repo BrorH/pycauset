@@ -1,0 +1,67 @@
+#pragma once
+// Estimates for the blocking BLAS / LAPACK calls, so the progress line can show the time left of
+// an operation that is one call (core/LongRun.hpp: begin_blocking_step). Work is counted as
+// m * n * k (n^3 for a square factorization; 4x for complex values); its seconds are the work
+// over this machine's matrix-product rate (one 1024^3 dgemm, timed the first time an estimate is
+// asked for) times a factor per kind of call: measured once on the development machine, then
+// replaced by each call's own (its time at its size).
+
+#include "pycauset/core/LongRun.hpp"
+
+#include <chrono>
+#include <type_traits>
+#include <utility>
+
+namespace pycauset::cpu {
+
+enum class Work : int {
+    Gemm,          // a matrix product
+    Lu,            // LU factorization (solve, det)
+    Inverse,       // inv: LU and the inverse from it
+    Cholesky,
+    Qr,
+    SvdValues,
+    SvdVectors,
+    EighValues,
+    EighVectors,
+    EigValues,
+    EigVectors,
+    Lstsq,
+    Triangular,    // a triangular inverse or solve
+    Count
+};
+
+double estimate_seconds(Work kind, double work);
+void learn(Work kind, double work, double seconds);
+
+// `f` (one blocking call of `work`) as a step of the current operation, learning its rate.
+template <typename F>
+decltype(auto) blocking_step(Work kind, double work, double seconds, F&& f) {
+    core::begin_blocking_step(seconds, kind == Work::Lu);  // the LU checks between its BLAS calls
+    struct Learn {
+        Work kind;
+        double work;
+        std::chrono::steady_clock::time_point t0;
+        ~Learn() { learn(kind, work, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); }
+    } learner{kind, work, std::chrono::steady_clock::now()};
+    return std::forward<F>(f)();
+}
+
+// The same; outside a watched operation (a binding that does not watch its call) a step of a
+// second or more starts one, so no long BLAS / LAPACK call runs without Ctrl-C's notice and the
+// progress line.
+template <typename F>
+auto blocking(Work kind, double work, F&& f) {
+    const double seconds = estimate_seconds(kind, work);
+    using R = decltype(f());
+    if (core::in_watched_operation() || seconds < 1.0) return blocking_step(kind, work, seconds, std::forward<F>(f));
+    if constexpr (std::is_void_v<R>) {
+        core::run_watched([&] { blocking_step(kind, work, seconds, std::forward<F>(f)); });
+    } else {
+        R out{};
+        core::run_watched([&] { out = blocking_step(kind, work, seconds, std::forward<F>(f)); });
+        return out;
+    }
+}
+
+}  // namespace pycauset::cpu

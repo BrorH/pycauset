@@ -315,9 +315,22 @@ void run_chunks(Shared& st, bool* reported) {
         }
         const size_t chunk_end = std::min(st.end, chunk_start + st.grain_size);
         try {
-            st.chunk(st.ctx, chunk_start, chunk_end);
-            const size_t done = st.done.fetch_add(chunk_end - chunk_start) + (chunk_end - chunk_start);
-            if (reported) pycauset::core::long_run_tick(SteadyClock::now(), done, st.end - st.start, st.started, *reported);
+            // In pieces that double while they take under 10 ms: between pieces a worker sees a
+            // failed loop (Ctrl-C on the calling thread) and leaves its chunk, and the items done
+            // count for the progress line. Items of very different cost (row i of a triangular
+            // product costs (n - i)^2) made a chunk of the first rows run 12 s past Ctrl-C.
+            size_t piece = 1;
+            for (size_t a = chunk_start; a < chunk_end;) {
+                if (st.failed.load(std::memory_order_relaxed)) break;
+                const size_t b = std::min(chunk_end, a + piece);
+                const auto t0 = SteadyClock::now();
+                st.chunk(st.ctx, a, b);
+                const auto t1 = SteadyClock::now();
+                const size_t done = st.done.fetch_add(b - a) + (b - a);
+                if (reported) pycauset::core::long_run_tick(t1, done, st.end - st.start, st.started, *reported);
+                if (t1 - t0 < std::chrono::milliseconds(10)) piece *= 2;
+                a = b;
+            }
         } catch (...) {
             {
                 std::lock_guard<std::mutex> lock(st.error_mutex);
@@ -358,8 +371,25 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
     ThreadPool& pool = ThreadPool::instance();
     for (size_t i = 0; i + 1 < num_threads; ++i) pool.post([shared] { run_chunks(*shared, nullptr); });
     run_chunks(*shared, &reported);
-    // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere.
-    while (shared->in_flight.load() != 0) std::this_thread::yield();
+    // Every chunk is claimed (or a chunk failed): wait for the ones still running elsewhere,
+    // checking for Ctrl-C and reporting progress meanwhile (a worker's last chunk can be the
+    // long one); after Ctrl-C the workers leave at their next piece.
+    auto last_tick = SteadyClock::now();
+    while (shared->in_flight.load() != 0) {
+        std::this_thread::yield();
+        const auto now = SteadyClock::now();
+        if (now - last_tick < std::chrono::milliseconds(50) || shared->failed.load()) continue;
+        last_tick = now;
+        try {
+            pycauset::core::long_run_tick(now, shared->done.load(), range, shared->started, reported);
+        } catch (...) {
+            {
+                std::lock_guard<std::mutex> lock(shared->error_mutex);
+                if (!shared->error) shared->error = std::current_exception();
+            }
+            shared->failed.store(true);
+        }
+    }
     if (reported) pycauset::core::long_run_finish(shared->started);
     if (shared->failed.load()) {
         std::lock_guard<std::mutex> lock(shared->error_mutex);

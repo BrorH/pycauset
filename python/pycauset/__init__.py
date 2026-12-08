@@ -355,3 +355,10 @@ for _name in _extra_exports:
     # shadow the builtin), so it is recognized explicitly here.
     if _name in globals() or _name == "bool" or getattr(_native, _name, None) is not None:
         __all__.append(_name)
+
+# Every public function, causal-set method and heavy matrix method names its operation for the
+# progress line of long calls (operation_names.py; pycauset.set_progress turns the line off).
+from ._internal import operation_names as _operation_names  # noqa: E402
+
+_operation_names.install(globals(), [n for n in globals() if not n.startswith("_")], _native, CausalSet,
+                         (_native.MatrixBase, _native.VectorBase))

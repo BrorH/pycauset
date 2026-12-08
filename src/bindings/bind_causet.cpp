@@ -28,11 +28,11 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
     uint64_t seed
 ) {
     // Ctrl-C: pycauset::interrupted, translated to the pending KeyboardInterrupt (bindings.cpp).
-    std::unique_ptr<MatrixBase> base;
-    {
-        GilRelease nogil;
-        base = Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
-    }
+    // Watched (bindings_common.hpp): Ctrl-C through the operation's stop flag, which the
+    // sprinkle's loops check, and the progress line.
+    std::unique_ptr<MatrixBase> base = released_and_watched(static_cast<double>(n) * static_cast<double>(n), [&] {
+        return Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
+    });
 
     auto* tbm = dynamic_cast<TriangularBitMatrix*>(base.get());
     if (tbm == nullptr) {

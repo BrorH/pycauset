@@ -5,32 +5,17 @@ except ImportError:
     go = None
     px = None
 
-import os as _os
 import random
-import warnings
 
 import numpy as np
 
 from ._internal.warnings import PyCausetPerformanceWarning, PyCausetWarning
+from ._internal.warnings import warn as _warn
 from .causet import CausalSet
-
-_PACKAGE_DIR = _os.path.dirname(_os.path.abspath(__file__))
 
 # Relation lines are drawn among at most this many points: the pairs come from a dense export
 # of their causal sub-matrix (n^2 bytes; 2.5 GB at 50,000 points).
 _MAX_RELATION_POINTS = 5000
-
-
-def _warn(message: str, category: type) -> None:
-    """A warning attributed to the user's line, the first frame outside pycauset (the plots are
-    reached through pc.plot_*, CausalSet.plot_* or vis.plot_*: a fixed stacklevel pointed into
-    the library)."""
-    import sys
-
-    level, frame = 2, sys._getframe(1)  # stacklevel 2 is _warn's caller
-    while frame is not None and _os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE_DIR + _os.sep):
-        frame, level = frame.f_back, level + 1
-    warnings.warn(message, category, stacklevel=level)
 
 
 def _engine_subset(causet: CausalSet, indices) -> np.ndarray:

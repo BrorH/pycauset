@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import operator
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,7 @@ from .. import runtime as _runtime_mod
 from ..context import IO_OBS, OPS_DEPS, native
 from ..debug import debug
 from ..warnings import PyCausetStorageWarning
+from ..warnings import warn as _warn
 
 _runtime = _runtime_mod.Runtime(cleanup_storage=cleanup_storage)
 
@@ -79,12 +79,11 @@ def set_backing_dir(path: str | Path) -> Path:
 
     live = native._live_temp_files()
     if old_root is not None and new_root != old_root and _runtime.has_own_temp_files(old_root, live):
-        warnings.warn(
+        _warn(
             "Changing the backing directory after matrices have been created can leave "
             "some objects backed by the old directory and may complicate cleanup. "
             "Prefer calling pycauset.set_backing_dir(...) immediately after import.",
             PyCausetStorageWarning,
-            stacklevel=2,
         )
 
     debug(f"set_backing_dir -> {new_root}")
@@ -202,10 +201,10 @@ def set_num_threads(n: int) -> None:
     if cpus is not None and count > cpus:
         from ..warnings import PyCausetPerformanceWarning
 
-        warnings.warn(
+        _warn(
             f"set_num_threads({count}): this machine has {cpus} hardware threads; more threads "
             f"than that add no parallelism, and a loop of fewer than {count} items runs on one thread",
-            PyCausetPerformanceWarning, stacklevel=2)
+            PyCausetPerformanceWarning)
     native.set_num_threads(count)
     debug(f"set_num_threads -> {count}")
 
@@ -285,13 +284,13 @@ def get_memory_pool() -> dict[str, int]:
 
 
 def set_progress(enabled: bool) -> bool:
-    """Show progress for long calls: one updating line on stderr with the time left.
+    """Show the progress bar of long calls: one line on stderr, rewritten in place.
 
-    A call whose main loop runs longer than 5 seconds prints `pycauset: 37% after 1 min 10 s,
-    about 2 min 00 s left` and, when it ends, `pycauset: done in 3 min 10 s`. The fraction is of
-    the loop's items (rows, blocks), so the estimate is rough when they differ in cost. On by
-    default. Ctrl-C stops long calls either way (a LAPACK decomposition when its LAPACK step
-    ends).
+    Any operation that runs longer than 5 seconds shows
+    `pycauset eigenvalues [#########-----------]  44%  1 min 05 s spent, ~1 min 21 s left`:
+    the operation's name, a bar, the share done, the time spent and the time left, twice a
+    second, erased when it ends (Storage and Memory, "Long calls"). On by default. Ctrl-C stops
+    long calls either way (one LAPACK routine when it ends, with a notice at once).
 
     Parameters
     ----------

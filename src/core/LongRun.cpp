@@ -1,7 +1,9 @@
-// Long calls: Ctrl-C and progress; see include/pycauset/core/LongRun.hpp.
+// Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/StorageUtils.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -14,27 +16,77 @@
 namespace pycauset::core {
 
 namespace {
+using Clock = std::chrono::steady_clock;
+
 std::atomic<InterruptPoll> g_poll{nullptr};
 std::atomic<ProgressReport> g_report{nullptr};
 std::atomic<NoticeReport> g_notice{nullptr};
-// The last tick that did any work (ns since the clock's epoch): one check per 100 ms for the
-// process (ticks of concurrent operations share it).
+// Outside an operation: the last tick that did any work (ns since the clock's epoch), one check
+// per 100 ms for the process (ticks of concurrent loops share it).
 std::atomic<int64_t> g_last_ns{0};
 
-constexpr int64_t kTickNs = 100'000'000;     // 100 ms between checks
-std::atomic<double> g_report_after{5.0};     // a loop reports progress once it ran this long
-std::atomic<double> g_inline_below{1.0};     // long_call runs calls estimated under this inline
+constexpr int64_t kTickNs = 100'000'000;  // 100 ms between checks
+std::atomic<double> g_report_after{5.0};  // an operation shows its line once it ran this long
+std::atomic<double> g_watch_from{262144.0};
+
+int64_t ns_of(Clock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+}
+
+// What the watcher and the operation's threads share.
+struct OpState {
+    const char* name = "working";
+    Clock::time_point start;
+    std::atomic<double> fraction{-1.0};       // the running loop's, < 0: none
+    std::atomic<int64_t> step_start_ns{0};    // when the running loop or step began
+    std::atomic<double> step_estimate{-1.0};  // a blocking step's seconds, < 0: none
+    std::atomic<bool> step_checks{false};     // the blocking step checks for Ctrl-C itself
+    std::atomic<bool> stop{false};            // Ctrl-C seen: loops throw at their next check
+};
+
+thread_local OpState* t_op = nullptr;       // set on an operation's worker thread
+thread_local const char* t_name = nullptr;  // OperationName
+
+void say(const char* text) {
+    if (const NoticeReport notice = g_notice.load()) notice(text);
+}
 }  // namespace
 
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
 void set_progress_report(ProgressReport report) { g_report.store(report); }
 void set_notice_report(NoticeReport report) { g_notice.store(report); }
 void set_progress_after(double seconds) { g_report_after.store(seconds); }
-void set_long_call_inline_below(double seconds) { g_inline_below.store(seconds); }
+void set_watch_from_elements(double elements) { g_watch_from.store(elements); }
+double watch_from_elements() { return g_watch_from.load(); }
 
-void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_t total,
-                   std::chrono::steady_clock::time_point started, bool& reported) {
-    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
+    if (!t_name) t_name = name;
+}
+OperationName::~OperationName() { t_name = previous_; }
+const char* operation_name() { return t_name; }
+
+bool in_watched_operation() { return t_op != nullptr; }
+
+void begin_blocking_step(double seconds, bool checks_ctrl_c) {
+    if (OpState* op = t_op) {
+        op->step_checks.store(checks_ctrl_c, std::memory_order_relaxed);
+        op->fraction.store(-1.0, std::memory_order_relaxed);
+        op->step_start_ns.store(ns_of(Clock::now()), std::memory_order_relaxed);
+        op->step_estimate.store(seconds, std::memory_order_relaxed);
+    }
+}
+
+void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
+    if (OpState* op = t_op) {
+        if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
+        if (total != 0) {
+            op->fraction.store(static_cast<double>(done) / static_cast<double>(total), std::memory_order_relaxed);
+            op->step_start_ns.store(ns_of(started), std::memory_order_relaxed);
+            op->step_estimate.store(-1.0, std::memory_order_relaxed);
+        }
+        return;
+    }
+    const int64_t now_ns = ns_of(now);
     int64_t last = g_last_ns.load(std::memory_order_relaxed);
     if (now_ns - last < kTickNs) return;
     if (!g_last_ns.compare_exchange_strong(last, now_ns, std::memory_order_relaxed)) return;
@@ -44,79 +96,120 @@ void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_
     const double elapsed = std::chrono::duration<double>(now - started).count();
     if (elapsed < g_report_after.load() || done == 0) return;
     const double f = static_cast<double>(done) / static_cast<double>(total);
-    report(f, elapsed, elapsed * (1.0 - f) / f, false);
+    report(t_name ? t_name : "working", f, elapsed, elapsed * (1.0 - f) / f, false);
     reported = true;
 }
 
 void long_run_check_interrupt() {
+    if (OpState* op = t_op) {
+        if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
+        return;
+    }
     if (const InterruptPoll poll = g_poll.load(); poll && poll()) throw interrupted("pycauset: interrupted");
 }
 
-void long_run_finish(std::chrono::steady_clock::time_point started) {
+void long_run_finish(Clock::time_point started) {
+    if (t_op) return;  // the operation's watcher erases its line
     if (const ProgressReport report = g_report.load()) {
-        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        report(1.0, elapsed, 0.0, true);
+        const double elapsed = std::chrono::duration<double>(Clock::now() - started).count();
+        report(t_name ? t_name : "working", 1.0, elapsed, 0.0, true);
     }
 }
 
-void long_call(const char* what, double estimate_s, const std::function<void()>& work) {
-    if (estimate_s >= 0.0 && estimate_s < g_inline_below.load()) {
+void run_watched(const std::function<void()>& work) {
+    if (t_op) {  // an inner call of an operation: already watched
         work();
         return;
     }
+    OpState st;
+    st.name = t_name ? t_name : "working";
+    st.start = Clock::now();
+    st.step_start_ns.store(ns_of(st.start));
     std::mutex m;
     std::condition_variable cv;
     bool finished = false;
     std::exception_ptr error;
+    // The calling thread's per-thread settings and records the work must see: its kernel / IO
+    // traces (written for the caller to read) and its memory-threshold override.
+    void* trace_state = debug_trace::current_state();
+    const int64_t threshold = thread_memory_threshold();
     std::thread worker([&] {
+        t_op = &st;
+        t_name = st.name;
+        debug_trace::use_state(trace_state);
+        set_thread_memory_threshold(threshold);
         try {
             work();
         } catch (...) {
             error = std::current_exception();
         }
+        t_op = nullptr;
+        debug_trace::use_state(nullptr);
         std::lock_guard<std::mutex> lk(m);
         finished = true;
         cv.notify_all();
     });
-    const auto started = std::chrono::steady_clock::now();
-    bool stopping = false, reported = false;
+    bool shown = false;
+    auto last_draw = st.start - std::chrono::seconds(1);
     {
         std::unique_lock<std::mutex> lk(m);
         while (!cv.wait_for(lk, std::chrono::milliseconds(100), [&] { return finished; })) {
             lk.unlock();
-            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-            // Past the estimate: a tenth of the time so far still to go (the estimate is rough).
-            const double total = std::max(estimate_s, 1.1 * elapsed);
-            const double left = estimate_s > 0.0 ? total - elapsed : -1.0;
-            if (!stopping) {
+            const auto now = Clock::now();
+            const double elapsed = std::chrono::duration<double>(now - st.start).count();
+            const double step_elapsed = std::max(0.0, (ns_of(now) - st.step_start_ns.load()) * 1e-9);
+            const double f = st.fraction.load(), est = st.step_estimate.load();
+            if (!st.stop.load()) {
                 if (const InterruptPoll poll = g_poll.load(); poll && poll()) {
-                    stopping = true;
-                    if (const NoticeReport notice = g_notice.load()) {
-                        char text[256];
-                        if (left > 0.0)
-                            std::snprintf(text, sizeof text,
-                                          "pycauset: Ctrl-C: %s is one LAPACK call, which cannot stop inside; "
-                                          "it stops when that ends (about %.0f s left)", what, left);
-                        else
-                            std::snprintf(text, sizeof text,
-                                          "pycauset: Ctrl-C: %s is one LAPACK call, which cannot stop inside; "
-                                          "it stops when that ends", what);
-                        notice(text);
+                    st.stop.store(true);
+                    if (shown) {  // the notice on a line of its own, the bar redrawn below it
+                        if (const ProgressReport report = g_report.load()) report(st.name, 0.0, elapsed, 0.0, true);
+                        shown = false;
                     }
+                    char text[200];
+                    if (est > 0.0 && !st.step_checks.load())
+                        std::snprintf(text, sizeof text,
+                                      "pycauset %s: stopping (Ctrl-C) when its current BLAS / LAPACK step ends, "
+                                      "in about %.0f s", st.name, std::max(est - step_elapsed, 1.0));
+                    else
+                        std::snprintf(text, sizeof text, "pycauset %s: stopping (Ctrl-C)", st.name);
+                    say(text);
                 }
             }
             const ProgressReport report = g_report.load();
-            if (report && estimate_s > 0.0 && elapsed >= g_report_after.load()) {
-                report(elapsed / total, elapsed, left, false);
-                reported = true;
+            if (report && elapsed >= g_report_after.load() && now - last_draw >= std::chrono::milliseconds(500)) {
+                double fraction = -1.0, left = -1.0;
+                if (f > 0.0) {
+                    fraction = f;
+                    left = step_elapsed * (1.0 - f) / f;
+                } else if (est > 0.0) {
+                    // Past the estimate: a tenth of the time so far still to go (it is rough).
+                    const double total = std::max(est, 1.1 * step_elapsed);
+                    fraction = step_elapsed / total;
+                    left = total - step_elapsed;
+                }
+                report(st.name, fraction, elapsed, left, false);
+                shown = true;
+                last_draw = now;
             }
             lk.lock();
         }
     }
     worker.join();
-    if (reported) long_run_finish(started);
+    if (shown) {
+        if (const ProgressReport report = g_report.load())
+            report(st.name, 1.0, std::chrono::duration<double>(Clock::now() - st.start).count(), 0.0, true);
+    }
     if (error) std::rethrow_exception(error);
-    if (stopping) throw interrupted("pycauset: interrupted");
+    if (st.stop.load()) throw interrupted("pycauset: interrupted");
+}
+
+void long_call(const char* what, double estimate_s, const std::function<void()>& work) {
+    OperationName name(what);
+    run_watched([&] {
+        begin_blocking_step(estimate_s);
+        work();
+    });
 }
 
 }  // namespace pycauset::core

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import operator
-import warnings
 from typing import Any
 
 from .coercion import dimension as _dimension
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype
 from .warnings import PyCausetDTypeWarning, PyCausetWarning
+from .warnings import warn as _warn
 
 
 def vector_factory(
@@ -80,17 +80,15 @@ def causal_matrix_factory(
         raise ValueError("causal_matrix: data must be a square 2-D array") from None
     nonbinary, lower = native._causal_input_check(m)
     if nonbinary and m.dtype != "bool":
-        warnings.warn(
+        _warn(
             "Input data contains non-binary values. They will be converted to boolean (True/False).",
             PyCausetDTypeWarning,
-            stacklevel=3,  # the caller of pc.causal_matrix
         )
     if lower:
-        warnings.warn(
+        _warn(
             "Input data contains non-zero values in the lower triangle or diagonal. "
             "A causal matrix is strictly upper triangular; these values will be ignored.",
             PyCausetWarning,
-            stacklevel=3,
         )
     bits = m if m.dtype == "bool" else (m != 0)
     return native._pack_as(bits, "triangular", False)

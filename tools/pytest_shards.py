@@ -47,7 +47,8 @@ def main(argv: list[str]) -> int:
         failed = failed or status != 0
     if not failed:
         print("===== the timed tests, alone =====", flush=True)
-        failed = subprocess.call([sys.executable, "-m", "pytest", *args, "-m", "timed"], cwd=ROOT) != 0
+        code = subprocess.call([sys.executable, "-m", "pytest", *args, "-m", "timed"], cwd=ROOT)
+        failed = code not in (0, 5)  # 5: no timed test in these paths (the atlas has none)
     print(f"===== {'FAILED' if failed else 'passed'}: {n} processes, {time.time() - t0:.0f} s =====", flush=True)
     return 1 if failed else 0
 

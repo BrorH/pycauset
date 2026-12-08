@@ -184,19 +184,35 @@ only the rest from disk. An
 operation interrupted by a shutdown or power loss starts again from the beginning (saved
 `.pycauset` files are safe: a save replaces the old file in one step).
 
-Long calls can be stopped with **Ctrl-C** (a `KeyboardInterrupt`; their temporary results are
-deleted). PyCauset's own loops stop when each thread finishes its current piece of the loop,
-about 1/16 of the call's time: under a second for most calls, 2-4 s in a 30 s `C @ C`
-(n = 40,000). A LAPACK call cannot be stopped inside, so
-`svd`, `lstsq`, `pinv`, `qr`, `eig`, `eigvals`, `solve` and the other decompositions raise the
-`KeyboardInterrupt` when their LAPACK step ends (an svd of a 4000 x 4000 matrix: up to 20 s).
-The eigensolvers (`eigh`, `eigvalsh`, `eig`, `eigvals`) show the progress line below for theirs,
-with an estimate of the time left (the routine timed on a quarter-size problem the first time,
-then on its own last call), and on Ctrl-C say at once that the call stops when the routine ends
-and in about how long;
-a dense float or complex `A @ B` likewise when its BLAS product ends. And a call whose main loop runs longer than 5 seconds shows one updating line on
-stderr: `pycauset: 46% after 55 s, about 1 min 04 s left`. The estimate counts the loop's rows
-or blocks, so it is rough when they differ in cost. `pc.set_progress(False)` turns it off.
+### Long calls: the progress bar and Ctrl-C
+
+Any operation that runs longer than 5 seconds shows one line on stderr, rewritten in place twice
+a second and erased when the operation ends:
+
+```
+pycauset eigenvalues          [#########-----------]  44%  1 min 05 s spent, ~1 min 21 s left
+```
+
+It names the operation (`eigenvalues`, `determinant`, `matrix product`, `sprinkling`, `save`,
+`export to NumPy`, ...), shows a bar, the share done, the time spent and the time left. The
+share comes from the loop running at the time (rows, blocks or panels done) or, for one LAPACK
+routine, from an estimate: the routine's work over this machine's speed, learned from the last
+call of its kind (the first call's estimate is rough, the next ones close). An operation of
+several steps shows the step running. Where no share can be known the bar shows a moving block
+and the time spent. `pc.set_progress(False)` turns the line off (on by default); nothing else
+changes.
+
+**Ctrl-C** stops any long call (`KeyboardInterrupt`; its temporary results are deleted). The
+engine works on a thread of its own while the Python thread watches it, so Ctrl-C is seen at
+once: every loop of the engine checks between its pieces (well under a second), large products
+run in panels with a check between them, and the LU behind `solve`, `det` and `inv` checks
+between its steps. Measured on a 20-thread machine: a dense `A @ B` (n = 11,000), `solve`,
+`det` and `inv` (n = 11,000-16,000), `matrix_power(C, 3)` and `eigvals_arnoldi` stopped within
+0.5-1.3 s. One LAPACK routine cannot be stopped inside: `eigvalsh`, `eigh`, `eig`, `eigvals`,
+`svd` (and `svdvals`, `pinv`, `matrix_rank`, `cond`, `norm(A, 2)`, which use it), `qr`, `lstsq`
+and `cholesky` stop when their routine ends. For them Ctrl-C prints at once
+`pycauset eigenvalues: stopping (Ctrl-C) when its current BLAS / LAPACK step ends, in about 25 s`,
+and the `KeyboardInterrupt` follows then.
 
 - A `.pycauset-tmp` file holds a 64-byte header and the **payload bytes**; the live Python object keeps its metadata.
 - It is not a `.pycauset` snapshot: to keep the data, call `save()`.

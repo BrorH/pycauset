@@ -105,6 +105,14 @@ switch; the engine itself does not read it.
    (`DebugTrace`), which `pc.last_io_trace` and the atlas read.
 5. **Result:** the Python object of its structure class.
 
+A call over 2^18 operand elements runs on a worker thread while the calling thread watches it
+(`core/LongRun.hpp`: `run_watched`): it polls Ctrl-C, sets the stop flag that loops
+(`ParallelFor` pieces) and panelled BLAS calls read, and draws the progress line after 5 s,
+named by the outermost `core::OperationName` (`_internal/operation_names.py` names every public
+function). A single LAPACK routine runs whole; `compute/cpu/WorkEstimate` estimates its time
+from per-routine factors it learns from each call ([[internals/Out of Core|Out of Core]],
+"Ctrl-C and progress").
+
 The procedure for adding or changing an operation is
 [[project/protocols/Adding Operations|Adding Operations]].
 
@@ -130,7 +138,8 @@ engine), by area: `settings.py` (backing directory, memory threshold, IO traces)
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
 objects (the `OpsDeps` bundle, the IO observer); `_internal/debug.py` reads `pc.debug_mode` at
-each call. `repr` / `str` come from `_internal/formatting.py`. `_internal/ops.py` holds the
+each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning
+categories and `warn`, which attributes a warning to the user's line. `_internal/ops.py` holds the
 linear-algebra glue, `persistence.py` the
 container, `blockmatrix.py` / `thunks.py` the Python-level block matrices
 ([[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the

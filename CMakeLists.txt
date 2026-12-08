@@ -254,6 +254,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
+    src/compute/cpu/WorkEstimate.cpp
     src/math/Eigen.cpp
     src/math/LinearAlgebra.cpp
     src/math/Decompositions.cpp

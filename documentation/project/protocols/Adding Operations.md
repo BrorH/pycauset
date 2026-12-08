@@ -107,12 +107,26 @@ there is no element-by-element path; a contract violation there is a `std::logic
   raise `OverflowError` on overflow of the result dtype (DType System).
 - Determinism: parallel reductions sum fixed blocks in a fixed order (see `block_sum` in
   CpuSolver.cpp), so results do not depend on the thread count.
+- Long calls (Ctrl-C and the progress line; `core/LongRun.hpp`, guide: Storage and Memory,
+  "Long calls"). Every call can take long at some size, so every kernel lets the user stop it:
+  a loop runs through `ParallelFor` (its pieces read the stop flag) or calls
+  `core::long_run_tick(fraction)` / `core::long_run_check_interrupt()` at least every ~0.5 s;
+  a BLAS call that can pass ~1 s goes in panels (`gemm_watched` in CpuMatmul.cpp; the LU's
+  column panels; `trsm_right`'s row panels); a single LAPACK routine that cannot be split goes
+  through `cpu::blocking(Work::..., flops, ...)` (`compute/cpu/WorkEstimate.hpp`), which
+  gives the line its estimate and the Ctrl-C notice its "stops in about N s".
 
 ### Step 5: the binding
 
 `src/bindings/bind_*.cpp`: convert arguments, call the entry function, return. No second
 entry point for the same operation (one path for `+` and `+=`, F-086); no NumPy; no
-no result caching.
+result caching. The engine call goes through `without_gil_sized(elements, ...)` (or
+`released_and_watched`; `bindings_common.hpp`): past 2^18 operand elements it runs on a worker
+thread the calling thread watches, which is what makes Ctrl-C and the progress line work. Its
+name: a public Python function, CausalSet method and heavy matrix method is named
+automatically (`_internal/operation_names.py`; add a `LABELS` entry when the function's own name
+does not read well, "eigvalsh" -> "eigenvalues"); an operator or method bound directly in C++
+holds a `core::OperationName` for the call.
 
 ### Step 6: the gates (all must pass before the commit)
 
@@ -190,6 +204,10 @@ write a fifth.
 - A private copy of the view rule.
 - Guesses deciding results: sampling or heuristics may only produce warnings.
 - `get_element_as_*` loops in kernels.
+- `warnings.warn(..., stacklevel=N)` in the Python layer: a fixed level breaks when a call
+  goes through one more pycauset frame. `_internal/warnings.warn(message, category)` points at
+  the user's line.
+- A loop or BLAS call that cannot be stopped by Ctrl-C (Step 4, "Long calls").
 
 ## 6. Performance notes
 

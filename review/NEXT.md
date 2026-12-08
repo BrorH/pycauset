@@ -1,4 +1,4 @@
-# NEXT: start here (written 2026-12-08 afternoon, end of session 23, the maintainer's Windows PC)
+# NEXT: start here (written 2026-12-08 evening, end of session 23, the maintainer's Windows PC)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
@@ -38,22 +38,37 @@ section "Session 23"). 6. LOG.md, "Session 23".
   usable: shown (left only the speed check at full speed).
 
 ## 3. Next, in order
-0. **CI**: green on 9d4a22c (Linux and Windows) after a one-off hang on 3212c7a. CI on 3212c7a hung for 4 minutes in the Linux engine job
-   near test_fancy_indexing's concurrency tests (test_review_point_2_concurrent_threads_on_one_matrix
-   is the likely one: a second Python thread was in a NumPy comparison) and crashed while dumping;
-   not seen before, the tests pass repeatedly on Windows. If it repeats, reproduce on Linux
-   (`-p no:randomly`, that test alone in a loop) before anything else: a hang is a crash-class bug.
-1. **Queue item 12 (R1.md §8, the maintainer's laptop notes)**: done 2026-12-08 except a memory
-   refusal before a LAPACK call that would not fit, long_call for svd / solve / the other
-   decompositions, and the comparison broadcast message. Land those by 12-17. Then reinstall
-   PyCauset on the maintainer's Linux laptop from main (it ran 0.6.2.dev79).
+0. **First: CI on the long-call commit** (Ctrl-C and progress everywhere, VERIFY 456-457). It was
+   gated on Windows (engine, lazy 0, atlas, ruff, stub, mkdocs: all pass) but **not compiled with
+   VS 18 locally**: CI's Windows runner is the first VS 18 build of WorkEstimate.cpp, LongRun.cpp
+   and the panelled BLAS, and Linux CI the first GCC build. Fix there first. Also watch for a
+   hang: every call over 2^18 elements now runs on a worker thread (a deadlock would show as a
+   CI timeout). The earlier one-off hang on 3212c7a (Linux engine job, near test_fancy_indexing's
+   concurrency tests) did not repeat on 9d4a22c; if it repeats, reproduce on Linux
+   (`-p no:randomly`, that test alone in a loop) before anything else.
+   Not re-run after the last change (a warnings helper, no engine change): the Ctrl-C audit and
+   the 1,865-object print sweep (both clean just before it). A speed reproduction of 424 / 425
+   (bool identity times a column, int8 symmetric plus a row, n = 2000) sat for a long time with
+   no output and was stopped: rerun it with `python -u` under a timeout to rule out a hang.
+1. **Queue item 12 (R1.md §8, the maintainer's laptop notes)**: done 2026-12-08, and widened at
+   the maintainer's request (VERIFY 456-457): Ctrl-C and a named progress line on every call over
+   2^18 operand elements (core::run_watched; names in `_internal/operation_names.py` and the
+   bindings); loops / products / LU / inverses / triangular solves stop within ~1 s, a single
+   LAPACK routine at its end with an immediate notice and a learned estimate
+   (compute/cpu/WorkEstimate). Printing swept over 1,865 objects. Left: a memory refusal before a
+   LAPACK call that would not fit, and the comparison broadcast message (446). Land by 12-17.
+   Then reinstall PyCauset on the maintainer's Linux laptop from main (it ran 0.6.2.dev79). Round
+   40's B should include Ctrl-C at random moments of long calls (the result must be either
+   KeyboardInterrupt with nothing changed, or the full right result; no hang, no half-written
+   object kept) on Linux too: the watcher thread is new code.
 2. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
    rules in this session's briefs: a watchdog for every script, `WATCHDOG_DISK_GB`, files under
    ~10 GB at once, the machine in use). Each round: A, the differential fuzzer with a
    "concentrate on" list naming the code changed since the last round; B, one area per round
    (rotated: indexing / interop / persistence; linear algebra / causal sets / block matrices;
    lazy evaluation / reductions / broadcasting; threads / storage (round 39); speed: round 40).
-   New seeds each round (40: 5400-5599). Round 40's A concentrates on 439-446's code: save of
+   New seeds each round (40: 5400-5599). Round 40's A concentrates on 439-446's code and the long-call machinery (every operation now
+   runs on a worker thread past 2^18 elements: thread-locals, traces, exceptions): save of
    identities / unit vectors, diagonal_row routes (bool / signed diagonals with bools, scalars,
    bitwise), scaled half diagonals in products, load's metadata checks, mask reads (410), the
    write budget's per-file counts. Before a fix: the old-vs-new sweep (session 23's

@@ -4,55 +4,55 @@
 
 namespace pycauset::debug_trace {
 
-thread_local std::string g_last;
-thread_local std::string g_last_io;
-thread_local std::vector<std::string> g_log;
-// Logs nest (the atlas logs around an operation that writes its own IO trace): each
-// start_log() marks where its entries begin; stop_log() returns them and leaves the outer
-// log's entries in place.
-thread_local std::vector<size_t> g_marks;
+namespace {
+struct State {
+    std::string last, last_io;
+    std::vector<std::string> log;
+    // Logs nest (the atlas logs around an operation that writes its own IO trace): each
+    // start_log() marks where its entries begin; stop_log() returns them and leaves the outer
+    // log's entries in place.
+    std::vector<size_t> marks;
+};
+thread_local State t_own;
+// The state this thread writes: its own, or (an operation's worker thread, core::run_watched)
+// the calling thread's, which waits meanwhile, so the caller reads its operation's traces.
+thread_local State* t_state = &t_own;
+}  // namespace
+
+void* current_state() { return t_state; }
+void use_state(void* state) { t_state = state ? static_cast<State*>(state) : &t_own; }
 
 void set_last(const char* value) {
-    g_last = value ? value : "";
-    if (!g_marks.empty()) g_log.push_back(g_last);
+    State& s = *t_state;
+    s.last = value ? value : "";
+    if (!s.marks.empty()) s.log.push_back(s.last);
 }
 
 void log_only(const char* value) {
-    if (!g_marks.empty()) g_log.push_back(value ? value : "");
+    State& s = *t_state;
+    if (!s.marks.empty()) s.log.push_back(value ? value : "");
 }
 
 void start_log() {
-    g_marks.push_back(g_log.size());
+    State& s = *t_state;
+    s.marks.push_back(s.log.size());
 }
 
 std::vector<std::string> stop_log() {
-    if (g_marks.empty()) return {};
-    const size_t mark = g_marks.back();
-    g_marks.pop_back();
-    std::vector<std::string> out(g_log.begin() + static_cast<std::ptrdiff_t>(mark), g_log.end());
-    if (g_marks.empty()) g_log.clear();
+    State& s = *t_state;
+    if (s.marks.empty()) return {};
+    const size_t mark = s.marks.back();
+    s.marks.pop_back();
+    std::vector<std::string> out(s.log.begin() + static_cast<std::ptrdiff_t>(mark), s.log.end());
+    if (s.marks.empty()) s.log.clear();
     return out;
 }
 
-void clear() {
-    g_last.clear();
-}
-
-std::string get_last() {
-    return g_last;
-}
-
-void set_last_io(const char* value) {
-    g_last_io = value ? value : "";
-}
-
-void clear_io() {
-    g_last_io.clear();
-}
-
-std::string get_last_io() {
-    return g_last_io;
-}
+void clear() { t_state->last.clear(); }
+std::string get_last() { return t_state->last; }
+void set_last_io(const char* value) { t_state->last_io = value ? value : ""; }
+void clear_io() { t_state->last_io.clear(); }
+std::string get_last_io() { return t_state->last_io; }
 
 } // namespace pycauset::debug_trace
 

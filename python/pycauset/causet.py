@@ -543,6 +543,10 @@ class CausalSet:
         from .vis import plot_causal_matrix
         return plot_causal_matrix(self, **kwargs)
 
+    def __str__(self):
+        """The summary line, then the causal matrix's values as NumPy prints them."""
+        return f"{self!r}\n{self._matrix}"
+
     def __repr__(self):
         seed = f" seed={self._seed}" if self._seed_kept and self._unchanged() else ""
         return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"

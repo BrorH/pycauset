@@ -20,10 +20,8 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint32_t> r;
-        {
-            GilRelease nogil;
-            r = pycauset::chain_ranks(*c);
-        }
+        r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+                                 [&] { return pycauset::chain_ranks(*c); });
         py::array_t<int64_t> out(static_cast<py::ssize_t>(r.size()));
         auto* p = out.mutable_data();
         for (size_t k = 0; k < r.size(); ++k) p[k] = r[k];
@@ -31,10 +29,8 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("C").none(false), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
     m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint64_t> chain;
-        {
-            GilRelease nogil;
-            chain = pycauset::longest_chain(*c);
-        }
+        chain = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+                                     [&] { return pycauset::longest_chain(*c); });
         py::array_t<int64_t> out(static_cast<py::ssize_t>(chain.size()));
         auto* p = out.mutable_data();
         for (size_t k = 0; k < chain.size(); ++k) p[k] = static_cast<int64_t>(chain[k]);
@@ -63,9 +59,16 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::MatrixBase>(without_gil({&a}, [&] { return pycauset::pinv(a); }).release());
     }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's cutoff with rtol=None)");
 
-    m.def("_matrix_norm", &pycauset::matrix_norm, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
-    m.def("_vector_norm", &pycauset::vector_norm, py::arg("v"), py::arg("p"), "NumPy vector p-norm");
-    m.def("matrix_rank", &pycauset::matrix_rank, py::arg("a"), py::arg("tol") = -1.0, "NumPy matrix_rank");
+    // Watched (bindings_common.hpp: Ctrl-C, the progress line; 2-norms and the rank are an SVD).
+    m.def("_matrix_norm", [](const pycauset::MatrixBase& a, const std::string& ord) {
+        return without_gil({&a}, [&] { return pycauset::matrix_norm(a, ord); });
+    }, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
+    m.def("_vector_norm", [](const pycauset::VectorBase& v, double p) {
+        return without_gil({&v}, [&] { return pycauset::vector_norm(v, p); });
+    }, py::arg("v"), py::arg("p"), "NumPy vector p-norm");
+    m.def("matrix_rank", [](const pycauset::MatrixBase& a, double tol) {
+        return without_gil({&a}, [&] { return pycauset::matrix_rank(a, tol); });
+    }, py::arg("a"), py::arg("tol") = -1.0, "NumPy matrix_rank");
     m.def("_nonnegative_int_power", [](const pycauset::MatrixBase& a, uint64_t e) {
         auto out = without_gil({&a}, [&] { return pycauset::nonnegative_int_power(a, e); });
         return std::shared_ptr<pycauset::MatrixBase>(out.release());

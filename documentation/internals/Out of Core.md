@@ -143,16 +143,28 @@ Values never depend on any of it.
 
 ## Ctrl-C and progress
 
-`core/LongRun.hpp`: after each chunk it processes, ParallelFor's calling thread calls
-`long_run_tick` (at most every 100 ms for the process): the poll function the bindings register
-checks Python's signals (taking the GIL only for that), and a pending interrupt throws
-`pycauset::interrupted` through ParallelFor's error path (the other chunks stop; the binding
-raises `KeyboardInterrupt`); loops running longer than 5 s report their fraction of items done
-and the time left to the progress function (one stderr line; `pycauset.set_progress`). Chunks
-are ~16 per thread, so a chunk bounds both latencies. On one thread (`set_num_threads(1)`,
-`OMP_NUM_THREADS=1`) the loop runs in the caller in 16 parts with the same call after each.
-Loops of fewer than 32 items and work outside ParallelFor (a LAPACK call, a serial loop) are
-not interruptible.
+`core/LongRun.hpp`. **Operations.** A call from Python is named on its thread
+(`core::OperationName`: the Python layer wraps every public function, causal-set method and heavy
+matrix method in `_native._Operation(name)`, `operation_names.py`; the bindings name the
+operators, the export and lazy computations). **Watched calls.** The bindings' `without_gil`
+(and `released_and_watched`, `maybe_without_gil`) run an engine call of 2^18 operand elements or
+more through `core::run_watched`: the work on a thread of its own, the Python thread watching.
+Every 100 ms the watcher asks the registered poll function (Python's signals) for Ctrl-C; on one
+it raises the operation's stop flag and shows a notice. **Checks.** `long_run_tick` (ParallelFor
+after each piece; pieces of a chunk double while under 10 ms, so items of very different cost
+stay interruptible) and `long_run_check_interrupt` (other loops, the LU's recursion, the panels
+of large ?gemm / ?trsm / ?trmm calls) throw `pycauset::interrupted` once the flag is up; a
+pool worker leaves its chunk at its next piece once the loop has failed; ParallelFor's calling
+thread keeps checking while it waits for the workers. One LAPACK routine (?heevd, ?geev, ?gesdd,
+?geqrf / ?orgqr, ?gelsd, ?potrf) runs to its end; the notice says so. **Progress.** Loops report
+their share of items done to the operation (ParallelFor, panels); a blocking BLAS / LAPACK call
+declares its estimate (`core::begin_blocking_step`, from `cpu::estimate_seconds`: the call's work
+over the machine's matrix-product rate times a factor per kind, learned from each call). From 5 s
+on the watcher draws the line twice a second (name, bar, share, time spent, time left; the
+bindings' printer, `pycauset.set_progress`) and erases it at the end. Calls outside a watched
+operation (below the size threshold, C++-only use) keep the direct path: the loop's own thread
+polls and reports. A blocking step of a second or more outside one starts one
+(`cpu::blocking`).
 
 ## Hints
 

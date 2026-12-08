@@ -903,14 +903,12 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
                 if all(o is not None for o in objs):
                     deps.native._derived_cache_import_objects(obj, entry["key"], entry["signature"], objs)
         else:
-            import warnings
+            from .warnings import PyCausetStorageWarning, warn
 
-            from .warnings import PyCausetStorageWarning
-
-            warnings.warn(f"{path}: the payload changed since it was saved, or its shape, dtype or view (or it "
+            warn(f"{path}: the payload changed since it was saved, or its shape, dtype or view (or it "
                           "has no checksum); its saved derived values (determinant, norms, ...) are dropped and "
                           "will be recomputed",
-                          PyCausetStorageWarning, stacklevel=3)
+                          PyCausetStorageWarning)
 
 
     if metadata.get("object_type") == "CausalSet":

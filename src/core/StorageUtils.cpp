@@ -35,6 +35,8 @@ namespace pycauset {
         return previous;
     }
 
+    int64_t thread_memory_threshold() { return t_threshold_override; }
+
     uint64_t placement_threshold() {
         return t_threshold_override >= 0 ? static_cast<uint64_t>(t_threshold_override) : g_memory_threshold.load();
     }

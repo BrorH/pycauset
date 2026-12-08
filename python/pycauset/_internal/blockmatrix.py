@@ -615,7 +615,15 @@ class BlockMatrix:
         return self._format(max_blocks=16)
 
     def __str__(self) -> str:
-        return self._format(max_blocks=16)
+        # Stored blocks only: the values as NumPy prints them (the elements shown are read).
+        # With a lazy block (a thunk of an operation) the layout, which computes nothing: printing
+        # never starts a computation; np.asarray(B) gives the values. repr: the layout.
+        if all(_block_kind(blk) == "leaf" for row in self._blocks for blk in row):
+            from .formatting import array_str
+
+            return array_str(self)
+        return self._format(max_blocks=16) + "\n(lazy blocks: np.asarray(B) computes the values)"
+
 
     def _format(self, *, max_blocks: int) -> str:
         header = (

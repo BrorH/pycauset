@@ -53,10 +53,10 @@ def _shown_values(x: Any) -> tuple[Any, bool]:
     if len(shape) == 1:
         idx = _picks(shape[0], edge)
         return np.array([x[i] for i in idx], dtype=dt), True
+    if not hasattr(x, "_pending") and hasattr(x, "is_transposed") and x.is_transposed():  # a vector's (1, n)
+        return np.array([[x[0, j] for j in _picks(shape[1], edge)]], dtype=dt), True
     rows, cols = _picks(shape[0], edge), _picks(shape[1], edge)
-    if getattr(x, "ndim", 2) == 2 and not hasattr(x, "_pending"):  # a transposed vector, (1, n)
-        return np.array([[x[0, j] for j in cols]], dtype=dt), True
-    if x._pending and np.dtype(dt).kind in "fc":
+    if getattr(x, "_pending", False) and np.dtype(dt).kind in "fc":
         # The shown columns as one product with a selector: A @ (B @ S), never the n x n product.
         from .. import matrix as _matrix
 
