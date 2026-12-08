@@ -7,8 +7,10 @@ pycauset.trace(a)
 
 The sum of the diagonal of a matrix (NumPy's `trace`).
 
-Computed in the engine for every dtype, structure and view; for a lazy product `A @ B`, from A
-and B (O(n^2), not the product).
+Computed in the engine for every dtype, structure and view; for a lazy product `A @ B` (dense
+float operands and the causal `C @ C`; Lazy Evaluation), from A and B (O(n^2), not the
+product). Any other `A @ B` is computed when written (`C @ C.T`, a structured operand), so
+`trace(A @ B)` costs the product there.
 
 ## Parameters
 

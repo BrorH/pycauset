@@ -409,6 +409,19 @@ static void require_real(const MatrixBase& a, const char* op) {
 // gave imaginary eigenvalues for a real spectrum.
 static void require_skew(const MatrixBase& a, const char* op) {
     const uint64_t n = a.rows();
+    // nan is not a skew-symmetry failure (nan != -nan): say what it is (round 26).
+    auto no_nan = [&](uint64_t i, uint64_t j, double x) {
+        if (std::isnan(x))
+            throw std::invalid_argument(std::string(op) + ": the matrix holds nan (A[" + std::to_string(i) + ", " +
+                                        std::to_string(j) + "]); its eigenvalues are undefined");
+    };
+    for (uint64_t i = 0; i < n; ++i) {
+        no_nan(i, i, a.get_element_as_double(i, i));
+        for (uint64_t j = i + 1; j < n; ++j) {
+            no_nan(i, j, a.get_element_as_double(i, j));
+            no_nan(j, i, a.get_element_as_double(j, i));
+        }
+    }
     for (uint64_t i = 0; i < n; ++i) {
         if (a.get_element_as_double(i, i) != 0.0) {
             throw std::invalid_argument(std::string(op) + ": the matrix is not skew-symmetric (A[" +

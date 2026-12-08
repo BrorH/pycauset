@@ -4789,3 +4789,10 @@ finds them without a change.
   near 65504 and subnormal, complex64, float64 1e308) against NumPy on the exports found
   nothing past 332-334 and the documented rules (structural zeros under inf, a single
   result's double operand rounded first, complex infinities, partial sums overflowing).
+
+### Round 26, tester B (linear algebra and reductions, seeds 2700-2799): no wrong value
+- ~30k cross-checks over every class, dtype and view (det ... svd, norms, cond, rank, pinv,
+  matrix_power, reductions, Krylov and skew solvers, causal-set functions, the derived-value
+  cache): no wrong value, dtype or crash. Findings: 339 (the trace page promised O(n^2) for
+  every product; docs), 336-338 (an unchecked float32 tol on small input; misleading errors).
+- So round 26: tester A found one crash and two wrong values (332-334), tester B none.

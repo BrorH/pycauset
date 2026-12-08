@@ -1586,7 +1586,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
         A complex matrix.
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
-        zero diagonal, checked element by element; the message names the first pair that differs).
+        zero diagonal, checked element by element; the message names the first pair that
+        differs), or a nan element (named as such).
     numpy.linalg.LinAlgError
         An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 
@@ -1641,7 +1642,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
         A complex matrix.
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
-        zero diagonal, checked element by element; the message names the first pair that differs).
+        zero diagonal, checked element by element; the message names the first pair that
+        differs), or a nan element (named as such).
     numpy.linalg.LinAlgError
         An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 
@@ -1665,8 +1667,10 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
 def trace(a: Any) -> Any:
     """The sum of the diagonal of a matrix (NumPy's `trace`).
 
-    Computed in the engine for every dtype, structure and view; for a lazy product `A @ B`, from A
-    and B (O(n^2), not the product).
+    Computed in the engine for every dtype, structure and view; for a lazy product `A @ B` (dense
+    float operands and the causal `C @ C`; Lazy Evaluation), from A and B (O(n^2), not the
+    product). Any other `A @ B` is computed when written (`C @ C.T`, a structured operand), so
+    `trace(A @ B)` costs the product there.
 
     Parameters
     ----------

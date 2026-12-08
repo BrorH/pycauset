@@ -453,6 +453,8 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
         x = _import_operand(x, deps=deps)  # a 1-D array-like is a vector (VERIFY 125)
     if isinstance(x, deps.native.VectorBase):
         if getattr(x, "ndim", 1) != 2:
+            if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
+                raise ValueError(f"Invalid norm order '{ord}' for vectors")
             return float(deps.native.norm(x) if ord is None else deps.native._vector_norm(x, float(ord)))
         # v.T, shape (1, n): NumPy's 1 x n matrix, whose 1-norm is its largest column (|x_j|), not
         # the vector's sum (norm(v.T, 1) gave 7 for [3, 4, 0], NumPy 4; 'fro' raised; round 20).

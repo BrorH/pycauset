@@ -1254,7 +1254,7 @@ def test_singular_matrix_is_a_value_error():
     """NumPy raises LinAlgError (a ValueError) for a singular matrix; PyCauset raised RuntimeError."""
     z = pc.matrix(np.zeros((2, 2)))
     for f in (pc.inv, lambda m: pc.matrix_power(m, -1), lambda m: pc.solve(m, pc.matrix(np.ones((2, 1))))):
-        with pytest.raises(ValueError, match="singular"):
+        with pytest.raises(ValueError, match="(?i)singular"):
             f(z)
     d = pc.DiagonalMatrix(2, dtype="float64")  # zero diagonal: the structure rule
     with pytest.raises(ValueError, match="singular"):
@@ -13368,3 +13368,32 @@ def test_a_scaled_rectangular_single_or_half_identity_multiplies_by_its_rounded_
         np.testing.assert_array_equal(to_np(i @ pc.matrix(np.ones((2, 2)))), w @ np.ones((2, 2)))
         k = np.ones((2, 2), dtype=np.int64)
         np.testing.assert_array_equal(to_np(i @ pc.matrix(k)), e @ k)
+
+
+def test_a_float32_tol_below_its_precision_raises_at_every_size():
+    # VERIFY 336: eigvals_arnoldi of a symmetric float32 matrix of n = 20 accepted tol=1e-8 (the
+    # dense route for small input ran before the documented check); n = 40 raised.
+    rng = np.random.default_rng(2770)
+    s = rng.standard_normal((20, 20)).astype(np.float32)
+    s = s + s.T
+    for m in (pc.symmetric(s), pc.matrix(s)):
+        with pytest.raises(ValueError, match="precision"):
+            pc.eigvals_arnoldi(m, 1, tol=1e-8)
+
+
+def test_skew_eigensolvers_name_a_nan_not_a_skew_symmetry_failure():
+    # VERIFY 337: an AntiSymmetricMatrix holding nan was "not skew-symmetric (A[0, 1] != -A[1, 0])".
+    a = pc.antisymmetric(np.array([[0.0, np.nan], [np.nan, 0.0]]))
+    for f in (pc.eigvals_skew, pc.eig_skew):
+        with pytest.raises(ValueError, match="nan"):
+            f(a, 1)
+
+
+def test_error_messages_name_the_problem_as_numpy_does():
+    # VERIFY 338: norm(vector, 'fro') said "could not convert string to float"; inv of a singular
+    # matrix said "solve: matrix is singular".
+    for o in ("fro", "nuc"):
+        with pytest.raises(ValueError, match="Invalid norm order"):
+            pc.norm(pc.vector([3.0, 4.0]), o)
+    with pytest.raises(np.linalg.LinAlgError, match="^Singular matrix"):
+        pc.inv(pc.matrix(np.zeros((3, 3))))

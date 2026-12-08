@@ -585,7 +585,7 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0) return true;
     const lapack_int info = lu_columns<T>((lapack_int)n, wa.data(), ipiv.data());
-    if (info > 0) throw pycauset::linalg_error("solve: matrix is singular (zero pivot at " + std::to_string(info) + ")");
+    if (info > 0) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(info) + ")");
     if (nrhs == 0) return true;
     for (uint64_t j = 0; j < n; ++j) {  // B^T P: the interchanges in order, as columns of B^T (rows of X)
         const uint64_t p = static_cast<uint64_t>(ipiv[j] - 1);

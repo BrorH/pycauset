@@ -254,6 +254,17 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         }
     }
 
+    // Single-precision input is multiplied in single precision (its products are rounded to
+    // float32): a residual below its eps of the largest value is out of reach, and asking for
+    // one ran every restart before "did not converge" (minutes at m = 150). Checked
+    // before the dense route for small input too, so the documented error does not depend on n
+    // (round 26: n = 20 symmetric float32 accepted tol=1e-8).
+    if (a.get_data_type() == DataType::FLOAT32 && tol < static_cast<double>(std::numeric_limits<float>::epsilon())) {
+        throw std::invalid_argument("eigvals_arnoldi: tol=" + tol_str(tol) +
+                                    " is below float32's precision (1.19e-07): float32 input is multiplied in "
+                                    "single precision; a larger tol, or the input as float64 for more digits");
+    }
+
     // Krylov constraints (the sizes from which the iteration runs; below them a dense solver):
     // k < m <= n for symmetric input, k + 2 <= m <= n otherwise (Arnoldi's; the antisymmetric
     // solver keeps it). m = 0: the default (max(2k + 1, 30); the block solver's its own).
@@ -299,14 +310,6 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         }
         write_sorted(std::move(vals));
         return;
-    }
-    // Single-precision input is multiplied in single precision (its products are rounded to
-    // float32): a residual below its eps of the largest value is out of reach, and asking for
-    // one ran every restart before "did not converge" (minutes at m = 150).
-    if (a.get_data_type() == DataType::FLOAT32 && tol < static_cast<double>(std::numeric_limits<float>::epsilon())) {
-        throw std::invalid_argument("eigvals_arnoldi: tol=" + tol_str(tol) +
-                                    " is below float32's precision (1.19e-07): float32 input is multiplied in "
-                                    "single precision; a larger tol, or the input as float64 for more digits");
     }
     if (symmetric || skew) {
         write_sorted(block_krylov_schur(a, skew, k, m, tol));
