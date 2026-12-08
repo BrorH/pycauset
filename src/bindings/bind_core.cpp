@@ -127,6 +127,12 @@ void bind_core_classes(py::module_& m) {
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("axis"),
           "Internal: a float or complex matrix's sum along an axis (pc.sum); None where the product route reads it.");
+    m.def("_sum_axis0_int", [](const pycauset::MatrixBase& mat) -> py::object {
+        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum_axis0_small_int(mat); });
+        if (!out) return py::none();
+        return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
+    }, py::arg("x").none(false),
+          "Internal: the column sums of a plain dense 8- to 32-bit integer matrix (pc.sum); None otherwise.");
     m.def("_extremes", [](const pycauset::MatrixBase& mat) {
         const auto e = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::extremes(mat); });
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));

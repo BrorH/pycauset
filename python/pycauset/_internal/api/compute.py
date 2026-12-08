@@ -595,6 +595,10 @@ def sum(x: Any, axis: int | None = None) -> Any:
         out = _native._sum_axis_float(a, axis % 2)
         if out is not None:
             return out
+    if axis % 2 == 0 and isinstance(a, _native.MatrixBase) and not a._pending:
+        out = _native._sum_axis0_int(a)  # plain dense 8- to 32-bit integers (None otherwise)
+        if out is not None:
+            return out
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
     try:

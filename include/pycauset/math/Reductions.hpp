@@ -35,6 +35,10 @@ ReductionValue sum(const MatrixBase& m);
 // count, the same bits). nullptr for a real class the row reader does not read (a closure over
 // bits: its product route counts bits).
 std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis);
+// The column sums (axis 0) of a plain dense matrix of 8- to 32-bit integers: int64 (signed) or
+// uint64 (unsigned) as NumPy's, exact (no sum of fewer than 2^31 rows passes 64 bits). nullptr
+// for any other matrix (the product route reads it).
+std::unique_ptr<VectorBase> sum_axis0_small_int(const MatrixBase& m);
 // The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
 std::optional<double> closure_frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds

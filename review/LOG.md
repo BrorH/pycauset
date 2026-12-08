@@ -4714,3 +4714,5 @@ finds them without a change.
   - Two low findings:
     - 311, open: `matrix_power` dtypes by route.
     - 312, fixed: a write into `c.C` left the seed and coordinates standing.
+- **288 fixed**: complex max / min of a transpose holding a nan now returns NumPy's first nan, in row-major order.
+- **280 partly fixed**: integer column sums use a column-block kernel. int8 at 8000^2 takes 0.017 s; it took 0.087 s, and NumPy takes 0.033 s. Integer `x @ A` is still open.

@@ -13001,3 +13001,48 @@ def test_a_write_into_a_sprinkled_order_drops_its_seed_and_coordinates(tmp_path)
     p = pc.synthetic.transitive_percolation(0.5, 10, seed=3)
     p.C[0, 9] = not p.C[0, 9]
     assert p.seed is None
+
+
+def test_complex_extremes_of_a_transpose_return_numpys_first_nan():
+    # VERIFY 288: the flat scan read a transposed complex matrix in storage order, so with several
+    # nan the result was the first nan in storage order, not in NumPy's row-major order.
+    rng = np.random.default_rng(288)
+    for _ in range(200):
+        a = rng.standard_normal((4, 5)) + 1j * rng.standard_normal((4, 5))
+        for _ in range(int(rng.integers(2, 4))):
+            a[rng.integers(0, 4), rng.integers(0, 5)] = complex(np.nan if rng.random() < 0.5 else 1.0,
+                                                                np.nan if rng.random() < 0.5 else 2.0)
+        for M in (pc.matrix(a).T, pc.matrix(a).conj().T):
+            A = to_np(M)
+            for f, g in ((pc.max, np.max), (pc.min, np.min)):
+                assert str(complex(f(M))) == str(complex(g(A)))
+
+
+def test_integer_column_sums_of_a_dense_matrix_are_numpys():
+    # VERIFY 280: the column sums went through the product with ones read as doubles (~3x NumPy);
+    # a column-block kernel now (sum.axis0_small_int), int64 / uint64 as NumPy's, exact.
+    rng = np.random.default_rng(280)
+    for dt in (np.int8, np.int16, np.int32, np.uint8, np.uint16, np.uint32):
+        info = np.iinfo(dt)
+        a = rng.integers(info.min, info.max, (300, 2100), endpoint=True).astype(dt)
+        for M, A in ((pc.matrix(a), a), (pc.matrix(a).T, a.T), (pc.matrix(a) * 2, a.astype(np.int64) * 2)):
+            r = pc.sum(M, axis=0)
+            assert to_np(r).tolist() == A.sum(axis=0, dtype=np.int64 if info.min < 0 or A.dtype == np.int64
+                                              else np.uint64).tolist()
+        assert str(pc.sum(pc.matrix(a), axis=0).dtype) == str(a.sum(axis=0).dtype)
+
+
+@pytest.mark.timed
+def test_integer_column_sums_are_not_slower_than_numpy():
+    a = np.random.default_rng(0).integers(-100, 100, (4000, 4000)).astype(np.int8)
+    M = pc.matrix(a)
+    pc.sum(M, axis=0)
+    t0 = time.perf_counter()
+    for _ in range(5):
+        pc.sum(M, axis=0)
+    ours = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    for _ in range(5):
+        a.sum(axis=0)
+    theirs = time.perf_counter() - t0
+    assert ours < 1.5 * theirs, (ours, theirs)

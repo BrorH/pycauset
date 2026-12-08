@@ -842,6 +842,50 @@ static std::optional<std::vector<double>> dense_axis_totals(const MatrixBase& m,
     return total;
 }
 
+// Kernel contract: x is the row-major storage of a plain dense rows x cols matrix of T (8 to 32
+// bits), rows < 2^31; z has cols int64 values. Writes z[j] = the exact sum of column j. Column
+// blocks in parallel, each a run of int64 accumulators the rows are added into (in L1): the
+// product with ones read the matrix as doubles (int8 30,000^2: 2.3 s, NumPy 0.70; VERIFY 280).
+template <typename T>
+static void column_totals(const T* x, uint64_t rows, uint64_t cols, int64_t* z) {
+    constexpr uint64_t W = 2048;
+    ParallelFor(0, (cols + W - 1) / W, [&](size_t b) {
+        const uint64_t j0 = b * W, j1 = std::min(cols, j0 + W), w = j1 - j0;
+        int64_t acc[W] = {};
+        for (uint64_t i = 0; i < rows; ++i) {
+            const T* __restrict r = x + i * cols + j0;
+            for (uint64_t j = 0; j < w; ++j) acc[j] += static_cast<int64_t>(r[j]);
+        }
+        std::copy(acc, acc + w, z + j0);
+    });
+}
+
+std::unique_ptr<VectorBase> sum_axis0_small_int(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    const uint64_t rows = m.rows(), cols = m.cols();
+    if (m.get_structure() != Structure::DENSE || !is_plain(m) || m.is_subview() || m.is_transposed() ||
+        rows != m.base_rows() || cols != m.base_cols() || rows >= (uint64_t{1} << 31) || cols == 0)
+        return nullptr;
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 4) {
+            const T* x = static_cast<const DenseMatrix<T>&>(m).data();
+            if constexpr (std::is_signed_v<T>) {
+                auto v = std::make_unique<DenseVector<int64_t>>(cols, std::string());
+                column_totals<T>(x, rows, cols, v->data());
+                out = std::move(v);
+            } else {
+                auto v = std::make_unique<DenseVector<uint64_t>>(cols, std::string());
+                column_totals<T>(x, rows, cols, reinterpret_cast<int64_t*>(v->data()));  // non-negative
+                out = std::move(v);
+            }
+        }
+    });
+    if (out) debug_trace::set_last("sum.axis0_small_int");
+    return out;
+}
+
 std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis) {
     const DataType dt = m.get_data_type();
     if (!is_complex_dtype(dt) && dt != DataType::FLOAT16 && dt != DataType::FLOAT32 && dt != DataType::FLOAT64)
@@ -1763,6 +1807,11 @@ Extremes extremes_compute(const MatrixBase& m) {
                 flat = acc;
             }
         });
+        // A nan result is the first nan in NumPy's (logical, row-major) order: storage order is
+        // the transpose's column order, so a transposed matrix holding one is read by its rows
+        // (VERIFY 288).
+        auto has_nan = [](std::complex<double> z) { return std::isnan(z.real()) || std::isnan(z.imag()); };
+        if (flat && m.is_transposed() && (has_nan(flat->lo) || has_nan(flat->hi))) flat.reset();
         const Ext<std::complex<double>> e = flat ? *flat : scan_extremes<std::complex<double>>(m);
         ReductionValue lo, hi;
         lo.kind = hi.kind = ReductionValue::Kind::Complex;
