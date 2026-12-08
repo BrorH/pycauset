@@ -1952,7 +1952,34 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
 bool view_leaves_range(const MatrixBase& m) {
     const std::complex<double> f = m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
     if (f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0)) return false;
-    const auto s = stored_magnitudes(m, true);
+    auto s = stored_magnitudes(m, true);
+    // A window: its own stored values, read in blocks of rows from a clone without the factor
+    // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window took no part
+    // in the rule: (M[0:2, 0:1] * 2) * 0.5 of float32 3e38 folded to 3e38 (NumPy inf; round 25).
+    if (!s && m.is_subview() && m.rows() > 0 && m.cols() > 0 &&
+        (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type()))) {
+        auto c = m.clone();
+        auto* plain = static_cast<MatrixBase*>(c.get());
+        plain->set_scalar(1.0);
+        plain->set_conjugated(false);
+        StoredMagnitudes acc;
+        const uint64_t rows = m.rows(), cols = m.cols(), block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
+        const bool cplx = is_complex_dtype(m.get_data_type());
+        std::vector<double> re(cplx ? 0 : block * cols);
+        std::vector<std::complex<double>> z(cplx ? block * cols : 0);
+        bool ok = true;
+        for (uint64_t i0 = 0; i0 < rows && ok; i0 += block) {
+            const uint64_t i1 = std::min(rows, i0 + block), len = (i1 - i0) * cols;
+            if (cplx) {
+                ok = read_rows(*plain, i0, i1, z.data());
+                for (uint64_t k = 0; ok && k < len; ++k) add_magnitude(acc, z[k]);
+            } else {
+                ok = read_rows(*plain, i0, i1, re.data());
+                for (uint64_t k = 0; ok && k < len; ++k) add_magnitude(acc, re[k]);
+            }
+        }
+        if (ok) s = acc;
+    }
     if (!s) return false;
     const double re = std::abs(f.real()), im = std::abs(f.imag());
     if (!std::isfinite(re) || !std::isfinite(im)) return true;

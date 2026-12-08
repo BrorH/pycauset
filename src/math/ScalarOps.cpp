@@ -874,6 +874,11 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
         if (half ? std::abs(x) >= big : !std::isfinite(static_cast<double>(static_cast<float>(x))))
             return std::copysign(std::numeric_limits<double>::infinity(), x);
         if (half ? std::abs(x) <= std::ldexp(1.0, -25) : static_cast<float>(x) == 0.0f) return std::copysign(0.0, x);
+        // Below the normal range NumPy's rounded scalar keeps few digits (float32 1e-45 is
+        // 1.4e-45): its value, not the double's (a vector times 1e-45 was 30% off; round 25).
+        if (half && std::abs(x) < std::ldexp(1.0, -14)) return static_cast<double>(static_cast<float>(float16_t(x)));
+        if (!half && std::abs(x) < static_cast<double>(std::numeric_limits<float>::min()))
+            return static_cast<double>(static_cast<float>(x));
         return x;
     };
     const std::complex<double> v = s.as_complex();

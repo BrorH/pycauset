@@ -68,7 +68,7 @@ A causal set built from a matrix alone (`pc.causet(matrix=M)`, `CausalSet(n, mat
 def seed(self) -> int | None
 ```
 
-The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. For a random synthetic order (`pc.synthetic.transitive_percolation`, `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again (not kept by `save` / `load`). `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
+The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. For a random synthetic order (`pc.synthetic.transitive_percolation`, `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again; `save` / `load` keep it while the matrix is unwritten. `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
 
 ## Methods
 

@@ -13265,3 +13265,61 @@ def test_a_python_float_with_half_precision_is_numpys_half_value(dt):
     for got, ref in ((m - 0.1, a - 0.1), (0.1 - m, 0.1 - a), (m / 0.1, a / 0.1), (m + 0.1, a + 0.1)):
         g = to_np(got)
         np.testing.assert_array_equal(g.real if dt == "complex_float16" else g, ref)
+
+
+def test_a_factor_on_a_window_folds_only_within_its_dtype():
+    # VERIFY 325: a window of a float32 matrix scaled twice had no stored magnitudes, so the fold
+    # rule took the factors' product (1.0) and lost the overflow and underflow NumPy has.
+    a = np.array([[3e38, 1.0], [2.0, 1e-30]], dtype=np.float32)
+    m = pc.matrix(a)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        np.testing.assert_array_equal(to_np(m[0:2, 0:1] * 2.0 * 0.5), a[0:2, 0:1] * np.float32(2.0) * np.float32(0.5))
+        # 1e-30 underflows to 0 as in NumPy; 1.0 within an ulp (the factors are folded).
+        np.testing.assert_allclose(to_np(m[0:2, 1:2] * 1e-20 * 1e20), a[0:2, 1:2] * 1e-20 * 1e20, rtol=1e-6, atol=0)
+
+
+def test_a_factor_carried_by_either_operand_of_an_integer_product_does_not_overflow():
+    # VERIFY 326: int32 [[2]] @ (0.5 * [[1e308]]) was inf (the factor 0.5 applied after the
+    # product 2e308); NumPy 1e308. The vector forms carried the vector's factor the same way.
+    i = pc.matrix(np.array([[2]], dtype=np.int32))
+    big = np.array([[1e308]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        np.testing.assert_array_equal(to_np(i @ (0.5 * pc.matrix(big))), [[1e308]])
+        np.testing.assert_array_equal(to_np((0.5 * pc.matrix(big)) @ i), [[1e308]])
+        v = 0.5 * pc.vector(np.array([1e308]))
+        np.testing.assert_array_equal(to_np(i @ v), [1e308])
+        np.testing.assert_array_equal(to_np(v @ i), [1e308])
+
+
+def test_a_scaled_half_vector_against_a_float64_matrix_is_float64():
+    # VERIFY 327: float64 ones @ (float16 [1, 2] * 1e5) was inf at float16 (NumPy float64 3e5:
+    # 1e5 is a weak scalar, the float16 vector holds inf, and float64 @ float16 is float64).
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        h = np.array([1, 2], dtype=np.float16)
+        r = pc.matrix(np.ones((2, 2))) @ (pc.vector(h) * 1e5)
+        ref = np.ones((2, 2)) @ (h * 1e5)
+        assert r.dtype == "float64"
+        np.testing.assert_array_equal(to_np(r), ref)
+
+
+def test_a_scaled_identity_with_a_signed_dtype_times_uint64_takes_the_value_bounds():
+    # VERIFY 328: (2 * identity((2, 3), int16)) @ uint64 raised the dtype rule's ValueError where
+    # the values fit int64 (the vector form already took the bounds; VERIFY 321).
+    u = np.arange(1, 7, dtype=np.uint64).reshape(3, 2)
+    r = (2 * pc.identity((2, 3), dtype="int16")) @ pc.matrix(u)
+    np.testing.assert_array_equal(to_np(r), 2 * u[:2].astype(np.int64))
+    r = pc.matrix(u.T) @ (-2 * pc.identity((3, 2), dtype="int16"))
+    np.testing.assert_array_equal(to_np(r), -2 * u.T[:, :2].astype(np.int64))
+
+
+def test_a_subnormal_python_float_with_half_precision_is_numpys_half_value():
+    # VERIFY 329: float16 [60000, 1000, 1] * 1e-7 kept 1e-7 unrounded in the half-precision
+    # product; NumPy rounds the Python float to float16 (1.192e-07) first.
+    h = np.array([60000, 1000, 1], dtype=np.float16)
+    with np.errstate(all="ignore"):
+        ref = h * 1e-7
+    np.testing.assert_array_equal(to_np(pc.vector(h) * 1e-7), ref)
+    np.testing.assert_array_equal(to_np(pc.matrix(h.reshape(1, 3)) * 1e-7), ref.reshape(1, 3))

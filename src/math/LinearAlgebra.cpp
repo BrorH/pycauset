@@ -1911,7 +1911,10 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     // float16 a finite term past its range was already -inf, and the vector's inf added to it
     // gave nan ([[1, 2]] uint8 @ [inf, -60000] float16: NumPy inf; round 23).
     const DataType want = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
-    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 ? DataType::FLOAT32 : vd), v.is_transposed());
+    // (Only for a float16 result: with a wider matrix the vector's own dtype keeps the product's,
+    // float64 with float64; in float32 it gave float32, round 25.)
+    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 && want == DataType::FLOAT16 ? DataType::FLOAT32 : vd),
+                              v.is_transposed());
     // The matrix's own non-finite values are 0 in the product too, and their terms added below:
     // a stored inf times the vector's zeroed entry was nan (diag([inf, 1]) @ [inf, 1] gave
     // [nan, 1]; (2 * M) @ v of a dense M too; VERIFY 229).
@@ -2083,20 +2086,38 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
         return false;  // (integer results: no factor rounding)
     });
 }
+static bool carried_vector_factor(const VectorBase& v) {
+    const std::complex<double> f = v.get_scalar();
+    const DataType vd = v.get_data_type();
+    return !g_carried_check && f != std::complex<double>(1.0, 0.0) && f != std::complex<double>(-1.0, 0.0) &&
+           std::isfinite(f.real()) && std::isfinite(f.imag()) && (is_real_float_dtype(vd) || is_complex_dtype(vd));
+}
+// `product(m, v)` with the check above; a suspect result: again on the values of whichever
+// operand carries a factor (the vector's too: int32 [[2]] @ (0.5 * [1e308]) gave inf; round 25).
 template <typename Product>
-static std::unique_ptr<VectorBase> with_carried_check(const MatrixBase& m, Product&& product) {
+static std::unique_ptr<VectorBase> with_carried_check(const MatrixBase& m, const VectorBase& v, Product&& product) {
+    const bool on_m = carried_factor(m), on_v = carried_vector_factor(v);
     g_carried_check = true;
     std::unique_ptr<VectorBase> y;
     try {
-        y = product(m);
+        y = product(m, v);
     } catch (...) {
         g_carried_check = false;
         throw;
     }
     g_carried_check = false;
-    if (!carried_result_suspect(*y, m.get_scalar())) return y;
-    const auto w = convert(m, m.get_data_type(), Keep::Structure);
-    return w->get_scalar() == std::complex<double>(1.0, 0.0) ? product(*w) : std::move(y);
+    const std::complex<double> f = (on_m ? m.get_scalar() : std::complex<double>(1.0, 0.0)) *
+                                   (on_v ? v.get_scalar() : std::complex<double>(1.0, 0.0));
+    if (!carried_result_suspect(*y, f)) return y;
+    std::unique_ptr<MatrixBase> wm;
+    std::unique_ptr<VectorBase> wv;
+    if (on_m) {
+        wm = convert(m, m.get_data_type(), Keep::Structure);
+        if (wm->get_scalar() != std::complex<double>(1.0, 0.0)) wm.reset();
+    }
+    if (on_v) wv = as_vector(convert(*as_row_matrix(v), v.get_data_type()), v.is_transposed());
+    if (!wm && !wv) return y;
+    return product(wm ? *wm : m, wv ? *wv : v);
 }
 
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
@@ -2140,8 +2161,8 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         auto w = convert(m, m.get_data_type(), Keep::Structure);
         if (!factor_not_finite(*w)) return matrix_vector_multiply(*w, v);
     }
-    if (carried_factor(m))
-        return with_carried_check(m, [&](const MatrixBase& x) { return matrix_vector_multiply(x, v); });
+    if (carried_factor(m) || carried_vector_factor(v))
+        return with_carried_check(m, v, [](const MatrixBase& x, const VectorBase& y) { return matrix_vector_multiply(x, y); });
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto out = closure_int_matvec(m, v)) return out;
@@ -2334,8 +2355,8 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         auto w = convert(m, m.get_data_type(), Keep::Structure);
         if (!factor_not_finite(*w)) return vector_matrix_multiply(v, *w);
     }
-    if (carried_factor(m))
-        return with_carried_check(m, [&](const MatrixBase& x) { return vector_matrix_multiply(v, x); });
+    if (carried_factor(m) || carried_vector_factor(v))
+        return with_carried_check(m, v, [](const MatrixBase& x, const VectorBase& y) { return vector_matrix_multiply(y, x); });
     // Dense float / complex: v @ M = M^T v, one ?gemv on the transposed view (O(1)).
     if (m.get_structure() == Structure::DENSE && !m.is_subview() && lazy_float(m.get_data_type()) &&
         v.get_data_type() == m.get_data_type()) {
@@ -3082,6 +3103,10 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated());
     };
     if (rect_identity(a) || rect_identity(b)) {
+        // uint64 with a signed integer has no matmul dtype: the product widens both operands from
+        // their value bounds first (matmul_now), and the widened identity comes back here
+        // ((2 * identity((2, 3), int16)) @ uint64 raised the dtype rule's ValueError; round 25).
+        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) return matmul_now(a, b, std::move(saveas));
         // Two identities: s t (I @ J), the plain product (an identity, or the diagonal of k ones)
         // scaled once. Moving the factor to the other identity made it a scaled rectangular
         // identity in turn, and the product called itself until the stack ran out ((2 *
@@ -3191,8 +3216,21 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                 return f != std::complex<double>(1.0, 0.0) && f != std::complex<double>(-1.0, 0.0);
             };
             bool la = view_leaves_range(a), lb = view_leaves_range(b);
+            // An integer or bool operand's magnitudes from its value range (its least nonzero
+            // value is at least 1): int32 [[2]] @ (0.5 * [[1e308]]) gave inf, the values'
+            // product 1e308 (round 25).
+            auto mags = [](const MatrixBase& m) -> std::optional<StoredMagnitudes> {
+                if (auto r = stored_magnitudes(m, true)) return r;
+                const auto ir = int_range(m);
+                if (!ir) return std::nullopt;
+                StoredMagnitudes out;
+                const int128 big = std::max(ir->hi, -ir->lo);
+                out.hi = static_cast<double>(big);
+                out.lo = big > 0 ? 1.0 : std::numeric_limits<double>::infinity();
+                return out;
+            };
             if (!la && !lb && (carried(a) || carried(b))) {
-                const auto sa = stored_magnitudes(a, true), sb = stored_magnitudes(b, true);
+                const auto sa = mags(a), sb = mags(b);
                 if (sa && sb && sa->hi > 0 && sb->hi > 0 &&
                     (sa->hi * sb->hi * static_cast<double>(std::max<uint64_t>(a.cols(), 1)) >
                          std::numeric_limits<double>::max() / 4 ||

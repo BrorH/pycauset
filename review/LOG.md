@@ -4743,3 +4743,29 @@ finds them without a change.
   scaled rectangular identity times a vector (dtype; integer route); 322 float16 weak scalar.
 - So round 24 is not clean either (0 of 2). Wrong values were in float32 / float16 views and
   scaled identities, the same areas as round 23: the next round should push there again.
+
+### Round 24, tester B (speed / file-backed): the write-behind regression, two speed rows
+- VERIFY 324: a 1.15 GB file-backed dgemm took 236 s (17 s before tonight). With ~1.1 GB of
+  the machine's own dirty data, the pressure level read "rising"; each write-behind pass
+  then released and paged out the views dgemm was reading, and the refaults kept the level up.
+  The write-behind now releases pages only when memory is short *now* (the mapped data plus
+  the reserve past available, available below twice the reserve, or the OS's low signal),
+  and passes on "rising" only within three reserves of the floor. Back to 17-19 s (16.7 s with
+  the level forced to 0). The long memory-safety test, `machine` and `balloon`, passes on it
+  (stalled 0.0 s; min available 13.5 / 8.2 GB). The container restarted during its cgroup
+  case (not the test's doing): run again alone, `cgroup` and `cgroup_balloon` pass (min
+  available 2.78 / 1.55 GB inside the limit, stalled 0.0 s). Test: `test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place`
+  (196042e released 149 MB -> 21 MB of mapped pages within 2 s at a forced 'rising').
+- 330 / 331 (speed, values right): complex128 `iD` with complex64 / float32 vectors converts
+  the matrix each call (8x at n = 4,000: 46 ms against 6); `iD @ X` with thin X goes through
+  the general product. Open.
+- B#4 docs: `CausalSet.seed` of a synthetic order is kept by `save` / `load`.
+
+### Round 25 (random programs): 5 wrong values, all fixed
+- 325 a window's fold (no stored magnitudes: now read in blocks); 326 a factor carried by an
+  integer product's float operand, or by the vector; 327 float64 @ scaled float16 vector
+  computed in float16 (a regression from tonight: the pre-session engine was right);
+  328 scaled int16 identity @ uint64 raised; 329 a subnormal Python float with float16 was
+  not rounded to half. Each has a test failing on the round-25 build (196042e).
+- Round 25 is not clean: 0 of 2. Same areas again (scaled views, half precision, factor
+  carrying). The next round: scaled windows, mixed int/float products, uint64.

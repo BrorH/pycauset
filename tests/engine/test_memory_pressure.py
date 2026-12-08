@@ -241,3 +241,31 @@ def test_ctrl_c_ends_a_pause():
     del grow, f
     assert _wait_for(lambda: not native._write_behind_throttled(), 3.0)
     np.testing.assert_array_equal(to_np(pc.matrix(np.ones((4, 4))) + 1.0), np.full((4, 4), 2.0))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/status")
+def test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place():
+    # VERIFY 324: with the machine's own dirty data the level read "rising", and every pass
+    # released the mapped pages of operands a product was reading (a 1.15 GB file-backed dgemm:
+    # 236 s against 17). Pages are released only when memory is short now.
+    def rss_file() -> int:
+        kb = 0
+        for line in open("/proc/self/status"):
+            if line.startswith(("RssFile:", "RssShmem:")):
+                kb += int(line.split()[1])
+        return kb * 1024
+
+    with _NoRam():
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    native._write_behind_flush_now()
+    q = native._memory_pressure()
+    if q["available"] < 4 * q["floor"] + 256 * MIB:
+        pytest.skip("too little memory to spare for a 'rising, not short' reading")
+    with _Pressure(1):
+        assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        before = rss_file()
+        time.sleep(2.0)  # several write-behind periods
+        after = rss_file()
+    assert before - after < 32 * MIB, (before / MIB, after / MIB)

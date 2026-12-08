@@ -94,16 +94,17 @@ True until the product is computed.
   * chains fold only while every step stays in range: `(A * 1e10) * 1e-20` is `A * 1e-10`
     (one rounding instead of two), but when the view being scaled reads inf or a value below
     the normal range of its own dtype (`A * 1e10` of 1e300 reads inf; float32 `2 * M` of 3e38
-    reads inf), or the folded factor itself would
+    reads inf; a window `M[0:2, 0:1]` is read for this), or the folded factor itself would
     overflow or underflow (`(M * 1e300) * 1e10`), the view is written out first, as NumPy's
     steps: `(A * 1e10) * 1e-20` of 1e300 is inf, as in NumPy;
   * for a complex element with an infinite (or nan) component, `A * -1` is a negation
     (`-inf - 0j` for `inf + 0j`, as NumPy's `-A`; NumPy's `A * -1` gives `-inf + nan j`), and
     `A * 1` leaves the element as it is (NumPy's `(1 + inf j) * 1` is `nan + inf j`). Every
     other factor is NumPy's complex product;
-  * a factor carried into a matrix-vector product is applied after the sum; where that sum
-    leaves the result dtype's range on its own (`(0.25 * D) @ v` of 3e38 in float32: inf, or
-    below the normal range), the product is taken again on the view's values, NumPy's.
+  * a factor carried into a product (by the matrix or the vector: `(0.25 * D) @ v`,
+    `X @ (0.5 * v)`, `int32 X @ (0.5 * B)`) is applied after the sum; where that sum leaves
+    the result dtype's range on its own (`(0.25 * D) @ v` of 3e38 in float32: inf, or below
+    the normal range), the product is taken again on the view's values, NumPy's.
 
   The folding is deterministic: the same program folds the same way on every run and
   machine. PyCauset's own kernels (element-wise operations, sums along any axis, norms, the

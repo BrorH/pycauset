@@ -80,12 +80,12 @@ State& state() {
 // page file.
 constexpr size_t kSlice = size_t{256} << 20;
 
-void flush_view(const View& v, bool resident, bool drop) {
+void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
     for (size_t off = 0; off < v.n; off += kSlice) {
         const size_t len = std::min(kSlice, v.n - off);
-        const bool release = off >= keep;
+        const bool release = release_ok && off >= keep;
 #ifdef _WIN32
         (void)drop;
         if (v.writable) FlushViewOfFile(base + off, len);
@@ -157,11 +157,11 @@ void update_budget(State& s, MemoryPressure level, uint64_t total) {
 
 // One pass over every registered view, holding the list lock. The bytes the writers reported
 // before it began are written by it; their count over its time is the write speed.
-void pass_locked(State& s, bool drop = false) {
+void pass_locked(State& s, bool drop = false, bool release = true) {
     const bool resident = s.resident_on.load();
     const uint64_t reported = s.pending.load();
     const auto t0 = std::chrono::steady_clock::now();
-    for (const View& v : s.views) flush_view(v, resident, drop);
+    for (const View& v : s.views) flush_view(v, resident, drop, release);
     const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     uint64_t cur = s.pending.load();
     while (!s.pending.compare_exchange_weak(cur, cur - std::min(cur, reported))) {
@@ -228,8 +228,12 @@ void run(State& s) {
         uint64_t mapped = 0;
         for (const View& v : s.views) mapped += v.n;
         const uint64_t reported_now = s.pending.load();
+        // (Getting short by unwritten data or stalls alone, with the memory itself plentiful, is
+        // left to the kernel's own writeback until it is high: a pass then made a product that
+        // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
+        const bool short_now = mapped + reserve > r.available || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&
-                          (mapped + reserve > r.available || r.available < 2 * reserve || rising ||
+                          (short_now || high || (rising && r.available < 3 * reserve) ||
                            reported_now >= s.budget.load() / 2);
         // PyCauset grows: its private memory, the bytes its writers reported, or (for writers
         // that report nothing) the machine's unwritten data while it holds writable files rose
@@ -246,7 +250,13 @@ void run(State& s) {
                 else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
             }
         }
-        if (need) pass_locked(s, rising);
+        // Pages are released only while the memory itself is short (short_now: the mapped files
+        // could fill what is left above the reserve, or less than twice the reserve is available,
+        // or the OS says it is low). Unwritten data or stalls alone are met by writing: releasing then
+        // gained no memory, and the product reading those pages faulted them back from disk,
+        // whose stalls kept the level up (a 1.15 GB file-backed dgemm took 236 s for 17;
+        // round 24, VERIFY 324).
+        if (need) pass_locked(s, rising && short_now, short_now);
         // The pause (MEMORY_SAFETY.md 3.5): writers wait between chunks while memory is short
         // and PyCauset is what grows, for as long as that holds (no time limit: it let a run with
         // an 8 GiB reserve carry on writing until the machine had 2 GB left). The passes go on
