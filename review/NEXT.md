@@ -37,6 +37,11 @@ section "Session 23"). 6. LOG.md, "Session 23".
   usable (the Windows balloon case and 2M run).
 
 ## 3. Next, in order
+0. **First: CI on the newest commit.** CI on 3212c7a hung for 4 minutes in the Linux engine job
+   near test_fancy_indexing's concurrency tests (test_review_point_2_concurrent_threads_on_one_matrix
+   is the likely one: a second Python thread was in a NumPy comparison) and crashed while dumping;
+   not seen before, the tests pass repeatedly on Windows. If it repeats, reproduce on Linux
+   (`-p no:randomly`, that test alone in a loop) before anything else: a hang is a crash-class bug.
 1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
    rules in this session's briefs: a watchdog for every script, `WATCHDOG_DISK_GB`, files under
    ~10 GB at once, the machine in use). Each round: A, the differential fuzzer with a

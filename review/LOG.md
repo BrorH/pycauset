@@ -5066,3 +5066,8 @@ finds them without a change.
   12.6 ms). Findings: 447 (a deleted sprinkled file's space comes back 15-50 s later; docs
   fixed, open), 448 (causal chains computed when formed; docs fixed). Round 39 stays not clean
   because of tester A's 439.
+- CI on 3212c7a: the Linux engine job hung 4 minutes at about test 3,540 of the collection (around
+  test_fancy_indexing's concurrency tests: the stack dump showed a second Python thread inside a
+  NumPy comparison, then the process crashed while dumping). Not seen before; those tests pass
+  5 times in a row on Windows, and the dense path they take is unchanged. The next push re-ran
+  CI: see its result before trusting this.
