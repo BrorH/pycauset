@@ -1327,6 +1327,20 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
         const auto pos = pycauset::mask_positions(m->rows, release_gil_if_large);
         if (auto v = pycauset::gather_dense_points(mat, pos.rows(), pos.cols(), pos.count, release_gil_if_large))
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
+        // Another class with a mask selecting at least an eighth of it: written out once (its
+        // values, view applied), then the dense gather; read element by element it took 10-14x
+        // NumPy (a symmetric 3000 x 3000 with every position: 204 ms, NumPy 17). Only where the
+        // dense copy takes at most half the free memory; the element gather otherwise.
+        const uint64_t elements = mat.rows() * mat.cols();
+        if (pos.count >= 64 && pos.count * 8 >= elements) {
+            uint64_t width = 8;
+            pycauset::visit_dtype(mat.get_data_type(), [&](auto tag) { width = sizeof(typename decltype(tag)::type); });
+            if (elements * width <= pycauset::core::MemoryGovernor::instance().get_available_system_ram() / 2) {
+                const auto dense = pycauset::write_out(mat);
+                if (auto v = pycauset::gather_dense_points(*dense, pos.rows(), pos.cols(), pos.count, release_gil_if_large))
+                    return py::cast(std::shared_ptr<VectorBase>(v.release()));
+            }
+        }
         return gather(mat, select(mask_parsed(pos)));
     }
     // The key is parsed once, here (dense_getitem parsed it again: ~1 us).

@@ -14765,6 +14765,15 @@ def test_a_diagonal_of_another_dtype_than_the_vector_multiplies_in_o_n():
         D @ X
         X @ D
         assert time.perf_counter() - t < 0.03, (dd, xd)
+    # Half results (float16 D @ float16 x, float16 D.sum(axis)) take the same O(n) route: 47-50 ms.
+    hv = (np.arange(n) % 3).astype(np.float16)
+    H, Y = pc.diag(pc.vector(hv)), pc.vector(np.ones(n, np.float16))
+    np.testing.assert_array_equal(np.asarray(H @ Y), hv)
+    np.testing.assert_array_equal(np.asarray(H.sum(axis=0)), hv)
+    t = time.perf_counter()
+    H @ Y
+    H.sum(axis=0)
+    assert time.perf_counter() - t < 0.03
 
 
 def test_a_diagonal_past_int64_computes_on_its_diagonal():
@@ -14881,3 +14890,28 @@ def test_a_uint64_class_past_two_to_the_63_keeps_its_class_under_a_float_factor(
     assert type(D / 2).__name__ == "DiagonalMatrix"
     S = pc.symmetric(np.array([[1, 2**63], [2**63, 0]], np.uint64))
     assert type(S * 0.5).__name__ == "SymmetricMatrix"
+
+
+@pytest.mark.timed
+def test_a_large_mask_on_a_structured_matrix_reads_it_once():
+    """VERIFY 410: a 2-D bool mask selecting much of a symmetric or triangular matrix gathered
+    element by element: 10-14x NumPy (3000 x 3000, every position: 204 ms, NumPy 17). A mask
+    selecting at least an eighth of the matrix now writes it out once and takes the dense gather."""
+    rng = np.random.default_rng(1)
+    a = rng.standard_normal((3000, 3000))
+    s = a + a.T
+    S = pc.symmetric(s)
+    mask = np.ones(s.shape, bool)
+
+    def best(f):
+        f()
+        b = 1e9
+        for _ in range(3):
+            t = time.perf_counter()
+            f()
+            b = min(b, time.perf_counter() - t)
+        return b
+
+    np.testing.assert_array_equal(np.asarray(S[mask]), s[mask])
+    assert pc._debug_last_kernel_trace() == "gather_dense_points"
+    assert best(lambda: S[mask]) < 7 * best(lambda: s[mask]) + 0.01

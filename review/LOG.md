@@ -5030,3 +5030,14 @@ finds them without a change.
   cause: a thread's held-back bytes (below a step) of a freed file were added to the next file
   mapped at the same addresses; mappings carry an id now. (A first version read the views after
   remove_if, moved-from: an access violation in test_out_of_core, caught before any commit.)
+- After pushing d726e56: the leftover O(n^2) diagonal cases of round 38's finding 6 measured on
+  the new build: float16 D @ float16 x 47 -> 0.9 ms and float16 D.sum(axis) 50 -> 1.2 (the same
+  O(n) route through the half branch); (D * -1).sum(axis=0) and (D == D).sum() not reproduced
+  here (0.14 and 4 ms, both builds). 432 closed.
+- Open speed rows on Windows (NumPy here is slower than on the 4-core VM): 424 bool D * col /
+  D + row at NumPy's speed, float64 D * col 3.5x; 425 int8 / bool / float64 symmetric + row or
+  ndarray 0.5-1.6x; 411 bool symmetric + row 5.7x, * row 7x, S @ dense 4.7x the dense product;
+  422 negated / scaled float16 exports 3.7x (complex32 ~8x). All under the 10x bar here.
+- 410 fixed: a mask selecting at least an eighth of a non-dense matrix writes it out once (if
+  the copy takes at most half the free memory) and gathers dense: 204 -> 62 ms (NumPy 18); 2,980
+  mask reads equal to the old build.
