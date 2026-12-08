@@ -113,8 +113,10 @@ True until the product is computed.
 
   The folding is deterministic: the same program folds the same way on every run and
   machine. PyCauset's own kernels (element-wise operations, sums along any axis, norms, the
-  packed and symmetric products) give the same bits whatever the thread count; products and
-  decompositions that go to BLAS / LAPACK (a dense `@`, `solve`, `eigh`, `svd`, ...) can differ
+  packed matrix-vector products of symmetric and triangular classes) give the same bits whatever
+  the thread count; products and decompositions that go to BLAS / LAPACK (a dense `@`, and a
+  matrix `@` matrix of symmetric, Hermitian or triangular classes too, `solve`, `eigh`, `svd`,
+  ...) can differ
   in the last bits between thread counts and CPUs, as NumPy's do. For NumPy's exact steps,
   `pc.materialize` the intermediate result.
 * **No aliasing.** Writing into `A` never changes an earlier `B = 2 * A` or `A.T` (unlike

@@ -4849,3 +4849,10 @@ finds them without a change.
 - Tried and dropped: an element pre-pass for scalar operations (their range is the operand's
   exact extremes, so it never differs) and a vector-side kept-part reduction (the vector path
   already multiplies by the plain identity first).
+
+### Round 29, tester B (threads, file-backed storage, lifetimes, seeds 3300-3399): clean (355)
+- 2-8 Python threads with the thread count flipped mid-work, memory thresholds 0..1 GiB,
+  settings changed while others compute, the derived-value cache under threads, del / close
+  with lazy results and views alive, concurrent save / load, fork during a call: no wrong
+  value, race, crash, hang or leaked file. One docs sentence overstated thread-count
+  determinism (355: symmetric matrix products go to BLAS); corrected.
