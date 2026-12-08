@@ -4906,3 +4906,18 @@ finds them without a change.
   block writes: `M[:, :] = P` 15 -> 0.22 ms, strided 14 -> 2.3 ms), 375 (an empty vector
   skipped the value's conversion), 376 (datetime64 / timedelta64 written as their counts;
   now refused as the constructors refuse them). All fixed with tests that fail on ce5c7ed.
+- Round 33 tester A (fuzzer seeds 4000-4099, 3f22a5f): **no wrong value, dtype or crash** in
+  ~40,000 cases over its whole focus list (writes of every scalar kind into every class and key,
+  structured classes times integers near 2^53..2^64, uint64 with signed operands, reductions
+  near the 64-bit limits, astype, half-precision midpoints, bool strides, lazy reads, save /
+  load). One divergence documented (382: index-array writes of an out-of-range NumPy scalar
+  raise; NumPy wraps there), its message fixed.
+- Round 33 tester B (lazy evaluation, the derived-value cache, mixed-class element-wise; seeds
+  4100-4199, 3f22a5f): one wrong value (383: a negated integer symmetric divisor read its
+  stored zeros as -0.0, so `S1 / -S2` gave -inf; fixed), the cache and lazy writes clean.
+  Speed: element and principal-window reads of `C @ C` through views computed the product
+  (384), integer views with a broadcast operand 10-40x (385), dense + small-integer symmetric
+  13-24x (386); classes: signed with uint64 operands and a transposed triangle compared with a
+  scalar went dense (387, 388). Round 33 is not clean (0 of 2).
+- Found while timing: every slice write into a vector copied the whole vector (381: 10^7
+  float64 11.6 ms -> 0.001 ms).

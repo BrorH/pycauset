@@ -62,8 +62,16 @@ bool is_run(Positions p) {
 }
 
 void check_positions(Positions p, uint64_t dim, const char* what) {
-    for (const uint64_t x : p)
-        if (x >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
+    uint64_t top = 0;  // the largest position (no branch per element: the loop vectorizes)
+    for (const uint64_t x : p) top = std::max(top, x);
+    if (!p.empty() && top >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
+}
+
+// Strictly increasing positions (no two equal: pieces of them can be written in parallel).
+bool increasing(Positions p) {
+    bool up = true;
+    for (size_t k = 1; k < p.size(); ++k) up &= p[k] > p[k - 1];
+    return up;
 }
 
 inline bool bit_of(const uint64_t* words, uint64_t b) { return ((words[b >> 6] >> (b & 63)) & 1u) != 0; }
@@ -630,15 +638,16 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         // a time on one thread: M[:, ::2] = b[:, ::2] at n = 2000 14 ms, NumPy 0.9.
         if (!paired && !t) {
             const bool col_varies = !as_column && vc != 1;
-            const auto rows_body = [&](size_t r0, size_t r1) {
-                for (size_t rr = r0; rr < r1; ++rr) {
+            // Columns c0 <= cc < c1 of row rr (a range of a row whose neighbours own other words).
+            const auto row_part = [&](size_t rr, uint64_t c0, uint64_t c1) {
+                    if (c0 >= c1) return;
                     uint64_t* row = w + rp[rr] * ss;
                     const auto [vi, vj0] = vpos(rr, 0);
                     const uint64_t* src = vw + vi * vs;
                     // The current word kept in a register while the positions stay in it (a
                     // read-modify-write of memory per bit serialised the loop).
-                    uint64_t cw = cp[0] >> 6, acc = row[cw];
-                    for (uint64_t cc = 0; cc < nc; ++cc) {
+                    uint64_t cw = cp[c0] >> 6, acc = row[cw];
+                    for (uint64_t cc = c0; cc < c1; ++cc) {
                         const uint64_t x = bit_of(src, col_varies ? cc : vj0) ? 1 : 0;
                         const uint64_t sj = cp[cc];
                         if ((sj >> 6) != cw) {
@@ -649,10 +658,29 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
                         acc = (acc & ~(uint64_t{1} << (sj & 63))) | (x << (sj & 63));
                     }
                     row[cw] = acc;
-                }
             };
-            if (distinct && nr > 1) ParallelBlocks(nr, nc, rows_body);
-            else rows_body(0, nr);
+            const auto rows_body = [&](size_t r0, size_t r1) {
+                for (size_t rr = r0; rr < r1; ++rr) row_part(rr, 0, nc);
+            };
+            // One long row (a vector's v[::2] = w): pieces of increasing columns in parallel, each
+            // piece starting at its first column past the previous piece's last word, so no two
+            // write one word (one thread: 10^6 bools 2.0 ms, NumPy 0.15).
+            constexpr uint64_t kPiece = uint64_t{1} << 15;
+            if (nr == 1 && nc >= 2 * kPiece && increasing(cols)) {
+                const auto start = [&](uint64_t b) {  // the piece's first column
+                    if (b == 0 || b >= nc) return std::min(b, nc);
+                    const uint64_t prev = cp[b - 1] >> 6;
+                    while (b < nc && (cp[b] >> 6) == prev) ++b;
+                    return b;
+                };
+                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&](size_t p0, size_t p1) {
+                    for (size_t p = p0; p < p1; ++p) row_part(0, start(p * kPiece), start((p + 1) * kPiece));
+                });
+            } else if (distinct && nr > 1) {
+                ParallelBlocks(nr, nc, rows_body);
+            } else {
+                rows_body(0, nr);
+            }
             return true;
         }
         const auto put = [&](uint64_t i, uint64_t j, uint64_t rr, uint64_t cc) {
@@ -701,15 +729,39 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
                             for (uint64_t cc = 0; cc < nc; ++cc) s[cc] = at(rr, cc);
                     } else if (!t) {
                         T* s = base + rp[rr] * bc;
-                        for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = at(rr, cc);
+                        if (row_values) {
+                            const T* src = &at(rr, 0);
+                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = src[cc];
+                        } else if (one_per_row) {
+                            const T x = at(rr, 0);
+                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = x;
+                        } else {
+                            for (uint64_t cc = 0; cc < nc; ++cc) s[cp[cc]] = at(rr, cc);
+                        }
                     } else {
                         const uint64_t i = rp[rr];
                         for (uint64_t cc = 0; cc < nc; ++cc) base[cp[cc] * bc + i] = at(rr, cc);
                     }
                 }
             };
-            if (distinct && nr > 1) ParallelBlocks(nr, nc, body);
-            else body(0, nr);
+            // One long row of distinct columns (a vector's v[::2] = w): pieces of its columns in
+            // parallel (one thread: 10^6 int8 1.7 ms, NumPy 0.15).
+            constexpr uint64_t kPiece = uint64_t{1} << 15;
+            if (nr == 1 && !t && !contiguous && nc >= 2 * kPiece && (row_values || one_per_row) && increasing(cols)) {
+                T* s = base + rp[0] * bc;
+                const T* src = &at(0, 0);
+                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&](size_t p0, size_t p1) {
+                    const uint64_t c0 = p0 * kPiece, c1 = std::min<uint64_t>(nc, p1 * kPiece);
+                    if (row_values)
+                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = src[cc];
+                    else
+                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = *src;
+                });
+            } else if (distinct && nr > 1) {
+                ParallelBlocks(nr, nc, body);
+            } else {
+                body(0, nr);
+            }
         }
     }
     return true;

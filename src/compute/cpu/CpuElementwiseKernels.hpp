@@ -546,18 +546,28 @@ namespace {
     // +-y), the signs fixed per call (a factor -1, an antisymmetric transpose) so the loop has no
     // per-element branch and vectorizes (with one, int8 S + S ran at 0.18x NumPy, n = 1024).
     // Integer negation wraps, as the view rule's (ViewValue.hpp).
+    // -x of a stored U read as T. Integer storage into a float T is negated as an integer first:
+    // an integer zero has no sign (int16 S1 / -S2 read -S2's stored 0 as -0.0 and gave -inf where
+    // NumPy's is +inf). Otherwise in T, wrapping for an integer T as the view rule does.
+    template <typename T, typename U>
+    static inline T negated_as(U x) {
+        if constexpr (std::is_floating_point_v<T> && std::is_integral_v<U>) {
+            return static_cast<T>(-static_cast<int64_t>(x));
+        } else if constexpr (std::is_integral_v<T>) {
+            return static_cast<T>(std::make_unsigned_t<T>(0) - static_cast<std::make_unsigned_t<T>>(static_cast<T>(x)));
+        } else {
+            return -static_cast<T>(x);
+        }
+    }
+
     template <bool NA, bool NB, typename UA, typename UB, typename T, typename Op>
     void sym_row(const UA* __restrict x, const UB* __restrict y, T* __restrict z, uint64_t len, Op op) {
-        auto neg = [](T v) -> T {
-            if constexpr (std::is_integral_v<T>)
-                return static_cast<T>(std::make_unsigned_t<T>(0) - static_cast<std::make_unsigned_t<T>>(v));
-            else return -v;
-        };
         for (uint64_t k = 1; k < len; ++k) {
-            T u = static_cast<T>(x[k]);
-            T v = static_cast<T>(y[k]);
-            if constexpr (NA) u = neg(u);
-            if constexpr (NB) v = neg(v);
+            T u, v;
+            if constexpr (NA) u = negated_as<T>(x[k]);
+            else u = static_cast<T>(x[k]);
+            if constexpr (NB) v = negated_as<T>(y[k]);
+            else v = static_cast<T>(y[k]);
             z[k] = static_cast<T>(op(u, v));
         }
     }
@@ -744,10 +754,6 @@ namespace {
                     const bool anti_out = result.get_structure() == Structure::ANTISYMMETRIC;
                     const bool ma = a.is_transposed(), mb = b.is_transposed();
                     const bool fa = a.get_scalar().real() < 0, fb = b.get_scalar().real() < 0;
-                    auto neg = [](T v) -> T {
-                        if constexpr (std::is_integral_v<T>) return static_cast<T>(std::make_unsigned_t<T>(0) - static_cast<std::make_unsigned_t<T>>(v));
-                        else return -v;
-                    };
                     rs->ensure_unique();  // first: it may move the storage
                     auto* zb = static_cast<uint8_t*>(rs->require_mapper()->get_data());
                     const auto* ab = static_cast<const uint8_t*>(sa->require_mapper()->get_data());
@@ -763,8 +769,8 @@ namespace {
                         // An antisymmetric operand's diagonal is +0 whatever is stored.
                         T dx = sa->is_antisymmetric() ? T(0) : static_cast<T>(x[0]);
                         T dy = sb->is_antisymmetric() ? T(0) : static_cast<T>(y[0]);
-                        if (fa && !sa->is_antisymmetric()) dx = neg(dx);
-                        if (fb && !sb->is_antisymmetric()) dy = neg(dy);
+                        if (fa && !sa->is_antisymmetric()) dx = negated_as<T>(x[0]);
+                        if (fb && !sb->is_antisymmetric()) dy = negated_as<T>(y[0]);
                         z[0] = anti_out ? T(0) : static_cast<T>(op(dx, dy));
                         // Real storage: the mirror is the identity or (antisymmetric) a negation,
                         // so each operand is +-stored off the diagonal.

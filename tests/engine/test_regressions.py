@@ -14102,3 +14102,62 @@ def test_structured_matrices_times_a_factor_past_int64_keep_their_class():
     neg = -big_diag
     assert isinstance(neg, pc.DiagonalMatrix) and neg.dtype == "int64"
     np.testing.assert_array_equal(np.asarray(neg).astype(object), -np.asarray(big_diag).astype(object))
+
+
+@pytest.mark.timed
+def test_a_vector_slice_write_does_not_copy_the_vector():
+    """VERIFY 381: every slice, index-array or mask write into a dense vector went through its
+    1 x n row, a second holder of the storage, so the write gate copied the whole vector first:
+    v[0:2] = 1 of 10^7 float64 11.6 ms (NumPy 0.0004), the same write into a 1 x n matrix
+    0.001 ms. A copy, an exported array or a value read from the vector keeps copy on write."""
+    import time
+
+    def best(f, k=7):
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    small = pc.vector(np.zeros(16))
+    big = pc.vector(np.zeros(10**7))
+    t_small = best(lambda: small.__setitem__(slice(0, 2), 1.0))
+    t_big = best(lambda: big.__setitem__(slice(0, 2), 1.0))
+    assert t_big < 20 * t_small + 0.0002
+    v = pc.vector(np.arange(6.0))
+    c, e, s = v.copy(), np.asarray(v), v * 2
+    v[0:2] = 9
+    v[[4]] = 8
+    np.testing.assert_array_equal(np.asarray(v), [9, 9, 2, 3, 8, 5])
+    for kept in (np.asarray(c), e, np.asarray(s) / 2):
+        np.testing.assert_array_equal(kept, np.arange(6.0))
+    v[0:3] = v[3:6]
+    np.testing.assert_array_equal(np.asarray(v), [3, 8, 5, 3, 8, 5])
+    assert v.sum() == 32 and v.max() == 8
+
+
+def test_an_out_of_range_numpy_integer_is_not_called_a_python_integer():
+    """VERIFY 382: int8 v[[0, 2]] = np.uint16(300) raised "Python integer 300 out of bounds". It
+    still raises for every key (Differences from NumPy: NumPy's index-array writes wrap there)."""
+    v = pc.vector(np.zeros(3, np.int8))
+    for key in (1, slice(0, 2), np.array([0, 2]), [0, 2], np.array([True, False, True])):
+        with pytest.raises(OverflowError, match=r"^integer 300 out of bounds"):
+            v[key] = np.uint16(300)
+    with pytest.raises(OverflowError, match="Python integer 300"):
+        v[0] = 300
+
+
+def test_a_negated_integer_symmetric_divisor_has_unsigned_zeros():
+    """VERIFY 383: int16 S1 / -S2 of two symmetric matrices gave -inf where S2 stores 0 (NumPy
+    +inf): the symmetric-rows kernel read the integer storage as float32 and then negated it, so
+    a stored 0 became -0.0. int8, int16 and int32 (into float32 / float64), transposed too."""
+    for dt in (np.int8, np.int16, np.int32, np.int64):
+        s1 = pc.symmetric(np.array([[3, 1], [1, 3]], dtype=dt))
+        s2 = pc.symmetric(np.array([[0, 1], [1, 0]], dtype=dt))
+        with np.errstate(divide="ignore"):
+            want = np.asarray(s1) / -np.asarray(s2)  # negated as integers: +inf
+        for got in (s1 / -s2, s1 / (-s2).T):
+            g = np.asarray(got).astype(np.float64)
+            np.testing.assert_array_equal(g, want)
+            assert not np.signbit(g[0, 0]), dt

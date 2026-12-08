@@ -69,8 +69,9 @@ default, so they show the later calls. `pc.max` and `pc.min` are timed as the pa
 * `uint64` combined with a signed integer is computed exactly in `int64` or `uint64`; NumPy gives
   `float64`, which rounds above 2^53. In a product (`@`, `dot`), uint64 values of 2^63 or more
   with a signed operand that holds a negative value raise `OverflowError`, since no integer type
-  holds both (convert one operand first, e.g. to `float64`); a signed operand with no negative
-  value is multiplied in `uint64`,
+  holds both (convert one operand first, e.g. to `float64`), and so does a product whose bound
+  passes int64 with a signed operand that holds a negative value; a signed operand with no
+  negative value is multiplied in `uint64`,
   except with a square identity of an integer factor, whose product is `*` by that factor
   (`(-1 * identity(2, int8)) @ uint64 [2**63, 1]` is int64 `[-2**63, -1]`).
 * `C @ C` of a causal matrix counts paths, at most n - 2, so it is `int8` for n <= 129, `int16` up

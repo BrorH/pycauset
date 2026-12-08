@@ -653,6 +653,19 @@ inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const 
                      c.length);
         return;
     }
+    // A long strided column slice: its positions in pooled scratch (a fresh list of 10^6 / 2
+    // positions page-faulted on every call: v[::2] = w of 10^6 int8 1.7 ms, NumPy 0.15).
+    if (!c.is_scalar && !c.is_array && c.length >= (uint64_t{1} << 14)) {
+        const auto rows = slice_positions(r);
+        pycauset::core::PoolScratch<uint64_t> buf(c.length);
+        uint64_t* out = buf.get();
+        const py::ssize_t start = c.start, step = c.step;
+        pycauset::ParallelForRange(0, c.length, [out, start, step](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) out[k] = static_cast<uint64_t>(start + static_cast<py::ssize_t>(k) * step);
+        });
+        dense_assign(mat, rows, pycauset::Positions(out, c.length), false, r.is_scalar, false, value);
+        return;
+    }
     const auto rows = slice_positions(r), cols = slice_positions(c);
     dense_assign(mat, rows, cols, r.is_array && c.is_array, r.is_scalar, c.is_scalar, value);
 }

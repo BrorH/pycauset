@@ -285,8 +285,10 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
         k = py::make_tuple(0, k);
     }
     vector_fold_value_view(v);
+    const bool alone = v.holds_storage_alone();  // (before the row holds it too)
     auto row = pycauset::as_row_matrix(v);
     if (row->shared_mapper() != v.shared_mapper()) return false;
+    if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
     row->set_transposed(false);
     matrixbase_setitem_dispatch(*row, k, value);
     if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());

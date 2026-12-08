@@ -46,6 +46,19 @@ public:
      */
     void ensure_unique();
 
+    // True when this object is its storage's only holder (a write through it copies nothing).
+    bool holds_storage_alone() const { return mapper_ && mapper_.use_count() == 1; }
+
+    // Keep the storage without counting as one of its holders. Only for a temporary view written
+    // through while the object that holds the storage alone outlives it (a vector's selection
+    // written through its 1 x n row, bind_vector.cpp): the view's write gate then copies nothing
+    // (as a counted holder it copied the whole vector on every slice write: v[0:2] = 1 of 10^7
+    // float64 11.6 ms). A storage with other holders keeps its copy on write: never call this then.
+    void hold_storage_uncounted() {
+        MemoryMapper* m = mapper_.get();
+        mapper_ = std::shared_ptr<MemoryMapper>(m, [](MemoryMapper*) {});
+    }
+
     // The storage itself (shared, copy-on-write). Lets another object view the same bytes
     // with a different shape, e.g. a dense vector as a 1 x n matrix (math/VectorOps.hpp).
     // By value: a caller that releases the GIL keeps the storage alive across a close() from

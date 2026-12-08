@@ -166,21 +166,23 @@ E py_to_element_rules(const py::object& value) {
             return static_cast<E>(t);
         }
         py::int_ iv(value);  // accepts Python ints, bools and NumPy integer scalars
+        // (A NumPy integer scalar is not a "Python integer": the message names it by its value.)
+        const std::string kind = PyLong_CheckExact(value.ptr()) ? "Python integer " : "integer ";
         if constexpr (std::is_signed_v<E>) {
             int overflow = 0;
             const long long v = PyLong_AsLongLongAndOverflow(iv.ptr(), &overflow);
             if (overflow != 0 || v < std::numeric_limits<E>::min() || v > std::numeric_limits<E>::max()) {
-                throw_overflow("Python integer " + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
+                throw_overflow(kind + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
             }
             return static_cast<E>(v);
         } else {
             if (PyObject_RichCompareBool(iv.ptr(), py::int_(0).ptr(), Py_LT) == 1) {
-                throw_overflow("Python integer " + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
+                throw_overflow(kind + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
             }
             const unsigned long long v = PyLong_AsUnsignedLongLong(iv.ptr());
             if (PyErr_Occurred() || v > std::numeric_limits<E>::max()) {
                 PyErr_Clear();
-                throw_overflow("Python integer " + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
+                throw_overflow(kind + py::str(iv).cast<std::string>() + " out of bounds for the matrix dtype");
             }
             return static_cast<E>(v);
         }
