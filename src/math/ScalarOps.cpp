@@ -1128,7 +1128,15 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
 static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
-        throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(in == DataType::BIT ? DataType::INT64 : in)));
+        // True division converts the integers to float64 first (NumPy: int8 / 2**64 is 1.6e-19;
+        // it raised). The other operations would need a type past 64 bits: OverflowError, naming
+        // the 64-bit types (it named the matrix dtype, int8, which a result may widen from).
+        if (op == ScalarOpKind::TrueDiv || op == ScalarOpKind::RTrueDiv) {
+            ScalarArg f = s;
+            f.beyond_64_bits = false;
+            return scalar_op_compute_raw(a, op, f);
+        }
+        throw std::overflow_error("Python integer out of bounds for int64 and uint64 (PyCauset does not wrap)");
     }
     // Unsigned operands and unsigned NumPy scalars: through the fast tier (storage_tier_scalar).
     if (is_unsigned_int_dtype(in) || (s.strong && is_unsigned_int_dtype(s.strong_dtype)))

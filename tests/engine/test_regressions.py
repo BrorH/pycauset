@@ -14292,3 +14292,115 @@ def test_empty_signed_and_uint64_products_and_numpy_string_norm_orders():
     w = pc.vector(np.array([3037000500, -1], np.int64))
     with pytest.raises(OverflowError, match="int64"):
         pc.dot(w, w)
+
+
+@pytest.mark.timed
+def test_unsigned_comparisons_through_transposed_and_scaled_views_cost_as_plain():
+    """VERIFY 394: an unsigned operand compares in its compute dtype, converted first; a transposed
+    one was converted in its read order and a scaled one element by element, so uint8 `M.T.any()`
+    at n = 2000 took 13 ms (`M.any()` 1.1, NumPy 0.16) and `(2 * M).all(axis=1)` 9 ms."""
+    import time
+
+    def best(f, k=5):
+        f()
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    x = np.arange(2000 * 2000, dtype=np.uint64).reshape(2000, 2000).astype(np.uint8)
+    M = pc.matrix(x)
+    S = 2 * M
+    plain = best(lambda: M != 0)
+    assert best(lambda: M.T != 0) < 4 * plain + 0.0005
+    assert best(lambda: S != 0) < 4 * plain + 0.0005
+    assert np.array_equal(np.asarray(M.T != 0), x.T != 0)
+    assert np.array_equal(np.asarray(S < 3), 2 * x.astype(np.int64) < 3)
+    assert np.array_equal(np.asarray((2 * M).astype("int16")), 2 * x.astype(np.int16))
+
+
+@pytest.mark.timed
+def test_axis_reductions_of_diagonal_and_identity_matrices_read_n_values():
+    """VERIFY 395: `any(axis)` / `all(axis)` sum `D != 0` (a bool diagonal) along the axis, and the
+    integer and bool diagonal matrix-vector product read all n^2 elements (identity(8000, int8)
+    .any(axis=0) 79 ms, NumPy on the dense eye 4.9); complex diagonal and identity axis sums too
+    (complex64 identity at n = 8000 121 ms, the real one 0.03)."""
+    import time
+
+    def best(f, k=3):
+        f()
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    def cost(n):
+        identity = pc.identity(n, dtype="int8")
+        d = pc.diag(np.ones(n, np.int8))
+        c = pc.identity(n, dtype="complex64")
+        return (best(lambda: identity.any(axis=0)), best(lambda: d.all(axis=1)),
+                best(lambda: pc.sum(c, axis=0)))
+
+    for small, big in zip(cost(500), cost(8000)):
+        assert big < 40 * small + 0.002
+    d = np.array([3, 0, -2], np.int8)
+    D = pc.diag(d)
+    assert np.asarray(D.any(axis=0)).tolist() == [True, False, True]
+    assert np.asarray(D.all(axis=1)).tolist() == [False, False, False]
+    assert np.asarray(pc.vector([1, 2, 3]) @ D).tolist() == [3, 0, -6]
+    c = np.array([complex(np.inf, 0), complex(-0.0, -0.0), 1 + 2j], np.complex128)
+    got = np.asarray(pc.sum(pc.diag(c), axis=0))
+    assert np.array_equal(got, np.diag(c).sum(axis=0)) and not np.isnan(got[0])
+    assert np.signbit(got[1].real) == np.signbit(np.diag(c).sum(axis=0)[1].real)
+
+
+@pytest.mark.timed
+def test_vector_p_norms_take_their_powers_in_parallel_blocks():
+    """VERIFY 396: a vector norm of ord other than None / 2 / inf / 0 took a pow per element on one
+    thread: 10^6 float32 ord 3 19 ms, ord 1 2.4, NumPy 1.8. The blocks are fixed by the length,
+    so the value does not depend on the thread count."""
+    import math
+    import time
+
+    def best(f, k=9):
+        f()
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    x = np.random.default_rng(0).normal(size=10**6).astype(np.float32)
+    v = pc.vector(x)
+    assert best(lambda: pc.norm(v, 3)) < 4 * best(lambda: pc.norm(v, 1)) + 0.0005
+    exact = math.fsum(np.abs(x.astype(np.float64)) ** 3) ** (1 / 3)
+    assert abs(pc.norm(v, 3) - exact) <= 1e-14 * exact
+
+
+def test_uint64_identity_products_lower_triangle_classes_and_division_by_big_python_ints():
+    """VERIFY 398-400: identity(uint64) @ int8 X kept int8 (narrower than NumPy's float64; `I * X`
+    and a dense uint64 eye give int64); T.T * D past int64 was dense (a diagonal with small
+    values); an integer matrix divided by a Python int past 64 bits raised (NumPy: float64)."""
+    X = pc.matrix(np.array([[1, -2], [3, 4]], dtype=np.int8))
+    for dt in ("int8", "int16", "int32"):
+        Xd = X.astype(dt)
+        for r in (pc.identity(2, dtype="uint64") @ Xd, Xd @ pc.identity(2, dtype="uint64")):
+            assert r.dtype == "int64"
+            assert np.asarray(r).tolist() == [[1, -2], [3, 4]]
+    T = pc.TriangularMatrix(2, dtype="int64")
+    T[0, 1] = 2**62
+    D = pc.diag(pc.vector(np.array([3, 5], dtype=np.int64)))
+    for r in (T.T * D, D * T.T, T.T * pc.identity(2, dtype="uint64") * 3):
+        assert type(r).__name__ == "DiagonalMatrix"
+    assert (D * T.T).dtype == "uint64" and not np.asarray(D * T.T).any()
+    M = pc.matrix(np.array([[3]], dtype=np.int8))
+    a = np.array([[3]], np.int8)
+    for got, want in ((M / 2**64, a / 2**64), (2**64 / M, 2**64 / a), (M / (-(2**63) - 1), a / (-(2**63) - 1))):
+        assert got.dtype == "float64" and np.asarray(got).tolist() == want.tolist()
+    with pytest.raises(OverflowError, match="int64 and uint64"):
+        M + 2**64

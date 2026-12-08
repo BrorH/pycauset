@@ -918,7 +918,19 @@ std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis) {
         std::copy(total.begin(), total.end(), out->data());
         return out;
     }
-    const std::vector<std::complex<double>> total = axis_totals<std::complex<double>>(m, axis);
+    // A complex diagonal or identity (not a window): each total is 0 + its diagonal element, as
+    // axis_totals adds them (the other elements are zeros, which change no total), n reads. It
+    // read all n^2 elements: complex64 identity at n = 8000 57 ms (the real ones' product 0.03).
+    const Structure st = m.get_structure();
+    const std::vector<std::complex<double>> total = [&] {
+        if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || m.is_subview())
+            return axis_totals<std::complex<double>>(m, axis);
+        std::vector<std::complex<double>> t(axis == 0 ? m.cols() : m.rows(), std::complex<double>{});
+        const uint64_t k = std::min(m.rows(), m.cols());
+        if (m.rows() > 0 && m.cols() > 0)
+            for (uint64_t q = 0; q < k; ++q) t[q] = std::complex<double>{} + m.get_element_as_complex(q, q);
+        return t;
+    }();
     const uint64_t len = total.size();
     if (dt == DataType::COMPLEX_FLOAT16) {  // added in double, rounded once (VERIFY 108)
         auto out = std::make_unique<DenseVector<complex_half>>(len, std::string());

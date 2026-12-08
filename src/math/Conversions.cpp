@@ -307,6 +307,17 @@ static void real_cast_loop(const I* x, O* z, uint64_t n) {
     });
 }
 
+// The same with an integer factor k (|k| <= 2^20) on integers of at most 32 bits: each value
+// k x exact in int64 (and in double), then the one cast real_cast gives an integer.
+template <typename O, typename I>
+static void real_cast_scaled_loop(const I* x, O* z, uint64_t n, int64_t k) {
+    ParallelForRange(0, n, [x, z, k](size_t k0, size_t k1) {
+        const I* __restrict xr = x;
+        O* __restrict zr = z;
+        for (size_t q = k0; q < k1; ++q) zr[q] = real_cast<O>(static_cast<int64_t>(xr[q]) * k);
+    });
+}
+
 // A window (rows x cols of a storage row stride `stride`, starting at x): the same loop per row.
 template <typename O, typename I>
 static void real_cast_rows(const I* x, uint64_t stride, O* z, uint64_t rows, uint64_t cols) {
@@ -361,9 +372,17 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
     // int32 and into uint32 through int64 (NumPy on x86; the explicit integer step keeps the
     // compiler from a saturating vector pack), integers into floats rounded once. A float into
     // uint64 keeps its own rule (float_to_uint64).
+    // An integer factor on integers of at most 32 bits (2 * M of uint8: 9 ms at n = 2000 through
+    // the general path, 0.6 unscaled; the storage tier's comparisons convert first): k x in int64.
+    const std::complex<double> fk = a.get_scalar();
+    const bool int_factor = fk.imag() == 0.0 && fk.real() == std::nearbyint(fk.real()) && std::abs(fk.real()) <= 1048576.0;
+    const DataType in0 = a.get_data_type();
+    const bool narrow_int = in0 == DataType::INT8 || in0 == DataType::UINT8 || in0 == DataType::INT16 ||
+                            in0 == DataType::UINT16 || in0 == DataType::INT32 || in0 == DataType::UINT32;
+    const bool scaled_ok = int_factor && narrow_int && dt != DataType::UINT64 && !a.is_subview() && !a.is_conjugated();
     if (const DataType in = a.get_data_type(); is_real_dtype_no_bit(in) && dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 &&
         !(dt == DataType::UINT64 && !is_int_dtype(in)) && a.get_structure() == Structure::DENSE && !a.is_transposed() &&
-        a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+        (fk == std::complex<double>(1.0, 0.0) || scaled_ok)) {
         std::unique_ptr<MatrixBase> out;
         visit_dtype(in, [&](auto itag) {
             using I = typename decltype(itag)::type;
@@ -371,17 +390,23 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                 visit_dtype(dt, [&](auto otag) {
                     using O = typename decltype(otag)::type;
                     if constexpr (!std::is_same_v<O, bool> && !std::is_same_v<O, complex_half>) {
+                        // (Checked: a factor's view may report a wider dtype than its storage.)
+                        const auto* dp = dynamic_cast<const DenseMatrix<I>*>(&a);
+                        if (!dp) return;
                         std::unique_ptr<DenseMatrix<O>> res;
                         {
                             UninitializedStorage u;  // every element is written below
                             res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
                         }
-                        const auto& d = static_cast<const DenseMatrix<I>&>(a);
+                        const auto& d = *dp;
                         O* z = res->data();
                         debug_trace::set_last("convert.real_cast");
                         // A window (a.T[...] is excluded above) is read a stored row at a time
                         // (through the general path, 18x the whole matrix's time).
-                        if (a.is_subview())
+                        if (fk != std::complex<double>(1.0, 0.0)) {
+                            if constexpr (std::is_integral_v<I> && sizeof(I) <= 4)
+                                real_cast_scaled_loop(d.data(), z, rows * cols, static_cast<int64_t>(fk.real()));
+                        } else if (a.is_subview())
                             real_cast_rows(d.data() + a.row_offset() * a.base_cols() + a.col_offset(), a.base_cols(), z, rows, cols);
                         else
                             real_cast_loop(d.data(), z, rows * cols);

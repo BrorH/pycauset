@@ -285,7 +285,8 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
   counts in int8 (as `B + B`), `int8 M * True` is int8, as in NumPy.
 - A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
   widened by the value bounds as the value needs; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
-  integer matrix raises `OverflowError`, as NumPy 2), a `float` the matrix's float dtype (float64 with an integer matrix), a
+  integer matrix raises `OverflowError` for `+ - *`, as NumPy 2; `/` converts the integers to
+  float64 first, so `int8 M / 2**64` is float64, as NumPy), a `float` the matrix's float dtype (float64 with an integer matrix), a
   `complex` the complex of the matrix's precision (complex128 with an integer matrix). With a
   float16 / complex_float16 matrix it is rounded to half precision first, as NumPy's, under every
   operation but `*` (a factor: Lazy Evaluation's last digit): float16 `[0.1] - 0.1` is 0. A

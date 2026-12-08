@@ -517,6 +517,9 @@ static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const
         if (upper(a) || upper(b)) return r;
         const auto at = a.transpose(), bt = b.transpose();
         const auto rs = structure::resolve_result_structure(bop, *at, *bt, r->get_data_type());
+        // A diagonal is its own transpose (T.T * D gave a dense result here, a diagonal with
+        // smaller values).
+        if (rs.structure == Structure::DIAGONAL) return pack_as(*r, rs.structure, rs.has_diagonal);
         if (rs.structure != Structure::TRIANGULAR) return r;
         return pack_as(*r->transpose(), rs.structure, rs.has_diagonal)->transpose();
     }
@@ -1911,6 +1914,51 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     return out;
 }
 
+// The stored diagonal of an integer or bool DiagonalMatrix<T> as exact integers (false: not T).
+template <typename T>
+static bool diagonal_ints(const MatrixBase& m, std::vector<int128>& d) {
+    const auto* p = dynamic_cast<const DiagonalMatrix<T>*>(&m);
+    if (!p) return false;
+    const T* s = p->data();
+    for (uint64_t i = 0; i < d.size(); ++i) {
+        if constexpr (std::is_unsigned_v<T>) d[i] = int128{static_cast<uint64_t>(s[i])};
+        else d[i] = int128{static_cast<int64_t>(s[i])};
+    }
+    return true;
+}
+
+// An integer or bool diagonal times an integer vector: y_i = d_i x_i, exact, n products in the
+// dtype the product rule picks (x @ D comes here as D^T @ x). It read all n^2 elements through
+// the row reader: int8 at n = 4000 4.4 ms, bool 12 ms (the axis sums of `D != 0`, so `any(axis)`).
+// Null: not a plain DiagonalMatrix of an integer or bool dtype.
+static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, const VectorBase& v, DataType target) {
+    const uint64_t n = m.rows();
+    std::vector<int128> d(n);
+    if (!(diagonal_ints<bool>(m, d) || diagonal_ints<int8_t>(m, d) || diagonal_ints<uint8_t>(m, d) ||
+          diagonal_ints<int16_t>(m, d) || diagonal_ints<uint16_t>(m, d) || diagonal_ints<int32_t>(m, d) ||
+          diagonal_ints<uint32_t>(m, d) || diagonal_ints<int64_t>(m, d) || diagonal_ints<uint64_t>(m, d)))
+        return nullptr;
+    std::vector<int64_t> x(n);
+    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    const bool ux = v.get_data_type() == DataType::UINT64;
+    auto out = ObjectFactory::create_vector(n, target, Structure::VECTOR, "");
+    std::vector<int128> y(n);
+    for (uint64_t i = 0; i < n; ++i) {
+        const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
+        if (mul_overflow(d[i], c, &y[i]) || bounded_int_dtype(IntRange{y[i], y[i]}, target) != target)
+            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    }
+    visit_dtype(target, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            T* o = static_cast<DenseVector<T>&>(*out).data();
+            for (uint64_t i = 0; i < n; ++i) o[i] = static_cast<T>(y[i]);
+        }
+    });
+    debug_trace::set_last("cpu.matvec.int_diagonal");
+    return out;
+}
+
 static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
@@ -1922,6 +1970,9 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     if (!is_int_dtype(r)) return nullptr;
     const auto ra = int_range(m), rb = int_range(v);
     if (!ra || !rb) return nullptr;
+    if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols() &&
+        m.get_scalar() == std::complex<double>(1.0, 0.0))
+        if (auto out = int_diagonal_matvec(m, v, product_int_dtype(*ra, *rb, m.cols(), r))) return out;
     const IntRange bound = range_scale(range_mul(*ra, *rb), m.cols());
     const int128 lim = int128{1} << 53;
     if (bound.lo < -lim || bound.hi > lim) return int_matvec_exact(m, v, r);
@@ -3529,8 +3580,15 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 const MatrixBase& x = left ? b : a;
                 if (id.get_structure() != Structure::IDENTITY || id.rows() != id.cols() || id.is_subview()) continue;
                 const std::complex<double> f = identity_factor(id);
-                if (scalar::is_exact_int_factor(f))
-                    return scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
+                if (!scalar::is_exact_int_factor(f)) continue;
+                auto r = scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
+                // A uint64 identity with a narrower signed operand: at least int64, as `I * X` and
+                // a dense uint64 eye give (identity(2, uint64) @ int8 X was int8: narrower than
+                // NumPy's float64, which Value Bounds never gives).
+                const DataType rd = r->get_data_type();
+                if (id.get_data_type() == DataType::UINT64 && is_signed_int_dtype(rd) && rd != DataType::INT64)
+                    return widen(*r, DataType::INT64);
+                return r;
             }
         const auto ra = int_range(a), rb = int_range(b);
         if (ra && rb) {

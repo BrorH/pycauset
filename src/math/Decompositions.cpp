@@ -864,8 +864,25 @@ double vector_norm(const VectorBase& v, double p) {
     }
     if (p == 0) return static_cast<double>(std::count_if(x.begin(), x.end(), [](double t) { return t != 0.0; }));
     if (p == 2) return norm(v);
+    // Blocks of 2^14 fixed by the length, in parallel, their sums added in order (deterministic,
+    // whatever the thread count). One thread took 15-31 ms for 10^6 float32 / complex64 values
+    // with ord -1, 0.5 or 3 (a pow each), NumPy 1-3.
+    constexpr uint64_t kBlock = uint64_t{1} << 14;
+    const uint64_t blocks = (x.size() + kBlock - 1) / kBlock;
+    std::vector<double> part(blocks, 0.0);
+    const double* xs = x.data();
+    const uint64_t len = x.size();
+    ParallelFor(0, blocks, [&part, xs, len, p](size_t b) {
+        const uint64_t i0 = b * kBlock, i1 = std::min(len, i0 + kBlock);
+        double a = 0;
+        if (p == 1)
+            for (uint64_t i = i0; i < i1; ++i) a += xs[i];
+        else
+            for (uint64_t i = i0; i < i1; ++i) a += std::pow(xs[i], p);
+        part[b] = a;
+    });
     double acc = 0;
-    for (double t : x) acc += p == 1 ? t : std::pow(t, p);
+    for (const double t : part) acc += t;
     return p == 1 ? acc : std::pow(acc, 1.0 / p);
 }
 

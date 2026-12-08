@@ -4931,3 +4931,14 @@ finds them without a change.
   f32312f): no wrong value or dtype. Errors: empty signed x uint64 products raised (391,
   fixed), string norm orders (392, fixed), dot's overflow wording (393, docs and message).
   Speed rows 394-397 open. Round 34 is clean in values (1 of 2).
+- Speed rows from round 34 tester B: 394 (unsigned comparisons through transposed and scaled
+  views converted the operand slowly: 13 ms -> 0.8), 395 (integer / bool diagonal matrix-vector
+  products and complex diagonal axis sums read n^2: identity(8000).any(axis=0) 79 ms -> 0.35),
+  396 (vector p-norms on one thread: 19 ms -> 5) fixed, each checked equal to the old build over
+  every dtype and view (3344 and 2622 cases). 397 (bool any / all not stopping early, under
+  1 ms) open.
+- Round 35 tester A (fuzzer, seeds 4400-4499, c15afbd): one wrong dtype (398: a uint64 identity
+  times a narrower signed matrix kept int8; fixed), a class (399: a lower triangle times a
+  diagonal past int64 dense; fixed) and an error (400: integer / Python int past 64 bits raised;
+  fixed). Empty products, norms, lazy products, broadcasts and writes clean. Round 35 is not
+  clean (0 of 2).
