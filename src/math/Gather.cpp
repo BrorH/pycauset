@@ -460,10 +460,49 @@ uint64_t mask_row_count(const uint64_t* w, uint64_t cols) {
 
 // ---------------------------------------------------------------- dense scatter
 
+// Bits [bit, bit + n) of a word array set to x.
+void fill_bit_run(uint64_t* w, uint64_t bit, uint64_t n, bool x) {
+    while (n > 0) {
+        const uint64_t off = bit & 63, take = std::min<uint64_t>(64 - off, n);
+        const uint64_t mask = (take == 64 ? ~uint64_t{0} : ((uint64_t{1} << take) - 1)) << off;
+        uint64_t& word = w[bit >> 6];
+        word = x ? (word | mask) : (word & ~mask);
+        bit += take;
+        n -= take;
+    }
+}
+// Bits [bit, bit + n) of dst set to bits [0, n) of src.
+void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) {
+    uint64_t sbit = 0;
+    while (n > 0) {
+        const uint64_t off = bit & 63, take = std::min<uint64_t>(64 - off, n);
+        const uint64_t so = sbit & 63;
+        uint64_t x = src[sbit >> 6] >> so;
+        if (so != 0 && so + take > 64) x |= src[(sbit >> 6) + 1] << (64 - so);
+        const uint64_t low = take == 64 ? ~uint64_t{0} : ((uint64_t{1} << take) - 1);
+        uint64_t& word = dst[bit >> 6];
+        word = (word & ~(low << off)) | ((x & low) << off);
+        bit += take;
+        sbit += take;
+        n -= take;
+    }
+}
+
 template <typename T>
-bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
+bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values,
+               uint64_t run_start = 0, uint64_t run_len = 0) {
     auto* d = dynamic_cast<DenseMatrix<T>*>(&a);
     if (!d) return false;
+    // Columns given as a run (start, length) and no list: the list is built only where the loops
+    // below read one (bits, a transposed target).
+    const bool col_run = run_len > 0;
+    std::vector<uint64_t> run_cols;
+    if (col_run && d->is_transposed()) {
+        run_cols.resize(run_len);
+        for (uint64_t k = 0; k < run_len; ++k) run_cols[k] = run_start + k;
+        cols = Positions(run_cols);
+    }
+    const bool listless = col_run && run_cols.empty();
     if (d->get_scalar() != std::complex<double>(1.0, 0.0) || (d->is_conjugated() && is_complex_storage_v<T>))
         throw std::logic_error("scatter_dense: the target's view is not folded");
     const DenseMatrix<T>* v = nullptr;
@@ -473,12 +512,16 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else if (!values.scalar) {
         throw std::logic_error("scatter_dense: no values");
     }
-    const uint64_t nr = rows.size(), nc = cols.size();
+    const uint64_t nr = rows.size(), nc = listless ? run_len : cols.size();
     const uint64_t count = paired ? (nr == 0 || nc == 0 ? 0 : std::max(nr, nc)) : nr * nc;
     if (count == 0) return true;
     if (paired && nr != nc && nr != 1 && nc != 1) throw std::invalid_argument("scatter_dense: positions do not pair");
     check_positions(rows, d->rows(), "scatter_dense");
-    check_positions(cols, d->cols(), "scatter_dense");
+    if (listless) {
+        if (run_start + run_len > d->cols()) throw std::out_of_range("scatter_dense: position out of range");
+    } else {
+        check_positions(cols, d->cols(), "scatter_dense");
+    }
     const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
     const bool as_column = values.as_column;
     // The value for target (rr, cc), as NumPy broadcasts (an axis of length 1 repeats); a 1 x n
@@ -509,6 +552,24 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         uint64_t one_word = (values.scalar && *static_cast<const bool*>(values.scalar)) ? 1 : 0;
         const uint64_t* vw = v ? v->data() : &one_word;
         const uint64_t vs = v ? v->stride_bytes() / 8 : 0;
+        // A run of columns of an untransposed target: whole words at a time (a value row copied
+        // with shifts, or one value filled), not a bit at a time (v[:] = 1 of 4M bools 14 ms,
+        // NumPy 0.2; round 27).
+        if (!paired && !t && (col_run || is_run(cols))) {
+            const uint64_t c0 = col_run ? run_start : cols[0];
+            for (uint64_t rr = 0; rr < nr; ++rr) {
+                uint64_t* row = w + rp[rr] * ss;
+                const uint64_t vi = as_column ? 0 : (vr == 1 ? 0 : rr);
+                const uint64_t* src = vw + vi * vs;
+                if (!as_column && vc == nc && nc > 1) {
+                    copy_bit_run(row, c0, src, nc);
+                } else {
+                    const uint64_t vj = as_column ? (vc == 1 ? 0 : rr) : 0;
+                    fill_bit_run(row, c0, nc, bit_of(src, vj));
+                }
+            }
+            return true;
+        }
         const auto put = [&](uint64_t i, uint64_t j, uint64_t rr, uint64_t cc) {
             const auto [vi, vj] = vpos(rr, cc);
             const bool x = bit_of(vw + vi * vs, vj);
@@ -541,13 +602,14 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             if (distinct) ParallelBlocks(count, 1, body);
             else body(0, count);
         } else {
-            const bool contiguous = !t && is_run(cols);
+            const bool contiguous = !t && (listless || is_run(cols));
+            const uint64_t c0 = listless ? run_start : cols[0];
             const bool row_values = !as_column && vc == nc && nc > 1;
             const bool one_per_row = as_column || vc == 1;
             const auto body = [&](size_t r0, size_t r1) {
                 for (size_t rr = r0; rr < r1; ++rr) {
                     if (contiguous) {  // a row of the value copied, or one value filled
-                        T* s = base + rp[rr] * bc + cp[0];
+                        T* s = base + rp[rr] * bc + c0;
                         if (row_values) std::memcpy(s, &at(rr, 0), nc * sizeof(T));
                         else if (one_per_row) std::fill(s, s + nc, at(rr, 0));
                         else
@@ -718,6 +780,16 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
     visit_dtype(a.get_data_type(), [&](auto tag) {
         debug_trace::set_last("scatter_dense");
         done = scatter_t<typename decltype(tag)::type>(a, rows, cols, paired, values);
+    });
+    return done;
+}
+
+bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values) {
+    if (col_count == 0) return scatter_dense(a, rows, Positions(), false, values);
+    bool done = false;
+    visit_dtype(a.get_data_type(), [&](auto tag) {
+        debug_trace::set_last("scatter_dense");
+        done = scatter_t<typename decltype(tag)::type>(a, rows, Positions(), false, values, col_start, col_count);
     });
     return done;
 }

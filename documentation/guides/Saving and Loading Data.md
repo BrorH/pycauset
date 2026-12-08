@@ -48,6 +48,8 @@ Supported formats are `.pycauset`, `.npy`, and `.npz`, in any direction. `npz_ke
 selects a named array inside an archive (defaults to the alphabetically first key).
 A `.pycauset` file holding a causal set is not an array: converting it to `.npy` / `.npz`
 raises `TypeError`; write its causal matrix, `pc.save_npy(pc.load("c.pycauset").C, "C.npy")`.
+A `.npy` / `.npz` file holds NumPy dtypes: `complex_float16`, which NumPy does not have, is
+written as `complex64` and reads back as `complex_float32` (`.pycauset` keeps it).
 
 ## Where files go
 

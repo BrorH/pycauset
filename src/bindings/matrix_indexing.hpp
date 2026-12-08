@@ -509,9 +509,9 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             const Wire* src = static_cast<const Wire*>(converted.ptr);  // C-ordered (c_style)
             std::shared_ptr<DenseMatrix<T>> m;
             if constexpr (std::is_same_v<T, bool>) {
+                // Packed 64 at a time (set() per bit: a 500 x 2000 value 11 ms, NumPy's write 0.06).
                 m = std::make_shared<DenseMatrix<T>>(rows, cols);
-                for (uint64_t i = 0; i < rows; ++i)
-                    for (uint64_t j = 0; j < cols; ++j) m->set(i, j, src[i * cols + j]);
+                pack_bools(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->data(), m->stride_bytes() / 8);
             } else {
                 // Straight into new storage (set() per element was a copy-on-write check and a
                 // storage-version bump each, 13 ns).
@@ -594,12 +594,13 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
 // target is 1-D then).
 template <typename T>
 inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset::Positions cols, bool paired, bool row_scalar,
-                         bool col_scalar, const py::object& value) {
+                         bool col_scalar, const py::object& value, uint64_t col_start = 0, uint64_t col_run = 0) {
+    const uint64_t ncols = col_run ? col_run : cols.size();  // col_run: the columns col_start ... (no list)
     AssignmentValue<T> vinfo = normalize_assignment_value<T>(value);
     // NumPy's target shape drops an integer axis: A[:, 0] and A[[0, 1], 1] are 1-D. A 1-D value
     // (or a (1, n) one) fills it along that axis; an (n, 1) value does not broadcast into (n,).
     if (!vinfo.is_scalar && row_scalar != col_scalar) {
-        const uint64_t target = row_scalar ? cols.size() : rows.size();
+        const uint64_t target = row_scalar ? ncols : rows.size();
         if (vinfo.ndim == 2 && vinfo.rows != 1) {
             throw py::value_error("could not broadcast input array from shape (" + std::to_string(vinfo.rows) + "," +
                                   std::to_string(vinfo.cols) + ") into shape (" + std::to_string(target) + ",)");
@@ -611,13 +612,15 @@ inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset
         }
     }
     const uint64_t out_r = paired ? 1 : rows.size();
-    const uint64_t out_c = paired ? paired_length(rows.size(), cols.size()) : cols.size();
+    const uint64_t out_c = paired ? paired_length(rows.size(), cols.size()) : ncols;
     if (!can_broadcast_to(out_r, out_c, vinfo)) throw py::value_error("Right-hand side cannot broadcast to the indexed slice");
     pycauset::ScatterValues values;
     values.matrix = vinfo.is_scalar ? nullptr : vinfo.mat.get();
     values.scalar = vinfo.is_scalar ? static_cast<const void*>(&vinfo.scalar) : nullptr;
     values.as_column = vinfo.as_column;
-    if (!pycauset::scatter_dense(mat, rows, cols, paired, values))  // the GIL held: Gather.hpp
+    const bool done = col_run ? pycauset::scatter_dense_run(mat, rows, col_start, col_run, values)
+                              : pycauset::scatter_dense(mat, rows, cols, paired, values);  // the GIL held: Gather.hpp
+    if (!done)
         throw std::logic_error("scatter_dense did not write a dense matrix");
 }
 
@@ -625,6 +628,14 @@ template <typename T>
 inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const py::object& value) {  // not both scalar
     const SliceInfo& r = parsed.rows;
     const SliceInfo& c = parsed.cols;
+    // Unit-step columns go as a run, without a list of their positions (a long row's write built
+    // and checked a list of every column: v[:] = 1 of 4M int8 elements 40x NumPy; round 27).
+    if (!c.is_scalar && !c.is_array && c.step == 1 && c.length > 0 && !r.is_array) {
+        const auto rows = slice_positions(r);
+        dense_assign(mat, rows, pycauset::Positions(), false, r.is_scalar, false, value, static_cast<uint64_t>(c.start),
+                     c.length);
+        return;
+    }
     const auto rows = slice_positions(r), cols = slice_positions(c);
     dense_assign(mat, rows, cols, r.is_array && c.is_array, r.is_scalar, c.is_scalar, value);
 }
@@ -796,6 +807,59 @@ inline void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::objec
 // or has one entry per target element.
 inline void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
 
+// The typed form of the write below, for a value of one element per target (or one for all) in
+// the class's own element type: a Python scalar (the element rules, once), or an array already
+// cast to the class's dtype (read through its bytes). Each element went through a Python object
+// twice (element_get for the old value, element_set): `S[0:500, 1000:2000] = 0.5` took 66 ms,
+// NumPy 0.23 ms (VERIFY 345). All or nothing as there: a class that can check a value without
+// writing it (Symmetric's check) checks every one first; the others get their old values back.
+// False (nothing written) for the cases the general loop keeps: Python lists, half types.
+inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pair<uint64_t, uint64_t>>& targets,
+                                      const py::tuple& shape, const py::array& values, bool python_value) {
+    if (python_value && values.ndim() != 0) return false;
+    bool done = false;
+    fold_value_view_for_write(mat);
+    pycauset::visit_matrix(mat, [&](auto& typed) {
+        using M = std::decay_t<decltype(typed)>;
+        using E = element_of_t<M>;
+        constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
+                                std::is_same_v<E, std::complex<double>>;
+        if constexpr (kPlain && requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
+            py::array src;
+            E one{};
+            const E* vals = &one;
+            size_t step = 0;
+            if (python_value) {
+                one = element_from_py<M>(values.attr("item")());
+            } else {
+                if (values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) return;
+                py::module_ np = py::module_::import("numpy");
+                src = np.attr("ascontiguousarray")(np.attr("broadcast_to")(values, shape));
+                if (static_cast<size_t>(src.size()) != targets.size()) return;
+                vals = static_cast<const E*>(src.data());
+                step = 1;
+            }
+            const size_t n = targets.size();
+            if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
+                for (size_t k = 0; k < n; ++k) typed.check(targets[k].first, targets[k].second, vals[k * step]);
+                for (size_t k = 0; k < n; ++k) typed.set(targets[k].first, targets[k].second, vals[k * step]);
+            } else {
+                std::vector<E> old(n);
+                for (size_t k = 0; k < n; ++k) old[k] = typed.get(targets[k].first, targets[k].second);
+                size_t k = 0;
+                try {
+                    for (; k < n; ++k) typed.set(targets[k].first, targets[k].second, vals[k * step]);
+                } catch (...) {
+                    for (size_t r = 0; r < k; ++r) typed.set(targets[r].first, targets[r].second, old[r]);
+                    throw;
+                }
+            }
+            done = true;
+        }
+    });
+    return done;
+}
+
 inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, const py::object& value) {
     const auto rows = slice_positions(parsed.rows);
     const auto cols = slice_positions(parsed.cols);
@@ -835,6 +899,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
             }
         });
     }
+    if (!targets.empty() && setitem_elementwise_typed(mat, targets, shape, values, python_value)) return;
     // NumPy's broadcast (its ValueError when the shapes do not fit), in the selection's order.
     py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
     const size_t nvals = py::len(flat);

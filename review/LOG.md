@@ -4803,3 +4803,15 @@ finds them without a change.
   a fold came back dense, nan off the diagonal. Both checked against the round 27 build.
 - ~5,500 random chains plus 1,500 targeted big-integer products found nothing else: the
   2**62-2**64 class that crashed in round 26 is clean.
+
+### Round 27 tester B (mutation, I/O, speed): no wrong values; slice writes (VERIFY 342-345)
+- 1,600 random mutation and I/O programs against NumPy found no wrong value and no crash.
+- Speed: `v[0:n] = array` built a position list per element (60x NumPy), bool vectors and
+  bool blocks packed bit by bit (300-500x). A unit-step column run into an untransposed dense
+  target now goes a row run at a time, words for bits: within 1.5-4x NumPy. Checked with
+  4,000 random writes (dtypes, offsets, scalars, arrays, broadcasting) against NumPy: no mismatch.
+- Tried, and dropped: lending a vector's storage to its 1 x n row for the write. It changed no
+  timing (the cost was the position lists), and while it was lent a value's `__float__` could
+  have read the vector with no storage.
+- Block writes into the packed structured classes (345) went element by element
+  through Python objects (150-370x NumPy): now typed, 5-6x faster, ~30x NumPy left.

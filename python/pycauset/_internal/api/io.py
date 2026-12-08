@@ -352,7 +352,8 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     allow_huge : bool
         Skip the export's size guard.
     dtype : NumPy dtype or None
-        The array's dtype in the file.
+        The array's dtype in the file. NumPy has no `complex_float16`: such an object is
+        written as complex64 (and `load_npy` reads it back as `complex_float32`).
 
     Returns
     -------

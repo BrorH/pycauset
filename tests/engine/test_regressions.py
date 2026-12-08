@@ -13426,3 +13426,83 @@ def test_a_scaled_identity_written_out_by_a_fold_keeps_its_structural_zeros(dt):
     assert x[0, 1] == 0 and np.all(e[~np.eye(3, dtype=bool)] == 0)
     assert np.all(np.isinf(e.real[np.eye(3, dtype=bool)]))
     assert type((pc.identity(3, dtype=dt) * 2.0) * 3).__name__ in ("DiagonalMatrix", "IdentityMatrix")
+
+
+@pytest.mark.timed
+def test_slice_writes_into_vectors_and_bool_matrices_run_at_storage_speed():
+    # VERIFY 342 / 343: v[0:n] = array went through a position list per element (int8, n = 1M:
+    # 2.1 ms, NumPy 0.035 ms); a bool vector or a block of a bool matrix packed bit by bit
+    # (11 ms / 18 ms). A contiguous run is now copied a row run at a time (words for bits).
+    import time
+
+    def best(f):
+        times = []
+        for _ in range(7):
+            t = time.perf_counter()
+            f()
+            times.append(time.perf_counter() - t)
+        return min(times)
+
+    n = 4_000_000
+    rng = np.random.default_rng(3)
+    for dt in ("int8", "bool", "float64"):
+        src = (rng.random(n) < 0.5) if dt == "bool" else rng.integers(-100, 100, n).astype(dt)
+        v, ref = pc.zeros(n, dtype=dt), np.zeros(n, dtype=dt)
+        v[3:n - 5] = src[3:n - 5]
+        ref[3:n - 5] = src[3:n - 5]
+        np.testing.assert_array_equal(np.asarray(v), ref)
+        mine = best(lambda: v.__setitem__(slice(0, n), src))
+        theirs = best(lambda: ref.__setitem__(slice(0, n), src))
+        assert mine < 20 * theirs + 2e-3, (dt, mine, theirs)  # 60-300x NumPy before
+
+    m, ref = pc.zeros((2000, 2000), dtype="bool"), np.zeros((2000, 2000), bool)
+    block = rng.random((1500, 1337)) < 0.5
+    m[7:1507, 13:1350] = block
+    ref[7:1507, 13:1350] = block
+    m[100, 5:70] = True
+    ref[100, 5:70] = True
+    np.testing.assert_array_equal(np.asarray(m), ref)
+    mine = best(lambda: m.__setitem__((slice(7, 1507), slice(13, 1350)), block))
+    theirs = best(lambda: ref.__setitem__((slice(7, 1507), slice(13, 1350)), block))
+    assert mine < 20 * theirs + 2e-3, (mine, theirs)
+
+
+def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
+    # VERIFY 344: documented (NumPy has no complex32); the values survive.
+    a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
+    pc.save_npy(a, tmp_path / "a.npy")
+    assert np.load(tmp_path / "a.npy").dtype == np.complex64
+    b = pc.load_npy(tmp_path / "a.npy")
+    assert b.dtype == "complex_float32"
+    np.testing.assert_array_equal(to_np(b), to_np(a).astype(np.complex64))
+
+
+@pytest.mark.timed
+def test_block_writes_into_packed_structured_matrices_do_not_go_through_python_objects():
+    # VERIFY 345: S[0:500, 1000:2000] = 0.5 took 66 ms (NumPy 0.23 ms): every element was read
+    # into a Python object (its old value, for all-or-nothing) and written from one. The value
+    # now converts once and is written typed; all or nothing still holds.
+    import time
+
+    n = 2000
+    s = pc.SymmetricMatrix(n, dtype="float64")
+    block = np.arange(500 * 1000, dtype=np.float64).reshape(500, 1000)
+    s[0:500, 1000:2000] = block
+    np.testing.assert_array_equal(to_np(s[1000:2000, 0:500]), block.T)  # the mirror
+    start = time.perf_counter()
+    s[0:500, 1000:2000] = 0.5
+    s[0:500, 1000:2000] = block
+    t = pc.TriangularMatrix(n, dtype="float32", has_diagonal=True)
+    t[0:500, 1000:2000] = block
+    assert time.perf_counter() - start < 0.1  # 66 ms each before, about 12 ms now
+    assert t[499, 1999] == block[499, 999] and t[1000, 0] == 0
+
+    a = pc.AntiSymmetricMatrix(4, dtype="int32")
+    a[0, 1:4] = [1, 2, 3]
+    with pytest.raises(ValueError):
+        a[0:2, 0:2] = np.ones((2, 2))  # a nonzero diagonal: nothing written
+    np.testing.assert_array_equal(to_np(a)[0], [0, 1, 2, 3])
+    tri = pc.TriangularMatrix(4, dtype="int64", has_diagonal=True)
+    with pytest.raises(ValueError):
+        tri[0:2, 0:2] = np.array([[1, 2], [3, 4]])  # (1, 0) is below: nothing written
+    assert not np.any(to_np(tri))

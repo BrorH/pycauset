@@ -116,5 +116,8 @@ struct ScatterValues {
 // loop can run unlocked: a writer of the source meanwhile copies first (the gather's pin is a
 // second owner).
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values);
+// The same for a grid whose columns are the run col_start ... col_start + col_count - 1: no list
+// of the columns (v[:] = 1 of 4M elements built and checked 32 MB of positions: 40x NumPy).
+bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values);
 
 }  // namespace pycauset
