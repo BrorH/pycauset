@@ -4839,3 +4839,13 @@ finds them without a change.
   columns (351: 0.75 s -> 0.8 ms at n = 8000, the product stays lazy); huge sprinkles raise the
   documented MemoryError (352); two error messages (353).
 - Round 28 overall: not clean (tester A's 346-350); B's half found no wrong value.
+
+### Own integer sweep after round 28 (VERIFY 354)
+- Every integer dtype pair (bool, int8..int64, uint8..uint64) with identities (square,
+  rectangular, factors up to 2**62) and extreme operand values, matrix and vector, both sides:
+  23,000 products against exact Python integers (scratchpad `isweep/sweep.py`). No wrong value,
+  no dtype narrower than NumPy's. Found: a dropped row or column still decided the dtype or
+  raised for every integer pair but uint64 / signed (354); fixed for all.
+- Tried and dropped: an element pre-pass for scalar operations (their range is the operand's
+  exact extremes, so it never differs) and a vector-side kept-part reduction (the vector path
+  already multiplies by the plain identity first).

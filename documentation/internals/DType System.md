@@ -188,9 +188,10 @@ Overflow behavior depends on the operation class:
   result is computed exactly in the operands' 64-bit family (int64 for signed operands, uint64
   for unsigned ones) and raises `OverflowError` if an element does not fit (so two int64
   matrices whose sum reaches 2^63 raise, although uint64 would hold it). Unsigned operands
-  whose range needs a sign compute in int64; when that range also passes int64, the elements
-  decide: int64 if they fit it, uint64 if all are non-negative (`uint64 [2**63 + 1, 0] - [1, 0]`
-  is uint64; it raised). So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
+  whose range needs a sign compute in int64; in an element-wise or scalar operation whose range
+  also passes int64, the elements decide: int64 if they fit it, uint64 if all are non-negative
+  (`uint64 [2**63 + 1, 0] - [1, 0]` is uint64; it raised). A matrix product keeps the range
+  rule. So int8 values up to 100 add into int16 where NumPy wraps; the dtype depends on the
   values, not only the input dtypes. bool + bool counts into int8 (§2, rule 6).
   With a scalar the same rule reads the scalar's value: `int8 A * 3` stays int8 when A's values
   allow (an O(1) factor view), `int8 A + 300` is int16 (NumPy raises for a Python int outside

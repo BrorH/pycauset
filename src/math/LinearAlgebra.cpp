@@ -3153,15 +3153,13 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                (m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated());
     };
     if (rect_identity(a) || rect_identity(b)) {
-        // uint64 with a signed integer has no matmul dtype: the product widens both operands from
-        // their value bounds first (matmul_now), and the widened identity comes back here
-        // ((2 * identity((2, 3), int16)) @ uint64 raised the dtype rule's ValueError; round 25).
         // Only the part of the other operand that meets the identity's diagonal is in the result:
-        // the rows (columns) past it are dropped, and their values must not decide the dtype or
-        // raise (uint64 [[2**62 + 3, 2**64 - 3]] @ (2 * identity((2, 1), int32)) raised
-        // OverflowError for the dropped 2**64 - 3; round 28). That part times the square identity
-        // of the same factor; without a bulk reader for it, the whole product as before.
-        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) {
+        // the rows (columns) past it are dropped, and for integers their values must not decide
+        // the dtype or raise (uint64 [[2**62 + 3, 2**64 - 3]] @ (2 * identity((2, 1), int32))
+        // raised OverflowError for the dropped 2**64 - 3; so did a dropped -2**63 beside a kept
+        // value past int64; round 28). That part times the square identity of the same factor.
+        if (is_integer_or_bit(a.get_data_type()) && is_integer_or_bit(b.get_data_type()) &&
+            (rect_identity(a) ? b : a).get_structure() != Structure::IDENTITY) {
             const bool left = rect_identity(a);
             const MatrixBase& id = left ? a : b;
             const MatrixBase& other = left ? b : a;
@@ -3177,8 +3175,11 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                     return left ? dispatch_matmul(*sq, *part, std::move(saveas)) : dispatch_matmul(*part, *sq, std::move(saveas));
                 }
             }
-            return matmul_now(a, b, std::move(saveas));
         }
+        // uint64 with a signed integer has no matmul dtype: the product widens both operands from
+        // their value bounds first (matmul_now), and the widened identity comes back here
+        // ((2 * identity((2, 3), int16)) @ uint64 raised the dtype rule's ValueError; round 25).
+        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) return matmul_now(a, b, std::move(saveas));
         // Two identities: s t (I @ J), the plain product (an identity, or the diagonal of k ones)
         // scaled once. Moving the factor to the other identity made it a scaled rectangular
         // identity in turn, and the product called itself until the stack ran out ((2 *

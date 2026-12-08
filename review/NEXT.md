@@ -19,13 +19,17 @@ only when memory is short *now*, and the four cases pass again on that build. Te
 23-26 each found wrong values in core cells (all fixed: rows 301-303, 318-322, 325-329,
 332-334; 332 a segfault), so the clean-round count is still 0 of 2. Round 26's linear-algebra
 tester (B) found no wrong value at all; its fuzzer (A) found three, two of them regressions
-from this session's own new speed routes. Round 27 (a fuzzer and a mutation / in-place / I/O
-tester) ran on 83338d7: see LOG.md for its outcome.
+from this session's own new speed routes. Round 27 (83338d7): the fuzzer found two
+regressions (340, 341), the mutation / I/O tester no wrong value (slow slice writes, 342-345,
+made fast). Round 28 (179de9d): the fuzzer found five integer / identity findings (346-350; 346,
+347 caused by the 340 fix), the causal-set tester no wrong value (351-353: lazy C @ C element
+reads, huge-sprinkle errors). All fixed with tests. Round 29 (f5e3b3a: a fuzzer, and a threads /
+file-backed / object-lifetime tester) ran next: see LOG.md.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-331. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
+rows 313-353. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
@@ -45,7 +49,9 @@ rows 313-331. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`; tonight's
    fuzzer brief added a "concentrate on" list (windows of scaled views; mixed int / float /
    complex products with a factor on either side; uint64 with signed; half / single ranges).
-   New seeds each round (26 used 2600-2799). List every open row as known.
+   New seeds each round (29 used 3200-3399). List every open row as known. The wrong values
+   now come almost only from integer dtype corners (uint64 with signed / bool, identities,
+   value bounds past 64 bits): a change there gets a sweep over every int dtype pair first.
 2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then
    `PYCAUSET_LONG=1 python -m pytest tests/scale/test_memory_safety.py -v -s`; then
    `benchmarks/out_of_core.py --n 2000000`; and a file-backed dgemm timed at level 0 vs the
@@ -53,7 +59,7 @@ rows 313-331. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
    `DiscardVirtualMemory`).
 3. **Open rows**: 305 (float16 x complex scalar: the maintainer's), 311 (`matrix_power` dtypes
    by route), 284 (zero signs), 323 (complex infinity: not R1, R1.md §8), 314 (deferred: cast
-   views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar).
+   views), speed leads 277, 280 (`x @ A` integer), 330, 331 (all under the 10x bar), 345 (structured block writes ~18x).
 4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`.
 
 ## 4. Notes for either machine

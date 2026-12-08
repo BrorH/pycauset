@@ -13608,3 +13608,18 @@ def test_compute_k_and_list_operand_errors_name_what_is_wrong():
         pc.compute_k(pc.matrix(np.zeros((3, 3), bool)), 2.0)
     with pytest.raises(TypeError, match="bitwise operators"):
         pc.causal_matrix(3) & [[True] * 3] * 3
+
+
+def test_an_integer_product_with_a_rectangular_identity_ignores_every_dropped_value():
+    # VERIFY 354: 348's rule held only for uint64 with a signed integer. X int64 @ -identity((3, 2))
+    # raised OverflowError for the dropped column's -2**63 (the kept part is [[0, 2**63], ...] in
+    # uint64), and (2 * identity((2, 3), uint16)) @ uint64 for a dropped 2**64 - 1 (round 28 sweep).
+    x = np.array([[0, -2**63, 5], [-1, -2**63, 6], [-1, -2**63 + 1, -2**63]], dtype=np.int64)
+    r = pc.matrix(x) @ (pc.identity([3, 2], dtype="int64") * -1)
+    assert r.dtype == "uint64"
+    assert to_np(r).tolist() == [[0, 2**63], [1, 2**63], [1, 2**63 - 1]]
+    u = np.array([[1, 2, 3], [4, 5, 6], [2**64 - 1, 1, 0]], dtype=np.uint64)
+    r = (pc.identity([2, 3], dtype="uint16") * 2) @ pc.matrix(u)
+    assert r.dtype == "uint64" and to_np(r).tolist() == [[2, 4, 6], [8, 10, 12]]
+    with pytest.raises(OverflowError):  # a kept value past 64 bits still raises
+        (pc.identity([3, 2], dtype="uint16") * 2) @ pc.matrix(u[[2, 0], :].copy())

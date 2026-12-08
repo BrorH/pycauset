@@ -29,9 +29,10 @@ print((small + small).dtype)   # int8
 * **Past 64 bits** the result is computed exactly in `int64` or `uint64`, and an element that does
   not fit raises `OverflowError`: `int64` when the range needs a sign, `uint64` when it is
   non-negative past `int64` (`int64 [5, 7] + 2**63` is `uint64`), otherwise NumPy's type's family.
-  A range that needs a sign *and* passes `int64` fits neither: the elements decide, `int64` when
-  they fit it, `uint64` when they are all non-negative (`uint64 [2**63 + 1, 0] - [1, 0]` is
-  `uint64 [2**63, 0]`). A
+  In an element-wise or scalar operation, a range that needs a sign *and* passes `int64` fits
+  neither: the elements decide, `int64` when they fit it, `uint64` when they are all
+  non-negative (`uint64 [2**63 + 1, 0] - [1, 0]` is `uint64 [2**63, 0]`). A matrix product keeps the range rule (its sums are not checked
+  first). A
   matrix product of two negative operands stays `int64` (converting them would wrap). A range that only *might* pass 64 bits does not refuse the
   computation: only an actual element does.
 * PyCauset never makes your data narrower: a result is never a smaller type than NumPy would give.
