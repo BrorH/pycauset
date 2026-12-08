@@ -13563,3 +13563,48 @@ def test_uint64_minus_uint64_whose_range_needs_a_sign_and_passes_int64_uses_the_
     assert small.dtype == "int64" and to_np(small).tolist() == [4, 0]  # the range rule, as before
     m = pc.matrix(np.array([[2**63 + 1, 7]], dtype=np.uint64)) - pc.identity(2, dtype="uint64")[0:1, 0:2]
     assert m.dtype == "uint64" and to_np(m).tolist() == [[2**63, 7]]
+
+
+def test_an_element_or_small_window_of_a_lazy_integer_product_reads_a_row_and_a_column():
+    # VERIFY 351: (C @ C)[0, n - 1] computed the whole product (n = 8000: 1.6 s; the row times
+    # the column 0.15 ms). The product stays lazy; values are the whole product's.
+    n = 300
+    c = pc.causet(n=n, seed=1).C
+    a = to_np(c).astype(np.int64)
+    r = a @ a
+    lazy = pc._native._get_lazy()  # PYCAUSET_LAZY=0: every product computed; values checked either way
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for f, t in ((1, False), (1, True), (3, False), (-2, True)):
+            p = c @ c if f == 1 else (c @ c) * f
+            if t:
+                p = p.T
+            ref = (r * f).T if t else r * f
+            assert p.is_lazy or not lazy
+            assert all(p[i, j] == ref[i, j] for i in range(0, n, 37) for j in range(0, n, 41))
+            w = p[3:40, 100:180]
+            assert w.dtype == p.dtype and np.array_equal(to_np(w), ref[3:40, 100:180])
+            assert p.is_lazy or not lazy
+            np.testing.assert_array_equal(to_np(p), ref)
+        p = c @ c
+        assert [p[i, i + 5] for i in range(100)] == [r[i, i + 5] for i in range(100)]
+        assert not p.is_lazy  # after 64 element reads the product is computed
+
+
+def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory_error():
+    # VERIFY 352: n = 2**60 said "vector::_M_default_append", n = 2**64 named the internal binding
+    # (TypeError), density 1e20 NumPy's "lam value too large".
+    for kw in ({"n": 2**60}, {"n": 2**64}, {"density": 1e19}, {"density": 1e20}):
+        with pytest.raises(MemoryError, match="bytes of RAM for the coordinates"):
+            pc.causet(seed=1, **kw)
+    with pytest.raises(ValueError, match="too big"):
+        pc.causal_matrix(2**62, populate=False)
+
+
+def test_compute_k_and_list_operand_errors_name_what_is_wrong():
+    # VERIFY 353: compute_k of a dense bool matrix said "expects ... dtype bool, got bool"; C & a
+    # list was called a "comparison".
+    with pytest.raises(TypeError, match="another class"):
+        pc.compute_k(pc.matrix(np.zeros((3, 3), bool)), 2.0)
+    with pytest.raises(TypeError, match="bitwise operators"):
+        pc.causal_matrix(3) & [[True] * 3] * 3

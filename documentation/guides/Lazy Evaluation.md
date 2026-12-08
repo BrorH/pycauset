@@ -66,6 +66,11 @@ Some operations never need the elements:
 * The same holds for views of a product and for products nested in a chain: `(2 * (A @ B)).T @ x`
   is `B.T @ (A.T @ (2 * x))`, at any depth. (An integer multiple of `C @ C`, `3 * (C @ C)`, is
   computed: its dtype depends on the exact largest count.)
+* An element `P[i, j]` or a small window `P[a:b, c:d]` of an integer product (the path counts
+  `(C @ C)[x, y]`, an interval's size) is row `i` of `A` against column `j` of `B`, the value
+  the whole product holds (integer sums are exact in any order), and `P` stays lazy. After 64
+  such element reads of the same product it is computed. A float product computes the whole
+  product for its first read (a sum in another order can differ in the last bit).
 * `pc.matrix_power(A, k) @ x` (float or complex `A`) is k matrix-vector products: the power is
   built from products, so it is kept the same way. (`matrix_power(C, k)` of a causal matrix is
   computed: its integer dtype depends on the exact counts.)

@@ -882,6 +882,12 @@ std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBas
     // C) and divided by a = 0.
     const auto* C = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&c);
     if (C == nullptr) {
+        // The class is named when the dtype is right: "expects ... dtype bool, got bool" for a
+        // dense bool matrix or a window of C (round 28).
+        if (c.get_data_type() == pycauset::DataType::BIT)
+            throw pycauset::dtype_error("compute_k: expects a causal matrix (TriangularMatrix of dtype bool), got a bool "
+                                        "matrix of another class (a dense matrix, or a window of C); "
+                                        "pc.causal_matrix(...) makes one");
         throw pycauset::dtype_error("compute_k: expects a causal matrix (TriangularMatrix of dtype bool), got " +
                                     std::string(pycauset::dtype_name(c.get_data_type())));
     }

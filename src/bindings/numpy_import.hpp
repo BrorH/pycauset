@@ -331,7 +331,8 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
     // A list or tuple is no operand (as for + and *), and it is said: `v == [1, 2, 3]` fell back to
     // Python's identity test, one False where NumPy compares element-wise (VERIFY 170).
     if (py::isinstance<py::list>(other) || py::isinstance<py::tuple>(other))
-        throw py::type_error("comparison with a list or tuple: operators take PyCauset objects, NumPy arrays and scalars; "
+        throw py::type_error("a list or tuple operand: comparisons and bitwise operators take PyCauset objects, NumPy "
+                             "arrays and scalars; "
                              "convert it first (pc.asarray(...) or np.asarray(...))");
     PyObject* p = other.ptr();
     py::module_ np = py::module_::import("numpy");

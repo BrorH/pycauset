@@ -54,6 +54,18 @@
 using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
 
+namespace pycauset_bindings::indexing {
+bool pending_product_read_allowed(const void* storage) {
+    thread_local const void* last = nullptr;
+    thread_local int reads = 0;
+    if (last != storage) {
+        last = storage;
+        reads = 0;
+    }
+    return ++reads <= 64;
+}
+}  // namespace pycauset_bindings::indexing
+
 namespace {
 
 using namespace pycauset_bindings::indexing;  // matrix_indexing.hpp
@@ -280,6 +292,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
 // (`M[i]`, `for row in M`) take the bound method.
 namespace fast = pycauset_bindings::fast_subscript;
 
+
 template <class B>
 fast::GenericSlots g_matrix_slots;
 
@@ -291,7 +304,9 @@ PyObject* matrix_subscript(PyObject* self, PyObject* key) noexcept {
             const MatrixBase& mat = *typed;
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
-                case fast::Key::Index: return element_get(mat, i, j).release().ptr();
+                case fast::Key::Index:
+                    if (auto v = ::pycauset_bindings::indexing::pending_product_element(mat, i, j)) return v->release().ptr();
+                    return element_get(mat, i, j).release().ptr();
                 case fast::Key::Error: return nullptr;
                 case fast::Key::Other: break;
             }

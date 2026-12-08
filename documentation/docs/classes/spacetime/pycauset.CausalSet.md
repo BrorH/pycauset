@@ -19,7 +19,8 @@ A `CausalSet` is not itself a matrix: pass `c.C` to the matrix functions (`pc.ei
 `TypeError` saying so).
 
 If a sprinkle needs more memory than the machine can allocate, `MemoryError` gives the bytes the
-coordinates and the causal matrix need.
+coordinates and the causal matrix need; so does an `n` (or a density's expected count) whose
+coordinates are past what a process can address, before anything is allocated.
 
 ## Properties
 

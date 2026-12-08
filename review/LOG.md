@@ -4829,3 +4829,13 @@ finds them without a change.
   this session; 348, 350 older), fixed, each with a test failing on the round 28 build.
 - Round 28 is not clean. Writes into the structured classes, half / single ranges, all 225
   dtype pairs for `@` and the high-integer sweeps found nothing else.
+
+### Round 28, tester B (causal-set API and bit operations, seeds 3100-3199): no wrong values (351-353)
+- Sprinkling (d = 2..12) against coordinate oracles, every CausalSet query, the synthetic
+  orders, save / load (7,371 corrupted files rejected cleanly, the rest identical), every bit
+  operation over word boundaries, products and powers against Python big integers: no wrong
+  value, dtype or crash.
+- Fixed: an element or small window of a lazy integer product reads only A's rows and B's
+  columns (351: 0.75 s -> 0.8 ms at n = 8000, the product stays lazy); huge sprinkles raise the
+  documented MemoryError (352); two error messages (353).
+- Round 28 overall: not clean (tester A's 346-350); B's half found no wrong value.

@@ -1200,6 +1200,48 @@ inline ParsedIndex mask_parsed(const pycauset::MaskPositions& pos) {
     return p;
 }
 
+// Rows `rows`, columns [c0, c0 + width) of a pending integer product (A @ B, its factor and
+// transpose included), from those rows of A and columns of B alone: an element or a small window
+// of a lazy C @ C computed the whole product first ((C @ C)[0, n - 1] at n = 8000: 1.6 s, the
+// row times the column 0.15 ms; round 28). Integers only: their sums are exact in any order, so
+// the value is the one the whole product holds (a float sum's order could change the last bit).
+// Null when this does not apply (then the whole product is computed, as before).
+inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows,
+                                                         uint64_t c0, uint64_t width) {
+    const DataType dt = mat.get_data_type();
+    const auto mp = mat.shared_mapper();
+    if (!is_int_dtype(dt) || !mp || !mp->is_pending()) return nullptr;
+    if (static_cast<long double>(rows.size()) * width * 4 > static_cast<long double>(mat.rows()) * mat.cols()) return nullptr;
+    const auto pv = pycauset::pending_product_view(mat);
+    if (!pv || !pycauset::scalar::is_exact_int_factor(pv->factor)) return nullptr;
+    auto l = pycauset::window_copy(*pv->left, rows, 0, pv->left->cols());
+    std::vector<uint64_t> all(pv->right->rows());
+    for (uint64_t i = 0; i < all.size(); ++i) all[i] = i;
+    auto r = pycauset::window_copy(*pv->right, all, c0, width);
+    if (!l || !r) return nullptr;
+    auto p = pycauset::dispatch_matmul(*l, *r);
+    if (pv->factor != std::complex<double>(1.0, 0.0))
+        p = pycauset::scalar_op(*p, pycauset::ScalarOpKind::Mul,
+                                pycauset::ScalarArg::from_int64(static_cast<int64_t>(pv->factor.real())));
+    if (p->get_data_type() != dt) p = pycauset::convert(*p, dt, pycauset::Keep::Dense);
+    return p;
+}
+
+// M[i, j] of a pending integer product: the row times the column (pending_product_window), for
+// the first 64 reads of the same pending product; after that the product is computed, as before
+// (a loop over every element at O(n) each would cost more than computing it once).
+// The count of those reads (per thread, of the last pending storage read): bind_matrix.cpp, as
+// state is not kept in an inline header function (Windows rules).
+bool pending_product_read_allowed(const void* storage);
+
+inline std::optional<py::object> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j) {
+    const auto mp = mat.shared_mapper();
+    if (!mp || !mp->is_pending() || !is_int_dtype(mat.get_data_type())) return std::nullopt;
+    if (!pending_product_read_allowed(mp.get())) return std::nullopt;
+    if (auto p = pending_product_window(mat, {i}, j, 1)) return element_get(*p, 0, 0);
+    return std::nullopt;
+}
+
 inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key) {
     // A 2-D mask: its positions (popcount offsets, count-trailing-zeros), then the 1-D gather of a
     // dense matrix, or the paired element gather of any other class.
@@ -1212,6 +1254,7 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
     // The key is parsed once, here (dense_getitem parsed it again: ~1 us).
     const ParsedIndex parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
     if (parsed.rows.is_scalar && parsed.cols.is_scalar) {
+        if (auto v = pending_product_element(mat, parsed.rows.index, parsed.cols.index)) return *v;
         return element_get(mat, parsed.rows.index, parsed.cols.index);
     }
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
@@ -1224,6 +1267,9 @@ inline py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::o
             // 50:3000] of a causal matrix took 74 ms.
             bool consecutive = !sel.one_d && !sel.cols.empty();
             for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
+            if (consecutive && !sel.rows.empty() && !parsed.rows.is_scalar)
+                if (auto w = pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size()))
+                    return py::cast(std::shared_ptr<MatrixBase>(w.release()));
             if (consecutive && !sel.rows.empty())
                 if (auto w = pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size()))
                     return py::cast(std::shared_ptr<MatrixBase>(w.release()));

@@ -17,6 +17,7 @@ import numbers
 import operator
 import os
 import random
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -215,9 +216,14 @@ class CausalSet:
             n = matrix.rows()  # the order's size (it raised "Must provide either 'n' or 'density'")
         if n is not None:
             self._n = int(n)
+            if matrix is None:
+                self._check_addressable(self._n)
         elif density is not None:
             rng = _np.random.default_rng(self._seed)
             volume = self._spacetime.volume()
+            # A mean past what a process can address: the documented MemoryError, not NumPy's
+            # "lam value too large" or the engine's "vector::_M_default_append" (round 28).
+            self._check_addressable(density * volume)
             self._n = int(rng.poisson(density * volume))
         else:
             raise ValueError("Must provide either 'n' or 'density'.")
@@ -247,14 +253,22 @@ class CausalSet:
             try:
                 self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
             except MemoryError as e:  # it said "bad allocation" (density=1e12: n ~ 5e11)
-                d = self._spacetime.dimension()
-                raise MemoryError(
-                    f"sprinkling {self._n} elements needs {self._n * d * 8:.3g} bytes of RAM for the "
-                    f"coordinates and about {self._n * (self._n - 1) / 16:.3g} bytes for the causal "
-                    f"matrix (one bit per pair), more than this machine could allocate ({e})") from None
+                raise self._memory_error(self._n, f"more than this machine could allocate ({e})") from None
         # The order as made: a write into C afterwards (c.C[i, j] = False) makes it another order,
         # which its seed no longer makes and its coordinates contradict.
         self._made_version = self._matrix._storage_version()
+
+    def _memory_error(self, n, why):
+        d = self._spacetime.dimension()
+        return MemoryError(
+            f"sprinkling {n:.0f} elements needs {n * d * 8:.3g} bytes of RAM for the coordinates and "
+            f"about {n * (n - 1) / 16:.3g} bytes for the causal matrix (one bit per pair), {why}")
+
+    def _check_addressable(self, n):
+        # Coordinates past the largest size a process can address (n = 2**60 in 4-D): no
+        # allocation is attempted.
+        if n * self._spacetime.dimension() * 8 > sys.maxsize:
+            raise self._memory_error(n, "more than a process can address")
 
     @property
     def causal_matrix(self):
