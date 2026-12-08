@@ -5,6 +5,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include <utility>
 #include <vector>
 #include <stdexcept>
 #include <algorithm>
@@ -115,6 +116,32 @@ public:
         T* row_ptr = reinterpret_cast<T*>(base_ptr + row_offset_bytes);
         
         row_ptr[col_index] = value;
+    }
+
+    // set() for n elements, all or nothing: every position and value is checked before the
+    // first write (a nonzero outside the triangle throws set's error), and the storage is made
+    // unique once (a block write: VERIFY 345). Value k is values[k * step] (step 0: one for all).
+    void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
+        const bool t = is_transposed();
+        auto outside = [&](uint64_t i, uint64_t j) { return t ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j); };
+        size_t inside = 0;
+        for (size_t k = 0; k < n; ++k) {
+            const auto [i, j] = targets[k];
+            if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+            if (!outside(i, j)) ++inside;
+            else if (!(values[k * step] == T{}))
+                throw std::invalid_argument(t ? (has_diagonal_ ? "Lower triangular (transposed)" : "Strictly lower triangular (transposed)")
+                                              : (has_diagonal_ ? "Upper triangular" : "Strictly upper triangular"));
+        }
+        if (inside == 0) return;
+        ensure_unique();
+        char* base = static_cast<char*>(require_mapper()->get_data());
+        for (size_t k = 0; k < n; ++k) {
+            auto [i, j] = targets[k];
+            if (outside(i, j)) continue;
+            if (t) std::swap(i, j);
+            reinterpret_cast<T*>(base + get_row_offset(i))[has_diagonal_ ? (j - i) : (j - (i + 1))] = values[k * step];
+        }
     }
 
     void set_element_double(uint64_t i, uint64_t j, double value) override {

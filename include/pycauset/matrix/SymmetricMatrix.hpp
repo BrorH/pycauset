@@ -145,6 +145,29 @@ public:
         *ptr = value;
     }
 
+    // set() for n elements, all or nothing: every position and value is checked before the
+    // first write, and the storage is made unique once (a block write: VERIFY 345). Value k is
+    // values[k * step] (step 0: one value for all).
+    void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
+        for (size_t k = 0; k < n; ++k) {
+            const auto [i, j] = targets[k];
+            if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
+            check(i, j, values[k * step]);
+        }
+        if (n == 0) return;
+        ensure_unique();
+        uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
+        for (size_t k = 0; k < n; ++k) {
+            auto [i, j] = targets[k];
+            T value = values[k * step];
+            if (i > j) {
+                std::swap(i, j);
+                value = mirror(value);
+            }
+            *reinterpret_cast<T*>(base + get_row_offset(i) + (j - i) * sizeof(T)) = value;
+        }
+    }
+
     T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const bool lower = i > j;

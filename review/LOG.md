@@ -4814,4 +4814,5 @@ finds them without a change.
   timing (the cost was the position lists), and while it was lent a value's `__float__` could
   have read the vector with no storage.
 - Block writes into the packed structured classes (345) went element by element
-  through Python objects (150-370x NumPy): now typed, 5-6x faster, ~30x NumPy left.
+  through Python objects (150-370x NumPy): now typed, through `set_many` (checks all, one
+  copy-on-write check, then writes), ~10x faster, ~18x NumPy left.

@@ -812,7 +812,8 @@ inline void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::objec
 // cast to the class's dtype (read through its bytes). Each element went through a Python object
 // twice (element_get for the old value, element_set): `S[0:500, 1000:2000] = 0.5` took 66 ms,
 // NumPy 0.23 ms (VERIFY 345). All or nothing as there: a class that can check a value without
-// writing it (Symmetric's check) checks every one first; the others get their old values back.
+// writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
+// their old values back.
 // False (nothing written) for the cases the general loop keeps: Python lists, half types.
 inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pair<uint64_t, uint64_t>>& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
@@ -840,9 +841,8 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pa
                 step = 1;
             }
             const size_t n = targets.size();
-            if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
-                for (size_t k = 0; k < n; ++k) typed.check(targets[k].first, targets[k].second, vals[k * step]);
-                for (size_t k = 0; k < n; ++k) typed.set(targets[k].first, targets[k].second, vals[k * step]);
+            if constexpr (requires { typed.set_many(targets.data(), n, vals, step); }) {
+                typed.set_many(targets.data(), n, vals, step);  // checks all, then writes
             } else {
                 std::vector<E> old(n);
                 for (size_t k = 0; k < n; ++k) old[k] = typed.get(targets[k].first, targets[k].second);
@@ -873,6 +873,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
         for (uint64_t k = 0; k < len; ++k) targets.emplace_back(rows[rows.size() == 1 ? 0 : k], cols[cols.size() == 1 ? 0 : k]);
         shape = py::make_tuple(len);
     } else {
+        targets.reserve(rows.size() * cols.size());
         for (uint64_t i : rows) for (uint64_t j : cols) targets.emplace_back(i, j);
         if (parsed.rows.is_scalar && parsed.cols.is_scalar) shape = py::make_tuple();
         else if (parsed.rows.is_scalar) shape = py::make_tuple(cols.size());
