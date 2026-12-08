@@ -333,8 +333,9 @@ static void real_cast_rows(const I* x, uint64_t stride, O* z, uint64_t rows, uin
 
 // A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
 // through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
-// int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact; inf and values from 2^64 give 0);
-// a complex value by its real part. The integer kernels compute uint64 in int64, which saturated
+// int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact); inf and values from 2^64 give
+// what NumPy's build gives there: 0 with GCC / Clang (Linux), 2^63 with MSVC (Windows); a complex
+// value by its real part. The integer kernels compute uint64 in int64, which saturated
 // every value from 2^63 (VERIFY 164). Dense: convert() packs the class back.
 static std::unique_ptr<MatrixBase> float_to_uint64(const MatrixBase& a) {
     const bool cplx = is_complex_dtype(a.get_data_type());
@@ -347,7 +348,12 @@ static std::unique_ptr<MatrixBase> float_to_uint64(const MatrixBase& a) {
         constexpr uint64_t top = uint64_t{1} << 63;
         if (x >= two63) {
             const double y = x - two63;
-            return y < two63 ? static_cast<uint64_t>(static_cast<int64_t>(y)) ^ top : 0;
+#ifdef _WIN32
+            constexpr uint64_t past = top;
+#else
+            constexpr uint64_t past = 0;
+#endif
+            return y < two63 ? static_cast<uint64_t>(static_cast<int64_t>(y)) ^ top : past;
         }
         return x > -two63 ? static_cast<uint64_t>(static_cast<int64_t>(x)) : top;
     };

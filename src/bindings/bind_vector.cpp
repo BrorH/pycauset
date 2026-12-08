@@ -393,6 +393,35 @@ inline bool operand_is_2d(const py::object& other) {
     return false;
 }
 
+// NumPy's broadcast check for a vector against another operand, with NumPy's message: the
+// operands' own shapes, (n,) for a vector, not the 1 x n row the engine computes on (it said
+// "shapes (1,6) and (1,5)" for vector(6) + vector(5)). No-op when they broadcast or `other` has
+// no shape (a scalar).
+inline void check_vector_broadcast(const VectorBase& a, const py::object& other, bool reflected) {
+    if (!py::hasattr(other, "shape")) return;
+    std::vector<uint64_t> sb;
+    try {
+        for (const auto& d : py::tuple(other.attr("shape"))) sb.push_back(d.cast<uint64_t>());
+    } catch (const std::exception&) {  // not a shape tuple of sizes: the operation's own checks
+        return;
+    }
+    const std::vector<uint64_t> sa = a.is_transposed() ? std::vector<uint64_t>{1, a.size()} : std::vector<uint64_t>{a.size()};
+    if (sb.empty()) return;  // a 0-d array: a scalar
+    bool ok = true;
+    for (size_t k = 1; k <= std::min(sa.size(), sb.size()); ++k) {
+        const uint64_t x = sa[sa.size() - k], y = sb[sb.size() - k];
+        if (x != y && x != 1 && y != 1) ok = false;
+    }
+    if (ok) return;
+    auto text = [](const std::vector<uint64_t>& v) {
+        std::string t = "(";
+        for (size_t k = 0; k < v.size(); ++k) t += (k ? "," : "") + std::to_string(v[k]);
+        return t + (v.size() == 1 ? ",)" : ")");
+    };
+    const std::string l = text(reflected ? sb : sa), r = text(reflected ? sa : sb);
+    throw py::value_error("operands could not be broadcast together with shapes " + l + " " + r);
+}
+
 // Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
 // result of a vector with it is a row (`v < w.T`, `v & w.T` were (n,); VERIFY 219).
 inline bool other_is_row(const py::object& other) {
@@ -411,6 +440,7 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     } else if (other.is_none()) {
         return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     } else {
+        check_vector_broadcast(a, other, false);
         const auto b = pycauset_bindings::indexing::bitwise_operand(*ra, other);
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
         out = pycauset::bitwise(*ra, *b, op);
@@ -427,6 +457,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
+    check_vector_broadcast(a, other, reflected);
     std::shared_ptr<VectorBase> b;
     if (py::isinstance<VectorBase>(other)) {
         b = other.cast<std::shared_ptr<VectorBase>>();
@@ -470,6 +501,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
+    check_vector_broadcast(v, other, false);
     // A unit vector against a scalar: a fill plus the active bit (no n-element write-out). Python
     // ints past int64 keep huge_int_compare's route.
     if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {

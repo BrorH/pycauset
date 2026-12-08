@@ -421,6 +421,16 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
             if (auto r = structured_mul64(a, op, k, to_signed ? DataType::INT64 : DataType::UINT64, *ra)) return r;
     }
     const uint64_t rows = a.rows(), cols = a.cols();
+    {
+        // `range` comes from the operand's exact range and one scalar, so its ends are results:
+        // past the target's range an element overflows. Raised before the dense copies below
+        // (16 bytes an element: a uint64 diagonal times 2 at n = 8000 took 600 MB, then raised).
+        const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
+        const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                                    : static_cast<int128>(std::numeric_limits<uint64_t>::max());
+        if (rows * cols > 0 && (range.lo < lo || range.hi > hi))
+            throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    }
     const bool ua = a.get_data_type() == DataType::UINT64;
     std::vector<int64_t> x(rows * cols);
     std::unique_ptr<MatrixBase> h;
@@ -1104,7 +1114,19 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     if (is_storage_tier(in)) {
         // uint64 from 2^63 into a float or complex result: read as NumPy converts it (generic path).
         if (in == DataType::UINT64)
-            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) return run_exact(a, target, op, s);
+            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) {
+                // A structured operand: its values in float64 (NumPy converts uint64 so for a float
+                // or complex scalar), class kept, then the float rules (a product keeps the class).
+                // The generic path wrote it dense: a diagonal times 0.5 was n x n.
+                if (a.get_structure() != Structure::DENSE && !a.is_subview() &&
+                    (target == DataType::FLOAT64 || target == DataType::COMPLEX_FLOAT64)) {
+                    auto w = convert(a, DataType::FLOAT64, Keep::Structure);
+                    ScalarArg weak = s;
+                    weak.strong = false;  // a float32 / float16 scalar is exact in float64: the result stays 64-bit
+                    return to_dtype_kept(scalar_op(*w, op, weak), target);
+                }
+                return run_exact(a, target, op, s);
+            }
         held = widened_operand(a, "scalar operation");
     }
     ScalarArg s2 = s;
@@ -1390,7 +1412,9 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         const bool fits = pb && bounded_int_dtype(range_neg(*pb), a.get_data_type()) == a.get_data_type();
         if (const auto ra = fits ? std::optional<IntRange>() : int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
-            if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
+            // -A of int64 -2^63 with every result non-negative: uint64, as A * -1 (it raised).
+            if (!dt || *dt == DataType::UINT64)
+                return checked_int64_scalar(a, ScalarOpKind::RSub, 0, range_neg(*ra).lo < 0, range_neg(*ra));
             if (*dt != a.get_data_type()) {
                 if (auto r = widened_scalar_packed(a, ScalarOpKind::RSub, 0, *dt)) return r;  // -x = 0 - x
                 if (auto r = widened_scalar_dense(a, ScalarOpKind::RSub, 0, *dt)) return r;

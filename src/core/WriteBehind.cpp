@@ -8,6 +8,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -34,6 +35,9 @@ struct View {
     bool writable;  // a shared mapping: dirty pages are written to the file before the release
     size_t keep;    // the resident part: the first `keep` bytes are never released
     size_t want;    // the resident part it was given when mapped: `keep` grows back to it
+    // Bytes the writers reported into this view since a pass last wrote it (write_behind_account):
+    // its share of State::pending, taken off when a pass writes the view or the view goes.
+    std::shared_ptr<std::atomic<uint64_t>> reported = std::make_shared<std::atomic<uint64_t>>(0);
 };
 
 // Allocated once and never freed: the background thread is detached and may still run while
@@ -41,6 +45,17 @@ struct View {
 struct State {
     std::mutex m;  // the view list, and held for a whole pass (unregister waits for it)
     std::vector<View> views;
+    // The writable views' ranges and report counters, for write_behind_account: its own lock, so
+    // a writer reporting its bytes never waits for a pass (which holds `m`).
+    struct Range {
+        const char* b;
+        size_t n;
+        std::shared_ptr<std::atomic<uint64_t>> reported;
+        uint64_t id;  // unique per mapping: a freed file's address range is often the next one's
+    };
+    std::mutex ranges_m;
+    std::vector<Range> ranges;
+    uint64_t next_range_id = 1;  // (ranges_m)
     std::condition_variable wake;
     bool started = false;
     std::mutex throttle_m;
@@ -157,15 +172,24 @@ void update_budget(State& s, MemoryPressure level, uint64_t total) {
 
 // One pass over every registered view, holding the list lock. The bytes the writers reported
 // before it began are written by it; their count over its time is the write speed.
+void take_off_pending(State& s, uint64_t bytes) {
+    uint64_t cur = s.pending.load();
+    while (!s.pending.compare_exchange_weak(cur, cur - std::min(cur, bytes))) {
+    }
+}
+
 void pass_locked(State& s, bool drop = false, bool release = true) {
     const bool resident = s.resident_on.load();
-    const uint64_t reported = s.pending.load();
+    uint64_t reported = 0;
     const auto t0 = std::chrono::steady_clock::now();
-    for (const View& v : s.views) flush_view(v, resident, drop, release);
-    const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    uint64_t cur = s.pending.load();
-    while (!s.pending.compare_exchange_weak(cur, cur - std::min(cur, reported))) {
+    for (const View& v : s.views) {
+        const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
+        flush_view(v, resident, drop, release);
+        v.reported->fetch_sub(r);
+        take_off_pending(s, r);
+        reported += r;
     }
+    const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (reported >= 64 * kMiB && dt > 0.01) {
         const double speed = static_cast<double>(reported) / dt;
         s.write_speed = s.write_speed > 0 ? 0.7 * s.write_speed + 0.3 * speed : speed;
@@ -294,7 +318,11 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     std::lock_guard<std::mutex> lk(s.m);
     const size_t share = resident_share(s, bytes);
     s.views.push_back(View{view, bytes, writable, share, share});
-    if (writable) s.writable_views.fetch_add(1);
+    if (writable) {
+        s.writable_views.fetch_add(1);
+        std::lock_guard<std::mutex> rl(s.ranges_m);
+        s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported, s.next_range_id++});
+    }
     if (!s.started) {
         s.started = true;
         std::thread([&s] { run(s); }).detach();
@@ -306,10 +334,24 @@ void write_behind_unregister(void* view) {
     if (view == nullptr) return;
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
-    const auto gone = std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; });
-    for (auto it = gone; it != s.views.end(); ++it)
-        if (it->writable) s.writable_views.fetch_sub(1);
-    s.views.erase(gone, s.views.end());
+    {
+        std::lock_guard<std::mutex> rl(s.ranges_m);
+        s.ranges.erase(std::remove_if(s.ranges.begin(), s.ranges.end(),
+                                      [&](const State::Range& r) { return r.b == static_cast<const char*>(view); }),
+                       s.ranges.end());
+    }
+    // An unmapped view's pages are the OS's: its reported bytes leave the unwritten count. They
+    // stayed counted when the file was freed before a pass: the next file's writers waited on
+    // them, and a pause could not see that PyCauset had given back all it holds (nothing
+    // unwritten), which is what lets it end when another program is short. (Read before the
+    // removal: remove_if leaves moved-from elements behind it.)
+    for (const View& v : s.views) {
+        if (v.p != view) continue;
+        if (v.writable) s.writable_views.fetch_sub(1);
+        take_off_pending(s, v.reported->exchange(0));
+    }
+    s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
+                  s.views.end());
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
@@ -331,14 +373,48 @@ bool write_behind_tracks(const void* p) {
     return false;
 }
 
-void write_behind_account(uint64_t bytes) {
-    // Reported in steps of 32 MB per thread: one atomic add per step, not per row.
-    thread_local uint64_t local = 0;
-    local += bytes;
-    if (local < 32 * kMiB) return;
+void write_behind_account(const void* p, uint64_t bytes) {
+    // Reported in steps per thread: one atomic add per step, not per row. The step is a quarter
+    // of the budget shared by the threads (1-32 MB): bytes a thread has not reported yet are
+    // invisible to the budget, so with fixed 32 MB steps 20 threads hid 640 MB and a sprinkle
+    // of 156 MB never reported at all. The bytes a thread holds back belong to the file they were
+    // written into: writing into another one drops them (at most a step; that file's own passes
+    // or its unmapping write them), where they were added to the next file's count.
+    struct Held {
+        const char* b = nullptr;
+        size_t n = 0;
+        uint64_t bytes = 0;
+        uint64_t id = 0;  // the mapping the bytes went into (checked at each step: see Range::id)
+    };
+    thread_local Held held;
+    const auto* q = static_cast<const char*>(p);
+    if (held.b == nullptr || q < held.b || q >= held.b + held.n) held = Held{};
+    held.bytes += bytes;
     State& s = state();
-    const uint64_t add = local;
-    local = 0;
+    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+    const uint64_t step = std::clamp<uint64_t>(s.budget.load(std::memory_order_relaxed) / (4 * threads), kMiB, 32 * kMiB);
+    if (held.bytes < step && held.b != nullptr) return;
+    uint64_t add = 0;
+    {
+        // Counted against the view the bytes went into (looked up once a step, and on the first
+        // bytes of a file to learn its range); a pointer in no writable view (its file was freed
+        // meanwhile) counts nothing.
+        std::lock_guard<std::mutex> rl(s.ranges_m);
+        const auto it = std::find_if(s.ranges.begin(), s.ranges.end(),
+                                     [q](const State::Range& r) { return q >= r.b && q < r.b + r.n; });
+        if (it == s.ranges.end()) {
+            held = Held{};
+            return;
+        }
+        if (held.id != 0 && held.id != it->id) held.bytes = bytes;  // the rest went into a freed file
+        held.b = it->b;
+        held.n = it->n;
+        held.id = it->id;
+        if (held.bytes < step) return;
+        add = held.bytes;
+        held.bytes = 0;
+        it->reported->fetch_add(add);
+    }
     const uint64_t now = s.pending.fetch_add(add) + add;
     uint64_t seen = s.max_pending.load(std::memory_order_relaxed);
     while (now > seen && !s.max_pending.compare_exchange_weak(seen, now)) {

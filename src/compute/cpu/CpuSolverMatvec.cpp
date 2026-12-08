@@ -1548,6 +1548,42 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
     return true;
 }
 
+namespace {
+// A diagonal matrix of any dtype and view times x into a float64 / complex128 result: d_i x_i from
+// the diagonal's values (read_diagonal applies the view) and x's, O(n). Mixed dtypes (an int64,
+// bool or float16 diagonal times a float64 vector, a real one times a complex vector) missed the
+// typed diagonal route and read n rows of n elements each (16000: 150-450 ms, NumPy's d * x
+// 0.02). A real diagonal scales a complex x's parts, as a structural zero leaves the other rows:
+// the complex product added 0 * inf from the diagonal's imaginary zero. False when the reader
+// does not read the operand (a window): the caller goes on to the general routes.
+template <typename W>
+bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+    auto* out = dynamic_cast<DenseVector<W>*>(&result);
+    const uint64_t n = m.rows();
+    if (!out || m.get_structure() != Structure::DIAGONAL || n != m.cols() || out->size() != n) return false;
+    const core::PoolScratch<W> xs(n);
+    if (!read_rows(*as_row_matrix(v), 0, 1, xs.get())) return false;
+    const W* x = xs.get();
+    W* y = out->data();
+    const bool real_d = !is_complex_dtype(m.get_data_type()) && m.get_scalar().imag() == 0.0;
+    if (real_d || !is_std_complex_v<W>) {
+        const core::PoolScratch<double> ds(n);
+        if (!read_diagonal(m, ds.get())) return false;
+        const double* d = ds.get();
+        for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
+    } else {
+        const core::PoolScratch<std::complex<double>> ds(n);
+        if (!read_diagonal(m, ds.get())) return false;
+        const std::complex<double>* d = ds.get();
+        if constexpr (is_std_complex_v<W>)
+            for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
+    }
+    out->set_scalar(1.0);
+    debug_trace::set_last(is_std_complex_v<W> ? "cpu.matvec.diagonal_c128" : "cpu.matvec.diagonal_f64");
+    return true;
+}
+}  // namespace
+
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
@@ -1841,6 +1877,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                               : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
         return true;
     };
+    if (diagonal_matvec_wide<double>(m, v, result) || diagonal_matvec_wide<std::complex<double>>(m, v, result)) return;
     if (half_matvec<float16_t>(m, v, result) || half_matvec<complex_half>(m, v, result)) return;
     auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
     const bool int_m = is_int_dtype(m.get_data_type()) || m.get_data_type() == DataType::BIT;

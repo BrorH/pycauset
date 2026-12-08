@@ -128,6 +128,7 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     del ref
     budget = 16 * MIB
     native._set_write_budget(budget)
+    native._write_behind_flush_now()  # other tests' open files: their reported bytes written first
     native._reset_write_behind_stats()
     try:
         with _NoRam():
@@ -136,8 +137,11 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
         q = native._memory_pressure()
     finally:
         native._set_write_budget(0)
-    # One 32 MB report step per thread past the budget at most.
-    assert q["max_pending"] <= budget + pc.get_num_threads() * 32 * MIB + 32 * MIB, q
+    # One report step per thread past the budget at most (a quarter of the budget shared by the
+    # threads, at least 1 MB: with fixed 32 MB steps, 20 threads writing 8 MB each never reported).
+    step = max(budget // (4 * pc.get_num_threads()), MIB)
+    seen = {k: q[k] for k in ("max_pending", "budget_waits", "pending", "level", "pauses")}
+    assert q["max_pending"] <= budget + (pc.get_num_threads() + 1) * step, seen
     if pc.get_num_threads() > 1 or q["max_pending"] > budget:
         assert q["budget_waits"] > 0, q
     assert int(cs.C.sum()) == ref_rel
@@ -272,3 +276,28 @@ def test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place():
         time.sleep(2.0)  # several write-behind periods
         after = rss_file()
     assert before - after < 32 * MIB, (before / MIB, after / MIB)
+
+
+def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
+    """VERIFY 438: bytes a writer reported into a file freed before a pass stayed in the
+    write-behind's unwritten count: the next file's writers waited on them, and a pause could not
+    see that PyCauset had given back everything (what ends it when another program is short).
+    Seen as the budget test failing after other tests in the same process."""
+    import gc
+
+    native._set_io_hints(False, True, True)  # no passes: the reported bytes stay pending
+    native._set_write_budget(4 * MIB)  # small report steps (1 MB a thread)
+    threads = pc.get_num_threads()
+    pc.set_num_threads(2)  # 50 MB a thread: reported whatever the step
+    try:
+        with _NoRam():
+            cs = pc.causet(n=40_000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)  # 100 MB
+        assert _in_file(cs.C)
+        assert native._memory_pressure()["pending"] > 0
+        del cs
+        gc.collect()
+        assert native._memory_pressure()["pending"] == 0
+    finally:
+        pc.set_num_threads(threads)
+        native._set_write_budget(0)
+        native._set_io_hints(True, True, True)

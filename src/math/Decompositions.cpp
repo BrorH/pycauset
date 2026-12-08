@@ -936,13 +936,24 @@ double vector_norm(const VectorBase& v, double p) {
         double a = 0;
         if (p == 1)
             for (uint64_t i = i0; i < i1; ++i) a += xs[i];
+        else if (p == 0.5)  // NumPy's power takes sqrt for 0.5 and 1 / x for -1
+            for (uint64_t i = i0; i < i1; ++i) a += std::sqrt(xs[i]);
+        else if (p == -1)
+            for (uint64_t i = i0; i < i1; ++i) a += 1.0 / xs[i];
         else
             for (uint64_t i = i0; i < i1; ++i) a += std::pow(xs[i], p);
         part[b] = a;
     });
     double acc = 0;
     for (const double t : part) acc += t;
-    return p == 1 ? acc : std::pow(acc, 1.0 / p);
+    // The root as NumPy's power takes it: a square for p = 1/2, sqrt for 2, 1 / x for -1 (MSVC's
+    // pow(1.34e154, 2) was inf where the square is 1.7976931348623155e308).
+    const double q = 1.0 / p;
+    if (p == 1) return acc;
+    if (q == 2) return acc * acc;
+    if (q == 0.5) return std::sqrt(acc);
+    if (q == -1) return 1.0 / acc;
+    return std::pow(acc, q);
 }
 
 // NumPy's matrix_rank: singular values above tol; tol < 0 means NumPy's default

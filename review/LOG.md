@@ -4991,3 +4991,42 @@ finds them without a change.
   checks). Speed 424, 425 and messages 426, 427 open (re-run by the session: they reproduce).
   Note: PYCAUSET_LAZY=0 is read by tests/conftest.py only, not by the engine. Tester A of round
   38 had not reported at handoff.
+
+## Session 23 (Windows, the maintainer's PC, 2026-12-08)
+- Took over from the Linux cloud session at 7ca3edd. VS 2022 and VS 18 builds clean. The gates
+  failed on this machine in one test: test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget
+  (no budget waits on 20 threads). Cause (428): writers reported their bytes in 32 MB steps a
+  thread, so 20 threads writing 8 MB each never reported; the step is now a quarter of the
+  budget shared by the threads (1-32 MB).
+- Memory-safety proof on Windows (`PYCAUSET_LONG=1 tests/scale/test_memory_safety.py`, under a
+  last-resort net that never fired): **machine case passed**: n = 906,012 (a 48 GB file on a
+  32 GB machine in use), sprinkle 296 s, sum 19 s, matvec 16 s; never below the floor, no stall,
+  max unwritten 434 MB, no pause needed, a 16 MB allocation p99 13 ms (max 23), min available
+  6.56 GB. The **balloon case did not run to the end**: my net's disk cap (70 GB) stopped it at
+  its start because the machine case's deleted 48 GB file had not been released yet (Windows
+  frees a deleted, just-unmapped file's space lazily; minutes later the disk was back to its
+  starting 409 GB free). Re-running the balloon case alone was refused by the session's
+  permission classifier (a second process taking 40% of RAM on the maintainer's PC): left for
+  the maintainer to run or allow. VERIFY 298 stays open.
+- Round 38 tester A (fuzzer, seeds 5000-5099, re-run on 7ca3edd): wrong values 429 (astype
+  uint64 past its range on Windows), 430 (-A of int64 -2^63 raised), 431 (real structured x
+  complex vector with inf: nan in every row); O(n^2) memory / time on O(n) classes 432, 433,
+  434; crafted metadata 435; norm edge 436. All re-run by the session, all fixed with tests
+  that fail on the old build (an old-engine worktree, ../pc_old). 437 found checking 431 (a
+  uint64 diagonal past 2^63 times 0.5 was dense). Old-vs-new sweeps: 58,162 cases over 15 dtypes
+  x 6 classes x 6 views of the touched ops (the only differences: rows that were nan by 431's
+  bug, and 429's values) and 704 uint64 scalar cases (equal values). Clean areas: ~90,000
+  diagonal astype, 54,000 norms, 24,000 scalar comparisons, 15,000 D @ x at the integer
+  limits, 466 save / load round trips, 6,984 damaged files (no crash), 16,000 chained steps.
+  **Round 38 is not clean (0 of 2).**
+- 426 (vector broadcast messages) and 427 (trace of a vector) fixed. Measured 424 on this
+  machine: bool D * col / D + row 2-4 ms against NumPy 0.8-3.6 (not 11-31x here); a float64
+  D * column 28 ms against 8 (3.5x) is the slow cell.
+- 438 (found when the budget test still failed in the sharded gates after 428): reported bytes
+  of a file freed before a pass stayed counted forever (the process's earlier tests left 141 MB);
+  besides the waits, a pause's "PyCauset gave back everything" condition could never hold. Now
+  per file: each mapping keeps its reported count (State::ranges, its own lock so writers never
+  wait for a pass), a pass takes off what it wrote, unmapping takes off the rest. Then a third
+  cause: a thread's held-back bytes (below a step) of a freed file were added to the next file
+  mapped at the same addresses; mappings carry an id now. (A first version read the views after
+  remove_if, moved-from: an access violation in test_out_of_core, caught before any commit.)

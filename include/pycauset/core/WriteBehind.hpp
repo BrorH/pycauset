@@ -58,13 +58,14 @@ bool write_behind_throttled();
 void write_behind_wait();
 
 // The dirty-data budget (MEMORY_SAFETY.md 3.3). A kernel writing a large result reports the
-// bytes it wrote (any thread, any step size: reported in 32 MB steps per thread); past the
-// budget the writer waits for the write-behind to write them out (about two seconds of the
+// bytes it wrote and where (`p`, any byte of them; any thread, any step size: counted per file,
+// reported per thread in steps of a quarter of the budget shared by the threads, 1-32 MB); past
+// the budget the writer waits for the write-behind to write them out (about two seconds of the
 // measured write speed, at least 256 MB, at most 1/16 of the RAM; 64 MB while memory is short).
 // On the thread that called the operation a pending Ctrl-C ends the wait. Report only bytes
 // written into a writable file mapping: `write_behind_tracks(p)` says whether `p` is in one.
 bool write_behind_tracks(const void* p);
-void write_behind_account(uint64_t bytes);
+void write_behind_account(const void* p, uint64_t bytes);
 
 struct WriteBehindStats {
     uint64_t pending = 0;       // reported bytes no pass has written yet

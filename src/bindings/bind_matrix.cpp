@@ -283,7 +283,14 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
     } else if (py::isinstance<VectorBase>(other)) {
         // A 1-D operand broadcasts as a row, as in NumPy: the vector's 1 x n view.
-        b = std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
+        const auto& v = other.cast<const VectorBase&>();
+        if (const uint64_t n = v.size(), c = a.cols(); n != c && n != 1 && c != 1) {
+            // NumPy's message with the vector's own shape, (n,), not the 1 x n row.
+            const std::string vs = v.is_transposed() ? "(1," + std::to_string(n) + ")" : "(" + std::to_string(n) + ",)";
+            const std::string ms = "(" + std::to_string(a.rows()) + "," + std::to_string(c) + ")";
+            throw py::value_error("operands could not be broadcast together with shapes " + (reflected ? vs + " " + ms : ms + " " + vs));
+        }
+        b = std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(v).release());
     } else {
         return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     }

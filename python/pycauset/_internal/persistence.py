@@ -751,6 +751,9 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     if "rows" not in metadata or "cols" not in metadata:
         raise ValueError("invalid file: missing rows/cols in typed metadata")
 
+    # Integers, not anything int() takes: a string "2" was accepted.
+    if any(type(metadata[k]) is not int for k in ("rows", "cols")):
+        raise ValueError(f"invalid file: rows / cols must be integers (got {metadata['rows']!r}, {metadata['cols']!r})")
     rows = int(metadata["rows"])
     cols = int(metadata["cols"])
     seed = int(metadata.get("seed", 0))
@@ -762,6 +765,9 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     scalar = view.get("scalar", 1.0)
     if isinstance(scalar, dict) and "real" in scalar and "imag" in scalar:
         scalar = complex(float(scalar["real"]), float(scalar["imag"]))
+    # A number (a string raised the binding's TypeError "incompatible function arguments").
+    if type(scalar) not in (int, float, complex):
+        raise ValueError(f"invalid file: the view's scalar factor must be a number (got {scalar!r})")
 
     is_transposed = bool(view.get("is_transposed", False))
     is_conjugated = bool(view.get("is_conjugated", False))
@@ -799,6 +805,12 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     if dtype == "bool" and _PAYLOAD_LAYOUT[structure] == "raw_dense" and structure not in ("vector", "unit_vector"):
         # A dense bit matrix's stored rows are 512-bit aligned.
         need = storage_rows * ((storage_cols + 511) // 512) * 64
+    # Identities and unit vectors store nothing: a payload under one is another file's header
+    # edited (a dense matrix whose structure read "identity" loaded as the identity).
+    if structure in ("identity", "unit_vector") and int(active_slot["payload_length"]) != 0:
+        raise ValueError(
+            f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} stores none"
+        )
     if structure not in ("identity", "unit_vector") and need > int(active_slot["payload_length"]):
         raise ValueError(
             f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "

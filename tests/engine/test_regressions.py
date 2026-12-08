@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import operator
 import os
+import re
 import sys
 import time
 import warnings
@@ -14696,3 +14697,187 @@ def test_a_bool_or_half_diagonal_compared_with_a_scalar_reads_n_values():
             r = D == k if k == 1 else D >= k
             assert time.perf_counter() - s < 0.02
             assert type(r).__name__ == "DiagonalMatrix" and np.array_equal(np.asarray(r.diagonal()), want)
+
+
+def test_astype_uint64_past_its_range_gives_this_platforms_numpy_values():
+    """VERIFY 429: astype("uint64") of inf and of floats from 2^64 gave 0, NumPy's value with GCC
+    (Linux); NumPy's Windows build (MSVC) gives 2^63 there."""
+    v = np.array([np.inf, 1e30, 2.0**64, 2.0**63, 1.5 * 2.0**63, -np.inf, np.nan, -1.0, 3.7])
+    for dt in (np.float64, np.float32, np.complex128, np.complex64):
+        x = v.astype(dt)
+        want = x.real.astype(np.uint64) if np.iscomplexobj(x) else x.astype(np.uint64)
+        np.testing.assert_array_equal(np.asarray(pc.vector(x).astype("uint64")), want, err_msg=str(dt))
+        np.testing.assert_array_equal(np.asarray(pc.matrix(x.reshape(3, 3)).astype("uint64")).reshape(-1), want)
+        np.testing.assert_array_equal(np.diag(np.asarray(pc.diag(pc.vector(x)).astype("uint64"))), want)
+
+
+def test_negating_int64_minimum_gives_uint64_when_every_result_is_non_negative():
+    """VERIFY 430: -A of int64 data holding -2^63 raised OverflowError where every result fits
+    uint64 (A * -1 and 0 - A gave uint64, Value Bounds' rule); mixed signs still raise."""
+    m = np.int64(-(2**63))
+    for a in (pc.matrix(np.array([[m, -1], [0, -5]])), pc.vector(np.array([m, -1])),
+              pc.diag(pc.vector(np.array([m, -1]))), pc.identity(2, dtype="int8") * -(2**63)):
+        want = np.asarray(a * -1)
+        r = -a
+        assert r.dtype == "uint64" and type(r).__name__ == type(a * -1).__name__
+        np.testing.assert_array_equal(np.asarray(r), want)
+        assert np.asarray(r).astype(object).max() == 2**63
+    with pytest.raises(OverflowError):
+        -pc.matrix(np.array([[m, 5]]))
+
+
+def test_a_real_structured_matrix_times_a_complex_vector_keeps_its_structural_zeros():
+    """VERIFY 431: a real triangle or diagonal (every real dtype) times a complex vector holding
+    inf gave nan in every row: the complex row reader turned each structural zero into 0 + 0j and
+    0 * inf is nan (Differences from NumPy: products skip structural zeros). A complex triangle
+    gave the right rows."""
+    for xd in (np.complex128, np.complex64):
+        x = pc.vector(np.array([1 + 1j, complex(np.inf, 0), 2], dtype=xd))
+        for dt in ("float64", "float32", "int64", "int8", "float16", "bool"):
+            T = pc.TriangularMatrix(3, has_diagonal=True, dtype=dt)
+            for i in range(3):
+                for j in range(i, 3):
+                    T[i, j] = 1
+            finite = (T @ pc.vector(np.ones(3, xd))).dtype
+            r = T @ x
+            assert r.dtype == finite
+            got = np.asarray(r)
+            assert got[2] == 2 and got[0].imag == 1 and np.isinf(got[0].real), (dt, got)
+            assert np.asarray(x @ T)[0] == 1 + 1j and np.asarray(T.T @ x)[0] == 1 + 1j
+            D = pc.diag(pc.vector(np.array([1, 2, 3]).astype(dt if dt != "float16" else np.float16)))
+            for g in (np.asarray(D @ x), np.asarray(x @ D)):
+                assert g[0] == 1 + 1j and g[2] == (6 if dt != "bool" else 2), (dt, g)
+
+
+@pytest.mark.timed
+def test_a_diagonal_of_another_dtype_than_the_vector_multiplies_in_o_n():
+    """VERIFY 432: D @ x and x @ D with a diagonal of another dtype than the result (int64, bool,
+    uint8 or float16 times float64, float64 times complex128, complex32 times float64) read n rows
+    of n elements: 150-450 ms at n = 16000, NumPy's d * x 0.02."""
+    n = 16000
+    for dd, xd in ((np.float16, np.float64), (np.int64, np.float64), (bool, np.float64), (np.uint8, np.float64),
+                   (np.float64, np.complex128), (np.uint64, np.float32)):
+        dv, xv = (np.arange(n) % 3).astype(dd), (np.arange(n) % 7).astype(xd)
+        D, X = pc.diag(pc.vector(dv)), pc.vector(xv)
+        np.testing.assert_allclose(np.asarray(D @ X), dv * xv)
+        np.testing.assert_allclose(np.asarray(X @ D), xv * dv)
+        t = time.perf_counter()
+        D @ X
+        X @ D
+        assert time.perf_counter() - t < 0.03, (dd, xd)
+
+
+def test_a_diagonal_past_int64_computes_on_its_diagonal():
+    """VERIFY 433: element-wise results of int64 / uint64 diagonals past int64 built n x n dense
+    temporaries (D + D at n = 8000: 1.5 GB, then packed back). Now on the n diagonal values."""
+    n = 8000
+    D = pc.diag(pc.vector(np.full(n, 2**62, dtype=np.int64)))
+    two = pc.diag(pc.vector(np.full(n, 2, dtype=np.int64)))
+    for f in (lambda: D + D, lambda: D * two):
+        r = f()
+        assert pc._debug_last_kernel_trace() == "diagonal_from_vector"  # not the dense loop + pack_as
+        assert type(r).__name__ == "DiagonalMatrix" and r.dtype == "uint64"
+        assert int(np.asarray(r.diagonal())[0]) == 2**63
+    with pytest.raises(OverflowError):
+        D * D.T  # 2^124: past every 64-bit dtype
+    U = pc.diag(pc.vector(np.array([2**63, 0, 1], dtype=np.uint64)))
+    with pytest.raises(OverflowError):
+        U + U
+
+
+@pytest.mark.timed
+def test_a_scalar_overflow_raises_before_any_copy():
+    """VERIFY 433: uint64 D * 2 (2^64) and D * D raised OverflowError only after writing the
+    diagonal out as n x n values (n = 8000: 0.6-1.2 GB, a third of a second)."""
+    U = pc.diag(pc.vector(np.full(8000, 2**63, dtype=np.uint64)))
+    for f in (lambda: U * U, lambda: U * 2):
+        t = time.perf_counter()
+        with pytest.raises(OverflowError):
+            f()
+        assert time.perf_counter() - t < 0.02
+
+
+def test_a_diagonal_compared_with_a_scalar_into_a_dense_result_reads_n_values():
+    """VERIFY 434: a complex diagonal against a scalar where the zeros compare True (D != 1, D < 2)
+    was written out as n x n complex128 values first (n = 10000: 1.6 GB, 0.5 s)."""
+    n = 3000
+    d = (np.arange(n) % 5 + 1).astype(np.complex128)
+    for D in (pc.diag(pc.vector(d)), pc.diag(pc.vector(d.real)), 2 * pc.identity(n)):
+        dv = np.diag(np.asarray(D))
+        for r, want in ((D != 1, dv != 1), (D < 2, dv < 2), (D >= 0, dv >= 0)):
+            assert pc._debug_last_kernel_trace() == "cpu.compare.scalar_diagonal_dense"
+            got = np.asarray(r)
+            assert got.dtype == bool and got[0, 1] and got[n - 1, 0]
+            np.testing.assert_array_equal(np.diag(got), want)
+
+
+def test_crafted_metadata_raises_a_clear_error(tmp_path):
+    """VERIFY 435: a saved file's metadata edited with its checksums recomputed: a string shape
+    loaded, a string factor raised the binding's TypeError, and a dense payload under an identity
+    or unit-vector header loaded as that class."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("edit_meta", os.path.join(os.path.dirname(__file__), "_edit_meta.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cases = [
+        (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("rows", "2"), "integers"),
+        (pc.matrix(np.ones((2, 2))), lambda m: m.setdefault("view", {}).__setitem__("scalar", "x"), "number"),
+        (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("structure", "identity"), "stores none"),
+        (pc.vector(np.ones(3)), lambda m: m.__setitem__("structure", "unit_vector"), "stores none"),
+    ]
+    for k, (obj, edit, msg) in enumerate(cases):
+        p = tmp_path / f"c{k}.pycauset"
+        pc.save(obj, p)
+        mod.rewrite(p, edit)
+        with pytest.raises(ValueError, match=msg):
+            pc.load(p)
+
+
+def test_a_p_norm_of_the_largest_float_follows_numpys_power():
+    """VERIFY 436: norm(v, 0.5) of [DBL_MAX] was inf: MSVC's pow(1.34e154, 2) overflows where the
+    square (NumPy's power for 2) is 1.7976931348623155e308. sqrt for 0.5, 1 / x for -1 too."""
+    big = np.array([1.7976931348623157e308])
+    assert pc.norm(pc.vector(big), 0.5) == np.linalg.norm(big, 0.5)
+    rng = np.random.default_rng(3)
+    v = rng.random(1000) * 10
+    for p in (0.5, -1, 2, 3, 0.25):
+        np.testing.assert_allclose(pc.norm(pc.vector(v), p), np.linalg.norm(v, p), rtol=1e-14)
+
+
+def test_broadcast_errors_name_a_vector_by_its_own_shape():
+    """VERIFY 426: vector(6) + vector(5) said shapes (1,6) and (1,5), the 1 x n row the engine
+    computes on; NumPy says (6,) (5,)."""
+    a, b, m = pc.vector(np.ones(6)), pc.vector(np.ones(5)), pc.matrix(np.ones((3, 6)))
+    for f, shapes in ((lambda: a + b, "(6,) (5,)"), (lambda: a < b, "(6,) (5,)"), (lambda: m + b, "(3,6) (5,)"),
+                      (lambda: b + m, "(5,) (3,6)"), (lambda: np.ones(5) + a, "(5,) (6,)")):
+        with pytest.raises(ValueError, match=re.escape(shapes)):
+            f()
+    bb = pc.vector(np.ones(6, bool))
+    with pytest.raises(ValueError, match=re.escape("(6,) (5,)")):
+        bb & pc.vector(np.ones(5, bool))
+
+
+def test_trace_of_a_vector_raises_numpys_error():
+    """VERIFY 427: pc.trace(vector) said "matrix() expects 2-D input ... use vector()", a hint
+    about another function; NumPy: "diag requires an array of at least two dimensions"."""
+    with pytest.raises(ValueError, match="at least two dimensions"):
+        pc.trace(pc.vector(np.ones(5)))
+    with pytest.raises(ValueError, match="at least two dimensions"):
+        pc.trace([1, 2])
+    assert pc.trace(pc.vector(np.array([3.0, 4.0])).T) == 3.0
+
+
+def test_a_uint64_class_past_two_to_the_63_keeps_its_class_under_a_float_factor():
+    """VERIFY 437: a uint64 diagonal, triangle or symmetric matrix holding values from 2^63 times
+    (or over) a float or complex scalar came back dense: n x n for a diagonal (10^5: 80 GB).
+    The values are NumPy's (uint64 converted to float64 first) either way."""
+    u = np.array([1, 2**63, 3, 2**64 - 1], np.uint64)
+    D = pc.diag(pc.vector(u))
+    for k in (0.5, 1j, np.float32(0.25), np.inf):
+        r = D * k
+        assert type(r).__name__ == "DiagonalMatrix" and r.dtype == ("complex_float64" if k == 1j else "float64")
+        np.testing.assert_array_equal(np.diag(np.asarray(r)), u * k if k != 1j else u.astype(np.complex128) * k)
+    assert type(D / 2).__name__ == "DiagonalMatrix"
+    S = pc.symmetric(np.array([[1, 2**63], [2**63, 0]], np.uint64))
+    assert type(S * 0.5).__name__ == "SymmetricMatrix"

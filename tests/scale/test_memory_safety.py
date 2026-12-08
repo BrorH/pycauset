@@ -295,7 +295,7 @@ def _check(r: dict) -> None:
     assert below <= 5.0, summary
     if fin:
         # Unwritten data within the budget: its ceiling (1/16 of the memory, at least 256 MB)
-        # plus one 32 MB report step per thread.
+        # plus at most one 32 MB report step per thread.
         assert fin["max_pending"] <= max(r["total"] // 16, 256 * MIB) + 64 * 32 * MIB, summary
     assert p99 < 1.0 and probes[-1] < 3.0, summary
 

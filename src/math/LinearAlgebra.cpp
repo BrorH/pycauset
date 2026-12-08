@@ -528,6 +528,35 @@ static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const
     return pack_as(*r, rs.structure, rs.has_diagonal);
 }
 
+// The exact 64-bit loop for operands whose result the structure rules make diagonal (D + D,
+// D * X): the n diagonal values of each as a 1 x n row, the loop on them, a diagonal result. The
+// dense loop read and wrote n x n (int64 diagonals past int64 at n = 8000: 1.5 GB and 0.34 s;
+// uint64 D * D raised only after 1.2 GB). Anything else: the dense loop, then the class.
+static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, promotion::BinaryOp bop, const MatrixBase& a,
+                                                            const MatrixBase& b, bool to_signed, const char* name,
+                                                            const IntRange& range) {
+    const uint64_t n = a.rows();
+    const bool square_pair = n == a.cols() && b.rows() == n && b.cols() == n && n > 0 && !a.is_subview() && !b.is_subview();
+    if (square_pair && (a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE) &&
+        structure::resolve_result_structure(bop, a, b, to_signed ? DataType::INT64 : DataType::UINT64).structure ==
+            Structure::DIAGONAL) {
+        auto diag_row = [n](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
+            const DataType dt = m.get_data_type() == DataType::UINT64 ? DataType::UINT64 : DataType::INT64;
+            auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
+            int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data())
+                                                  : static_cast<DenseMatrix<int64_t>&>(*row).data();
+            if (!read_diagonal(m, dst)) return nullptr;
+            return row;
+        };
+        const auto ra = diag_row(a), rb = diag_row(b);
+        if (ra && rb) {
+            auto r = checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range);
+            return diagonal_from_vector(*as_vector(std::move(r), false));
+        }
+    }
+    return rule_structure(bop, a, b, checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), range));
+}
+
 static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
                                                        const char* name, const std::string& result_file) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
@@ -553,7 +582,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
             const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file);
         }
-        return rule_structure(bop, a, b, checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r));
+        return checked_int64_structured(op, bop, a, b, to_signed, name, r);
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
@@ -576,8 +605,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
     }
-    return rule_structure(bop, a, b,
-                          checked_int64_elementwise(op, a, b, past64_signed(r, floor), broadcast_shape_2d(a, b, name), r));
+    return checked_int64_structured(op, bop, a, b, past64_signed(r, floor), name, r);
 }
 
 // `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN: decide here).
@@ -638,9 +666,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
             const int128 top = std::numeric_limits<int64_t>::max();
             if (ra->hi > top || rb->hi > top || r.hi > top)
-                return rule_structure(bop, a, b,
-                                      checked_int64_elementwise(op, a, b, past64_signed(r, res_dtype),
-                                                                broadcast_shape_2d(a, b, name), r));
+                return checked_int64_structured(op, bop, a, b, past64_signed(r, res_dtype), name, r);
         }
         if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
         // Storage-tier operands in their compute dtype (structure kept), so the structure rules
@@ -2189,6 +2215,55 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     debug_trace::set_last(left ? "vecmat.nonfinite" : "matvec.nonfinite");
     return out;
 }
+
+// A real structured matrix times a complex vector holding inf or nan (a complex128 result): two
+// real products, A re(x) + i A im(x), each through this entry, whose non-finite rule keeps a
+// structural zero 0 against inf. Through the complex row reader every structural zero was 0 + 0j
+// and 0 * inf made every row nan (Differences from NumPy: products skip structural zeros). Null:
+// not this case (finite vectors keep the one complex product).
+static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const DataType md = m.get_data_type(), vd = v.get_data_type();
+    const Structure st = m.get_structure();
+    const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
+    if ((vd != DataType::COMPLEX_FLOAT64 && vd != DataType::COMPLEX_FLOAT32) || is_complex_dtype(md) ||
+        m.get_scalar().imag() != 0.0 || st == Structure::DENSE || st == Structure::IDENTITY ||
+        dynamic_cast<const BitClosureMatrix*>(&m) != nullptr || v.size() == 0 || m.rows() == 0 || m.cols() == 0 ||
+        (rd != DataType::COMPLEX_FLOAT64 && rd != DataType::COMPLEX_FLOAT32))
+        return nullptr;
+    const uint64_t n = v.size();
+    std::vector<std::complex<double>> x(n);
+    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    if (std::all_of(x.begin(), x.end(), [](const std::complex<double>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }))
+        return nullptr;
+    // The parts in the vector's real precision (complex64: float32, exact), so each real product
+    // follows the dtype rules a real vector of that precision does.
+    auto part = [&](bool imag) -> std::unique_ptr<VectorBase> {
+        auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
+        for (uint64_t k = 0; k < n; ++k) row->data()[k] = imag ? x[k].imag() : x[k].real();
+        if (vd == DataType::COMPLEX_FLOAT32) return as_vector(convert(*row, DataType::FLOAT32), false);
+        return as_vector(std::move(row), false);
+    };
+    const auto xr = part(false), xi = part(true);
+    const auto yr = left ? vector_matrix_multiply(*xr, m) : matrix_vector_multiply(m, *xr);
+    const auto yi = left ? vector_matrix_multiply(*xi, m) : matrix_vector_multiply(m, *xi);
+    const uint64_t ny = yr->size();
+    std::vector<double> pr(ny), pi(ny);
+    if (!read_rows(*as_row_matrix(*yr), 0, 1, pr.data()) || !read_rows(*as_row_matrix(*yi), 0, 1, pi.data()))
+        throw std::logic_error("real_complex_product: a float64 product the row reader does not read");
+    std::unique_ptr<VectorBase> out;
+    if (rd == DataType::COMPLEX_FLOAT64) {
+        auto o = std::make_unique<DenseVector<std::complex<double>>>(ny, std::string());
+        for (uint64_t k = 0; k < ny; ++k) o->data()[k] = std::complex<double>(pr[k], pi[k]);
+        out = std::move(o);
+    } else {  // complex64: float32 parts (the rules gave a float32 product), exact in float
+        auto o = std::make_unique<DenseVector<std::complex<float>>>(ny, std::string());
+        for (uint64_t k = 0; k < ny; ++k) o->data()[k] = std::complex<float>(static_cast<float>(pr[k]), static_cast<float>(pi[k]));
+        out = std::move(o);
+    }
+    out->set_transposed(left && v.is_transposed());
+    debug_trace::set_last("matvec.real_times_complex");
+    return out;
+}
 }  // namespace
 
 namespace {
@@ -2378,6 +2453,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
     }
     if (auto r = bit_split_product(m, v, false)) return r;
+    if (auto r = real_complex_product(m, v, false)) return r;
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
@@ -2576,6 +2652,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (uint64_with_signed(v.get_data_type(), m.get_data_type()))  // (dot's comment)
         return as_vector(dispatch_matmul(*as_row_matrix(v), m), v.is_transposed());
     if (auto r = bit_split_product(m, v, true)) return r;
+    if (auto r = real_complex_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).

@@ -395,6 +395,20 @@ static std::unique_ptr<MatrixBase> compare_unit(const MatrixBase& a, const Matri
     // pass; an identity >= 3 at n = 1024 1.7 ms, NumPy 0.4).
     if (st != S::DENSE && sb && !sa)
         if (auto r = compare_structured_scalar(a, b, op, st, diag)) return r;
+    // A diagonal or identity against k where f(0, k) is True (D != 1, D < 1): the dense result is
+    // True off the diagonal and the n compared values on it, written as bits. Compared dense, a
+    // complex128 diagonal was first written out as n x n complex values (n = 10000: 1.6 GB).
+    if (st == S::DENSE && sb && !sa && diag_like(a) && a.rows() == a.cols() && a.rows() > 0 && !a.is_subview()) {
+        if (auto d = compare_structured_scalar(a, b, op, S::DIAGONAL, true)) {
+            const uint64_t n = a.rows();
+            auto out = std::make_unique<DenseMatrix<bool>>(n, n, std::string());
+            out->fill(true);
+            for (uint64_t i = 0; i < n; ++i)
+                if (d->get_element_as_double(i, i) == 0.0) out->set(i, i, false);
+            debug_trace::set_last("cpu.compare.scalar_diagonal_dense");
+            return out;
+        }
+    }
     auto out = compare_dense(a, b, op);
     if (st == S::DENSE) return out;
     return pack_as(*out, st, diag);

@@ -115,7 +115,7 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
             const uint64_t i = row_of(r);
             if (i + 1 < n) {
                 spacetime.causal_row(pts.data(), n, i, words + m.get_row_offset(i) / 8);
-                if (to_file) core::write_behind_account((n - i - 1 + 63) / 64 * 8);
+                if (to_file) core::write_behind_account(words + m.get_row_offset(i) / 8, (n - i - 1 + 63) / 64 * 8);
             }
         });
     }

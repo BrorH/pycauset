@@ -95,8 +95,8 @@ its writers reported, the resident parts). A background thread reads it every 20
   reserve, while memory is rising or high, and whenever the writers reported half their budget;
   under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
   programs find free memory instead of waiting for reclaim;
-- keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in 32 MB
-  steps per thread; the sprinkle reports each row) and wait past the budget, about two seconds
+- keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
+  thread of a quarter of the budget shared by the threads, 1-32 MB; the sprinkle reports each row) and wait past the budget, about two seconds
   of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high
   pressure). Writers that report nothing (matrix products into a file) are bounded by the passes
   and the machine's own dirty-data signal;

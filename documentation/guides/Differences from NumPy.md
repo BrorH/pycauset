@@ -85,6 +85,8 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   matters.
 * **`astype` of `nan`, `inf` or an out-of-range float to an integer dtype** gives NumPy's values
   on x86 (C leaves them undefined; `nan` into int32 is -2^31), a complex value by its real part.
+  Into uint64, `inf` and values from 2^64 give 0 on Linux and 2^63 on Windows, as NumPy's builds
+  there do.
   One exception: NumPy's uint32 values depend on the array's length (`-3e9` is 1294967296 in
   an array of up to 3 elements, 2147483648 in a longer one, on x86 with AVX2); PyCauset always gives the first (int64, wrapped).
 * **`inf` or `nan` into an integer element always raises**, as NumPy does for a Python float

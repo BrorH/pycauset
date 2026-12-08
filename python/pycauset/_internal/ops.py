@@ -421,7 +421,16 @@ def pinv(a: Any, *, deps: OpsDeps) -> Any:
 
 @_traced("trace")
 def trace(a: Any, *, deps: OpsDeps) -> Any:
-    """Sum of the diagonal: exact int for integer matrices, float, or complex."""
+    """Sum of the diagonal: exact int for integer matrices, float, or complex. A vector (or a
+    1-D array) raises NumPy's ValueError; it raised matrix()'s "expects 2-D input ... use
+    vector()", a hint about another function. A transposed vector is NumPy's 1 x n matrix."""
+    if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
+        return deps.native._row_matrix(a).trace()
+    if isinstance(a, deps.native.VectorBase) or (
+        not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        and deps.np_module.ndim(a) < 2
+    ):
+        raise ValueError("diag requires an array of at least two dimensions")
     return _engine_matrix(a, deps=deps).trace()
 
 
