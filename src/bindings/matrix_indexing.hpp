@@ -129,11 +129,24 @@ inline SliceInfo array_slice(py::array arr, uint64_t dim) {
         if (static_cast<uint64_t>(arr.shape(0)) != dim) throw py::index_error("Boolean index length must match dimension length");
         const char* p = static_cast<const char*>(arr.data());
         const py::ssize_t n = arr.shape(0), st = arr.strides(0);
-        std::vector<uint64_t> indices;
-        indices.reserve(static_cast<size_t>(n));
-        for (py::ssize_t i = 0; i < n; ++i)
-            if (p[i * st]) indices.push_back(static_cast<uint64_t>(i));
-        return SliceInfo{false, true, 0, 0, 1, static_cast<uint64_t>(indices.size()), std::move(indices)};
+        // A count, then the positions without a branch per element (a branch and push_back per
+        // element: a 10^7 mask with one True took 8.7 ms, NumPy 1.3).
+        uint64_t count = 0;
+        if (st == 1) {
+            const auto* __restrict q = reinterpret_cast<const uint8_t*>(p);  // the count vectorizes
+            for (py::ssize_t i = 0; i < n; ++i) count += q[i] != 0;
+        } else {
+            for (py::ssize_t i = 0; i < n; ++i) count += p[i * st] != 0;
+        }
+        std::vector<uint64_t> indices(static_cast<size_t>(count) + 1);  // +1: the last write lands past the end
+        uint64_t* out = indices.data();
+        uint64_t c = 0;
+        for (py::ssize_t i = 0; i < n; ++i) {
+            out[c] = static_cast<uint64_t>(i);
+            c += p[i * st] != 0;
+        }
+        indices.resize(static_cast<size_t>(count));
+        return SliceInfo{false, true, 0, 0, 1, count, std::move(indices)};
     }
     // Only integer arrays index (a float array was truncated), as in NumPy.
     if (kind != 'i' && kind != 'u') throw py::index_error("arrays used as indices must be of integer (or boolean) type");

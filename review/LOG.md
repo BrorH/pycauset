@@ -4887,6 +4887,9 @@ finds them without a change.
 - Round 31 tester B (speed, seeds 3700-3799, df34a53): no wrong value. Confirmed on a quiet
   machine: integer arithmetic on windows 35-60x NumPy (fixed: 369 window extremes and casts
   by stored rows, 370 wider strided pieces and storage-tier operands converted while read;
-  int8 `W + W` 68 -> 5.6 ms); still open from its list: float16 window export (51 ms vs 2.7),
-  complex sum / norm1 / norminf of 10^5 elements (~1-2 ms vs 0.05-0.08), bool symmetric
-  slice export (13 ms vs 0.08), bool vector reversal / fancy index (47 / 22 ms vs 3.3 / 1.2).
+  int8 `W + W` 68 -> 5.6 ms, the float16 window export 51 -> 2.4 ms with it); then 371
+  (complex vector sum 0.8 -> 0.1 ms, complex norm1 / norminf 2x faster, same bits) and 372
+  (bool symmetric slice 10 -> 0.6 ms, bool vector reversal 46 -> 4.4 ms, a vector's index
+  arrays and masks through the row gather: bool v[idx] 32 -> 6.4 ms). Left: float16
+  transpose export 2.3x NumPy, complex norm1 3x (hypot), uint8 arithmetic 2-4x (the int16
+  intermediate of the storage tier), causal any() (not the same work as NumPy's).

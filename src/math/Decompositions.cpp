@@ -726,12 +726,17 @@ static std::vector<double> abs_values(const MatrixBase& a) {
     auto d = convert(a, cplx ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64);
     const uint64_t total = a.rows() * a.cols();
     std::vector<double> out(total);
+    // In parallel blocks: |z| of a complex value is a hypot, ~10 ns (one thread: the 1-norm of
+    // 10^5 complex128 took 1.8 ms, NumPy 0.2).
+    double* o = out.data();
     if (cplx) {
         const auto* p = static_cast<const DenseMatrix<std::complex<double>>&>(*d).data();
-        for (uint64_t i = 0; i < total; ++i) out[i] = std::abs(p[i]);
+        ParallelBlocks(total, 16, [p, o](size_t i0, size_t i1) {
+            for (size_t i = i0; i < i1; ++i) o[i] = std::abs(p[i]);
+        });
     } else {
         const auto* p = static_cast<const DenseMatrix<double>&>(*d).data();
-        for (uint64_t i = 0; i < total; ++i) out[i] = std::abs(p[i]);
+        for (uint64_t i = 0; i < total; ++i) o[i] = std::abs(p[i]);
     }
     return out;
 }

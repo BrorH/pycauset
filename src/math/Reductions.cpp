@@ -1077,8 +1077,16 @@ std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
                 else acc += detail::round_to_storage<T>(view_value(f[q], s, false).real());
             }
         } else {
-            if constexpr (kC) acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, cj); }, k0, len);
-            else acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, false).real(); }, k0, len);
+            if constexpr (kC) {
+                // The span form of the view rule (the factor's case decided once; per element it
+                // kept the loop scalar: 10^5 complex128 0.8 ms, NumPy 0.04), then the same
+                // pairwise order over the chunk.
+                W buf[kChunk];
+                view_values(x + k0, 1, len, s, cj, buf);
+                acc = pairwise_sum<W>([&](uint64_t q) { return buf[q]; }, 0, len);
+            } else {
+                acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, false).real(); }, k0, len);
+            }
         }
         part[c] = acc;
     });

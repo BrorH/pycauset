@@ -13857,3 +13857,64 @@ def test_integer_and_storage_tier_arithmetic_on_windows_is_not_many_times_the_pl
     assert best(lambda: w + w) < 8 * base + 0.002
     assert best(lambda: w * w) < 8 * base + 0.002
     assert best(lambda: u + u) < 10 * base + 0.003
+
+
+@pytest.mark.timed
+def test_complex_vector_sum_and_norms_are_not_many_times_numpy():
+    """VERIFY 371: the sum of a complex vector applied the view rule per element (deciding the
+    factor's case each time; 10^5 complex128 0.8 ms, NumPy 0.04), and norm(z, 1) / norm(z, inf)
+    took |z| on one thread (10^6: 14 ms, NumPy 1.7). Same values (the span form of the rule, the
+    same pairwise order; the hypot in parallel blocks)."""
+    import time
+
+    rng = np.random.default_rng(371)
+    z = rng.standard_normal(10**6) + 1j * rng.standard_normal(10**6)
+    v = pc.vector(z)
+
+    def best(f):
+        out = 1e9
+        for _ in range(5):
+            t = time.perf_counter()
+            f()
+            out = min(out, time.perf_counter() - t)
+        return out
+
+    np.testing.assert_allclose(complex(pc.sum(v)), z.sum(), rtol=1e-12)
+    np.testing.assert_allclose(pc.norm(v, 1), np.linalg.norm(z, 1), rtol=1e-12)
+    assert best(lambda: pc.sum(v)) < 1.5 * best(lambda: z.sum()) + 0.0005
+    assert best(lambda: pc.norm(v, 1)) < 5 * best(lambda: np.linalg.norm(z, 1)) + 0.001
+
+
+def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather_in_bulk():
+    """VERIFY 372: S[10:800, 10:1200] of a 4000 x 4000 bool symmetric matrix read each row whole
+    as int64 and packed a bit at a time (10 ms, NumPy 0.08); a bool vector's slice built a
+    position list and gathered a bit at a time (v[::-1] of 10^7: 46 ms); a vector's index array or
+    mask went element by element through get / set (v[idx] 22-32 ms, NumPy 1.2-3.5). Same values."""
+    rng = np.random.default_rng(372)
+    b = rng.random((300, 300)) < 0.5
+    s = np.triu(b) | np.triu(b, 1).T
+    sym = pc.symmetric(s)
+    for key in ((slice(3, 40), slice(100, 200)), (slice(None, None, -3), slice(5, 300, 7)), ([3, 299, 0], slice(None)),
+                ([7, 7, 250], slice(299, 0, -2))):
+        pc._native._debug_clear_kernel_trace()
+        got = np.asarray(sym[key])
+        assert pc._native._debug_last_kernel_trace() == "gather_rows.symmetric_bits"
+        np.testing.assert_array_equal(got, s[key])
+    bv = rng.random(1000) < 0.5
+    v = pc.vector(bv)
+    m = pc.matrix(b)
+    lines = ((lambda: v[::-1], bv[::-1]), (lambda: v[3::7], bv[3::7]), (lambda: v[900:2:-5], bv[900:2:-5]),
+             (lambda: m[4, ::-2], b[4, ::-2]), (lambda: m[::3, 7], b[::3, 7]), (lambda: m.T[::-1, 5], b.T[::-1, 5]))
+    for got_f, ref in lines:
+        pc._native._debug_clear_kernel_trace()
+        got = np.asarray(got_f())
+        assert pc._native._debug_last_kernel_trace() == "gather_dense_line"
+        np.testing.assert_array_equal(got, ref)
+    x = rng.standard_normal(1000)
+    for vec, ref in ((pc.vector(x), x), (pc.vector(bv), bv), (pc.vector(x.astype(np.int8)), x.astype(np.int8))):
+        for key in (np.array([5, -1, 0, 5]), [999, 3], x > 0, np.zeros(1000, bool)):
+            pc._native._debug_clear_kernel_trace()
+            got = np.asarray(vec[key])
+            assert pc._native._debug_last_kernel_trace() == "gather_dense_points"
+            np.testing.assert_array_equal(got, ref[key])
+            assert got.dtype == ref[key].dtype

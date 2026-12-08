@@ -202,6 +202,15 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
         (void)v.require_mapper();  // a closed vector has no storage to share
         return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
     }
+    // An index array, mask or list of a dense vector: the row's gather too, its key parsed once
+    // there (element by element through get / set, v[idx] of 1.4e6 positions in a 1e7 bool
+    // vector took 22-32 ms, NumPy 1.2-3.5). (A tuple key keeps this path: the row would read its
+    // parts as two axes; a 0-d array is a scalar.)
+    if (v.get_structure() == pycauset::Structure::VECTOR &&
+        (PyList_Check(key.ptr()) || (py::isinstance<py::array>(key) && py::reinterpret_borrow<py::array>(key).ndim() >= 1))) {
+        (void)v.require_mapper();
+        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
+    }
     const SliceInfo s = vector_key(v, key);
     if (s.is_scalar) return vector_element_get(v, s.index);
     const std::vector<uint64_t> pos = slice_positions(s);
