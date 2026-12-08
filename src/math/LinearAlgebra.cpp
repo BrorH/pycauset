@@ -305,8 +305,21 @@ static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const Ma
         return s == Structure::DENSE || (division && s == Structure::TRIANGULAR);
     };
     if (!layout(a) || !layout(b)) return nullptr;
-    if (!a.is_transposed() || !b.is_transposed() || a.is_subview() || b.is_subview()) return nullptr;
-    if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
+    if (a.is_subview() || b.is_subview()) return nullptr;
+    // A transposed dense matrix against a broadcast row or column (any layout: a line's
+    // transpose reads the same storage): A^T op c = (A op c^T)^T, A read in its own order.
+    // A.T + col of int8 at n = 1500 read A down its columns, 8.4 ms, NumPy 0.22.
+    auto line = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && (m.rows() == 1 || m.cols() == 1);
+    };
+    auto big_t = [&](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && m.is_transposed() && m.rows() > 1 && m.cols() > 1;
+    };
+    const bool broadcast = (big_t(a) && line(b)) || (line(a) && big_t(b));
+    if (!broadcast) {
+        if (!a.is_transposed() || !b.is_transposed()) return nullptr;
+        if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
+    }
     for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
         if (dt == DataType::BIT && !division) return nullptr;
     }
@@ -505,6 +518,16 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         // type could wrap it): int64 when the result's range fits it, otherwise uint64 when it is
         // non-negative; an element past the chosen type raises OverflowError.
         const bool to_signed = bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0;
+        // Both operands and the result within int64 (uint64 values below 2^63): the operands in
+        // int64, structure kept, so the structure rules apply (D * X, S + S, U + U stayed
+        // structured with an int64 operand but were dense with a uint64 one).
+        auto in64 = [](const IntRange& x) { return bounded_int_dtype(x, DataType::INT64).has_value(); };
+        const bool structured = a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE;
+        if (structured && in64(*ra) && in64(*rb) && in64(r)) {
+            const auto wa = da == DataType::INT64 ? nullptr : widen(a, DataType::INT64);
+            const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
+            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file);
+        }
         return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;

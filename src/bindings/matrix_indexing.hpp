@@ -1207,6 +1207,9 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
 // sub-causet). It was a dense copy: twice the memory of the packed result (64x for bits), and a
 // block matrix cut its structured leaves into dense tiles. Values are the same.
 // (A lower, transposed, triangle stays dense: its packed form would be a transposed view.)
+inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows,
+                                                         uint64_t c0, uint64_t width);
+
 inline std::optional<py::object> principal_window(const MatrixBase& mat, const ParsedIndex& p) {
     const SliceInfo& r = p.rows;
     const SliceInfo& c = p.cols;
@@ -1237,6 +1240,12 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     if (r.step == 1) {
         std::vector<uint64_t> rows(r.length);
         for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+        // A small window of a pending integer product from its operands' rows and columns (the
+        // product stays pending: (C @ C)[10:13, 10:13] at n = 6000 computed all of it, 775 ms).
+        if (auto w = pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
+            auto packed = pycauset::pack_as(*w, st, has_diagonal);
+            return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
+        }
         if (auto w = pycauset::window_copy(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
             auto packed = pycauset::pack_as(*w, st, has_diagonal);
             return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
@@ -1267,6 +1276,20 @@ inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat,
     const auto mp = mat.shared_mapper();
     if (!is_int_dtype(dt) || !mp || !mp->is_pending()) return nullptr;
     if (static_cast<long double>(rows.size()) * width * 4 > static_cast<long double>(mat.rows()) * mat.cols()) return nullptr;
+    // A transposed product: the stored product's columns `rows` of rows [c0, c0 + width),
+    // transposed (P.T[i, j] read the transposed operands, which have no row window, and computed
+    // all of P: 786 ms at n = 6000).
+    if (mat.is_transposed()) {
+        if (rows.empty()) return nullptr;
+        for (uint64_t k = 1; k < rows.size(); ++k)
+            if (rows[k] != rows[0] + k) return nullptr;
+        const auto plain = mat.transpose();
+        if (plain->is_transposed()) return nullptr;
+        std::vector<uint64_t> prow(width);
+        for (uint64_t k = 0; k < width; ++k) prow[k] = c0 + k;
+        auto w = pending_product_window(*plain, prow, rows[0], rows.size());
+        return w ? w->transpose() : nullptr;
+    }
     const auto pv = pycauset::pending_product_view(mat);
     if (!pv || !pycauset::scalar::is_exact_int_factor(pv->factor)) return nullptr;
     auto l = pycauset::window_copy(*pv->left, rows, 0, pv->left->cols());

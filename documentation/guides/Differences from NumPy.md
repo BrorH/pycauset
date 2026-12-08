@@ -92,8 +92,8 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   raises there for signed dtypes but stores a platform-dependent value for unsigned ones
   (`uint8 a[0] = np.float64(np.inf)` is 0). A 0-d array (`np.array(np.inf)`,
   `np.array(300.)`) is cast as NumPy casts it, into an element or a block of any class.
-* **An out-of-range NumPy scalar raises for every key**: `int8 v[[0, 2]] = np.int64(300)`
-  (an index array, a list or a mask) raises `OverflowError`, as NumPy does for an element or a
+* **An out-of-range NumPy scalar raises for every key**: `int8 v[np.array([0, 2])] =
+  np.int64(300)` (an index array, a list or a mask) raises `OverflowError`, as NumPy does for an element or a
   slice; NumPy's index-array and mask writes store the wrapped 44 there. A 0-d array
   (`np.array(300)`) is cast as NumPy casts it, for every key.
 * **`datetime64` / `timedelta64` values are refused** (`TypeError`, as the constructors refuse

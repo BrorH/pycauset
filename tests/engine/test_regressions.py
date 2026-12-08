@@ -3422,8 +3422,8 @@ def test_bitwise_results_keep_the_implied_structure():
 def test_comparisons_keep_a_triangle_or_diagonal():
     """Session 10: comparison results were dense bool. Where f(0, 0) is False the zeros stay
     False: (C @ C) > 0 (the pairs joined by a 2-chain) is a bool triangle, D != 0 a bool diagonal,
-    T != D a triangle; T == 0, T >= 0 and a lower triangle stay dense. Values are NumPy's, and the
-    links C & ~((C @ C) > 0) stay triangular."""
+    T != D a triangle; T == 0 and T >= 0 stay dense, and a lower triangle keeps its (transposed)
+    triangle (VERIFY 388). Values are NumPy's, and the links C & ~((C @ C) > 0) stay triangular."""
     c = pc.causal_matrix(8, seed=1)
     ci = to_np(c).astype(np.int32)
     t = np.triu(np.arange(36).reshape(6, 6) % 4).astype(float)
@@ -3433,7 +3433,8 @@ def test_comparisons_keep_a_triangle_or_diagonal():
     expected = {"C2>0": "TriangularMatrix", "C2>C": "TriangularMatrix", "T!=0": "TriangularMatrix",
                 "T>1": "TriangularMatrix", "0<T": "TriangularMatrix", "T==0": "DenseMatrix", "T>=0": "DenseMatrix",
                 "D!=0": "DiagonalMatrix", "D>0.5": "DiagonalMatrix", "I!=0": "DiagonalMatrix",
-                "T!=D": "TriangularMatrix", "T>T": "TriangularMatrix", "T==T": "DenseMatrix", "T.T>0": "DenseMatrix"}
+                "T!=D": "TriangularMatrix", "T>T": "TriangularMatrix", "T==T": "DenseMatrix",
+                "T.T>0": "TriangularMatrix"}
     for expr, cls in expected.items():
         got = eval(expr, {}, pm)
         assert type(got).__name__ == cls and got.dtype == "bool", (expr, type(got).__name__)
@@ -14161,3 +14162,92 @@ def test_a_negated_integer_symmetric_divisor_has_unsigned_zeros():
             g = np.asarray(got).astype(np.float64)
             np.testing.assert_array_equal(g, want)
             assert not np.signbit(g[0, 0]), dt
+
+
+@requires_lazy
+def test_reads_of_a_lazy_integer_product_through_views_and_principal_windows_stay_lazy():
+    """VERIFY 384: P[10:13, 10:13] of a lazy P = C @ C (a principal window, a triangle), P.T[i, j],
+    and building -P or 2 * P computed the whole product (n = 6000: 730-790 ms, the read 0.6):
+    the principal window took the structured-window path, a transposed product's operands have
+    no row window, and -P / 2 * P read P's exact range for their dtype. Same values and dtypes."""
+    c = pc.causal_matrix(300, seed=384)
+    q = np.asarray(c @ c)
+    cases = [
+        (lambda p: p[10:13, 10:13], q[10:13, 10:13]),
+        (lambda p: p.T[150, 3], q[3, 150]),
+        (lambda p: p.T[20:23, 10:13], q.T[20:23, 10:13]),
+        (lambda p: (-p)[3, 150], -q[3, 150]),
+        (lambda p: (2 * p)[3, 150], 2 * q[3, 150]),
+    ]
+    for read, want in cases:
+        p = c @ c
+        assert p.is_lazy
+        got = read(p)
+        np.testing.assert_array_equal(np.asarray(got), want)
+        assert p.is_lazy
+    p = c @ c
+    assert (-p).dtype == (-pc.matrix(q)).dtype and (2 * p).dtype == (2 * pc.matrix(q)).dtype
+    assert isinstance(p[10:13, 10:13], pc.TriangularMatrix)
+
+
+@pytest.mark.timed
+def test_a_transposed_matrix_against_a_broadcast_line_reads_in_storage_order():
+    """VERIFY 385: A.T + col and A.T < col of int8 at n = 1500 read A down its columns: 8.4 and
+    3.5 ms, NumPy 0.22 and 0.21. Now (A op col.T).T. Same values (7,200 cases against the old
+    route)."""
+    import time
+
+    def best(f, k=7):
+        out = []
+        for _ in range(k):
+            s = time.perf_counter()
+            f()
+            out.append(time.perf_counter() - s)
+        return min(out)
+
+    rng = np.random.default_rng(385)
+    a = rng.integers(-5, 6, (1500, 1500)).astype(np.int8)
+    col = rng.integers(-5, 6, (1500, 1)).astype(np.int8)
+    big, line = pc.matrix(a), pc.matrix(col)
+    np.testing.assert_array_equal(np.asarray(big.T + line), a.T + col)
+    np.testing.assert_array_equal(np.asarray(line.T < big.T), col.T < a.T)
+    assert best(lambda: big.T + line) < 10 * best(lambda: a.T + col) + 0.0005
+    assert best(lambda: big.T < line) < 10 * best(lambda: a.T < col) + 0.0005
+
+
+def test_a_transposed_triangle_compared_with_a_scalar_keeps_its_triangle():
+    """VERIFY 388: U > 0 was a TriangularMatrix but U.T > 0, C.T != 0, (0.5 * C).T > 0 were dense
+    (Matrix Guide, Comparisons: a triangular operand keeps its structure where 0 op k is False)."""
+    rng = np.random.default_rng(388)
+    c = pc.causal_matrix(8, seed=388)
+    u = pc._native._pack_as(pc.matrix(np.triu(rng.integers(-2, 3, (8, 8))).astype(np.int16)), "triangular", True)
+    for m in (u.T, c.T, (0.5 * c).T):
+        for got, want in ((m > 0, np.asarray(m) > 0), (m != 0, np.asarray(m) != 0), (m < 0.5, np.asarray(m) < 0.5)):
+            np.testing.assert_array_equal(np.asarray(got), want)
+        assert isinstance(m > 0, pc.TriangularMatrix) and isinstance(m != 0, pc.TriangularMatrix)
+    assert not isinstance(u.T == 0, pc.TriangularMatrix)
+
+
+def test_signed_and_uint64_operands_keep_the_structure_rules():
+    """VERIFY 387: D(int32) * X(uint64), U(int8) + U(uint64), S(int16) + S(uint64) were dense
+    (with an int64 operand they keep their class): the exact uint64 / signed loop wrote a dense
+    result. Operands and results within int64 now take the int64 rules."""
+    n = 5
+    rng = np.random.default_rng(387)
+    x = rng.integers(0, 4, (n, n))
+    d = pc.diag(pc.vector(np.arange(1, n + 1, dtype=np.int32)))
+    u8 = pc._native._pack_as(pc.matrix(np.triu(x).astype(np.int8)), "triangular", True)
+    u64 = pc._native._pack_as(pc.matrix(np.triu(x).astype(np.uint64)), "triangular", True)
+    s16 = pc.symmetric((x + x.T).astype(np.int16))
+    s64 = pc.symmetric((x + x.T).astype(np.uint64))
+    cases = [
+        (d * pc.matrix(x.astype(np.uint64)), pc.DiagonalMatrix),
+        (u8 + u64, pc.TriangularMatrix),
+        (u64 * u8, pc.TriangularMatrix),
+        (s16 + s64, pc.SymmetricMatrix),
+        (s64 * s16, pc.SymmetricMatrix),
+    ]
+    for got, cls in cases:
+        assert isinstance(got, cls) and got.dtype == "int64", (type(got).__name__, got.dtype)
+    np.testing.assert_array_equal(np.asarray(u8 + u64), 2 * np.triu(x))
+    np.testing.assert_array_equal(np.asarray(s16 + s64), 2 * (x + x.T))

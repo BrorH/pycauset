@@ -28,6 +28,11 @@ struct IntRange {
 // for other kinds (float, complex, or an integer view with a non-integer factor).
 std::optional<IntRange> int_range(const MatrixBase& m);
 std::optional<IntRange> int_range(const VectorBase& v);
+// A range holding every value of a pending integer product (factor 1), from its operands' ranges
+// and its dtype, without computing it; none for anything else. A dtype that holds an op of it
+// holds the op of the exact range too: -P or 2 * P of a lazy C @ C stays lazy (their exact range
+// read the whole product first: 50 ms at n = 3000 before an element read of 0.4 ms).
+std::optional<IntRange> pending_int_bound(const MatrixBase& m);
 // A Python / NumPy integer scalar.
 std::optional<IntRange> int_range(const ScalarArg& s);
 

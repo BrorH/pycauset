@@ -870,16 +870,21 @@ std::unique_ptr<MatrixBase> half_scalar_dense(const MatrixBase& a, ScalarOpKind 
 std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s, DataType out) {
     if (op != ScalarOpKind::Add && op != ScalarOpKind::Sub && op != ScalarOpKind::RSub && op != ScalarOpKind::Mul)
         return nullptr;
-    const auto ra = int_range(a);
     const auto rk = int_range(s);
-    if (!ra || !rk) return nullptr;
-    IntRange r;
-    switch (op) {
-        case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
-        case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
-        case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
-        default: r = range_mul(*ra, *rk); break;
-    }
+    if (!rk) return nullptr;
+    auto range_of = [&](const IntRange& x) {
+        switch (op) {
+            case ScalarOpKind::Add: return range_add(x, *rk);
+            case ScalarOpKind::Sub: return range_sub(x, *rk);
+            case ScalarOpKind::RSub: return range_sub(*rk, x);
+            default: return range_mul(x, *rk);
+        }
+    };
+    // A pending product whose bound already gives `out` is not read (its exact range would).
+    if (const auto pb = pending_int_bound(a); pb && bounded_int_dtype(range_of(*pb), out) == out) return nullptr;
+    const auto ra = int_range(a);
+    if (!ra) return nullptr;
+    const IntRange r = range_of(*ra);
     const auto dt = bounded_int_dtype(r, out);
     if (dt && *dt == out) return nullptr;
     // k * C of a causal C into a wider dtype (300 * C is int16): still a cast view over its bits.
@@ -1371,8 +1376,11 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         return to_dtype_kept(negate(*widened_operand(a, "negative")), target);
     }
     if (is_int_dtype(a.get_data_type())) {
-        // Value bounds: -A of int8 -128 needs a wider dtype; NumPy wraps.
-        if (const auto ra = int_range(a)) {
+        // Value bounds: -A of int8 -128 needs a wider dtype; NumPy wraps. (A pending product whose
+        // bound already fits is not read.)
+        const auto pb = pending_int_bound(a);
+        const bool fits = pb && bounded_int_dtype(range_neg(*pb), a.get_data_type()) == a.get_data_type();
+        if (const auto ra = fits ? std::optional<IntRange>() : int_range(a)) {
             const auto dt = bounded_int_dtype(range_neg(*ra), a.get_data_type());
             if (!dt) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
             if (*dt != a.get_data_type()) {

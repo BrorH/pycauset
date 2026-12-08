@@ -4921,3 +4921,5 @@ finds them without a change.
   scalar went dense (387, 388). Round 33 is not clean (0 of 2).
 - Found while timing: every slice write into a vector copied the whole vector (381: 10^7
   float64 11.6 ms -> 0.001 ms).
+  All of 384, 385, 387, 388 fixed (386 measured 4-9x on a quiet machine, open). Lazy
+  Evaluation.md: the 65,536-element threshold applies to `A @ B` too.

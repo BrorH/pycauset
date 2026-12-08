@@ -16,7 +16,7 @@ laziness only changes speed and memory.
 | `C + c*I`, `C - c*I`, `c*I - C` (`I - C`, whose inverse counts chains) | O(1) | nothing: `C`'s bits and the diagonal value |
 | `C + C.T`, `C - C.T` for a causal matrix `C`, and real or complex multiples and quotients of them (`2 * (C + C.T)`, `0.5 * (C - C.T)`, `(C + C.T) / 3`, `0.5j * (C - C.T)`) | O(1) | nothing: computed from `C`'s bits |
 | `A + A.T`, `A - A.T` (a whole matrix, not a slice; the storage-tier dtypes, unsigned integers, float16 and complex_float16, are computed densely) | one pass | the packed symmetric / antisymmetric result (half the memory) |
-| `A @ B` for float32 / float64 / complex64 / complex128 dense matrices, and the path count `C @ C` of a causal matrix (at least 16 x 16 and 65,536 elements) | O(1) until read | nothing: `A` and `B` are kept until the product is first read |
+| `A @ B` for float32 / float64 / complex64 / complex128 dense matrices, and the path count `C @ C` of a causal matrix (either: a result of at least 16 x 16 and 65,536 elements; smaller products are computed at once) | O(1) until read | nothing: `A` and `B` are kept until the product is first read |
 
 `0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
 `AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64

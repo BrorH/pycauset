@@ -8,6 +8,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -58,6 +59,19 @@ std::optional<IntRange> int_range(const MatrixBase& m) {
     if (dt != DataType::BIT && !is_int_dtype(dt)) return std::nullopt;
     if (m.rows() == 0 || m.cols() == 0) return IntRange{0, 0};
     return from_extremes(extremes(m));
+}
+
+std::optional<IntRange> pending_int_bound(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    const IntType* t = type_of(dt);
+    if (!t || m.get_scalar() != std::complex<double>(1.0, 0.0)) return std::nullopt;
+    const auto pv = pending_product_view(m);
+    if (!pv || pv->factor != std::complex<double>(1.0, 0.0)) return std::nullopt;
+    const auto ra = int_range(*pv->left), rb = int_range(*pv->right);
+    if (!ra || !rb) return std::nullopt;
+    const IntRange r = range_scale(range_mul(*ra, *rb), pv->left->cols());
+    // The values are stored in dt too: within both.
+    return IntRange{std::max(r.lo, t->lo), std::min(r.hi, t->hi)};
 }
 
 std::optional<IntRange> int_range(const VectorBase& v) {

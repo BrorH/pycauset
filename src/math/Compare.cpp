@@ -128,6 +128,24 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
             pa->get_data_type() == a.get_data_type() && pb->get_data_type() == b.get_data_type())
             return compare(*pa, *pb, mirrored(op));
     }
+    // Normaliser rule: a transposed dense matrix against a broadcast row or column (any layout):
+    // A^T op c = (A op c^T)^T, A read in its own order (A.T < col of int8 at n = 1500 read A down
+    // its columns: 3.5 ms, NumPy 0.21). As the element-wise rule (LinearAlgebra.cpp transposed_pair).
+    {
+        auto line = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::DENSE && !m.is_subview() && (m.rows() == 1 || m.cols() == 1);
+        };
+        auto big_t = [](const MatrixBase& m) {
+            return m.get_structure() == Structure::DENSE && m.is_transposed() && !m.is_subview() && m.rows() > 1 &&
+                   m.cols() > 1 && m.get_data_type() != DataType::BIT;
+        };
+        if ((big_t(a) && line(b)) || (line(a) && big_t(b))) return compare(*a.transpose(), *b.transpose(), op)->transpose();
+    }
+    // A lower triangle (a transposed one) against a scalar: (U op k)^T, so the scalar rules keep
+    // the triangle where 0 op k is False, as for U (U.T > 0 and C.T != 0 were dense; Matrix Guide,
+    // Comparisons).
+    if (a.get_structure() == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview() && sb)
+        return compare(*a.transpose(), b, op)->transpose();
     return detail::compare_pair(a, b, op);
 }
 
