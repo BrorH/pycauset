@@ -14,7 +14,7 @@ NumPy's `dot`: the inner product of two vectors, otherwise the matrix product.
 
 ## Returns
 
-* **scalar, vector or matrix**: Two vectors: a scalar (no conjugation): an exact `int` for integers (past 64 bits `OverflowError`; NumPy wraps), `float` or `complex` otherwise. A transposed vector is the `(1, n)` row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product. A scalar operand: `a * b`, as NumPy. Otherwise `matmul`'s result.
+* **scalar, vector or matrix**: Two vectors: a scalar (no conjugation): an exact `int` for integers (NumPy wraps), computed in the type the value bounds give (int64, or uint64 when no product can be negative; [[guides/Value Bounds|Value Bounds]]): a result outside it raises `OverflowError`, so `[3037000500, -1]` with itself (9223372037000250001, past int64) raises though it fits uint64; `float` or `complex` otherwise. A transposed vector is the `(1, n)` row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product. A scalar operand: `a * b`, as NumPy. Otherwise `matmul`'s result.
 
 ## Raises
 

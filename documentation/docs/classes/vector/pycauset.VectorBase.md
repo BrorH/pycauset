@@ -52,7 +52,7 @@ v.dot(other) -> int | float | complex
 ```
 
 Computes the dot product: an exact `int` for integer/bool vectors (`OverflowError` when the result
-does not fit 64 bits), a `float` for real float vectors, a `complex` if either is complex.
+does not fit the type the value bounds give, as [dot](../../functions/pycauset.dot.md)), a `float` for real float vectors, a `complex` if either is complex.
 `v.dot(M)` with a matrix is `v @ M` (NumPy's `ndarray.dot`).
 
 Notes:

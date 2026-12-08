@@ -3172,7 +3172,7 @@ def test_max_and_min_norms_propagate_nan():
     which skips a nan unless it comes first: finite where NumPy's max gives nan."""
     a = np.array([[1.0, np.nan], [2.0, 3.0]])
     m = pc.matrix(a)
-    for order, np_order in ((1, 1), (-1, -1), ("inf", np.inf), ("-inf", -np.inf)):
+    for order, np_order in ((1, 1), (-1, -1), (np.inf, np.inf), (-np.inf, -np.inf)):
         assert np.isnan(pc.norm(m, order)) and np.isnan(np.linalg.norm(a, np_order)), order
     for p in (np.inf, -np.inf):
         assert np.isnan(pc.norm(pc.vector([1.0, np.nan, 2.0]), p))
@@ -14251,3 +14251,44 @@ def test_signed_and_uint64_operands_keep_the_structure_rules():
         assert isinstance(got, cls) and got.dtype == "int64", (type(got).__name__, got.dtype)
     np.testing.assert_array_equal(np.asarray(u8 + u64), 2 * np.triu(x))
     np.testing.assert_array_equal(np.asarray(s16 + s64), 2 * (x + x.T))
+
+
+def test_exact_64_bit_elementwise_results_keep_the_structure_rules():
+    D = pc.diag(np.array([2**40, 3], dtype=np.uint64))
+    X = pc.matrix(np.array([[1, 2**40], [2**40, 1]], dtype=np.uint64))
+    Di = pc.diag(np.array([-1, 3], dtype=np.int64))
+    Xu = pc.matrix(np.array([[0, 2**63], [2**63, 0]], dtype=np.uint64))
+    S = pc.symmetric(np.array([[2**63, 1], [1, 2]], dtype=np.uint64))
+    S8 = pc.symmetric(np.array([[1, 2], [2, 3]], dtype=np.int8))
+    t = np.triu(np.full((3, 3), 2**62, dtype=np.int64))
+    T = pc._native._pack_as(pc.matrix(t), "triangular", True)
+    D8 = pc.diag(np.array([2**62, 1, 1], dtype=np.int64))
+    cases = [
+        (D * X, "DiagonalMatrix", [[2**40, 0], [0, 3]]),
+        (Di * Xu, "DiagonalMatrix", [[0, 0], [0, 0]]),
+        (S + S8, "SymmetricMatrix", [[2**63 + 1, 3], [3, 5]]),
+        (T + D8, "TriangularMatrix", (t.astype(object) + np.diag([2**62, 1, 1]).astype(object)).tolist()),
+    ]
+    for r, cls, want in cases:
+        assert type(r).__name__ == cls
+        assert [[int(x) for x in row] for row in np.asarray(r).tolist()] == want
+    L = T.T + D8.T
+    assert type(L).__name__ == "TriangularMatrix"
+    assert [[int(x) for x in row] for row in np.asarray(L).tolist()] == np.array(cases[3][2], dtype=object).T.tolist()
+
+
+def test_empty_signed_and_uint64_products_and_numpy_string_norm_orders():
+    a = pc.vector(np.array([], np.int8))
+    b = pc.vector(np.array([], np.uint64))
+    assert pc.dot(a, b) == 0
+    assert pc.vecdot(a, b) == 0
+    m = pc.matrix(np.zeros((2, 0), np.int8)) @ pc.matrix(np.zeros((0, 2), np.uint64))
+    assert np.asarray(m).tolist() == [[0, 0], [0, 0]]
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    assert pc.norm(A, "f") == pytest.approx(np.linalg.norm(np.asarray(A), "f"))
+    for o in ("inf", "-inf", "1", "-1", "2", "-2", "F"):
+        with pytest.raises(ValueError):
+            pc.norm(A, o)
+    w = pc.vector(np.array([3037000500, -1], np.int64))
+    with pytest.raises(OverflowError, match="int64"):
+        pc.dot(w, w)

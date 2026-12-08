@@ -228,8 +228,11 @@ def dot(a: Any, b: Any) -> Any:
     Returns
     -------
     scalar, vector or matrix
-        Two vectors: a scalar (no conjugation): an exact `int` for integers (past 64 bits
-        `OverflowError`; NumPy wraps), `float` or `complex` otherwise. A transposed vector is
+        Two vectors: a scalar (no conjugation): an exact `int` for integers (NumPy wraps),
+        computed in the type the value bounds give (int64, or uint64 when no product can be
+        negative; [[guides/Value Bounds|Value Bounds]]): a result outside it raises
+        `OverflowError`, so `[3037000500, -1]` with itself (9223372037000250001, past int64)
+        raises though it fits uint64; `float` or `complex` otherwise. A transposed vector is
         the `(1, n)` row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product. A scalar
         operand: `a * b`, as NumPy. Otherwise `matmul`'s result.
 
@@ -469,7 +472,7 @@ def norm(x: Any, ord: Any = None) -> float:
     x : vector, matrix or array-like
         The operand (a 1-D array-like becomes a vector, a 2-D one a dense matrix).
     ord : None, int, float or str
-        Matrices: `None` / `'fro'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2`
+        Matrices: `None` / `'fro'` / `'f'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2`
         (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`),
         `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p`
         (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).

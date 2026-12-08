@@ -4923,3 +4923,11 @@ finds them without a change.
   float64 11.6 ms -> 0.001 ms).
   All of 384, 385, 387, 388 fixed (386 measured 4-9x on a quiet machine, open). Lazy
   Evaluation.md: the 65,536-element threshold applies to `A @ B` too.
+- Round 34 tester A (mixed dtypes and integer bounds; seeds 4200-4299, f32312f): no wrong
+  value. Classes: the exact 64-bit element-wise loop gave dense results for structured
+  operands (389, fixed: packed into the class of the structure rules); DType System §5.1 was
+  stale (390, fixed).
+- Round 34 tester B (reductions, norms, statistics, vector operations; seeds 4300-4396,
+  f32312f): no wrong value or dtype. Errors: empty signed x uint64 products raised (391,
+  fixed), string norm orders (392, fixed), dot's overflow wording (393, docs and message).
+  Speed rows 394-397 open. Round 34 is clean in values (1 of 2).

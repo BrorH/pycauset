@@ -14,7 +14,7 @@ precision (relative errors ~1e-7 to 1e-6; NumPy computes them in double and roun
 ## Parameters
 
 * **x** (*vector, matrix or array-like*): The operand (a 1-D array-like becomes a vector, a 2-D one a dense matrix).
-* **ord** (*None, int, float or str*): Matrices: `None` / `'fro'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2` (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`), `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p` (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
+* **ord** (*None, int, float or str*): Matrices: `None` / `'fro'` / `'f'` (Frobenius), `'nuc'` (sum of singular values), `2` / `-2` (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`), `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p` (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
 
 ## Returns
 

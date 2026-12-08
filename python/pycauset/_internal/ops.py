@@ -432,8 +432,14 @@ def determinant(a: Any, *, deps: OpsDeps) -> Any:
 
 
 def _ord_name(ord: Any) -> str:
+    # NumPy's string orders for matrices: 'fro' (also 'f') and 'nuc'. The engine's names of the
+    # numeric orders ('inf', '2', ...) were accepted as strings, and 'f' was refused.
     if isinstance(ord, str):
-        return ord
+        if ord in ("f", "fro"):
+            return "fro"
+        if ord == "nuc":
+            return ord
+        raise ValueError(f"norm: invalid norm order {ord!r} for matrices")
     if ord in (float("inf"), float("-inf")):
         return "inf" if ord > 0 else "-inf"
     if ord in (1, -1, 2, -2):
@@ -460,7 +466,7 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
         # the vector's sum (norm(v.T, 1) gave 7 for [3, 4, 0], NumPy 4; 'fro' raised; round 20).
         x = deps.native._row_matrix(x)
     x = _engine_matrix(x, deps=deps)
-    if ord is None or ord == "fro":
+    if ord is None or ord in ("fro", "f"):
         return float(deps.native.norm(x))
     return float(deps.native._matrix_norm(x, _ord_name(ord)))
 

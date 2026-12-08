@@ -503,6 +503,28 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     return out;
 }
 
+// The exact 64-bit loop writes a dense result: the class the structure rules give for these
+// operands, packed from it (D * X with uint64 values past int64 was dense, with smaller values a
+// DiagonalMatrix; DiagonalMatrix.md, TriangularMatrix.md). A lower triangle by the rules on the
+// transposes (they know upper ones, as lower_pair); never an identity result.
+static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
+                                                  std::unique_ptr<MatrixBase> r) {
+    if (!r || r->get_structure() != Structure::DENSE || r->rows() != r->cols()) return r;
+    auto lower = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); };
+    auto upper = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed(); };
+    if (a.is_subview() || b.is_subview()) return r;
+    if (lower(a) || lower(b)) {  // the rules on the transposes, the result packed transposed
+        if (upper(a) || upper(b)) return r;
+        const auto at = a.transpose(), bt = b.transpose();
+        const auto rs = structure::resolve_result_structure(bop, *at, *bt, r->get_data_type());
+        if (rs.structure != Structure::TRIANGULAR) return r;
+        return pack_as(*r->transpose(), rs.structure, rs.has_diagonal)->transpose();
+    }
+    const auto rs = structure::resolve_result_structure(bop, a, b, r->get_data_type());
+    if (rs.structure == Structure::DENSE || rs.structure == Structure::IDENTITY) return r;
+    return pack_as(*r, rs.structure, rs.has_diagonal);
+}
+
 static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
                                                        const char* name, const std::string& result_file) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
@@ -528,7 +550,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
             const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file);
         }
-        return checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r);
+        return rule_structure(bop, a, b, checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), r));
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
@@ -551,7 +573,8 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
     }
-    return checked_int64_elementwise(op, a, b, past64_signed(r, floor), broadcast_shape_2d(a, b, name), r);
+    return rule_structure(bop, a, b,
+                          checked_int64_elementwise(op, a, b, past64_signed(r, floor), broadcast_shape_2d(a, b, name), r));
 }
 
 // `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN: decide here).
@@ -612,8 +635,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
             const int128 top = std::numeric_limits<int64_t>::max();
             if (ra->hi > top || rb->hi > top || r.hi > top)
-                return checked_int64_elementwise(op, a, b, past64_signed(r, res_dtype),
-                                                 broadcast_shape_2d(a, b, name), r);
+                return rule_structure(bop, a, b,
+                                      checked_int64_elementwise(op, a, b, past64_signed(r, res_dtype),
+                                                                broadcast_shape_2d(a, b, name), r));
         }
         if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
         // Storage-tier operands in their compute dtype (structure kept), so the structure rules
@@ -1032,10 +1056,13 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     int128 total{0};
     for (const auto& p : part)  // block order: deterministic
         if (add_overflow(total, p, &total)) wide_overflow = true;
-    if (wide_overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    // The message names the type the value bounds chose: a non-negative result past int64 raises
+    // when the bound reaches below zero (it named no type).
+    const std::string past = std::string("dot: the exact result does not fit ") + dtype_name(target) +
+                             ", the type the operands' value bounds give; convert an operand first (e.g. to float64)";
+    if (wide_overflow) throw std::overflow_error(past);
     IntRange tr{total, total};
-    if (bounded_int_dtype(tr, target) != target)
-        throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+    if (bounded_int_dtype(tr, target) != target) throw std::overflow_error(past);
     debug_trace::set_last("cpu.dot.int");
     auto out = ObjectFactory::create_matrix(1, 1, target, Structure::DENSE, std::string());
     visit_dtype(target, [&](auto tag) {
@@ -3506,8 +3533,10 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                     return scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
             }
         const auto ra = int_range(a), rb = int_range(b);
-        if (ra && rb && a.cols() > 0) {
-            const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
+        if (ra && rb) {
+            // An empty inner dimension sums no terms: the bound is [0, 0] (an empty operand
+            // raised the dtype rule's ValueError, where the same dtypes with values worked).
+            const IntRange sum = a.cols() > 0 ? range_scale(range_mul(*ra, *rb), a.cols()) : IntRange{0, 0};
             // int64 when it holds both operands and the bound; else uint64 when the bound is
             // non-negative (a uint64 operand from 2**63 times a signed operand of zeros has the
             // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63).
