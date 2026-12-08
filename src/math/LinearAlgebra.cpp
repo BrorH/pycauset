@@ -401,6 +401,31 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     std::vector<int64_t> x(a.rows() * a.cols()), y(b.rows() * b.cols());
     if (!x.empty() && !read_rows(a, 0, a.rows(), x.data())) { ha = write_out(a); read_rows(*ha, 0, a.rows(), x.data()); }
     if (!y.empty() && !read_rows(b, 0, b.rows(), y.data())) { hb = write_out(b); read_rows(*hb, 0, b.rows(), y.data()); }
+    // A range that needs a sign and reaches past int64 fits neither type, though the elements
+    // themselves may (uint64 [2**63 + 1, 0] - [1, 0]: the range [-1, 2**63 + 1], the result
+    // [2**63, 0]; it raised OverflowError, round 28). The type is then the elements' own: int64
+    // when they fit it, uint64 when they are non-negative, else the OverflowError below.
+    if (to_signed && range.lo < 0 && range.hi > static_cast<int128>(std::numeric_limits<int64_t>::max())) {
+        int128 lo_seen = 0, hi_seen = 0;
+        bool any = false, past = false;
+        for (uint64_t i = 0; i < rows && !past; ++i) {
+            const uint64_t ra = (a.rows() == 1 ? 0 : i) * a.cols(), rb = (b.rows() == 1 ? 0 : i) * b.cols();
+            for (uint64_t j = 0; j < cols; ++j) {
+                const uint64_t ka = ra + (a.cols() == 1 ? 0 : j), kb = rb + (b.cols() == 1 ? 0 : j);
+                const int128 p = ua ? static_cast<int128>(static_cast<uint64_t>(x[ka])) : static_cast<int128>(x[ka]);
+                const int128 q = ub ? static_cast<int128>(static_cast<uint64_t>(y[kb])) : static_cast<int128>(y[kb]);
+                int128 r;
+                if (op == Ew::Add) r = p + q;
+                else if (op == Ew::Sub) r = p - q;
+                else if (mul_overflow(p, q, &r)) { past = true; break; }
+                lo_seen = any ? std::min(lo_seen, r) : r;
+                hi_seen = any ? std::max(hi_seen, r) : r;
+                any = true;
+            }
+        }
+        if (!past && any && hi_seen > static_cast<int128>(std::numeric_limits<int64_t>::max()) && lo_seen >= 0)
+            to_signed = false;
+    }
     auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
     const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
     const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
@@ -3063,10 +3088,16 @@ std::unique_ptr<MatrixBase> identity_scaled_operand(const MatrixBase& other, con
     else out = scalar_op(other, ScalarOpKind::Mul, arg);
     // An integer the factor widened by its value bounds keeps its width: converted back to the
     // pair's dtype it wrapped (int8 [[100, 1]] @ (3 * identity((2, 3), int8)) gave 44; round 26).
-    // Narrower than the pair's integer dtype, it widens to that (A int32 @ identity uint32 is int64).
+    // Values that fit the pair's integer dtype go to it (A int32 @ identity uint32 is int64; a
+    // bool operand of a uint64 identity is uint64). Whether they fit is the value bounds' answer,
+    // not the dtype rule's: that pair can have no integer dtype (uint64 with int8, int64 with
+    // uint64), and asking it raised ValueError for 0/1 values (round 28).
     const DataType od = out->get_data_type();
-    const bool kept_wider = is_int_dtype(r) && is_int_dtype(od) &&
-                            promotion::resolve(promotion::BinaryOp::Add, r, od).result_dtype == od;
+    bool kept_wider = false;
+    if (is_int_dtype(r) && is_int_dtype(od) && od != r) {
+        const auto rg = int_range(*out);
+        kept_wider = !rg || bounded_int_dtype(*rg, r) != r;
+    }
     if (r != DataType::UNKNOWN && od != r && !kept_wider) out = convert(*out, r, Keep::Structure);
     return out;
 }
@@ -3125,7 +3156,29 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         // uint64 with a signed integer has no matmul dtype: the product widens both operands from
         // their value bounds first (matmul_now), and the widened identity comes back here
         // ((2 * identity((2, 3), int16)) @ uint64 raised the dtype rule's ValueError; round 25).
-        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) return matmul_now(a, b, std::move(saveas));
+        // Only the part of the other operand that meets the identity's diagonal is in the result:
+        // the rows (columns) past it are dropped, and their values must not decide the dtype or
+        // raise (uint64 [[2**62 + 3, 2**64 - 3]] @ (2 * identity((2, 1), int32)) raised
+        // OverflowError for the dropped 2**64 - 3; round 28). That part times the square identity
+        // of the same factor; without a bulk reader for it, the whole product as before.
+        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) {
+            const bool left = rect_identity(a);
+            const MatrixBase& id = left ? a : b;
+            const MatrixBase& other = left ? b : a;
+            const uint64_t k = std::min(id.rows(), id.cols());
+            if (left ? other.rows() > k : other.cols() > k) {
+                std::vector<uint64_t> rows(left ? k : other.rows());
+                for (uint64_t i = 0; i < rows.size(); ++i) rows[i] = i;
+                if (auto part = window_copy(other, rows, 0, left ? other.cols() : k)) {
+                    auto sq = ObjectFactory::create_matrix(left ? id.rows() : k, left ? k : id.cols(), id.get_data_type(),
+                                                           Structure::IDENTITY, "");
+                    sq->set_scalar(id.get_scalar());
+                    sq->set_conjugated(id.is_conjugated());
+                    return left ? dispatch_matmul(*sq, *part, std::move(saveas)) : dispatch_matmul(*part, *sq, std::move(saveas));
+                }
+            }
+            return matmul_now(a, b, std::move(saveas));
+        }
         // Two identities: s t (I @ J), the plain product (an identity, or the diagonal of k ones)
         // scaled once. Moving the factor to the other identity made it a scaled rectangular
         // identity in turn, and the product called itself until the stack ran out ((2 *

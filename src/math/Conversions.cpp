@@ -752,7 +752,7 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
 // diagonal (round 27). Null: not this case.
 static std::unique_ptr<MatrixBase> identity_as_diagonal(const MatrixBase& a, DataType dt) {
     if (a.get_structure() != Structure::IDENTITY || a.is_subview() || a.rows() != a.cols() || dt != a.get_data_type() ||
-        !(is_real_float_dtype(dt) || dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64))
+        !(is_real_float_dtype(dt) || is_complex_dtype(dt)))
         return nullptr;
     const uint64_t n = a.rows();
     const std::complex<double> z = n > 0 ? a.get_element_as_complex(0, 0) : std::complex<double>(0.0, 0.0);
@@ -761,9 +761,12 @@ static std::unique_ptr<MatrixBase> identity_as_diagonal(const MatrixBase& a, Dat
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, pycauset::float16_t> ||
-                      std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+                      std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
+                      std::is_same_v<T, pycauset::complex_half>) {
             T v;
-            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>)
+            if constexpr (std::is_same_v<T, pycauset::complex_half>)
+                v = T(z);  // the element as it reads: already a half value (round 28)
+            else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>)
                 v = T(static_cast<typename T::value_type>(z.real()), static_cast<typename T::value_type>(z.imag()));
             else
                 v = T(z.real());

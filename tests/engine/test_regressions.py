@@ -13506,3 +13506,60 @@ def test_block_writes_into_packed_structured_matrices_do_not_go_through_python_o
     with pytest.raises(ValueError):
         tri[0:2, 0:2] = np.array([[1, 2], [3, 4]])  # (1, 0) is below: nothing written
     assert not np.any(to_np(tri))
+
+
+def test_an_identity_product_whose_pair_has_no_integer_dtype_uses_the_values():
+    # VERIFY 346 / 347: the scaled operand's dtype was checked against the pair's through the
+    # dtype rule, which has no integer dtype for uint64 with int8 or int64 with uint64: a uint64
+    # identity @ a bool matrix and uint32 @ (2 * identity int8) raised ValueError.
+    b = np.array([[True, False], [True, True]])
+    for r in (pc.identity(2, dtype="uint64") @ pc.matrix(b), pc.matrix(b) @ pc.identity(2, dtype="uint64")):
+        assert r.dtype == "uint64"
+        np.testing.assert_array_equal(to_np(r), b.astype(np.uint64))
+    assert (pc.identity(2, dtype="uint64") @ pc.vector(np.array([True, False]))).dtype == "uint64"
+    u = np.array([[1, 4294967295]], dtype=np.uint32)
+    r = pc.matrix(u) @ (pc.identity(2, dtype="int8") * 2)
+    assert r.dtype == "int64"
+    np.testing.assert_array_equal(to_np(r), [[2, 8589934590]])
+    x = np.array([[1, 2], [3, 4]], dtype=np.uint8)
+    r = (pc.identity(2, dtype="int8") * 2**31) @ pc.matrix(x)
+    np.testing.assert_array_equal(to_np(r), x.astype(np.int64) * 2**31)
+
+
+def test_uint64_times_a_rectangular_identity_ignores_the_values_it_drops():
+    # VERIFY 348: the dropped column 2**64 - 3 (past int64, with an int32 identity) raised
+    # OverflowError though the result [[2 * (2**62 + 3)]] fits uint64.
+    a = np.array([[2**62 + 3, 2**64 - 3]], dtype=np.uint64)
+    for r in (pc.matrix(a) @ (pc.identity([2, 1], dtype="int32") * 2),
+              (pc.identity([1, 2], dtype="int32") * 2) @ pc.matrix(a.T.copy())):
+        assert r.dtype == "uint64"
+        assert to_np(r).tolist() == [[2 * (2**62 + 3)]]
+    with pytest.raises(OverflowError):  # a kept element that does not fit still raises
+        pc.matrix(np.array([[2**64 - 3, 1]], dtype=np.uint64)) @ (pc.identity([2, 1], dtype="int32") * -1)
+
+
+def test_a_scaled_complex_float16_identity_written_out_keeps_its_structural_zeros():
+    # VERIFY 349: identity(2, complex_float16) * 1e10 * 1e10 was a DenseMatrix of nan + nan j
+    # everywhere (the second factor wrote it out, the inf factor then met the zeros).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        y = pc.identity(2, dtype="complex_float16") * 1e10 * 1e10
+        e = to_np(y)
+    assert type(y).__name__ in ("DiagonalMatrix", "IdentityMatrix")
+    assert e[0, 1] == 0 and e[1, 0] == 0
+    z = pc.identity(3, dtype="complex_float16") * 2 * 3
+    np.testing.assert_array_equal(to_np(z), 6 * np.eye(3))
+
+
+def test_uint64_minus_uint64_whose_range_needs_a_sign_and_passes_int64_uses_the_elements():
+    # VERIFY 350: [2**63 + 1, 0] - [1, 0] has the range [-1, 2**63 + 1], which fits no 64-bit type:
+    # it raised OverflowError, though the result [2**63, 0] fits uint64 (NumPy: uint64).
+    a = pc.vector(np.array([2**63 + 1, 0], dtype=np.uint64))
+    r = a - pc.vector(np.array([1, 0], dtype=np.uint64))
+    assert r.dtype == "uint64" and to_np(r).tolist() == [2**63, 0]
+    with pytest.raises(OverflowError):  # an actual negative element
+        a - pc.vector(np.array([1, 1], dtype=np.uint64))
+    small = pc.vector(np.array([5, 0], dtype=np.uint64)) - pc.vector(np.array([1, 0], dtype=np.uint64))
+    assert small.dtype == "int64" and to_np(small).tolist() == [4, 0]  # the range rule, as before
+    m = pc.matrix(np.array([[2**63 + 1, 7]], dtype=np.uint64)) - pc.identity(2, dtype="uint64")[0:1, 0:2]
+    assert m.dtype == "uint64" and to_np(m).tolist() == [[2**63, 7]]

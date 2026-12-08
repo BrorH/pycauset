@@ -4816,3 +4816,16 @@ finds them without a change.
 - Block writes into the packed structured classes (345) went element by element
   through Python objects (150-370x NumPy): now typed, through `set_many` (checks all, one
   copy-on-write check, then writes), ~10x faster, ~18x NumPy left.
+
+### Round 28, tester A (random programs, seeds 3000-3099): 5 findings, 2 regressions (346-350)
+- Ran on 179de9d, ~110,000 targeted cases plus random chains. Findings: a uint64 identity with a
+  bool operand and scaled signed identities with unsigned operands raised ValueError (346, 347:
+  my 340 fix asked the dtype rule, which has no integer type for those pairs; now the value
+  bounds decide); uint64 @ a rectangular identity raised for a value the identity drops (348:
+  only the kept part is read now); a complex32 identity folded dense with nan off the diagonal
+  (349: 341's diagonal rule skipped complex32); uint64 - uint64 raised for a result that fits
+  uint64 (350: a range that fits no 64-bit type lets the elements choose).
+- All five reproduced, checked against 83338d7 and the pre-session engine (346, 347, 349 new
+  this session; 348, 350 older), fixed, each with a test failing on the round 28 build.
+- Round 28 is not clean. Writes into the structured classes, half / single ranges, all 225
+  dtype pairs for `@` and the high-integer sweeps found nothing else.
