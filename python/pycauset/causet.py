@@ -323,6 +323,20 @@ class CausalSet:
         """Whether the causal matrix still holds the order the set was made with."""
         return self._matrix._storage_version() == self._made_version
 
+    def __getstate__(self):
+        # The matrix's write count is its own object's: a copy (copy.deepcopy, pickle) starts
+        # another count, so whether the order is still the one the set was made with travels
+        # instead (the copied set read as written to: seed None, coordinates() refused).
+        state = dict(self.__dict__)
+        state["_made_version"] = self._unchanged()
+        return state
+
+    def __setstate__(self, state):
+        unchanged = state.pop("_made_version")
+        self.__dict__.update(state)
+        version = self._matrix._storage_version()
+        self._made_version = version if unchanged else version - 1
+
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
 
@@ -387,7 +401,10 @@ class CausalSet:
 
     def interval(self, x, y):
         """Alexandrov interval ``I(x, y) = future(x) \u2229 past(y)``."""
-        return _np.intersect1d(self.future(x), self.past(y))
+        # One pass over row x and column y (intersect1d of the two index lists sorted them:
+        # 15-23x NumPy's `C[x] & C[:, y]`).
+        x, y = self._element(x), self._element(y)
+        return _np.flatnonzero(self._line(self._matrix[x, :]) & self._line(self._matrix[:, y]))
 
     def _distinct(self, elements) -> list:
         """The elements as distinct indices: a set of elements (a repeated one made

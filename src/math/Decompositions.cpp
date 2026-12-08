@@ -594,7 +594,8 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
         for (uint64_t j = i + 1; j < n; ++j)
             if (a.get_element_as_double(i, j) != -a.get_element_as_double(j, i)) return false;
     }
-    return true;
+    // Integers past 2**53 compare equal as doubles (2**62 + 1 against -2**62): the exact check.
+    return !is_signed_int_dtype(a.get_data_type()) || has_structure(a, Structure::ANTISYMMETRIC, 0.0, 0.0);
 }
 
 // The iterative eigen entries take real input only: their kernels read stored values as
@@ -637,6 +638,11 @@ static void require_skew(const MatrixBase& a, const char* op) {
             }
         }
     }
+    // Integers past 2**53 compare equal as doubles (2**62 + 1 against -2**62): the exact check.
+    if (is_signed_int_dtype(a.get_data_type()) && !has_structure(a, Structure::ANTISYMMETRIC, 0.0, 0.0))
+        throw std::invalid_argument(std::string(op) +
+                                    ": the matrix is not skew-symmetric (A[i, j] != -A[j, i] for integer values that "
+                                    "differ past 2**53, where float64 rounds them equal)");
 }
 
 // The k eigenvalues of largest magnitude, through matrix-vector products only (CpuSolver::
@@ -808,6 +814,36 @@ static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
 // NumPy's matrix norms: 'fro', 'nuc', 2 / -2 (largest / smallest singular value), 1 / -1
 // (max / min column sum of |a|), inf / -inf (max / min row sum). Computed in double precision.
 static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
+    // A diagonal or identity (not a window) with finite values: its singular values are the
+    // |d_i| (n reads; the SVD of the n x n matrix took 6 s at n = 4000, fro read n^2). Non-finite
+    // values keep the general path (NumPy's SVD refuses them).
+    if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
+        (ord == "fro" || ord == "nuc" || ord == "2" || ord == "-2")) {
+        std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
+        if (!read_diagonal(a, d.data()))
+            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
+        // float32, as LAPACK's complex64 SVD gives it.)
+        const DataType ddt = a.get_data_type();
+        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32 ||
+                            ddt == DataType::COMPLEX_FLOAT16;
+        std::vector<double> s(d.size());
+        for (size_t i = 0; i < d.size(); ++i) s[i] = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
+        if (std::all_of(s.begin(), s.end(), [](double x) { return std::isfinite(x); })) {
+            debug_trace::set_last("norm.diagonal");
+            if (s.empty()) {
+                if (ord == "-2") throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
+                return 0.0;
+            }
+            if (ord == "fro") {
+                double q = 0.0;
+                for (double x : s) q += x * x;
+                return std::sqrt(q);
+            }
+            if (ord == "nuc") return std::accumulate(s.begin(), s.end(), 0.0);
+            return ord == "2" ? *std::max_element(s.begin(), s.end()) : *std::min_element(s.begin(), s.end());
+        }
+    }
     if (ord == "fro") return norm(a);
     if (ord == "nuc" || ord == "2" || ord == "-2") {
         const auto s = singular_values(a);
@@ -855,7 +891,16 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
 
 double matrix_norm(const MatrixBase& a, const std::string& ord) {
     return derived_algebra::scalar<double>(a, derived_algebra::Rule::Norm, "norm", ord, [&] {
-        return view_rounds_values(a) ? matrix_norm_compute(*write_out(a), ord) : matrix_norm_compute(a, ord);
+        if (!view_rounds_values(a)) return matrix_norm_compute(a, ord);
+        // The view's values rounded to its dtype: a diagonal or identity kept in its class (n
+        // values; written out it was n x n, 1.1 GB at n = 12000 for a norm).
+        const Structure st = a.get_structure();
+        if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
+            auto kept = convert(a, a.get_data_type(), Keep::Structure);
+            if (kept && is_plain(*kept) && (kept->get_structure() == Structure::DIAGONAL || kept->get_structure() == Structure::IDENTITY))
+                return matrix_norm_compute(*kept, ord);
+        }
+        return matrix_norm_compute(*write_out(a), ord);
     });
 }
 

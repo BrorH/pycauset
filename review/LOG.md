@@ -4950,3 +4950,25 @@ finds them without a change.
   causal matrix times an unsigned vector; fixed), identity product dtypes (406), diagonal norms
   O(n^2) (407, half an hour at 10^6), eigvalsh docs (408); all fixed; 409 open. Round 36 is
   not clean (0 of 2). Its tester B was not started (the build moved under it); round 37 next.
+- Atlas gate after 401-408: the new diagonal norm and dense export read each diagonal element
+  through the accessor (the atlas counts that as the generic path); both now read the diagonal
+  with the typed reader (read_diagonal). Committed and pushed 6afb6ea.
+- 413 (found measuring 409): astype of a complex diagonal to a real dtype went n x n dense and
+  packed again (10^5: an 80 GB file). New route: the diagonal's values as a 1 x n row with the
+  view's factor / conjugation, the one dense conversion, stored back. A first version
+  materialized the view first and recursed without end for unsigned views (the unsigned detour
+  through int16 came back to it); caught by the sweep, the row now carries the view instead.
+- Round 37 tester B (linear algebra, causal sets, block matrices; seeds 4900-4999, 6afb6ea):
+  a wrong value (414: deepcopy / pickle of a CausalSet lost the seed; fixed), interval speed
+  (415; fixed), a block-grid docs sentence (416; fixed). ~6900 product pairs, every
+  decomposition, causal-set generators against brute force and 40 block grids clean. Round 37
+  is not clean (0 of 2).
+- Round 37 tester A (fuzzer, seeds 4800-4899, 6afb6ea): norms of scaled single / half
+  diagonals and identities O(n^2) in time and memory (417: +1.1 GB at n = 12000), int64 skew
+  check through float64 (418, a wrong acceptance), saved derived values after a shape edit (419),
+  a RuntimeError for a short dense bool file (420), matmul docs (421); all fixed; 422 open
+  (negated float16 exports). Exports, structure checks, 1200 damaged files (no crash), ndarray @,
+  scaled causal products, identity / diagonal products clean. Round 37 is not clean (0 of 2).
+- test_ctrl_c_ends_a_pause failed twice in the timed-alone step while another heavy PyCauset
+  process ran beside it (the pause did not start within 10 x 0.6 s); passes alone and in the
+  timed step on a quiet machine (6 runs). Watch it.

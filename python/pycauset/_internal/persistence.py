@@ -357,6 +357,16 @@ class PersistenceDeps(Protocol):
     native: Any  # the native module
 
 
+def _derived_for(meta: dict) -> str:
+    """The object the saved derived values were computed for: shape, dtype, class and view. The
+    payload checksum covers the bytes only: a file whose rows / cols were rewritten (3 x 3 to
+    1 x 9, the same bytes) served the 3 x 3 matrix's norms and rank."""
+    import json
+
+    return json.dumps([meta.get("rows"), meta.get("cols"), meta.get("dtype"), meta.get("structure"),
+                       meta.get("has_diagonal"), meta.get("view")], sort_keys=True)
+
+
 def _engine_stamp(native: Any) -> str:
     """Identifies the engine build that computed saved derived values. Values
     from another build are not trusted: a fixed kernel must not keep serving old answers. The
@@ -626,6 +636,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             # The packed layout depends on it: a diagonal-including triangle loaded as strict
             # read shifted values.
             meta["has_diagonal"] = bool(payload_obj.has_diagonal)
+        if "derived_engine" in meta:
+            meta["derived_for"] = _derived_for(meta)
 
 
         # Write file: the payload at _HEADER_BYTES (the engine writes it straight into the file,
@@ -784,15 +796,28 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[
         _PAYLOAD_LAYOUT[structure]]
     need = (count * width + 7) // 8
+    if dtype == "bool" and _PAYLOAD_LAYOUT[structure] == "raw_dense" and structure not in ("vector", "unit_vector"):
+        # A dense bit matrix's stored rows are 512-bit aligned.
+        need = storage_rows * ((storage_cols + 511) // 512) * 64
     if structure not in ("identity", "unit_vector") and need > int(active_slot["payload_length"]):
         raise ValueError(
             f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
             f"{dtype} matrix of shape {(rows, cols)} needs at least {need}"
         )
-    obj = deps.native._open_storage(
-        structure, dtype, storage_rows, storage_cols, str(path), data_offset, seed, scalar, is_transposed,
-        bool(metadata.get("has_diagonal", False)),
-    )
+    try:
+        obj = deps.native._open_storage(
+            structure, dtype, storage_rows, storage_cols, str(path), data_offset, seed, scalar, is_transposed,
+            bool(metadata.get("has_diagonal", False)),
+        )
+    except RuntimeError as e:
+        # A layout the check above bounds from below only (the bit classes' padding): the
+        # storage does not fit the file (RuntimeError "File smaller than expected" was raised).
+        if "smaller than expected" not in str(e) and "too small" not in str(e):
+            raise
+        raise ValueError(
+            f"invalid file: the payload is {active_slot['payload_length']} bytes, smaller than a {structure} "
+            f"{dtype} matrix of shape {(rows, cols)} needs"
+        ) from e
 
     # The payload must be exactly the storage the metadata describes: a shape larger than the
     # payload read the metadata block as values.
@@ -836,7 +861,7 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
         # checksum are not trusted.
         if checksum is None and saved is not None:
             checksum = format(int(deps.native._payload_checksum(obj)), "016x")
-        if saved is not None and saved == checksum:
+        if saved is not None and saved == checksum and metadata.get("derived_for") == _derived_for(metadata):
             if derived:
                 deps.native._derived_cache_import(obj, derived)
             # Sections: each part mapped and checked against its own checksum; an
@@ -850,8 +875,9 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
 
             from .warnings import PyCausetStorageWarning
 
-            warnings.warn(f"{path}: the payload changed since it was saved (or has no checksum); its saved "
-                          "derived values (determinant, norms, ...) are dropped and will be recomputed",
+            warnings.warn(f"{path}: the payload changed since it was saved, or its shape, dtype or view (or it "
+                          "has no checksum); its saved derived values (determinant, norms, ...) are dropped and "
+                          "will be recomputed",
                           PyCausetStorageWarning, stacklevel=3)
 
 

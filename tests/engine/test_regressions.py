@@ -14534,3 +14534,118 @@ def test_scaled_causal_and_identity_products_take_the_dense_dtype_and_diagonal_n
     assert time.perf_counter() - s < 2.0
     d = np.array([3.0, -np.nan, -5.0])
     assert np.isnan(pc.norm(pc.diag(d), np.inf))
+
+
+@pytest.mark.timed
+def test_a_diagonal_cast_to_a_real_or_uint64_dtype_reads_n_values():
+    """VERIFY 413: a complex diagonal's astype into a real dtype, a float one's into uint64, and
+    a complex view's (factor, conjugation) in its own dtype wrote the matrix out n x n and
+    packed it again (complex128 at n = 4000 21 ms, 0.01 now; at n = 10^5 it asked for an 80 GB
+    file)."""
+    import time
+    import warnings
+
+    def best(f):
+        t = []
+        for _ in range(5):
+            s = time.perf_counter()
+            f()
+            t.append(time.perf_counter() - s)
+        return min(t)
+
+    D = pc.diag(np.arange(4000) * (1 + 1j))
+    F = pc.diag(np.arange(4000.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        U = pc.diag((np.arange(4000) % 200).astype(np.uint8))
+        cases = ((D, "float32"), (D.conj(), "int32"), (3 * D, "float64"), (F, "uint64"), (-F, "uint64"),
+                 (D.conj(), "complex128"), (0.5 * D, "complex128"), (3 * U, "uint8"), (U, "uint8"))
+        for M, dt in cases:
+            r = M.astype(dt)
+            assert type(r).__name__ == "DiagonalMatrix" and r.dtype == dt
+            assert np.array_equal(np.asarray(r), np.asarray(M).astype(dt))
+            assert best(lambda: M.astype(dt)) < 0.004
+
+
+def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
+    """VERIFY 414: copy.deepcopy and pickle of a sprinkled set (and of a random synthetic order)
+    gave seed None and coordinates() raised "the matrix was written to after it was sprinkled":
+    the copied matrix starts its own write count."""
+    import copy
+    import pickle
+
+    c = pc.causet(n=50, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=4950)
+    t = pc.synthetic.transitive_percolation(0.3, 40, seed=4974)
+    for d in (copy.deepcopy(c), pickle.loads(pickle.dumps(c))):
+        assert d.seed == 4950
+        assert np.array_equal(d.coordinates(), c.coordinates())
+    for d in (copy.deepcopy(t), pickle.loads(pickle.dumps(t))):
+        assert d.seed == 4974
+    d = copy.deepcopy(c)
+    d.C[0, 49] = True  # a write drops the seed, in the copy only, and travels with it
+    assert d.seed is None and c.seed == 4950
+    assert copy.deepcopy(d).seed is None and pickle.loads(pickle.dumps(d)).seed is None
+
+
+@pytest.mark.timed
+def test_a_causal_interval_is_one_pass_over_a_row_and_a_column():
+    """VERIFY 415: CausalSet.interval(x, y) intersected the sorted index lists of future(x) and
+    past(y): 15-23x NumPy's `flatnonzero(C[x] & C[:, y])` at n = 1000."""
+    import time
+
+    c = pc.causet(n=1000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4962)
+    C = np.asarray(c.C)
+    rng = np.random.default_rng(4963)
+    for x, y in zip(rng.integers(0, 1000, 50).tolist(), rng.integers(0, 1000, 50).tolist()):
+        got = c.interval(x, y)
+        assert np.array_equal(got, np.flatnonzero(C[x] & C[:, y])) and got.dtype == np.intp
+
+    def best(f):
+        t = []
+        for _ in range(7):
+            s = time.perf_counter()
+            for _ in range(50):
+                f()
+            t.append(time.perf_counter() - s)
+        return min(t) / 50
+
+    assert best(lambda: c.interval(100, 900)) < 8 * best(lambda: np.flatnonzero(C[100] & C[:, 900])) + 30e-6
+
+
+@pytest.mark.timed
+def test_norms_of_scaled_diagonal_and_identity_matrices_read_n_values():
+    """VERIFY 417: a norm of a single-precision or half diagonal / identity under a factor wrote
+    it out n x n (complex64 3 D at n = 12000: +1.1 GB, 0.9 s); ord 2 / -2 / nuc ran the SVD of
+    the n x n matrix (6 s at n = 4000), fro of a half or scaled integer one read n^2 elements."""
+    import time
+
+    n = 3000
+    v = np.arange(n) % 7 + 1.0
+    mats = []
+    for dt in ("float32", "complex64", "float16", "int8", "bool", "float64"):
+        D = pc.diag(pc.vector(v.astype(dt)))
+        mats += [D, pc.identity(n, dtype=dt)]
+        if dt != "bool":
+            mats += [3 * D, 0.1 * D, 3 * pc.identity(n, dtype=dt)]
+    for M in mats:
+        d = np.diag(np.asarray(M)).astype(np.complex128)
+        for o in (None, "fro", 1, -1, np.inf, -np.inf, 2, -2, "nuc"):
+            s = time.perf_counter()
+            got = pc.norm(M, o)
+            assert time.perf_counter() - s < 0.01, (M, o)
+            a = np.abs(d)
+            want = {None: np.sqrt(np.sum(a * a)), "fro": np.sqrt(np.sum(a * a)), 2: a.max(), -2: a.min(),
+                    "nuc": a.sum()}.get(o, a.max() if o in (1, np.inf) else a.min())
+            assert got == pytest.approx(want, rel=1e-6), (M, o)
+
+
+def test_skew_eigenvalues_check_int64_values_exactly():
+    """VERIFY 418: eigvals_skew / eig_skew compared int64 elements as float64, so A[0, 1] =
+    2**62 + 1 against A[1, 0] = -2**62 passed as skew-symmetric."""
+    for a in ([[0, 2**62 + 1], [-2**62, 0]], [[0, 2**53 + 1], [-2**53, 0]], [[0, 2**63 - 1], [-2**63 + 2, 0]]):
+        M = pc.matrix(np.array(a, np.int64))
+        for f in (pc.eigvals_skew, pc.eig_skew):
+            with pytest.raises(ValueError, match="not skew-symmetric"):
+                f(M, 2)
+    ok = pc.matrix(np.array([[0, 2**62], [-2**62, 0]], np.int64))
+    assert np.allclose(np.sort(np.abs(np.asarray(pc.eigvals_skew(ok, 2)).imag)), [2.0**62, 2.0**62])

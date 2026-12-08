@@ -1289,7 +1289,43 @@ double norm(const VectorBase& v) {
 double norm(const MatrixBase& m) {
     // A closure C +- C^T: from its value counts (Reductions.cpp), not all n^2 elements.
     if (const auto r = closure_frobenius_norm(m)) return *r;
-    if (view_rounds_values(m)) return norm(*write_out(m));
+    const Structure st = m.get_structure();
+    const bool diagonal = (st == Structure::DIAGONAL || st == Structure::IDENTITY) && !m.is_subview();
+    if (view_rounds_values(m)) {
+        // A diagonal or identity's rounded values kept in its class (n values; written out it was
+        // n x n: float32 3 D at n = 12000 2 s and 0.5 GB).
+        if (diagonal) {
+            auto kept = convert(m, m.get_data_type(), Keep::Structure);
+            if (kept && is_plain(*kept) && (kept->get_structure() == Structure::DIAGONAL || kept->get_structure() == Structure::IDENTITY))
+                return norm(*kept);
+        }
+        return norm(*write_out(m));
+    }
+    // A half or bool diagonal / identity: its n values (the device's packed pass takes neither
+    // and read all n^2 elements: float16 at n = 12000 70 ms).
+    const DataType dt = m.get_data_type();
+    if (diagonal && (dt == DataType::FLOAT16 || dt == DataType::COMPLEX_FLOAT16 || dt == DataType::BIT)) {
+        std::vector<std::complex<double>> d(std::min(m.rows(), m.cols()));
+        if (read_diagonal(m, d.data())) {
+            double q = 0.0;
+            for (const auto& z : d) q += std::norm(z);
+            debug_trace::set_last("norm.diagonal");
+            return std::sqrt(q);
+        }
+    }
+    // An integer diagonal / identity of at most 32 bits under an integer factor below 2**31 (its
+    // values fit int64 exactly): its n values (the integer-view pass read all n^2 elements).
+    const std::complex<double> f = m.get_scalar();
+    if (diagonal && is_int_dtype(dt) && dt != DataType::INT64 && dt != DataType::UINT64 && f.imag() == 0.0 &&
+        f.real() == std::trunc(f.real()) && std::abs(f.real()) < 2147483648.0) {
+        std::vector<int64_t> d(std::min(m.rows(), m.cols()));
+        if (read_diagonal(m, d.data())) {
+            double q = 0.0;
+            for (const int64_t x : d) q += static_cast<double>(x) * static_cast<double>(x);
+            debug_trace::set_last("norm.diagonal");
+            return std::sqrt(q);
+        }
+    }
     return ComputeContext::instance().get_device()->frobenius_norm(m);
 }
 

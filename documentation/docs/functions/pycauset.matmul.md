@@ -9,7 +9,10 @@ The matrix product `a @ b` (NumPy's `matmul`), the engine choosing the kernel by
 
 Shapes as NumPy: `(m, k) @ (k, n)` is `(m, n)`, a matrix times a vector `(m, k) @ (k,)` is
 `(m,)`, `(k,) @ (k, n)` is `(n,)` (a transposed `(1, k)` vector gives the `(1, n)` row), two
-vectors their dot product. A `BlockMatrix` operand gives a block matrix of lazy blocks.
+vectors their dot product. A transposed vector is PyCauset's own (not NumPy's): `v @ w.T`
+is the outer product and `v.T @ w` the scalar inner product, and a 1-D NumPy array beside
+one is a vector too (`ndarray(k,) @ v.T` is the `(k, n)` outer product, NumPy's `(1,) @ (1, n)`
+rule does not apply). A `BlockMatrix` operand gives a block matrix of lazy blocks.
 
 ## Parameters
 

@@ -48,13 +48,16 @@ values**: both testers found no wrong value or dtype (classes 389, errors 391-39
 394-396 fixed; 397 open). Round 35 (c15afbd): the fuzzer found a wrong (narrower) dtype, 398
 (a uint64 identity @ int8 X kept int8), plus 399-400; its indexing / interop / persistence
 tester a crash (401: a crafted file's wrapped size) and a wrong result (402: ndarray @ v.T).
-Round 36 (ab7c46d, fuzzer only): a wrong (narrower) dtype (405) and 406-408. All fixed; the
-count is 0 of 2. Round 37 next (seeds 4800-4999).
+Round 36 (ab7c46d, fuzzer only): a wrong (narrower) dtype (405) and 406-408. Round 37
+(6afb6ea): wrong values (414: a deepcopied / pickled CausalSet lost its seed; 418: int64 skew
+check through float64), norms of scaled diagonals O(n^2) in memory (417), 413 (diagonal casts
+n x n), 415, 416, 419-421. All fixed (422 open); the count is 0 of 2. Round 38 next (seeds
+5000-5199).
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
 4. `review/features/MEMORY_SAFETY.md` §5a (state) and §6 (done when). 5. `review/VERIFY.md`,
-rows 313-412. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
+rows 313-422. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 
 ## 2. Where R1 stands
 - **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
@@ -74,7 +77,7 @@ rows 313-412. 6. LOG.md, the session 22 entries from "Round 23, tester C" on.
 1. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md`; tonight's
    fuzzer brief added a "concentrate on" list (windows of scaled views; mixed int / float /
    complex products with a factor on either side; uint64 with signed; half / single ranges).
-   New seeds each round (37 uses 4800-4999). List every open row as known. The wrong values
+   New seeds each round (38 uses 5000-5199). List every open row as known. The wrong values
    now come almost only from integer dtype corners (uint64 with signed / bool, identities,
    value bounds past 64 bits): a change there gets a sweep over every int dtype pair first.
 2. **Windows** (the maintainer's PC): build with VS 2022, VS 18 compile-only; then

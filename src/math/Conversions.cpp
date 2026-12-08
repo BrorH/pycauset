@@ -920,10 +920,60 @@ static std::unique_ptr<MatrixBase> diagonal_dense(const MatrixBase& a, DataType 
     return out;
 }
 
+// A diagonal (not a window) cast to a dtype, its own included, kept diagonal: its n stored
+// values as a 1 x n dense row carrying the view's factor and conjugation, cast by the one dense
+// conversion and stored back. Complex to real, float to uint64, views of complex and half
+// diagonals and the unsigned and half detours in their own dtype went through an n x n dense
+// copy packed again: astype("float32") of a complex128 diagonal at n = 10^5 asked for an 80 GB
+// file. Null: not this case.
+static std::unique_ptr<MatrixBase> diagonal_values_as(const MatrixBase& a, DataType dt) {
+    const DataType in = a.get_data_type();
+    if (a.get_structure() != Structure::DIAGONAL || a.is_subview() || a.rows() != a.cols() ||
+        dt == DataType::BIT || in == DataType::BIT)
+        return nullptr;
+    const MatrixBase* src = &a;
+    const uint64_t n = a.rows();
+    auto row = ObjectFactory::create_matrix(1, n, in, Structure::DENSE, "");
+    bool copied = false;
+    visit_dtype(in, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            const auto* d = dynamic_cast<const DiagonalMatrix<T>*>(src);
+            auto* r = dynamic_cast<DenseMatrix<T>*>(row.get());
+            if (d && r) {
+                if (n) std::copy(d->data(), d->data() + n, r->data());
+                copied = true;
+            }
+        }
+    });
+    if (!copied) return nullptr;
+    row->set_scalar(a.get_scalar());  // the view's factor and conjugation, on the row
+    row->set_conjugated(a.is_conjugated());
+    auto cast = convert(*row, dt, Keep::Dense);
+    if (!cast || cast->get_data_type() != dt || cast->get_structure() != Structure::DENSE || !is_plain(*cast)) return nullptr;
+    auto out = ObjectFactory::create_matrix(n, n, dt, Structure::DIAGONAL, "");
+    bool stored = false;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (!std::is_same_v<T, bool>) {
+            const auto* r = dynamic_cast<const DenseMatrix<T>*>(cast.get());
+            auto* d = dynamic_cast<DiagonalMatrix<T>*>(out.get());
+            if (d && r) {
+                if (n) std::copy(r->data(), r->data() + n, d->data());
+                stored = true;
+            }
+        }
+    });
+    if (!stored) return nullptr;
+    debug_trace::set_last("convert.diagonal_values");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     if (keep == Keep::Structure) {
         if (auto r = identity_as(a, dt)) return r;
         if (auto r = identity_as_diagonal(a, dt)) return r;
+        if (auto r = diagonal_values_as(a, dt)) return r;
     }
     if (keep == Keep::Dense) {
         if (auto r = diagonal_dense(a, dt)) return r;

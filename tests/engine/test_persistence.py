@@ -223,3 +223,63 @@ def test_round_trip_passes_the_payload_length_check(tmp_path, make):
     m = make()
     pc.save(m, tmp_path / "m.pycauset")
     np.testing.assert_array_equal(to_np(pc.load(tmp_path / "m.pycauset")), to_np(m))
+
+
+def _rewrite_metadata(src, in_place=False, **changes):
+    """A newer slot pointing at the metadata with `changes` (valid CRCs, payload untouched);
+    `in_place`: over the old block, the file cut after it (as small as such a file can be)."""
+    from pathlib import Path
+
+    active, _, meta = P._read_active_slot_and_typed_metadata(Path(src))
+    m = dict(meta)
+    m.update(changes)
+    payload = P._encode_metadata_top_map(m)
+    block = (P._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
+             + struct.pack("<QII", len(payload), P._crc32(payload), 0) + payload)
+    with open(src, "r+b") as f:
+        if in_place:
+            off = active["metadata_offset"]
+            f.seek(off)
+            f.write(block)
+            f.truncate(off + len(block))
+        else:
+            f.seek(0, 2)
+            off = P._align_up(f.tell(), 16)
+            f.write(b"\0" * (off - f.tell()) + block)
+        f.seek(P._SLOT_B_OFFSET)
+        f.write(P._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
+                             metadata_offset=off, metadata_length=len(block), hot_offset=0, hot_length=0))
+
+
+def test_saved_derived_values_need_the_shape_they_were_computed_for(tmp_path):
+    """VERIFY 419: a file whose rows / cols were rewritten (3 x 3 to 1 x 9, the same bytes)
+    served the 3 x 3 matrix's saved norms and rank: the payload checksum covers bytes only."""
+    a = np.array([[-1, 2, 3], [4, -5, 6], [7, 8, -9]], np.int16)
+    M = pc.matrix(a)
+    pc.norm(M, 1), pc.norm(M, np.inf), pc.matrix_rank(M)
+    src = tmp_path / "m.pycauset"
+    pc.save(M, src)
+    assert pc.norm(pc.load(src), 1) == 18.0  # unchanged: the saved values serve
+    _rewrite_metadata(src, rows=1, cols=9)
+    with pytest.warns(Warning, match="derived values"):
+        L = pc.load(src)
+    flat = a.reshape(1, 9)
+    assert pc.norm(L, 1) == np.linalg.norm(flat, 1) == 9.0
+    assert pc.norm(L, np.inf) == np.linalg.norm(flat, np.inf) == 45.0
+    assert pc.matrix_rank(L) == 1
+
+
+def test_a_dense_bool_file_with_a_short_payload_raises_value_error(tmp_path):
+    """VERIFY 420: a dense float16 16 x 16 file (512 bytes) relabelled bool (rows of 512 bits:
+    1024 bytes) in a file smaller than that raised RuntimeError "File smaller than expected";
+    at 64 x 64 the message said "needs at least 512" where the storage needs 4096."""
+    src = tmp_path / "h.pycauset"
+    pc.save(pc.matrix(np.ones((16, 16), np.float16)), src)
+    _rewrite_metadata(src, in_place=True, dtype="bool")
+    with pytest.raises(ValueError, match="invalid file.*needs (at least )?1024"):
+        pc.load(src)
+    src = tmp_path / "c.pycauset"
+    pc.save(pc.causal_matrix(np.triu(np.ones((16, 16), bool), 1)), src)
+    _rewrite_metadata(src, in_place=True, structure="dense", payload_layout={"kind": "raw_dense", "params": {}})
+    with pytest.raises(ValueError, match="invalid file"):
+        pc.load(src)

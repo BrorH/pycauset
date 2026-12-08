@@ -124,8 +124,10 @@ Each leaf product is an ordinary engine operation
 
 ### One dtype per grid
 
-A block matrix has one dtype, `bm.dtype`: the engine's promotion over its leaves (as for the
-operands of an addition; DType System). Every block operation resolves its result dtype once
+A block matrix has one dtype, `bm.dtype`: the engine's promotion over its leaves' dtypes (the
+dtype rule of an addition, DType System; not the value bounds, which a later write changes). So
+a `uint64` leaf beside a signed integer leaf is refused when the grid is built (ValueError: no
+integer dtype holds both), whatever their values; convert one leaf first (`astype("int64")`). Every block operation resolves its result dtype once
 from the two grids' dtypes, before evaluation, and each tile casts its leaves to it in the
 engine first, so a block result equals the same operation on the assembled matrices (an int8
 tile beside a float32 one computes in float32). The export (`np.asarray`, `to_numpy`) has the
