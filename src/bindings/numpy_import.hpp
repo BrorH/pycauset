@@ -353,6 +353,9 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
 inline py::object weak_scalar(DataType dt, const py::object& other) {
     PyObject* p = other.ptr();
     if (PyBool_Check(p) || !(PyLong_Check(p) || PyFloat_Check(p) || PyComplex_Check(p))) return other;
+    // np.float64 and np.complex128 subclass Python's float and complex but are strong: NumPy
+    // compares float32 [0.1] == np.float64(0.1) in float64 (False; it was rounded: VERIFY 361).
+    if (py::isinstance(other, py::module_::import("numpy").attr("generic"))) return other;
     const bool cx = PyComplex_Check(p);
     const char* to = nullptr;
     switch (dt) {

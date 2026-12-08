@@ -268,6 +268,34 @@ std::unique_ptr<MatrixBase> packed_half_cast(const MatrixBase& a, DataType dt) {
 }
 }  // namespace
 
+// One real element into O as convert()'s rules (the real-source cast loop): see there.
+static bool is_real_dtype_no_bit(DataType d) {
+    return d != DataType::BIT && (is_int_dtype(d) || is_real_float_dtype(d));
+}
+template <typename O, typename I>
+static inline O real_cast(I v) {
+    if constexpr (std::is_same_v<O, I>) {
+        return v;
+    } else if constexpr (std::is_same_v<I, float16_t>) {
+        return real_cast<O>(static_cast<float>(v));  // exact
+    } else if constexpr (std::is_same_v<O, float16_t>) {
+        return float16_t(static_cast<double>(v));  // one rounding (round-odd to float first)
+    } else if constexpr (std::is_integral_v<I>) {
+        if constexpr (std::is_arithmetic_v<O>) return static_cast<O>(v);
+        else return O(static_cast<typename O::value_type>(v), 0);
+    } else {  // float / double
+        if constexpr (std::is_floating_point_v<O>) {
+            return static_cast<O>(v);
+        } else if constexpr (std::is_integral_v<O>) {
+            if constexpr (sizeof(O) < 4) return static_cast<O>(static_cast<int32_t>(v));
+            else if constexpr (std::is_same_v<O, uint32_t>) return static_cast<O>(static_cast<int64_t>(v));
+            else return static_cast<O>(v);
+        } else {
+            return O(static_cast<typename O::value_type>(v), 0);
+        }
+    }
+}
+
 // A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
 // through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
 // int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact; inf and values from 2^64 give 0);
@@ -302,6 +330,43 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
     if (dt == DataType::UINT64 && (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())))
         return float_to_uint64(a);  // not through int64 (VERIFY 164)
     const uint64_t rows = a.rows(), cols = a.cols();
+    // A real (integer or float) plain dense matrix into a real or complex dtype: one cast loop.
+    // The general path read every element as a complex double: int16 -> float32 0.49 ms for
+    // 90,000 elements, NumPy 0.008; float16 -> float16 0.73 ms, NumPy 0.005 (VERIFY 362). The
+    // values are the general path's: a float into a signed integer, uint8 or uint16 through
+    // int32 and into uint32 through int64 (NumPy on x86; the explicit integer step keeps the
+    // compiler from a saturating vector pack), integers into floats rounded once. A float into
+    // uint64 keeps its own rule (float_to_uint64).
+    if (const DataType in = a.get_data_type(); is_real_dtype_no_bit(in) && dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 &&
+        !(dt == DataType::UINT64 && !is_int_dtype(in)) && a.get_structure() == Structure::DENSE && is_plain(a) &&
+        a.rows() == a.base_rows() && a.cols() == a.base_cols()) {
+        std::unique_ptr<MatrixBase> out;
+        visit_dtype(in, [&](auto itag) {
+            using I = typename decltype(itag)::type;
+            if constexpr ((std::is_arithmetic_v<I> && !std::is_same_v<I, bool>) || std::is_same_v<I, float16_t>) {
+                visit_dtype(dt, [&](auto otag) {
+                    using O = typename decltype(otag)::type;
+                    if constexpr (!std::is_same_v<O, bool> && !std::is_same_v<O, complex_half>) {
+                        std::unique_ptr<DenseMatrix<O>> res;
+                        {
+                            UninitializedStorage u;  // every element is written below
+                            res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
+                        }
+                        const I* x = static_cast<const DenseMatrix<I>&>(a).data();
+                        O* z = res->data();
+                        debug_trace::set_last("convert.real_cast");
+                        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
+                            const I* __restrict xr = x;
+                            O* __restrict zr = z;
+                            for (size_t k = k0; k < k1; ++k) zr[k] = real_cast<O>(xr[k]);
+                        });
+                        out = std::move(res);
+                    }
+                });
+            }
+        });
+        if (out) return out;
+    }
     // An unmaterialized real closure into a dense real result: from the bits (closure_dense).
     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
         cl && !cl->is_materialized() && keep == Keep::Dense && !a.is_subview() && is_real_float_dtype(dt) &&
@@ -573,39 +638,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         });
         return out;
     }
-    // Integer to integer of a plain dense matrix: one cast loop (the value-bounds widening of an
-    // operand, int8 -> int16, went through the per-element general loop: 1.5 ms for 2^20
-    // elements, NumPy's astype 0.12 ms). Same values as the multiply by one below.
     const DataType in = a.get_data_type();
-    if (is_int_dtype(in) && is_int_dtype(dt) && in != dt && a.get_structure() == Structure::DENSE && is_plain(a) &&
-        a.rows() == a.base_rows() && a.cols() == a.base_cols()) {
-        std::unique_ptr<MatrixBase> out;
-        visit_dtype(in, [&](auto itag) {
-            using I = typename decltype(itag)::type;
-            if constexpr (std::is_integral_v<I> && !std::is_same_v<I, bool>) {
-                visit_dtype(dt, [&](auto otag) {
-                    using O = typename decltype(otag)::type;
-                    if constexpr (std::is_integral_v<O> && !std::is_same_v<O, bool>) {
-                        std::unique_ptr<DenseMatrix<O>> res;
-                        {
-                            UninitializedStorage u;  // every element is written below
-                            res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
-                        }
-                        const I* x = static_cast<const DenseMatrix<I>&>(a).data();
-                        O* z = res->data();
-                        debug_trace::set_last("convert.int_cast");
-                        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                            const I* __restrict xr = x;
-                            O* __restrict zr = z;
-                            for (size_t k = k0; k < k1; ++k) zr[k] = static_cast<O>(xr[k]);
-                        });
-                        out = std::move(res);
-                    }
-                });
-            }
-        });
-        if (out) return out;
-    }
     // Unsigned integers are storage-tier dtypes (review/features/TIERS.md): the typed conversions
     // that keep a structure exist only between each and its compute dtype (uint8 <-> int16,
     // uint16 <-> int32, uint32 / uint64 <-> int64); any other pair goes through them. The integer

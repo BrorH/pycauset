@@ -13666,3 +13666,42 @@ def test_a_vector_astype_to_uint8_or_uint16_gives_numpys_values_for_out_of_range
             want = x.astype(dt)
         assert to_np(pc.vector(x).astype(dt)).tolist() == want.tolist()
         assert to_np(pc.matrix(x[None]).astype(dt)).tolist() == [want.tolist()]
+
+
+def test_comparisons_with_a_numpy_float64_or_complex128_scalar_do_not_round_it():
+    # VERIFY 361: np.float64 and np.complex128 subclass Python's float and complex, and were taken
+    # as weak Python scalars: rounded to float16 / float32 / complex64 before comparing (NumPy
+    # compares in float64; round 30 tester A).
+    h = np.array([np.inf, 0.0], dtype=np.float16)
+    f = np.array([16777216.0, 0.1], dtype=np.float32)
+    c = np.array([0.1 + 0j], dtype=np.complex64)
+    cases = [(h, np.float64(1e5), operator.eq), (h, np.float64(1e-8), operator.lt),
+             (f, np.float64(16777217.0), operator.ge), (f, np.float64(0.1), operator.eq),
+             (c, np.complex128(0.1), operator.eq)]
+    for x, k, op in cases:
+        for a in (pc.vector(x), pc.matrix(x[None])):
+            assert np.asarray(op(a, k)).ravel().tolist() == op(x, k).tolist()
+            assert np.asarray(op(k, a)).ravel().tolist() == op(k, x).tolist()
+    assert np.asarray(pc.vector(f) == 0.1).tolist() == [False, True]  # a Python float stays weak
+
+
+def test_astype_of_a_plain_real_matrix_or_vector_is_one_typed_cast_loop():
+    # VERIFY 362: every real -> real / complex cast but integer -> integer read each element as a
+    # complex double (int16 -> float32 at 90,000 elements 0.49 ms, NumPy 0.008; float16 -> float16
+    # and a float16 vector's copy 0.8 ms, NumPy 0.005; round 30 tester A). One typed loop now,
+    # with the general path's values.
+    x = np.array([3806875178404.0, -5.0, 300.7, -3e9, -70000.5, np.nan, np.inf, -np.inf, 0.1, 1e19])
+    with np.errstate(all="ignore"):
+        for src in ("int16", "int64", "float16", "float32", "float64"):
+            xs = x.astype(src)
+            for dt in ("int8", "int16", "int32", "int64", "uint8", "uint16", "float16", "float32",
+                       "float64", "complex64", "complex128"):
+                for a in (pc.vector(xs), pc.matrix(xs[None])):
+                    pc._native._debug_clear_kernel_trace()
+                    got = np.asarray(a.astype(dt)).ravel()
+                    assert pc._native._debug_last_kernel_trace() == "convert.real_cast", (src, dt)
+                    assert got.dtype == np.dtype(dt)
+                    np.testing.assert_array_equal(got, xs.astype(dt), err_msg=f"{src} -> {dt}")
+    pc._native._debug_clear_kernel_trace()
+    pc.vector(np.array([0.5, -2.0], dtype=np.float16)).copy()
+    assert pc._native._debug_last_kernel_trace() == "convert.real_cast"

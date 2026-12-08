@@ -4864,3 +4864,9 @@ finds them without a change.
   exact fallback reads each row once, only after the product's range rule refuses), and
   float -> uint8 / uint16 through int32 on every path (a vector's astype wrapped from int64).
   Round 29 is not clean (0 of 2).
+- Round 30 tester A (fuzzer seeds 3400-3499, 12d6160): no wrong integer or identity value in
+  ~100,000 cases of its focus list; one wrong-value bucket (361: NumPy float64 / complex128
+  scalars taken as weak Python scalars in comparisons, rounded to half / single precision)
+  and one speed bucket (362: real-dtype astype through the per-element complex path, up to
+  200x NumPy). Both fixed. Round 30 is not clean (0 of 2). Also: sum(axis)'s exact fallback
+  reads blocks of lines (8x faster, 5dae4b8).
