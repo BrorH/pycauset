@@ -5041,3 +5041,8 @@ finds them without a change.
 - 410 fixed: a mask selecting at least an eighth of a non-dense matrix writes it out once (if
   the copy takes at most half the free memory) and gathers dense: 204 -> 62 ms (NumPy 18); 2,980
   mask reads equal to the old build.
+- CI and the sanitizer run on d726e56 failed in test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget
+  on Linux (4 threads): with 1 MB report steps the passes kept the unwritten data under the 16 MB
+  budget, so no writer waited, and the test required a wait whenever there was more than one
+  thread. It now asserts what matters: the writes were reported (the old build's 32 MB steps
+  reported none on 20 threads) and a writer waited whenever the budget was passed.

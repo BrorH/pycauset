@@ -142,8 +142,11 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     step = max(budget // (4 * pc.get_num_threads()), MIB)
     seen = {k: q[k] for k in ("max_pending", "budget_waits", "pending", "level", "pauses")}
     assert q["max_pending"] <= budget + (pc.get_num_threads() + 1) * step, seen
-    if pc.get_num_threads() > 1 or q["max_pending"] > budget:
-        assert q["budget_waits"] > 0, q
+    # The budget saw the writes (with 32 MB steps, 20 threads writing 8 MB each reported none),
+    # and past it a writer waited. (With steps of 1 MB the passes may keep up without a wait.)
+    assert q["max_pending"] > 0, seen
+    if q["max_pending"] > budget:
+        assert q["budget_waits"] > 0, seen
     assert int(cs.C.sum()) == ref_rel
     np.testing.assert_array_equal(to_np(cs.C[::997, :]), ref_rows)
 
