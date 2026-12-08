@@ -5071,3 +5071,18 @@ finds them without a change.
   NumPy comparison, then the process crashed while dumping). Not seen before; those tests pass
   5 times in a row on Windows, and the dense path they take is unchanged. The next push re-ran
   CI: see its result before trusting this.
+- The maintainer (away from home) asked the session to run the remaining Windows memory-safety
+  runs itself, gently. The **balloon case passed**: n = 906,012 (48 GB file), a second process
+  holding 40% of the RAM from 8 s in; sprinkle 205 s, sum 22 s, matvec 18 s; stalled 0.0 s,
+  never below the floor (2 GiB), min available 3.85 GB, max unwritten 485 MB, no pause needed, a
+  16 MB allocation p99 12 ms (max 19). The last-resort net (free RAM below 1 GB) never fired.
+  Both Windows cases of tests/scale/test_memory_safety.py now pass.
+- **The 2,000,000-element run completed** (`benchmarks/out_of_core.py --n 2000000 --ops sprinkle
+  relations future chain layers topk`, the maintainer away: 10 of 20 threads, a guard that
+  suspended the run while CPU >= 85 C or NVMe >= 78 C, and killed it only below 1 GB free RAM or
+  100 GB free disk, which never happened). A 233 GB causal matrix; sprinkle 1,592 s, relation
+  fraction 101 s (Myrheim-Meyer 4.002), future sizes 130 s, longest chain 107 s (81), layers
+  106 s, top-10 Pauli-Jordan 1,935 s (largest |eigenvalue| 158,084.6; peak private 8.1 GB). 33
+  pauses, 594 s in all; max CPU 86 C, NVMe 78 C; min available 3.65 GB (floor 2 GiB); a 16 MB
+  allocation at most 11 ms. Files gone at the end. VERIFY 298 closed. Odd: the top-k row printed
+  "products (passes over C) 0" (1M printed 31): the counter, not the result; check it.

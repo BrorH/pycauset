@@ -138,8 +138,9 @@ above, with these details settled by the Linux measurements (LOG.md, session 22)
 Windows (session 23, the maintainer's machine in use): the `machine` case passes (n = 906,012,
 a 48 GB file on 32 GB: never below the floor, max unwritten 434 MB, a 16 MB allocation p99
 13 ms, min available 6.56 GB); the write budget counts reported bytes per file (VERIFY 428, 438).
-Left: the Windows run of the test with the balloon (refused by the session's permission
-classifier: the maintainer runs it or allows it), the 2M run; the
+The `balloon` case passes too (min available 3.85 GB), and the 2,000,000-element run completed
+(a 233 GB file; min available 3.65 GB, a 16 MB allocation at most 11 ms; run at 10 of 20 threads
+with pauses for temperature, so its times are not the §6 speed comparison). Left: the
 writers that report nothing to the budget (matrix products into a file: bounded by the passes
 and the machine's dirty-data signal; report them if Windows shows the modified list growing).
 

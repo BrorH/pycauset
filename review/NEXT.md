@@ -8,7 +8,7 @@ Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 22's las
 Session 23 took over on Windows from the Linux cloud session. It built with VS 2022 and VS 18,
 fixed a Windows-only gate failure in the memory-safety code (the write budget's report steps,
 then reported bytes counted per file: 428, 438), ran the **Windows memory-safety proof** (the
-`machine` case **passed**; the `balloon` case is not done, see §5), re-ran round 38's fuzzer
+`machine` case **passed**; the `balloon` case passed later, and the 2M run completed: VERIFY 298 closed), re-ran round 38's fuzzer
 (it found wrong values: round 38 is **not clean**) and fixed everything it found (429-437), and
 ran round 39: tester B (threads / storage) found no wrong value; tester A found a data loss
 this session had introduced (439: a loaded identity re-saved into a file load refused; fixed),
@@ -27,17 +27,18 @@ section "Session 23"). 6. LOG.md, "Session 23".
   uint64 past its range on Windows (NumPy's MSVC build differs from its GCC one), -A of int64
   -2^63, real structured matrices times complex vectors holding inf. The O(n^2)-on-O(n)-classes
   family (diagonals, uint64 past 2^63) keeps turning up: check every diagonal / identity route.
-- **Memory safety (item 11)**: Linux proven. Windows: `machine` case passed (n = 906,012, a 48 GB
+- **Memory safety (item 11)**: proven on Linux and Windows. Windows: `machine` case passed (n = 906,012, a 48 GB
   file on the 32 GB machine in use: never below the floor, no stall, max unwritten 434 MB, a 16 MB
-  allocation p99 13 ms, min available 6.56 GB). **Left: the `balloon` case and the 2M run** (§5).
-  VERIFY 298 stays open until both pass.
+  allocation p99 13 ms, min available 6.56 GB). The `balloon` case passed (min available 3.85 GB) and the 2M run completed (233 GB file, min
+  available 3.65 GB): VERIFY 298 closed. Long unattended runs here: half the threads and a
+  temperature guard (LOG.md, session 23).
 - **Definition-of-done boxes open** (R1.md §5): honest docs (f); verified beyond its own tests
   (the clean rounds); the five additions (the named Pauli-Jordan function waits on the
   maintainer); "no operation takes seconds" (to re-measure on a quiet machine); the machine stays
-  usable (the Windows balloon case and 2M run).
+  usable: shown (left only the speed check at full speed).
 
 ## 3. Next, in order
-0. **First: CI on the newest commit.** CI on 3212c7a hung for 4 minutes in the Linux engine job
+0. **CI**: green on 9d4a22c (Linux and Windows) after a one-off hang on 3212c7a. CI on 3212c7a hung for 4 minutes in the Linux engine job
    near test_fancy_indexing's concurrency tests (test_review_point_2_concurrent_threads_on_one_matrix
    is the likely one: a second Python thread was in a NumPy comparison) and crashed while dumping;
    not seen before, the tests pass repeatedly on Windows. If it repeats, reproduce on Linux
@@ -55,7 +56,8 @@ section "Session 23"). 6. LOG.md, "Session 23".
    `sweep.py` pattern: pickle every dtype x class x view of the touched ops on both builds,
    compare), then the regression test against the old build (`../pc_old` worktree, built with
    the same VS 2022 commands into its own build dir).
-2. **Windows memory safety** (needs the maintainer, §5): the balloon case, the 2M run.
+2. **Memory safety is done on Windows** (balloon case passed, 2M run completed; VERIFY 298
+   closed). Left: §6's speed comparison at full speed, and the top-k row's "passes over C 0".
 3. **Open rows**: 447 (a deleted sprinkled file's space comes back 15-50 s later on Windows: find
    what the asynchronous close still has to write after the write-behind's passes; a dense file
    filled in one pass takes 1-2 s), 445, 446's comparison wording, 448, 443 / 444 (deferred), 424 (float64 D * column 3.5x here), 425 (at NumPy's speed here: Linux 7-22x),
@@ -84,12 +86,6 @@ section "Session 23"). 6. LOG.md, "Session 23".
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- **The Windows balloon case and the 2M run.** The session's permission classifier refused to
-  start the balloon case (a second process takes 40% of RAM on your PC while PyCauset runs), and
-  the 2M run writes a 250 GB file, against "never write more than ~10 GB of files at once".
-  Run them yourself, or say they may run unattended:
-  `PYCAUSET_LONG=1 python -m pytest "tests/scale/test_memory_safety.py::test_machine_stays_usable[balloon]" -v -s`
-  then `python benchmarks/out_of_core.py --n 2000000 --dir <a drive with 300 GB free>`.
 - **The named Pauli-Jordan function** (one of the five additions): its name and what it returns.
   It blocks R1.
 - **305**: float16 (and complex32) times a complex Python scalar: complex32 or NumPy's complex64?
