@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import struct
@@ -287,8 +288,8 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         def _slot_valid(s: dict[str, int]) -> bool:
             if not s.get("crc_ok"):
                 return False
-            if s["payload_offset"] % 4096 != 0:
-                return False
+            if s["payload_offset"] % 4096 != 0 or s["payload_offset"] < _HEADER_BYTES:
+                return False  # (0 read the header as the payload: RuntimeError from the engine)
             if s["metadata_offset"] % 16 != 0:
                 return False
             if s["payload_offset"] + s["payload_length"] > file_size:
@@ -651,7 +652,11 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         payload_offset = _HEADER_BYTES
         fd, part = _create_staging(path)
         handle = _os_handle(fd)
-        payload_length = _write_payload(payload_obj, handle, payload_offset, path, deps=deps)
+        # Identities and unit vectors store nothing (load refuses a payload under them). One
+        # loaded from a file mapped that file past its header, and the engine copied those bytes
+        # (the old file's metadata block) in as a payload.
+        payload_length = (0 if structure in ("identity", "unit_vector")
+                          else _write_payload(payload_obj, handle, payload_offset, path, deps=deps))
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -756,11 +761,13 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
         raise ValueError(f"invalid file: rows / cols must be integers (got {metadata['rows']!r}, {metadata['cols']!r})")
     rows = int(metadata["rows"])
     cols = int(metadata["cols"])
-    seed = int(metadata.get("seed", 0))
+    seed = metadata.get("seed", 0)
+    if type(seed) is not int or not -(2**63) <= seed < 2**64:
+        raise ValueError(f"invalid file: the seed must be a 64-bit integer (got {seed!r})")
 
     view = metadata.get("view", {})
-    if not isinstance(view, dict):
-        view = {}
+    if not isinstance(view, dict):  # (a string loaded as no view: the factor was dropped)
+        raise ValueError(f"invalid file: the view must be a map (got {view!r})")
 
     scalar = view.get("scalar", 1.0)
     if isinstance(scalar, dict) and "real" in scalar and "imag" in scalar:
@@ -769,8 +776,10 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     if type(scalar) not in (int, float, complex):
         raise ValueError(f"invalid file: the view's scalar factor must be a number (got {scalar!r})")
 
-    is_transposed = bool(view.get("is_transposed", False))
-    is_conjugated = bool(view.get("is_conjugated", False))
+    flags = (view.get("is_transposed", False), view.get("is_conjugated", False))
+    if any(type(f) is not bool for f in flags):  # ("yes" and 2 loaded transposed)
+        raise ValueError(f"invalid file: the view's flags must be booleans (got {flags!r})")
+    is_transposed, is_conjugated = flags
 
     payload_uuid = metadata.get("payload_uuid")
     if not isinstance(payload_uuid, str) or not payload_uuid:
@@ -784,7 +793,7 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
 
     structure = metadata.get("structure")
     dtype = metadata.get("dtype")
-    if structure not in _PAYLOAD_LAYOUT or not isinstance(dtype, str):
+    if not isinstance(structure, str) or structure not in _PAYLOAD_LAYOUT or not isinstance(dtype, str):
         raise ValueError(f"invalid file: unknown structure/dtype {structure!r}/{dtype!r}")
     if structure in ("vector", "unit_vector"):
         storage_rows, storage_cols = rows, 1
@@ -799,6 +808,13 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     width = _ELEMENT_BITS.get(dtype)
     if width is None:
         raise ValueError(f"invalid file: unknown dtype {dtype!r}")
+    # A factor the dtype cannot carry: a complex one on real storage, a non-integer one on integer
+    # storage (an int32 matrix under 0.5 loaded [[3, 4], [4, 5]], under nan or 1j zeros).
+    c = complex(scalar)
+    if (not dtype.startswith("complex") and c.imag != 0) or (
+        dtype.startswith(("int", "uint")) and not (math.isfinite(c.real) and c.real == int(c.real) and c.imag == 0)
+    ):
+        raise ValueError(f"invalid file: the factor {scalar!r} on {dtype} storage")
     count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[
         _PAYLOAD_LAYOUT[structure]]
     need = (count * width + 7) // 8
@@ -821,6 +837,10 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
             structure, dtype, storage_rows, storage_cols, str(path), data_offset, seed, scalar, is_transposed,
             bool(metadata.get("has_diagonal", False)),
         )
+    except TypeError as e:  # a metadata value of a type the engine does not take
+        raise ValueError(
+            f"invalid file: the metadata's values do not open a {structure} {dtype} matrix ({e})"
+        ) from None
     except RuntimeError as e:
         # A layout the check above bounds from below only (the bit classes' padding): the
         # storage does not fit the file (RuntimeError "File smaller than expected" was raised).

@@ -5046,3 +5046,11 @@ finds them without a change.
   budget, so no writer waited, and the test required a wait whenever there was more than one
   thread. It now asserts what matters: the writes were reported (the old build's 32 MB steps
   reported none on 20 threads) and a writer waited whenever the budget was passed.
+- Round 39 tester A (fuzzer, seeds 5200-5299, d726e56): a data loss I introduced with 435 (439:
+  a loaded identity / unit vector re-saved into a file load refuses: save copied the source
+  file's metadata block in as a payload; fixed in save), O(n^2) bool diagonal ops (440) and
+  scaled half diagonal products (441), crafted-metadata types (442; fixed), complex structural
+  zeros on matrix routes (443: docs, the maintainer's 228 allows either), float32 overflow by
+  route (444: docs), two messages (445, 446: open). 266,518 random operations, 105,000 diagonal
+  comparisons, 221,520 structured comparisons, 96,000 vector norms, 45,000 astype and 4,812
+  negations clean. **Round 39 is not clean (439 is a wrong result in save / load): 0 of 2.**

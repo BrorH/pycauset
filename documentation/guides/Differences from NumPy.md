@@ -74,9 +74,18 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
   `inf` or `nan` (NumPy: `0 * inf` is `nan`).
 * **Products skip structural zeros**: in `A @ B` and `A @ v` a term with a structural zero (the
   empty part of a triangle, a diagonal matrix's off-diagonal, an antisymmetric diagonal) is 0
-  even against `inf` or `nan`, on every route: `pc.diag(d) @ X` with `X[0, 1] = inf` is `inf`
+  even against `inf` or `nan`: `pc.diag(d) @ X` with `X[0, 1] = inf` is `inf`
   in row 0 only, where NumPy's product of the exported arrays has `nan` in every other row of
   column 1. A stored zero follows NumPy: a causal matrix's False entries times `inf` give `nan`.
+  **Complex operands are the exception in this release**: a triangular, causal or antisymmetric
+  matrix times a complex matrix (or a complex32 vector), and a complex triangular or
+  antisymmetric matrix times a real matrix, give NumPy's `nan` where a structural zero meets an
+  `inf` or `nan`. Real structured matrices times complex64 / complex128 vectors, and diagonal and
+  identity matrices with any operand, keep the rule.
+* **Single-precision products past the float32 range** can differ from NumPy in `inf` against
+  `nan`: some routes add the terms in double precision, so a term past the range (4 x 3e38) and
+  an infinite term give `-inf` where NumPy's float32 sum, which overflows the first term to `inf`
+  first, gives `nan` (a float32 triangle times a matrix). Values inside the range are not affected.
   Division is not a product here: `T / 0.0` is NumPy's quotient everywhere (`inf`, and `nan`
   for 0 / 0, the empty part included) and a dense result.
 * **No floating-point warnings**: division by zero, overflow and invalid operations give

@@ -956,6 +956,14 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
 
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
+    // A bool diagonal or identity times a scalar (a product keeps the diagonal): its n values as a
+    // 1 x n row, the product there, a diagonal again. The generic route wrote n x n bits and
+    // packed them (D * True at n = 10^5: 12.5 s and 3.7 GB).
+    if (a.get_data_type() == DataType::BIT && op == ScalarOpKind::Mul)
+        if (const auto row = diagonal_row(a)) {
+            auto r = scalar_op(*row, op, s);
+            if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r), false));
+        }
     // A real rectangular identity with a non-finite factor: its values first (convert writes the
     // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part read
     // 0 * inf = nan (X + 0 of identity((2, 3)) * inf; round 21). A square one keeps its class here.

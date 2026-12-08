@@ -30,6 +30,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/TileRead.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -433,6 +434,27 @@ static std::unique_ptr<MatrixBase> bitwise_closure_pair(const MatrixBase& a, con
     return out;
 }
 
+// Diagonal-like operands (a diagonal or identity, or a 1 x 1 operand beside one) whose result
+// is diagonal by the structure rules: the op on their n diagonal values (1 x n rows), stored as a
+// diagonal. Bool diagonals went through n x n bits packed again (D | E at n = 10^5: seconds and
+// gigabytes). Null: not this case.
+static std::unique_ptr<MatrixBase> bitwise_diagonal(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    auto one = [](const MatrixBase& m) { return m.rows() == 1 && m.cols() == 1; };
+    auto diag_like = [](const MatrixBase& m) {
+        return (m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY) && !m.is_subview() &&
+               m.rows() == m.cols();
+    };
+    const bool pair = diag_like(a) && diag_like(b) && a.rows() == b.rows();
+    if (!(pair || (diag_like(a) && one(b)) || (diag_like(b) && one(a))) || (one(a) && one(b))) return nullptr;
+    const auto ra = diag_like(a) ? diagonal_row(a) : nullptr;
+    const auto rb = diag_like(b) ? diagonal_row(b) : nullptr;
+    if ((diag_like(a) && !ra) || (diag_like(b) && !rb)) return nullptr;
+    auto r = bitwise(ra ? *ra : a, rb ? *rb : b, op);
+    if (!r || r->rows() != 1) return nullptr;
+    if (bitwise_structure(a, b, op, r->get_data_type()).structure != Structure::DIAGONAL) return nullptr;
+    return diagonal_from_vector(*as_vector(std::move(r), false));
+}
+
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
     // The storage tier (review/features/TIERS.md): unsigned operands in their compute dtype, the
     // result narrowed to NumPy's dtype for the original operands. Bitwise results of two's
@@ -460,6 +482,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
         return bitwise(*at, *bt, op)->transpose();
     }
     if (auto p = bitwise_closure_pair(a, b, op)) return p;
+    if (auto p = bitwise_diagonal(a, b, op)) return p;
     if (auto p = bitwise_packed(a, b, op)) return p;
     auto out = bitwise_dense(a, b, op);
     if (out->get_structure() != Structure::DENSE) return out;  // the bit-triangle kernel

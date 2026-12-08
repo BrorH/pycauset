@@ -14915,3 +14915,79 @@ def test_a_large_mask_on_a_structured_matrix_reads_it_once():
     np.testing.assert_array_equal(np.asarray(S[mask]), s[mask])
     assert pc._debug_last_kernel_trace() == "gather_dense_points"
     assert best(lambda: S[mask]) < 7 * best(lambda: s[mask]) + 0.01
+
+
+def test_a_loaded_identity_or_unit_vector_saves_again(tmp_path):
+    """VERIFY 439: saving an identity or unit vector that was loaded from a file copied the
+    source file's bytes past its header (its metadata block) in as a payload; since load refuses
+    a payload under these classes (435), the second file did not load."""
+    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"), pc.UnitVector(5, 2))):
+        a, b = tmp_path / f"a{k}.pycauset", tmp_path / f"b{k}.pycauset"
+        pc.save(o, a)
+        pc.save(pc.load(a), b)
+        r = pc.load(b)
+        assert type(r) is type(o)
+        np.testing.assert_array_equal(np.asarray(r), np.asarray(o))
+        pc.save(r, a)  # over the file it came from
+        np.testing.assert_array_equal(np.asarray(pc.load(a)), np.asarray(o))
+
+
+def test_bool_diagonal_operations_compute_on_the_diagonal():
+    """VERIFY 440: a bool diagonal or identity combined element-wise or bitwise with a bool
+    (D * True, D * E, D & True, D | E, D ^ E, I * True) wrote n x n bits and packed them again:
+    quadratic (n = 10^5: 12.5 s and 3.7 GB). Now the n diagonal values."""
+    n = 50
+    rng = np.random.default_rng(2)
+    d, e = rng.random(n) < 0.5, rng.random(n) < 0.5
+    D, E, I = pc.diag(pc.vector(d)), pc.diag(pc.vector(e)), pc.identity(n, dtype="bool")
+    for f, want in ((lambda: D * True, d), (lambda: D * False, d & False), (lambda: D * E, d & e),
+                    (lambda: D & True, d), (lambda: D | E, d | e), (lambda: D ^ E, d ^ e),
+                    (lambda: I * True, np.ones(n, bool)), (lambda: D * 0.5, d * 0.5)):
+        r = f()
+        assert pc._debug_last_kernel_trace() == "diagonal_from_vector"
+        assert type(r).__name__ == "DiagonalMatrix"
+        np.testing.assert_array_equal(np.asarray(r), np.diag(want))
+
+
+def test_a_scaled_half_diagonal_times_a_vector_stays_o_n():
+    """VERIFY 441: (2 * D) @ x of a float16 or complex32 diagonal wrote the rounded view out
+    n x n first: 0.6-0.9 s at n = 10^4, MemoryError ("20 GB of temporary storage") at 10^5."""
+    n = 100_000
+    h = (np.arange(n) % 7).astype(np.float16)
+    D, x = pc.diag(pc.vector(h)), pc.vector(np.ones(n, np.float16))
+    np.testing.assert_array_equal(np.asarray((2 * D) @ x), (2 * h).astype(np.float16))
+    np.testing.assert_array_equal(np.asarray(x @ (D * 0.5)), (h * np.float16(0.5)).astype(np.float16))
+
+
+def test_crafted_metadata_values_of_the_wrong_type_raise_value_error(tmp_path):
+    """VERIFY 442: more edited metadata (checksums recomputed): a dict seed or structure, a payload
+    offset of 0 raised TypeError / RuntimeError; a string view, "yes" as is_transposed, a complex
+    factor on float64 storage and 0.5 or nan on int32 storage loaded other values silently."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("edit_meta", os.path.join(os.path.dirname(__file__), "_edit_meta.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    M = pc.matrix(np.array([[1.0, 2.0], [3.0, 4.0]])) * 2.0
+    Mi = pc.matrix(np.array([[7, 8], [9, 10]], np.int32))
+    cases = [
+        (M, lambda m: m.__setitem__("seed", {"a": 1})),
+        (M, lambda m: m.__setitem__("structure", {"a": 1})),
+        (M, lambda m: m.__setitem__("view", "str")),
+        (M, lambda m: m["view"].__setitem__("is_transposed", "yes")),
+        (M, lambda m: m["view"].__setitem__("scalar", {"real": 1.0, "imag": 1.0})),
+        (Mi, lambda m: m.setdefault("view", {}).__setitem__("scalar", 0.5)),
+        (Mi, lambda m: m.setdefault("view", {}).__setitem__("scalar", float("nan"))),
+    ]
+    for k, (obj, edit) in enumerate(cases):
+        p = tmp_path / f"c{k}.pycauset"
+        pc.save(obj, p)
+        mod.rewrite(p, edit)
+        with pytest.raises(ValueError, match="invalid file"):
+            pc.load(p)
+    # Factors the dtypes carry still load: an integer factor on integer storage, 1j on complex.
+    for k, obj in enumerate((pc.identity(3, dtype="int8") * -(2**63), pc.matrix(np.ones((2, 2), np.int8)) * 3,
+                             pc.matrix(np.ones((2, 2))) * 1j)):
+        p = tmp_path / f"ok{k}.pycauset"
+        pc.save(obj, p)
+        np.testing.assert_array_equal(np.asarray(pc.load(p)), np.asarray(obj))

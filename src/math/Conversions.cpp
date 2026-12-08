@@ -1586,6 +1586,28 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     return out;
 }
 
+std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
+    const Structure st = m.get_structure();
+    const DataType dt = m.get_data_type();
+    if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || m.is_subview() || m.rows() != m.cols() ||
+        (dt != DataType::BIT && !is_signed_int_dtype(dt)))
+        return nullptr;
+    const uint64_t n = m.rows();
+    std::vector<int64_t> v(n);
+    if (n && !read_diagonal(m, v.data())) return nullptr;
+    debug_trace::set_last("diagonal_row");
+    if (dt == DataType::BIT) {
+        auto row = std::make_unique<DenseMatrix<bool>>(1, n, std::string());
+        row->fill(false);
+        for (uint64_t i = 0; i < n; ++i)
+            if (v[i] != 0) row->set(0, i, true);
+        return row;
+    }
+    auto row = std::make_unique<DenseMatrix<int64_t>>(1, n, std::string());
+    if (n) std::copy(v.begin(), v.end(), row->data());
+    return dt == DataType::INT64 ? std::unique_ptr<MatrixBase>(std::move(row)) : convert(*row, dt, Keep::Dense);
+}
+
 std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {
     auto row = write_out(*as_row_matrix(v));
     const uint64_t n = row->cols();

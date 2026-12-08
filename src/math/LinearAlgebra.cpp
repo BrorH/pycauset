@@ -616,6 +616,19 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};
     const char* name = names[static_cast<int>(op)];
     const promotion::BinaryOp bop = bops[static_cast<int>(op)];
+    // Two bool (or bool and signed integer) diagonals or identities whose result is diagonal: the
+    // op on their n diagonal values (1 x n rows), stored as a diagonal. Bool ones went through
+    // n x n bits packed again (D * E at n = 4 x 10^4: 0.1-0.2 s, quadratic).
+    if (op != Ew::Div && result_file.empty() &&
+        (a.get_data_type() == DataType::BIT || b.get_data_type() == DataType::BIT) &&
+        a.rows() == b.rows() && a.cols() == b.cols())
+        if (const auto ra = diagonal_row(a))
+            if (const auto rb = diagonal_row(b)) {
+                auto r = elementwise_entry(op, *ra, *rb, "", bounded);
+                if (r && r->rows() == 1 &&
+                    structure::resolve_result_structure(bop, a, b, r->get_data_type()).structure == Structure::DIAGONAL)
+                    return diagonal_from_vector(*as_vector(std::move(r), false));
+            }
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
 
@@ -2557,7 +2570,13 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
             // in float64 they were finite, and (2 M) x missed the inf / nan NumPy gives (VERIFY 172).
-            if (view_rounds_values(m)) return matrix_vector_multiply(*write_out(m), v);
+            // (A diagonal rounded in its own class: written out, 2 * D of float16 at n = 10^4
+            // took 0.6 s and at 10^5 asked for 20 GB.)
+            if (view_rounds_values(m))
+                return matrix_vector_multiply(m.get_structure() == Structure::DIAGONAL && !m.is_subview()
+                                                  ? *convert(m, m.get_data_type(), Keep::Structure)
+                                                  : *write_out(m),
+                                              v);
             if (const auto rv = as_row_matrix(v); view_rounds_values(*rv) || factor_not_finite(*rv))
                 return matrix_vector_multiply(m, *as_vector(write_out(*rv), false));
             // A non-finite factor is no factor of the sum ((M * inf) x was inf * (M x): -inf

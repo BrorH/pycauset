@@ -109,5 +109,9 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a);
 
 // A DiagonalMatrix of v's dtype with v (view applied) on its diagonal.
 std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v);
+// A bool or signed-integer diagonal or identity's n diagonal values (view applied) as a 1 x n
+// dense row of its dtype, for the operations whose result is diagonal (the op on the rows, then
+// diagonal_from_vector): O(n) where the dense route wrote n x n. Null for other operands.
+std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m);
 
 }  // namespace pycauset
