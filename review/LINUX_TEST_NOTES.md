@@ -112,3 +112,200 @@ Recorded only; no design or code yet. Note the project rule that guesses may inf
 ### Maintainer's position
 
 The printing of these objects (vectors, matrices, results of `eig` calls) needs an overhaul so they print readable values like NumPy. Recorded only; the `eigh` output was not run in this note.
+
+## 2026-12-10: Causal Sets guide ties a causal set to its spacetime
+
+### Observation
+
+The "Causal structure" section of the Causal Sets guide (https://brorh.github.io/pycauset/guides/Causal%20Sets/#causal-structure) says a causal set holds information about the spacetime it was created in. It also says explicitly that coordinates are not stored.
+
+### Maintainer's position (for R2)
+
+- R2 moves away from the causal set depending on a spacetime. Users should be able to create causal sets from posets, which makes the idea that a causal set always carries its spacetime invalid.
+- Storing coordinates is to be addressed in R2; that is already in the plan.
+
+Recorded only; the guide and the code were not inspected, so the exact wording that needs to change is not noted here.
+
+## 2026-12-10: printing a bit matrix shows True / False
+
+### Observation
+
+Printing a causal set (bit entries) shows `True` and `False` for its entries. That is technically true, but 1s and 0s are wanted instead.
+
+This applies to basically all bit-matrix printing, not just causal matrices.
+
+Recorded only; not reproduced or checked against the new printing in 9c27bac9.
+
+## 2026-12-10: a causal set is a poset; sprinkling belongs to the spacetime (R2)
+
+### Maintainer's position
+
+- At the most fundamental mathematical level a causal set is a poset, so `pc.causet(...)` should return a partially ordered set. `pc.causet(X)` should work for `X` a causal matrix or a poset.
+- This means the module needs a notion of a poset as a fundamental structure. Today everything is centred on the causal matrix, which is essential for computation but not fundamental to the mathematics. How to represent posets numerically is not decided; the maintainer wants to work on it personally and asked not to be given a design for it.
+- Sprinkling becomes a method of the spacetime class and returns a causal set. `pc.sprinkle(st, ...)` is also acceptable as an alias. This was already discussed with the cloud agent.
+- In R2 the causal matrix stops being the fundamental object. For sprinklings the coordinates are stored instead: storage grows linearly with the number of points, not quadratically, and causal relations can be computed on the fly, which is likely faster than reading them from disk and back. Sprinkling already generates the coordinates, so this is close to where the code effectively is.
+- All of this is R2, nothing to act on now.
+
+Context: the discussion started from the question of whether `pc.causet(n=..., spacetime=...)` should sprinkle implicitly. An agent suggestion in that discussion (a separate generator, with spacetime and coordinates as optional metadata) agrees with the position above; the maintainer's wording here is what counts.
+
+## 2026-12-10: natural labelling, and a drawing tool for small causal sets (ideas, R2)
+
+### Natural labelling
+
+The engine is built around naturally labelled causal sets: elements are numbered so that `i < j` in the order implies label(i) < label(j), which makes the causal matrix upper triangular. Being triangular is a large saving in space and time.
+
+Two options:
+
+1. Build the engine around non-natural labellings as well.
+2. Convert any other labelling to a natural one before calculating.
+
+The maintainer leans towards the second, especially for calculations and structures where the causal matrix matters. Open question: how to relabel a big causal set efficiently. No answer yet.
+
+### Ways to create a causal set
+
+Causal matrix, poset, sprinkling, and a new idea:
+
+- A function such as `pc.draw()` (name not settled) opens a simple window. Click to add a point; click and drag to draw a line between two points. This is for drawing Hasse diagrams quickly.
+- The right-hand side of the window lists other representations of the drawn diagram, such as the poset string and possibly other formats. If the set is small enough, its links and similar could be listed there too.
+- A "save" option writes a `.pycauset` file that can be loaded in a script.
+- Use case: a specific causal set in mind during a discussion, where you want some of its properties quickly.
+
+Recorded only; no design or code. The string format discussed earlier (the `parse_causal` test function in tests/test.py) is one candidate for the "poset string".
+
+### Export to c-minz's poset editor
+
+PyCauset should be able to export to c-minz's poset editor module and Python library. Before building PyCauset's own editor and renderer, look at what c-minz has already done; it may cover part of the drawing-tool idea above.
+
+Recorded only; I have not looked at his work, so nothing is known yet about its format or API.
+
+## 2026-12-10: poset string format (spec for the work agent, R2)
+
+A text format for writing a causal set by hand, for example `"A<B, B<=C"`. The maintainer wrote the rules; a throwaway reference parser, `parse_causal(text)`, is in tests/test.py. It returns a plain NumPy array and is not part of the module.
+
+### Rules (the maintainer's)
+
+1. **Spaces** are removed before parsing and are invisible.
+2. **Commas** separate causal claims.
+3. A **claim** is `A x B`:
+   - `A` and `B` are identifiers: any string without a comma or a relation symbol, of any realistic length. An identifier names one element throughout the whole causal set.
+   - `x` is a relation symbol: `<`, `>`, `=`, `<=` or `>=`. `<=` and `>=` may also be written `≤` and `≥`.
+4. A claim can be **nested**: `A x B x C ...`.
+5. The string is converted to a **causal matrix**:
+   - Identifiers become elements 0, 1, 2, ... in their order of first appearance in the string. That order defines the causal ordering of the format.
+   - **Exception:** if every identifier is an integer, the integers themselves are the indices (`1`, `2`, `3` are elements 1, 2, 3). Integer identifiers count from 0.
+6. **Equality** `A=B`: the identifier named first in the string, or the lowest number, becomes the identifier of both, everywhere. If `A` appears before `B`, `B` is replaced by `A` everywhere.
+7. Checking that the relations are valid is the **user's responsibility**.
+8. `X <= X` always holds for every element (so the diagonal is always set).
+
+### What the reference parser does where the rules are silent
+
+These are choices made while writing the test function, not rules. Confirm or change them.
+
+- **Nested claims** are read as adjacent pairs only: `A<B<C` sets `A<B` and `B<C`, not `A<C`. There is no transitive closure and no validation, in line with rule 7.
+- **Because of rule 8, `<=` gives the same matrix as `<`** (and `>=` the same as `>`). The symbols differ in writing only.
+- **All-integer identifiers:** the matrix has `max + 1` rows, so integers that are never mentioned (and numbers removed by `=`) leave empty rows and columns, with a 0 on the diagonal.
+- **Diagonal:** the diagonal is 1 for every element, but PyCauset's current causal matrix has a zero diagonal. When I read python/pycauset/causet.py earlier, its validation said "causal matrix must be reflexive-free (zero diagonal)". Converting a parsed string into a causal set needs a decision on this.
+- **Natural labelling:** in the integer case the indices are the user's, so the result need not be upper triangular. Example: `"5<=1"` puts a 1 at row 5, column 1. This ties into the natural-labelling question above.
+
+### Examples (output of the reference parser)
+
+`"A<B, C=A, C<D"`: `C` is replaced by `A`, leaving A, B, D (3 elements). `A<B` and `A<D` are set, plus the diagonal.
+
+```
+[[1 1 1]
+ [0 1 0]
+ [0 0 1]]
+```
+
+`"1<=2,2<4,5<=1, 5<6"`: all integers, so they are the indices (7 x 7); rows and columns 0 and 3 are empty.
+
+```
+[[0 0 0 0 0 0 0]
+ [0 1 1 0 0 0 0]
+ [0 0 1 0 1 0 0]
+ [0 0 0 0 0 0 0]
+ [0 0 0 0 1 0 0]
+ [0 1 0 0 0 1 1]
+ [0 0 0 0 0 0 1]]
+```
+
+## 2026-12-10: `pc.causet(C)` cannot make a causal set from a causal matrix
+
+### Observation
+
+A causal matrix was built with the `parse_causal` test function (tests/test.py), then `pc.causet(C)` was called. It failed, because `pc.causet` strictly expects an `n` first. There is no way to initialise a causal set directly from a given causal matrix this way.
+
+### Maintainer's position
+
+`pc.causet(X)` should accept a causal matrix (and, later, a poset). This is the same wish as the poset note above, now hit in practice.
+
+### Pointers (from earlier reading, not tested)
+
+- The Causal Sets API page documents a `matrix` keyword (`CausalSet(n, matrix=M)`), so a matrix may only be accepted as a keyword together with `n`, not as the first argument. Not checked.
+- The same page says a matrix of another dtype raises `TypeError`, and the validation in python/pycauset/causet.py requires a zero diagonal. The `parse_causal` output is an `int` array with a diagonal of 1s, so it would be refused for those reasons too, even once the call shape is fixed. The failing call's exact error message was not recorded.
+
+## 2026-12-10: plotly is not installed with pycauset
+
+### Observation
+
+`plotly` is not installed automatically with PyCauset. It had to be installed by hand (`pip install plotly`) before `pc.plot_hasse` could be used.
+
+### Maintainer's position
+
+Plotly ought to be installed automatically with PyCauset.
+
+### Pointer (from reading pyproject.toml, not tested)
+
+pyproject.toml lists `plotly>=5.0.0` only as an optional dependency (the `plot` extra, with the comment "pycauset.vis (plotly figures); the engine does not need it") and in the `test` extra. The required dependencies are just `numpy>=2.0`. So `pip install pycauset` does not bring it in; `pip install pycauset[plot]` would.
+
+## 2026-12-10: a simple `pc.plot` (R1), and embedding overlays (maybe R3)
+
+### Maintainer's position
+
+- **For R1:** an easier plotting entry point. `fig = pc.plot(c)` should just plot a Hasse diagram. `pc.plot_hasse(c)` must keep working too.
+- **Idea, not decided:** `pc.plot_embedding(fig)` would alter `fig` so that its visual representation also shows an embedding, for example the causal diamond. It is not clear this is always possible: it depends on the causal set having an embedding, and not every causal set does. To be discussed further.
+- c-minz on GitHub has a repository with a lot of plotting work. Look at it before deciding. The embedding part may be more of an R3 item.
+
+Recorded only; nothing was checked or implemented. I did not look at c-minz's repository, and I did not check whether `pc.plot` already exists in the module.
+
+## 2026-12-10: upload a `.pycauset` file to the PyCauset GitHub site and explore it in a GUI (R2/R3 idea)
+
+### Maintainer's position
+
+On PyCauset's GitHub pages site, a user should be able to upload a `.pycauset` file and get a GUI to interact with it quickly, for example buttons to switch between a Hasse diagram, a heatmap and other plots.
+
+This is an idea for R2 or R3. It sits close to the drawing-tool idea above (a small window for building a causal set and listing its properties), and to the plotting note (`pc.plot`).
+
+Recorded only; no design, nothing checked. Open for whoever designs it: how a static GitHub Pages site would read the file format (the browser would need its own reader), and whether the data stays in the browser.
+
+## 2026-12-10: Causal Sets guide, "Analyzing the causal structure" examples
+
+Page: https://brorh.github.io/pycauset/guides/Causal%20Sets/#analyzing-the-causal-structure
+
+### Observation
+
+- The examples use `x, y = 0` as the two test elements. That is a weak choice for illustrating intervals and links between `x` and `y`, because here `x = y`.
+- The section shows no results next to the code, and no picture. For a specific seed it should show the computed result together with a visual representation (for example a Hasse diagram), so the reader can see what is being calculated.
+
+Recorded only; the guide was not opened, so this is as reported by the maintainer.
+
+## 2026-12-10: open discussions (R2): coordinates from a causal matrix, and how a poset is represented
+
+### Coordinates from a causal matrix or poset
+
+A discussion is needed on how to create coordinates from a causal matrix or poset (an embedding). Not decided; nothing to act on yet. This connects to the R2 plan to store coordinates for sprinklings, and to the `pc.plot_embedding` idea above (not every causal set has an embedding).
+
+### How to represent a poset
+
+The maintainer's lean (not a decision): the causal matrix is the fundamental object.
+
+- Pragmatic argument: massive causal sets will almost always come from sprinkling, and a sprinkling's coordinates give its relations immediately, so storing them is effectively storing the causal matrix. Small and medium causal sets are the opposite case, where the size of the matrix is not an issue.
+- Following the lazy approach, links are saved when the causal set was generated in a way that produces them. For small and medium posets, computing the links when they are not stored is not expected to be a problem.
+
+Agent's view and possible exceptions to "massive means sprinkled" (from background knowledge, not checked against the code or the literature):
+
+- Transitive percolation and sequential growth models, and Monte Carlo over random posets: massive, but not given by coordinates. (2-orders are the exception that fits: two permutations give the relation.)
+- Real data posets, such as citation networks or dependency graphs: huge, given as links, and the closure can be much larger than the links.
+- Sprinklings into curved spacetimes with no cheap closed-form causality test: relations must be computed and stored.
+- Edited or user-supplied relations (for example from a poset editor) that no longer match the original coordinates.
+- Project rule (CLAUDE.md): no result caching outside the derived-value cache, so stored links need to be either explicit data or go through that cache. The maintainer agrees with this for R1 but wants to revisit it for R2.
