@@ -12,7 +12,8 @@ const BRIEF = 'review/docs/WRITER_BRIEF.md'
 const BATCHES = args.batches            // arrays of page paths
 const THRESHOLD = args.threshold || 7   // a section below this is rewritten
 
-const PERSONA = `You are reading the PyCauset documentation for the first time. Who you are: you know Python and have used NumPy for arrays and a little linear algebra (solving systems, eigenvalues). You have never heard of causal sets or causal set theory, and you have never used PyCauset. You are curious, but you have limited patience: you stop reading where a page wastes your time, assumes what you don't know, or shows off instead of helping.`
+const DEFAULT_PERSONA = `You are reading the PyCauset documentation for the first time. Who you are: you know Python and have used NumPy for arrays and a little linear algebra (solving systems, eigenvalues). You have never heard of causal sets or causal set theory, and you have never used PyCauset. You are curious, but you have limited patience: you stop reading where a page wastes your time, assumes what you don't know, or shows off instead of helping.`
+const PERSONA = args.persona || DEFAULT_PERSONA  // a round may judge as another reader
 
 const GRADES = {
   type: 'object',
