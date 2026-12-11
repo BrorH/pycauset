@@ -51,7 +51,7 @@ class _Pressure:
 
 
 def _in_file(x) -> bool:
-    return x.get_backing_file() not in ("", ":memory:")
+    return x.backing_file not in ("", ":memory:")
 
 
 def _wait_for(cond, seconds: float) -> bool:

@@ -81,7 +81,7 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
     with _Explicit():
         c = pc.causet(n, seed=n)
         C = c.C
-        assert C.get_backing_file() not in ("", ":memory:")
+        assert C.backing_file not in ("", ":memory:")
         v = pc.vector(np.random.default_rng(n).standard_normal(n))
         on, off, log_on, log_off = _routes(lambda: _scans(C, v), reads_expected=n > 1)
         assert _same(on, off)
@@ -214,7 +214,7 @@ def test_dense_bool_rows_and_the_automatic_rule():
         native._set_explicit_reads(1, 0)
         C = pc.causal_matrix(33001, seed=4)
         gov = native.MemoryGovernor.instance()
-        fits = C.get_backing_file() and 136 * 2**20 + gov.get_safety_margin() < gov.get_available_system_ram()
+        fits = C.backing_file and 136 * 2**20 + gov.get_safety_margin() < gov.get_available_system_ram()
         native._debug_kernel_log_start()
         pc.sum(C, axis=1)
         log = native._debug_kernel_log_stop()

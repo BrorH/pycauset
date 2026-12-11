@@ -109,6 +109,11 @@ def main() -> None:
     run("lstsq", lambda: np.linalg.lstsq(A_np, b_np, rcond=None), lambda: pc.lstsq(A, b), 3)
     run("export", lambda: A_np.copy(), lambda: np.asarray(A))  # to NumPy (a copy) vs ndarray.copy
     run("import", lambda: A_np.copy(), lambda: pc.matrix(A_np))  # from NumPy (a copy)
+    # Imports of non-contiguous arrays: a transposed view and a negative-stride vector.
+    At_np = A_np.T
+    run("import A.T", lambda: np.array(At_np, copy=True), lambda: pc.matrix(At_np))
+    vneg_np = v_np[::-1]
+    run("import v[::-1]", lambda: np.array(vneg_np, copy=True), lambda: pc.vector(vneg_np))
     # Saves without fsync on both sides would differ in what reaches the disk: pc.save fsyncs
     # (durable), so NumPy's side syncs too.
     def np_save():

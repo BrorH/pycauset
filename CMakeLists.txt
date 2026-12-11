@@ -365,13 +365,6 @@ if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPIL
 endif()
 
 
-# --- CUDA acceleration: parked in experimental/cuda, which does not build against the engine ---
-option(ENABLE_CUDA "Not available: the CUDA code is parked in experimental/cuda" OFF)
-if(ENABLE_CUDA)
-    message(FATAL_ERROR "ENABLE_CUDA: the CUDA code is parked in experimental/cuda and does not build "
-                        "against the current engine (it includes headers that no longer exist).")
-endif()
-
 # --- Installation ---
 # The extension module (the core is linked into it) into the python package directory.
 install(TARGETS _pycauset DESTINATION pycauset)

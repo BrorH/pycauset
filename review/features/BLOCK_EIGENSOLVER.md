@@ -2,8 +2,8 @@
 
 Status: design, prototype measured and a first build (session 20, Linux cloud VM, 2026-12-06/07).
 Scope and deadline: R1.md §8, 2026-12-06 evening (done by Thursday 2026-12-10 evening; not solid
-by ~12-12: it does not ship). Prototype: `benchmarks/block_krylov_prototype.py` (NumPy and SciPy
-only).
+by ~12-12: it does not ship). Its NumPy prototype was `benchmarks/block_krylov_prototype.py`, deleted
+once the engine's solver replaced it (git keeps it).
 
 ## 1. Why
 

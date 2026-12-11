@@ -13,7 +13,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
         c = int(m.cols())
         for i in range(r):
             for j in range(c):
-                m.set(i, j, float(value))
+                m[i, j] = float(value)
 
     def test_matrix_constructor_block_grid_returns_blockmatrix(self):
         from pycauset._internal.blockmatrix import BlockMatrix
@@ -33,10 +33,10 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             bm = pycauset.matrix([[a, b], [c, d]])
             self.assertIsInstance(bm, BlockMatrix)
             self.assertEqual(bm.shape, (3, 3))
-            self.assertEqual(bm.get(0, 0), 1.0)
-            self.assertEqual(bm.get(0, 2), 2.0)
-            self.assertEqual(bm.get(2, 0), 3.0)
-            self.assertEqual(bm.get(2, 2), 4.0)
+            self.assertEqual(bm[0, 0], 1.0)
+            self.assertEqual(bm[0, 2], 2.0)
+            self.assertEqual(bm[2, 0], 3.0)
+            self.assertEqual(bm[2, 2], 4.0)
         finally:
             for obj in (a, b, c, d):
                 if obj is not None:
@@ -77,7 +77,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
 
             # Trigger evaluation.
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -102,7 +102,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertIsInstance(out, BlockMatrix)
             self.assertIsInstance(out.get_block(0, 0), ThunkBlock)
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -127,7 +127,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertIsInstance(out, BlockMatrix)
             self.assertIsInstance(out.get_block(0, 0), ThunkBlock)
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -152,7 +152,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertIsInstance(out, BlockMatrix)
             self.assertIsInstance(out.get_block(0, 0), ThunkBlock)
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -177,7 +177,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertIsInstance(out, BlockMatrix)
             self.assertIsInstance(out.get_block(0, 0), ThunkBlock)
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -202,7 +202,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
             self.assertIsInstance(out, BlockMatrix)
             self.assertIsInstance(out.get_block(0, 0), ThunkBlock)
             self.assertEqual(pycauset._debug_last_kernel_trace(), "")
-            _ = out.get(0, 0)
+            _ = out[0, 0]
             self.assertNotEqual(pycauset._debug_last_kernel_trace(), "")
         finally:
             for obj in (a, b):
@@ -224,7 +224,7 @@ class TestBlockMatrixPhaseFIntegration(unittest.TestCase):
 
             pycauset._debug_clear_io_trace()
             out = pycauset.matmul(left, right)
-            _ = out.get(0, 0)
+            _ = out[0, 0]
 
             # The thunk prefetches its leaves; with one term there is no temporary to discard, and
             # the inputs are kept (review 3.10 C-11: they were discarded after every product).

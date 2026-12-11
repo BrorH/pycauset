@@ -1,4 +1,4 @@
-"""The matmul rules (dispatch_matmul, review/PLAN.md Phase N.1): result structure and dtype.
+"""The matmul rules (dispatch_matmul): result structure and dtype.
 
 Values for every dtype x structure x view are the atlas's job (tests/atlas); this file pins
 what the atlas does not check: which structure each rule returns, and the overflow guards.

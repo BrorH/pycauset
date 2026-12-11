@@ -27,8 +27,8 @@ Rule of thumb:
 - If it is not meant for users, it lives under a private namespace or has a leading
   underscore. One exception is reachable at the top level without being listed: every
   attribute of the native module resolves as `pycauset.<name>` (the module's `__getattr__`).
-  `pycauset.max` and `pycauset.min` are such names: they have API pages and are not in
-  `__all__`.
+  `pycauset.sum`, `pycauset.max` and `pycauset.min` are in `__all__`, so
+  `from pycauset import *` replaces the builtins of those names.
 
 ### Not public (may change anytime)
 

@@ -382,7 +382,6 @@ void bind_matrix_classes(py::module_& m) {
     auto matrix_base_class = py::reinterpret_borrow<py::class_<MatrixBase, std::shared_ptr<MatrixBase>>>(m.attr("MatrixBase"));
     matrix_base_class
         .def_property_readonly("backing_file", &MatrixBase::get_backing_file)
-        .def("get_backing_file", &MatrixBase::get_backing_file)
         .def_property_readonly("is_temporary", &MatrixBase::is_temporary)
         .def("close", &MatrixBase::close)
         // Read-ahead / drop for the whole storage. The accelerator is looked up per call:
@@ -586,12 +585,6 @@ void bind_matrix_classes(py::module_& m) {
             "dtype",
             [](const MatrixBase& mat) { return std::string(pycauset::dtype_name(mat.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
-        .def("get", [](const MatrixBase& mat, const py::object& i, const py::object& j) { return element_get(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols())); },
-             py::arg("i"), py::arg("j"))
-        .def("set", [](MatrixBase& mat, const py::object& i, const py::object& j, const py::object& value) {
-                 element_set(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols()), value);
-             },
-             py::arg("i"), py::arg("j"), py::arg("value"))
         .def("__getitem__", [](const MatrixBase& mat, const py::object& key) -> py::object {
             return matrixbase_getitem_dispatch(mat, key);
         }, py::arg("key"))
@@ -704,17 +697,7 @@ void bind_matrix_classes(py::module_& m) {
         .def(py::init([](SizeArg n, const py::object& dtype) {
                  return make_structure<pycauset::DiagonalMatrixBase>(dim_arg(n), dim_arg(n), pycauset::Structure::DIAGONAL, dtype);
              }),
-             py::arg("n"), py::arg("dtype") = "float64")
-        .def("get_diagonal", [](const pycauset::DiagonalMatrixBase& mat, const py::object& i) {
-                 const uint64_t k = index_arg(i, mat.rows());
-                 return element_get(mat, k, k);
-             },
-             py::arg("i"))
-        .def("set_diagonal", [](pycauset::DiagonalMatrixBase& mat, const py::object& i, const py::object& v) {
-                 const uint64_t k = index_arg(i, mat.rows());
-                 element_set(mat, k, k, v);
-             },
-             py::arg("i"), py::arg("value"));
+             py::arg("n"), py::arg("dtype") = "float64");
 
     py::class_<pycauset::IdentityMatrixBase, MatrixBase, std::shared_ptr<pycauset::IdentityMatrixBase>>(
         m, "IdentityMatrix", "Identity matrix (no element storage; read-only).")

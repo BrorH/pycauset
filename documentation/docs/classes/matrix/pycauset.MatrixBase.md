@@ -20,8 +20,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
 
 ## Element access
 
-* `A[i, j]`, `A.get(i, j)`: a Python `bool`, `int`, `float` or `complex`. Integers are exact.
-* `A[i, j] = v`, `A.set(i, j, v)`: NumPy assignment rules. An integer that doesn't fit the
+* `A[i, j]`: a Python `bool`, `int`, `float` or `complex`. Integers are exact.
+* `A[i, j] = v`: NumPy assignment rules. An integer that doesn't fit the
   dtype raises `OverflowError`; a float assigned to an integer dtype is truncated; writing a
   non-zero value outside the stored part of a structure (e.g. below the diagonal of a
   `TriangularMatrix`) raises `ValueError`.
@@ -48,7 +48,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * `A.is_transposed()`, `A.is_conjugated()`: the view's flags; `A.scalar`: the view's factor
   (a complex number; `(2 * A).scalar == 2`).
 * `A.conj()` (also `A.conjugate()`): the conjugate, an O(1) view.
-* `A.get_backing_file()` (also the `backing_file` attribute): `":memory:"` or the file's path;
+* `A.backing_file`: `":memory:"` or the file's path;
   `A.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `A.seed`: the seed a random matrix was drawn with (`causal_matrix(n, seed=7).seed == 7`; 0
   otherwise).

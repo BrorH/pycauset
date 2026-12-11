@@ -40,7 +40,7 @@ def no_ram():
 
 
 def _file_backed(m) -> bool:
-    return m.get_backing_file() not in ("", ":memory:")
+    return m.backing_file not in ("", ":memory:")
 
 
 @pytest.mark.parametrize("dtype", ["float64", "float32", "int32", "int64"])

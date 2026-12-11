@@ -78,7 +78,7 @@ def where(x) -> str:
     if not isinstance(x, (pc._native.MatrixBase, pc._native.VectorBase)):
         return "-"
     try:
-        fn = x.get_backing_file() if hasattr(x, "get_backing_file") else ""
+        fn = getattr(x, "backing_file", "")
     except Exception:  # noqa: BLE001 (diagnostic only)
         fn = ""
     return "file" if fn and not str(fn).startswith(":memory:") else "RAM"

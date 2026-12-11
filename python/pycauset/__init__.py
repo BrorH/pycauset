@@ -215,17 +215,11 @@ def __getattr__(name):
         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
 
 
-# Public (they have API pages) but left out of __all__, so `from pycauset import *` keeps the
-# builtins max and min.
-_PUBLIC_OUTSIDE_ALL = (max, min)
-
-
 def __dir__():
     # dir() lists a module's globals plus __all__: the native names reached through __getattr__
     # above (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) are in __all__, so
     # they show in tab completion. `annotations` (the __future__ feature) is not public.
-    public = set(globals()) | set(__all__) | {f.__name__ for f in _PUBLIC_OUTSIDE_ALL}
-    return sorted(public - {"annotations", "_PUBLIC_OUTSIDE_ALL"})
+    return sorted((set(globals()) | set(__all__)) - {"annotations"})
 
 
 # The public names, one list: `from pycauset import *` takes these. The dtype tokens and the
@@ -235,7 +229,7 @@ __all__ = [
     "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix",
     "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
     "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
-    "lstsq", "lu", "materialize", "matrix_rank", "norm", "outer", "pinv", "qr",
+    "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
     "plot_hasse", "plot_causal_matrix", "show", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",

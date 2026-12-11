@@ -1,5 +1,5 @@
-"""Storage choices, the backing directory, export limits and container validation (TESTS.md
-layout: test_storage.py). Moved from the old suite while retiring it."""
+"""Storage choices, the backing directory, export limits and container validation (moved from
+the old suite while retiring it)."""
 from __future__ import annotations
 
 import warnings
@@ -24,9 +24,9 @@ def backing_dir(tmp_path):
 
 
 def test_storage_kwarg(backing_dir):
-    assert pc.matrix(np.eye(3), storage="ram").get_backing_file() == ":memory:"
+    assert pc.matrix(np.eye(3), storage="ram").backing_file == ":memory:"
     disk = pc.matrix(np.eye(3), storage="disk")
-    assert disk.get_backing_file().startswith(str(backing_dir))
+    assert disk.backing_file.startswith(str(backing_dir))
     np.testing.assert_array_equal(pc.to_numpy(disk, allow_huge=True), np.eye(3))
     with pytest.raises(ValueError, match="'ram' or 'disk'"):
         pc.matrix(np.eye(2), storage="gpu")
@@ -37,14 +37,14 @@ def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_facto
     pc.set_memory_threshold(1)  # every new matrix is file-backed
     try:
         m1 = pc.TriangularMatrix(64, dtype="bool")
-        assert Path(m1.get_backing_file()).resolve().parent == backing_dir.resolve()
+        assert Path(m1.backing_file).resolve().parent == backing_dir.resolve()
         other = tmp_path_factory.mktemp("other")
         # Class constructors register the object; changing the directory under it warns.
         # (pc.matrix results are not registered: the tracking is partial.)
         with pytest.warns(pc.PyCausetStorageWarning, match="Changing the backing directory"):
             pc.set_backing_dir(other)
         m2 = pc.TriangularMatrix(64, dtype="bool")
-        assert Path(m2.get_backing_file()).resolve().parent == other.resolve()
+        assert Path(m2.backing_file).resolve().parent == other.resolve()
         m1.close()
         m2.close()
     finally:
@@ -197,7 +197,7 @@ import numpy as np
 import pycauset as pc
 pc.set_backing_dir(sys.argv[1])
 m = pc.matrix(np.full((32, 32), float(sys.argv[2])), storage="disk")
-print(m.get_backing_file(), flush=True)
+print(m.backing_file, flush=True)
 sys.stdin.readline()  # hold the file until the parent says go
 print(float(np.asarray(m)[0, 0]), flush=True)
 """
@@ -218,7 +218,7 @@ def test_F121_temp_names_carry_the_pid(backing_dir):
     import os
 
     m = pc.matrix(np.ones((4, 4)), storage="disk")
-    assert f"_{os.getpid()}_" in Path(m.get_backing_file()).name
+    assert f"_{os.getpid()}_" in Path(m.backing_file).name
 
 
 def test_F121_two_processes_one_directory(backing_dir):
@@ -340,8 +340,8 @@ def test_F120_no_object_moves_to_disk_after_creation(backing_dir):
         small = [pc.matrix(np.full((16, 16), float(i)), storage="ram") for i in range(8)]
         pc.set_memory_threshold(1)  # new objects go to files; existing ones stay put
         big = pc.zeros((64, 64))
-        assert big.get_backing_file() != ":memory:"
-        assert all(m.get_backing_file() == ":memory:" for m in small)
+        assert big.backing_file != ":memory:"
+        assert all(m.backing_file == ":memory:" for m in small)
         assert [float(np.asarray(m)[0, 0]) for m in small] == [float(i) for i in range(8)]
     finally:
         pc.set_memory_threshold(previous)
@@ -414,7 +414,7 @@ def test_F123_file_backed_objects_hold_no_descriptor(file_backed):
 
     before = len(os.listdir("/proc/self/fd"))
     keep = [pc.zeros((4, 4)) for _ in range(200)]
-    assert all(m.get_backing_file() != ":memory:" for m in keep)
+    assert all(m.backing_file != ":memory:" for m in keep)
     assert len(os.listdir("/proc/self/fd")) - before < 10
 
 
@@ -438,7 +438,7 @@ def test_F123_random_causal_matrix_same_in_ram_and_file(backing_dir):
             ram = np.asarray(pc.TriangularMatrix.random(300, p=p, seed=7))
             pc.set_memory_threshold(1)
             disk_m = pc.TriangularMatrix.random(300, p=p, seed=7)
-            assert disk_m.get_backing_file() != ":memory:"
+            assert disk_m.backing_file != ":memory:"
             np.testing.assert_array_equal(np.asarray(disk_m), ram)
             pc.set_memory_threshold(previous)
             assert abs(ram[np.triu_indices(300, 1)].mean() - p) < 0.02
@@ -453,7 +453,7 @@ def test_F123_copy_of_a_small_loaded_matrix_goes_to_ram(backing_dir, tmp_path):
     m = pc.load(tmp_path / "a.pycauset")
     v = m.T
     m[0, 0] = 5.0
-    assert m.get_backing_file() == ":memory:"
+    assert m.backing_file == ":memory:"
     assert float(np.asarray(v)[0, 0]) == 1.0 and float(np.asarray(m)[0, 0]) == 5.0
 
 
@@ -512,7 +512,7 @@ def test_3_8_C6_import_creates_nothing_and_chdir_keeps_the_root(tmp_path):
         "assert not os.path.exists('.pycauset')\n"
         "os.chdir('../b')\n"
         "m = pc.matrix(np.ones((4, 4)), storage='disk')\n"
-        "print(os.path.dirname(m.get_backing_file()), pc._storage_root())\n"
+        "print(os.path.dirname(m.backing_file), pc._storage_root())\n"
     )
     env = {**os.environ, "PYTHONPATH": str(Path(pc.__file__).parent.parent)}
     out = subprocess.run([sys.executable, "-c", code], cwd=a, env=env, check=True,
@@ -544,14 +544,14 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
     def other():
         while not stop.is_set():
             m = pc.zeros((8, 8))
-            if m.get_backing_file() != ":memory:":
-                misplaced.append(m.get_backing_file())
+            if m.backing_file != ":memory:":
+                misplaced.append(m.backing_file)
 
     t = threading.Thread(target=other)
     t.start()
     try:
         for _ in range(300):
-            assert pc.matrix(np.ones((16, 16)), storage="disk").get_backing_file() != ":memory:"
+            assert pc.matrix(np.ones((16, 16)), storage="disk").backing_file != ":memory:"
     finally:
         stop.set()
         t.join()

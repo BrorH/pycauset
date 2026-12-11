@@ -1,4 +1,4 @@
-"""Container robustness and the other persistence paths (TESTS.md layout: test_persistence.py).
+"""Container robustness and the other persistence paths.
 
 Round trips of every structure x dtype x view are the atlas's `save_load` op; this file pins
 what the atlas can't express: crash consistency of the A/B header slots (Container Format
@@ -134,10 +134,10 @@ def test_convert_npz_to_npy_and_one_dimensional_data(tmp_path):
 def test_max_in_ram_bytes_imports_large_arrays_to_disk(make, tmp_path):
     x = np.arange(64.0).reshape(8, 8) if make is pc.matrix else np.arange(64.0)
     obj = make(x, max_in_ram_bytes=64)  # 512 bytes > 64: file-backed import
-    assert obj.get_backing_file() != ":memory:"
+    assert obj.backing_file != ":memory:"
     np.testing.assert_array_equal(pc.to_numpy(obj, allow_huge=True), x)
     small = make(x, max_in_ram_bytes=1 << 20)
-    assert small.get_backing_file() == ":memory:"
+    assert small.backing_file == ":memory:"
 
 
 # --- area 3.9 review (F-129) ---------------------------------------------------------------

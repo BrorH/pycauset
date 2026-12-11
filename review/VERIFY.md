@@ -3,6 +3,7 @@
 R1.md queue item 9. One list. Every entry is **fixed** (with its regression test), **open**,
 or **accepted** by the maintainer (with the date). Nothing is explained away: a surprise is a
 defect in the code or in the docs until one of those three words stands next to it.
+Reproducers named `verify_repro/...` are in git: `git show review-archive:review/verify_repro/...`.
 
 Sources: **L** the large-size passes (`tests/atlas/large.py`, `tests/scale/`), **U** the
 docs-only user trial (an agent that read only the user-facing docs; scripts in the session's

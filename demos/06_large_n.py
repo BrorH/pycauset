@@ -8,7 +8,7 @@ import pycauset as pc
 
 pc.set_memory_threshold(256 * 2**20)
 c = pc.causet(n=100_000, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=42)
-print("causal matrix stored in:", c.C.get_backing_file())  # a .pycauset-tmp file
+print("causal matrix stored in:", c.C.backing_file)  # a .pycauset-tmp file
 print("relations:", pc.sum(c.C))
 
 pc.plot_embedding(c).show()  # a seeded random 50,000-point subset, with a warning

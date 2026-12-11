@@ -1,7 +1,7 @@
 name: Sanitizers (ASan + UBSan)
 
 # Not for pushes that change only prose (the review workspace, the documentation, Markdown
-# files) or code the sanitizers do not run (benchmarks, demos, mockups, experimental): nothing
+# files) or code the sanitizers do not run (benchmarks, demos, experimental): nothing
 # the sanitizers instrument changes, and a push starts a run that cancels the one in progress
 # (a 25-95 minute run was lost to every log or handover commit). CI's own workflow (ci.yml)
 # still runs for those pushes, the doc-snippet tests included. tools/ is not ignored: the engine
@@ -18,7 +18,6 @@ on:
       - "overrides/**"
       - "benchmarks/**"
       - "demos/**"
-      - "mockups/**"
       - "experimental/**"
       # The other workflows: they change nothing this job builds or runs.
       - ".github/workflows/ci.yml"
@@ -68,7 +67,7 @@ jobs:
           # interceptor (real___cxa_throw == 0). The single runtime comes from
           # LD_PRELOAD below.
           # UBSan is fatal (-fno-sanitize-recover): non-fatal UB reports are easy to miss
-          # because pytest captures stderr (review/FINDINGS.md).
+          # because pytest captures stderr.
           # -g1 (function names and line tables: what a sanitizer report prints; no local
           # variables): with -g the heaviest unit (Conversions.cpp) took 351 CPU-seconds and
           # 6.6 GB, with -g1 279 and 4.9 GB; the whole build was 5,240 CPU-seconds with -g.

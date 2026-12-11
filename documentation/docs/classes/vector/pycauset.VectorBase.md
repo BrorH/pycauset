@@ -21,15 +21,15 @@ the matrices' (see MatrixBase); NumPy's `np.sum(v)` / `np.mean(v)` use them.
 
 ## Elements and size
 
-* `v.size` (also `len(v)`): the length; `v[i]`, `v.get(i)` read an element, `v[i] = x`,
-  `v.set(i, x)` write one (NumPy's assignment rules; slices, index arrays and masks too).
+* `v.size` (also `len(v)`): the length; `v[i]` reads an element, `v[i] = x`
+  writes one (NumPy's assignment rules; slices, index arrays and masks too).
 
 ## Storage and views
 
 * `v.is_transposed()`, `v.is_conjugated()`: the view's flags; `v.scalar`: the view's factor (a
   complex number; `(2 * v).scalar == 2` for a float vector).
 * `v.conj()` (also `v.conjugate()`): the conjugate, an O(1) view.
-* `v.get_backing_file()` (also the `backing_file` attribute): `":memory:"` or the file's path;
+* `v.backing_file`: `":memory:"` or the file's path;
   `v.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `v.seed`: 0 (the storage's random seed; matrices drawn at random record theirs).
 * `v.close()`: drop this object's hold on the storage now (other views keep it). Its

@@ -580,7 +580,6 @@ void install_vector_slots(const py::object& getitem, const py::object& setitem) 
 void bind_vector_classes(py::module_& m) {
     py::reinterpret_borrow<py::class_<VectorBase, std::shared_ptr<VectorBase>>>(m.attr("VectorBase"))
         .def_property_readonly("backing_file", &VectorBase::get_backing_file)
-        .def("get_backing_file", &VectorBase::get_backing_file)
         .def_property_readonly("is_temporary", &VectorBase::is_temporary)
         .def("close", &VectorBase::close)
         .def_property_readonly("size", &VectorBase::size, "Number of elements, as NumPy's ndarray.size.")
@@ -613,9 +612,6 @@ void bind_vector_classes(py::module_& m) {
             "dtype",
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
-        .def("get", [](const VectorBase& v, const py::object& i) { return vector_element_get(v, index_arg(i, v.size())); }, py::arg("i"))
-        .def("set", [](VectorBase& v, const py::object& i, const py::object& value) { vector_element_set(v, index_arg(i, v.size()), value); },
-             py::arg("i"), py::arg("value"))
         .def("__getitem__", &vector_getitem, py::arg("key"))
         .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
         .def("fill", [](VectorBase& v, const py::object& value) {

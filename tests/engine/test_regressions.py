@@ -77,7 +77,7 @@ def test_F024_eig_results_are_independent(disk, force_disk, rng):
     first = to_np(w1).copy()
     w2, _ = pc.eig(pc.matrix(b))
     np.testing.assert_array_equal(to_np(w1), first)
-    assert w1.get_backing_file() != w2.get_backing_file() or w1.get_backing_file() == ":memory:"
+    assert w1.backing_file != w2.backing_file or w1.backing_file == ":memory:"
     np.testing.assert_allclose(np.sort_complex(first), np.sort_complex(np.linalg.eigvals(a)), atol=1e-10)
 
 
@@ -408,16 +408,12 @@ _F081_OPS = {
 
 
 @pytest.mark.parametrize("op", sorted(_F081_OPS))
-@pytest.mark.parametrize("write", ["setitem", "set"])
-def test_F081_results_follow_mutation(op, write):
+def test_F081_results_follow_mutation(op):
     a = np.array([[4.0, 1.0, 0.0], [1.0, 5.0, 2.0], [0.0, 2.0, 6.0]])
     m = pc.matrix(a)
     f = _F081_OPS[op]
     f(m)  # a first call must not pin the answer
-    if write == "setitem":
-        m[1, 1] = 9.0
-    else:
-        m.set(1, 1, 9.0)
+    m[1, 1] = 9.0
     a[1, 1] = 9.0
     ref = {"sum": a.sum(), "trace": np.trace(a), "det": np.linalg.det(a), "norm": np.linalg.norm(a),
            "inv": np.linalg.inv(a), "eigvalsh": np.linalg.eigvalsh(a)}[op]
@@ -1285,9 +1281,9 @@ def test_3_8_C3_constructors_reject_bad_dtypes_and_keywords(make):
         make(foo=1)
     with pytest.raises(ValueError, match="storage"):
         make(storage="tape")
-    assert make(storage="disk").get_backing_file() != ":memory:"
-    assert make(storage="ram").get_backing_file() == ":memory:"
-    assert make(max_in_ram_bytes=0).get_backing_file() != ":memory:"
+    assert make(storage="disk").backing_file != ":memory:"
+    assert make(storage="ram").backing_file == ":memory:"
+    assert make(max_in_ram_bytes=0).backing_file != ":memory:"
 
 
 def test_3_8_C3_vector_keeps_the_matrix_rules():
@@ -2580,9 +2576,9 @@ def test_3_7_C6_element_values_and_arguments_as_numpy():
         with pytest.raises(ValueError, match="negative"):
             make()
     A = pc.matrix(np.arange(4.0).reshape(2, 2))
-    assert A.get(-1, -1) == 3.0 and pc.vector([1.0, 2.0]).get(-1) == 2.0
+    assert A[-1, -1] == 3.0 and pc.vector([1.0, 2.0])[-1] == 2.0
     with pytest.raises(IndexError):
-        A.get(2, 0)
+        A[2, 0]
     with pytest.raises(IndexError):
         pc.UnitVector(3, 5)
 
@@ -3775,12 +3771,12 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
     np.testing.assert_array_equal(to_np(r), np.array([[1, 2], [3, 4]], dtype=np.uint64) + np.uint64(2**63))
     assert m.is_temporary and pc.vector([1.0, 2.0]).is_temporary
     v = pc.vector([1.0, 2.0])
-    v.set(0, 5.0)
+    v[0] = 5.0
     np.testing.assert_array_equal(to_np(v), [5.0, 2.0])
     np.testing.assert_array_equal(to_np(v.transpose()), [[5.0, 2.0]])
     d = pc.DiagonalMatrix(3)
-    d.set_diagonal(1, 7.0)
-    assert d.get_diagonal(1) == 7.0 and d.get_diagonal(-1) == 0.0
+    d[1, 1] = 7.0
+    assert d[1, 1] == 7.0 and d[-1, -1] == 0.0
     assert native._physical_cores() >= 1
     # Integer structured matrix times a complex vector: row blocks through zgemv.
     t = pc.TriangularMatrix(3, dtype="int8")
@@ -10173,9 +10169,9 @@ def test_tester_l_and_k_argument_errors_and_messages():
     v, M = pc.vector([1.5, 2.0]), pc.matrix([[1, 2], [3, 4]])
     assert v.astype(None).dtype == "float64"
     with pytest.raises(IndexError):
-        M.get(2**64, 0)
+        M[2**64, 0]
     with pytest.raises(IndexError):
-        v.get(-(2**70))
+        v[-(2**70)]
     with pytest.raises(ValueError, match="empty"):
         bool(pc.vector(np.zeros(0)))
     with pytest.raises(ValueError, match="empty"):
@@ -11946,12 +11942,12 @@ def test_a_closed_matrix_or_vector_refuses_element_reads_at_its_structural_zeros
           pc.identity(3), pc.identity(3, dtype="int32"), pc.matrix(np.ones((3, 3)))]
     for m in ms:
         m.close()
-        for read in (lambda: m[1, 0], lambda: m.get(1, 0), lambda: m[0, 0]):
+        for read in (lambda: m[1, 0], lambda: m[0, 0]):
             with pytest.raises(ValueError, match="closed"):
                 read()
     u = pc.UnitVector(3, 1)
     u.close()
-    for read in (lambda: u[0], lambda: u.get(1)):
+    for read in (lambda: u[0], lambda: u[1]):
         with pytest.raises(ValueError, match="closed"):
             read()
 
@@ -15626,23 +15622,14 @@ def test_det_with_a_nan_pivot_stays_nan():
     assert np.isnan(pc.det(pc.matrix(np.diag([np.nan, 0.0]))))
 
 
-def test_unitvector_and_the_setters_take_sizes_and_indices_like_their_siblings():
+def test_unitvector_takes_sizes_and_indices_like_its_siblings():
     """A whole float is a size and bool is not (as DenseVector); a float index is a clean
-    TypeError (as get), not pybind's signature dump."""
+    TypeError, not pybind's signature dump."""
     assert pc.UnitVector(1e1, 2).shape == (10,)
     with pytest.raises(TypeError, match="a size must be an integer"):
         pc.UnitVector(True, 0)
     with pytest.raises(TypeError, match="an index must be an integer"):
         pc.UnitVector(3, 1.0)
-    with pytest.raises(TypeError, match="an index must be an integer"):
-        pc.DenseMatrix(3).set(1.0, 1, 2)
-    d = pc.DiagonalMatrix(3)
-    with pytest.raises(TypeError, match="an index must be an integer"):
-        d.get_diagonal(1.0)
-    with pytest.raises(TypeError, match="an index must be an integer"):
-        d.set_diagonal(1.0, 2)
-    d.set_diagonal(1, 2)
-    assert d.get_diagonal(1) == 2
 
 
 def test_set_backing_dir_onto_a_file_leaves_the_old_root(tmp_path):

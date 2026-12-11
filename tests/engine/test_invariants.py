@@ -1,4 +1,4 @@
-"""View-metadata invariants (review/TESTS.md §3.2): every way of reading a matrix agrees.
+"""View-metadata invariants: every way of reading a matrix agrees.
 
 For a catalog of objects (all dtypes, transposed and scaled views, causal matrices and
 their powers, structured types, disk-backed copies) we check that element access,

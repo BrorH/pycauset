@@ -1,4 +1,4 @@
-"""Block-matrix regressions from review 3.10 (review/areas/3.10-block-matrices.md)."""
+"""Block-matrix regressions."""
 import pycauset as pc
 from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.thunks import StaleThunkError
@@ -155,7 +155,7 @@ def test_3_10_C8_scalars_negation_transposes_slices_and_indices():
                      ((bm * 2) @ bm.T, (a * 2) @ a.T)):
         assert isinstance(got, BlockMatrix) and got.shape == ref.shape
         np.testing.assert_allclose(np.asarray(got), ref)
-    assert bm[-1, -1] == a[-1, -1] and bm.get(np.int64(1), 0) == a[1, 0]
+    assert bm[-1, -1] == a[-1, -1] and bm[np.int64(1), 0] == a[1, 0]
     assert bm.refine_partitions(row_partitions=[0, np.int64(1), 2, 4]).row_partitions == [0, 1, 2, 4]
     i8 = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2))]])
     assert (i8 * 2).dtype == "int8" and (i8 + 1.5).dtype == "float64"  # the engine's scalar rules
@@ -178,15 +178,15 @@ def test_3_10_C5_nested_and_flat_grids_pin_their_leaves_alike():
         out = BlockMatrix([[wrap(a)]]) @ BlockMatrix([[b]])
         a[0, 0] = 100.0
         with pytest.raises(pc.StaleThunkError, match="recompute"):
-            out.get(0, 0)
+            out[0, 0]
     # A cut tile of a nested grid's leaf is pinned too.
     a = pc.matrix(np.ones((4, 4)))
     g = BlockMatrix([[BlockMatrix([[a]])]]).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 4])
     out = g * 2
-    assert out.get(3, 3) == 2.0
+    assert out[3, 3] == 2.0
     a[3, 3] = 5.0
     with pytest.raises(pc.StaleThunkError):
-        out.get(3, 3)
+        out[3, 3]
 
 
 def test_3_10_C9_every_grid_saves_and_loads(tmp_path):

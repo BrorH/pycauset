@@ -1,8 +1,8 @@
-"""Shared fixtures for the new test suite (see review/TESTS.md).
+"""Shared fixtures for the new test suite.
 
 Tests import pycauset from the source tree: pyproject sets `pythonpath = ["python"]`,
 and the compiled extension must sit next to the sources. No sys.path manipulation in
-tests (see review/TESTS.md).
+tests.
 """
 from __future__ import annotations
 

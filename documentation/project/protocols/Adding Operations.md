@@ -1,8 +1,6 @@
 # Protocol: Adding or Changing an Operation
 
-**Status:** authoritative. Supersedes the device-chain protocol
-(`ComputeDevice` → `AutoSolver` → CUDA checklists) and the property-driven dispatch it
-described. GPU work is on hold; see `experimental/cuda/README.md`.
+**Status:** authoritative. PyCauset runs on the CPU only.
 
 **Objective:** an operation that is correct for *every* dtype × structure × view × storage
 combination by construction, fast where it matters, and provably so: measured, not hoped.

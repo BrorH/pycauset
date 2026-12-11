@@ -10,7 +10,7 @@ runs the operation in both, and records
              tagged by hand: kernel trace log, virtual accessor counter, NumPy export counter)
   * the kernels that ran, accessor calls, result dtype vs NumPy's.
 
-Value rules (PyCauset differs from NumPy on purpose in places, review/RESTRUCTURE.md):
+Value rules (PyCauset differs from NumPy on purpose in places):
   * values are compared using PyCauset's result dtype for the arithmetic (bit + bit counts into
     int32, integer wraparound in the result dtype), at a tolerance set by that dtype;
   * a result *kind* below NumPy's (float result returned as integer, complex as real) is wrong:

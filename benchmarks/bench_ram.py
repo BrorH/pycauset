@@ -65,7 +65,7 @@ def main() -> None:
     print(f"Creating a {n} x {n} float64 matrix ({size_gb:.2f} GB) with a {budget_mb} MB RAM budget...")
     anon0, file0 = _rss_mb()
     m = pc.ones((n, n))
-    bf = m.get_backing_file()
+    bf = m.backing_file
     on_disk = bf != ":memory:" and bf is not None
     print(f"  backing: {'disk (' + bf + ')' if on_disk else bf}")
 

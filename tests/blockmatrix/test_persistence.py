@@ -32,7 +32,7 @@ def test_blockmatrix_save_load_roundtrip(tmp_path: Path):
 
     for i in range(3):
         for j in range(3):
-            assert M2.get(i, j) == M.get(i, j)
+            assert M2[i, j] == M[i, j]
 
 
 def test_blockmatrix_save_load_roundtrip_nested(tmp_path: Path):
@@ -45,10 +45,10 @@ def test_blockmatrix_save_load_roundtrip_nested(tmp_path: Path):
     out = pycauset.load(p)
     assert isinstance(out, BlockMatrix)
     assert out.shape == (2, 2)
-    assert out.get(0, 0) == 1
-    assert out.get(0, 1) == 2
-    assert out.get(1, 0) == 3
-    assert out.get(1, 1) == 4
+    assert out[0, 0] == 1
+    assert out[0, 1] == 2
+    assert out[1, 0] == 3
+    assert out[1, 1] == 4
 
     # Ensure nested sidecar directory exists for the child BlockMatrix file.
     top_blocks = _tree(p)
@@ -76,7 +76,7 @@ def test_blockmatrix_save_evaluates_thunks_blockwise(tmp_path: Path):
 
     out2 = pycauset.load(p)
     assert isinstance(out2, BlockMatrix)
-    assert out2.get(0, 0) == (1 * 3) + (2 * 4)
+    assert out2[0, 0] == (1 * 3) + (2 * 4)
 
     # Ensure child block files exist (deterministic naming).
     blocks_dir = _tree(p)
@@ -120,7 +120,7 @@ def test_blockmatrix_overwrite_replaces_the_tree_and_keeps_other_files(tmp_path:
     pycauset.save(BlockMatrix([[pycauset.matrix([[2]])]]), p)
     second = _tree(p)
     assert second != first and second.exists() and not first.exists()
-    assert keep.exists() and pycauset.load(p).get(0, 0) == 2
+    assert keep.exists() and pycauset.load(p)[0, 0] == 2
 
 
 def test_blockmatrix_overwrite_interrupted_keeps_the_old_snapshot(tmp_path: Path, monkeypatch):
@@ -146,7 +146,7 @@ def test_blockmatrix_overwrite_interrupted_keeps_the_old_snapshot(tmp_path: Path
     except OSError:
         pass
     monkeypatch.setattr(persistence.os, "replace", real_replace)
-    assert pycauset.load(p).get(1, 1) == 4
+    assert pycauset.load(p)[1, 1] == 4
     # Nothing of the failed save is left: one tree (the old one), no partial parent file.
     assert [q.name for q in tmp_path.iterdir() if q.name != p.name] == [_tree(p).name]
 
@@ -188,8 +188,8 @@ def test_blockmatrix_save_load_roundtrip_mixed_dtypes(tmp_path: Path):
     M2 = pycauset.load(p)
     assert isinstance(M2, BlockMatrix)
     assert M2.shape == (2, 4)
-    assert M2.get(0, 0) == 1
-    assert float(M2.get(0, 2)) == float(B.get(0, 0))
+    assert M2[0, 0] == 1
+    assert float(M2[0, 2]) == float(B[0, 0])
 
     a2 = M2.get_block(0, 0)
     b2 = M2.get_block(0, 1)
@@ -210,7 +210,7 @@ def test_blockmatrix_save_load_roundtrip_with_view_blocks(tmp_path: Path):
     assert M2.shape == (2, 2)
     for i in range(2):
         for j in range(2):
-            assert float(M2.get(i, j)) == float(base.get(i, j))
+            assert float(M2[i, j]) == float(base[i, j])
 
 
 def test_view_blocks_keep_their_dtype_and_values(tmp_path):
@@ -224,7 +224,7 @@ def test_view_blocks_keep_their_dtype_and_values(tmp_path):
 
     dense = pc.matrix(np.arange(36.0).reshape(6, 6))
     c16 = pc.zeros((4, 4), dtype="complex_float16")
-    c16.set(1, 1, 2 + 1j)
+    c16[1, 1] = 2 + 1j
     for src, want in ((dense, "float64"), (c16, "complex_float16")):
         bm = BlockMatrix([[SubmatrixView(src, 1, 1, 2, 2)]])
         pc.save(bm, tmp_path / f"b_{want}.pycauset")

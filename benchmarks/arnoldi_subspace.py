@@ -12,7 +12,7 @@ product and one per block pass), its wall time, and the largest difference of it
 from those of the last run (relative to the largest eigenvalue), compared as sorted imaginary
 parts. Block widths apply from 32,768 elements (below, single products). The default `m` of the
 single-product solver, max(2k + 1, 30), and of the 8-wide one, max(64, 2k + 32), come from this
-table and benchmarks/block_krylov_prototype.py.
+table and the block solver's measurements.
 """
 
 from __future__ import annotations

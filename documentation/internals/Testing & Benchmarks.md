@@ -6,7 +6,7 @@ This page documents how to validate correctness and performance.
 
 Run everything with `PYTHONPATH=python python -m pytest -q -p no:cacheprovider` (the
 `testpaths` in `pyproject.toml`), plus `PYCAUSET_LAZY=0 ... tests/engine` (lazy results off).
-The strategy is `review/TESTS.md`.
+`tests/README.md` holds the per-directory notes.
 
 | Directory | What | Style |
 |---|---|---|
@@ -35,8 +35,8 @@ compiler cache too (ccache; sccache with Ninja in the MSVC environment on Window
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
 build, as a user would. There is no macOS job (not supported in Release 1).
 
-The old `tests/python/` suite is retired (by coverage: `review/TESTS.md` §4); the tools were
-`review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
+The old `tests/python/` suite is retired (by coverage); the analysis tools are in git:
+`git show review-archive:review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
 
 ## Benchmarks
 

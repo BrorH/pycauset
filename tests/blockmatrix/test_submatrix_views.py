@@ -37,9 +37,9 @@ def test_submatrix_view_dense_get_matches_source():
 
     V = SubmatrixView(A, 1, 1, 2, 2)
     assert V.shape == (2, 2)
-    assert V.get(0, 0) == A.get(1, 1)
-    assert V.get(1, 1) == A.get(2, 2)
-    assert V[0, 1] == A.get(1, 2)
+    assert V[0, 0] == A[1, 1]
+    assert V[1, 1] == A[2, 2]
+    assert V[0, 1] == A[1, 2]
 
 
 def test_submatrix_view_blockmatrix_cross_block_get_matches_source():
@@ -56,7 +56,7 @@ def test_submatrix_view_blockmatrix_cross_block_get_matches_source():
 
     for i in range(2):
         for j in range(2):
-            assert V.get(i, j) == M.get(1 + i, 1 + j)
+            assert V[i, j] == M[1 + i, 1 + j]
 
 
 def test_submatrix_view_composes_view_of_view():
@@ -75,7 +75,7 @@ def test_submatrix_view_composes_view_of_view():
     assert V2.source is A
     assert V2.row_offset == 1
     assert V2.col_offset == 2
-    assert V2.get(1, 1) == A.get(2, 3)
+    assert V2[1, 1] == A[2, 3]
 
 
 def test_submatrix_view_repr_is_structure_only():
@@ -100,4 +100,4 @@ def test_submatrix_view_bounds_validation():
         SubmatrixView(A, -1, 0, 1, 1)
 
     with pytest.raises(IndexError):
-        SubmatrixView(A, 0, 0, 2, 2).get(2, 0)
+        SubmatrixView(A, 0, 0, 2, 2)[2, 0]

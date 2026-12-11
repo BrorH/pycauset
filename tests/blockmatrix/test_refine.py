@@ -29,7 +29,7 @@ def test_refine_partitions_on_single_block_splits_into_views():
 
     for i in range(4):
         for j in range(4):
-            assert R.get(i, j) == A.get(i, j)
+            assert R[i, j] == A[i, j]
 
 
 def test_refine_partitions_on_2x2_blockmatrix_to_unit_tiles():
@@ -55,7 +55,7 @@ def test_refine_partitions_on_2x2_blockmatrix_to_unit_tiles():
 
     for i in range(4):
         for j in range(4):
-            assert R.get(i, j) == M.get(i, j)
+            assert R[i, j] == M[i, j]
 
 
 def test_refine_partitions_requires_superset_of_existing_boundaries():

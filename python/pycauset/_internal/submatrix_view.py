@@ -74,7 +74,7 @@ class SubmatrixView:
         h, w = self._rect.rows, self._rect.cols
         if hasattr(self._source, "_to_numpy_fast") and hasattr(self._source, "__getitem__"):
             return export_guard.export_part(self._source[r : r + h, c : c + w])
-        return np.array([[self._source.get(r + i, c + j) for j in range(w)] for i in range(h)])
+        return np.array([[_safe_get(self._source, r + i, c + j) for j in range(w)] for i in range(h)])
 
     # --- minimal matrix protocol ---
 

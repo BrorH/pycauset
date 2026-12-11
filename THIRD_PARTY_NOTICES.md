@@ -57,9 +57,3 @@ by those licenses. For PyCauset's own license, see `LICENSE` (MIT).
 
 - **scikit-build-core**: Apache-2.0.
 - **setuptools_scm**: MIT.
-
-## Optional, not built by default
-
-- **CUDA Toolkit** (`ENABLE_CUDA`, the experimental code in `experimental/cuda`): NVIDIA CUDA
-  is proprietary and is **not bundled**; the published wheels are built without it. See
-  NVIDIA's EULA at <https://docs.nvidia.com/cuda/eula/>.

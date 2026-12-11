@@ -9,7 +9,7 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
         c = int(m.cols())
         for i in range(r):
             for j in range(c):
-                m.set(i, j, float(value))
+                m[i, j] = float(value)
 
     def test_construct_and_index(self):
         from pycauset._internal.blockmatrix import BlockMatrix
@@ -35,19 +35,19 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
             self.assertEqual(bm.col_partitions, [0, 2, 3])
 
             # A block
-            self.assertEqual(bm.get(0, 0), 1.0)
-            self.assertEqual(bm.get(1, 1), 1.0)
+            self.assertEqual(bm[0, 0], 1.0)
+            self.assertEqual(bm[1, 1], 1.0)
 
             # B block (top-right)
-            self.assertEqual(bm.get(0, 2), 2.0)
-            self.assertEqual(bm.get(1, 2), 2.0)
+            self.assertEqual(bm[0, 2], 2.0)
+            self.assertEqual(bm[1, 2], 2.0)
 
             # C block (bottom-left)
-            self.assertEqual(bm.get(2, 0), 3.0)
-            self.assertEqual(bm.get(2, 1), 3.0)
+            self.assertEqual(bm[2, 0], 3.0)
+            self.assertEqual(bm[2, 1], 3.0)
 
             # D block (bottom-right)
-            self.assertEqual(bm.get(2, 2), 4.0)
+            self.assertEqual(bm[2, 2], 4.0)
 
             s = str(bm)  # stored blocks: the values, as NumPy prints them
             import numpy

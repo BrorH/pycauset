@@ -60,8 +60,8 @@ def test_block_add_evaluates_on_element_access():
 
     out = (BlockMatrix([[A]]) + BlockMatrix([[B]]))
 
-    assert out.get(0, 0) == 11
-    assert out.get(1, 1) == 44
+    assert out[0, 0] == 11
+    assert out[1, 1] == 44
     assert counters["add"] == 1
 
 
@@ -83,7 +83,7 @@ def test_block_add_aligns_partitions_by_refinement_union():
 
     for i in range(2):
         for j in range(2):
-            assert out.get(i, j) == (A.get(i, j) + B.get(i, j))
+            assert out[i, j] == (A[i, j] + B[i, j])
 
 
 def test_block_add_stale_thunk_raises_after_input_version_changes():
@@ -100,7 +100,7 @@ def test_block_add_stale_thunk_raises_after_input_version_changes():
     left.set_block(0, 0, A)
 
     with pytest.raises(StaleThunkError):
-        out.get(0, 0)
+        out[0, 0]
 
 
 def test_block_add_stale_thunk_raises_when_leaf_version_changes_even_if_parent_does_not():
@@ -113,12 +113,12 @@ def test_block_add_stale_thunk_raises_when_leaf_version_changes_even_if_parent_d
     right = BlockMatrix([[B]])
 
     out = (left + right)
-    assert out.get(0, 0) == 11
+    assert out[0, 0] == 11
 
     # Mutate leaf in-place; no BlockMatrix.set_block() call.
     A[1, 1] = 9
     with pytest.raises(StaleThunkError):
-        out.get(0, 0)
+        out[0, 0]
 
 
 def test_block_matrix_transpose_and_thunk_indexing():

@@ -32,7 +32,7 @@ def test_second_call_is_served_from_the_cache(m):
     assert second == pytest.approx(np.linalg.det(a))
 
 
-@pytest.mark.parametrize("write", ["setitem", "set", "slice", "fill", "set_identity"])
+@pytest.mark.parametrize("write", ["setitem", "slice", "fill", "set_identity"])
 def test_every_write_drops_the_cache(m, write):
     mat, a = m
     for f in (pc.determinant, pc.trace, pc.sum, pc.norm):
@@ -41,9 +41,6 @@ def test_every_write_drops_the_cache(m, write):
     if write == "setitem":
         mat[0, 0] = 100.0
         a = a.copy(); a[0, 0] = 100.0
-    elif write == "set":
-        mat.set(2, 3, -7.0)
-        a = a.copy(); a[2, 3] = -7.0
     elif write == "slice":
         mat[1:3, 1:3] = np.ones((2, 2))
         a = a.copy(); a[1:3, 1:3] = 1.0

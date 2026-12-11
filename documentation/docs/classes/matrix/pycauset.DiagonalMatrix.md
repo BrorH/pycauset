@@ -10,8 +10,8 @@ every dtype. See also
 
 ## Methods
 
-Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
-`get_diagonal(i)` and `set_diagonal(i, value)`. `A.T` equals `A` (a transposed view of the same
+Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]; a diagonal element is
+`D[i, i]` (read and write). `A.T` equals `A` (a transposed view of the same
 values).
 
 `D * X` (element-wise, `X` of `D`'s shape) is a `DiagonalMatrix`: the off-diagonal zeros stay 0 even where `X`
@@ -25,6 +25,6 @@ holds for a view: `D * np.inf` keeps its off-diagonal zeros 0 however it is read
 import pycauset as pc
 
 D = pc.DiagonalMatrix(3, dtype="int32")
-D.set_diagonal(1, 7)
+D[1, 1] = 7
 assert D[1, 1] == 7 and D[0, 1] == 0
 ```

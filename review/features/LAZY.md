@@ -2,7 +2,7 @@
 
 **Requested by:** maintainer (creative director), 2026-11-24: "make sure this is implemented
 for ALL dtypes and matrix types … very thoroughly implemented, documented and thought through."
-**Status:** L1 in progress (session 5): views read at kernel speed (F-043), integer scale views for dense/triangular (F-042), free Diagonal transpose (F-044); remaining L1 items listed under F-042. Scheduled in PLAN.md as Phase L (L0–L6). Findings: F-042
+**Status:** L1 in progress (session 5): views read at kernel speed (F-043), integer scale views for dense/triangular (F-042), free Diagonal transpose (F-044); remaining L1 items listed under F-042. Phases L0–L6 are in §11. Findings: F-042
 (scalar views missing for integer/bit), F-043 (consuming a view costs 2×), F-044 (free
 transposes missed).
 **Probe:** `review/probes/view_semantics_probe.py` (which class × op is a view today, value
@@ -402,10 +402,10 @@ Each was checked on a real causal matrix (n = 600, `review/LOG.md` session 5).
    `eigvals_skew(C − C.T)` never allocates an n² buffer. No flaky timings in CI.
 5. **Value semantics:** mutation after view creation never leaks (the probe, made a test).
 6. **Persistence round trip** of every view kind, and of nodes (which materialize).
-7. **Benchmarks** (outside CI, recorded in BASELINE.md): `2A+3B` vs `A+B` (target: equal),
+7. **Benchmarks** (outside CI): `2A+3B` vs `A+B` (target: equal),
    `C−Cᵀ` eigensolve memory, `A@B@v`, fusion at n = 3000 in RAM and n = 30,000 on disk.
 
-## 11. Phases (in PLAN.md as Phase L)
+## 11. Phases (Phase L)
 | phase | content | depends on | exit criterion |
 |---|---|---|---|
 | L0 | F-032 table + renames (4.6); single operator path (4.3); F-043 view-read speed | — | `2A+3B` ≈ `A+B`; generated class table |

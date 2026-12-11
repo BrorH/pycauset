@@ -5,7 +5,8 @@ This file is the current state only. **Rewrite it at the end of each session (ke
 Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 24's is 9663f321.
 
 ## 0. Takeover in one paragraph
-Session 25 ran the repo-health code review (brief: `review/HANDOFF_CODE_REVIEW.md`; report:
+Session 25 ran the repo-health code review (brief: `HANDOFF_CODE_REVIEW.md` at the tag
+`review-archive`; report:
 **`review/CODE_REVIEW.md`**). Nine area reviewers, each checked by an independent refuter, gave
 171 findings; 103 were applied (dead code, history comments, stale CI / build wiring, contract
 fixes) and six bugs fixed with regression tests (det with an inf and a zero pivot, Ctrl-C in a
@@ -31,9 +32,8 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
   run the gates **one process at a time** on this machine (§7).
 
 ## 3. Next, in order
-1. **The maintainer's decisions** in CODE_REVIEW.md (their untracked benchmarks and `_vals` /
-   `_vecs`, mockups/, experimental/, duplicate spellings, top-k names, `max` / `min`, review/
-   history). Act on each answer; delete nothing of theirs without it.
+1. **The one open decision** in CODE_REVIEW.md: the overlapping top-k functions (item 5). The
+   others were answered and done on 2026-12-11 (R1.md §8).
 2. **The documentation update** (the maintainer runs it with Ultracode): not before they say so.
 3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
    maintainer's check, upload (the maintainer decides).
@@ -61,7 +61,8 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- The seven items in CODE_REVIEW.md "For the maintainer to decide".
+- CODE_REVIEW.md item 5: keep `eigvals_arnoldi`, `eigvals_skew` / `eig_skew` next to the `k=`
+  forms, or keep only the `k=` forms.
 - The work-tracker recommendation (CODE_REVIEW.md Part A): adopt at R2's start or not.
 
 ## 6. Branch, pushing, the maintainer

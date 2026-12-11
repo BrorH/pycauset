@@ -1,4 +1,4 @@
-"""Fail when Skylos finds dead Python code in the package (DEADCODE.md section 2).
+"""Fail when Skylos finds dead Python code in the package.
 
     python tools/check_dead_code.py   # exit 1 and the findings, or "no dead code"
 

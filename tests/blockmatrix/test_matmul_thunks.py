@@ -122,7 +122,7 @@ def test_block_matmul_evaluates_on_element_access_and_deterministic_k_order():
 
     # Access triggers evaluation of the single output block:
     # acc = (A0@B0) + (A1@B1)
-    assert out.get(0, 0) == (1 * 3) + (2 * 4)
+    assert out[0, 0] == (1 * 3) + (2 * 4)
     assert counters["matmul"] == 2
     assert counters["add"] == 1
 
@@ -144,7 +144,7 @@ def test_stale_thunk_raises_after_input_version_changes():
     left.set_block(0, 0, A0)
 
     with pytest.raises(StaleThunkError):
-        out.get(0, 0)
+        out[0, 0]
 
 
 def test_stale_thunk_raises_when_leaf_version_changes_even_if_parent_does_not(tmp_path):
@@ -154,12 +154,12 @@ def test_stale_thunk_raises_when_leaf_version_changes_even_if_parent_does_not(tm
     right = BlockMatrix([[B]])
 
     out = block_matmul(left, right)
-    assert out.get(0, 0) == 6
+    assert out[0, 0] == 6
 
     # Mutate leaf in-place without touching BlockMatrix.set_block().
     A.bump()
     with pytest.raises(StaleThunkError):
-        out.get(0, 0)
+        out[0, 0]
 
 
 def test_thunkblock_single_eval_under_concurrency():

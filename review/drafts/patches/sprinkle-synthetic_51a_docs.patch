@@ -1,1 +1,0 @@
-In the combined patch: the synthetic function page gets an 'Arguments' section (sizes, p, seed rule, c.seed remakes the set), and the CausalSet page's `seed` entry now covers random synthetic orders (not kept by save/load).

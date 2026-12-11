@@ -1,4 +1,4 @@
-"""Conformance grid: matrix ⊕ matrix for every dtype pair (review/TESTS.md §3.2).
+"""Conformance grid: matrix ⊕ matrix for every dtype pair.
 
 For each (op, dtype_a, dtype_b) it checks that
   1. the result dtype is exactly what PyCauset's promotion resolver promises
@@ -7,7 +7,7 @@ For each (op, dtype_a, dtype_b) it checks that
      result dtype;
   3. the result is a registered, usable class (not a bare MatrixBase, F-032).
 
-PyCauset deliberately differs from NumPy in documented ways (review/RESTRUCTURE.md,
+PyCauset deliberately differs from NumPy in documented ways (see
 documentation/internals/DType System.md): under-promotion within floats, bit/bool
 arithmetic counts into int32. The reference therefore uses PyCauset's dtype and
 NumPy's arithmetic. Known-open gaps are strict xfails tied to a finding id.

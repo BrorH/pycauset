@@ -22,15 +22,15 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         try:
             A = Complex64(2, 2)
             B = Complex64(2, 2)
-            A.set(0, 0, 1.0 + 2.0j)
-            A.set(0, 1, 0.0)
-            A.set(1, 0, 0.0)
-            A.set(1, 1, 3.0 - 1.0j)
+            A[0, 0] = 1.0 + 2.0j
+            A[0, 1] = 0.0
+            A[1, 0] = 0.0
+            A[1, 1] = 3.0 - 1.0j
 
-            B.set(0, 0, 2.0 - 1.0j)
-            B.set(0, 1, 1.0j)
-            B.set(1, 0, 0.0)
-            B.set(1, 1, 4.0)
+            B[0, 0] = 2.0 - 1.0j
+            B[0, 1] = 1.0j
+            B[1, 0] = 0.0
+            B[1, 1] = 4.0
 
             left = BlockMatrix([[A]])
             right = BlockMatrix([[B]])
@@ -38,8 +38,8 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             expected = pycauset.matmul(A, B)
             out = left @ right
 
-            val = out.get(1, 1)
-            exp = expected.get(1, 1)
+            val = out[1, 1]
+            exp = expected[1, 1]
             self.assertAlmostEqual(val.real, exp.real, places=6)
             self.assertAlmostEqual(val.imag, exp.imag, places=6)
         finally:
@@ -54,15 +54,15 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         try:
             A = Float16(2, 2)
             B = Float16(2, 2)
-            A.set(0, 0, 1.0)
-            A.set(0, 1, 2.0)
-            A.set(1, 0, 3.0)
-            A.set(1, 1, 4.0)
+            A[0, 0] = 1.0
+            A[0, 1] = 2.0
+            A[1, 0] = 3.0
+            A[1, 1] = 4.0
 
-            B.set(0, 0, 5.0)
-            B.set(0, 1, 6.0)
-            B.set(1, 0, 7.0)
-            B.set(1, 1, 8.0)
+            B[0, 0] = 5.0
+            B[0, 1] = 6.0
+            B[1, 0] = 7.0
+            B[1, 1] = 8.0
 
             left = BlockMatrix([[A]])
             right = BlockMatrix([[B]])
@@ -70,8 +70,8 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             expected = pycauset.matmul(A, B)
             out = left @ right
 
-            val = out.get(0, 1)
-            exp = expected.get(0, 1)
+            val = out[0, 1]
+            exp = expected[0, 1]
             self.assertAlmostEqual(float(val), float(exp), places=3)
         finally:
             self._close(A, B, expected)
@@ -84,7 +84,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             row = []
             for j in range(2):
                 m = pycauset.DenseMatrix(1, 1, dtype="float64")
-                m.set(0, 0, float(i * 2 + j + 1))
+                m[0, 0] = float(i * 2 + j + 1)
                 row.append(m)
             blocks_a.append(row)
 
@@ -93,7 +93,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             row = []
             for j in range(3):
                 m = pycauset.DenseMatrix(1, 1, dtype="float64")
-                m.set(0, 0, float((i + 1) * (j + 1)))
+                m[0, 0] = float((i + 1) * (j + 1))
                 row.append(m)
             blocks_b.append(row)
 
@@ -107,7 +107,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
 
         for i in range(3):
             for j in range(3):
-                self.assertAlmostEqual(out.get(i, j), expected.get(i, j), places=6)
+                self.assertAlmostEqual(out[i, j], expected[i, j], places=6)
 
         self._close(*(blk for row in blocks_a for blk in row))
         self._close(*(blk for row in blocks_b for blk in row))
@@ -129,7 +129,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
 
             for i in range(2):
                 for j in range(2):
-                    self.assertAlmostEqual(out.get(i, j), expected.get(i, j), places=6)
+                    self.assertAlmostEqual(out[i, j], expected[i, j], places=6)
         finally:
             self._close(a, b, expected)
 
@@ -147,8 +147,8 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             tmpdir = tempfile.TemporaryDirectory()
             base_a = Complex64(1, 1)
             base_b = pycauset.DenseMatrix(1, 1, dtype="float64")
-            base_a.set(0, 0, 1.0 + 1.0j)
-            base_b.set(0, 0, 2.0)
+            base_a[0, 0] = 1.0 + 1.0j
+            base_b[0, 0] = 2.0
 
             _ = pycauset.matmul(base_a, base_a)
 
@@ -156,7 +156,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             outer = BlockMatrix([[inner]])
 
             out = outer @ outer
-            val = out.get(0, 0)
+            val = out[0, 0]
 
             expected_val = (1.0 + 1.0j) * (1.0 + 1.0j) + 2.0 * 2.0  # (1+i)^2 + 4 = 4 + 2i
             self.assertAlmostEqual(val.real, expected_val.real, places=6)
@@ -166,7 +166,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             pycauset.save(out, path)
             loaded = pycauset.load(path)
             self.assertEqual(loaded.shape, out.shape)
-            self.assertAlmostEqual(loaded.get(0, 0), out.get(0, 0))
+            self.assertAlmostEqual(loaded[0, 0], out[0, 0])
         finally:
             if tmpdir is not None:
                 tmpdir.cleanup()
@@ -183,14 +183,14 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         def _compute():
             calls.append(1)
             m = pycauset.DenseMatrix(1, 1, dtype="float64")
-            m.set(0, 0, 7.0)
+            m[0, 0] = 7.0
             return m
 
         thunk = ThunkBlock(rows=1, cols=1, compute=_compute, sources_for_staleness=())
         bm = BlockMatrix([[thunk]])
 
         def _worker(results, idx):
-            results[idx] = bm.get(0, 0)
+            results[idx] = bm[0, 0]
 
         results = [None] * 4
         threads = [threading.Thread(target=_worker, args=(results, i)) for i in range(4)]
@@ -211,23 +211,23 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         try:
             a1 = pycauset.DenseMatrix(1, 1, dtype="float64")
             b1 = pycauset.DenseMatrix(1, 1, dtype="float64")
-            a1.set(0, 0, 1.0)
-            b1.set(0, 0, 2.0)
+            a1[0, 0] = 1.0
+            b1[0, 0] = 2.0
 
             left = BlockMatrix([[a1]])
             right = BlockMatrix([[b1]])
             out = left + right
 
             # Trigger evaluation to populate cache.
-            self.assertEqual(out.get(0, 0), 3.0)
+            self.assertEqual(out[0, 0], 3.0)
 
             # Replace a block to bump version and stale cached thunks.
             a2 = pycauset.DenseMatrix(1, 1, dtype="float64")
-            a2.set(0, 0, 5.0)
+            a2[0, 0] = 5.0
             left.set_block(0, 0, a2)
 
             with self.assertRaises(StaleThunkError):
-                _ = out.get(0, 0)
+                _ = out[0, 0]
         finally:
             self._close(a1, b1, a2)
 

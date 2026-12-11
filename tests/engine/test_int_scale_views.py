@@ -43,7 +43,6 @@ def _x(a):
 # Each consumer: (PyCauset, the exact result from the exact values of m and m's dtype).
 CONSUMERS = {
     "getitem": (lambda m: np.array([[m[i, j] for j in range(N)] for i in range(N)], dtype=object), lambda a, dt: _x(a)),
-    "get": (lambda m: np.array([[m.get(i, j) for j in range(N)] for i in range(N)], dtype=object), lambda a, dt: _x(a)),
     "to_numpy": (lambda m: to_np(m), lambda a, dt: _x(a)),
     "T": (lambda m: to_np(m.T), lambda a, dt: _x(a).T),
     "slice": (lambda m: to_np(m[2:7, 1:8]), lambda a, dt: _x(a)[2:7, 1:8]),

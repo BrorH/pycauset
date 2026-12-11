@@ -14,8 +14,8 @@ Bugs go into `review/VERIFY.md`, one numbered row each (the number is the findin
 - the state: **fixed** (with the fix and its regression test), **open**, or **accepted** by the
   maintainer (with the date).
 
-`review/FINDINGS.md` holds the older findings (`F-001` ...), from before the verification
-rounds; its numbers stay as they are.
+The older findings (`F-001` ...), from before the verification rounds, are in git:
+`git show review-archive:review/FINDINGS.md`; their numbers stay as they are.
 
 Wrong results of an operation in some dtype, structure or view usually show up first in the
 operation atlas (`python -m tests.atlas.report`, `review/atlas/ATLAS.md`); give the cell
@@ -29,4 +29,4 @@ that failed in the finding.
   and the atlas); not against values written into the test by hand where NumPy can say.
 - The engine suite runs twice in CI, the second time with `PYCAUSET_LAZY=0`.
 
-The suite's layout and commands: `tests/README.md` and `review/TESTS.md`.
+The suite's layout and commands: `tests/README.md` and `documentation/internals/Testing & Benchmarks.md`.

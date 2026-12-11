@@ -1,6 +1,6 @@
 # Repo-health code review (2026-12-11)
 
-The brief is `review/HANDOFF_CODE_REVIEW.md`. Part A is how the project is run (the maintainer's
+The brief is `review/HANDOFF_CODE_REVIEW.md` at the tag `review-archive`. Part A is how the project is run (the maintainer's
 second question, answered first because it is the one only they can act on). Part B is the code,
 area by area: findings, the evidence, and what was done or is proposed.
 
@@ -179,6 +179,15 @@ because its 341 VERIFY-row comments are the tests' only link to their records to
 | tooling-24 | Architecture.md omits most of `_internal/`, the derived-value cache and the top-k solvers | the documentation update (not this review) |
 
 ### For the maintainer to decide
+**Answered 2026-12-11 (night), done the same night:** 1 (all stale benchmarks, `_vals` / `_vecs`,
+the scratch files deleted; the conversion benchmark's two layout rows are in `parity.py`; the
+NumPy prototype `block_krylov_prototype.py` deleted too), 2 (mockups/ and the old logos
+deleted), 3 (CUDA kept in `experimental/cuda` as a record, unplugged: no CMake option, nothing
+in the notices, the shipped docs or the tests), 4 (one spelling: `get_backing_file()`, `get` /
+`set` and `get_diagonal` / `set_diagonal` removed from the engine classes; `backing_file` and
+indexing remain), 6 (`max` / `min` in `__all__`), 7 (the closed workstream files removed; tag
+`review-archive` holds them). **Open: 5** (the overlapping top-k functions).
+
 1. **Your untracked files** (tooling-1, 2, 3; tests-15). Of the 46 untracked `benchmarks/*.py`,
    38 call API that no longer exists (`pc.cuda`, `FloatMatrix`, `CausalMatrix`, `pc.inverse`,
    `get_total_ram`, `pc.field`, ...) and fail at once; 7 of the other 8 duplicate a tracked

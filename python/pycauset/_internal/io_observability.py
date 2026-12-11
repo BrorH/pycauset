@@ -26,7 +26,7 @@ def _facts(obj: Any) -> tuple[Any, Any, Any]:
         # A lazy product's storage does not exist yet: asking for its file would compute it.
         if getattr(obj, "_pending", False):
             return obj.shape, obj.dtype, ":pending:"
-        return obj.shape, obj.dtype, obj.get_backing_file()
+        return obj.shape, obj.dtype, obj.backing_file
     except AttributeError:
         return getattr(obj, "shape", None), getattr(obj, "dtype", None), None
 

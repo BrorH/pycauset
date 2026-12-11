@@ -11,6 +11,7 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of
   largest magnitude through matrix-vector products only, so the matrix can be larger than RAM
   (the Pauli-Jordan iD over a causal matrix in a file). Without `k`, every eigenpair as before.
@@ -324,6 +325,11 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the int32 accumulator notices are removed.
 
 ### Removed
+- `pycauset.MemoryHint`, `pycauset.AccessPattern` and `A.hint(...)`: three of the five patterns did
+  nothing and nothing in the engine issued hints. `A.get(i, j)` / `A.set(i, j, v)`,
+  `v.get(i)` / `v.set(i, x)`, `D.get_diagonal(i)` / `D.set_diagonal(i, x)` and
+  `A.get_backing_file()`: indexing (`A[i, j]`) and the `backing_file` attribute do the same.
+  The `ENABLE_CUDA` build option (the CUDA code is parked in `experimental/cuda`, not built).
 - macOS support: this release is for Linux and Windows (no macOS wheels; a source build on
   macOS is untested).
 - `MatrixBase.multiply(other)`: an undocumented alias of `@`; use `a @ b` or `a.matmul(b)`.
@@ -336,6 +342,14 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- `pc.det` of a matrix with an infinite and a zero pivot is 0 (as NumPy), not nan.
+- Ctrl-C stops a sprinkle while it draws and sorts the points.
+- `pc.set_backing_dir` onto a file leaves the previous directory in use, in the engine and in
+  Python alike.
+- A causal matrix that is not transitive raises ValueError naming the violation without copying
+  the matrix to NumPy (a large one raised MemoryError).
+- `CausalSet(spacetime=...)` accepts only a region from `pycauset.spacetime`.
+- `UnitVector(n, i)` takes its size and index as `DenseVector` does (a whole float size, no bool).
 - `set_num_threads(n)` gives OpenBLAS at most the physical cores: past them its factorizations
   ran 10-30x slower (`set_num_threads(get_num_threads())` on a hyperthreaded CPU: qr at
   n = 1500 5.6 s against 0.2).

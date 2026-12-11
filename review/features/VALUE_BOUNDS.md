@@ -1,8 +1,8 @@
 # Feature: Value Bounds (known value range) and bounds-aware dtype selection
 
 **Requested by:** maintainer (creative director), 2026-11-24.
-**Status:** designed, not started. Scheduled in PLAN.md as Phase F1 (after the
-operator consolidation in Phase 4.3, because it plugs into the single C++ result
+**Status:** designed, not started. Planned as Phase F1 (after the
+operator consolidation, because it plugs into the single C++ result
 type path).
 
 ## 1. The idea in one paragraph
@@ -137,7 +137,7 @@ For complex numbers, track bounds on |z| only.
 
 ## 8. Definition of done
 - `ValueBounds` on every object; persisted; exposed read-only as `A.value_bounds`.
-- Propagation for every op in the conformance spec table (TESTS.md), with
+- Propagation for every op in the conformance table (`tests/engine/test_conformance.py`), with
   "unknown" as the explicit fallback.
 - Measure phase in every kernel that writes a full result (except BLAS-internal),
   so chained ops stay exact.

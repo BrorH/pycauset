@@ -47,7 +47,7 @@ def matrix_desc(matrix: Any) -> str:
     dtype = str(getattr(matrix, "dtype", "") or "")
 
     backing = ""
-    bf = matrix.get_backing_file() if hasattr(matrix, "get_backing_file") else None
+    bf = getattr(matrix, "backing_file", None)
     if bf:
         backing = "RAM" if bf == ":memory:" else f"disk ({bf})"
 

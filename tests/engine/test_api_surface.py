@@ -1,5 +1,5 @@
 """Thin public functions the conformance grid and atlas do not reach: each one is called
-once and compared with NumPy (moved from the old suite while retiring it, TESTS.md §4)."""
+once and compared with NumPy (moved from the old suite when the old suite was retired)."""
 from __future__ import annotations
 
 import pycauset as pc

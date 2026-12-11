@@ -174,6 +174,6 @@ def test_write_into_view_reads_back_and_leaves_source(kind, view, rng):
 
 def test_diagonal_transpose_is_free():
     d = pc.DiagonalMatrix(1000)
-    d.set_diagonal(5, 3.0)
+    d[5, 5] = 3.0
     t = d.T
     assert type(t) is pc.DiagonalMatrix and t[5, 5] == 3.0

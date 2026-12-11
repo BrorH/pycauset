@@ -72,7 +72,6 @@ sdist.exclude = [
   "documentation/",
   "review/",
   "overrides/",
-  "mockups/",
   "demos/",
   "benchmarks/",
   "experimental/",

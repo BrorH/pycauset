@@ -1,6 +1,5 @@
-"""NumPy in, NumPy out, and the binding-level behaviours around them (TESTS.md layout:
-test_interop.py). Moved from the old suite while retiring it, by C++ coverage: every case
-here ran code that only an old test file reached."""
+"""NumPy in, NumPy out, and the binding-level behaviours around them. Moved from the old suite
+while retiring it, by C++ coverage: every case here ran code that only an old test file reached."""
 from __future__ import annotations
 
 import operator
@@ -83,7 +82,7 @@ def test_F016_export_guard_is_by_size_only(tmp_path):
     pc.set_memory_threshold(1)  # every new matrix is file-backed (a .pycauset-tmp file)
     try:
         m = pc.matrix(np.ones((8, 8)))
-        assert m.get_backing_file().endswith(".pycauset-tmp")
+        assert m.backing_file.endswith(".pycauset-tmp")
         np.testing.assert_array_equal(np.asarray(m), np.ones((8, 8)))
         pc.set_export_max_bytes(100)  # 8 x 8 float64 = 512 bytes
         with pytest.raises(MemoryError, match="ceiling"):

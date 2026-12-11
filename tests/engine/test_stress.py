@@ -1,7 +1,7 @@
 """Stress, fuzzing and leak checks: behaviour that line coverage cannot see.
 
 A threaded test runs the same lines as a single-threaded one, and a fuzz loop the same lines
-as one bad file, so coverage-based retirement (TESTS.md §4) scored the old safety suite as
+as one bad file, so coverage-based retirement scored the old safety suite as
 redundant. Its substance lives here, sized for the default tier (seconds).
 """
 from __future__ import annotations

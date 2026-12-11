@@ -259,7 +259,7 @@ def test_results_in_files(dtype, tmp_path):
         A, B = pc.matrix(a), pc.matrix(b)
         ex = exact_ints if a.dtype.kind in "biu" else (lambda x: x)
         total = A + B
-        assert total.get_backing_file() not in ("", ":memory:")
+        assert total.backing_file not in ("", ":memory:")
         check(total, ex(a) + ex(b))
         check(pc.materialize(2 * A.T - B), 2 * ex(a).T - ex(b))
         check(A @ B[:, :200], ex(a) @ ex(b[:, :200]))

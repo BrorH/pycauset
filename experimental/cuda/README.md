@@ -1,6 +1,6 @@
 # experimental/cuda: the CUDA accelerator (on hold)
 
-GPU acceleration is on hold (maintainer decision, review/RESTRUCTURE.md §3.1 item 3). The code
+GPU acceleration is on hold (maintainer decision). The code
 lives here so it stays out of the maintained tree, CI, the docs and agents' context, without
 being lost. **Nothing here is built, tested or documented**, and it does not compile against the
 current engine (it includes headers that no longer exist).

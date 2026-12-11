@@ -86,7 +86,7 @@ def test_arnoldi_disk_backed(force_disk, rng):
     a = rng.standard_normal((150, 150))
     a = a + a.T
     m = pc.matrix(a)
-    assert m.get_backing_file() != ":memory:"
+    assert m.backing_file != ":memory:"
     _assert_same_spectrum(to_np(pc.eigvals_arnoldi(m, 5, 30, 1e-10)), _top_k(np.linalg.eigvalsh(a), 5))
 
 
