@@ -1,13 +1,13 @@
 # User Guide
 
-PyCauset has matrices, vectors and causal sets. This page shows what you get back from an
-operation, what type its numbers have, and when the work is done. Each section links to the
-guide that goes further. If you have not used PyCauset yet, the
-[[guides/Quickstart|Quickstart]] is the place to start.
+PyCauset works like NumPy, and most code you would write with NumPy arrays works on its
+matrices. A few ideas make it behave differently, and they are what this page is about: a
+matrix knows its structure, integer results never overflow, a transpose behaves as a copy,
+and some results are computed only when you read them. Each section ends with the guide
+that goes further. The [[guides/Quickstart|Quickstart]] is a shorter first tour.
 
 ## Matrices, vectors and causal sets
 
-A matrix is a grid of numbers, and a vector is a row of them.
 [`pc.matrix`](../docs/functions/pycauset.matrix.md) and
 [`pc.vector`](../docs/functions/pycauset.vector.md) make them from lists, and
 [`pc.zeros`](../docs/functions/pycauset.zeros.md) and
@@ -26,13 +26,14 @@ DenseMatrix([[0., 0., 0.],
 DenseVector([1., 2.], dtype=float64)
 ```
 
-A causal set is a set of events ordered by which can influence which.
-[`pc.causet`](../docs/functions/pycauset.causet.md) makes one by scattering events at random
-into a region of spacetime. The set keeps its causal matrix `C`, where `C[i, j] = 1` when
-event `i` precedes event `j` ([[guides/Causal Sets|Causal Sets]]):
+The third kind of object is a causal set: a collection of events, each pair either unrelated
+or ordered, one before the other, the way events in spacetime are ordered by whether a signal
+could travel from one to the other. [`pc.causet`](../docs/functions/pycauset.causet.md) makes
+one by placing events at random in a region of spacetime. Everything about the order is in
+its causal matrix `C`, where `C[i, j]` is 1 when event `i` comes before event `j`:
 
 ```pycon
->>> c = pc.causet(4, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+>>> c = pc.causet(4, seed=1)
 >>> c.C
 TriangularMatrix([[0, 0, 1, 1],
                   [0, 0, 0, 1],
@@ -40,25 +41,30 @@ TriangularMatrix([[0, 0, 1, 1],
                   [0, 0, 0, 0]], dtype=bool)
 ```
 
+Event 0 comes before events 2 and 3, and event 1 before event 3.
+[[guides/Causal Sets|Causal Sets]] explains where the events come from and what else a set can
+tell you.
+
 ## Structure is the class
 
-A matrix whose values have a pattern can store and compute less than a dense one. You choose
-the pattern when you make the matrix, with the function for it, and the matrix's class records
-it. PyCauset never looks at the values to guess one: a triangular array given to
-[`pc.matrix`](../docs/functions/pycauset.matrix.md) is still a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md).
+Many matrices have a pattern: a diagonal matrix is zero off its diagonal, a symmetric one
+repeats itself across the diagonal, a causal matrix is zero below it. PyCauset stores only the
+part that carries information, so a diagonal matrix of a million entries takes a million
+numbers, not a million squared.
 
+You choose the pattern when you make the matrix, and the matrix's class says what it is.
 [`pc.diag`](../docs/functions/pycauset.diag.md) makes a
-[`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md), which stores only its
-diagonal, and [`pc.symmetric`](../docs/functions/pycauset.symmetric.md) makes a
-[`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md), which stores one
-triangle. The causal matrix above is a
-[`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) of bits.
+[`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md) and
+[`pc.symmetric`](../docs/functions/pycauset.symmetric.md) a
+[`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md). The values are not
+inspected: a triangular array given to [`pc.matrix`](../docs/functions/pycauset.matrix.md) is still an ordinary
+[`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md).
 
-An operation returns the structure its result has. A product of diagonal matrices is
-diagonal, a sum of symmetric matrices is symmetric, and a product of symmetric matrices,
-which in general is not symmetric, is dense. The values and dtypes are NumPy's either way.
-The product is written [`D.dot(D)`](../docs/functions/pycauset.dot.md), and `D @ D` is the
-same product:
+An operation returns the structure its result has. A product of diagonal matrices is diagonal
+and a sum of symmetric matrices is symmetric, while a product of two symmetric matrices, which
+in general is not symmetric, comes back dense. The numbers are the ones NumPy would give.
+Products are written [`D.dot(D)`](../docs/functions/pycauset.dot.md), and `D @ D` is the same
+product:
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])
@@ -75,34 +81,20 @@ DenseMatrix([[5., 4.],
              [4., 5.]], dtype=float64)
 ```
 
-The product of a causal matrix with itself counts the events between each pair:
-
-```pycon
->>> C = pc.causal_matrix([ [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], [0, 0, 0, 0] ])
->>> C.dot(C)
-TriangularMatrix([[0, 0, 1, 2],
-                  [0, 0, 0, 1],
-                  [0, 0, 0, 0],
-                  [0, 0, 0, 0]], dtype=int8)
-```
-
-The causal matrix is stored compactly, so large causal sets fit in memory
-([[guides/Storage and Memory|Storage and Memory]]). The [[guides/Matrix Guide|Matrix Guide]]
-lists every class and what each operation returns for it.
+The [[guides/Matrix Guide|Matrix Guide]] lists every class and what each operation returns.
 
 ## Dtypes
 
-Every matrix and vector holds one type of number, its dtype: `bool`, signed and unsigned
-integers, `float16` to `float64`, and complex numbers. Any NumPy dtype works. Some are slower
-than others; the [[guides/Matrix Guide|Matrix Guide]] lists them.
+Every matrix and vector holds one type of number, its dtype, as in NumPy: `bool`, signed and
+unsigned integers, floats from `float16` to `float64`, and complex numbers. The dtype of a
+result follows NumPy's rules, with three differences:
 
-The dtype of a result follows NumPy, with three exceptions:
-
-- an integer result that does not fit in its dtype moves to a wider one instead of wrapping
-  around, so a sum is never silently wrong;
-- Python integers become `int32`, which keeps integer data small;
-- `float32` with `float64` gives `float32`, which keeps a large `float32` matrix from doubling
-  in size. PyCauset warns when it does this.
+- An integer result that does not fit in its dtype moves to a wider one instead of wrapping
+  around, so a sum is never silently wrong. NumPy would give `-56` for `100 + 100` in `int8`.
+- A list of Python integers becomes `int32`, where NumPy picks `int64`.
+- `float32` combined with `float64` gives `float32`, where NumPy gives `float64`, so that a
+  large `float32` matrix does not double in size by accident. PyCauset warns when it does
+  this.
 
 ```pycon
 >>> k = pc.vector([100, 1], dtype="int8")
@@ -115,14 +107,12 @@ DenseVector([1, 2, 3], dtype=int32)
 [[guides/Value Bounds|Value Bounds]] explains how an integer result's dtype is chosen, and
 [[guides/Differences from NumPy|Differences from NumPy]] lists every difference.
 
-## Views
+## Transposes and slices behave as copies
 
-A transpose `A.T`, a conjugate transpose `A.H`, a scaling `2 * A` and a slice
-`A[0:1, 0:2]` are views: they show the data of `A` in another way without copying it. You can
-take a transpose of a very large matrix at no cost.
-
-A change to a matrix never reaches a view taken earlier. This differs from NumPy, where a
-view and its source share their values:
+In NumPy, `A.T` and a slice `A[0:1, :]` are views: they share memory with `A`, and a later
+change to `A` shows through them. In PyCauset they share memory too, so a transpose of a huge
+matrix is instant, but a write never shows through. The first write to either side gives it
+its own copy of the data, and the other keeps the values it had:
 
 ```pycon
 >>> M = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
@@ -133,50 +123,59 @@ DenseMatrix([[1., 3.],
              [2., 4.]], dtype=float64)
 ```
 
-## Results are computed when you read them
+The same holds for `A.H` and for a scaled matrix such as `2 * A`. You never have to call
+`.copy()` to protect a result from later edits; the copy is made for you, once, when it is
+needed.
+
+## Some results are computed when you read them
 
 A product of two large matrices returns at once, and the multiplication runs when you first
-read a value of the result. Until then the result is lazy, and its `is_lazy` attribute is
-`True`. [`pc.materialize`](../docs/functions/pycauset.materialize.md) computes a lazy result
-immediately:
+read a value of the result. If you time PyCauset code, this is the first thing to know: a
+timer around the product line alone measures almost nothing.
 
 ```pycon
 >>> B = pc.ones((500, 500))
 >>> P = B.dot(B)
 >>> P.is_lazy
 True
->>> Q = pc.materialize(P)
->>> Q.is_lazy
+>>> P[0, 0]
+500.0
+>>> P.is_lazy
 False
 ```
 
-Laziness moves time around. A script that builds a large product and then saves it spends
-that time in [`pc.save`](../docs/functions/pycauset.save.md), where the values are first
-needed. Timings of an operation include the computation when the result is first used.
-[[guides/Lazy Evaluation|Lazy Evaluation]] lists what is lazy and what is not.
+This lets PyCauset skip work you never need. `P.dot(x)` for a vector `x` is computed as
+`B.dot(B.dot(x))`, two cheap products in place of one expensive one, and a result you never
+read is never computed.
 
-## Saving and where data lives
+The time is spent where the values are first used: a script that builds a large product and
+saves it spends it in [`pc.save`](../docs/functions/pycauset.save.md).
+[`pc.materialize`](../docs/functions/pycauset.materialize.md) computes
+a result on the spot when you want the time to land there.
+[[guides/Lazy Evaluation|Lazy Evaluation]] lists what is deferred.
 
-A matrix or vector too large for RAM lives in a file on disk and works the same way, only
-slower. [[guides/Storage and Memory|Storage and Memory]] describes the settings.
+## Saving, and matrices larger than memory
 
 [`pc.save`](../docs/functions/pycauset.save.md) writes a matrix, vector or causal set to a
 file, and [`pc.load`](../docs/functions/pycauset.load.md) reads it back as the same class:
 
 ```pycon
->>> pc.save(2 * A, "A.pycauset")
+>>> pc.save(A, "A.pycauset")
 >>> pc.load("A.pycauset")
-DenseMatrix([[8., 2.],
-             [4., 6.]], dtype=float64)
+DenseMatrix([[4., 1.],
+             [2., 3.]], dtype=float64)
 ```
 
-What the file holds is in [[guides/The PyCauset File Format|The PyCauset File Format]], and
-NumPy's `.npy` and `.npz` files are in
-[[guides/Saving and Loading Data|Saving and Loading Data]].
+A matrix too large for your RAM is kept in a file on disk instead of in memory, and works the
+same way, only slower. You do not have to ask for this: it happens when a matrix is larger
+than a memory limit you can set. [[guides/Storage and Memory|Storage and Memory]] describes
+the limit and where the files go, and
+[[guides/Saving and Loading Data|Saving and Loading Data]] covers NumPy's `.npy` and `.npz`
+files too.
 
 ## NumPy in and out
 
-A NumPy array is an operand on either side of an operation, and `np.asarray` (or
+A NumPy array can stand on either side of an operation, and `np.asarray` (or
 [`pc.to_numpy`](../docs/functions/pycauset.to_numpy.md)) copies a result into NumPy:
 
 ```pycon
@@ -191,13 +190,12 @@ array([[4., 1.],
 
 [[guides/Numpy Integration|NumPy Integration]] covers conversion in detail.
 
-## See also
+## Where next
 
-- [[guides/Quickstart|Quickstart]]: the same ideas as a ten-minute tour.
-- [[guides/Matrix Guide|Matrix Guide]] and [[guides/Vector Guide|Vector Guide]].
-- [[guides/Linear Algebra Operations|Linear Algebra Operations]].
-- [[guides/Causal Sets|Causal Sets]]: sprinkling and the order methods.
-- [[guides/Performance Guide|Performance Guide]] and [[guides/Advanced Usage|Advanced Usage]]:
-  threads, progress output and tuning.
-- [[guides/howto/index|How-to recipes]].
-- [[docs/index|API Reference]].
+- For matrix work: the [[guides/Matrix Guide|Matrix Guide]], then
+  [[guides/Linear Algebra Operations|Linear Algebra Operations]] for solving, factorising and
+  eigenvalues.
+- For causal sets: [[guides/Causal Sets|Causal Sets]], then
+  [[guides/Analyzing a Causal Set|Analyzing a Causal Set]].
+- For a specific task: the [[guides/howto/index|How-to recipes]].
+- For large problems: the [[guides/Performance Guide|Performance Guide]].

@@ -134,7 +134,6 @@ nav:
     - The matrix engine:
       - Matrix Guide: guides/Matrix Guide.md
       - Vector Guide: guides/Vector Guide.md
-      - Structured Operation Tables: guides/Structured Operation Tables.md
       - Linear Algebra Operations: guides/Linear Algebra Operations.md
       - NxM Support: guides/NxM Support.md
       - Lazy Evaluation: guides/Lazy Evaluation.md

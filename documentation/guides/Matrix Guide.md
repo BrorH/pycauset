@@ -1,10 +1,10 @@
 # Matrix Guide
 
-A causal matrix, a covariance matrix and a diagonal matrix of eigenvalues are all matrices, but
-they do not need the same storage. PyCauset gives each kind its own class, so that a matrix
-stores only what it has and an operation hands back the right kind of object. A symmetric
-matrix stores one triangle, so a sum of two keeps its class and a product, which is in general
-not symmetric, does not:
+A covariance matrix is symmetric, a matrix of eigenvalues is diagonal, the factors of an LU
+decomposition are triangular. PyCauset gives each of these shapes its own class, so a matrix
+stores only the numbers it has, and an operation hands back a matrix of the right class. A
+symmetric matrix stores one triangle; the sum of two symmetric matrices is symmetric, while
+their product in general is not, and comes back dense:
 
 ```pycon
 >>> import pycauset as pc
@@ -60,16 +60,16 @@ DenseMatrix([[1, 2, 3]], dtype=int32)
 
 ### With a structure
 
-Each structure has a constructor that checks its input:
+Each structure has its own constructor, which checks that the data has the structure:
 
 | constructor | gives | checks |
 |---|---|---|
 | [`pc.symmetric(a)`](../docs/functions/pycauset.symmetric.md) | [`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md) | `a == a.T` |
-| [`pc.antisymmetric(a)`](../docs/functions/pycauset.antisymmetric.md) | [`AntiSymmetricMatrix`](../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md) | `a == -a.T`, zero diagonal |
-| [`pc.hermitian(a)`](../docs/functions/pycauset.hermitian.md) | [`HermitianMatrix`](../docs/classes/matrix/pycauset.HermitianMatrix.md) | `a == a.conj().T`, so a complex matrix |
-| [`pc.diag(v)`](../docs/functions/pycauset.diag.md) | [`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md) | 1-D input |
-| [`pc.identity(n)`](../docs/functions/pycauset.identity.md) | [`IdentityMatrix`](../docs/classes/matrix/pycauset.IdentityMatrix.md) | nothing |
-| [`pc.causal_matrix(data)`](../docs/functions/pycauset.causal_matrix.md) | [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) of `bool` | 0 / 1 values above the diagonal |
+| [`pc.antisymmetric(a)`](../docs/functions/pycauset.antisymmetric.md) | [`AntiSymmetricMatrix`](../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md) | `a == -a.T` |
+| [`pc.hermitian(a)`](../docs/functions/pycauset.hermitian.md) | [`HermitianMatrix`](../docs/classes/matrix/pycauset.HermitianMatrix.md) | `a == a.conj().T` |
+| [`pc.diag(v)`](../docs/functions/pycauset.diag.md) | [`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md) | `v` is a vector of the diagonal |
+| [`pc.identity(n)`](../docs/functions/pycauset.identity.md) | [`IdentityMatrix`](../docs/classes/matrix/pycauset.IdentityMatrix.md) | |
+| [`pc.causal_matrix(a)`](../docs/functions/pycauset.causal_matrix.md) | [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) of `bool` | only 0 and 1, all above the diagonal |
 
 ```pycon
 >>> pc.diag([1.0, 2.0, 3.0])
@@ -85,257 +85,142 @@ HermitianMatrix([[2.+0.j, 0.+1.j],
                  [0.-1.j, 3.+0.j]], dtype=complex_float64)
 ```
 
-The causal matrix of a causal set is a bool `TriangularMatrix`: an upper triangle, stored as
-one bit per pair. Sprinkle 5 events into a region of Minkowski space with
-[`pc.causet`](../docs/functions/pycauset.causet.md) ([[guides/Causal Sets|Causal Sets]]) and
-read its causal matrix `C` (the attribute [`.C`](../docs/classes/spacetime/pycauset.CausalSet.md)).
-`C[i, j] = 1` means event `i` precedes event `j`:
+Data that does not have the structure is refused:
 
 ```pycon
->>> C = pc.causet(5, seed=1).C
->>> C
-TriangularMatrix([[0, 0, 1, 1, 1],
-                  [0, 0, 1, 0, 1],
-                  [0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0]], dtype=bool)
-```
-
-A matrix has the structure of the constructor you used. A dense matrix with zeros below the
-diagonal is still dense, and a structured matrix refuses what its structure cannot hold:
-
-```pycon
->>> pc.matrix([ [1.0, 2.0], [0.0, 3.0] ])
-DenseMatrix([[1., 2.],
-             [0., 3.]], dtype=float64)
 >>> pc.symmetric([ [1.0, 2.0], [3.0, 4.0] ])
 Traceback (most recent call last):
   ...
 ValueError: symmetric() input is not symmetric: A != A.T (within tolerance)
 ```
 
-## The structure classes
+The structure comes from the constructor, never from the values: [`pc.matrix`](../docs/functions/pycauset.matrix.md) of a symmetric
+array is a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) all the same.
 
-Each class takes any element type that makes sense for its structure (the
-[class index](../docs/classes/matrix/index.md) lists them).
-
-| class | stores | typical use |
-|---|---|---|
-| `DenseMatrix` | every element, any `rows x cols` | general data, results with no structure |
-| `TriangularMatrix` | the upper triangle, with or without the diagonal | causal matrices (bool), retarded propagators |
-| `SymmetricMatrix` | the upper triangle, `A == A.T` | covariance, Gram matrices, `A + A.T` |
-| `AntiSymmetricMatrix` | the strict upper triangle, `A == -A.T` | `C - C.T`, the Pauli-Jordan function |
-| `HermitianMatrix` | the upper triangle, `A == A.conj().T` (complex) | quantum operators, `i (C - C.T)` |
-| [`SkewHermitianMatrix`](../docs/classes/matrix/pycauset.SkewHermitianMatrix.md) | the upper triangle, `A == -A.conj().T` (complex) | generators of unitary evolution |
-| `DiagonalMatrix` | the diagonal | scalings, eigenvalue matrices |
-| `IdentityMatrix` | nothing (a factor at most) | `I`, `c * I`, shifts `A - c * I` |
-
-A triangle or a symmetric matrix takes half the memory of a dense one, a diagonal matrix `n`
-numbers instead of `n^2`, and a causal matrix one bit per pair
-([[guides/Storage and Memory|Storage and Memory]]).
-
-### Choosing a class
-
-Ask in this order and take the first yes:
-
-1. A relation, 0 or 1 above the diagonal: `pc.causal_matrix`.
-2. Only a diagonal, all entries equal: `pc.identity(n)` times a factor.
-3. Only a diagonal: `pc.diag(v)`.
-4. Zero below the diagonal: a `TriangularMatrix`.
-5. `A == A.T` or `A == -A.T`: `pc.symmetric` or `pc.antisymmetric`.
-6. Complex, with `A == A.conj().T`: `pc.hermitian`.
-7. Otherwise `pc.matrix`.
-
-A triangle also makes the routines that use it cheaper: the determinant of a triangle is the
-product of its diagonal, so [`pc.det`](../docs/functions/pycauset.det.md) reads the diagonal.
+The last row of the table is the matrix of an order, such as the order of a causal set
+([[guides/Causal Sets|Causal Sets]]): `C[i, j]` is 1 when item `i` comes before item `j`. It
+is stored as bits, one per pair above the diagonal:
 
 ```pycon
->>> F = C.astype("float64") + pc.identity(5)
->>> pc.det(F)
-1.0
+>>> C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+>>> C
+TriangularMatrix([[0, 1, 1],
+                  [0, 0, 1],
+                  [0, 0, 0]], dtype=bool)
 ```
+
+A triangle of another dtype comes out of operations on triangles, as in the next section.
+
+## The structure classes
+
+| class | stores | for example |
+|---|---|---|
+| `DenseMatrix` | every element, any shape | data with no structure |
+| `TriangularMatrix` | the upper triangle | triangular factors, orders |
+| `SymmetricMatrix` | one triangle | covariance and Gram matrices, `A + A.T` |
+| `AntiSymmetricMatrix` | one triangle, without the diagonal | `A - A.T` |
+| `HermitianMatrix` | one triangle (complex) | quantum-mechanical observables |
+| [`SkewHermitianMatrix`](../docs/classes/matrix/pycauset.SkewHermitianMatrix.md) | one triangle (complex) | `1j` times a Hermitian matrix |
+| `DiagonalMatrix` | the diagonal | scalings, eigenvalues |
+| `IdentityMatrix` | one number, its scale | [`pc.identity(n)`](../docs/functions/pycauset.identity.md), `3 * I`, shifts `A - 3 * I` |
+
+A triangle or a symmetric matrix takes half the memory of a dense one, a diagonal matrix `n`
+numbers instead of `n * n`, and a matrix of `bool` one bit per element. Some routines also get
+cheaper: the determinant of a triangle is the product of its diagonal, and
+[`pc.det`](../docs/functions/pycauset.det.md) reads only that.
 
 ## What an operation returns
 
-An operation keeps the structure its result has by construction, and is dense otherwise.
-Symmetric plus symmetric is symmetric; symmetric times symmetric is in general not, so it is
-dense (the product of `S` above is the example). Some more:
+An operation keeps a structure when its result is sure to have it, whatever the values, and
+returns a dense matrix otherwise. The numbers and the dtype are the same as for dense
+operands; only the class differs. For two operands of the same class:
+
+| both operands | `A + B`, `A - B` | `A * B` (element-wise) | `A.dot(B)` |
+|---|---|---|---|
+| triangular | triangular | triangular | triangular |
+| symmetric | symmetric | symmetric | dense |
+| antisymmetric | antisymmetric | symmetric | dense |
+| diagonal | diagonal | diagonal | diagonal |
+
+With mixed classes the result keeps whatever structure is guaranteed: anything element-wise times a
+diagonal matrix is diagonal, anything times a triangle is a triangle, a diagonal matrix added
+to a triangle or a symmetric matrix keeps that class, and a diagonal matrix times a triangle
+is a triangle. The identity leaves its partner's class alone in a product. A scalar keeps the
+class (`2 * S` is symmetric), and `A + A.T` of one real matrix is symmetric.
 
 ```pycon
->>> D = pc.diag([1.0, 2.0, 3.0, 4.0, 5.0])
->>> D.dot(F)
-TriangularMatrix([[1., 0., 1., 1., 1.],
-                  [0., 2., 2., 0., 2.],
-                  [0., 0., 3., 0., 3.],
-                  [0., 0., 0., 4., 0.],
-                  [0., 0., 0., 0., 5.]], dtype=float64)
->>> 3 * pc.identity(2)
-IdentityMatrix([[3., 0.],
-                [0., 3.]], dtype=float64)
+>>> D = pc.diag([1.0, 2.0, 3.0])
+>>> D.dot(C)
+TriangularMatrix([[0., 1., 1.],
+                  [0., 0., 2.],
+                  [0., 0., 0.]], dtype=float64)
 >>> A.T + A
 SymmetricMatrix([[8., 3.],
                  [3., 6.]], dtype=float64)
+>>> 3 * pc.identity(2)
+IdentityMatrix([[3., 0.],
+                [0., 3.]], dtype=float64)
 ```
 
-The product of a causal matrix with itself counts the events between each related pair. It
-stays a triangle, in the smallest integer type that holds the counts, and comparing it with 0
-gives the causal matrix of the pairs joined by a chain of two links:
-
-```pycon
->>> C.dot(C)
-TriangularMatrix([[0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0]], dtype=int8)
->>> C.dot(C) > 0
-TriangularMatrix([[0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0]], dtype=bool)
-```
-
-The result class for every pair of operand classes is in
-[[guides/Structured Operation Tables|Structured Operation Tables]]; each class page lists its
-element-wise rules. A few rules the tables do not show:
-
-* For float matrices, `A + A.T` of one matrix is a `SymmetricMatrix` and `A - A.T` an
-  `AntiSymmetricMatrix`.
-* `/` of a triangle or a diagonal matrix is dense: 0 / 0 is `nan`, so the empty part is not
-  zero.
-* A scalar keeps the class: `2 * S` is symmetric, `3 * I` an identity with the factor 3.
-* [`pc.inv`](../docs/functions/pycauset.inv.md) and the factorizations return dense matrices.
-
-Values and dtypes do not depend on the class: `S.dot(S)` has the values and dtype of the same
-product of two dense matrices. One difference from NumPy: the empty part of a structured matrix
-(below the diagonal of a triangle, off the diagonal of a diagonal matrix) is a zero that stays
-zero against `inf`, where NumPy's `0 * inf` is `nan`
-([[guides/Differences from NumPy|Differences from NumPy]]):
-
-```pycon
->>> import numpy as np
->>> pc.diag([1.0, 2.0]) * pc.matrix([ [np.inf, np.inf], [np.inf, np.inf] ])
-DiagonalMatrix([[inf,  0.],
-                [ 0., inf]], dtype=float64)
-```
+Division is the exception: `A / B` is dense whatever the classes, because a structural zero
+divided by zero is `nan`. [`pc.inv`](../docs/functions/pycauset.inv.md) and the
+factorisations return dense matrices. Each class page lists its rules in full.
 
 ## dtypes
 
-The `dtype` of a matrix is the type of its elements. The ones you will pick are `float64` (the
-default), `complex128`, an integer type (`int32` for Python integers, `int64` for NumPy ones)
-and `bool`, which stores one bit per element in a dense matrix or a triangle. PyCauset also has
-`int8` to `int64`, `uint8` to `uint64`, `float16`, `float32` and `complex64`
-(`complex_float32`) and `complex_float16`; [[internals/DType System|DType System]] has the
-full list and how operations compute in each.
-
-`dtype=` takes a string, a NumPy dtype, a Python type, or the module's tokens (`pc.float32`).
-`A.dtype` is PyCauset's name for it, a string that compares equal to every spelling:
+Most work uses `float64` (the default), `complex128`, an integer type or `bool`; a `bool`
+matrix stores one bit per element. The smaller types (`int8` to `int64`, `uint8` to `uint64`,
+`float16`, `float32`, `complex64`) save memory. `dtype=` takes a string, a NumPy dtype or a
+Python type, and `A.dtype` is a string that compares equal to each of them:
 
 ```pycon
+>>> import numpy as np
 >>> pc.zeros(2, dtype=np.float32).dtype
 'float32'
->>> pc.zeros(2, dtype="complex64").dtype
-'complex_float32'
 >>> A.dtype == np.float64
 True
 ```
 
-**Defaults.** Data without a dtype of its own gets the one NumPy would give it, with one
-change: Python integers are `int32`, not `int64`, which halves the memory. A NumPy array keeps
-its dtype.
+(Complex dtypes are named by their parts: `complex64` reads back as `'complex_float32'`.)
 
-```pycon
->>> pc.matrix([ [1, 2] ]).dtype
-'int32'
->>> pc.matrix(np.array([ [1, 2] ])).dtype
-'int64'
-```
+The dtype of a result follows NumPy's rules, except that integer results never wrap around,
+Python integers become `int32`, and `float32` with `float64` stays `float32`;
+[[guides/Differences from NumPy|Differences from NumPy]] explains each.
 
-**Combining dtypes** follows NumPy's rules, with two differences:
+## Transposes and slices
 
-* Integer arithmetic never wraps: the result widens when its values need it
-  ([[guides/Value Bounds|Value Bounds]]).
-* `float32` with `float64` gives `float32`, where NumPy gives `float64`, and a
-  [`PyCausetDTypeWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) says so. Convert
-  the narrower operand first to compute in the wider type.
+`A.T`, `A.H` (the conjugate transpose), a scaled matrix `2 * A` and a slice `A[0:2, 1:]` share
+`A`'s memory, so they cost almost nothing to make, even for a matrix of many gigabytes. Each is
+a matrix like any other.
 
-```pycon
->>> k = pc.matrix(np.array([ [100, 1] ], dtype=np.int8))
->>> k + k
-DenseMatrix([[200,   2]], dtype=int16)
-```
-
-The complete list is in [[guides/Differences from NumPy|Differences from NumPy]].
-
-## Views: transposes, factors and slices
-
-`A.T` does not copy the data: it is a **view**, an object that reads the same numbers in
-another order. A view takes no extra memory, and behaves as an ordinary matrix of its class and
-dtype. These return views:
-
-| expression | what is shared |
-|---|---|
-| `A.T`, `A.transpose()` | the elements, read transposed |
-| `A.conj()`, `A.H` | the elements, conjugated and transposed |
-| `k * A`, `A * k`, `-A` | the elements, with a factor |
-| `A[i:j, k:l]` of a dense matrix (step 1) | a window of the elements |
-
-A view that computes its elements when they are read (a transpose, a factor) has
-[`is_lazy`](../docs/classes/matrix/pycauset.MatrixBase.md) `True` ([[guides/Lazy Evaluation|Lazy
-Evaluation]]); a dense window is read in place, so its `is_lazy` is False.
+Unlike NumPy's views, they do not share later changes with `A`: the first write to either one
+gives it its own copy of the data. Writing into `A` does not change a transpose or slice taken
+earlier, and writing into the slice does not change `A`:
 
 ```pycon
 >>> M = pc.matrix([ [1.0, 2.0, 3.0], [4.0, 5.0, 6.0] ])
->>> M.T
-DenseMatrix([[1., 4.],
-             [2., 5.],
-             [3., 6.]], dtype=float64)
->>> 2.5 * M
-DenseMatrix([[ 2.5,  5. ,  7.5],
-             [10. , 12.5, 15. ]], dtype=float64)
->>> M[:, 1:].is_lazy
-False
-```
-
-### Writing into a view
-
-Writing into a slice or a transpose never changes the original, and writing into the original
-never changes a view taken earlier. (NumPy differs: its basic slices and `.T` share writes.)
-
-```pycon
 >>> W = M[:, 1:]
 >>> W[0, 0] = 20.0
 >>> M[0, 1]
 2.0
 >>> Mt = M.T
->>> M[1, 2] = -6.0
->>> Mt[2, 1]
-6.0
+>>> M[0, 1] = -2.0
+>>> Mt[1, 0]
+2.0
 ```
 
-### When a copy happens
+So a result never changes behind your back, and there is no need for `.copy()` to protect one.
 
-Everything that is not in the view table is a new matrix with its own storage:
-
-* a slice with a step other than 1 (`M[::2, :]`), an index array or a mask;
-* a slice of a structured matrix. A window with the same rows and columns keeps the class (a
-  window of a triangle is a triangle, of a causal matrix the causal matrix of the sub-causet);
-  other windows are dense;
-* `M.copy()` and `M.astype(dtype)`.
+A slice of a structured matrix keeps the class when it is a square window on the diagonal (a
+window of a triangle is a triangle), and is dense otherwise:
 
 ```pycon
->>> F[1:4, 1:4]
-TriangularMatrix([[1., 1., 0.],
-                  [0., 1., 0.],
-                  [0., 0., 1.]], dtype=float64)
->>> F[0:2, 1:3]
-DenseMatrix([[0., 1.],
-             [1., 1.]], dtype=float64)
->>> C[2:5, 2:5]
-TriangularMatrix([[0, 0, 1],
-                  [0, 0, 0],
-                  [0, 0, 0]], dtype=bool)
+>>> C[1:3, 1:3]
+TriangularMatrix([[0, 1],
+                  [0, 0]], dtype=bool)
+>>> C[0:2, 1:3]
+DenseMatrix([[1, 1],
+             [0, 1]], dtype=bool)
 ```
 
 ## Indexing and assignment
@@ -407,12 +292,13 @@ True
 ## Block matrices (experimental)
 
 !!! warning "Experimental"
-    Block matrices are less tested than the rest of the library and most linear algebra is
-    absent. Use a plain matrix for results you rely on.
+    Block matrices are less tested than the rest of the library, and most linear algebra does
+    not accept them. Use a plain matrix for results you rely on.
 
-`pc.matrix` of a 2-D grid whose elements are all matrices gives a
-[`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md): a large matrix held as a grid of
-smaller ones. A block matrix has no `.dot` method; its product is `@`.
+A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is a large matrix held as a
+grid of smaller ones, each of which keeps its own class: a matrix whose off-diagonal blocks
+are identities stores those blocks as one number each.
+[`pc.matrix`](../docs/functions/pycauset.matrix.md) of a grid of matrices makes one:
 
 ```pycon
 >>> P = pc.matrix([ [2.0, 3.0], [4.0, 5.0] ])
@@ -421,31 +307,24 @@ smaller ones. A block matrix has no `.dot` method; its product is `@`.
 (4, 4)
 >>> BM[0, 2]
 2.0
->>> np.asarray(BM @ BM)[0]
-array([17., 21.,  4.,  6.])
 ```
 
-What a block matrix offers and what it does not is in [[internals/Block Matrices|Block
-Matrices]].
+Block matrices multiply with `@`; they have no `.dot` method.
+[[internals/Block Matrices|Block Matrices]] lists what else they support.
 
-## Storage
+## Where a matrix lives
 
-A matrix lives in RAM or in a memory-mapped file, and `A.backing_file` says which: `":memory:"`
-or a path. Small matrices live in RAM; a matrix above the memory threshold lives in a file, with
-no change to your code. Setting the threshold and saving are in
-[[guides/Storage and Memory|Storage and Memory]] and
-[[guides/Saving and Loading Data|Saving and Loading Data]]. Whole-matrix results such as the
-determinant are kept with the matrix, so asking twice computes once
-([[internals/Memory and Data|Memory and Data]]).
+Small matrices live in memory. A matrix larger than a limit you can set is kept in a file on
+disk instead, and behaves the same, only slower; `A.backing_file` says which, `":memory:"` or
+the file's path. [[guides/Storage and Memory|Storage and Memory]] explains the limit, and
+[[guides/Saving and Loading Data|Saving and Loading Data]] how to save a matrix yourself.
 
 ## See also
 
 - [[guides/Vector Guide|Vector Guide]]
-- [[guides/Structured Operation Tables|Structured Operation Tables]]
+- [[guides/Linear Algebra Operations|Linear Algebra Operations]]
 - [[guides/NxM Support|Rectangular matrices]]
-- [[guides/Value Bounds|Value Bounds]]
+- [[guides/Value Bounds|Value Bounds]]: how integer results are sized
 - [[guides/Differences from NumPy|Differences from NumPy]]
 - [[guides/Lazy Evaluation|Lazy Evaluation]]
-- [[guides/Linear Algebra Operations|Linear Algebra Operations]]
 - [[docs/classes/matrix/index.md|Matrix classes]]
-- [[internals/DType System|DType System]]

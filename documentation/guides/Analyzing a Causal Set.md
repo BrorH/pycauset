@@ -1,11 +1,11 @@
 # Analyzing a Causal Set
 
-This guide shows how to ask questions of a causal set: relations, past and future, links,
+This guide shows how to ask questions of a causal set: what comes before and after an event, links,
 chains, layers, dimension. Most questions have a method on
 [`CausalSet`](../docs/classes/spacetime/pycauset.CausalSet.md). A few are easier as arithmetic
 on the causal matrix `c.C`, which is shown where it comes up.
 [[guides/Causal Sets|Causal Sets]] shows how to make a set. The first examples use a sprinkle
-of six elements, small enough to read whole:
+of six events, small enough to read whole:
 
 ```pycon
 >>> import pycauset as pc
@@ -19,13 +19,13 @@ TriangularMatrix([[0, 1, 1, 1, 1, 1],
                   [0, 0, 0, 0, 0, 0]], dtype=bool)
 ```
 
-Row $i$ of the matrix has a 1 for each element that follows element $i$; column $j$ has a 1
-for each element that precedes $j$.
+Row $i$ of the matrix has a 1 for each event that follows event $i$; column $j$ has a 1
+for each event that precedes $j$.
 
 ## Past, future and intervals
 
-The past of an element is the set of elements that precede it, its future the set that follow
-it. The (open) Alexandrov interval between $x$ and $y$ is the set of elements in both the
+The past of an event is the set of events that precede it, its future the set that follow
+it. The (open) Alexandrov interval between $x$ and $y$ is the set of events in both the
 future of $x$ and the past of $y$: the discrete version of the region between two events.
 [`past` and `future`](../docs/classes/spacetime/pycauset.CausalSet.md#past-future) and
 [`interval`](../docs/classes/spacetime/pycauset.CausalSet.md#interval) return them as sorted
@@ -40,8 +40,8 @@ array([1, 2, 3, 4, 5])
 array([1, 2, 3])
 ```
 
-The next examples use one 2D sprinkle of 500 elements. The figure shows these methods and
-those of the next sections on a sprinkle of 120 elements.
+The next examples use one 2D sprinkle of 500 events. The figure shows these methods and
+those of the next sections on a sprinkle of 120 events.
 
 ![Links, past and future, an interval and a longest chain of a 2D sprinkle](../docs/assets/figures/causet_anatomy.png)
 
@@ -53,10 +53,9 @@ those of the next sections on a sprinkle of 120 elements.
 
 ## Relations and the relation fraction
 
-Count the `True` entries of the causal matrix with `C.sum()` to get the number of relations.
-The relation fraction
+`C.sum()` counts the ordered pairs, the relations. The relation fraction
 ([`relation_fraction`](../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction)) is
-that number over the $\binom{n}{2}$ pairs:
+that number divided by the number of pairs, $n(n-1)/2$:
 
 ```pycon
 >>> C = c.C
@@ -66,15 +65,15 @@ that number over the $\binom{n}{2}$ pairs:
 0.4835
 ```
 
-A chain has fraction 1, an antichain 0. A sprinkle into the $d$-dimensional diamond has an
-expected fraction that depends only on $d$: 1/2 in 2D, 1/10 in 4D. The dimension estimator
-below inverts that.
+In a sprinkle the fraction says something about the spacetime: in a $d$-dimensional diamond
+it is about 1/2 for $d = 2$ and 1/10 for $d = 4$, whatever the number of events. The
+dimension estimate below rests on this.
 
-For the sizes of every past and future at once, sum the columns or rows of `C` with
-[`pc.sum`](../docs/functions/pycauset.sum.md) (`axis=0` sums down each column, `axis=1` along
-each row). For the size of every interval at once, take the product `C.dot(C)`
-([`pc.dot`](../docs/functions/pycauset.dot.md); `C @ C` is the same product): entry
-$(i, j)$ is the number of elements strictly between $i$ and $j$.
+The matrix also gives every past, future and interval size at once. Column sums of `C`
+([`pc.sum`](../docs/functions/pycauset.sum.md) with `axis=0`) are the sizes of the pasts, row
+sums (`axis=1`) the sizes of the futures, and entry $(i, j)$ of `C.dot(C)`
+([`pc.dot`](../docs/functions/pycauset.dot.md); `C @ C` is the same product) is the size of
+the interval between $i$ and $j$:
 
 ```pycon
 >>> pc.sum(C, axis=0)[400], pc.sum(C, axis=1)[10]
@@ -86,7 +85,7 @@ $(i, j)$ is the number of elements strictly between $i$ and $j$.
 
 ## Links: the Hasse diagram
 
-A link is a relation with no element between: $i \prec j$ and no $k$ with
+A link is a relation with no event between: $i \prec j$ and no $k$ with
 $i \prec k \prec j$. Links are the edges of the Hasse diagram
 ([`pc.plot_hasse`](../docs/functions/pycauset.plot_hasse.md)).
 [`links()`](../docs/classes/spacetime/pycauset.CausalSet.md#links) returns them as a matrix
@@ -109,13 +108,14 @@ TriangularMatrix([[0, 1, 1, 0, 0, 0],
 
 ## Chains, antichains and layers
 
-A chain is a set of mutually related elements, an antichain a set of mutually unrelated ones.
-[`longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain) returns one
-longest chain, as indices in order; if several chains are longest, the same one is returned
-every time.
-[`layers()`](../docs/classes/spacetime/pycauset.CausalSet.md#layers) sorts the elements by
-height: layer $k$ holds the elements whose longest chain ending there has $k + 1$ elements, so
-layer 0 holds the minimal elements and each layer is an antichain.
+A chain is a set of events each before the next, an antichain a set of events none of which
+comes before another.
+[`longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain) returns a
+longest chain, in order.
+[`layers()`](../docs/classes/spacetime/pycauset.CausalSet.md#layers) sorts the events by how
+many steps lead up to them: layer 0 holds the events with nothing before them, and an event is
+in layer $k$ when the longest chain leading up to it has $k$ events before it. Each layer is an
+antichain.
 
 ```pycon
 >>> small.longest_chain()
@@ -132,21 +132,23 @@ check any list of indices:
 (True, True)
 ```
 
-The number of layers is always the length of the longest chain. In the 2D diamond the longest
-chain grows like $2\sqrt{n}$ for large n:
+The number of layers is always the length of the longest chain. That length is the discrete
+counterpart of the proper time between the bottom and top of the diamond; in two dimensions it
+approaches $2\sqrt{n}$ as n grows:
 
 ```pycon
 >>> len(c.longest_chain()), len(c.layers())
 (36, 36)
 ```
 
-For 500 elements $2\sqrt{500} \approx 44.7$, so the 36 found here is below the large-n value.
+At 500 events it is still well below $2\sqrt{500} \approx 45$: the approach is slow.
 
 ### Counting chains
 
-Powers of `C` count chains: `C.sum()` is the number of 2-element chains (the relations),
-`C.dot(C).sum()` the number of 3-element chains, and `C.dot(C).dot(C).sum()` the number of
-4-element chains.
+Powers of `C` count chains: `C.sum()` is the number of 2-event chains (the relations),
+`C.dot(C).sum()` the number of 3-event chains, and `C.dot(C).dot(C).sum()` the number of
+4-event chains. Like the relation fraction, these counts depend on the dimension of a
+sprinkle, and higher-order dimension estimates are built from them.
 
 ```pycon
 >>> C.sum(), P.sum(), P.dot(C).sum()
@@ -155,10 +157,11 @@ Powers of `C` count chains: `C.sum()` is the number of 2-element chains (the rel
 
 ## Interval abundances
 
-How many intervals hold exactly $k$ elements? These counts, $N_k$, are the interval
-abundances. `P == k` marks the pairs with exactly $k$ elements between them, and `& C` keeps
-only the related pairs (an unrelated pair has none between it as well). $N_0$ is the number of
-links:
+How many ordered pairs have exactly $k$ events between them? These counts, $N_k$, are the
+interval abundances. They describe the order at small scales, differ clearly between
+dimensions, and are what discrete actions for causal sets are built from. `P == k` marks the
+pairs with $k$ events between them, and `& C` keeps the ordered ones (an unordered pair has
+nothing between it either). $N_0$ is the number of links:
 
 ```pycon
 >>> int(((P == 0) & C).sum()), int(((P == 1) & C).sum()), int(((P == 2) & C).sum())
@@ -201,10 +204,10 @@ number only restates the fraction and is not a geometry.
 
 ## Checking that it is an order
 
-[`c.validate()`](../docs/classes/spacetime/pycauset.CausalSet.md#validate) raises
-`ValueError` if `c.C` is not a strict partial order, and returns nothing otherwise. A sprinkle
-is an order by construction, and a matrix passed to `pc.causet` is checked when the set is
-made, so `validate()` is for an order you have edited, or built with `validate=False`:
+A sprinkled set is always a valid order, and a matrix given to [`pc.causet`](../docs/functions/pycauset.causet.md) is checked when the
+set is made. If you edit `c.C` in place, or built the set with `validate=False`,
+[`c.validate()`](../docs/classes/spacetime/pycauset.CausalSet.md#validate) checks it again and
+raises `ValueError` at the first problem:
 
 ```pycon
 >>> unchecked = pc.causet([ [0, 1, 0], [0, 0, 1], [0, 0, 0] ], validate=False)
@@ -214,8 +217,7 @@ Traceback (most recent call last):
 ValueError: CausalSet: causal matrix is not transitive ...
 ```
 
-For the speed of these calls on large sets, see the
-[[guides/Performance Guide|Performance Guide]].
+Here 0 comes before 1 and 1 before 2, but the matrix does not say that 0 comes before 2.
 
 ## See also
 

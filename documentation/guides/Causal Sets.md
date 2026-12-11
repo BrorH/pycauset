@@ -1,51 +1,41 @@
 # Causal Sets
 
-A causal set is a finite set of events with a partial order, "x precedes y", read as causality.
-This guide shows how to make one, from a spacetime or from an order of your own, what it
-holds, and how to save it.
+A causal set is a finite collection of events in which some pairs are ordered: event x comes
+before event y when x could influence y. Causal set theory uses such sets as a discrete
+picture of spacetime, and PyCauset makes them, stores them and computes with them. This guide
+shows how to make one, either by scattering events through a region of spacetime or from an
+order you write down, and how to save it.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] goes on to the questions you ask of
 one.
 
 [`pc.causet`](../docs/functions/pycauset.causet.md) makes a causal set. Given a number of
-events, it sprinkles them at random into a region of spacetime:
+events, it scatters them at random through a region of spacetime and orders them by which can
+reach which:
 
 ```pycon
 >>> import pycauset as pc
 >>> c = pc.causet(n=1000, seed=42)
 >>> c
 <CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=2) seed=42>
->>> c.n
-1000
 >>> round(c.relation_fraction(), 2)
 0.49
 ```
 
-[`relation_fraction()`](../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction) is
-the share of pairs of events that are related, about one half in this 2D region.
-
-A causal set has these properties, described on the
-[`pc.CausalSet`](../docs/classes/spacetime/pycauset.CausalSet.md) page:
-
-| property | value |
-|---|---|
-| `c.n` | the number of elements |
-| `c.C` | the causal matrix: the order itself (below) |
-| `c.spacetime` | the region sprinkled into |
-| `c.density` | the number of elements per unit of volume of that region |
-| `c.seed` | the seed that makes the same set again (below) |
+About half of all pairs of events are ordered
+([`relation_fraction`](../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction)),
+which is what one expects in two dimensions. Placing events this way is called sprinkling.
 
 ## Sprinkling into Minkowski space
 
-A sprinkle places points uniformly at random in a region of spacetime (a Poisson process) and
-relates two points when one lies in the causal past of the other. On average, the number of
-elements in a region is its volume times the density.
+The region is a causal diamond: the set of points of flat (Minkowski) spacetime that lie in
+the future of one point and the past of another. In coordinates it is the points between
+$(t, \vec x) = (0, \vec 0)$ and $(1, \vec 0)$, so $|\vec x| < \min(t, 1 - t)$, with the speed
+of light 1. Two sprinkled events are ordered when a signal at most as fast as light could
+travel from one to the other.
 
-The region is the causal diamond (Alexandrov interval) of Minkowski space,
-[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), in
-any dimension $d \ge 2$: the points between $(t, \vec x) = (0, \vec 0)$ and $(1, \vec 0)$, that
-is $|\vec x| < \min(t, 1 - t)$, with $c = 1$. The 2D diamond is the default; pass
-`spacetime=` for another. The region has a `volume()` and an `is_causal(u, v)` that says
-whether point `u` is in the causal past of point `v`.
+The diamond is two-dimensional (one time, one space) unless you pass another
+[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), in any
+dimension from 2 up:
 
 ```pycon
 >>> st = pc.spacetime.MinkowskiDiamond(4)
@@ -56,8 +46,8 @@ whether point `u` is in the causal past of point `v`.
 
 ### Fixed n or fixed density
 
-Give `n` for exactly n elements, or `density` for a random number of them (Poisson), with mean
-density times volume.
+Give `n` for exactly n events, or a `density` for a random number of them, on average the
+density times the region's volume. The second is the Poisson sprinkling of causal set theory.
 
 ```pycon
 >>> pc.causet(n=500, seed=3).n
@@ -66,27 +56,26 @@ density times volume.
 463
 ```
 
-The 2D diamond has volume 1/2, so the second set has about 500 elements.
+The 2D diamond has volume 1/2, so the second set has about 500 events: 463 this time.
 
 ### Seeds
 
-A seed is an integer or a string. `c.seed` gives the set's seed, including when you gave none
-and one was drawn at random, so `pc.causet(n=300, seed=a.seed)` makes the same set again:
+The same seed gives the same set. A seed is an integer or a string, and `c.seed` holds it,
+even when you gave none and one was picked at random, so any set you made can be made again:
 
 ```pycon
 >>> a = pc.causet(n=300, seed="run A")
 >>> b = pc.causet(n=300, seed=a.seed)
->>> a.C.sum() == b.C.sum()
-True
+>>> pc.sum(a.C != b.C)
+0
 ```
 
 ### Coordinates
 
-A sprinkle's coordinates are used once, to compute the order, and are not stored. To get
-them, call [`c.coordinates()`](../docs/classes/spacetime/pycauset.CausalSet.md#coordinates):
-it recomputes them from the seed and returns an (n, d) NumPy array, with columns
-$(t, x_1, \dots)$ and rows in the order of the set's labels, which is time order. Pass a list
-of indices for some of the elements:
+[`c.coordinates()`](../docs/classes/spacetime/pycauset.CausalSet.md#coordinates) gives the
+positions of the events as an (n, d) NumPy array, time first, one row per event. Events are
+numbered in time order, so row 0 is the earliest. Pass a list of event numbers for some of
+them:
 
 ```pycon
 >>> c4.coordinates([0, 1]).round(3)
@@ -94,13 +83,13 @@ array([[ 0.069,  0.062,  0.003,  0.002],
        [ 0.089, -0.024,  0.022,  0.019]])
 ```
 
+The positions are not kept in memory; they are worked out again from the seed when you ask.
+
 ## The causal matrix
 
-The order of a set of n elements is its causal matrix, the n x n matrix
-
-$$C_{ij} = 1 \text{ if } i \prec j, \qquad C_{ij} = 0 \text{ otherwise,}$$
-
-and `c.C` is that matrix. Here it is for a sprinkle of six elements:
+The order of a set of n events is an n x n matrix of zeros and ones, its causal matrix:
+`C[i, j]` is 1 when event `i` comes before event `j`. `c.C` is that matrix. Here it is for six
+events:
 
 ```pycon
 >>> small = pc.causet(6, seed=5)
@@ -112,24 +101,17 @@ TriangularMatrix([[0, 1, 1, 1, 1, 1],
                   [0, 0, 0, 0, 0, 1],
                   [0, 0, 0, 0, 0, 0],
                   [0, 0, 0, 0, 0, 0]], dtype=bool)
->>> C[0, 2], C[2, 0]
-(True, False)
 >>> C.sum()
 11
 ```
 
-Element 0 precedes 2 and not the other way round, and `C.sum()` counts the related pairs
-among the 15 pairs of six elements. Elements are labelled so that $i \prec j$ only when
-$i < j$ (a sprinkle sorts its points by time), so $C$ is strictly upper triangular, and it is
-a [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) of `bool`. It
-prints as 0 and 1, and its elements read as `True` and `False`
-([`pc.set_bool_print`](../docs/functions/pycauset.set_bool_print.md) changes the printing).
+Event 0 comes before every other event, and 11 of the 15 pairs are ordered. Since events are
+numbered in time order, every 1 sits above the diagonal, and PyCauset stores only that
+triangle, one bit per pair: the matrix is a
+[`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) of `bool`.
 
-PyCauset stores the strict relation $x \prec y$, so the diagonal of $C$ is 0. With it, entry
-$(i, j)$ of the product $C^2$ is the number of elements strictly between $i$ and $j$, and the
-links are the relations with nothing between. The product is written `C.dot(C)`
-([`pc.dot`](../docs/functions/pycauset.dot.md); `C @ C` is the same thing). Arithmetic on
-`bool` counts, so the result holds small integers:
+Matrix products answer questions about the order. Entry `(i, j)` of `C.dot(C)` counts the
+events that lie between `i` and `j`, after `i` and before `j`:
 
 ```pycon
 >>> C.dot(C)
@@ -141,16 +123,16 @@ TriangularMatrix([[0, 0, 0, 1, 2, 3],
                   [0, 0, 0, 0, 0, 0]], dtype=int8)
 ```
 
-Elements 0 and 5, for instance, have three elements between them. Sums and differences of `C`
-and its transpose, such as `C + C.T`, give other matrix types; the [[guides/Matrix Guide|Matrix
-Guide]] describes them.
+Events 0 and 5 have three events between them: 1, 2 and 3. A pair that is ordered with nothing
+in between is a link, the direct step from one event to the next.
+[[guides/Analyzing a Causal Set|Analyzing a Causal Set]] builds on these counts.
 
 ## Causal sets from an order
 
-Not every causal set comes from a spacetime. `pc.causet(C)` builds one from a causal matrix: a
-square PyCauset matrix, NumPy array or nested list of 0 and 1, with `C[i, j] = 1` when element
-i precedes element j. Each row lists what follows its element: here 0 precedes 1, 2 and 3, and
-1 precedes 2.
+A causal set need not come from spacetime. To study an order of your own, give
+[`pc.causet`](../docs/functions/pycauset.causet.md) its causal matrix, as a list, a NumPy array
+or a PyCauset matrix. Row `i` has a 1 for each event that comes after event `i`: here event 0
+comes before 1, 2 and 3, and event 1 before 2.
 
 ```pycon
 >>> d = pc.causet([ [0, 1, 1, 1],
@@ -159,44 +141,34 @@ i precedes element j. Each row lists what follows its element: here 0 precedes 1
 ...                 [0, 0, 0, 0] ])
 >>> d
 <CausalSet n=4>
->>> d.C.sum()
-4
 ```
 
-The matrix must be
+Two rules, both checked:
 
-- **the whole order**: transitive, so `0 < 2` is listed as well as `0 < 1` and `1 < 2`. The
-  constructor raises `ValueError` naming the first missing relation.
-- **naturally labelled**: relations above the diagonal only, so $i \prec j$ implies
-  $i < j$. Number your elements in an order compatible with the relations first (a
-  topological order).
+- **Write the whole order.** If 0 comes before 1 and 1 before 2, then 0 comes before 2, and the
+  matrix must say so. A missing entry raises `ValueError`, naming it.
+- **Number the events so that earlier comes first**: every 1 above the diagonal. Renumber
+  your events before building the matrix if they are not in such an order.
 
-Ones on the diagonal (a reflexive $x \preceq x$) are dropped, with a warning that says so.
+The checks take time on a large matrix; `validate=False` skips them for a matrix you know is
+right.
 
-| option | effect |
-|---|---|
-| `validate=False` | skips the check that the matrix is an order, for a matrix you trust; results on a matrix that is not an order are not defined |
-
-A set built from a matrix was not sprinkled, so:
-
-- its repr names no spacetime, and its `seed` is `None`;
-- it has no coordinates: `coordinates()` and
-  [`plot_embedding`](../docs/functions/pycauset.plot_embedding.md) raise `ValueError`;
-- [`pc.plot_hasse`](../docs/functions/pycauset.plot_hasse.md) draws its Hasse diagram in
-  layers.
+Such a set has no spacetime, seed or coordinates, so `d.coordinates()` raises `ValueError`.
+Everything that depends only on the order works the same.
 
 ### Synthetic orders
 
-[`pc.synthetic`](../docs/functions/pycauset.synthetic.md) makes the standard orders
-without geometry, as test cases and null models:
+[`pc.synthetic`](../docs/functions/pycauset.synthetic.md) makes standard orders that come
+from no spacetime, useful to test an idea on a case whose answer you know, or to compare a
+sprinkled set against an order with no geometry:
 
 | generator | the order |
 |---|---|
-| `pc.synthetic.chain(n)` | the total order $0 < 1 < \dots < n-1$ |
-| `pc.synthetic.antichain(n)` | n elements, no relations |
-| `pc.synthetic.transitive_percolation(p, n, seed=...)` | each pair $i < j$ related with probability p, then transitively closed |
-| `pc.synthetic.product_order(dims)` | a grid, ordered coordinate-wise |
-| `pc.synthetic.poset(relations)` | your own order from a list of `(i, j)` pairs, transitively closed for you |
+| [`pc.synthetic.chain(n)`](../docs/functions/pycauset.synthetic.md) | the total order $0 < 1 < \dots < n-1$ |
+| [`pc.synthetic.antichain(n)`](../docs/functions/pycauset.synthetic.md) | n events, none ordered |
+| [`pc.synthetic.transitive_percolation(p, n, seed=...)`](../docs/functions/pycauset.synthetic.md) | each pair $i < j$ ordered with probability p, plus every relation that follows from those |
+| [`pc.synthetic.product_order(dims)`](../docs/functions/pycauset.synthetic.md) | a grid, ordered coordinate-wise |
+| [`pc.synthetic.poset(relations)`](../docs/functions/pycauset.synthetic.md) | your own order from a list of `(i, j)` pairs, with the relations that follow added for you |
 
 ```pycon
 >>> pc.synthetic.chain(4).C
@@ -211,20 +183,12 @@ TriangularMatrix([[0, 1, 1, 1],
                   [0, 0, 0, 0]], dtype=bool)
 ```
 
-The second order has `0 < 2` as well, which the closure added. The generators build the order
-as a dense array, so keep n in the thousands; `antichain` is the exception.
+`poset` added `0 < 2`, which follows from `0 < 1` and `1 < 2`. The generators work on a dense
+array, so keep n in the thousands (`antichain` excepted).
 
-## What a causal set holds
+## The causal matrix as a NumPy array
 
-A sprinkled set holds its causal matrix, its spacetime region and its seed. Everything else,
-the coordinates and the links
-([`c.links()`](../docs/classes/spacetime/pycauset.CausalSet.md#links)), is computed on
-request. A set built from a matrix holds only the matrix.
-
-`c.C` is the set's own matrix, not a copy. Changing it in place clears `c.seed`, because the
-seed no longer reproduces the set.
-
-To get the causal matrix as a NumPy array, use `np.asarray(c.C)`:
+`np.asarray(c.C)` gives the causal matrix as a NumPy array of booleans:
 
 ```pycon
 >>> import numpy as np
@@ -235,15 +199,15 @@ array([[False,  True,  True,  True],
        [False, False, False, False]])
 ```
 
+`c.C` is the set's own matrix, not a copy. If you change it in place, `c.seed` becomes `None`,
+since the seed would no longer make this set.
+
 ## Saving and loading
 
 [`c.save(path)`](../docs/classes/spacetime/pycauset.CausalSet.md#save-load) (or
-[`pc.save(c, path)`](../docs/functions/pycauset.save.md)) writes one `.pycauset` file holding
-the causal matrix, the spacetime and the seed.
-[`pc.CausalSet.load(path)`](../docs/classes/spacetime/pycauset.CausalSet.md#save-load) (or
-[`pc.load(path)`](../docs/functions/pycauset.load.md)) gives the same set back, with its seed,
-its spacetime and its coordinates, without sprinkling again. Loading does not read the matrix
-until an operation needs it.
+[`pc.save(c, path)`](../docs/functions/pycauset.save.md)) writes the set to one `.pycauset`
+file, and [`pc.load(path)`](../docs/functions/pycauset.load.md) gives it back, with its
+spacetime, its seed and so its coordinates:
 
 <!-- The saved file goes to a temporary folder when this page is run as a test. -->
 <!--
@@ -257,52 +221,42 @@ os.chdir(tempfile.mkdtemp())
 
 ```pycon
 >>> c4.save("diamond.pycauset")
->>> back = pc.load("diamond.pycauset")
->>> back
+>>> pc.load("diamond.pycauset")
 <CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
->>> back.C.sum() == c4.C.sum()
-True
 ```
 
-| option of `pc.CausalSet.load` | effect |
-|---|---|
-| `verify=True` | checks the file against its checksum and raises `ValueError` if it is damaged |
-
-The file format, and what else a file can carry, are in
-[[guides/Saving and Loading Data|Saving and Loading Data]] and
-[[guides/The PyCauset File Format|The PyCauset File Format]].
+Loading is quick even for a huge set, because the matrix is read from the file as it is used.
+[[guides/Saving and Loading Data|Saving and Loading Data]] covers the other formats.
 
 ## Large causal sets
 
-The causal matrix takes one bit per pair above the diagonal, about $n^2/16$ bytes: 62 KB for
-1,000 elements, 625 MB for 100,000, and 62.5 GB for a million.
+The causal matrix takes one bit per pair, about $n^2/16$ bytes: 62 KB for 1,000 events,
+625 MB for 100,000 and 62.5 GB for a million.
 
 ![Memory of a causal matrix by storage](../docs/assets/figures/causal_matrix_memory.png)
 
-Above a size limit the matrix lives in a file on disk, and the same methods run on it. The
-limit is set with
-[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md):
+A matrix larger than a limit, 1 GiB unless you change it (about 130,000 events), is kept in a
+file on disk instead of in memory, and every method works on it as before. Set the limit with
+[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md); here it is
+lowered to 1 MiB, so that a set of 8,000 events goes to disk:
 
-| setting | default |
-|---|---|
-| memory threshold | 1 GiB, which is about n = 130,000 |
-
-Lowering the threshold to 1 MB makes a small set take the file route:
-
+<!-- The threshold is saved here and restored after the example. -->
+<!--
 ```python
 previous = pc.get_memory_threshold()
+```
+-->
+
+```python
 pc.set_memory_threshold(1024**2)
 ```
 
 ```pycon
 >>> big = pc.causet(n=8000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
->>> big
-<CausalSet n=8000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
 >>> len(big.longest_chain())
 18
 ```
 
-<!-- The threshold goes back to its value for the rest of the test run. -->
 <!--
 ```python
 pc.set_memory_threshold(previous)
@@ -310,16 +264,14 @@ del big
 ```
 -->
 
-At a million elements each pass over the file reads it once; the timings are in
-[Benchmarks](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md). [[guides/Storage and Memory|Storage and Memory]] explains
-the threshold, the backing directory and the memory reserve.
+[[guides/Storage and Memory|Storage and Memory]] says where the files go and how to choose the
+limit.
 
 ## See also
 
 - [[guides/Analyzing a Causal Set|Analyzing a Causal Set]]: links, intervals, chains, layers, dimension
 - [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]: the commutator of a scalar field and its spectrum
 - [[guides/Visualization|Visualization]]: embedding, Hasse diagram and causal-matrix plots
-- [[guides/howto/Progress and Ctrl-C|Progress and Ctrl-C]]: the progress line of long calls
 - [[guides/Examples|Examples]]: worked studies end to end
 - [[docs/classes/spacetime/pycauset.CausalSet.md|pycauset.CausalSet]]: every method and property
 - [[docs/functions/pycauset.causet.md|pycauset.causet]] and [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]

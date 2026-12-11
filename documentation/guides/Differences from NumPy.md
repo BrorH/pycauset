@@ -1,26 +1,64 @@
 # Differences from NumPy
 
-PyCauset aims to match NumPy: the same names, shapes, operators, broadcasting and
-linear-algebra conventions, with results that agree value for value. This page lists where it
-differs on purpose, and then what NumPy has that PyCauset does not. The last section holds
-edge cases, listed for completeness.
+PyCauset follows NumPy: the same names, operators, broadcasting and linear-algebra
+conventions, with results that agree value for value. This page is for a NumPy user who wants
+to know where it does not. It starts with what is missing, then the differences that are
+deliberate, and ends with edge cases that matter only to the last digit.
 
-## Integers do not wrap
+## What PyCauset does not have
 
-NumPy wraps around when an integer result does not fit; PyCauset widens the result:
+PyCauset has matrices and vectors, nothing of three or more dimensions, and no `reshape`. A
+vector is not a 1 x n matrix. NumPy's ufuncs (`np.sin(M)`, `np.abs(M)`) do not accept
+PyCauset objects. Each of the following raises an error rather than doing something else, and
+the right column is the way round it:
+
+| NumPy | PyCauset | instead |
+|---|---|---|
+| `abs(M)`, `np.abs(M)` | `TypeError` | [`pc.matrix(np.abs(np.asarray(M)))`](../docs/functions/pycauset.matrix.md) |
+| `M ** 2` | `TypeError` | `M * M` (element-wise), [`pc.matrix_power(M, 2)`](../docs/functions/pycauset.matrix_power.md) (the matrix power) |
+| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
+| `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
+| `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
+| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
+| `np.eye(n)` | no `eye` | [`pc.identity(n)`](../docs/functions/pycauset.identity.md) (`dtype=` as usual) |
+| `np.arange(n)` | no `arange` | [`pc.vector(np.arange(n))`](../docs/functions/pycauset.vector.md) |
+| `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
+| `np.sin(M)`, `np.sqrt`, `np.exp`, `np.where`, `np.concatenate`, `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc
 >>> import numpy as np
+>>> M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])
+>>> pc.matrix(np.abs(np.asarray(M)))
+DenseMatrix([[1., 2.],
+             [3., 4.]], dtype=float64)
+>>> M.max()
+4.0
+>>> M.sum(axis=0)
+DenseVector([4., 2.], dtype=float64)
+>>> pc.vector(np.arange(3))
+DenseVector([0, 1, 2], dtype=int64)
+```
+
+`longdouble` (`float128`) input raises `TypeError`; cast it with `astype(np.float64)` first.
+
+## Differences on purpose
+
+### Integers do not wrap
+
+NumPy wraps around when an integer result does not fit; PyCauset widens the result:
+
+```pycon
 >>> pc.vector([100, 1], dtype="int8") * 2
 DenseVector([200,   2], dtype=int16)
 ```
 
 NumPy gives -56 for the first element. The dtype of a result can therefore depend on the
 values, not only on the operand types; past 64 bits PyCauset raises `OverflowError`.
-[[guides/Value Bounds|Integer overflow]] has the rules.
+[[guides/Value Bounds|Value Bounds]] has the rules.
 
-## Small dtypes stay small
+### Small dtypes stay small
 
 A list of Python integers makes an `int32` vector, where NumPy makes `int64`. A NumPy array
 keeps its own dtype:
@@ -32,27 +70,17 @@ DenseVector([1, 2], dtype=int32)
 DenseVector([1, 2], dtype=int64)
 ```
 
-A list given as an operand, as in [`pc.add(v, [1, 2])`](../docs/functions/pycauset.add.md), is
-imported the way NumPy imports it, so there its integers are `int64`.
+Where NumPy would widen to `float64`, PyCauset stays in the smaller type, which keeps a large
+single-precision matrix from doubling in size, and issues a `PyCausetDTypeWarning`
+([`PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md)) saying so. This
+happens for `float32` combined with `float64`, and for the division of two integers of 8 or 16
+bits, which gives `float32` (it holds both exactly). Cast one operand with
+`.astype("float64")` to get NumPy's result.
 
-Where NumPy widens to `float64`, PyCauset stays in the smaller type and warns. A `float32` with
-a `float64` gives `float32`, and the division of two integers of 8 or 16 bits gives `float32`,
-which holds both operands exactly (32 and 64-bit integers give `float64`, as in NumPy). The
-warning is a `PyCausetDTypeWarning` ([`PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md)):
+### Booleans count
 
-```pycon
->>> import warnings
->>> with warnings.catch_warnings(record=True) as caught:
-...     warnings.simplefilter("always")
-...     s = pc.ones(2, dtype="float32") + pc.ones(2)
->>> s
-DenseVector([2., 2.], dtype=float32)
->>> print(caught[0].message)
-pycauset add: float32 with float64 gives float32 (computed and stored in it; NumPy would widen). Cast the narrower operand first to compute in the wider dtype.
-```
-
-Booleans print as 1 and 0, and `+` and `-` of booleans count, in `int8`: `True + True` is 2,
-and NumPy's `bool - bool` raises. The matrix product of boolean matrices counts paths:
+`+` and `-` of booleans count, in `int8`, where NumPy's `bool + bool` is a logical or and its
+`bool - bool` raises. The matrix product of boolean matrices counts paths:
 
 ```pycon
 >>> pc.vector([True, True]) + pc.vector([True, False])
@@ -63,13 +91,12 @@ DenseMatrix([[1, 2],
              [0, 1]], dtype=int32)
 ```
 
-`B @ B` is the same product as `B.dot(B)`.
+### Results do not share writes with their operands
 
-## Results do not share writes with their operands
-
-In NumPy `A.T` and a diagonal are views of the same memory, so writing into `A` shows through.
-In PyCauset a result keeps the values it had, and writing into `A` afterwards changes nothing
-that was made from it:
+In NumPy `A.T`, a slice and a diagonal share memory with `A`, so a later write into `A` shows
+through them. In PyCauset they share memory as well, but the first write to either side gives
+it its own copy: writing into `A` afterwards changes nothing that was made from it, and the
+other way round.
 
 ```pycon
 >>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
@@ -83,34 +110,55 @@ DenseMatrix([[1., 3.],
 DenseVector([1., 4.], dtype=float64)
 ```
 
-## Operators do not take lists
+### Operators do not take lists
 
 `+`, `-`, `*` and `/` take PyCauset objects, NumPy arrays and scalars, and raise `TypeError` for
 a list, as do the comparisons. A function such as [`pc.add`](../docs/functions/pycauset.add.md)
-takes the list:
+takes the list, and imports it the way NumPy would:
 
 ```pycon
 >>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 >>> A + [1.0, 2.0]
 Traceback (most recent call last):
     ...
-TypeError: unsupported operand type(s) for +: 'pycauset._pycauset.DenseMatrix' and 'list'
+TypeError: unsupported operand type(s) for +: ... and 'list'
 >>> pc.add(A, [1.0, 2.0])
 DenseMatrix([[2., 4.],
              [4., 6.]], dtype=float64)
 ```
 
-## No floating-point warnings
+### No floating-point warnings
 
 Division by zero, overflow and invalid operations give NumPy's values (`inf`, `nan`) without
-NumPy's `RuntimeWarning`, and `np.errstate` and `np.seterr` do not apply. NumPy's functions
-need an array, so check results with `np.isfinite(np.asarray(M))`:
+NumPy's `RuntimeWarning`; `np.errstate` and `np.seterr` have no effect on PyCauset. There is
+no `isfinite` in PyCauset, so check a result in NumPy:
 
 ```pycon
 >>> M = A / 0.0
 >>> bool(np.isfinite(np.asarray(M)).all())
 False
 ```
+
+### Structure is stored, not computed
+
+A diagonal or triangular matrix does not store the zeros outside its structure, so they stay
+zero even against `inf` or `nan`, where NumPy computes `0 * inf = nan`:
+
+```pycon
+>>> pc.diag([1.0, 2.0]) * np.inf
+DiagonalMatrix([[inf,  0.],
+                [ 0., inf]], dtype=float64)
+>>> D = pc.diag([1.0, 2.0])
+>>> X = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+>>> X[0, 1] = np.inf
+>>> D.dot(X)
+DenseMatrix([[ 1., inf],
+             [ 6.,  8.]], dtype=float64)
+```
+
+In NumPy `np.diag([1.0, 2.0]) * np.inf` has `nan` off the diagonal, and the product has `nan`
+at the bottom right (`2 * 4 + 0 * inf`). A zero that is stored, such as a `False` in a causal
+matrix, follows NumPy.
 
 ## Linear algebra
 
@@ -128,8 +176,6 @@ False
   [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) give real eigenvalues.
 * **[`pc.lstsq`](../docs/functions/pycauset.lstsq.md) returns the solution only**, NumPy's
   `lstsq(a, b)[0]`, without the residuals, rank and singular values.
-* **[`pc.qr`](../docs/functions/pycauset.qr.md) of a complex matrix** can give a row of R (and
-  the matching column of Q) of the opposite sign to NumPy's; `Q.dot(R)` is the same.
 
 ```pycon
 >>> w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
@@ -139,23 +185,11 @@ DenseVector([2.+0.j, 3.+0.j], dtype=complex_float64)
 array([2., 3.])
 ```
 
-## Matrices and vectors
+## Vectors
 
-* **Matrices and vectors only**: no arrays beyond 2-D and no `reshape`.
-  [`pc.matrix`](../docs/functions/pycauset.matrix.md) takes 2-D data,
-  [`pc.vector`](../docs/functions/pycauset.vector.md) 1-D data and
-  [`pc.array`](../docs/functions/pycauset.array.md) either.
-* **A vector is not a 1 x n matrix.** The product of a vector with a transposed vector is their
-  outer product.
-* **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
-  `np.asarray(M)` first.
-* **`M.dtype` is PyCauset's dtype name**, a string, not a `numpy.dtype`. NumPy's dtype of the
-  values is `np.asarray(M).dtype`.
-* **`pc.zeros`, `pc.ones` and `pc.empty` take `dtype` as a keyword only**:
-  `pc.zeros(3, dtype="int32")` works and `pc.zeros(3, "int32")` raises `TypeError`.
-* **[`pc.save`](../docs/functions/pycauset.save.md) creates missing directories**, where
-  `np.save` raises `FileNotFoundError`.
-* A size written as a whole-number float, `pc.zeros(2.0)` or `pc.causet(1e3)`, is accepted.
+A vector is not a 1 x n matrix, but unlike NumPy, PyCauset keeps track of whether it is a
+column or a row: `w.T` is a row vector, so `v.dot(w)` is the inner product and `v.dot(w.T)`
+the outer product:
 
 ```pycon
 >>> v = pc.vector([1.0, 2.0])
@@ -165,68 +199,11 @@ array([2., 3.])
 >>> v.dot(w.T)
 DenseMatrix([[3., 4.],
              [6., 8.]], dtype=float64)
->>> M.dtype
-'float64'
 ```
 
-## Structure is stored, not computed
-
-A diagonal or triangular matrix does not store the entries outside its structure; they are
-**structural zeros**. They stay 0 under any factor, and in a product they never meet `inf` or
-`nan`. NumPy computes them like any other entry:
-
-```pycon
->>> pc.diag([1.0, 2.0]) * np.inf
-DiagonalMatrix([[inf,  0.],
-                [ 0., inf]], dtype=float64)
->>> D = pc.diag([1.0, 2.0])
->>> X = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
->>> X[0, 1] = np.inf
->>> D.dot(X)
-DenseMatrix([[ 1., inf],
-             [ 6.,  8.]], dtype=float64)
-```
-
-In NumPy `np.diag([1.0, 2.0]) * np.inf` has `nan` off the diagonal, and the product has `nan`
-at the bottom right (`2 * 4 + 0 * inf`). A zero that is stored, such as a `False` in a causal
-matrix, follows NumPy. Some products with complex operands follow NumPy as well.
-
-## What PyCauset does not have
-
-Each of these is missing or raises; nothing is substituted silently. The right column is the
-way round it.
-
-| NumPy | PyCauset | instead |
-|---|---|---|
-| `abs(M)`, `np.abs(M)` | `TypeError` | [`pc.matrix(np.abs(np.asarray(M)))`](../docs/functions/pycauset.matrix.md) |
-| `M ** 2` | `TypeError` | `M * M` (element-wise), [`pc.matrix_power(M, 2)`](../docs/functions/pycauset.matrix_power.md) (the matrix power) |
-| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
-| `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
-| `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
-| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
-| `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
-| `float(M)`, `M.item()` of a 1 x 1 matrix | `TypeError`, `AttributeError` | `M[0, 0]` |
-| `np.eye(n)` | no `eye` | [`pc.identity(n)`](../docs/functions/pycauset.identity.md) (`dtype=` as usual) |
-| `np.arange(n)` | no `arange` | `pc.vector(np.arange(n))` |
-| `np.random` (random matrices) | no `random` module | `pc.matrix(np.random.random((3, 3)))` |
-| `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
-
-```pycon
->>> M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])
->>> pc.matrix(np.abs(np.asarray(M)))
-DenseMatrix([[1., 2.],
-             [3., 4.]], dtype=float64)
->>> M.max()
-4.0
->>> M.sum(axis=0)
-DenseVector([4., 2.], dtype=float64)
->>> pc.vector(np.arange(3))
-DenseVector([0, 1, 2], dtype=int64)
-```
-
-`longdouble` (`float128`) input, where it is wider than `float64`, raises `TypeError`; cast it
-with `astype(np.float64)` first. Block matrices support fewer operations than dense ones; the
-[[guides/Matrix Guide|Matrix Guide]] lists them.
+Two smaller points: `M.dtype` is a string naming the dtype, not a `numpy.dtype`, and
+[`pc.zeros`](../docs/functions/pycauset.zeros.md), [`pc.ones`](../docs/functions/pycauset.ones.md)
+and [`pc.empty`](../docs/functions/pycauset.empty.md) take `dtype` only as a keyword.
 
 ## Edge cases
 
@@ -241,13 +218,15 @@ These matter only when the last digit, the sign of a zero or an `inf` does.
 * **Single-precision products past the float32 range** can give `-inf` where NumPy gives `nan`.
   [`pc.norm`](../docs/functions/pycauset.norm.md) of single-precision input sums in double, so
   `norm([3e19, 4e19])` is 5e19 where NumPy gives `inf`.
+* **[`pc.qr`](../docs/functions/pycauset.qr.md) of a complex matrix** can give a row of R (and
+  the matching column of Q) of the opposite sign to NumPy's; `Q.dot(R)` is the same.
 * **Casting `nan`, `inf` or an out-of-range float to an integer dtype** is platform dependent
   in NumPy; PyCauset matches NumPy on x86. Storing `inf` or `nan` into an integer element
   raises (`OverflowError` for `inf`, `ValueError` for `nan`).
 
 ## See also
 
-- [[guides/Value Bounds|Integer overflow]]
+- [[guides/Value Bounds|Value Bounds]]: integer results
 - [[guides/Matrix Guide|Matrix Guide]]
 - [[guides/Numpy Integration|NumPy Integration]]
 - [[guides/Linear Algebra Operations|Linear Algebra Operations]]
