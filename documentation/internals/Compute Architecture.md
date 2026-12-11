@@ -109,7 +109,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   takes ~30 us, the length of a whole parallel loop at n = 1024).
 - **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`, which also holds `set_num_threads` and `init_thread_budget`): OpenBLAS stops its worker
   threads before every `fork` and in its destructor at exit, and a call in flight in another
-  thread then waited forever (VERIFY 220; NumPy's OpenBLAS does the same after a fork). Every
+  thread then waited forever (NumPy's OpenBLAS does the same after a fork). Every
   wrapper in `Blas.hpp` marks its thread busy for the call (a per-thread flag, not a shared
   counter); a fork, and the exit before OpenBLAS's destructor, wait until no thread is busy and
   hold new calls (until the fork is done; at exit for good, except on the exiting thread).

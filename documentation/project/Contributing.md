@@ -106,7 +106,7 @@ mkdocs serve
 
 ## Submitting a change
 
-The maintainer commits and pushes straight to `main`. CI runs on every push and pull request:
+Changes go straight to `main`. CI runs on every push and pull request:
 ruff and the dead-code check, the documentation build, the suites on Linux and Windows and the
 C++ tests; the sanitizers run for every change that is not prose only. Without push access,
 send a pull request from a fork:

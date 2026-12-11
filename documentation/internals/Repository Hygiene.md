@@ -25,7 +25,7 @@ Since users install via `pip install pycauset` (wheels), binaries belong in **re
 ## Enforcement
 
 - Add `.gitignore` rules to exclude these artifacts.
-- Purge previously committed artifacts from git history (single-maintainer repo).
+- Purge previously committed artifacts from git history (a small repo with few contributors).
 
 ## History purge (executed in this repo)
 
@@ -44,4 +44,4 @@ The steps taken (should binaries ever be committed again, repeat them deliberate
 3. Force-push the cleaned history.
 4. Re-clone locally.
 
-Because this repo is single-maintainer, the usual collaboration risks are minimal.
+Because this repo has few contributors, the usual collaboration risks are minimal.

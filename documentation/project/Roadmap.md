@@ -56,7 +56,7 @@ Done:
 Still open before the release:
 
 - Testing beyond the project's own tests: independent trials, random programs against NumPy,
-  values at large sizes, and the maintainer's own use; the top-k eigensolver tested and timed
+  values at large sizes, and the author's own use; the top-k eigensolver tested and timed
   until robust.
 - A full eigendecomposition that does not fit in RAM raises up front, with the memory it needs
   (decided, not built yet; the top-k solver is the route past RAM).

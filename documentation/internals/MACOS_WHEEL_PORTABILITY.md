@@ -1,6 +1,6 @@
 # macOS wheel portability
 
-macOS is not supported in Release 1 (no Mac to test on; maintainer, 2026-12-05): its CI job,
+macOS is not supported yet (there is no Mac to test on): its CI job,
 which had failing tests, is removed, and the wheel builds (the check and the release) cover
 Linux and Windows only. `.github/workflows/wheels.yml` keeps its macOS settings, used only if
 a run names a macOS runner. This page records what a macOS wheel needs, for when macOS comes

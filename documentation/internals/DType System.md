@@ -66,8 +66,7 @@ Rules:
 2) If a float participates, the result kind is float.
 3) Underpromotion applies **within** a kind, not across kinds, and only between float32 and
    float64: half precision (float16, complex_float16) with a wider float gives the wider one,
-   as NumPy does (maintainer, 2026-12-05: three digits and a maximum of 65,504 are too little to
-   keep silently).
+   as NumPy does (three digits and a maximum of 65,504 are too little to keep silently).
 
 4) When an integer (or bit) meets a float, the result float must be able to represent
    the integer operand's dtype: bit/int8/uint8 → at least float16, int16/uint16 → at
@@ -109,8 +108,8 @@ float64 (`solve(float32, float64)` is float64, as in NumPy).
 
 That is NumPy's result dtype, not its working precision: NumPy computes all of its linear
 algebra in double and rounds single-precision results to single; PyCauset computes
-single-precision input in single precision, `eig` / `eigvals` included (maintainer,
-2026-12-05: twice as fast, half the memory). Its float32 results are therefore 20 to 1,000 times
+single-precision input in single precision, `eig` / `eigvals` included (twice as fast,
+half the memory). Its float32 results are therefore 20 to 1,000 times
 further from the exact answer than NumPy's float32 results (n = 300, relative: `eigvalsh` about
 8e-7 against 4e-8, `eigvals` 4e-6 against 5e-8, `solve` and `inv` 1e-5 to 3e-5 against 4e-8). Convert to float64 first (`a.astype("float64")`) for
 NumPy's digits.
@@ -179,7 +178,7 @@ complex:
 Overflow behavior depends on the operation class:
 
 - **Elementwise** (`+`, `-`, `*` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
-  a deliberate divergence from NumPy; maintainer decision). The result's possible range, from the
+  a deliberate divergence from NumPy). The result's possible range, from the
   operands' exact smallest and largest elements (`A.value_bounds`), chooses the dtype: NumPy's
   when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider
   integer dtype that holds it. A result that needs a sign gets a signed dtype that also holds

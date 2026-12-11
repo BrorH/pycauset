@@ -32,7 +32,7 @@ siblings share one) and the view metadata.
 - On POSIX a mapped file keeps no open file descriptor (the mapping keeps the file
   alive), so the number of file-backed objects is not limited by the fd limit. A temporary
   file's name is removed as soon as it is mapped (`set_temporary`; nothing reopens it by name),
-  so a killed process leaves nothing behind (VERIFY 247); `MemoryMapper::live_temporary_files`
+  so a killed process leaves nothing behind ; `MemoryMapper::live_temporary_files`
   (`_live_temp_files`) lists the live ones. Windows removes the name with a POSIX-semantics
   delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`, NTFS) on a DELETE handle reopened from the
   file's, right after `CreateFileW` for a new `.pycauset-tmp` file (`posix_delete` in
@@ -45,7 +45,7 @@ siblings share one) and the view metadata.
   `FILE_ATTRIBUTE_TEMPORARY` too); `MEM_RESET` and `DiscardVirtualMemory` refuse file-backed
   views (error 1224). So a nameless temporary of 64 MB or more is closed on a thread of its own
   (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
-  returns at once (VERIFY 261), and a new file short of disk space waits for those closes first.
+  returns at once, and a new file short of disk space waits for those closes first.
 
 ### The temporary-storage bound
 
@@ -56,7 +56,7 @@ created on that thread under the scope (`PersistentObject` construction, RAM or 
 past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope
 governs; realizing a lazy result (the user's object) pauses the count. Set after a route wrote a
 causal matrix out as dense int64 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB
-machine's memory and disk (VERIFY 293). `_set_temp_budget_ram_fraction(0)` lets tests see a
+machine's memory and disk. `_set_temp_budget_ram_fraction(0)` lets tests see a
 refusal at small sizes.
 
 ### Snapshot immutability
@@ -129,9 +129,9 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
 
 - **Create:** a new file is sized once and reads as zeros. Its blocks are reserved, never a
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
-  past it (VERIFY 99). Every platform checks the free space first (`fstatvfs`; Windows
+  past it. Every platform checks the free space first (`fstatvfs`; Windows
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
-  it failed, so other writers to that disk saw it full for a moment (VERIFY 313). Linux then uses
+  it failed, so other writers to that disk saw it full for a moment. Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the

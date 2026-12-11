@@ -21,7 +21,7 @@ kernels that scan a causal matrix front to back read it with explicit reads inst
 
 ## Explicit reads
 
-Reading a file through its mapping stops at ~2 GB/s on the maintainer's NVMe (Samsung 970 EVO),
+Reading a file through its mapping stops at ~2 GB/s on the development machine's NVMe (Samsung 970 EVO),
 whatever the prefetch shape, while the drive delivers ~3.45 GB/s to direct reads of
 4 MB with about 20 in flight (`benchmarks/disk_read_probe.py`: 3.47-3.51 GB/s with 20 readers on
 one overlapped handle; 32 readers 3.1, 64 readers 2.0). So the kernels that scan large storage
@@ -67,7 +67,7 @@ raises `OSError` naming the file offset, never stale bytes and never a change of
 Measured at n = 10^6 (the 62.5 GB causal matrix, 15.8 GB resident; 2026-12-06): a Pauli-Jordan
 product (one pass of `eigvals_arnoldi`) 27.3 s mapped -> 14.6 s explicit, row sums 26.8 -> 14.5 s;
 the disk at 2.8-3.0 GB/s for the whole pass, the CPU below half. Longest chain and layers
-29.5 -> 22.9 s. The drive's temperature limits long runs: the maintainer's 970 EVO (no heatsink)
+29.5 -> 22.9 s. The drive's temperature limits long runs: the development machine's 970 EVO (no heatsink)
 slows itself to ~0.6-0.9 GB/s for minutes after about two minutes at 2.5+ GB/s (its controller
 sensor near 100 C), so the top-10 eigenvalues (31 passes, 12 minutes) gained only 766 -> 696-801 s:
 throttled 27-44% of the time, at ~2.35 GB/s otherwise. The mapped route's ~1.8 GB/s stayed below

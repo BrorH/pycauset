@@ -221,6 +221,13 @@
       border-radius: 0.35rem;
     }
 
+    /* Code in the system's monospace font: the web font lacks the block characters (█) that
+       printed bit matrices use, so they came from a fallback font of another width and the
+       columns drifted. These fonts all have them at the full cell width. */
+    :root {
+      --md-code-font: "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, "Liberation Mono";
+    }
+
     /* Mermaid: keep diagrams crisp */
     .mermaid {
       overflow-x: auto;
@@ -471,7 +478,10 @@
       }
     };
   </script>
-  <script defer src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <!-- SVG output: no web fonts to load (with the HTML output, letters inside \text{...} went
+       missing when its font files failed to load). Pinned, so a MathJax release cannot change the
+       rendering. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-svg.js"></script>
 {% endblock %}
 
 {% block scripts %}
@@ -537,52 +547,9 @@
     })();
   </script>
 
-  <script defer src="https://unpkg.com/mermaid/dist/mermaid.min.js"></script>
-  <script>
-    // Initialize Mermaid in a way that plays nicely with MkDocs Material.
-    // If the user toggles light/dark mode, we re-render Mermaid with the new theme.
-    (function () {
-      function currentMermaidTheme() {
-        const scheme = document.body.getAttribute('data-md-color-scheme');
-        return scheme === 'slate' ? 'dark' : 'default';
-      }
-
-      function renderMermaid() {
-        if (!window.mermaid) return;
-
-        const theme = currentMermaidTheme();
-
-        window.mermaid.initialize({
-          startOnLoad: false,
-          theme: theme,
-          securityLevel: 'strict'
-        });
-
-        document.querySelectorAll('.mermaid').forEach((el) => {
-          const source = el.textContent;
-          el.removeAttribute('data-processed');
-          el.innerHTML = source;
-        });
-
-        window.mermaid.run({ querySelector: '.mermaid' });
-      }
-
-      document.addEventListener('DOMContentLoaded', renderMermaid);
-
-      const obs = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-          if (m.type === 'attributes' && m.attributeName === 'data-md-color-scheme') {
-            renderMermaid();
-            break;
-          }
-        }
-      });
-
-      document.addEventListener('DOMContentLoaded', () => {
-        obs.observe(document.body, { attributes: true });
-      });
-    })();
-  </script>
+  <!-- Mermaid diagrams are MkDocs Material's own integration (its pinned Mermaid, rendered in a
+       shadow root, redrawn on theme changes and page swaps). A second, hand-written loader here
+       raced it: diagrams rendered empty or with labels outside their boxes. -->
 
   <script>
     // ============================================================

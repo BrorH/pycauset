@@ -5,14 +5,12 @@ the test stays as a regression guard after the fix.
 
 ## Bug documentation
 
-Bugs go into `review/VERIFY.md`, one numbered row each (the number is the finding's name, as
-"VERIFY 123"), with:
+Bugs go into `review/VERIFY.md`, one numbered row each (the number is the finding's name), with:
 
 - the source (a large-size pass, an independent trial, the random comparison with NumPy, the
-  maintainer's own use, a deliberately broken kernel);
+  author's own use, a deliberately broken kernel);
 - what goes wrong, with the smallest reproduction;
-- the state: **fixed** (with the fix and its regression test), **open**, or **accepted** by the
-  maintainer (with the date).
+- the state: **fixed** (with the fix and its regression test), **open**, or **accepted** (with the date).
 
 The older findings (`F-001` ...), from before the verification rounds, are in git:
 `git show review-archive:review/FINDINGS.md`; their numbers stay as they are.

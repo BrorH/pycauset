@@ -1,7 +1,9 @@
 ﻿# Block Matrices
 
-**Experimental in Release 1** (maintainer, 2026-12-05): not polished for R1; the known gaps are in
-review/VERIFY.md (entry 52) and the Matrix Guide says so to users.
+**Experimental**: block matrices are not polished, and the Matrix Guide says so to users. Known
+gaps: element assignment, `sum`, `max`, `copy`, `astype`, comparisons and `len` are missing, and
+`eigh`, `det`, `inv`, `trace`, `norm`, `qr`, `lu`, `cholesky`, `pinv`, `cond` and `materialize`
+refuse a block matrix with a clear error (`svd` works). The list is kept in review/VERIFY.md.
 
 Block matrices provide a **storage-first** way to represent a large matrix as a 2D grid of smaller matrices (“blocks”), potentially with heterogeneous dtypes.
 
