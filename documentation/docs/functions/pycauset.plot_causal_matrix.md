@@ -31,6 +31,8 @@ fig = pc.plot_causal_matrix(pc.causet(n=200, seed=1))
 
 ## See also
 
-* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the set and open it
-* [[docs/pycauset.vis/plot_causal_matrix.md|pycauset.vis.plot_causal_matrix]]: the keyword arguments
+* [[docs/functions/pycauset.plot_hasse.md|pycauset.plot_hasse]]: the Hasse diagram
+* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the elements at their coordinates
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: a bit-packed strictly upper triangular matrix
+* [[docs/functions/pycauset.set_bool_print.md|pycauset.set_bool_print]]: how bool matrices print
 * [[guides/Visualization.md|Visualization]]

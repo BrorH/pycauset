@@ -16,3 +16,27 @@ For a record you can inspect from code, use [[docs/functions/pycauset.last_io_tr
 
 *   **Type**: *bool*
 *   **Default**: `False`
+
+## Example
+
+```python
+import pycauset as pc
+
+pc.debug_mode = True
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+B = pc.inv(A)
+# on stderr:
+# [pycauset] inv DenseMatrix 2x2 float64 RAM
+# [pycauset] inv: 0.000s
+pc.debug_mode = False
+```
+
+The time is the call's own: a product that returns a lazy result shows the time to build the
+recipe, and the work appears later, in the call that reads the values
+([[guides/Lazy Evaluation.md|Lazy Evaluation]]).
+
+## See also
+
+* [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]], [[docs/functions/pycauset.last_io_trace.md|last_io_trace]]: the same information as a record
+* [[docs/functions/pycauset.set_progress.md|pycauset.set_progress]]: the progress line of long calls
+* [[guides/Performance Guide.md|Performance Guide]]

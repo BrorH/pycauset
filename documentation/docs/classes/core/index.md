@@ -26,3 +26,5 @@ is not written back: writing into a loaded object does not change the file.
 For persistence and snapshots, see:
 
 - [[guides/Storage and Memory.md|Storage and Memory]]
+- [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+- [[guides/Lazy Evaluation.md|Lazy Evaluation]]: what `is_lazy` means and when values are computed

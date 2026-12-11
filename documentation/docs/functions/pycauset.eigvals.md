@@ -47,11 +47,14 @@ the vectors.
 ```python
 import pycauset as pc
 
-w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
-assert sorted(x.real for x in w) == [2.0, 3.0]
+R = pc.matrix([ [0.0, -1.0], [1.0, 0.0] ])   # a rotation by 90 degrees
+# +i and -i
+print(pc.eigvals(R))  # [0.+1.j 0.-1.j]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.eig.md|pycauset.eig]]: with the eigenvectors
-* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: symmetric / Hermitian
+* [[docs/functions/pycauset.eig.md|pycauset.eig]]: eigenpairs of a general matrix
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]]: the k largest eigenvalues by a Krylov method
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

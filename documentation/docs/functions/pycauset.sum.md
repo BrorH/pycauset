@@ -33,14 +33,21 @@ summed from C's bits). Float sums are deterministic: the same for any thread cou
 ```python
 import pycauset as pc
 
-assert pc.sum(pc.vector([1, 2, 3])) == 6
 A = pc.matrix([ [1, 2], [3, 4] ])
-assert list(pc.sum(A, axis=0)) == [4, 6]
-C = pc.causal_matrix(50, seed=2)
-assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future
+# every element
+print(pc.sum(A))  # 10
+# each column
+print(pc.sum(A, axis=0))  # [4 6]
+# each row (the method)
+print(A.sum(axis=1))  # [3 7]
+C = pc.causet(1000, seed=1).C
+# the number of relations of a causal set
+print(pc.sum(C))  # 248886
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.norm.md|pycauset.norm]]: norms
 * [[docs/functions/pycauset.max.md|pycauset.max]]: the largest element
+* [[docs/functions/pycauset.min.md|pycauset.min]]: the smallest element
+* [[docs/functions/pycauset.trace.md|pycauset.trace]]: the sum of the diagonal
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms

@@ -52,4 +52,8 @@ assert pc.sum(d.C) == 4
 
 ## See also
 
-* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: the matrix alone
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: a bit-packed strictly upper triangular matrix
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
+* [[docs/functions/pycauset.plot.md|pycauset.plot]]: a causal set's Hasse diagram
+* [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
+* [[guides/Causal Sets.md|Causal Sets]]

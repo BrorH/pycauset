@@ -180,7 +180,8 @@ complex64 = "complex_float32"
 complex128 = "complex_float64"
 
 
-# When True, pycauset prints one line to stderr per matmul, inverse, solve, save and load, and
+# When True, pycauset prints one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
+# load (not for operators such as A @ B), and
 # per change of the memory threshold or backing directory (_internal/debug.py, debug_mode.md).
 debug_mode: bool = False
 

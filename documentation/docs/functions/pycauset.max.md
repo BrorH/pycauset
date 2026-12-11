@@ -48,4 +48,6 @@ assert A.value_bounds == (-7, 3)
 ## See also
 
 * [[docs/functions/pycauset.min.md|pycauset.min]]: the smallest element
-* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms
+* [[guides/Value Bounds.md|Value Bounds]]

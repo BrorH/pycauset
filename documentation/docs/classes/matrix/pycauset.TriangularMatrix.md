@@ -62,3 +62,11 @@ assert type(C) is pc.TriangularMatrix and C.dtype == "bool"
 paths = C @ C                     # counts of length-2 chains
 assert paths.dtype == "int8"      # at most n - 2: the smallest integer type (value bounds)
 ```
+
+## See also
+
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: the bool triangle of a causal set
+* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: one triangular solve
+* [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]]: `T + T.T` of one matrix
+* [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: its `C` and `L` are triangular
+* [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]

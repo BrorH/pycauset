@@ -17,8 +17,8 @@ implementation does both.
 *   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too): a float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
 
     Sprinkling samples the box around the diamond and keeps the points inside it, so its cost
-    grows about threefold per dimension: 1,000 points take 0.01 s in $d = 8$, about 1 s in
-    $d = 12$ and 3.5 s in $d = 13$; from $d \approx 14$ it is impractical. Dimensions up to
+    grows about threefold per dimension: 1,000 points take 0.01 s in $d = 8$, about 0.6 s in
+    $d = 12$ and 1.9 s in $d = 13$ (a Windows PC); from $d \approx 14$ it is impractical. Dimensions up to
     about 12 are what this release supports for sprinkling.
 
 ## Methods
@@ -37,6 +37,18 @@ implementation does both.
 import pycauset as pc
 
 st = pc.spacetime.MinkowskiDiamond(4)
+print(st.dimension(), round(st.volume(), 4))   # 4 0.1309
 c = pc.causet(n=2000, spacetime=st, seed=1)
-c.myrheim_meyer_dimension()     # about 4
+print(round(c.myrheim_meyer_dimension(), 1))   # 4.1, the dimension read back from the order
+d2 = pc.spacetime.MinkowskiDiamond(2)
+print(d2.is_causal([0.1, 0.0], [0.5, 0.2]))    # True: inside the future light cone
+print(d2.display_axes())                       # ['t', 'x']
 ```
+
+## See also
+
+* [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]]
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: sprinkle into it
+* [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: `myrheim_meyer_dimension`, `coordinates`
+* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: draw the sprinkle
+* [[guides/Causal Sets.md|Causal Sets guide]]

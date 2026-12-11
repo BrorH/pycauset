@@ -13,7 +13,7 @@ A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with ones.
 
 ## Parameters
 
-* **shape** (*int or tuple*): `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+* **shape** (*int or tuple*): `n` for a vector, `(rows, cols)` for a matrix (integers; a float with a whole value such as `2.0` is taken as one, other values raise).
 * **dtype** (*str or type*): The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ... `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and Python `int`, `float`, `bool` or NumPy dtypes.
 * **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does not fit in free RAM.
 * **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
@@ -32,11 +32,15 @@ A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with ones.
 ```python
 import pycauset as pc
 
-m = pc.ones((2, 3), dtype="int8")
-assert m.sum() == 6
+print(pc.ones((2, 3), dtype="int8"))
+# [ [1 1 1]
+#   [1 1 1]]
+print(pc.ones(3))  # [1. 1. 1.]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: from data
-* [[docs/functions/pycauset.identity.md|pycauset.identity]]: the identity matrix
+* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: a new matrix or vector of zeros
+* [[docs/functions/pycauset.empty.md|pycauset.empty]]: a new matrix or vector, elements not set
+* [[docs/functions/pycauset.identity.md|pycauset.identity]]: an identity matrix (no stored elements)
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid

@@ -34,5 +34,8 @@ assert np.load("m.npy").tolist() == [ [1, 2], [3, 4] ]
 
 ## See also
 
-* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: read one
-* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: the export
+* [[docs/functions/pycauset.save_npz.md|pycauset.save_npz]]: export to a .npz archive
+* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: import a .npy file
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: a NumPy array with the same values
+* [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]: the size guard of NumPy exports
+* [[guides/Numpy Integration.md|Numpy Integration]]

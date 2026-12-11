@@ -22,4 +22,5 @@ assert pc.last_io_trace() is None
 
 ## See also
 
-* [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]: the most recent record
+* [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]: turn the IO trace on or off
+* [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]: the record of a traced call

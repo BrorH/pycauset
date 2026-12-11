@@ -36,14 +36,18 @@ counts by its dtype (`int8 A / np.int8(3)` is float32); a Python `int` as 64-bit
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-A = pc.matrix(np.arange(6.0).reshape(2, 3))
-out = pc.divide(A, np.ones(3) * 2)
-np.testing.assert_allclose(np.asarray(out), np.divide(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+A = pc.matrix([ [1, 2], [3, 4] ])
+print(pc.divide(A, 2))           # integers divide to float64, as in NumPy
+# [ [0.5 1. ]
+#   [1.5 2. ]]
+print(pc.divide(A, 2).dtype)  # float64
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.add.md|pycauset.add]]: element-wise sum
+* [[docs/functions/pycauset.subtract.md|pycauset.subtract]]: element-wise difference
+* [[docs/functions/pycauset.multiply.md|pycauset.multiply]]: element-wise product
+* [[guides/Differences from NumPy.md|Differences from NumPy]]

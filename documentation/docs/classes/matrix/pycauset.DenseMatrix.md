@@ -26,9 +26,21 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus:
 
 ```python
 import pycauset as pc
-import numpy as np
 
-A = pc.DenseMatrix(2, 3, dtype="uint8")
+A = pc.DenseMatrix(2, 3, dtype="uint8")   # zeros
 A[1, 2] = 255
-assert np.array_equal(pc.to_numpy(A), [ [0, 0, 0], [0, 0, 255] ])
+print(A)
+# [ [  0   0   0]
+#   [  0   0 255]]
+print(A.dtype, A.shape)                   # uint8 (2, 3)
+
+R = pc.DenseMatrix.random(3, 3, p=0.5, seed=1)
+print(R.dtype)                            # bool (1 bit per element)
 ```
+
+## See also
+
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]], [[docs/functions/pycauset.zeros.md|zeros]], [[docs/functions/pycauset.empty.md|empty]]: the usual ways to make one
+* [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]: attributes, indexing and operators
+* [[docs/classes/matrix/index.md|Matrix classes]]: the structured classes, which store less
+* [[guides/Matrix Guide.md|Matrix Guide]]

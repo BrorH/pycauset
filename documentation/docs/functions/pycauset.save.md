@@ -44,5 +44,9 @@ pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<t
 
 ## See also
 
-* [[docs/functions/pycauset.load.md|pycauset.load]]: read it back
-* [[guides/Storage and Memory.md|Storage and Memory]]
+* [[docs/functions/pycauset.load.md|pycauset.load]]: open a .pycauset file
+* [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]: convert between .pycauset, .npy and .npz
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[docs/functions/pycauset.materialize.md|pycauset.materialize]]: compute a lazy result and store it
+* [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+* [[guides/The PyCauset File Format.md|The PyCauset File Format]]

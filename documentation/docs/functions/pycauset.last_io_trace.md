@@ -53,5 +53,6 @@ pc.set_io_trace(before)
 
 ## See also
 
-* [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]: turn the trace on or off
-* [[docs/functions/pycauset.clear_io_traces.md|pycauset.clear_io_traces]]: forget the records
+* [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]: turn the IO trace on or off
+* [[docs/functions/pycauset.clear_io_traces.md|pycauset.clear_io_traces]]: forget the recorded traces
+* [[guides/Performance Guide.md|Performance Guide]]

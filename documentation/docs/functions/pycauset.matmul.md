@@ -57,18 +57,29 @@ computed from `A` and `B` (Lazy Evaluation guide).
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
 A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-np.testing.assert_array_equal(np.asarray(pc.matmul(A, A)), np.asarray(A @ A))
-C = pc.causal_matrix(100, seed=1)
-P = C @ C                       # path counts, int8 (n - 2 = 98)
-assert P.dtype == "int8"
+print(pc.matmul(A, A))           # the same as A @ A
+# [ [ 7. 10.]
+#   [15. 22.]]
+C = pc.causal_matrix([ [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], [0, 0, 0, 0] ])
+P = C @ C                        # P[i, j]: the number of chains i < k < j
+print(P)
+# [ [0 0 1 2]
+#   [0 0 0 1]
+#   [0 0 0 0]
+#   [0 0 0 0]]
+# the smallest integer dtype that holds the counts
+print(P.dtype)  # int8
 ```
 
 ## See also
 
 * [[docs/functions/pycauset.dot.md|pycauset.dot]]: NumPy's dot
-* [[docs/functions/pycauset.matrix_power.md|pycauset.matrix_power]]: repeated products
+* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the conjugate dot product of two vectors
+* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product of two vectors
+* [[docs/functions/pycauset.matrix_power.md|pycauset.matrix_power]]: an integer power by repeated squaring
+* [[docs/functions/pycauset.multiply.md|pycauset.multiply]]: the element-wise product
+* [[docs/functions/pycauset.materialize.md|pycauset.materialize]]: compute a lazy result and store it
 * [[guides/Lazy Evaluation.md|Lazy Evaluation]]

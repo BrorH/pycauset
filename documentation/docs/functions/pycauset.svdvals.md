@@ -33,5 +33,7 @@ assert list(pc.svdvals(pc.matrix([ [1.0, 0.0], [0.0, 2.0] ]))) == [2.0, 1.0]
 
 ## See also
 
-* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the decomposition
-* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the rank
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms
+* [[docs/functions/pycauset.cond.md|pycauset.cond]]: the condition number
+* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the numerical rank

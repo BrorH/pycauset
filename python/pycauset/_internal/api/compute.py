@@ -84,7 +84,9 @@ def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     See Also
     --------
     min : the smallest element
-    sum : the sum
+    sum : the sum of all elements, or along an axis
+    norm : vector and matrix norms
+    [[guides/Value Bounds.md|Value Bounds]]
     """
     return _extreme(a, 1, "max", axis, out, keepdims, initial, where)
 
@@ -136,7 +138,9 @@ def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     See Also
     --------
     max : the largest element
-    sum : the sum
+    sum : the sum of all elements, or along an axis
+    norm : vector and matrix norms
+    [[guides/Value Bounds.md|Value Bounds]]
     """
     return _extreme(a, 0, "min", axis, out, keepdims, initial, where)
 
@@ -195,19 +199,30 @@ def matmul(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
     A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-    np.testing.assert_array_equal(np.asarray(pc.matmul(A, A)), np.asarray(A @ A))
-    C = pc.causal_matrix(100, seed=1)
-    P = C @ C                       # path counts, int8 (n - 2 = 98)
-    assert P.dtype == "int8"
+    print(pc.matmul(A, A))           # the same as A @ A
+    # [ [ 7. 10.]
+    #   [15. 22.]]
+    C = pc.causal_matrix([ [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], [0, 0, 0, 0] ])
+    P = C @ C                        # P[i, j]: the number of chains i < k < j
+    print(P)
+    # [ [0 0 1 2]
+    #   [0 0 0 1]
+    #   [0 0 0 0]
+    #   [0 0 0 0]]
+    # the smallest integer dtype that holds the counts
+    print(P.dtype)  # int8
 
     See Also
     --------
     dot : NumPy's dot
-    matrix_power : repeated products
+    vecdot : the conjugate dot product of two vectors
+    outer : the outer product of two vectors
+    matrix_power : an integer power by repeated squaring
+    multiply : the element-wise product
+    materialize : compute a lazy result and store it
     [[guides/Lazy Evaluation.md|Lazy Evaluation]]
     """
     # The one debug line for a product (the `@` operator has no Python layer:
@@ -250,14 +265,18 @@ def dot(a: Any, b: Any) -> Any:
     import pycauset as pc
 
     v = pc.vector([1.0, 2.0, 3.0])
-    assert pc.dot(v, v) == 14.0
+    # the inner product
+    print(pc.dot(v, v))  # 14.0
     A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-    assert pc.dot(A, pc.vector([1.0, 1.0])).shape == (2,)
+    # matrix times vector
+    print(pc.dot(A, pc.vector([1.0, 1.0])))  # [3. 7.]
 
     See Also
     --------
     matmul : the matrix product
-    vecdot : the conjugate dot product
+    vecdot : the conjugate dot product of two vectors
+    outer : the outer product of two vectors
+    cross : the cross product of two 3-vectors
     """
     native_vector_base = _native.VectorBase
     a_is_vector = native_vector_base is not None and isinstance(a, native_vector_base)
@@ -314,13 +333,24 @@ def add(a: Any, b: Any) -> Any:
     import numpy as np
     import pycauset as pc
 
-    A = pc.matrix(np.arange(6.0).reshape(2, 3))
-    out = pc.add(A, np.ones(3) * 2)
-    np.testing.assert_allclose(np.asarray(out), np.add(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+    A = pc.matrix([ [1.0, 2.0, 3.0], [4.0, 5.0, 6.0] ])
+    print(pc.add(A, 10))                        # a scalar
+    # [ [11. 12. 13.]
+    #   [14. 15. 16.]]
+    print(pc.add(A, np.array([1.0, 0.0, -1.0])))  # a row, broadcast over the rows
+    # [ [2. 2. 2.]
+    #   [5. 5. 5.]]
+    print(pc.add(A, A) == A + A)                # the function form of `+`
+    # [ [1 1 1]
+    #   [1 1 1]]
 
     See Also
     --------
-    matmul : the matrix product
+    subtract : element-wise difference
+    multiply : element-wise product
+    divide : element-wise quotient
+    matmul : the matrix product, not element-wise
+    [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
     return _ops.elementwise(lambda x, y: x + y, a, b, "add", deps=_OPS_DEPS)
 
@@ -357,16 +387,23 @@ def subtract(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    A = pc.matrix(np.arange(6.0).reshape(2, 3))
-    out = pc.subtract(A, np.ones(3) * 2)
-    np.testing.assert_allclose(np.asarray(out), np.subtract(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+    C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+    D = pc.subtract(C, C.T)          # C - C.T: +1 above the diagonal, -1 below
+    print(D)
+    # [ [ 0  1  1]
+    #   [-1  0  1]
+    #   [-1 -1  0]]
+    # bool - bool is int8 here (NumPy refuses bool subtraction)
+    print(D.dtype)  # int8
 
     See Also
     --------
-    matmul : the matrix product
+    add : element-wise sum
+    multiply : element-wise product
+    divide : element-wise quotient
+    [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
     return _ops.elementwise(lambda x, y: x - y, a, b, "subtract", deps=_OPS_DEPS)
 
@@ -403,16 +440,26 @@ def multiply(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    A = pc.matrix(np.arange(6.0).reshape(2, 3))
-    out = pc.multiply(A, np.ones(3) * 2)
-    np.testing.assert_allclose(np.asarray(out), np.multiply(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+    A = pc.matrix([ [1, 2], [3, 4] ])
+    print(pc.multiply(A, A))         # element by element, not the matrix product
+    # [ [ 1  4]
+    #   [ 9 16]]
+    print(A @ A)                     # the matrix product, for comparison
+    # [ [ 7 10]
+    #   [15 22]]
+    S = pc.symmetric([ [1.0, 2.0], [2.0, 3.0] ])
+    # the structure is kept
+    print(type(pc.multiply(S, S)).__name__)  # SymmetricMatrix
 
     See Also
     --------
-    matmul : the matrix product
+    add : element-wise sum
+    subtract : element-wise difference
+    divide : element-wise quotient
+    matmul : the matrix product, not element-wise
+    [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
     return _ops.elementwise(lambda x, y: x * y, a, b, "multiply", deps=_OPS_DEPS)
 
@@ -449,16 +496,20 @@ def divide(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    A = pc.matrix(np.arange(6.0).reshape(2, 3))
-    out = pc.divide(A, np.ones(3) * 2)
-    np.testing.assert_allclose(np.asarray(out), np.divide(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+    A = pc.matrix([ [1, 2], [3, 4] ])
+    print(pc.divide(A, 2))           # integers divide to float64, as in NumPy
+    # [ [0.5 1. ]
+    #   [1.5 2. ]]
+    print(pc.divide(A, 2).dtype)  # float64
 
     See Also
     --------
-    matmul : the matrix product
+    add : element-wise sum
+    subtract : element-wise difference
+    multiply : element-wise product
+    [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
     return _ops.elementwise(lambda x, y: x / y, a, b, "divide", deps=_OPS_DEPS)
 
@@ -500,13 +551,19 @@ def norm(x: Any, ord: Any = None) -> float:
     import pycauset as pc
 
     v = pc.vector([3.0, 4.0])
-    assert pc.norm(v) == 5.0 and pc.norm(v, 1) == 7.0
-    A = pc.matrix([ [3.0, 4.0], [0.0, 0.0] ])
-    assert pc.norm(A) == 5.0 and pc.norm(A, 1) == 4.0
+    print(pc.norm(v), pc.norm(v, 1), pc.norm(v, float("inf")))  # 5.0 7.0 4.0
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    # Frobenius
+    print(pc.norm(A))  # 5.477225575051661
+    # the largest singular value
+    print(pc.norm(A, 2))  # 5.464985704219042
 
     See Also
     --------
-    sum : the sum of the elements
+    cond : the condition number
+    svdvals : the singular values only
+    vecdot : the conjugate dot product of two vectors
+    sum : the sum of all elements, or along an axis
     """
 
     return _ops.norm(x, ord=ord, deps=_OPS_DEPS)  # traced (last_io_trace), every ord
@@ -566,16 +623,23 @@ def sum(x: Any, axis: int | None = None) -> Any:
     --------
     import pycauset as pc
 
-    assert pc.sum(pc.vector([1, 2, 3])) == 6
     A = pc.matrix([ [1, 2], [3, 4] ])
-    assert list(pc.sum(A, axis=0)) == [4, 6]
-    C = pc.causal_matrix(50, seed=2)
-    assert list(pc.sum(C, axis=1))[0] == sum(C[0, j] for j in range(50))  # element 0's future
+    # every element
+    print(pc.sum(A))  # 10
+    # each column
+    print(pc.sum(A, axis=0))  # [4 6]
+    # each row (the method)
+    print(A.sum(axis=1))  # [3 7]
+    C = pc.causet(1000, seed=1).C
+    # the number of relations of a causal set
+    print(pc.sum(C))  # 248886
 
     See Also
     --------
-    norm : norms
     max : the largest element
+    min : the smallest element
+    trace : the sum of the diagonal
+    norm : vector and matrix norms
     """
     a = _ops._import_operand(x, deps=_OPS_DEPS)
     if axis is None:
@@ -672,12 +736,15 @@ def materialize(a: Any) -> Any:
     import pycauset as pc
 
     C = pc.causal_matrix(100, seed=1)
-    D = C - C.T             # lazy: read from C's bits
-    E = pc.materialize(D)   # the same values, stored
-    assert not E.is_lazy
+    D = C - C.T                      # lazy: read from C's bits when needed
+    print(D.is_lazy)  # True
+    E = pc.materialize(D)            # the same values, now stored
+    print(E.is_lazy, (E == D).all())  # False True
 
     See Also
     --------
+    matmul : the matrix product
+    save : write a .pycauset file
     [[guides/Lazy Evaluation.md|Lazy Evaluation]]
     """
     return _native.materialize(_ops._import_operand(a, deps=_OPS_DEPS))
@@ -722,7 +789,11 @@ def compute_k(matrix: Any, a: float):
 
     See Also
     --------
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
     inv : the matrix inverse
+    solve_triangular : one triangular solve
+    causal_matrix : a bit-packed strictly upper triangular matrix
+    [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
     return _ops.compute_k(matrix, a, deps=_OPS_DEPS)
 
@@ -751,16 +822,22 @@ def bitwise_not(a: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
-    np.testing.assert_array_equal(np.asarray(pc.bitwise_not(C)), np.invert(np.asarray(C)))
+    C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+    print(pc.bitwise_not(C))         # ~C: every pair that is not a relation (the diagonal included)
+    # [ [1 0 0]
+    #   [1 1 0]
+    #   [1 1 1]]
+    # integers: ~x == -x - 1
+    print(pc.bitwise_not(pc.matrix([ [0, 5] ])))  # [ [-1 -6]]
 
     See Also
     --------
-    invert : NumPy's name
-    bitwise_and : AND
+    invert : element-wise NOT, NumPy's name
+    bitwise_and : element-wise AND
+    bitwise_or : element-wise OR
+    bitwise_xor : element-wise XOR
     """
     return _ops.bitwise_not(a, deps=_OPS_DEPS)
 
@@ -795,17 +872,22 @@ def bitwise_and(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    expected = np.bitwise_and(np.asarray(a), np.asarray(b))
-    np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_and(a, b))      # a & b
+    # [ [1 0]
+    #   [0 0]]
+    # integers: bit by bit
+    print(pc.bitwise_and(pc.matrix([ [12, 10] ]), 6))  # [ [4 2]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_or : element-wise OR
+    bitwise_xor : element-wise XOR
+    bitwise_nand : element-wise NAND
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_and(a, b, deps=_OPS_DEPS)
 
@@ -840,17 +922,21 @@ def bitwise_or(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    expected = np.bitwise_or(np.asarray(a), np.asarray(b))
-    np.testing.assert_array_equal(np.asarray(pc.bitwise_or(a, b)), expected)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_or(a, b))       # a | b
+    # [ [1 1]
+    #   [1 0]]
+    print(pc.bitwise_or(pc.matrix([ [12, 10] ]), 6))  # [ [14 14]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_and : element-wise AND
+    bitwise_xor : element-wise XOR
+    bitwise_nor : element-wise NOR
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_or(a, b, deps=_OPS_DEPS)
 
@@ -883,17 +969,21 @@ def bitwise_xor(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    expected = np.bitwise_xor(np.asarray(a), np.asarray(b))
-    np.testing.assert_array_equal(np.asarray(pc.bitwise_xor(a, b)), expected)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_xor(a, b))      # a ^ b
+    # [ [0 1]
+    #   [1 0]]
+    print(pc.bitwise_xor(pc.matrix([ [12, 10] ]), 6))  # [ [10 12]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_and : element-wise AND
+    bitwise_or : element-wise OR
+    bitwise_xnor : element-wise XNOR
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_xor(a, b, deps=_OPS_DEPS)
 
@@ -926,16 +1016,22 @@ def bitwise_nand(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    assert pc.bitwise_nand(a, b).shape == (2, 2)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_nand(a, b))     # ~(a & b), one pass
+    # [ [0 1]
+    #   [1 1]]
+    # integers: two's complement
+    print(pc.bitwise_nand(pc.matrix([ [12, 10] ]), 6))  # [ [-5 -3]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_and : element-wise AND
+    bitwise_nor : element-wise NOR
+    bitwise_xnor : element-wise XNOR
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_nand(a, b, deps=_OPS_DEPS)
 
@@ -968,16 +1064,21 @@ def bitwise_nor(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    assert pc.bitwise_nor(a, b).shape == (2, 2)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_nor(a, b))      # ~(a | b), one pass
+    # [ [0 0]
+    #   [0 1]]
+    print(pc.bitwise_nor(pc.matrix([ [12, 10] ]), 6))  # [ [-15 -15]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_or : element-wise OR
+    bitwise_nand : element-wise NAND
+    bitwise_xnor : element-wise XNOR
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_nor(a, b, deps=_OPS_DEPS)
 
@@ -1010,16 +1111,21 @@ def bitwise_xnor(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-    b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-    assert pc.bitwise_xnor(a, b).shape == (2, 2)
+    a = pc.matrix([ [True, True], [False, False] ])
+    b = pc.matrix([ [True, False], [True, False] ])
+    print(pc.bitwise_xnor(a, b))     # ~(a ^ b): True where a and b agree
+    # [ [1 0]
+    #   [0 1]]
+    print(pc.bitwise_xnor(pc.matrix([ [12, 10] ]), 6))  # [ [-11 -13]]
 
     See Also
     --------
-    bitwise_not : NOT
+    bitwise_xor : element-wise XOR
+    bitwise_nand : element-wise NAND
+    bitwise_nor : element-wise NOR
+    bitwise_not : element-wise NOT
     """
     return _ops.bitwise_xnor(a, b, deps=_OPS_DEPS)
 
@@ -1055,17 +1161,28 @@ def inv(a: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
     A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
-    np.testing.assert_allclose(np.asarray(pc.inv(A)), [ [0.6, -0.7], [-0.2, 0.4] ])
-    assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
+    print(pc.inv(A))
+    # [ [ 0.6 -0.7]
+    #   [-0.2  0.4]]
+    # the identity, to rounding
+    print(pc.norm(pc.inv(A) @ A - pc.identity(2)) < 1e-12)  # True
+    D = pc.inv(pc.diag([2.0, 4.0]))  # the inverse of a diagonal matrix stays diagonal
+    print(type(D).__name__)  # DiagonalMatrix
+    print(D)
+    # [ [0.5  0.  ]
+    #   [0.   0.25]]
 
     See Also
     --------
     solve : a linear system (cheaper than inv(a) @ b)
-    pinv : the pseudoinverse
+    pinv : the Moore-Penrose pseudoinverse
+    det : the determinant
+    matrix_power : an integer power by repeated squaring
+    invert : element-wise NOT, not the inverse
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     if _debug_enabled():
         _debug(f"inv {_matrix_desc(a)}")
@@ -1104,8 +1221,9 @@ def invert(a: Any) -> Any:
 
     See Also
     --------
-    bitwise_not : the same function
-    bitwise_and : AND
+    bitwise_not : element-wise NOT
+    bitwise_and : element-wise AND
+    inv : the matrix inverse (not element-wise)
     """
     return _ops.bitwise_not(a, deps=_OPS_DEPS)
 
@@ -1133,18 +1251,21 @@ def lstsq(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
-    b = np.array([1.0, 2.0, 2.0])
-    x = pc.lstsq(pc.matrix(a), pc.vector(b))
-    np.testing.assert_allclose(np.asarray(x), np.linalg.lstsq(a, b, rcond=None)[0])
+    # fit y = c0 + c1 t through (0, 1), (1, 2), (2, 2)
+    A = pc.matrix([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
+    y = pc.vector([1.0, 2.0, 2.0])
+    # the intercept and the slope
+    print(pc.lstsq(A, y))  # [1.16666667 0.5       ]
 
     See Also
     --------
-    solve : a square system
-    pinv : the pseudoinverse
+    solve : the solution of a @ x = b
+    pinv : the Moore-Penrose pseudoinverse
+    qr : the QR decomposition
+    svd : the singular value decomposition
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.lstsq(a, b, deps=_OPS_DEPS)
 
@@ -1175,15 +1296,18 @@ def slogdet(a: Any) -> tuple[float, float]:
 
     Examples
     --------
-    import math
     import pycauset as pc
 
     sign, logdet = pc.slogdet(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]))
-    assert sign == -1.0 and abs(logdet - math.log(2.0)) < 1e-12
+    # det = -2: sign -1, log 2
+    print(sign, logdet)  # -1.0 0.6931471805599455
+    big = pc.diag([10.0] * 400)      # det = 10^400 overflows a float
+    print(pc.det(big), pc.slogdet(big))  # inf (1.0, 921.0340371976151)
 
     See Also
     --------
-    determinant : the determinant itself
+    det : the determinant
+    lu : the LU decomposition with pivoting
     """
     return _ops.slogdet(a, deps=_OPS_DEPS)
 
@@ -1217,12 +1341,16 @@ def cond(a: Any, p: Any = None) -> float:
     --------
     import pycauset as pc
 
-    assert pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])) == 2.0
+    print(pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])))  # 2.0
+    # nearly singular: large
+    print(pc.cond(pc.matrix([ [1.0, 1.0], [1.0, 1.0001] ])))  # 40002.00007491187
 
     See Also
     --------
-    norm : the norms
-    svdvals : the singular values
+    norm : vector and matrix norms
+    svdvals : the singular values only
+    matrix_rank : the numerical rank
+    inv : the matrix inverse
     """
     return _ops.cond(a, deps=_OPS_DEPS, p=p)
 
@@ -1312,16 +1440,25 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     --------
     import pycauset as pc
 
-    w, v = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))
-    assert list(w) == [1.0, 3.0]
-
+    S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])
+    w, v = pc.eigh(S)
+    # ascending, as NumPy
+    print(w)  # [1. 3.]
+    print(v)                         # the eigenvectors are the columns
+    # [ [-0.70710678  0.70710678]
+    #   [ 0.70710678  0.70710678]]
     iD = pc.pauli_jordan(pc.causet(2000, seed=1))
-    w, v = pc.eigh(iD, k=4)            # the 4 largest |eigenvalues| and their eigenvectors
+    w, v = pc.eigh(iD, k=4)          # the 4 eigenvalues of largest magnitude, and their vectors
+    print(w.shape, v.shape)  # (4,) (2000, 4)
 
     See Also
     --------
-    eigvalsh : the eigenvalues only
-    eig : general matrices
+    eigvalsh : eigenvalues of a symmetric or Hermitian matrix
+    eig : eigenpairs of a general matrix
+    eig_skew : the k largest eigenpairs of a skew-symmetric matrix
+    svd : the singular value decomposition
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.eigh(a, k, m, tol, deps=_OPS_DEPS)
 
@@ -1376,13 +1513,19 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     --------
     import pycauset as pc
 
-    assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))) == [1.0, 3.0]
-    assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]), k=1)) == [3.0]
+    S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])
+    # the whole spectrum, ascending
+    print(pc.eigvalsh(S))  # [1. 3.]
+    # only the one of largest magnitude
+    print(pc.eigvalsh(S, k=1))  # [3.]
 
     See Also
     --------
-    eigh : with the eigenvectors
-    eig : general matrices
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    eigvals : eigenvalues of a general matrix
+    eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
+    svdvals : the singular values only
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.eigvalsh(a, k, m, tol, deps=_OPS_DEPS)
 
@@ -1390,8 +1533,9 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
 def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:
     """The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
-    `a` is read only through matrix-vector products, so it is never copied or materialized: any
-    structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
+    `a` is read only through matrix-vector products, so it is never copied (a pending product
+    `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
+    lazy closures such as `C - C.T` read C's bits.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
     MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -1502,8 +1646,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
 
     See Also
     --------
-    eigvals_skew : all eigenvalues of a skew-symmetric matrix, in +-i pairs
-    eigvalsh : all eigenvalues of a symmetric matrix
+    eigvals : eigenvalues of a general matrix
+    eigvalsh : eigenvalues of a symmetric or Hermitian matrix
+    eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
 
     return _ops.eigvals_arnoldi(a, k, m, tol, deps=_OPS_DEPS)
@@ -1546,7 +1692,10 @@ def solve_triangular(a: Any, b: Any) -> Any:
 
     See Also
     --------
-    solve : any square system
+    solve : the solution of a @ x = b
+    inv : the matrix inverse
+    lu : the LU decomposition with pivoting
+    cholesky : the Cholesky factor
     """
     return _ops.solve_triangular(a, b, deps=_OPS_DEPS)
 
@@ -1582,16 +1731,19 @@ def pinv(a: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [1.0, 2.0], [2.0, 4.0], [0.0, 1.0] ])
-    np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
+    A = pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])   # singular: inv would raise
+    print(pc.pinv(A))
+    # [ [1. 0.]
+    #   [0. 0.]]
 
     See Also
     --------
-    lstsq : least squares
-    inv : the inverse
+    inv : the matrix inverse
+    lstsq : the least-squares solution
+    svd : the singular value decomposition
+    matrix_rank : the numerical rank
     """
     return _ops.pinv(a, deps=_OPS_DEPS)
 
@@ -1677,17 +1829,21 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [2.0, 1.0], [0.0, 3.0] ])
-    w, v = pc.eig(pc.matrix(a))
-    np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
+    A = pc.matrix([ [2.0, 1.0], [0.0, 3.0] ])
+    w, v = pc.eig(A)
+    # complex, as NumPy's eig of a real matrix may be
+    print(w)  # [2.+0.j 3.+0.j]
+    # zero: v[:, i] belongs to w[i]
+    print(A @ v[:, 1] - v[:, 1] * w[1])  # [0.+0.j 0.+0.j]
 
     See Also
     --------
-    eigvals : the eigenvalues only
-    eigh : symmetric / Hermitian
+    eigvals : eigenvalues of a general matrix
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    eig_skew : the k largest eigenpairs of a skew-symmetric matrix
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.eig(a, k, m, tol, deps=_OPS_DEPS)
 
@@ -1748,13 +1904,16 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     --------
     import pycauset as pc
 
-    w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
-    assert sorted(x.real for x in w) == [2.0, 3.0]
+    R = pc.matrix([ [0.0, -1.0], [1.0, 0.0] ])   # a rotation by 90 degrees
+    # +i and -i
+    print(pc.eigvals(R))  # [0.+1.j 0.-1.j]
 
     See Also
     --------
-    eig : with the eigenvectors
-    eigvalsh : symmetric / Hermitian
+    eig : eigenpairs of a general matrix
+    eigvalsh : eigenvalues of a symmetric or Hermitian matrix
+    eigvals_arnoldi : the k largest eigenvalues by a Krylov method
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.eigvals(a, k, m, tol, deps=_OPS_DEPS)
 
@@ -1807,8 +1966,11 @@ def eigvals_skew(a: Any, k: int) -> Any:
 
     See Also
     --------
-    eig_skew : with the eigenvectors
-    eigvals_arnoldi : the iterative solver
+    eig_skew : the k largest eigenpairs of a skew-symmetric matrix
+    eigvalsh : eigenvalues of a symmetric or Hermitian matrix
+    eigvals_arnoldi : the k largest eigenvalues by a Krylov method
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
+    [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
 
     return _ops.eigvals_skew(a, k, deps=_OPS_DEPS)
@@ -1867,7 +2029,10 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
 
     See Also
     --------
-    eigvals_skew : the eigenvalues only
+    eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
+    [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
 
     return _ops.eig_skew(a, k, deps=_OPS_DEPS)
@@ -1895,12 +2060,15 @@ def trace(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) == 5.0
+    print(pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])))  # 5.0
+    # read from the structure, no elements stored
+    print(pc.trace(pc.identity(1000)))  # 1000.0
 
     See Also
     --------
-    diagonal : the diagonal itself
-    determinant : the determinant
+    diagonal : the diagonal of a matrix as a vector
+    sum : the sum of all elements, or along an axis
+    det : the determinant
     """
     return _ops.trace(a, deps=_OPS_DEPS)
 
@@ -1930,16 +2098,23 @@ def cholesky(a: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [4.0, 2.0], [2.0, 3.0] ])
-    L = np.asarray(pc.cholesky(pc.matrix(a)))
-    np.testing.assert_allclose(L @ L.T, a)
+    A = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
+    L = pc.cholesky(A)
+    print(L)                         # lower triangular
+    # [ [2.         0.        ]
+    #   [1.         1.41421356]]
+    print(L @ L.T)                   # A again
+    # [ [4. 2.]
+    #   [2. 3.]]
 
     See Also
     --------
-    eigh : symmetric eigenproblems
+    lu : the LU decomposition with pivoting
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    solve : the solution of a @ x = b
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.cholesky(a, deps=_OPS_DEPS)
 
@@ -1977,16 +2152,22 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
-    Q, R = pc.qr(pc.matrix(a))
-    np.testing.assert_allclose(np.asarray(Q) @ np.asarray(R), a)
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    Q, R = pc.qr(A)
+    print(R)                         # upper triangular
+    # [ [-3.16227766 -4.42718872]
+    #   [ 0.         -0.63245553]]
+    # Q has orthonormal columns
+    print(pc.norm(Q.T @ Q - pc.identity(2)) < 1e-12)  # True
 
     See Also
     --------
-    lu : the LU decomposition
+    lu : the LU decomposition with pivoting
+    lstsq : the least-squares solution
+    svd : the singular value decomposition
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.qr(a, mode=mode, deps=_OPS_DEPS)
 
@@ -2021,17 +2202,22 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.arange(6.0).reshape(2, 3)
-    U, S, Vh = pc.svd(pc.matrix(a), full_matrices=False)
-    np.testing.assert_allclose(np.asarray(U) @ np.diag(np.asarray(S)) @ np.asarray(Vh), a, atol=1e-12)
+    A = pc.matrix([ [3.0, 0.0], [4.0, 5.0] ])
+    U, S, Vh = pc.svd(A)
+    # descending
+    print(S)  # [6.70820393 2.23606798]
+    # A again, to rounding
+    print(pc.norm(U @ pc.diag(S) @ Vh - A) < 1e-12)  # True
 
     See Also
     --------
     svdvals : the singular values only
-    pinv : the pseudoinverse
+    pinv : the Moore-Penrose pseudoinverse
+    matrix_rank : the numerical rank
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv, deps=_OPS_DEPS)
 
@@ -2058,17 +2244,31 @@ def lu(a: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
-    P, L, U = pc.lu(pc.matrix(a))
-    np.testing.assert_allclose(np.asarray(P) @ np.asarray(L) @ np.asarray(U), a)
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    P, L, U = pc.lu(A)
+    print(P)                         # the rows were swapped (partial pivoting)
+    # [ [0. 1.]
+    #   [1. 0.]]
+    print(L)
+    # [ [1.         0.        ]
+    #   [0.33333333 1.        ]]
+    print(U)
+    # [ [3.         4.        ]
+    #   [0.         0.66666667]]
+    print(P @ L @ U)                 # A again
+    # [ [1. 2.]
+    #   [3. 4.]]
 
     See Also
     --------
-    solve : a linear system
+    solve : the solution of a @ x = b
+    det : the determinant
+    slogdet : sign and log of the determinant (no overflow)
     qr : the QR decomposition
+    cholesky : the Cholesky factor
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.lu(a, deps=_OPS_DEPS)
 
@@ -2106,17 +2306,27 @@ def solve(a: Any, b: Any) -> Any:
 
     Examples
     --------
-    import numpy as np
     import pycauset as pc
 
-    A = pc.matrix(((4.0, 1.0), (2.0, 3.0)))
-    x = pc.solve(A, pc.vector((1.0, 0.0)))
-    np.testing.assert_allclose(np.asarray(A) @ np.asarray(x), [1.0, 0.0], atol=1e-12)
+    A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
+    b = pc.vector([1.0, 2.0])
+    x = pc.solve(A, b)
+    print(x)  # [0.1 0.6]
+    # b again
+    print(A @ x)  # [1. 2.]
+    B = pc.matrix([ [1.0, 0.0], [0.0, 1.0] ])
+    print(pc.solve(A, B))            # several right-hand sides: here the inverse
+    # [ [ 0.3 -0.1]
+    #   [-0.2  0.4]]
 
     See Also
     --------
-    solve_triangular : a triangular system
-    lstsq : least squares
+    solve_triangular : one triangular solve
+    lstsq : the least-squares solution
+    inv : the inverse (solve is cheaper than inv(a) @ b)
+    lu : the LU decomposition with pivoting
+    cholesky : the Cholesky factor
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     if _debug_enabled():
         _debug(f"solve {_matrix_desc(a)} with RHS {_matrix_desc(b)}")
@@ -2151,12 +2361,21 @@ def determinant(a: Any) -> Any:
     --------
     import pycauset as pc
 
-    assert abs(pc.determinant(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) + 2.0) < 1e-12
+    A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
+    # det and determinant are one function
+    print(pc.det(A))  # 10.0
+    # a diagonal matrix: the product of the diagonal
+    print(pc.det(pc.diag([2.0, 3.0, 4.0])))  # 24.0
+    # integer input gives a float, as in NumPy
+    print(pc.det(pc.matrix([ [1, 2], [3, 4] ])))  # -2.0
 
     See Also
     --------
-    slogdet : without overflow
-    trace : the trace
+    slogdet : sign and log of the determinant (no overflow)
+    lu : the LU decomposition with pivoting
+    inv : the matrix inverse
+    trace : the sum of the diagonal
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.determinant(a, deps=_OPS_DEPS)
 
@@ -2187,8 +2406,10 @@ def svdvals(a: Any) -> Any:
 
     See Also
     --------
-    svd : the decomposition
-    matrix_rank : the rank
+    svd : the singular value decomposition
+    norm : vector and matrix norms
+    cond : the condition number
+    matrix_rank : the numerical rank
     """
     return _ops.svdvals(a, deps=_OPS_DEPS)
 
@@ -2219,11 +2440,17 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
     --------
     import pycauset as pc
 
-    assert pc.matrix_rank(pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])) == 1
+    A = pc.matrix([ [1.0, 2.0], [2.0, 4.0] ])   # the second row is twice the first
+    print(pc.matrix_rank(A))  # 1
+    # rank is another name for it
+    print(pc.rank(pc.identity(5)))  # 5
 
     See Also
     --------
-    svdvals : the singular values
+    svdvals : the singular values only
+    pinv : the Moore-Penrose pseudoinverse
+    cond : the condition number
+    svd : the singular value decomposition
     """
     return _ops.matrix_rank(a, tol=tol, deps=_OPS_DEPS)
 
@@ -2284,8 +2511,9 @@ def matrix_power(a: Any, n: int) -> Any:
 
     See Also
     --------
-    matmul : one product
-    inv : the inverse
+    matmul : the matrix product
+    inv : the matrix inverse
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
     return _ops.matrix_power(a, n, deps=_OPS_DEPS)
 
@@ -2317,12 +2545,15 @@ def outer(a: Any, b: Any) -> Any:
     --------
     import pycauset as pc
 
-    M = pc.outer(pc.vector([1.0, 2.0]), pc.vector([3.0, 4.0]))
-    assert M[1, 1] == 8.0
+    print(pc.outer(pc.vector([1.0, 2.0]), pc.vector([3.0, 4.0, 5.0])))
+    # [ [ 3.  4.  5.]
+    #   [ 6.  8. 10.]]
 
     See Also
     --------
-    vecdot : the inner product
+    dot : NumPy's dot
+    matmul : the matrix product
+    cross : the cross product of two 3-vectors
     """
     return _ops.outer(a, b, deps=_OPS_DEPS)
 
@@ -2360,7 +2591,9 @@ def cross(a: Any, b: Any) -> Any:
 
     See Also
     --------
-    outer : the outer product
+    vecdot : the conjugate dot product of two vectors
+    outer : the outer product of two vectors
+    dot : NumPy's dot
     """
     return _ops.cross(a, b, deps=_OPS_DEPS)
 
@@ -2392,7 +2625,10 @@ def vecdot(a: Any, b: Any) -> Any:
 
     See Also
     --------
-    dot : without conjugation
+    dot : NumPy's dot
+    norm : vector and matrix norms
+    outer : the outer product of two vectors
+    cross : the cross product of two 3-vectors
     """
     return _ops.vecdot(a, b, deps=_OPS_DEPS)
 

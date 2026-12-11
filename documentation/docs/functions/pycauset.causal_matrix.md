@@ -39,4 +39,9 @@ assert D[0, 2] and not D[2, 0]
 
 ## See also
 
-* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set (sprinkled, with coordinates)
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set, sprinkled or from a causal matrix
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: C @ C counts the chains of length 2
+* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: element-wise AND
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis
+* [[docs/functions/pycauset.compute_k.md|pycauset.compute_k]]: K = C (aI + C)^-1 without forming the inverse
+* [[guides/Causal Sets.md|Causal Sets]]

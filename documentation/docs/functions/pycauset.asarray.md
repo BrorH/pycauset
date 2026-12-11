@@ -44,5 +44,7 @@ assert pc.asarray(M) is M
 
 ## See also
 
-* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: from data
-* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: back to NumPy
+* [[docs/functions/pycauset.array.md|pycauset.array]]: the general constructor, with placement keywords
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: a NumPy array with the same values
+* [[guides/Numpy Integration.md|Numpy Integration]]

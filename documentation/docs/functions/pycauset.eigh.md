@@ -76,14 +76,23 @@ rounding level of the largest one instead.
 ```python
 import pycauset as pc
 
-w, v = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))
-assert list(w) == [1.0, 3.0]
-
+S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])
+w, v = pc.eigh(S)
+# ascending, as NumPy
+print(w)  # [1. 3.]
+print(v)                         # the eigenvectors are the columns
+# [ [-0.70710678  0.70710678]
+#   [ 0.70710678  0.70710678]]
 iD = pc.pauli_jordan(pc.causet(2000, seed=1))
-w, v = pc.eigh(iD, k=4)            # the 4 largest |eigenvalues| and their eigenvectors
+w, v = pc.eigh(iD, k=4)          # the 4 eigenvalues of largest magnitude, and their vectors
+print(w.shape, v.shape)  # (4,) (2000, 4)
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: the eigenvalues only
-* [[docs/functions/pycauset.eig.md|pycauset.eig]]: general matrices
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eig.md|pycauset.eig]]: eigenpairs of a general matrix
+* [[docs/functions/pycauset.eig_skew.md|pycauset.eig_skew]]: the k largest eigenpairs of a skew-symmetric matrix
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

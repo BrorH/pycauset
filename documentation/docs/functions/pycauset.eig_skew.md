@@ -54,4 +54,7 @@ np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), ato
 
 ## See also
 
-* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the eigenvalues only
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
+* [[guides/Pauli-Jordan.md|Pauli-Jordan]]

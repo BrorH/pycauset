@@ -36,10 +36,17 @@ symmetric). A complex symmetric matrix is not Hermitian (see `hermitian`).
 import pycauset as pc
 
 S = pc.symmetric([ [2, 1], [1, 5] ])
-assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
+print(type(S).__name__, S.dtype)  # SymmetricMatrix int32
+S[0, 1] = 7                      # writes both (0, 1) and (1, 0)
+print(S)
+# [ [2 7]
+#   [7 5]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]: A = -A.T
-* [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]: A = A.conj().T
+* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]: an AntiSymmetricMatrix
+* [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]: a HermitianMatrix
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[guides/Matrix Guide.md|Matrix Guide]]

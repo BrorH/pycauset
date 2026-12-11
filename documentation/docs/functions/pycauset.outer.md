@@ -32,10 +32,13 @@ NumPy does. Integer results are exact (the dtype widens instead of wrapping).
 ```python
 import pycauset as pc
 
-M = pc.outer(pc.vector([1.0, 2.0]), pc.vector([3.0, 4.0]))
-assert M[1, 1] == 8.0
+print(pc.outer(pc.vector([1.0, 2.0]), pc.vector([3.0, 4.0, 5.0])))
+# [ [ 3.  4.  5.]
+#   [ 6.  8. 10.]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the inner product
+* [[docs/functions/pycauset.dot.md|pycauset.dot]]: NumPy's dot
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.cross.md|pycauset.cross]]: the cross product of two 3-vectors

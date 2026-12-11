@@ -35,15 +35,25 @@ in complex64, complex128 as is.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-A = pc.matrix(((4.0, 1.0), (2.0, 3.0)))
-x = pc.solve(A, pc.vector((1.0, 0.0)))
-np.testing.assert_allclose(np.asarray(A) @ np.asarray(x), [1.0, 0.0], atol=1e-12)
+A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
+b = pc.vector([1.0, 2.0])
+x = pc.solve(A, b)
+print(x)  # [0.1 0.6]
+# b again
+print(A @ x)  # [1. 2.]
+B = pc.matrix([ [1.0, 0.0], [0.0, 1.0] ])
+print(pc.solve(A, B))            # several right-hand sides: here the inverse
+# [ [ 0.3 -0.1]
+#   [-0.2  0.4]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: a triangular system
-* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: least squares
+* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: one triangular solve
+* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: the least-squares solution
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the inverse (solve is cheaper than inv(a) @ b)
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition with pivoting
+* [[docs/functions/pycauset.cholesky.md|pycauset.cholesky]]: the Cholesky factor
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

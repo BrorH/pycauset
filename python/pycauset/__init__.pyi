@@ -89,8 +89,12 @@ class MatrixBase:
 
         See Also
         --------
-        load : read it back
-        [[guides/Storage and Memory.md|Storage and Memory]]
+        load : open a .pycauset file
+        convert_file : convert between .pycauset, .npy and .npz
+        save_npy : export to a .npy file
+        materialize : compute a lazy result and store it
+        [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+        [[guides/The PyCauset File Format.md|The PyCauset File Format]]
 """
 
     def __add__(self, other: typing.Any) -> typing.Any:
@@ -421,8 +425,12 @@ class VectorBase:
 
         See Also
         --------
-        load : read it back
-        [[guides/Storage and Memory.md|Storage and Memory]]
+        load : open a .pycauset file
+        convert_file : convert between .pycauset, .npy and .npz
+        save_npy : export to a .npy file
+        materialize : compute a lazy result and store it
+        [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+        [[guides/The PyCauset File Format.md|The PyCauset File Format]]
 """
 
     def __add__(self, other: typing.Any) -> typing.Any:

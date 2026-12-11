@@ -37,5 +37,8 @@ assert pc.load_npy("a.npy").shape == (2, 3)
 
 ## See also
 
-* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: write one
-* [[docs/functions/pycauset.load_npz.md|pycauset.load_npz]]: from an archive
+* [[docs/functions/pycauset.load_npz.md|pycauset.load_npz]]: import an array of a .npz archive
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[docs/functions/pycauset.load.md|pycauset.load]]: open a .pycauset file
+* [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]: convert between .pycauset, .npy and .npz
+* [[guides/Numpy Integration.md|Numpy Integration]]

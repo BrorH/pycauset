@@ -37,14 +37,20 @@ in complex64, complex128 as is.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
-Q, R = pc.qr(pc.matrix(a))
-np.testing.assert_allclose(np.asarray(Q) @ np.asarray(R), a)
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+Q, R = pc.qr(A)
+print(R)                         # upper triangular
+# [ [-3.16227766 -4.42718872]
+#   [ 0.         -0.63245553]]
+# Q has orthonormal columns
+print(pc.norm(Q.T @ Q - pc.identity(2)) < 1e-12)  # True
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition with pivoting
+* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: the least-squares solution
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

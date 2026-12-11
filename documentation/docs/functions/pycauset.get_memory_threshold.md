@@ -25,4 +25,6 @@ assert pc.get_memory_threshold() > 0
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: change it
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: the size from which objects live in files
+* [[docs/functions/pycauset.get_memory_reserve.md|pycauset.get_memory_reserve]]: the current memory reserve
+* [[guides/Storage and Memory.md|Storage and Memory]]

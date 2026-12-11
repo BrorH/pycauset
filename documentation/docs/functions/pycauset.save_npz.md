@@ -35,5 +35,7 @@ assert np.load("v.npz")["v"].tolist() == [1.0, 2.0]
 
 ## See also
 
-* [[docs/functions/pycauset.load_npz.md|pycauset.load_npz]]: read one
-* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: a single-array file
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[docs/functions/pycauset.load_npz.md|pycauset.load_npz]]: import an array of a .npz archive
+* [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]: the size guard of NumPy exports
+* [[guides/Numpy Integration.md|Numpy Integration]]

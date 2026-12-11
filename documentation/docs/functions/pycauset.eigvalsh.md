@@ -42,11 +42,17 @@ vectors.
 ```python
 import pycauset as pc
 
-assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))) == [1.0, 3.0]
-assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]), k=1)) == [3.0]
+S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])
+# the whole spectrum, ascending
+print(pc.eigvalsh(S))  # [1. 3.]
+# only the one of largest magnitude
+print(pc.eigvalsh(S, k=1))  # [3.]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: with the eigenvectors
-* [[docs/functions/pycauset.eig.md|pycauset.eig]]: general matrices
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvals.md|pycauset.eigvals]]: eigenvalues of a general matrix
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

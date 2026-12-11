@@ -30,10 +30,14 @@ The condition number (NumPy's `linalg.cond`).
 ```python
 import pycauset as pc
 
-assert pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])) == 2.0
+print(pc.cond(pc.matrix([ [2.0, 0.0], [0.0, 1.0] ])))  # 2.0
+# nearly singular: large
+print(pc.cond(pc.matrix([ [1.0, 1.0], [1.0, 1.0001] ])))  # 40002.00007491187
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.norm.md|pycauset.norm]]: the norms
-* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
+* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the numerical rank
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse

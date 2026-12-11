@@ -27,5 +27,7 @@ pc.show(pc.causet(n=3000, seed=42))
 
 ## See also
 
-* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the figure without showing it
-* [[docs/functions/pycauset.plot.md|pycauset.plot]]: the Hasse diagram (a set built from a matrix), without showing it
+* [[docs/functions/pycauset.plot.md|pycauset.plot]]: a causal set's Hasse diagram
+* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the elements at their coordinates
+* [[docs/functions/pycauset.plot_hasse.md|pycauset.plot_hasse]]: the Hasse diagram
+* [[guides/Visualization.md|Visualization]]

@@ -31,9 +31,15 @@ The numerical rank: the number of singular values above `tol` (NumPy's `linalg.m
 ```python
 import pycauset as pc
 
-assert pc.matrix_rank(pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])) == 1
+A = pc.matrix([ [1.0, 2.0], [2.0, 4.0] ])   # the second row is twice the first
+print(pc.matrix_rank(A))  # 1
+# rank is another name for it
+print(pc.rank(pc.identity(5)))  # 5
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
+* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the Moore-Penrose pseudoinverse
+* [[docs/functions/pycauset.cond.md|pycauset.cond]]: the condition number
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition

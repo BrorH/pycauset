@@ -32,15 +32,20 @@ in complex64, complex128 as is.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.arange(6.0).reshape(2, 3)
-U, S, Vh = pc.svd(pc.matrix(a), full_matrices=False)
-np.testing.assert_allclose(np.asarray(U) @ np.diag(np.asarray(S)) @ np.asarray(Vh), a, atol=1e-12)
+A = pc.matrix([ [3.0, 0.0], [4.0, 5.0] ])
+U, S, Vh = pc.svd(A)
+# descending
+print(S)  # [6.70820393 2.23606798]
+# A again, to rounding
+print(pc.norm(U @ pc.diag(S) @ Vh - A) < 1e-12)  # True
 ```
 
 ## See also
 
 * [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
-* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the pseudoinverse
+* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the Moore-Penrose pseudoinverse
+* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the numerical rank
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

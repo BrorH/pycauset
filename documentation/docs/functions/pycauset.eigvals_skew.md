@@ -50,5 +50,8 @@ assert sorted(round(x.imag) for x in w) == [-2, 2]
 
 ## See also
 
-* [[docs/functions/pycauset.eig_skew.md|pycauset.eig_skew]]: with the eigenvectors
-* [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]]: the iterative solver
+* [[docs/functions/pycauset.eig_skew.md|pycauset.eig_skew]]: the k largest eigenpairs of a skew-symmetric matrix
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]]: the k largest eigenvalues by a Krylov method
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
+* [[guides/Pauli-Jordan.md|Pauli-Jordan]]

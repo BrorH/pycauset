@@ -36,15 +36,26 @@ and at most 64 MB) until the matrix changes.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
 A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
-np.testing.assert_allclose(np.asarray(pc.inv(A)), [ [0.6, -0.7], [-0.2, 0.4] ])
-assert type(pc.inv(pc.diag([2.0, 4.0]))).__name__ == "DiagonalMatrix"
+print(pc.inv(A))
+# [ [ 0.6 -0.7]
+#   [-0.2  0.4]]
+# the identity, to rounding
+print(pc.norm(pc.inv(A) @ A - pc.identity(2)) < 1e-12)  # True
+D = pc.inv(pc.diag([2.0, 4.0]))  # the inverse of a diagonal matrix stays diagonal
+print(type(D).__name__)  # DiagonalMatrix
+print(D)
+# [ [0.5  0.  ]
+#   [0.   0.25]]
 ```
 
 ## See also
 
 * [[docs/functions/pycauset.solve.md|pycauset.solve]]: a linear system (cheaper than inv(a) @ b)
-* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the pseudoinverse
+* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the Moore-Penrose pseudoinverse
+* [[docs/functions/pycauset.det.md|pycauset.det]]: the determinant
+* [[docs/functions/pycauset.matrix_power.md|pycauset.matrix_power]]: an integer power by repeated squaring
+* [[docs/functions/pycauset.invert.md|pycauset.invert]]: element-wise NOT, not the inverse
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

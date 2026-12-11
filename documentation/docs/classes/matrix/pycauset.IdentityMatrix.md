@@ -23,5 +23,17 @@ a later release. `I + 1` is dense.
 import pycauset as pc
 
 I = pc.IdentityMatrix(2, 3)
-assert I[1, 1] == 1.0 and I[1, 2] == 0.0
+print(I)
+# [ [1. 0. 0.]
+#   [0. 1. 0.]]
+J = 2 * pc.IdentityMatrix(3)      # still nothing stored: a factor
+print(type(J).__name__, J.scalar) # IdentityMatrix (2+0j)
+print(pc.trace(pc.IdentityMatrix(10**6)))   # 1000000.0, from the structure
 ```
+
+## See also
+
+* [[docs/functions/pycauset.identity.md|pycauset.identity]], [[docs/functions/pycauset.I.md|pycauset.I]]: the ways to make one
+* [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]]: a general diagonal
+* [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]]: a column of the identity
+* [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]

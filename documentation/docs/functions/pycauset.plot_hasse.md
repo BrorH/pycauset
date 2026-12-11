@@ -33,6 +33,8 @@ fig = pc.plot_hasse(pc.causet(n=200, seed=1))
 
 ## See also
 
-* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the set and open it
-* [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]: the keyword arguments
+* [[docs/functions/pycauset.plot.md|pycauset.plot]]: a causal set's Hasse diagram
+* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the elements at their coordinates
+* [[docs/functions/pycauset.plot_causal_matrix.md|pycauset.plot_causal_matrix]]: the causal matrix as a heatmap
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot and open in the browser
 * [[guides/Visualization.md|Visualization]]

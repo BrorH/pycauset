@@ -23,10 +23,19 @@ This module uses [Plotly](https://plotly.com/python/) for interactive plots (2D 
 ## Examples
 
 ```python
+import os
+import tempfile
 from pycauset import CausalSet
 from pycauset.vis import plot_embedding
 
 c = CausalSet(n=1000, seed=1)
 fig = plot_embedding(c)
-fig.write_html("embedding.html")  # or fig.show() to open it in the browser
+with tempfile.TemporaryDirectory() as d:
+    fig.write_html(os.path.join(d, "embedding.html"))   # or fig.show() to open it in the browser
 ```
+
+## See also
+
+* [[docs/functions/pycauset.plot.md|pycauset.plot]], [[docs/functions/pycauset.show.md|pycauset.show]]: the top-level names
+* [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: the same plots as methods
+* [[guides/Visualization.md|Visualization]]

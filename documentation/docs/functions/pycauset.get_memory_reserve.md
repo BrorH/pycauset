@@ -25,4 +25,6 @@ assert pc.get_memory_reserve() > 0
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: change it
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
+* [[docs/functions/pycauset.get_memory_threshold.md|pycauset.get_memory_threshold]]: the current memory threshold
+* [[guides/Storage and Memory.md|Storage and Memory]]

@@ -17,6 +17,15 @@ Element access, arithmetic, `fill`, `T` / `H`, `shape` and `dtype` are described
 import pycauset as pc
 
 v = pc.DenseVector(3, dtype="int64")
-v[0] = 2**62
-assert v.dtype == "int64" and v[0] == 2**62
+v[0] = 2**62                     # integers are exact
+print(v[0], v.dtype)             # 4611686018427387904 int64
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+print(A @ pc.vector([1.0, 1.0]))  # [3. 7.]
 ```
+
+## See also
+
+* [[docs/functions/pycauset.vector.md|pycauset.vector]], [[docs/functions/pycauset.zeros.md|zeros]]: the usual ways to make one
+* [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]]: indexing, arithmetic, views
+* [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]]: a basis vector, nothing stored
+* [[guides/Vector Guide.md|Vector Guide]]

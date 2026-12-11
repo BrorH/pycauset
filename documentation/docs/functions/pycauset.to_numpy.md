@@ -46,5 +46,7 @@ wide = pc.to_numpy(M, dtype=np.float64)
 
 ## See also
 
-* [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]: the size ceiling
-* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a file
+* [[docs/functions/pycauset.asarray.md|pycauset.asarray]]: the same, under NumPy's asarray name
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]: the size guard of NumPy exports
+* [[guides/Numpy Integration.md|Numpy Integration]]

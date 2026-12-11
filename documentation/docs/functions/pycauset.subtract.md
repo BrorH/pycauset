@@ -36,14 +36,21 @@ count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-A = pc.matrix(np.arange(6.0).reshape(2, 3))
-out = pc.subtract(A, np.ones(3) * 2)
-np.testing.assert_allclose(np.asarray(out), np.subtract(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+D = pc.subtract(C, C.T)          # C - C.T: +1 above the diagonal, -1 below
+print(D)
+# [ [ 0  1  1]
+#   [-1  0  1]
+#   [-1 -1  0]]
+# bool - bool is int8 here (NumPy refuses bool subtraction)
+print(D.dtype)  # int8
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.add.md|pycauset.add]]: element-wise sum
+* [[docs/functions/pycauset.multiply.md|pycauset.multiply]]: element-wise product
+* [[docs/functions/pycauset.divide.md|pycauset.divide]]: element-wise quotient
+* [[guides/Differences from NumPy.md|Differences from NumPy]]

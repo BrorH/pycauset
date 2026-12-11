@@ -9,7 +9,8 @@ import re
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-_PAGES = [ROOT / "README.md", *sorted((ROOT / "documentation" / "guides").glob("*.md")),
+_PAGES = [ROOT / "README.md", ROOT / "documentation" / "index.md",
+          *sorted((ROOT / "documentation" / "guides").rglob("*.md")),
           *sorted((ROOT / "documentation" / "docs").rglob("*.md"))]
 
 

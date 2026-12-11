@@ -34,11 +34,19 @@ diagonal as a vector (`diagonal(v, k)`).
 ```python
 import pycauset as pc
 
-D = pc.diag([1, 2, 3])                     # DiagonalMatrix, int32
-assert list(pc.diag(D)) == [1, 2, 3]
+D = pc.diag([1.0, 2.0, 3.0])     # a DiagonalMatrix: 3 stored values
+print(type(D).__name__)  # DiagonalMatrix
+print(D)
+# [ [1. 0. 0.]
+#   [0. 2. 0.]
+#   [0. 0. 3.]]
+# the diagonal of a matrix
+print(pc.diag(pc.matrix([ [1, 2], [3, 4] ])))  # [1 4]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: a matrix's diagonal
-* [[docs/functions/pycauset.identity.md|pycauset.identity]]: the identity
+* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: the diagonal of a matrix as a vector
+* [[docs/functions/pycauset.identity.md|pycauset.identity]]: an identity matrix (no stored elements)
+* [[docs/functions/pycauset.trace.md|pycauset.trace]]: the sum of the diagonal
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid

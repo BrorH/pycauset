@@ -31,13 +31,16 @@ in complex64, complex128 as is.
 ## Examples
 
 ```python
-import math
 import pycauset as pc
 
 sign, logdet = pc.slogdet(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]))
-assert sign == -1.0 and abs(logdet - math.log(2.0)) < 1e-12
+# det = -2: sign -1, log 2
+print(sign, logdet)  # -1.0 0.6931471805599455
+big = pc.diag([10.0] * 400)      # det = 10^400 overflows a float
+print(pc.det(big), pc.slogdet(big))  # inf (1.0, 921.0340371976151)
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.determinant.md|pycauset.determinant]]: the determinant itself
+* [[docs/functions/pycauset.det.md|pycauset.det]]: the determinant
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition with pivoting

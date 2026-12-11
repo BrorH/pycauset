@@ -35,11 +35,17 @@ precision (relative errors ~1e-7 to 1e-6; NumPy computes them in double and roun
 import pycauset as pc
 
 v = pc.vector([3.0, 4.0])
-assert pc.norm(v) == 5.0 and pc.norm(v, 1) == 7.0
-A = pc.matrix([ [3.0, 4.0], [0.0, 0.0] ])
-assert pc.norm(A) == 5.0 and pc.norm(A, 1) == 4.0
+print(pc.norm(v), pc.norm(v, 1), pc.norm(v, float("inf")))  # 5.0 7.0 4.0
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+# Frobenius
+print(pc.norm(A))  # 5.477225575051661
+# the largest singular value
+print(pc.norm(A, 2))  # 5.464985704219042
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of the elements
+* [[docs/functions/pycauset.cond.md|pycauset.cond]]: the condition number
+* [[docs/functions/pycauset.svdvals.md|pycauset.svdvals]]: the singular values only
+* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the conjugate dot product of two vectors
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis

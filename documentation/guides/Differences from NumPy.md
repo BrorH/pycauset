@@ -1,10 +1,21 @@
 # Differences from NumPy
 
-PyCauset follows NumPy: the same shapes, operators, broadcasting, result dtypes and
-linear-algebra conventions, and every operation is compared with NumPy for every dtype,
-structure and view. This page lists where it differs on purpose, and what NumPy has that
-PyCauset does not have (yet). The complete dtype rules are in [[internals/DType System|DType
-System]]. Every block runs as written.
+NumPy is PyCauset's reference. The same names, shapes, operators, broadcasting, result dtypes
+and linear-algebra conventions, and every operation is checked against NumPy cell by cell, for
+every dtype, structure class and view. Where PyCauset differs, it differs on purpose, and this
+page lists each case with the reason and the way back to NumPy's behaviour. The second half lists
+what NumPy has that PyCauset does not have (yet). Every code block on the page runs as written.
+
+The differences come from four choices:
+
+| choice | what you notice |
+|---|---|
+| small dtypes stay small | Python integers are `int32`; `float32` with `float64` stays `float32` (with a warning); 8 and 16-bit integer division gives `float32` |
+| integers never wrap | an integer result widens when its values need it, so its dtype can depend on the values ([[guides/Value Bounds|Value Bounds]]) |
+| structure is stored, not computed | the empty part of a triangle or diagonal stays 0 against `inf` and `nan`; antisymmetric matrices read `-0.0` below a stored `0.0` |
+| views are values | `A.T`, slices and `A += B` never share writes with another object |
+
+The complete dtype rules are in [[internals/DType System|DType System]].
 
 ## Deliberate differences
 
@@ -243,3 +254,12 @@ element assignment, `A[i]` (a row), `len`, `copy`, `astype`, `sum`, `max` / `min
 a vector (use an n x 1 matrix); and `trace`, `det`, `slogdet`, `inv`, `solve`, `lstsq`, `svd`,
 `svdvals`, `eigh`, `eigvalsh`, `eig`, `eigvals`, `eigvals_arnoldi`, `norm`, `qr`, `lu`,
 `cholesky`, `pinv`, `cond`, `matrix_rank` and `materialize` raise `TypeError`. For those, assemble it: `pc.matrix(np.asarray(A))`.
+
+## See also
+
+- [[guides/Value Bounds|Value Bounds]]
+- [[guides/Matrix Guide|Matrix Guide]]
+- [[guides/Numpy Integration|NumPy Integration]]
+- [[guides/Linear Algebra Operations|Linear Algebra Operations]]
+- [[internals/DType System|DType System]]
+- [[project/protocols/NumPy Alignment Protocol.md|NumPy Alignment Protocol]]

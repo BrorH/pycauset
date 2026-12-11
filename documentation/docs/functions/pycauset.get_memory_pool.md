@@ -26,4 +26,6 @@ assert 0 <= info["held"] <= info["limit"] or info["limit"] == 0
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]]: set the limit
+* [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]]: how much freed storage is kept for reuse
+* [[docs/functions/pycauset.get_memory_reserve.md|pycauset.get_memory_reserve]]: the current memory reserve
+* [[guides/Storage and Memory.md|Storage and Memory]]

@@ -35,9 +35,15 @@ tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 import pycauset as pc
 
 H = pc.hermitian([ [2, 1j], [-1j, 3] ])
-assert H.dtype == "complex_float64"
+print(type(H).__name__, H.dtype)  # HermitianMatrix complex_float64
+# real eigenvalues
+print(pc.eigvalsh(H))  # [1.38196601 3.61803399]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: real (or complex) symmetric
+* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: a SymmetricMatrix (half the storage)
+* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]: an AntiSymmetricMatrix
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
+* [[guides/Matrix Guide.md|Matrix Guide]]

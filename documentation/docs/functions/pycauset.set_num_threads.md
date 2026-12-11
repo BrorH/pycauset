@@ -59,4 +59,7 @@ pc.set_num_threads(before)
 
 ## See also
 
-* [[docs/functions/pycauset.get_num_threads.md|pycauset.get_num_threads]]: the current count
+* [[docs/functions/pycauset.get_num_threads.md|pycauset.get_num_threads]]: the current thread count
+* [[docs/functions/pycauset.set_progress.md|pycauset.set_progress]]: the progress bar of long calls
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
+* [[guides/Performance Guide.md|Performance Guide]]

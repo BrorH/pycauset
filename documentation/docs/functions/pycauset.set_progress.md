@@ -43,4 +43,6 @@ pc.set_progress(previous)
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: how much RAM long calls leave free
+* [[docs/functions/pycauset.set_num_threads.md|pycauset.set_num_threads]]: the thread budget
+* [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]: turn the IO trace on or off
+* [[guides/Lazy Evaluation.md|Lazy Evaluation]]

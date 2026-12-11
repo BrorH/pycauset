@@ -19,7 +19,7 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
     *   **PyCausetPerformanceWarning**: a slow or reduced path, such as a plot that draws a
         random subset of a large causal set.
     *   **PyCausetStorageWarning**: files and memory, such as objects left in an old directory
-        after `pc.set_backing_dir`, or saved values dropped by `pc.load(path, verify=False)`.
+        after `pc.set_backing_dir`, or the saved derived values (determinant, norms) that `pc.load` drops because the file's payload changed after it was saved.
 
 All five are attributes of `pycauset` (`pc.PyCausetDTypeWarning`).
 
@@ -48,3 +48,4 @@ with warnings.catch_warnings():
 
 *   [[guides/Differences from NumPy|Differences from NumPy]]
 *   [[guides/Storage and Memory.md|Storage and Memory]]
+*   [[docs/index.md|API Reference]]: warnings and errors

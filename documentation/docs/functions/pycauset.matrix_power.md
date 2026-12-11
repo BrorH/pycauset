@@ -57,5 +57,6 @@ assert pc.matrix_power(C, 68).max() == 68    # the paths of 68 steps
 
 ## See also
 
-* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: one product
-* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the inverse
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

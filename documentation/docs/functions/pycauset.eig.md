@@ -71,15 +71,19 @@ rounding level of the largest one instead.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [2.0, 1.0], [0.0, 3.0] ])
-w, v = pc.eig(pc.matrix(a))
-np.testing.assert_allclose(a @ np.asarray(v), np.asarray(v) * np.asarray(w), atol=1e-12)
+A = pc.matrix([ [2.0, 1.0], [0.0, 3.0] ])
+w, v = pc.eig(A)
+# complex, as NumPy's eig of a real matrix may be
+print(w)  # [2.+0.j 3.+0.j]
+# zero: v[:, i] belongs to w[i]
+print(A @ v[:, 1] - v[:, 1] * w[1])  # [0.+0.j 0.+0.j]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.eigvals.md|pycauset.eigvals]]: the eigenvalues only
-* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: symmetric / Hermitian
+* [[docs/functions/pycauset.eigvals.md|pycauset.eigvals]]: eigenvalues of a general matrix
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eig_skew.md|pycauset.eig_skew]]: the k largest eigenpairs of a skew-symmetric matrix
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

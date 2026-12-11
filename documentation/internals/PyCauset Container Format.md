@@ -159,8 +159,8 @@ read of the payload, from RAM or the page cache). A write into the object by ano
 during the save can make the file differ from it; load then reports the mismatch.
 
 Load: pick the valid slot with the highest generation, check its pointers and CRCs, read the
-metadata, map the payload at `payload_offset` copy-on-write, then (`verify=True`, the default)
-read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
+metadata, map the payload at `payload_offset` copy-on-write, then (with `verify=True`; the
+default is `verify=False`) read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
 without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
 silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
 no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file

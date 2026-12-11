@@ -42,4 +42,8 @@ np.testing.assert_allclose(np.asarray(K), c @ np.linalg.inv(2.0 * np.eye(6) + c)
 
 ## See also
 
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of a causal set
 * [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse
+* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: one triangular solve
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: a bit-packed strictly upper triangular matrix
+* [[guides/Pauli-Jordan.md|Pauli-Jordan]]

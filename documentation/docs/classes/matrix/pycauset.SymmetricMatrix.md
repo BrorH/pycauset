@@ -30,3 +30,9 @@ S = pc.SymmetricMatrix(3)
 S[0, 2] = 4.0
 assert S[2, 0] == 4.0
 ```
+
+## See also
+
+* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: build one from data
+* [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]], [[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]]
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]], [[docs/functions/pycauset.eigvalsh.md|eigvalsh]], [[docs/functions/pycauset.cholesky.md|cholesky]]: the routines for symmetric input

@@ -6,11 +6,21 @@ directly (no continuum geometry) and returns a `CausalSet` that passes `validate
 ```python
 from pycauset import synthetic
 
-c = synthetic.chain(100)            # the total order
-c = synthetic.antichain(100)        # the empty order
-c = synthetic.transitive_percolation(0.4, 100, seed=1)
-c = synthetic.product_order((2, 3)) # a grid poset
-c = synthetic.poset([(0, 1), (1, 2)])
+c = synthetic.chain(5)                       # the total order
+print(repr(c), c.relation_fraction())        # <CausalSet n=5> 1.0
+print(synthetic.antichain(5).relation_fraction())   # 0.0: the empty order
+t = synthetic.transitive_percolation(0.3, 200, seed=1)
+print(repr(t), len(t.longest_chain()))       # <CausalSet n=200 seed=1> 81
+g = synthetic.product_order((2, 3))          # a 2 x 3 grid poset
+print(g.C)
+# [ [0 1 1 1 1 1]
+#   [0 0 1 0 1 1]
+#   [0 0 0 0 0 1]
+#   [0 0 0 0 1 1]
+#   [0 0 0 0 0 1]
+#   [0 0 0 0 0 0]]
+p = synthetic.poset([(0, 1), (1, 2)])        # 0 < 1 < 2, closed: 0 < 2 too
+print(p.C[0, 2])                             # True
 ```
 
 ## Generators
@@ -42,11 +52,14 @@ Every generator but `antichain` builds its order as a dense `n x n` NumPy bool a
 bytes: 100 MB at `n = 10,000`, 10 GB at `n = 100,000`) before the engine stores it as bits, and
 the result is validated (its length-2 paths counted, a product of the order with itself). The
 transitive closure takes `O(n · relations drawn)` steps (`transitive_percolation(0.01, 5000)`:
-about 0.4 s; with `p = 0.3`: about 10 s). The generators are meant for orders of up to some
+about 0.6 s; with `p = 0.3`: about 6 s, on a Windows PC). The generators are meant for orders of up to some
 thousands of elements; larger causal sets come from sprinkling
 ([[docs/functions/pycauset.causet.md|pycauset.causet]]).
 
 ## See also
 
-- [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]
+- [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: what a generator returns
+- [[docs/functions/pycauset.causet.md|pycauset.causet]]: causal sets sprinkled into a spacetime
+- [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]]: the regions to sprinkle into
+- [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of any order
 - [[guides/Causal Sets.md|Causal Sets guide]]

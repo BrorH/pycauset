@@ -33,15 +33,19 @@ brings its dtype. dtypes promote as NumPy's (`int8` with `uint8` is `int16`). St
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-expected = np.bitwise_xor(np.asarray(a), np.asarray(b))
-np.testing.assert_array_equal(np.asarray(pc.bitwise_xor(a, b)), expected)
+a = pc.matrix([ [True, True], [False, False] ])
+b = pc.matrix([ [True, False], [True, False] ])
+print(pc.bitwise_xor(a, b))      # a ^ b
+# [ [0 1]
+#   [1 0]]
+print(pc.bitwise_xor(pc.matrix([ [12, 10] ]), 6))  # [ [10 12]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: NOT
+* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: element-wise AND
+* [[docs/functions/pycauset.bitwise_or.md|pycauset.bitwise_or]]: element-wise OR
+* [[docs/functions/pycauset.bitwise_xnor.md|pycauset.bitwise_xnor]]: element-wise XNOR
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: element-wise NOT

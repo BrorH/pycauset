@@ -34,4 +34,7 @@ assert pc.vecdot(a, b) == (1 - 1j) * (1 - 1j) + 6
 
 ## See also
 
-* [[docs/functions/pycauset.dot.md|pycauset.dot]]: without conjugation
+* [[docs/functions/pycauset.dot.md|pycauset.dot]]: NumPy's dot
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms
+* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product of two vectors
+* [[docs/functions/pycauset.cross.md|pycauset.cross]]: the cross product of two 3-vectors

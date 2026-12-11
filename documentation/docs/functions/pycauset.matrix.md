@@ -48,7 +48,10 @@ assert BM.shape == (4, 4)
 
 ## See also
 
-* [[docs/functions/pycauset.array.md|pycauset.array]]: a vector or a matrix by the data's dimension
-* [[docs/functions/pycauset.vector.md|pycauset.vector]]: 1-D data
-* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: allocate by shape
-* [[internals/Block Matrices.md|Block Matrices]]
+* [[docs/functions/pycauset.vector.md|pycauset.vector]]: a vector from 1-D data
+* [[docs/functions/pycauset.array.md|pycauset.array]]: a vector or matrix, by the data's dimension
+* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: a new matrix or vector of zeros
+* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: a SymmetricMatrix (half the storage)
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: a bit-packed strictly upper triangular matrix
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: a NumPy array with the same values
+* [[guides/Matrix Guide.md|Matrix Guide]]

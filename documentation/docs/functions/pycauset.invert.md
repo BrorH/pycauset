@@ -38,5 +38,6 @@ np.testing.assert_array_equal(np.asarray(pc.invert(C)), np.invert(np.asarray(C))
 
 ## See also
 
-* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: the same function
-* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: AND
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: element-wise NOT
+* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: element-wise AND
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse (not element-wise)

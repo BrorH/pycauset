@@ -42,6 +42,22 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
    277, 280, 330, 331, 345, 443, 444, 445, 448, 447, 455, MEMORY_SAFETY §6's full-speed
    comparison, R2.md §1a-§1b.
 
+## 3b. Found by the documentation pass (2026-12-11; after R1 unless the maintainer says otherwise)
+Documented as the code behaves; each is a candidate for R2's operator layer or a small fix:
+- Results that lose their structure: `S @ S` and `inv(S)` of SymmetricMatrix, `cholesky` / `lu` /
+  `qr` factors, `1j * HermitianMatrix`, `A - A.H` all return DenseMatrix; a SkewHermitianMatrix
+  comes only from its constructor. `pc.hermitian(real)` returns a complex HermitianMatrix where
+  the constructors refuse a real dtype.
+- No `pc.get_backing_dir()`: a script that sets a temporary backing directory cannot restore the
+  old one. `.copy()` of a seeded `causal_matrix` drops the seed (views and save / load keep it).
+- Setters disagree on what they return (`set_memory_pool` the old value, `set_memory_threshold`
+  / `set_memory_reserve` the new); `is_lazy` / `is_temporary` are properties, `is_transposed()`
+  / `is_conjugated()` methods; `is_temporary` is True for RAM objects.
+- Importing a transposed or negative-stride array is 2-3x slower than NumPy's copy (ms).
+- `CausalSet` save writes the spacetime as MinkowskiDiamond unconditionally (one spacetime today).
+- Unsourced numbers kept from older pages: the Ctrl-C stop times (0.5-1.3 s) and the 16 GB
+  Linux memory-safety figures; re-measure or drop at the next measurement pass.
+
 ## 4. Notes for either machine
 - `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
   extreme values against exact integers. A VALUE line is a bug; the 3 RAISE lines (seed 5200)

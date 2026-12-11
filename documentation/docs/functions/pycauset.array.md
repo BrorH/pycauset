@@ -44,7 +44,8 @@ assert v.shape == (3,) and m.shape == (2, 2)
 
 ## See also
 
-* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: 2-D data only
-* [[docs/functions/pycauset.vector.md|pycauset.vector]]: 1-D data only
-* [[docs/functions/pycauset.asarray.md|pycauset.asarray]]: no copy of a PyCauset object; Python ints as NumPy's (int64)
-* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: allocate by shape
+* [[docs/functions/pycauset.asarray.md|pycauset.asarray]]: the same, under NumPy's asarray name
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid
+* [[docs/functions/pycauset.vector.md|pycauset.vector]]: a vector from 1-D data
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: a NumPy array with the same values
+* [[guides/Numpy Integration.md|Numpy Integration]]

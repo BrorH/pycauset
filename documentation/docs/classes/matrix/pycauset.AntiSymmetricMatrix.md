@@ -12,7 +12,7 @@ negative is not an int8): writing it, or building from data holding it with
 A cast into an integer dtype (`A.astype("int8")`) that reaches that value is a `DenseMatrix` with
 NumPy's values (`astype` wraps 128 to -128 on both sides); every other integer cast keeps the
 class.
-The Pauli–Jordan matrix iΔ of a causal set
+The Pauli-Jordan matrix iΔ of a causal set
 ([[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]) is a complex
 `AntiSymmetricMatrix`, and Hermitian: [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]] and
 [[docs/functions/pycauset.eigh.md|pycauset.eigh]] (with `k` for the largest few) give its spectrum.
@@ -47,3 +47,11 @@ A = pc.AntiSymmetricMatrix(3)
 A[0, 1] = 2.0
 assert A[1, 0] == -2.0 and A[1, 1] == 0.0
 ```
+
+## See also
+
+* [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]]: build one from data
+* [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]]: `A == A.T`
+* [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]]: the complex case
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]], [[docs/functions/pycauset.eig_skew.md|eig_skew]]: its imaginary spectrum
+* [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: `i` times an antisymmetric matrix

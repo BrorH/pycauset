@@ -44,5 +44,7 @@ M = pc.zeros((5000, 5000), dtype=pc.int32)
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: what goes to a file
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: the size from which objects live in files
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
+* [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
 * [[guides/Storage and Memory.md|Storage and Memory]]

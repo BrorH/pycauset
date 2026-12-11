@@ -45,4 +45,7 @@ pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
 ## See also
 
 * [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
-* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: the export
+* [[docs/functions/pycauset.load.md|pycauset.load]]: open a .pycauset file
+* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: import a .npy file
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[guides/Saving and Loading Data.md|Saving and Loading Data]]

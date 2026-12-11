@@ -33,6 +33,17 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
 import pycauset as pc
 
 K = pc.SkewHermitianMatrix(2, dtype="complex_float64")
-K[0, 1] = 2 + 1j
-assert K[1, 0] == -2 + 1j
+K[0, 1] = 2 + 1j                 # also sets K[1, 0] = -conj(2 + 1j)
+K[0, 0] = 1j                     # the diagonal is imaginary
+print(K)
+# [ [ 0.+1.j  2.+1.j]
+#   [-2.+1.j  0.+0.j]]
+print(type(K * K).__name__)      # HermitianMatrix (element-wise product)
 ```
+
+## See also
+
+* [[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]]: `A == A.conj().T`
+* [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]]: the real case
+* [[docs/functions/pycauset.eig.md|pycauset.eig]]: its (imaginary) spectrum
+* [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]

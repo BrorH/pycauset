@@ -42,4 +42,7 @@ assert abs(x[2] - 0.75) < 1e-15
 
 ## See also
 
-* [[docs/functions/pycauset.solve.md|pycauset.solve]]: any square system
+* [[docs/functions/pycauset.solve.md|pycauset.solve]]: the solution of a @ x = b
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition with pivoting
+* [[docs/functions/pycauset.cholesky.md|pycauset.cholesky]]: the Cholesky factor

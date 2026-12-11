@@ -28,15 +28,29 @@ The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
-P, L, U = pc.lu(pc.matrix(a))
-np.testing.assert_allclose(np.asarray(P) @ np.asarray(L) @ np.asarray(U), a)
+A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+P, L, U = pc.lu(A)
+print(P)                         # the rows were swapped (partial pivoting)
+# [ [0. 1.]
+#   [1. 0.]]
+print(L)
+# [ [1.         0.        ]
+#   [0.33333333 1.        ]]
+print(U)
+# [ [3.         4.        ]
+#   [0.         0.66666667]]
+print(P @ L @ U)                 # A again
+# [ [1. 2.]
+#   [3. 4.]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.solve.md|pycauset.solve]]: a linear system
+* [[docs/functions/pycauset.solve.md|pycauset.solve]]: the solution of a @ x = b
+* [[docs/functions/pycauset.det.md|pycauset.det]]: the determinant
+* [[docs/functions/pycauset.slogdet.md|pycauset.slogdet]]: sign and log of the determinant (no overflow)
 * [[docs/functions/pycauset.qr.md|pycauset.qr]]: the QR decomposition
+* [[docs/functions/pycauset.cholesky.md|pycauset.cholesky]]: the Cholesky factor
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

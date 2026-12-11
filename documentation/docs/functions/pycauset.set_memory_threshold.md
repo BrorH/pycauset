@@ -39,5 +39,8 @@ pc.set_memory_threshold(None)
 
 ## See also
 
-* [[docs/functions/pycauset.get_memory_threshold.md|pycauset.get_memory_threshold]]: the current threshold
-* [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]]: where the files go
+* [[docs/functions/pycauset.get_memory_threshold.md|pycauset.get_memory_threshold]]: the current memory threshold
+* [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]]: where large objects' files go
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
+* [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]]: how much freed storage is kept for reuse
+* [[guides/Storage and Memory.md|Storage and Memory]]

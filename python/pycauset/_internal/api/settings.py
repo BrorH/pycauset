@@ -68,7 +68,9 @@ def set_backing_dir(path: str | Path) -> Path:
 
     See Also
     --------
-    set_memory_threshold : what goes to a file
+    set_memory_threshold : the size from which objects live in files
+    set_memory_reserve : RAM left free for the rest of the machine
+    save : write a .pycauset file
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     new_root = Path(path).expanduser().resolve()
@@ -113,7 +115,9 @@ def get_memory_threshold() -> int:
 
     See Also
     --------
-    set_memory_threshold : change it
+    set_memory_threshold : the size from which objects live in files
+    get_memory_reserve : the current memory reserve
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     return int(native.get_memory_threshold())
 
@@ -188,7 +192,10 @@ def set_num_threads(n: int) -> None:
 
     See Also
     --------
-    get_num_threads : the current count
+    get_num_threads : the current thread count
+    set_progress : the progress bar of long calls
+    set_memory_reserve : RAM left free for the rest of the machine
+    [[guides/Performance Guide.md|Performance Guide]]
     """
     # Checked here: 0 is not taken as 1 silently, -2 does not reach the binding's "incompatible
     # function arguments", and 2**40 is refused (every loop would run on one thread, and
@@ -254,8 +261,10 @@ def set_memory_pool(limit: int | None) -> int:
 
     See Also
     --------
-    get_memory_pool : the limit and the bytes held
-    set_memory_threshold : when results go to files instead of RAM
+    get_memory_pool : the memory pool's limit and contents
+    set_memory_reserve : RAM left free for the rest of the machine
+    set_memory_threshold : the size from which objects live in files
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     target = _DEFAULT_MEMORY_POOL if limit is None else byte_count(limit, "set_memory_pool")
     before = int(native._set_memory_pool(target))
@@ -280,7 +289,9 @@ def get_memory_pool() -> dict[str, int]:
 
     See Also
     --------
-    set_memory_pool : set the limit
+    set_memory_pool : how much freed storage is kept for reuse
+    get_memory_reserve : the current memory reserve
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     limit, held = native._memory_pool()
     return {"limit": int(limit), "held": int(held)}
@@ -322,7 +333,9 @@ def set_progress(enabled: bool) -> bool:
 
     See Also
     --------
-    set_memory_reserve : how much RAM long calls leave free
+    set_num_threads : the thread budget
+    set_io_trace : turn the IO trace on or off
+    [[guides/Lazy Evaluation.md|Lazy Evaluation]]
     """
     if not isinstance(enabled, bool):
         raise TypeError(f"set_progress: expected a bool, got {type(enabled).__name__}")
@@ -378,8 +391,8 @@ def set_bool_print(style: str | None = None, *, one: str | None = None, zero: st
 
     See Also
     --------
-    get_bool_print : the current setting
-    plot_causal_matrix : the causal matrix as a heat map figure
+    get_bool_print : the current bool print setting
+    causal_matrix : a bit-packed strictly upper triangular matrix
     """
     from .. import formatting as _fmt
 
@@ -425,7 +438,7 @@ def get_bool_print() -> dict:
 
     See Also
     --------
-    set_bool_print : change it
+    set_bool_print : how bool matrices print
     """
     from .. import formatting as _fmt
 
@@ -470,8 +483,10 @@ def set_memory_reserve(limit: int | None) -> int:
 
     See Also
     --------
-    get_memory_reserve : the current reserve
-    set_memory_threshold : the size above which objects live in files
+    get_memory_reserve : the current memory reserve
+    set_memory_threshold : the size from which objects live in files
+    set_memory_pool : how much freed storage is kept for reuse
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     target = _DEFAULT_MEMORY_RESERVE if limit is None else byte_count(limit, "set_memory_reserve")
     native._set_ram_safety_margin(target)
@@ -496,7 +511,9 @@ def get_memory_reserve() -> int:
 
     See Also
     --------
-    set_memory_reserve : change it
+    set_memory_reserve : RAM left free for the rest of the machine
+    get_memory_threshold : the current memory threshold
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     return int(native._get_ram_safety_margin())
 
@@ -534,8 +551,11 @@ def set_memory_threshold(limit: int | None) -> int:
 
     See Also
     --------
-    get_memory_threshold : the current threshold
-    set_backing_dir : where the files go
+    get_memory_threshold : the current memory threshold
+    set_backing_dir : where large objects' files go
+    set_memory_reserve : RAM left free for the rest of the machine
+    set_memory_pool : how much freed storage is kept for reuse
+    [[guides/Storage and Memory.md|Storage and Memory]]
     """
     target = _DEFAULT_MEMORY_THRESHOLD if limit is None else byte_count(limit, "set_memory_threshold")
     native.set_memory_threshold(target)
@@ -572,7 +592,9 @@ def set_io_trace(enabled: bool) -> bool:
 
     See Also
     --------
-    last_io_trace : the most recent record
+    last_io_trace : the record of a traced call
+    clear_io_traces : forget the recorded traces
+    [[guides/Performance Guide.md|Performance Guide]]
     """
     if not isinstance(enabled, bool):  # as set_progress (any object was taken as its truth value)
         raise TypeError(f"set_io_trace: expected a bool, got {type(enabled).__name__}")
@@ -626,8 +648,9 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
 
     See Also
     --------
-    set_io_trace : turn the trace on or off
-    clear_io_traces : forget the records
+    set_io_trace : turn the IO trace on or off
+    clear_io_traces : forget the recorded traces
+    [[guides/Performance Guide.md|Performance Guide]]
     """
     if op is not None and not isinstance(op, str):  # 2.5 or object() returned None, as "no record"
         raise TypeError(f"last_io_trace: op must be a str or None, got {type(op).__name__}")
@@ -646,6 +669,7 @@ def clear_io_traces() -> None:
 
     See Also
     --------
-    last_io_trace : the most recent record
+    set_io_trace : turn the IO trace on or off
+    last_io_trace : the record of a traced call
     """
     IO_OBS.clear()

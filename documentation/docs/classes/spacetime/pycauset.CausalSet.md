@@ -42,6 +42,16 @@ order is still transitive. A sprinkled set written to is no longer its sprinkle:
 coordinates would contradict the order), as do `plot_embedding` and `plot_hasse`;
 `plot_causal_matrix` still works. A pickled or copied set (`copy.deepcopy`) keeps this.
 
+### L
+
+```py
+@property
+def L(self) -> TriangularMatrix (bool)
+```
+
+The link matrix, the same as `links()`. It is computed on each access (bit work on `C`: about
+5 s at n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once.
+
 ### n / N
 
 ```py
@@ -198,19 +208,19 @@ antichain of two or more elements, nan for a set of fewer than two elements (it 
 def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
 ```
 
-The Myrheim–Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
+The Myrheim-Meyer dimension estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
 
 ### save / load
 
 ```py
 def save(self, path) -> None
 @staticmethod
-def load(path, *, verify=True) -> CausalSet
+def load(path, *, verify=False) -> CausalSet
 ```
 
-Save/load to/from the single-file `.pycauset` container. `load` checks the causal matrix
-against the checksum saved with it and raises `ValueError` for a file changed or damaged since
-(one flipped bit is another order); `verify=False` skips that read of the file, as
+Save/load to/from the single-file `.pycauset` container. `load` maps the file without reading
+it; `verify=True` also checks the causal matrix against the checksum saved with it and raises
+`ValueError` for a file changed or damaged since (one flipped bit is another order), as
 [[docs/functions/pycauset.load.md|pycauset.load]].
 
 ### plot_embedding, plot_hasse, plot_causal_matrix
@@ -248,13 +258,22 @@ columns).
 import pycauset as pc
 
 c = pc.causet(n=500, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=42)
-c.validate()
-links = c.links()
-d = c.myrheim_meyer_dimension()
+print(repr(c))           # <CausalSet n=500 spacetime=MinkowskiDiamond(dimension=2) seed=42>
+c.validate()             # a strict partial order: no exception
+print(pc.sum(c.C))       # 60317 relations
+L = c.L
+print(type(L).__name__, L.sum())          # TriangularMatrix 2479 links
+print(len(c.longest_chain()), len(c.layers()))   # 36 36
+print(len(c.interval(0, 499)))            # 417 elements between the first and the last
+print(round(c.myrheim_meyer_dimension(), 2))     # 2.04
 ```
 
 ## See also
 
-- [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]
-- [[guides/Causal Sets.md|Causal Sets guide]]
-- [[docs/functions/pycauset.causet.md|pc.causet]]
+- [[docs/functions/pycauset.causet.md|pycauset.causet]]: the usual way to make one
+- [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]: the region it is sprinkled into
+- [[docs/functions/pycauset.synthetic.md|pycauset.synthetic]]: orders built without a spacetime
+- [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: its Pauli-Jordan matrix
+- [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]]: the class of `C` and `L`
+- [[docs/pycauset.vis/index.md|pycauset.vis]]: plots
+- [[guides/Causal Sets.md|Causal Sets guide]], [[guides/Analyzing a Causal Set.md|Analyzing a Causal Set]]

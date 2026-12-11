@@ -29,11 +29,18 @@ An identity matrix (`IdentityMatrix`: no stored elements), square or rectangular
 ```python
 import pycauset as pc
 
-I5 = pc.identity(5)
-I35 = pc.identity([3, 5])
-assert I35.shape == (3, 5) and I5[2, 2] == 1.0
+I5 = pc.identity(5)                  # 5 x 5, nothing stored
+print(type(I5).__name__, I5[2, 2], I5[2, 3])  # IdentityMatrix 1.0 0.0
+print(pc.identity([2, 3]))           # rectangular
+# [ [1. 0. 0.]
+#   [0. 1. 0.]]
+# the shape of a matrix
+print(pc.identity(pc.zeros((2, 4))).shape)  # (2, 4)
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.diag.md|pycauset.diag]]: a diagonal matrix
+* [[docs/functions/pycauset.I.md|pycauset.I]]: the identity class under a short name
+* [[docs/functions/pycauset.diag.md|pycauset.diag]]: a diagonal matrix from a vector, or a matrix's diagonal
+* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: a new matrix or vector of zeros
+* [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]]: one triangular solve

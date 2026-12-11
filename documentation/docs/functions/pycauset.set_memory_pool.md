@@ -45,5 +45,7 @@ pc.set_memory_pool(before)
 
 ## See also
 
-* [[docs/functions/pycauset.get_memory_pool.md|pycauset.get_memory_pool]]: the limit and the bytes held
-* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: when results go to files instead of RAM
+* [[docs/functions/pycauset.get_memory_pool.md|pycauset.get_memory_pool]]: the memory pool's limit and contents
+* [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
+* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: the size from which objects live in files
+* [[guides/Storage and Memory.md|Storage and Memory]]

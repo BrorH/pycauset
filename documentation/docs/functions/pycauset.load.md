@@ -63,5 +63,9 @@ A3 = pc.load("A.pycauset", verify=False)  # O(1): the payload is not read
 
 ## See also
 
-* [[docs/functions/pycauset.save.md|pycauset.save]]: write a file
-* [[guides/Storage and Memory.md|Storage and Memory]]
+* [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
+* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: import a .npy file
+* [[docs/functions/pycauset.load_npz.md|pycauset.load_npz]]: import an array of a .npz archive
+* [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]: convert between .pycauset, .npy and .npz
+* [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+* [[guides/The PyCauset File Format.md|The PyCauset File Format]]

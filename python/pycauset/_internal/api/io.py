@@ -49,8 +49,10 @@ def set_export_max_bytes(limit: int | None) -> None:
 
     See Also
     --------
-    to_numpy : the export
-    [[guides/Numpy Integration.md|NumPy Integration]]
+    to_numpy : a NumPy array with the same values
+    save_npy : export to a .npy file
+    save_npz : export to a .npz archive
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
 
     if limit is not None:
@@ -108,8 +110,10 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
 
     See Also
     --------
-    set_export_max_bytes : the size ceiling
-    save_npy : export to a file
+    asarray : the same, under NumPy's asarray name
+    save_npy : export to a .npy file
+    set_export_max_bytes : the size guard of NumPy exports
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     if isinstance(obj, CausalSet):
         # Not NumPy's 0-d object array: save_npy / save_npz / convert_file (which export through
@@ -159,8 +163,12 @@ def save(obj: Any, path: str | Path) -> None:
 
     See Also
     --------
-    load : read it back
-    [[guides/Storage and Memory.md|Storage and Memory]]
+    load : open a .pycauset file
+    convert_file : convert between .pycauset, .npy and .npz
+    save_npy : export to a .npy file
+    materialize : compute a lazy result and store it
+    [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+    [[guides/The PyCauset File Format.md|The PyCauset File Format]]
     """
     if isinstance(path, (str, os.PathLike)) and os.fspath(path) == "":
         # Path("") is "." (the working directory): the rename would fail with OSError EBUSY.
@@ -234,8 +242,12 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
 
     See Also
     --------
-    save : write a file
-    [[guides/Storage and Memory.md|Storage and Memory]]
+    save : write a .pycauset file
+    load_npy : import a .npy file
+    load_npz : import an array of a .npz archive
+    convert_file : convert between .pycauset, .npy and .npz
+    [[guides/Saving and Loading Data.md|Saving and Loading Data]]
+    [[guides/The PyCauset File Format.md|The PyCauset File Format]]
     """
     if not isinstance(verify, (bool, _np.bool_)):  # a string such as "no" is truthy
         raise TypeError(f"load: verify must be True or False, not {type(verify).__name__} ({verify!r})")
@@ -289,8 +301,11 @@ def load_npy(path: str | Path) -> Any:
 
     See Also
     --------
-    save_npy : write one
-    load_npz : from an archive
+    load_npz : import an array of a .npz archive
+    save_npy : export to a .npy file
+    load : open a .pycauset file
+    convert_file : convert between .pycauset, .npy and .npz
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     arr = _np.load(path, mmap_mode="r")
     return _array_to_pycauset(arr)
@@ -328,8 +343,10 @@ def load_npz(path: str | Path, *, key: str | None = None) -> Any:
 
     See Also
     --------
-    save_npz : write one
-    load_npy : from a .npy file
+    load_npy : import a .npy file
+    save_npz : export to a .npz archive
+    convert_file : convert between .pycauset, .npy and .npz
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     data = _np.load(path)
     keys = list(data.keys())
@@ -373,8 +390,11 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
 
     See Also
     --------
-    load_npy : read one
-    to_numpy : the export
+    save_npz : export to a .npz archive
+    load_npy : import a .npy file
+    to_numpy : a NumPy array with the same values
+    set_export_max_bytes : the size guard of NumPy exports
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) would write
     # into stdout and close it before Path(path) raised.
@@ -423,8 +443,10 @@ def save_npz(
 
     See Also
     --------
-    load_npz : read one
-    save_npy : a single-array file
+    save_npy : export to a .npy file
+    load_npz : import an array of a .npz archive
+    set_export_max_bytes : the size guard of NumPy exports
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     # A path first: open() takes an int (a bool) as a file descriptor, so save_npz(M, True) would
     # write into stdout and close it before Path(path) raised.
@@ -491,7 +513,10 @@ def convert_file(
     See Also
     --------
     save : write a .pycauset file
-    to_numpy : the export
+    load : open a .pycauset file
+    load_npy : import a .npy file
+    save_npy : export to a .npy file
+    [[guides/Saving and Loading Data.md|Saving and Loading Data]]
     """
 
     src = Path(src_path)

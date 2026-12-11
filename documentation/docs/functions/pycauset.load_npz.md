@@ -37,5 +37,7 @@ assert pc.load_npz("bundle.npz", key="v").shape == (4,)
 
 ## See also
 
-* [[docs/functions/pycauset.save_npz.md|pycauset.save_npz]]: write one
-* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: from a .npy file
+* [[docs/functions/pycauset.load_npy.md|pycauset.load_npy]]: import a .npy file
+* [[docs/functions/pycauset.save_npz.md|pycauset.save_npz]]: export to a .npz archive
+* [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]: convert between .pycauset, .npy and .npz
+* [[guides/Numpy Integration.md|Numpy Integration]]

@@ -48,5 +48,5 @@ pc.set_bool_print(**previous)          # back to 1 / 0
 
 ## See also
 
-* [[docs/functions/pycauset.get_bool_print.md|pycauset.get_bool_print]]: the current setting
-* [[docs/functions/pycauset.plot_causal_matrix.md|pycauset.plot_causal_matrix]]: the causal matrix as a heat map figure
+* [[docs/functions/pycauset.get_bool_print.md|pycauset.get_bool_print]]: the current bool print setting
+* [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]: a bit-packed strictly upper triangular matrix

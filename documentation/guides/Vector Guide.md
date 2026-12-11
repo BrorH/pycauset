@@ -1,255 +1,178 @@
 # Vector Guide
 
-Vectors work with the matrix operations. Small ones live in RAM (like NumPy arrays); large ones live in a temporary memory-mapped file (`.pycauset-tmp`).
-
-## Creating Vectors
-
-You can create vectors from data using **[[docs/functions/pycauset.vector.md|pycauset.vector]]**. For allocation by size, use **[[docs/functions/pycauset.zeros.md|pycauset.zeros]]** or **[[docs/functions/pycauset.empty.md|pycauset.empty]]** with an explicit `dtype`.
-
-You can also explicitly control storage using `dtype`.
-
-Supported dtype strings (recommended):
-
-- Bit/boolean: `"bit"`, `"bool"`, `"bool_"`
-- Signed integers: `"int8"`, `"int16"`, `"int32"`, `"int64"`
-- Unsigned integers: `"uint8"`, `"uint16"`, `"uint32"`, `"uint64"`
-- Floats: `"float16"`, `"float32"`, `"float64"`
-- Complex floats: `"complex_float16"`, `"complex_float32"`, `"complex_float64"`
-
-Notes:
-
-- `"int"` normalizes to `"int32"`; `"float"` normalizes to `"float64"`; `"uint"` normalizes to `"uint32"`.
-- Complex is limited to complex floats.
-- For large NumPy inputs, you can pass `max_in_ram_bytes` to `pc.vector(...)`: once the estimated payload exceeds the cap, the vector is written to a backing file instead of RAM.
-
-```python
-import pycauset as pc
-
-# Allocate a float vector of size 1000 (initialized to 0.0)
-v1 = pc.zeros(1000, dtype="float64")
-
-# Create an integer vector from a list
-v2 = pc.vector([1, 2, 3, 4, 5])
-
-# Explicit widths / unsigned
-v_u64 = pc.vector([1, 2, 3], dtype="uint64")
-
-# Complex float vectors
-v_c = pc.vector([1+2j, 3-4j], dtype="complex_float32")
-
-# Create a bit-packed boolean vector (1 bit per element)
-v3 = pc.vector([True, False, True, True])
-```
-
-## Typed NumPy Constructors
-
-If you already have a `numpy.ndarray` and want an explicitly-typed PyCauset vector, pass `dtype` to `pc.vector`. (The vector classes themselves are constructed by size: `pc.DenseVector(n, dtype=...)`.)
+A PyCauset vector is NumPy's 1-D array: shape `(n,)`, a dtype, and storage in RAM or a
+memory-mapped file. It is not a 1 x n matrix, though `v.T` gives you one. Vectors are what the
+iterative solvers multiply, what `diagonal` and `svdvals` return, and what `M @ v` produces, so
+most work with them is arithmetic, products and conversion to NumPy.
 
 ```python
 import pycauset as pc
 import numpy as np
 
-v64 = pc.vector(np.array([1.0, 2.0, 3.0], dtype=np.float64), dtype="float64")
-v32 = pc.vector(np.array([1.0, 2.0, 3.0], dtype=np.float32), dtype="float32")
-vi = pc.vector(np.array([1, 2, 3], dtype=np.int32), dtype="int32")
+v = pc.vector([1, 2, 3])
+print(repr(v))                  # DenseVector([1, 2, 3], dtype=int32)
+print(v.shape, v.dtype)         # (3,) int32
 ```
 
-**Requirements**:
+## Making a vector
 
-- The array must be 1D.
-- The array's dtype does not have to match: the values are cast to the requested `dtype`.
-
-## Unit Vectors
-
-A `UnitVector` is a specialized vector type representing a standard basis vector (a vector with a single `1` at a specific index and `0` everywhere else). It is highly optimized for storage and arithmetic operations.
+[[docs/functions/pycauset.vector.md|pycauset.vector]] takes 1-D data: a list, a tuple, a NumPy
+array, or another vector. [[docs/functions/pycauset.zeros.md|zeros]],
+[[docs/functions/pycauset.ones.md|ones]] and [[docs/functions/pycauset.empty.md|empty]] with an
+integer shape give a vector.
 
 ```python
-import pycauset as pc
+print(pc.zeros(3))                          # [0. 0. 0.]
+print(pc.ones(3, dtype="int8"))             # [1 1 1]
+print(pc.vector(np.arange(4.0)))            # [0. 1. 2. 3.]
+print(pc.vector([1, 2, 3], dtype="uint64").dtype)            # uint64
+print(pc.vector([1 + 2j, 3 - 4j], dtype="complex64").dtype)  # complex_float32
 
-# Create a unit vector of size 1000 with the 1 at index 5
-u = pc.UnitVector(1000, 5)
-
-print(u[5]) # 1.0
+b = pc.vector([True, False, True])
+print(repr(b))                  # DenseVector([1, 0, 1], dtype=bool)   (1 bit per element)
 ```
 
-Storage is O(1) (the size and the index). Arithmetic with a unit vector gives a dense vector,
-of the dtype the same operation on a dense vector of its dtype gives: `UnitVector(3, 0, "int8")
-* 2` is `int8`, `* 2.5` and `/ 2` are `float64`.
+Every dtype of the [[guides/Matrix Guide|Matrix Guide]] is available, with the same defaults:
+Python integers are `int32` (NumPy: `int64`), a NumPy array keeps its dtype, and `dtype=` casts.
+A bool vector prints as 1 and 0 but is bool (`np.asarray(b)` is a NumPy bool array).
 
-## Vector Arithmetic
+`pc.vector(a, storage="disk")` puts the vector in a file whatever its size, and
+`max_in_ram_bytes=` puts it in a file when it is larger than that; otherwise the memory threshold
+decides, as for matrices ([[guides/Storage and Memory|Storage and Memory]]).
 
-Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the same length, a
-1-D NumPy array, or a scalar, on either side) and unary `-`. A vector is 1-D, not a 1 x n
-matrix, but it uses the matrices' kernels and result-dtype rules
-([[internals/DType System|DType System]]), which follow NumPy:
+### Unit vectors
 
-* integer op Python int keeps the integer dtype when the result's values fit it (`int8` stays
-  `int8`), and otherwise widens: PyCauset does not wrap (value bounds, DType System §5.1);
-* integer op Python float gives `float64`; true division of integers gives a float;
-* bool/bit vectors count: `bit + bit` and `bit * 3` give `int8` (wider when the scalar needs it: `bit * 300` is `int16`; NumPy keeps `bool` for
-  `+`).
-
-Two plain vectors give a vector of shape `(n,)`; when either operand is transposed (`v + w.T`,
-`v.T + w`) the result has NumPy's shape `(1, n)`.
+A [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]] is a basis vector: one 1, zeros
+elsewhere. It stores only its length and the index of the 1.
 
 ```python
-v1 = pc.vector([1, 2, 3])
-v2 = pc.vector([4, 5, 6])
-v1 + v2      # [5, 7, 9]
-v2 - v1      # [3, 3, 3]
-v1 * v2      # [4, 10, 18]
-v1 / 2       # [0.5, 1.0, 1.5]   (float64)
-10 - v1      # [9, 8, 7]
--v1          # [-1, -2, -3]
-v1 * 2.0     # [2.0, 4.0, 6.0]  (float64)
+u = pc.UnitVector(5, 2)
+print(repr(u))                  # UnitVector([0., 0., 1., 0., 0.], dtype=float64)
+print(u[2], u[0])               # 1.0 0.0
+print(type(u * 2).__name__)     # DenseVector (arithmetic gives an ordinary vector)
 ```
 
-### Dot Product
+Arithmetic with a unit vector gives a dense vector of the dtype the same operation on a dense
+vector of its dtype gives: `pc.UnitVector(3, 0, "int8") * 2` is `int8`, `* 2.5` and `/ 2` are
+`float64`.
 
-You can compute the dot product of two vectors using [[pycauset.dot]] or the `dot` method.
+## Arithmetic
 
-```python
-import pycauset as pc
-
-v1 = pc.vector([1, 2, 3])
-v2 = pc.vector([4, 5, 6])
-
-result = pc.dot(v1, v2)  # 1*4 + 2*5 + 3*6 = 32 (an int: integer vectors give an exact int)
-# OR
-result = v1.dot(v2)
-```
-
-## Transposition & Matrix Operations
-
-`pycauset` supports vector transposition and various forms of multiplication using the `@` operator (matrix multiplication), mirroring `numpy` behavior.
-
-### Transposition (`.T`)
-
-You can transpose a vector using the `.T` property.
-*   **Column Vector** (Default): Shape `(N,)`.
-*   **Row Vector** (`v.T`): Shape `(1, N)`.
+`+`, `-`, `*` and `/` are element-wise, between two vectors of the same length, a vector and a
+1-D NumPy array, or a vector and a scalar, on either side; unary `-` too. Result dtypes are
+NumPy's, with PyCauset's rule that integers never wrap
+([[guides/Value Bounds|Value Bounds]]).
 
 ```python
 v = pc.vector([1, 2, 3])
-print(v.shape)    # (3,)
+w = pc.vector([4, 5, 6])
+print(v + w, v * w, 10 - v, -v)        # [5 7 9] [ 4 10 18] [9 8 7] [-1 -2 -3]
+print(v / 2, (v / 2).dtype)            # [0.5 1.  1.5] float64
+print(v + np.array([10, 10, 10]))      # [11 12 13]   (a PyCauset vector)
+print(pc.vector([1, 2]) + pc.vector([0.5, 0.5]))   # [1.5 2.5]
 
-vt = v.T
-print(vt.shape)   # (1, 3)
-
-v_orig = vt.T     # Back to column vector
-print(v_orig.shape) # (3,)
+i8 = pc.vector(np.array([100, 100], dtype=np.int8))
+print((i8 + i8).dtype)                 # int16 (NumPy: int8, wrapping to -56)
+print((b + b).dtype, (b * 300).dtype)  # int8 int16 (bool counts: True + True is 2)
 ```
 
-**Note**: Transposing gives a new object that shares the original's storage (`vt.is_transposed()` is True). Nothing is copied, and the original vector is not modified.
+A list is not an operand (`v + [1, 2, 3]` raises `TypeError`, as Python would otherwise compare
+or concatenate); wrap it in `np.array` or `pc.vector`.
 
-### Inner Product (Dot Product)
+## Products
 
-The inner product produces a scalar.
+| expression | result |
+|---|---|
+| `v @ w`, `pc.dot(v, w)`, `v.dot(w)` | the dot product, a Python number |
+| `pc.vecdot(v, w)` | `sum(conj(v) * w)`, the complex inner product |
+| `v @ w.T`, `pc.outer(v, w)` | the outer product, a `DenseMatrix` |
+| `pc.cross(v, w)` | the cross product of two 3-vectors |
+| `M @ v` | a vector of length `M.shape[0]` |
+| `v @ M` | a vector of length `M.shape[1]` |
 
 ```python
-v1 = pc.vector([1, 2, 3])
-v2 = pc.vector([4, 5, 6])
+print(v @ w, pc.dot(v, w), type(pc.dot(v, w)).__name__)   # 32 32 int
+print(pc.vecdot(pc.vector([1 + 1j, 2]), pc.vector([1j, 1])))   # (3+1j)
+print(v @ w.T)
+# [[ 4  5  6]
+#  [ 8 10 12]
+#  [12 15 18]]
+print(pc.cross(pc.vector([1, 0, 0]), pc.vector([0, 1, 0])))   # [0 0 1]
 
-# Row @ Column -> Scalar
-scalar = v1.T @ v2  # 32
-
-# Column @ Column (Numpy behavior for 1D arrays)
-scalar = v1 @ v2    # 32
+M = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+x = pc.vector([1.0, 1.0])
+print(M @ x, x @ M)                    # [3. 7.] [4. 6.]
 ```
 
-A row times a row (`v1.T @ v2.T`) raises `ValueError` when the left row is longer than 1, as NumPy's
-`(1, n) @ (1, m)`; a `(1, 1)` row times a `(1, m)` row is NumPy's `(1, m)` matrix.
-`pc.dot` and `v.dot` with a transposed vector are `@`: `pc.dot(v1, v2.T)` is the outer product
-below. `pc.solve(A, v.T)` and `pc.lstsq` read `v.T` as the `(1, n)` matrix it is.
+A dot product of integer or bool vectors is an exact Python `int` (never wrapped; `OverflowError`
+past 64 bits), of real vectors a `float`, with a complex operand a `complex`. An integer outer
+product widens like any integer result: two `int8` vectors holding 100 give `int16`. The outer
+product of two bool vectors is a bool matrix (logical AND).
 
-**Type Safety**:
-*   Integer or bool vectors (any widths) -> an exact Python `int`; `OverflowError` when the
-    sum does not fit 64 bits. Reductions never wrap silently.
-*   Any float operand -> `float`; any complex operand -> `complex`.
+## Transposition: `(n,)` and `(1, n)`
 
-### Outer Product
-
-The outer product produces a matrix.
+`v.T` is a row: a `(1, n)` view of the same storage, nothing copied. `v.T.T` is the plain vector
+again. The shapes follow NumPy's rules for a 1-D array and a `(1, n)` matrix:
 
 ```python
-v1 = pc.vector([1, 2, 3]) # Column
-v2 = pc.vector([4, 5, 6]) # Column
-
-# Column @ Row -> Matrix (N x N)
-M = v1 @ v2.T 
-# M is:
-# [ [ 4,  5,  6],
-#  [ 8, 10, 12],
-#  [12, 15, 18] ]
+print(v.shape, v.T.shape, v.T.T.shape)    # (3,) (1, 3) (3,)
+print(v.T @ w)                            # 32   (row times column)
+print((v.T @ pc.ones((3, 2))).shape)      # (1, 2)
+print((v + w.T).shape)                    # (1, 3)
 ```
 
-**Type Safety**:
-*   [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`) @ [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`).T -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) (Logical AND)
-*   Others -> the dtype NumPy's `multiply` gives for the two operands (`float32` with `float32` stays `float32`, `int32` with `int32` is `int32`); integer results widen to the smallest dtype that holds the largest possible product (two `int8` vectors holding 100 give `int16`, two `int32` vectors holding 2^31 - 1 give `int64`).
+* `v.T @ w` is the dot product; `v @ w.T` the outer product.
+* `v.T @ w.T` raises `ValueError` when the left row is longer than 1, as NumPy's
+  `(1, n) @ (1, m)`.
+* An element-wise operation where either vector is transposed has NumPy's shape `(1, n)`; two
+  plain vectors give `(n,)`.
+* `pc.solve(A, v.T)` and `pc.lstsq` read `v.T` as the `(1, n)` matrix it is.
 
-### Matrix-Vector Multiplication
+## Indexing
 
-You can multiply matrices and vectors.
+Vectors take NumPy's 1-D keys: integers, slices with any step, index arrays, lists and boolean
+masks, for reading and writing. A slice is a copy.
 
 ```python
-M = pc.zeros((3, 3), dtype=pc.float64)
-v = pc.vector([1, 1, 1])
-
-# Matrix @ Column Vector -> Column Vector
-v_new = M @ v 
-
-# Row Vector @ Matrix -> Row Vector
-v_row = v.T @ M
+v[0] = 7
+print(v, v[1:], v[::-1], v[v > 2], v[ [0, 2] ])   # [7 2 3] [2 3] [3 2 7] [7 3] [7 3]
 ```
 
-## NumPy Compatibility
+## Reductions and NumPy
 
-Vectors are fully compatible with NumPy.
-
-### To NumPy
-You can convert any vector to a NumPy array:
-```python
-import numpy as np
-arr = np.array(v)
-```
-
-### From NumPy
-You can create vectors from NumPy arrays using [[docs/functions/pycauset.vector.md|pycauset.vector]]:
-```python
-arr = np.array([1.0, 2.0, 3.0])
-v = pc.vector(arr)
-```
-
-### Mixed Operations
-You can add, subtract, or multiply vectors with NumPy arrays directly. The result remains a persistent `pycauset` vector.
+`v.sum()`, `v.mean()`, `v.max()`, `v.min()`, `v.any()` and `v.all()` are NumPy's;
+`np.asarray(v)` and [[docs/functions/pycauset.to_numpy.md|pc.to_numpy(v)]] copy it into a NumPy
+array (refusing one that would not fit in free RAM unless `allow_huge=True`).
 
 ```python
-v = pc.vector([1, 2, 3])
-arr = np.array([10, 10, 10])
-v_new = v + arr # [11, 12, 13]
+print(v.sum(), v.max(), np.asarray(v))   # 12 7 [7 2 3]
 ```
 
-## Persistence
+NumPy's ufuncs do not apply to a PyCauset vector (`np.sin(v)` raises `TypeError`): convert with
+`np.asarray(v)` first ([[guides/Numpy Integration|NumPy Integration]]).
 
-Like matrices, vectors are backed by storage (RAM or disk). You can save them permanently using [[pycauset.save]].
+## Saving
+
+`pc.save(v, path)` and `pc.load(path)` work for vectors as for matrices
+([[guides/Saving and Loading Data|Saving and Loading Data]]).
 
 ```python
-import pycauset as pc
+import os
+import tempfile
 
-v = pc.vector([1, 2, 3])
-pc.save(v, "my_vector.pycauset")
-
-v_loaded = pc.load("my_vector.pycauset")
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "v.pycauset")
+    pc.save(v, path)
+    back = pc.load(path)
+    print(repr(back))                    # DenseVector([7, 2, 3], dtype=int32)
 ```
 
-## Mixed Types
+## See also
 
-Operations between different vector dtypes (e.g., integer + float) are supported. The result kind follows the fundamental-kind rule of [[internals/DType System|DType System]] (if a float participates, the result kind is float).
-
-```python
-v_int = pc.vector([1, 2], dtype=pc.int32)
-v_float = pc.vector([0.5, 0.5], dtype=pc.float64)
-
-v_sum = v_int + v_float  # [1.5, 2.5] (DenseVector (float64))
-```
-
+- [[docs/functions/pycauset.vector.md|pycauset.vector]]
+- [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]]
+- [[docs/classes/vector/pycauset.UnitVector.md|pycauset.UnitVector]]
+- [[docs/functions/pycauset.dot.md|pycauset.dot]], [[docs/functions/pycauset.outer.md|pycauset.outer]], [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]
+- [[guides/Matrix Guide|Matrix Guide]]
+- [[guides/Value Bounds|Value Bounds]]
+- [[internals/DType System|DType System]]

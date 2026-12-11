@@ -37,14 +37,17 @@ diagonal (1 / d above the cutoff, else 0), in O(n).
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [1.0, 2.0], [2.0, 4.0], [0.0, 1.0] ])
-np.testing.assert_allclose(np.asarray(pc.pinv(pc.matrix(a))), np.linalg.pinv(a), atol=1e-12)
+A = pc.matrix([ [1.0, 0.0], [0.0, 0.0] ])   # singular: inv would raise
+print(pc.pinv(A))
+# [ [1. 0.]
+#   [0. 0.]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: least squares
-* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the inverse
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: the matrix inverse
+* [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]]: the least-squares solution
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition
+* [[docs/functions/pycauset.matrix_rank.md|pycauset.matrix_rank]]: the numerical rank

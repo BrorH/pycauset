@@ -105,8 +105,26 @@ nav:
       - Visualization: guides/Visualization.md
     - Walkthroughs:
       - Examples: guides/Examples.md
+    - How-to recipes:
+      - guides/howto/index.md
+      - Get the eigenvalues of a matrix: guides/howto/Eigenvalues.md
+      - Solve a linear system: guides/howto/Solve a Linear System.md
+      - Invert or factor a matrix: guides/howto/Invert or Factor a Matrix.md
+      - Compute norms, rank and reductions: guides/howto/Norms Rank and Reductions.md
+      - Build a matrix with a structure: guides/howto/Build a Structured Matrix.md
+      - Choose a dtype: guides/howto/Choose a dtype.md
+      - Convert to and from NumPy: guides/howto/Convert to and from NumPy.md
+      - Save and reload: guides/howto/Save and Reload.md
+      - Work with a matrix bigger than RAM: guides/howto/Bigger than RAM.md
+      - Time an operation under lazy evaluation: guides/howto/Time an Operation.md
+      - Stop a long computation and see its progress: guides/howto/Progress and Ctrl-C.md
+      - Control threads and memory: guides/howto/Threads and Memory.md
+      - Sprinkle a causal set and count relations: guides/howto/Sprinkle a Causal Set.md
+      - Compute intervals, chains and layers: guides/howto/Intervals Chains and Layers.md
+      - Compute the Pauli-Jordan spectrum: guides/howto/Pauli-Jordan Spectrum.md
     - Data in and out:
       - Saving and Loading Data: guides/Saving and Loading Data.md
+      - The PyCauset File Format: guides/The PyCauset File Format.md
       - NumPy Integration: guides/Numpy Integration.md
       - Differences from NumPy: guides/Differences from NumPy.md
       - Storage and Memory: guides/Storage and Memory.md
@@ -144,6 +162,7 @@ nav:
         - docs/classes/matrix/pycauset.DiagonalMatrix.md
         - docs/classes/matrix/pycauset.HermitianMatrix.md
         - docs/classes/matrix/pycauset.SkewHermitianMatrix.md
+        - docs/classes/matrix/pycauset.BlockMatrix.md
       - Vector:
         - docs/classes/vector/index.md
         - docs/classes/vector/pycauset.VectorBase.md

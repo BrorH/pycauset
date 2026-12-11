@@ -30,14 +30,20 @@ a triangle become True or -1).
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
-np.testing.assert_array_equal(np.asarray(pc.bitwise_not(C)), np.invert(np.asarray(C)))
+C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+print(pc.bitwise_not(C))         # ~C: every pair that is not a relation (the diagonal included)
+# [ [1 0 0]
+#   [1 1 0]
+#   [1 1 1]]
+# integers: ~x == -x - 1
+print(pc.bitwise_not(pc.matrix([ [0, 5] ])))  # [ [-1 -6]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.invert.md|pycauset.invert]]: NumPy's name
-* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: AND
+* [[docs/functions/pycauset.invert.md|pycauset.invert]]: element-wise NOT, NumPy's name
+* [[docs/functions/pycauset.bitwise_and.md|pycauset.bitwise_and]]: element-wise AND
+* [[docs/functions/pycauset.bitwise_or.md|pycauset.bitwise_or]]: element-wise OR
+* [[docs/functions/pycauset.bitwise_xor.md|pycauset.bitwise_xor]]: element-wise XOR

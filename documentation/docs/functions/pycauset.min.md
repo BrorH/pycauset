@@ -47,4 +47,6 @@ assert pc.min(C) == False   # the zeros below the diagonal
 ## See also
 
 * [[docs/functions/pycauset.max.md|pycauset.max]]: the largest element
-* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis
+* [[docs/functions/pycauset.norm.md|pycauset.norm]]: vector and matrix norms
+* [[guides/Value Bounds.md|Value Bounds]]

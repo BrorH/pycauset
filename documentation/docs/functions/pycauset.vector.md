@@ -40,6 +40,8 @@ assert v.dtype == "int32" and w.shape == (2,)
 
 ## See also
 
-* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: 2-D data
-* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: allocate by shape
-* [[docs/functions/pycauset.asarray.md|pycauset.asarray]]: NumPy's asarray
+* [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: a matrix from 2-D data, or a block matrix from a grid
+* [[docs/functions/pycauset.array.md|pycauset.array]]: a vector or matrix, by the data's dimension
+* [[docs/functions/pycauset.zeros.md|pycauset.zeros]]: a new matrix or vector of zeros
+* [[docs/functions/pycauset.ones.md|pycauset.ones]]: a new matrix or vector of ones
+* [[guides/Vector Guide.md|Vector Guide]]

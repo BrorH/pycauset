@@ -13,6 +13,7 @@ PyCauset has one class per **storage structure**. The element type is an attribu
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | the upper triangle, `A == -A.conj().T` | complex dtypes |
 | [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | the diagonal | all 15 |
 | [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | nothing (read-only) | all 15 |
+| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | a grid of other matrices (experimental) | the promotion of its blocks |
 
 A complex `SymmetricMatrix` (`A == A.T`) and a `HermitianMatrix` (`A == A.conj().T`) are
 different structures. `complex_float16` stores interleaved float16 pairs (4 bytes per element)
@@ -35,3 +36,29 @@ or the class constructors.
 | `complex_float16`, `complex_float32`, `complex_float64` | complex | 4, 8, 16 |
 
 NumPy has no `complex_float16`; it exports as `complex64`.
+
+The tokens `pc.bool`, `pc.int8`, ..., `pc.complex_float64` (and the aliases `pc.bool_`, `pc.bit`,
+`pc.int_`, `pc.complex64`, `pc.complex128`) name these dtypes; a string or a NumPy dtype works
+the same.
+
+## Example
+
+```python
+import pycauset as pc
+
+for X in (pc.zeros((3, 3)), pc.symmetric([ [1, 2], [2, 1] ]), pc.diag([1.0, 2.0]),
+          pc.identity(3), pc.causal_matrix(4, seed=1)):
+    print(type(X).__name__, X.dtype)
+# DenseMatrix float64
+# SymmetricMatrix int32
+# DiagonalMatrix float64
+# IdentityMatrix float64
+# TriangularMatrix bool
+```
+
+## See also
+
+* [[docs/index.md|API Reference]]: the functions that build and use these classes
+* [[guides/Matrix Guide.md|Matrix Guide]]: what each class stores and how to choose
+* [[guides/Storage and Memory.md|Storage and Memory]]: RAM and file-backed storage
+* [[internals/DType System.md|DType System]]: how result dtypes are chosen

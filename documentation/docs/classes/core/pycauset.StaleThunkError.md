@@ -36,4 +36,6 @@ assert out[0, 0] == 5.0
 
 ## See also
 
-[[guides/Matrix Guide|Matrix Guide]] (block matrices)
+* [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]]: where lazy blocks come from
+* [[guides/Matrix Guide.md|Matrix Guide]] (block matrices)
+* [[guides/Lazy Evaluation.md|Lazy Evaluation]]

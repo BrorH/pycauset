@@ -11,8 +11,9 @@ pycauset.eigvals_arnoldi(a, k, m=None, tol=1e-06)
 
 The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
-`a` is read only through matrix-vector products, so it is never copied or materialized: any
-structure and real dtype, in RAM or in a file, and lazy closures such as `C - C.T` read C's bits.
+`a` is read only through matrix-vector products, so it is never copied (a pending product
+`A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
+lazy closures such as `C - C.T` read C's bits.
 Symmetric and antisymmetric input (both detected exactly: the class, else every element)
 take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
 MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -94,5 +95,7 @@ assert np.allclose(w, ref[np.argsort(-np.abs(ref))][:5])
 
 ## See also
 
-* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: all eigenvalues of a skew-symmetric matrix, in +-i pairs
-* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: all eigenvalues of a symmetric matrix
+* [[docs/functions/pycauset.eigvals.md|pycauset.eigvals]]: eigenvalues of a general matrix
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

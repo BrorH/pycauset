@@ -36,5 +36,7 @@ pc.set_export_max_bytes(None)               # back to the default
 
 ## See also
 
-* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: the export
-* [[guides/Numpy Integration.md|NumPy Integration]]
+* [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]: a NumPy array with the same values
+* [[docs/functions/pycauset.save_npy.md|pycauset.save_npy]]: export to a .npy file
+* [[docs/functions/pycauset.save_npz.md|pycauset.save_npz]]: export to a .npz archive
+* [[guides/Numpy Integration.md|Numpy Integration]]

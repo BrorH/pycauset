@@ -100,9 +100,11 @@ def vector(
 
     See Also
     --------
-    matrix : 2-D data
-    zeros : allocate by shape
-    asarray : NumPy's asarray
+    matrix : a matrix from 2-D data, or a block matrix from a grid
+    array : a vector or matrix, by the data's dimension
+    zeros : a new matrix or vector of zeros
+    ones : a new matrix or vector of ones
+    [[guides/Vector Guide.md|Vector Guide]]
     """
     kwargs = _placement(storage, None)
     if source is None:  # the wording of matrix(None), not "'NoneType' object is not iterable"
@@ -192,10 +194,13 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
 
     See Also
     --------
-    array : a vector or a matrix by the data's dimension
-    vector : 1-D data
-    zeros : allocate by shape
-    [[internals/Block Matrices.md|Block Matrices]]
+    vector : a vector from 1-D data
+    array : a vector or matrix, by the data's dimension
+    zeros : a new matrix or vector of zeros
+    symmetric : a SymmetricMatrix (half the storage)
+    causal_matrix : a bit-packed strictly upper triangular matrix
+    to_numpy : a NumPy array with the same values
+    [[guides/Matrix Guide.md|Matrix Guide]]
     """
     out = array(source, dtype, storage=storage, max_in_ram_bytes=max_in_ram_bytes)
     if isinstance(out, _native.VectorBase):
@@ -252,10 +257,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
 
     See Also
     --------
-    matrix : 2-D data only
-    vector : 1-D data only
-    asarray : no copy of a PyCauset object; Python ints as NumPy's (int64)
-    zeros : allocate by shape
+    asarray : the same, under NumPy's asarray name
+    matrix : a matrix from 2-D data, or a block matrix from a grid
+    vector : a vector from 1-D data
+    to_numpy : a NumPy array with the same values
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     kwargs = _placement(storage, max_in_ram_bytes)
     if _is_scalar_0d(source):
@@ -406,7 +412,8 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
     Parameters
     ----------
     shape : int or tuple
-        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float with a whole value such
+        as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
         `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
@@ -433,14 +440,21 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
     --------
     import pycauset as pc
 
-    m = pc.zeros((3, 4))
-    assert m.dtype == "float64" and m[2, 3] == 0.0
-    assert pc.zeros(5, dtype="int16").dtype == "int16"
+    print(pc.zeros((2, 3)))                   # float64 by default
+    # [ [0. 0. 0.]
+    #   [0. 0. 0.]]
+    # a vector
+    print(pc.zeros(4, dtype="int16"))  # [0 0 0 0]
+    # bit-packed
+    print(pc.zeros((2, 2), dtype="bool").dtype)  # bool
 
     See Also
     --------
-    matrix : from data
-    identity : the identity matrix
+    ones : a new matrix or vector of ones
+    empty : a new matrix or vector, elements not set
+    identity : an identity matrix (no stored elements)
+    matrix : a matrix from 2-D data, or a block matrix from a grid
+    vector : a vector from 1-D data
     """
     return _allocate_like(shape, "zeros", dtype if dtype is not None else "float64",
                           _placement(storage, max_in_ram_bytes))
@@ -452,7 +466,8 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
     Parameters
     ----------
     shape : int or tuple
-        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float with a whole value such
+        as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
         `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
@@ -479,13 +494,17 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
     --------
     import pycauset as pc
 
-    m = pc.ones((2, 3), dtype="int8")
-    assert m.sum() == 6
+    print(pc.ones((2, 3), dtype="int8"))
+    # [ [1 1 1]
+    #   [1 1 1]]
+    print(pc.ones(3))  # [1. 1. 1.]
 
     See Also
     --------
-    matrix : from data
-    identity : the identity matrix
+    zeros : a new matrix or vector of zeros
+    empty : a new matrix or vector, elements not set
+    identity : an identity matrix (no stored elements)
+    matrix : a matrix from 2-D data, or a block matrix from a grid
     """
     return _allocate_like(shape, "ones", dtype if dtype is not None else "float64",
                           _placement(storage, max_in_ram_bytes))
@@ -499,7 +518,8 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
     Parameters
     ----------
     shape : int or tuple
-        `n` for a vector, `(rows, cols)` for a matrix (integers; a float raises, as in NumPy).
+        `n` for a vector, `(rows, cols)` for a matrix (integers; a float with a whole value such
+        as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
         `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
@@ -526,13 +546,19 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
     --------
     import pycauset as pc
 
-    m = pc.empty((2, 2))
-    assert m.shape == (2, 2)
+    M = pc.empty((2, 3), dtype="int16")   # elements not set: fill them before reading
+    M.fill(7)
+    print(M)
+    # [ [7 7 7]
+    #   [7 7 7]]
+    # an int gives a vector
+    print(pc.empty(4).shape)  # (4,)
 
     See Also
     --------
-    matrix : from data
-    identity : the identity matrix
+    zeros : a new matrix or vector of zeros
+    ones : a new matrix or vector of ones
+    matrix : a matrix from 2-D data, or a block matrix from a grid
     """
     return _allocate_like(shape, "empty", dtype if dtype is not None else "float64",
                           _placement(storage, max_in_ram_bytes))
@@ -582,7 +608,12 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
 
     See Also
     --------
-    causet : a causal set (sprinkled, with coordinates)
+    causet : a causal set, sprinkled or from a causal matrix
+    matmul : C @ C counts the chains of length 2
+    bitwise_and : element-wise AND
+    sum : the sum of all elements, or along an axis
+    compute_k : K = C (aI + C)^-1 without forming the inverse
+    [[guides/Causal Sets.md|Causal Sets]]
     """
     if seed is not None and not populate:
         raise TypeError("causal_matrix: seed applies to a random fill (populate=True)")
@@ -653,6 +684,15 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
     assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
     w, V = pc.eigh(iD, k=4)            # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
+
+    See Also
+    --------
+    causet : a causal set, sprinkled or from a causal matrix
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    eigvalsh : eigenvalues of a symmetric or Hermitian matrix
+    eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
+    compute_k : K = C (aI + C)^-1 without forming the inverse
+    [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
     if isinstance(c, CausalSet):
         return c.pauli_jordan(d=d, density=density)
@@ -763,7 +803,11 @@ def causet(
 
     See Also
     --------
-    causal_matrix : the matrix alone
+    causal_matrix : a bit-packed strictly upper triangular matrix
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
+    plot : a causal set's Hasse diagram
+    save : write a .pycauset file
+    [[guides/Causal Sets.md|Causal Sets]]
     """
     return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix, validate=validate)
 
@@ -807,8 +851,10 @@ def asarray(a: Any, dtype: Any = None) -> Any:
 
     See Also
     --------
-    matrix : from data
-    to_numpy : back to NumPy
+    array : the general constructor, with placement keywords
+    matrix : a matrix from 2-D data, or a block matrix from a grid
+    to_numpy : a NumPy array with the same values
+    [[guides/Numpy Integration.md|Numpy Integration]]
     """
     if isinstance(a, (_native.MatrixBase, _native.VectorBase)) and (
         dtype is None or _matrix_api.dtype_or_raise(dtype) == a.dtype
@@ -853,13 +899,20 @@ def identity(x: Any, dtype: Any = "float64") -> Any:
     --------
     import pycauset as pc
 
-    I5 = pc.identity(5)
-    I35 = pc.identity([3, 5])
-    assert I35.shape == (3, 5) and I5[2, 2] == 1.0
+    I5 = pc.identity(5)                  # 5 x 5, nothing stored
+    print(type(I5).__name__, I5[2, 2], I5[2, 3])  # IdentityMatrix 1.0 0.0
+    print(pc.identity([2, 3]))           # rectangular
+    # [ [1. 0. 0.]
+    #   [0. 1. 0.]]
+    # the shape of a matrix
+    print(pc.identity(pc.zeros((2, 4))).shape)  # (2, 4)
 
     See Also
     --------
-    diag : a diagonal matrix
+    I : the identity class under a short name
+    diag : a diagonal matrix from a vector, or a matrix's diagonal
+    zeros : a new matrix or vector of zeros
+    solve_triangular : one triangular solve
     """
     def size(d: Any) -> Any:
         return None if isinstance(d, bool) or not hasattr(d, "__index__") else _coercion.dimension(_operator.index(d))
@@ -956,12 +1009,19 @@ def symmetric(data: Any, *, rtol: float | None = None, atol: float | None = None
     import pycauset as pc
 
     S = pc.symmetric([ [2, 1], [1, 5] ])
-    assert type(S).__name__ == "SymmetricMatrix" and S.dtype == "int32"
+    print(type(S).__name__, S.dtype)  # SymmetricMatrix int32
+    S[0, 1] = 7                      # writes both (0, 1) and (1, 0)
+    print(S)
+    # [ [2 7]
+    #   [7 5]]
 
     See Also
     --------
-    antisymmetric : A = -A.T
-    hermitian : A = A.conj().T
+    antisymmetric : an AntiSymmetricMatrix
+    hermitian : a HermitianMatrix
+    matrix : a matrix from 2-D data, or a block matrix from a grid
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    [[guides/Matrix Guide.md|Matrix Guide]]
     """
     return _validated(_square_source(data, name="symmetric"), "symmetric", rtol, atol,
                       "symmetric() input is not symmetric: A != A.T")
@@ -1001,11 +1061,19 @@ def antisymmetric(data: Any, *, rtol: float | None = None, atol: float | None = 
     import pycauset as pc
 
     A = pc.antisymmetric([ [0, 2], [-2, 0] ])
-    assert A[1, 0] == -2
+    print(type(A).__name__)  # AntiSymmetricMatrix
+    A[0, 1] = 5                      # (1, 0) becomes -5
+    print(A)
+    # [ [ 0  5]
+    #   [-5  0]]
 
     See Also
     --------
-    symmetric : A = A.T
+    symmetric : a SymmetricMatrix (half the storage)
+    hermitian : a HermitianMatrix
+    eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
+    eig_skew : the k largest eigenpairs of a skew-symmetric matrix
+    [[guides/Matrix Guide.md|Matrix Guide]]
     """
     return _validated(_square_source(data, name="antisymmetric"), "antisymmetric", rtol, atol,
                       "antisymmetric() input is not anti-symmetric: A != -A.T or a non-zero diagonal")
@@ -1042,11 +1110,17 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     import pycauset as pc
 
     H = pc.hermitian([ [2, 1j], [-1j, 3] ])
-    assert H.dtype == "complex_float64"
+    print(type(H).__name__, H.dtype)  # HermitianMatrix complex_float64
+    # real eigenvalues
+    print(pc.eigvalsh(H))  # [1.38196601 3.61803399]
 
     See Also
     --------
-    symmetric : real (or complex) symmetric
+    symmetric : a SymmetricMatrix (half the storage)
+    antisymmetric : an AntiSymmetricMatrix
+    eigh : eigenpairs of a symmetric or Hermitian matrix
+    pauli_jordan : the Pauli-Jordan matrix of a causal set
+    [[guides/Matrix Guide.md|Matrix Guide]]
     """
     m = _square_source(data, name="hermitian")
     dt = str(m.dtype)
@@ -1089,13 +1163,21 @@ def diag(v: Any, k: int = 0) -> Any:
     --------
     import pycauset as pc
 
-    D = pc.diag([1, 2, 3])                     # DiagonalMatrix, int32
-    assert list(pc.diag(D)) == [1, 2, 3]
+    D = pc.diag([1.0, 2.0, 3.0])     # a DiagonalMatrix: 3 stored values
+    print(type(D).__name__)  # DiagonalMatrix
+    print(D)
+    # [ [1. 0. 0.]
+    #   [0. 2. 0.]
+    #   [0. 0. 3.]]
+    # the diagonal of a matrix
+    print(pc.diag(pc.matrix([ [1, 2], [3, 4] ])))  # [1 4]
 
     See Also
     --------
-    diagonal : a matrix's diagonal
-    identity : the identity
+    diagonal : the diagonal of a matrix as a vector
+    identity : an identity matrix (no stored elements)
+    trace : the sum of the diagonal
+    matrix : a matrix from 2-D data, or a block matrix from a grid
     """
     if isinstance(v, _native.VectorBase):
         _diag_offset(k)
@@ -1157,8 +1239,9 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
 
     See Also
     --------
-    diag : build a diagonal matrix
+    diag : a diagonal matrix from a vector, or a matrix's diagonal
     trace : the sum of the diagonal
+    sum : the sum of all elements, or along an axis
     """
     # Integers, as NumPy's (int() read "1" as 1 and 1.7 as 1); NumPy's messages.
     offset, axis1, axis2 = _operator.index(offset), _operator.index(axis1), _operator.index(axis2)

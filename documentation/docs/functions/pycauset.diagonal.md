@@ -42,5 +42,6 @@ assert list(pc.diagonal(A)) == [1, 5] and list(A.diagonal(1)) == [2, 6]
 
 ## See also
 
-* [[docs/functions/pycauset.diag.md|pycauset.diag]]: build a diagonal matrix
+* [[docs/functions/pycauset.diag.md|pycauset.diag]]: a diagonal matrix from a vector, or a matrix's diagonal
 * [[docs/functions/pycauset.trace.md|pycauset.trace]]: the sum of the diagonal
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis

@@ -35,15 +35,20 @@ triangle or diagonal (two causal matrices: packed bits), two symmetric operands 
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = pc.matrix(np.array([ [1, 2], [3, 4] ], dtype=np.int8))
-b = pc.matrix(np.array([ [3, 3], [3, 3] ], dtype=np.int8))
-expected = np.bitwise_and(np.asarray(a), np.asarray(b))
-np.testing.assert_array_equal(np.asarray(pc.bitwise_and(a, b)), expected)
+a = pc.matrix([ [True, True], [False, False] ])
+b = pc.matrix([ [True, False], [True, False] ])
+print(pc.bitwise_and(a, b))      # a & b
+# [ [1 0]
+#   [0 0]]
+# integers: bit by bit
+print(pc.bitwise_and(pc.matrix([ [12, 10] ]), 6))  # [ [4 2]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: NOT
+* [[docs/functions/pycauset.bitwise_or.md|pycauset.bitwise_or]]: element-wise OR
+* [[docs/functions/pycauset.bitwise_xor.md|pycauset.bitwise_xor]]: element-wise XOR
+* [[docs/functions/pycauset.bitwise_nand.md|pycauset.bitwise_nand]]: element-wise NAND
+* [[docs/functions/pycauset.bitwise_not.md|pycauset.bitwise_not]]: element-wise NOT

@@ -37,9 +37,17 @@ refuses it (NumPy's wrapping `-a` finds `[ [0, -128], [-128, 0] ]` antisymmetric
 import pycauset as pc
 
 A = pc.antisymmetric([ [0, 2], [-2, 0] ])
-assert A[1, 0] == -2
+print(type(A).__name__)  # AntiSymmetricMatrix
+A[0, 1] = 5                      # (1, 0) becomes -5
+print(A)
+# [ [ 0  5]
+#   [-5  0]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: A = A.T
+* [[docs/functions/pycauset.symmetric.md|pycauset.symmetric]]: a SymmetricMatrix (half the storage)
+* [[docs/functions/pycauset.hermitian.md|pycauset.hermitian]]: a HermitianMatrix
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
+* [[docs/functions/pycauset.eig_skew.md|pycauset.eig_skew]]: the k largest eigenpairs of a skew-symmetric matrix
+* [[guides/Matrix Guide.md|Matrix Guide]]

@@ -33,7 +33,8 @@ fig = pc.plot(pc.causet([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ]))  # a chain of thre
 
 ## See also
 
-* [[docs/functions/pycauset.plot_hasse.md|pycauset.plot_hasse]]: the same plot, by its name
+* [[docs/functions/pycauset.plot_hasse.md|pycauset.plot_hasse]]: the Hasse diagram
+* [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the elements at their coordinates
 * [[docs/functions/pycauset.plot_causal_matrix.md|pycauset.plot_causal_matrix]]: the causal matrix as a heatmap
-* [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]: the keyword arguments
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot and open in the browser
 * [[guides/Visualization.md|Visualization]]

@@ -90,3 +90,10 @@ A[0, 1] = 300
 assert A.dtype == "int16" and A[0, 1] == 300
 assert (A.T)[1, 0] == 300
 ```
+
+## See also
+
+* [[docs/classes/matrix/index.md|Matrix classes]]: the subclasses and their dtypes
+* [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]]: the same for vectors
+* [[docs/index.md|API Reference]]: every function, by topic
+* [[guides/Matrix Guide.md|Matrix Guide]], [[guides/Lazy Evaluation.md|Lazy Evaluation]], [[guides/Differences from NumPy.md|Differences from NumPy]]

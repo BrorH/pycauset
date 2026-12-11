@@ -29,10 +29,13 @@ product). Any other `A @ B` is computed when written (`C @ C.T`, a structured op
 ```python
 import pycauset as pc
 
-assert pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])) == 5.0
+print(pc.trace(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])))  # 5.0
+# read from the structure, no elements stored
+print(pc.trace(pc.identity(1000)))  # 1000.0
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: the diagonal itself
-* [[docs/functions/pycauset.determinant.md|pycauset.determinant]]: the determinant
+* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: the diagonal of a matrix as a vector
+* [[docs/functions/pycauset.sum.md|pycauset.sum]]: the sum of all elements, or along an axis
+* [[docs/functions/pycauset.det.md|pycauset.det]]: the determinant

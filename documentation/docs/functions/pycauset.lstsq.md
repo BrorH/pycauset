@@ -29,16 +29,19 @@ and the singular values).
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
-b = np.array([1.0, 2.0, 2.0])
-x = pc.lstsq(pc.matrix(a), pc.vector(b))
-np.testing.assert_allclose(np.asarray(x), np.linalg.lstsq(a, b, rcond=None)[0])
+# fit y = c0 + c1 t through (0, 1), (1, 2), (2, 2)
+A = pc.matrix([ [1.0, 0.0], [1.0, 1.0], [1.0, 2.0] ])
+y = pc.vector([1.0, 2.0, 2.0])
+# the intercept and the slope
+print(pc.lstsq(A, y))  # [1.16666667 0.5       ]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.solve.md|pycauset.solve]]: a square system
-* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the pseudoinverse
+* [[docs/functions/pycauset.solve.md|pycauset.solve]]: the solution of a @ x = b
+* [[docs/functions/pycauset.pinv.md|pycauset.pinv]]: the Moore-Penrose pseudoinverse
+* [[docs/functions/pycauset.qr.md|pycauset.qr]]: the QR decomposition
+* [[docs/functions/pycauset.svd.md|pycauset.svd]]: the singular value decomposition
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

@@ -48,3 +48,12 @@ C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
 assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
 w, V = pc.eigh(iD, k=4)            # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
 ```
+
+## See also
+
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set, sprinkled or from a causal matrix
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
+* [[docs/functions/pycauset.compute_k.md|pycauset.compute_k]]: K = C (aI + C)^-1 without forming the inverse
+* [[guides/Pauli-Jordan.md|Pauli-Jordan]]

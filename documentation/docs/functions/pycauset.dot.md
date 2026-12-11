@@ -30,12 +30,16 @@ NumPy's `dot`: the inner product of two vectors, otherwise the matrix product.
 import pycauset as pc
 
 v = pc.vector([1.0, 2.0, 3.0])
-assert pc.dot(v, v) == 14.0
+# the inner product
+print(pc.dot(v, v))  # 14.0
 A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-assert pc.dot(A, pc.vector([1.0, 1.0])).shape == (2,)
+# matrix times vector
+print(pc.dot(A, pc.vector([1.0, 1.0])))  # [3. 7.]
 ```
 
 ## See also
 
 * [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
-* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the conjugate dot product
+* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the conjugate dot product of two vectors
+* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product of two vectors
+* [[docs/functions/pycauset.cross.md|pycauset.cross]]: the cross product of two 3-vectors

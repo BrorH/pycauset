@@ -31,14 +31,21 @@ in complex64, complex128 as is. LAPACK `?potrf`.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-a = np.array([ [4.0, 2.0], [2.0, 3.0] ])
-L = np.asarray(pc.cholesky(pc.matrix(a)))
-np.testing.assert_allclose(L @ L.T, a)
+A = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
+L = pc.cholesky(A)
+print(L)                         # lower triangular
+# [ [2.         0.        ]
+#   [1.         1.41421356]]
+print(L @ L.T)                   # A again
+# [ [4. 2.]
+#   [2. 3.]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: symmetric eigenproblems
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the LU decomposition with pivoting
+* [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
+* [[docs/functions/pycauset.solve.md|pycauset.solve]]: the solution of a @ x = b
+* [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

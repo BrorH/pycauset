@@ -36,14 +36,24 @@ count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 ## Examples
 
 ```python
-import numpy as np
 import pycauset as pc
 
-A = pc.matrix(np.arange(6.0).reshape(2, 3))
-out = pc.multiply(A, np.ones(3) * 2)
-np.testing.assert_allclose(np.asarray(out), np.multiply(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+A = pc.matrix([ [1, 2], [3, 4] ])
+print(pc.multiply(A, A))         # element by element, not the matrix product
+# [ [ 1  4]
+#   [ 9 16]]
+print(A @ A)                     # the matrix product, for comparison
+# [ [ 7 10]
+#   [15 22]]
+S = pc.symmetric([ [1.0, 2.0], [2.0, 3.0] ])
+# the structure is kept
+print(type(pc.multiply(S, S)).__name__)  # SymmetricMatrix
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.add.md|pycauset.add]]: element-wise sum
+* [[docs/functions/pycauset.subtract.md|pycauset.subtract]]: element-wise difference
+* [[docs/functions/pycauset.divide.md|pycauset.divide]]: element-wise quotient
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product, not element-wise
+* [[guides/Differences from NumPy.md|Differences from NumPy]]

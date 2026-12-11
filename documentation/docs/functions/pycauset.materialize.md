@@ -32,11 +32,14 @@ stored): the class stores only upper triangles.
 import pycauset as pc
 
 C = pc.causal_matrix(100, seed=1)
-D = C - C.T             # lazy: read from C's bits
-E = pc.materialize(D)   # the same values, stored
-assert not E.is_lazy
+D = C - C.T                      # lazy: read from C's bits when needed
+print(D.is_lazy)  # True
+E = pc.materialize(D)            # the same values, now stored
+print(E.is_lazy, (E == D).all())  # False True
 ```
 
 ## See also
 
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
 * [[guides/Lazy Evaluation.md|Lazy Evaluation]]

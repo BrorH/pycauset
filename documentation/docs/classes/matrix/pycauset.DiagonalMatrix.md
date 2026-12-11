@@ -28,3 +28,10 @@ D = pc.DiagonalMatrix(3, dtype="int32")
 D[1, 1] = 7
 assert D[1, 1] == 7 and D[0, 1] == 0
 ```
+
+## See also
+
+* [[docs/functions/pycauset.diag.md|pycauset.diag]]: build one from a vector
+* [[docs/functions/pycauset.diagonal.md|pycauset.diagonal]]: the diagonal of any matrix
+* [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]]: the diagonal of ones, nothing stored
+* [[docs/functions/pycauset.inv.md|pycauset.inv]]: stays diagonal

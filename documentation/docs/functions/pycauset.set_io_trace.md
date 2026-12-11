@@ -37,4 +37,6 @@ pc.set_io_trace(before)
 
 ## See also
 
-* [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]: the most recent record
+* [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]: the record of a traced call
+* [[docs/functions/pycauset.clear_io_traces.md|pycauset.clear_io_traces]]: forget the recorded traces
+* [[guides/Performance Guide.md|Performance Guide]]

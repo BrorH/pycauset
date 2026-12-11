@@ -38,4 +38,6 @@ assert list(c) == [0.0, 0.0, 1.0]
 
 ## See also
 
-* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product
+* [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]: the conjugate dot product of two vectors
+* [[docs/functions/pycauset.outer.md|pycauset.outer]]: the outer product of two vectors
+* [[docs/functions/pycauset.dot.md|pycauset.dot]]: NumPy's dot

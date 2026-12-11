@@ -27,10 +27,10 @@ def plot(causet, **kwargs):
 
     See Also
     --------
-    plot_hasse : the same plot, by its name
+    plot_hasse : the Hasse diagram
+    plot_embedding : the elements at their coordinates
     plot_causal_matrix : the causal matrix as a heatmap
-    [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]
-        the keyword arguments
+    show : plot and open in the browser
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_hasse as _f
@@ -62,9 +62,9 @@ def plot_embedding(causet, **kwargs):
 
     See Also
     --------
-    show : plot the set and open it
-    [[docs/pycauset.vis/plot_embedding.md|pycauset.vis.plot_embedding]]
-        the keyword arguments
+    plot_hasse : the Hasse diagram
+    plot_causal_matrix : the causal matrix as a heatmap
+    show : plot and open in the browser
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_embedding as _f
@@ -97,9 +97,10 @@ def plot_hasse(causet, **kwargs):
 
     See Also
     --------
-    show : plot the set and open it
-    [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]
-        the keyword arguments
+    plot : a causal set's Hasse diagram
+    plot_embedding : the elements at their coordinates
+    plot_causal_matrix : the causal matrix as a heatmap
+    show : plot and open in the browser
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_hasse as _f
@@ -130,9 +131,10 @@ def plot_causal_matrix(causet, **kwargs):
 
     See Also
     --------
-    show : plot the set and open it
-    [[docs/pycauset.vis/plot_causal_matrix.md|pycauset.vis.plot_causal_matrix]]
-        the keyword arguments
+    plot_hasse : the Hasse diagram
+    plot_embedding : the elements at their coordinates
+    causal_matrix : a bit-packed strictly upper triangular matrix
+    set_bool_print : how bool matrices print
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_causal_matrix as _f
@@ -157,8 +159,10 @@ def show(causet):
 
     See Also
     --------
-    plot_embedding : the figure without showing it
-    plot : the Hasse diagram (a set built from a matrix), without showing it
+    plot : a causal set's Hasse diagram
+    plot_embedding : the elements at their coordinates
+    plot_hasse : the Hasse diagram
+    [[guides/Visualization.md|Visualization]]
     """
     if not getattr(causet, "_embedded", True):
         return plot(causet).show()

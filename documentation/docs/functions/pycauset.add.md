@@ -39,11 +39,22 @@ count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 import numpy as np
 import pycauset as pc
 
-A = pc.matrix(np.arange(6.0).reshape(2, 3))
-out = pc.add(A, np.ones(3) * 2)
-np.testing.assert_allclose(np.asarray(out), np.add(np.arange(6.0).reshape(2, 3), np.ones(3) * 2))
+A = pc.matrix([ [1.0, 2.0, 3.0], [4.0, 5.0, 6.0] ])
+print(pc.add(A, 10))                        # a scalar
+# [ [11. 12. 13.]
+#   [14. 15. 16.]]
+print(pc.add(A, np.array([1.0, 0.0, -1.0])))  # a row, broadcast over the rows
+# [ [2. 2. 2.]
+#   [5. 5. 5.]]
+print(pc.add(A, A) == A + A)                # the function form of `+`
+# [ [1 1 1]
+#   [1 1 1]]
 ```
 
 ## See also
 
-* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product
+* [[docs/functions/pycauset.subtract.md|pycauset.subtract]]: element-wise difference
+* [[docs/functions/pycauset.multiply.md|pycauset.multiply]]: element-wise product
+* [[docs/functions/pycauset.divide.md|pycauset.divide]]: element-wise quotient
+* [[docs/functions/pycauset.matmul.md|pycauset.matmul]]: the matrix product, not element-wise
+* [[guides/Differences from NumPy.md|Differences from NumPy]]

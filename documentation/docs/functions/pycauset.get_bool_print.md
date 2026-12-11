@@ -25,4 +25,4 @@ assert pc.get_bool_print()["style"] in ("digits", "blocks")
 
 ## See also
 
-* [[docs/functions/pycauset.set_bool_print.md|pycauset.set_bool_print]]: change it
+* [[docs/functions/pycauset.set_bool_print.md|pycauset.set_bool_print]]: how bool matrices print
