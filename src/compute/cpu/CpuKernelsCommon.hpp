@@ -48,6 +48,13 @@ namespace pycauset::cpu_detail {
     // dense solver is exact and needs less (eigvals_arnoldi takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
+    // A dense LAPACK call works in RAM: its operand copied whole, and its workspace (`bytes` in
+    // all). Where that is more than the free RAM above the memory reserve, it is refused up front
+    // (pycauset::storage_error: MemoryError) instead of swapping the machine for hours or failing
+    // half-way; `eigen` adds the pointer to the top-k solvers, which work out of core
+    // (CpuLinalg.cpp).
+    void require_ram(const char* op, double bytes, bool eigen);
+
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries
     // check their dimensions first.

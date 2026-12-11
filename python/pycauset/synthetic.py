@@ -24,12 +24,9 @@ from .causet import CausalSet, _check_seed, _resolve_seed
 def _size(n, what: str = "n") -> int:
     """A size argument: a non-negative integer, checked here so the message names the argument
     (NumPy's would be "negative dimensions are not allowed")."""
-    if isinstance(n, (bool, np.bool_)):
-        raise TypeError(f"{what} must be an integer, not bool ({n!r})")
-    try:
-        n = operator.index(n)
-    except TypeError:
-        raise TypeError(f"{what} must be an integer, not {type(n).__name__} ({n!r})") from None
+    from ._internal.coercion import as_count
+
+    n = as_count(n, what)  # 1e3 is 1000; 2.8 and True raise
     if n < 0:
         raise ValueError(f"{what} must not be negative, got {n}")
     return n

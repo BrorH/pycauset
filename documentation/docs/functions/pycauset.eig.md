@@ -32,7 +32,9 @@ part, then the larger imaginary part; values and vectors complex128. For a non-n
 matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
 its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
 where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
-Arnoldi can return a slightly smaller one in place of a larger.
+Arnoldi can return a slightly smaller one in place of a larger. A real antisymmetric D
+(the Pauli-Jordan D) gives each pair +i l before -i l; D's eigenvector for +i l is iD's for
+-l, so within each pair the columns come in the other order than `eigh(1j * D, k=k)`'s.
 
 **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
 error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a

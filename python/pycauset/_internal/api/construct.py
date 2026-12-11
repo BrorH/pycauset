@@ -388,11 +388,11 @@ def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) ->
     limit = kw.pop("max_in_ram_bytes", None)
     if kw:
         raise TypeError(f"{kind}() got unexpected keyword arguments: {sorted(kw)}")
-    if not isinstance(shape, bool) and hasattr(shape, "__index__"):  # an int, np.int64, ...
-        shape = (shape,)
+    if not isinstance(shape, bool) and (hasattr(shape, "__index__") or isinstance(shape, (float, _np.floating))):
+        shape = (shape,)  # an int, np.int64, a float holding one (1e3)
     if not _is_sequence_like(shape):
         raise TypeError("shape must be an int or a tuple")
-    shape = tuple(_coercion.dimension(_operator.index(d)) for d in shape)  # NumPy's sizes (a float is a TypeError)
+    shape = tuple(_coercion.dimension(_coercion.as_count(d, "shape")) for d in shape)
     if len(shape) not in (1, 2):
         raise ValueError("shape must be 1D or 2D")
     out = _matrix_api.allocate(shape, dtype, storage=storage, max_in_ram_bytes=limit)
@@ -669,6 +669,8 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
 def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
     if d == 2:
+        if density is not None:  # it was ignored without a word
+            raise ValueError("pauli_jordan: density applies to d = 4; the 2D iD = (i/2)(C - C^T) has none")
         return 0.5j * (C - C.T)
     if d == 4:
         if density is None:

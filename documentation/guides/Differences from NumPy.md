@@ -157,6 +157,9 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
   transposed has NumPy's shape `(1, n)` (`v + w.T`, `v.T + w`); two plain vectors give `(n,)`.
 * **NumPy's ufuncs do not apply**: `np.sin(M)` and `np.abs(M)` raise `TypeError`. Convert with
   `np.asarray(M)` first.
+* **A size or count may be a whole-number float**: `pc.causet(1e3)`, `pc.zeros(2.0)`,
+  `pc.DenseMatrix(3.0)`, `k=10.0`, `pc.set_num_threads(4.0)` (NumPy raises `TypeError` for a
+  float shape). `2.5`, `nan`, `inf` and `True` still raise `TypeError`.
 * **`M.dtype` is PyCauset's dtype name**, a string such as `"float64"` or `"complex_float32"`, not
   a `numpy.dtype`: `np.dtype(M.dtype)` works for the real dtypes only, and `np.result_type(M)`
   raises. NumPy's dtype of the values is `np.asarray(M).dtype`. An export to a dtype PyCauset does

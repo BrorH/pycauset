@@ -228,12 +228,9 @@ class CausalSet:
                     "or neither: a set built from a matrix alone has no seed)")
         seed = _check_seed(seed)
         if n is not None:
-            if isinstance(n, (bool, _np.bool_)):  # operator.index(True) is 1
-                raise TypeError(f"n must be an integer, not bool ({n!r})")
-            try:
-                n = operator.index(n)
-            except TypeError:
-                raise TypeError(f"n must be an integer, not {type(n).__name__} ({n!r})") from None
+            from ._internal.coercion import as_count
+
+            n = as_count(n, "n")  # 1e3 is 1000; 2.8 and True raise
             if n < 0:
                 raise ValueError(f"n must not be negative, got {n}")
             if density is not None:
@@ -327,6 +324,12 @@ class CausalSet:
         return self._matrix
 
     @property
+    def L(self):
+        """The link matrix, `links()`: computed on each access (bit work on C: about 5 s at
+        n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once."""
+        return self.links()
+
+    @property
     def n(self):
         """The number of elements in the causal set."""
         return self._n
@@ -402,7 +405,7 @@ class CausalSet:
         d = self._spacetime.dimension() if d is None else int(d)
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
-        own = self.density if self._embedded else None
+        own = self.density if (self._embedded and d == 4) else None
         return _pauli_jordan_of(self._matrix, d, own if density is None else density, self.links)
 
     def links(self):

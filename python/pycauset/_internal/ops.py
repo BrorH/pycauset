@@ -406,9 +406,9 @@ def _eigen_count(k: Any, name: str = "k") -> int:
     NumPy's sizes), not a raw binding error (VERIFY 149 / 150). The binding takes a C int; a
     larger count means "more than the matrix has", which the engine answers as for any such k
     (eig_skew keeps n, eigvals_arnoldi raises ValueError)."""
-    if isinstance(k, bool) or not hasattr(k, "__index__"):
-        raise TypeError(f"{name} must be an integer, not {type(k).__name__} ({k!r})")
-    return max(min(operator.index(k), 2**31 - 1), -(2**31))
+    from .coercion import as_count
+
+    return max(min(as_count(k, name), 2**31 - 1), -(2**31))  # 10.0 is 10; 2.5 and True raise
 
 
 def _refuse_one_dimensional(a: Any, name: str, *, deps: OpsDeps) -> None:

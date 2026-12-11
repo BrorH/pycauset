@@ -366,9 +366,14 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     // RAM, k from max(20, n / 90) for a stored matrix (n = 2000, k = 100: 7.8 s against 0.53 for
     // every eigenpair; k = 20 1.0x), k from n^2 / 12,500 for a causal closure, whose products
     // are bit operations (n = 2000: k = 200 0.56x, k = 400 1.18x; n = 4000: k = 400 0.51x).
+    // Values only, the dense solve is 4-8x cheaper (LAPACK's values-only mode), so it pays from a
+    // far smaller k (measured, eigvalsh: a closure from about n / 35 (2D n / 27, 4D n / 45), a
+    // stored matrix from n / 115; it was the vectors' threshold, and k = 300 at n = 5000 ran 4-8x
+    // the dense solve).
     const bool closure = dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
     const double nd = static_cast<double>(n);
-    const double dense_from = closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0);
+    const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
+                                   : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import operator
 from typing import Any
 
 from .coercion import dimension as _dimension
@@ -60,12 +59,12 @@ def causal_matrix_factory(
 ) -> Any:
     source_obj: Any = source
 
-    # Case 1: an integer size (Python or NumPy; a float is a TypeError, as NumPy's sizes:
-    # causal_matrix(4.0) was accepted)
-    if isinstance(source_obj, float):
-        raise TypeError("causal_matrix(n): the size must be an integer, not a float")
-    if not isinstance(source_obj, bool) and isinstance(source_obj, (int, np_module.integer)):
-        n = _dimension(operator.index(source_obj))
+    # Case 1: a size: an integer (Python or NumPy) or a float holding one (1e3; 4.5 raises).
+    if not isinstance(source_obj, (bool, np_module.bool_)) and isinstance(
+            source_obj, (int, float, np_module.integer, np_module.floating)):
+        from .coercion import as_count
+
+        n = _dimension(as_count(source_obj, "causal_matrix(n): the size"))
         if populate:
             return TriangularMatrix.random(n, p=0.5, **kwargs)
         return TriangularMatrix(n, dtype="bool", **kwargs)

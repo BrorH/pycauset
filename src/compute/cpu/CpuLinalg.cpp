@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -23,6 +24,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -54,10 +56,12 @@ template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v
 
 // A plain dense input of element type T copied into a row-major buffer (LAPACK overwrites it).
 template <typename T>
-bool copy_input(const MatrixBase& in, std::vector<T>& buf) {
+bool copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
     auto* m = dynamic_cast<const DenseMatrix<T>*>(&in);
     if (m == nullptr) return false;
     if (!is_plain(in)) return false;  // the one definition (conj of real storage is plain)
+    // `factor` copies of the operand: the copy itself and the routine's workspace in RAM.
+    cpu_detail::require_ram(op, factor * static_cast<double>(in.rows()) * static_cast<double>(in.cols()) * sizeof(T), eigen);
     buf.assign(m->data(), m->data() + in.rows() * in.cols());
     return true;
 }
@@ -77,6 +81,39 @@ DenseVector<T>& out_vector(VectorBase& v, const char* op) {
     d->set_scalar(1.0);
     return *d;
 }
+
+}  // namespace
+
+namespace cpu_detail {
+void require_ram(const char* op, double bytes, bool eigen) {
+    auto& g = core::MemoryGovernor::instance();
+    const double avail = static_cast<double>(g.get_available_system_ram());
+    const double reserve = static_cast<double>(g.get_safety_margin());
+    const double room = avail > reserve ? avail - reserve : 0.0;
+    if (avail <= 0.0 || bytes <= room) return;  // (no figure from the OS: no check)
+    // The call's own name where there is one (inv runs solve's kernel: "inverse", not "solve").
+    if (const char* name = core::operation_name()) op = name;
+    auto human = [](double b, char* out, size_t size) {
+        if (b >= 1e9) std::snprintf(out, size, "%.1f GB", b / 1e9);
+        else std::snprintf(out, size, "%.0f MB", b / 1e6);
+    };
+    char need[32], free_[32];
+    human(bytes, need, sizeof need);
+    human(room, free_, sizeof free_);
+    char msg[640];
+    std::snprintf(msg, sizeof msg,
+                  "%s: the dense solve needs about %s of RAM (LAPACK works on the whole matrix in memory, "
+                  "with its workspace), and about %s are free above the memory reserve; refused rather than "
+                  "swap the machine%s",
+                  op, need, free_,
+                  eigen ? ". With k (pc.eigh(a, k=...), pc.eigvalsh, pc.eig, pc.eigvals) the k eigenpairs of largest "
+                          "magnitude are computed out of core"
+                        : "");
+    throw pycauset::storage_error(msg);
+}
+}  // namespace cpu_detail
+
+namespace {
 
 // Every LAPACK call here is column-major on the row-major buffer, i.e. on A^T, so LAPACKE does
 // not transpose operands in and out (that cost about half of each factorization).
@@ -119,7 +156,9 @@ void transpose_conj_into(const T* src, T* dst, size_t n) {
 template <typename T>
 bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
+    // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
+    if (!copy_input<T>(in, a, v ? "eigh" : "eigvalsh", v ? 3.0 : 1.1, true)) return false;
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w, "eigh");
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
@@ -157,7 +196,7 @@ template <typename T>
 bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    if (!copy_input<T>(in, a, v ? "eig" : "eigvals", v ? 2.2 : 1.1, true)) return false;
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w, "eig");
     if (n == 0) return true;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
@@ -206,7 +245,7 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
 template <typename T>
 bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    if (!copy_input<T>(in, a, "cholesky", 1.1)) return false;
     const lapack_int n = static_cast<lapack_int>(in.rows());
     lapack_int info = 0;
     debug_trace::set_last("cpu.cholesky.potrf");
@@ -237,7 +276,7 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
 template <typename T>
 bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    if (!copy_input<T>(in, a, "qr", 2.0)) return false;
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
@@ -289,7 +328,7 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 template <typename T>
 bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    if (!copy_input<T>(in, a, "lu", 2.0)) return false;
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
@@ -326,7 +365,7 @@ bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
 template <typename T>
 bool pivots_t(const MatrixBase& in, LuPivots& out) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a)) return false;
+    if (!copy_input<T>(in, a, "det", 1.1)) return false;
     const lapack_int n = static_cast<lapack_int>(in.rows());
     std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
     lapack_int info = 0;

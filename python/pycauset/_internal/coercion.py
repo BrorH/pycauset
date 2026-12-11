@@ -1,7 +1,28 @@
 from __future__ import annotations
 
+import math as _math
+import operator as _operator
 from collections.abc import Sequence as _SequenceABC
 from typing import Any
+
+import numpy as _np
+
+
+def as_count(x: Any, what: str) -> int:
+    """A size or a count, as an int: an integer (NumPy's too) or a float that holds a whole number
+    (`1e3`, `100.0`: sizes are often written so). bool, `2.8`, nan, inf and anything else raise
+    TypeError naming `what`; the sign is the caller's to check."""
+    if isinstance(x, (bool, _np.bool_)):
+        raise TypeError(f"{what} must be an integer, not bool ({x!r})")
+    if isinstance(x, (float, _np.floating)):
+        f = float(x)
+        if _math.isfinite(f) and f.is_integer():
+            return int(f)
+        raise TypeError(f"{what} must be an integer (a float only when it holds one, such as 1e3), not {x!r}")
+    try:
+        return _operator.index(x)
+    except TypeError:
+        raise TypeError(f"{what} must be an integer, not {type(x).__name__} ({x!r})") from None
 
 
 def dimension(n: int) -> int:

@@ -85,7 +85,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 ## Inverse and solves
 
 `inv` is NumPy's algorithm: `solve(A, I)` by LU with partial pivoting (the recursive LU of `LuFactor.hpp`, `?getrf`'s result, and two
-triangular solves, column-major on the row-major buffers; see
+triangular solves, column-major on the row-major buffers; a large triangular solve is block
+substitution along the triangle, a `?trsm` on each 512-wide diagonal block and `?gemm` updates
+with Ctrl-C between them, `trsm_right` in CpuSolver.cpp: panels of right-hand sides starved
+OpenBLAS's right-sided `?trsm`, 3.2x NumPy at n = 9,000; see
 [[internals/Compute Architecture|Compute Architecture]]). An
 upper triangular matrix's inverse is upper triangular (the class is kept), a diagonal's is
 elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is

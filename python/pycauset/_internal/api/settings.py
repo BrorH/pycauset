@@ -1,7 +1,6 @@
 """Settings: the backing directory, the RAM / file threshold and the IO traces."""
 from __future__ import annotations
 
-import operator
 from pathlib import Path
 from typing import Any
 
@@ -120,10 +119,10 @@ def byte_count(limit: Any, what: str) -> int:
     """A non-negative integer number of bytes; anything else raises before a setting changes
     (0.5 became 0 and "10" a pybind11 RuntimeError after the Python side had changed; True was
     a 1-byte ceiling, VERIFY 150)."""
-    if isinstance(limit, bool):
-        raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}")
+    from ..coercion import as_count
+
     try:
-        n = operator.index(limit)
+        n = as_count(limit, what)  # 4e9 is 4,000,000,000 bytes
     except TypeError:
         raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}") from None
     if n < 0:
@@ -192,12 +191,9 @@ def set_num_threads(n: int) -> None:
     # Checked here: 0 became 1 silently, -2 printed the binding's "incompatible function
     # arguments", and 2**40 was accepted (every loop then ran on one thread, and OpenBLAS's int
     # count wrapped).
-    if isinstance(n, bool):
-        raise TypeError(f"set_num_threads: n must be an integer, not bool ({n!r})")
-    try:
-        count = operator.index(n)
-    except TypeError:
-        raise TypeError(f"set_num_threads: n must be an integer, not {type(n).__name__} ({n!r})") from None
+    from ..coercion import as_count
+
+    count = as_count(n, "set_num_threads: n")
     if not 1 <= count <= 2**31 - 1:
         raise ValueError(f"set_num_threads: n must be between 1 and 2**31 - 1, got {count}")
     import os

@@ -1,67 +1,50 @@
-# NEXT: start here (written 2026-12-11, session 24 start, the maintainer's Windows PC)
+# NEXT: start here (written 2026-12-11, end of session 24, the maintainer's Windows PC)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 22's last one is 7ca3edd.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 23's is 1dd546cd.
 
 ## 0. Takeover in one paragraph
-Session 23 took over on Windows from the Linux cloud session. It built with VS 2022 and VS 18,
-fixed a Windows-only gate failure in the memory-safety code (the write budget's report steps,
-then reported bytes counted per file: 428, 438), ran the **Windows memory-safety proof** (the
-`machine` case **passed**; the `balloon` case passed later, and the 2M run completed: VERIFY 298 closed), re-ran round 38's fuzzer
-(it found wrong values: round 38 is **not clean**) and fixed everything it found (429-437), and
-ran round 39: tester B (threads / storage) found no wrong value; tester A found a data loss
-this session had introduced (439: a loaded identity re-saved into a file load refused; fixed),
-so round 39 is **not clean** either. Everything round 39 found is fixed or documented and
-listed (439-448). **Clean-round count: 0 of 2.** VERIFY 324's dgemm check holds on Windows.
+Session 24 (Windows, the maintainer at home) finished R1's work queue. Top-k eigenpairs were
+pulled into R1 by the maintainer and are done and tested hard: `pc.eigh / eig / eigvalsh /
+eigvals` with `k`, out of core (VERIFY 460-463). Then came a documentation pass (465), the
+maintainer's Windows notes (464, the parts they chose; the rest is in R2.md §1b), and the last
+queue items (466-467): sizes as whole-number floats, `c.L`, an up-front MemoryError for a dense
+LAPACK call that cannot fit in RAM, NumPy's broadcast message for comparisons, and a Ctrl-C
+sweep across long operations. The sweep found `solve` / `inv` at 3.2x NumPy at n = 9,000 (fixed:
+0.8x). **The maintainer's plan from here (2026-12-11):** their own big code-base review, then
+a documentation update (they will run it with Ultracode; do not start it unasked), then they
+expect to call R1 complete.
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
-4. `review/features/MEMORY_SAFETY.md` §5a and §6. 5. `review/VERIFY.md`, rows 398-438 (the
-section "Session 23"). 6. LOG.md, "Session 23".
+4. `review/VERIFY.md`, rows 458-467. 5. LOG.md, "Session 24".
 
 ## 2. Where R1 stands
-- **Deadline 2026-12-24.** From 12-18 only wrong results and crashes in core cells are fixed; the
-  last code changes are on 12-21. **R1 ships when two testing rounds in a row find no wrong
-  result in a core cell.** So far 0 of 2. Round 38's wrong values were in corners: astype to
-  uint64 past its range on Windows (NumPy's MSVC build differs from its GCC one), -A of int64
-  -2^63, real structured matrices times complex vectors holding inf. The O(n^2)-on-O(n)-classes
-  family (diagonals, uint64 past 2^63) keeps turning up: check every diagonal / identity route.
-- **Memory safety (item 11)**: proven on Linux and Windows. Windows: `machine` case passed (n = 906,012, a 48 GB
-  file on the 32 GB machine in use: never below the floor, no stall, max unwritten 434 MB, a 16 MB
-  allocation p99 13 ms, min available 6.56 GB). The `balloon` case passed (min available 3.85 GB) and the 2M run completed (233 GB file, min
-  available 3.65 GB): VERIFY 298 closed. Long unattended runs here: half the threads and a
-  temperature guard (LOG.md, session 23).
-- **Definition-of-done boxes open** (R1.md §5): honest docs (f); verified beyond its own tests
-  (the clean rounds); the five additions (the named Pauli-Jordan function waits on the
-  maintainer); "no operation takes seconds" (to re-measure on a quiet machine); the machine stays
-  usable: shown (left only the speed check at full speed).
+- **Deadline 2026-12-24.** The work queue (R1.md §6) is done. Open: the maintainer's code review
+  and what it finds, the documentation update, and the release lines.
+- **The rule since 2026-12-11 (R1.md §8):** no more dtype x structure x view polishing. Fix only
+  wrong results / crashes in core cells and any hang, freeze or data loss; record the rest in
+  VERIFY.md as "after R1".
+- **Definition-of-done boxes (R1.md §5):** the two clean testing rounds were 0 of 2 when the
+  maintainer set the plan above; whether their code review replaces them is their call (§5).
+- Measured today on the maintainer's PC (quiet machine): sprinkle n = 100,000 0.63 s; C @ C at
+  n = 40,000 28 s; a lazy C @ C saved at n = 45,000 45 s (4.1 GB); eigh(iD, k = 10) 1.8-19x
+  SciPy's eigsh (n = 1,000-10,000); inv / solve at n = 9,000 8.1 / 8.5 s (NumPy 10.1 / 10.9);
+  every long operation stops within about 0.6 s of Ctrl-C except inside one LAPACK routine
+  (documented, with a notice of the time left).
 
 ## 3. Next, in order
-**The rule since 2026-12-11 (R1.md §8): no more dtype x structure x view polishing.** Fix only
-wrong results / crashes in core cells and any hang, freeze or data loss; record the rest in
-VERIFY.md as "after R1". Finish R1 fast.
-0. CI is green on 9c27bac (the long-call commit: Linux, Windows VS 18, sanitizers, wheels) and
-   on 29b0cf1. Rerun the 424 / 425 reproduction with `python -u` under a timeout once, only to
-   rule out a hang (it sat with no output; probably buffered output).
-1. ~~Queue item 13~~ (done 2026-12-11, VERIFY 458).
-   Top-k eigenvectors done and tested hard (VERIFY 460-462: `pc.eigh(M, k=...)` etc.); bool block printing
-   (459). Round 40 should include eigh / eig with k on iD, file-backed, against NumPy at n of a
-   few thousand, and Ctrl-C during one.
-2. **Left of item 12**: a memory refusal before a LAPACK call that would not fit (an eigh at
-   n = 40,000 must refuse up front, not swap the machine); the comparison message (446).
-3. **Two testing rounds, aimed at a physicist's use** (TESTERS.md briefs, rewritten to this):
-   the workloads (sprinkle, order methods, `C @ C`, Pauli-Jordan, eig / top-k, save / load, out
-   of core), the causal-set API and docs, Ctrl-C at random moments of long calls (KeyboardInterrupt
-   with nothing changed, or the full right result; no hang). Fast-tier dtypes only; no
-   combinatorial fuzzing of storage-tier dtypes, views and classes. Round 40 seeds 5400-5599 for
-   the workload fuzzer if used. Two clean in a row = release candidate.
-4. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main,
-   the maintainer's check, upload (the maintainer decides).
-5. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
+1. **The maintainer's code-base review.** Answer their findings; fix under the rule above.
+2. **The documentation update** (the maintainer runs it with Ultracode): not before they say so.
+3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
+   maintainer's check, upload (the maintainer decides).
+4. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
    277, 280, 330, 331, 345, 443, 444, 445, 448 (dtype / class corners and speed leads), 447
    (Windows frees a deleted file's space late), 455 (a flaky Windows save / load race: fix only if
-   it repeats), MEMORY_SAFETY §6's full-speed comparison, the top-k row's "passes 0" counter.
+   it repeats), MEMORY_SAFETY §6's full-speed comparison, the top-k row's "passes 0" counter,
+   R2.md §1a-§1b (structure symmetry down to a repeated-eigenvalue warning, the rest of the
+   maintainer's Windows notes).
 
 ## 4. Notes for either machine
 - `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
@@ -81,6 +64,8 @@ VERIFY.md as "after R1". Finish R1 fast.
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
+- Do the two clean testing rounds of R1.md §5 still stand before R1 is called complete, or does
+  the code review take their place?
 - The dtype questions (305, 297, 94 / 132 / 118 / 179 / 219 / 284's zero signs, 201, 58) are
   after R1 under the 2026-12-11 rule: no answer needed now.
 

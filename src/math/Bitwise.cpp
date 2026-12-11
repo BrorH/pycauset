@@ -504,12 +504,12 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
     if (a.rows() != b.rows() || a.cols() != b.cols()) {
         // NumPy's broadcasting, as + - * / and the comparisons: the operand with a
         // length-1 axis is repeated, then the equal-shape kernels run.
-        auto dim = [](uint64_t x, uint64_t y) -> uint64_t {
-            if (x == y || y == 1) return x;
-            if (x == 1) return y;
-            throw std::invalid_argument("operands could not be broadcast together (bitwise ops: shapes " +
-                                        std::to_string(x) + " vs " + std::to_string(y) + ")");
-        };
+        auto fits = [](uint64_t x, uint64_t y) { return x == y || x == 1 || y == 1; };
+        if (!fits(a.rows(), b.rows()) || !fits(a.cols(), b.cols()))  // NumPy's message, as + - * /
+            throw std::invalid_argument("bitwise ops: operands could not be broadcast together with shapes (" +
+                                        std::to_string(a.rows()) + "," + std::to_string(a.cols()) + ") and (" +
+                                        std::to_string(b.rows()) + "," + std::to_string(b.cols()) + ")");
+        auto dim = [](uint64_t x, uint64_t y) -> uint64_t { return (x == y || y == 1) ? x : y; };
         const uint64_t rows = dim(a.rows(), b.rows()), cols = dim(a.cols(), b.cols());
         const auto ea = (a.rows() == rows && a.cols() == cols) ? nullptr : broadcast_copy(a, rows, cols);
         const auto eb = (b.rows() == rows && b.cols() == cols) ? nullptr : broadcast_copy(b, rows, cols);

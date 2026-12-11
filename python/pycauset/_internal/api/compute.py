@@ -1243,8 +1243,8 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     a block Krylov solver that reads `a` through matrix-vector products only: `a` is never
     copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
     operator `pc.pauli_jordan(c)` over the causal bits). Its memory, besides the matrix's own storage, is the
-    Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures, max(30,
-    2k + 1) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
+    Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures from
+    32,768 elements, max(30, 2k + 2) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
     passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
     buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
     Accepted: a real matrix that is exactly symmetric, the Pauli-Jordan matrix iD = i times a
@@ -1253,10 +1253,13 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     values are float64, the vectors float64 (real input) or complex128 (iD). An eigenvector's
     error is about its residual divided by the gap to the nearest other eigenvalue; within a
     repeated eigenvalue any orthonormal basis of its eigenspace is returned. Without `k` the
-    whole matrix must fit in RAM (n = 40,000 complex: about 13 GB for the values, two to three
-    times that with vectors). Where k is large for n (from about max(20, n / 90) for a stored
-    matrix, n^2 / 12,500 for a causal closure, up to n = 8192) the dense solve is faster and is
-    taken; its values agree with `eigvalsh(a, k=k)`'s to rounding (bit for bit otherwise).
+    whole matrix must fit in RAM with LAPACK's workspace: n = 40,000 complex (iD) is 26 GB, and
+    the solve peaks at about 2.2 times that for the values and 3 times with vectors; a call that
+    cannot fit in the free RAM is refused up front (MemoryError, pointing to `k`). Where k is
+    large for n the dense solve is faster and is taken, up to n = 8192: with vectors from about
+    max(20, n / 90) for a stored matrix and n^2 / 12,500 for a causal closure, values only
+    (`eigvalsh`) from max(8, n / 115) and n / 35. Its values agree with the other function's to
+    rounding (bit for bit otherwise).
 
     **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
     error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
@@ -1620,7 +1623,9 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
     its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
     where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
-    Arnoldi can return a slightly smaller one in place of a larger.
+    Arnoldi can return a slightly smaller one in place of a larger. A real antisymmetric D
+    (the Pauli-Jordan D) gives each pair +i l before -i l; D's eigenvector for +i l is iD's for
+    -l, so within each pair the columns come in the other order than `eigh(1j * D, k=k)`'s.
 
     **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
     error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a

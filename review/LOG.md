@@ -5149,3 +5149,14 @@ finds them without a change.
 - **Documentation pass** (VERIFY 465): five reviewers, about 140 findings, applied by the same
   agents per area. The top-k gaps the maintainer asked about (VERIFY 463: 4D at 36,000, k = 200 at
   100,000, the stored iD) passed; a second independent tester round on the final build is running.
+- **The last R1 items** (the maintainer: "Last R1 things ... finish them"; VERIFY 466-467):
+  whole-number floats as sizes and counts, `c.L`, the 2D density refusal, a dense LAPACK call
+  that cannot fit in RAM refused up front (MemoryError with the sizes; for the eigen functions
+  pointing to `k`), NumPy's broadcast message for comparisons and bitwise ops (446), the
+  values-only dense threshold (measured crossovers) and the tester's docstring corrections.
+  The Ctrl-C sweep across long operations found solve / inv at 3.2x NumPy at n = 9,000: the
+  Ctrl-C panels of the triangular solves starved OpenBLAS; block substitution with ?gemm
+  updates makes them 0.8x NumPy with Ctrl-C within about half a second. Re-timed on a quiet
+  machine: sprinkle 0.63 s (n = 100,000), C @ C 28 s (n = 40,000), a lazy C @ C saved at
+  n = 45,000 in 45 s. A sprinkle of 10^6 elements reserves its 62 GB file at once (the
+  session's watchdog stopped the check at the 10 GB rule; nothing was left on disk).

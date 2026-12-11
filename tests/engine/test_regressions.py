@@ -2681,12 +2681,12 @@ def test_3_8_C19_C20_constructors_and_len_as_numpy():
     assert len(A) == 3 and [len(np.asarray(r)) for r in A] == [3, 3, 3]
     assert pc.zeros(np.int64(3)).shape == (3,) and pc.zeros((np.int64(2), 3)).shape == (2, 3)
     with pytest.raises(TypeError):
-        pc.zeros(2.0)
+        pc.zeros(2.5)  # (2.0 is a size: whole-number floats are, VERIFY 467)
     I = pc.identity(np.int64(3), dtype="int8")
     assert I.shape == (3, 3) and I.dtype == "int8"
     assert pc.causal_matrix(np.int64(4)).shape == (4, 4)
     with pytest.raises(TypeError):
-        pc.causal_matrix(4.0)
+        pc.causal_matrix(4.5)
     e = pc.array([])
     assert e.shape == np.asarray([]).shape and e.dtype == "float64"
     assert pc.matrix([[]]).shape == np.zeros((1, 0)).shape
@@ -8771,7 +8771,7 @@ def test_set_num_threads_takes_a_count_of_threads():
         for bad in (0, -2, 2**40):
             with pytest.raises(ValueError, match="between 1 and"):
                 pc.set_num_threads(bad)
-        for bad in (2.0, "4", True):
+        for bad in (2.5, "4", True):  # (2.0 is a count: whole-number floats are, VERIFY 467)
             with pytest.raises(TypeError, match="integer"):
                 pc.set_num_threads(bad)
         assert pc.get_num_threads() == before
@@ -15033,14 +15033,20 @@ def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
     H = pc.matrix(a + a.conj().T)
     native = pc._native
     native._set_watch_from_elements(0.0)
+    notice = "pycauset eigenvalues and vectors: stopping (Ctrl-C) when its current BLAS / LAPACK step ends"
     try:
-        threading.Timer(0.05, _thread.interrupt_main).start()
-        with pytest.raises(KeyboardInterrupt):
-            pc.eigh(H)
+        # A Ctrl-C that lands before the routine begins (the copy before it is slow under the
+        # sanitizers: CI) stops the call there, without the notice: a later one is sent then.
+        for delay in (0.05, 0.25, 0.8):
+            threading.Timer(delay, _thread.interrupt_main).start()
+            with pytest.raises(KeyboardInterrupt):
+                pc.eigh(H)
+            err = capsys.readouterr().err
+            if notice in err:
+                break
     finally:
         native._set_watch_from_elements(262144.0)
-    err = capsys.readouterr().err
-    assert "pycauset eigenvalues and vectors: stopping (Ctrl-C) when its current BLAS / LAPACK step ends" in err
+    assert notice in err
     w = np.asarray(pc.eigvalsh(pc.matrix(np.diag([3.0, 1.0, 2.0]))))
     np.testing.assert_array_equal(w, [1.0, 2.0, 3.0])
 
@@ -15322,17 +15328,19 @@ def test_top_k_eigen_arguments_are_checked():
     with pytest.raises(ValueError, match="positive"):
         pc.eig(G, k=0)
     with pytest.raises(TypeError, match="integer"):
-        pc.eig(G, k=2.0)
+        pc.eig(G, k=2.5)  # (2.0 is a count: whole-number floats are)
 
 
+@requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)
 def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
     """The block solver's passes are many loops: each drew the bar from 0 to 100% (64%, 99%, 19%,
     ...). Its convergence now draws it (core::OwnProgress): the fraction never decreases."""
     import re
 
     native = pc._native
+    # (The solve is watched at the default size threshold; a threshold of 0 would watch every
+    # small call too, which with lazy results off took 45 s.)
     native._set_progress_after(0.0)
-    native._set_watch_from_elements(0.0)
     try:
         iD = pc.pauli_jordan(pc.causet(40000, seed=2))
         capsys.readouterr()
@@ -15340,7 +15348,6 @@ def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
         err = capsys.readouterr().err
     finally:
         native._set_progress_after(5.0)
-        native._set_watch_from_elements(262144.0)
     shares = [int(p) for p in re.findall(r"pycauset eigenvalues and vectors \[[#-]+\]\s+(\d+)%", err)]
     assert shares == sorted(shares), shares
 
@@ -15475,6 +15482,7 @@ def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
 
 
 @pytest.mark.timed
+@requires_lazy  # (eager, C @ C is a plain product before the save: no "computing a lazy result")
 def test_the_progress_line_names_the_phase_and_never_goes_back(tmp_path, capsys):
     """The maintainer (Windows notes, 2026-12-11): saving a lazy C @ C showed "saving" while it
     computed the product, the bar jumped (each engine call of the save drew its own 0-100% under
@@ -15507,3 +15515,101 @@ def test_the_progress_line_names_the_phase_and_never_goes_back(tmp_path, capsys)
                   for m in re.findall(r"\]\s+(\d+)%", ln)]
         assert shares == sorted(shares), (label, shares)
     assert all(("left" in ln) or ("unknown" in ln) for ln in lines)  # an estimate, or says why not
+
+
+def test_sizes_and_counts_take_whole_number_floats():
+    """The maintainer (Windows notes, 2026-12-11): `pc.causet(1e3)` was refused (1e3 is a float).
+    A float that holds a whole number is a size or count wherever one is taken: the causal set's
+    n, shapes, the causal-matrix size, a spacetime's dimension, the synthetic orders, the eigen
+    functions' k and m, thread counts, byte limits, and the native constructors. 2.8, nan, inf and
+    bool still raise TypeError."""
+    assert pc.causet(1e3, seed=1).n == 1000 and pc.causet(100.0).n == 100
+    assert pc.zeros(3.0).shape == (3,) and pc.zeros((2.0, np.float32(3))).shape == (2, 3)
+    assert pc.causal_matrix(4.0, populate=False).shape == (4, 4)
+    assert pc.spacetime.MinkowskiDiamond(4.0).dimension() == 4 and pc.synthetic.chain(5.0).n == 5
+    S = pc.matrix(np.diag([3.0, 2.0, 1.0]))
+    assert list(pc.eigvalsh(S, k=2.0)) == [3.0, 2.0]
+    assert pc.DenseMatrix(2.0, 3.0).shape == (2, 3) and pc.TriangularMatrix(4.0).shape == (4, 4)
+    assert pc.DenseVector(np.float64(5)).shape == (5,)
+    for bad in (2.8, 100.0001, float("nan"), float("inf"), True):
+        with pytest.raises(TypeError):
+            pc.causet(bad)
+        with pytest.raises(TypeError):
+            pc.DenseMatrix(bad, 2)
+    with pytest.raises(TypeError):
+        pc.zeros(2.5)
+
+
+def test_the_link_matrix_is_c_dot_l():
+    """The maintainer (Windows notes, 2026-12-11): `c.C` is the causal matrix, and there was no
+    `c.L` for the link matrix (`c.links()` only)."""
+    c = pc.causet(300, seed=4)
+    np.testing.assert_array_equal(np.asarray(c.L), np.asarray(c.links()))
+    assert type(c.L).__name__ == "TriangularMatrix" and c.L.dtype == "bool"
+
+
+def test_a_dense_lapack_call_that_cannot_fit_in_ram_is_refused_up_front():
+    """R1 (the maintainer, 2026-12-11): a full eigendecomposition, and every other dense LAPACK
+    call (they copy the whole matrix into RAM with their workspace), that cannot fit in the free
+    RAM above the memory reserve raises MemoryError up front, naming the call and the sizes, and
+    for the eigen functions pointing to k (out of core); it swapped the machine instead."""
+    import psutil
+
+    a = pc.matrix(np.random.default_rng(0).standard_normal((2000, 2000)))
+    previous = pc.get_memory_reserve()
+    pc.set_memory_reserve(int(psutil.virtual_memory().available - 20e6))  # nothing left above it
+    try:
+        with pytest.raises(MemoryError, match="With k") as info:
+            pc.eigvalsh(a)
+        assert str(info.value).startswith("eigenvalues:") and "MB of RAM" in str(info.value)
+        for f in (pc.inv, pc.det, pc.svd, pc.qr):
+            with pytest.raises(MemoryError, match="refused rather than swap"):
+                f(a)
+    finally:
+        pc.set_memory_reserve(previous)
+    assert pc.eigvalsh(a).shape == (2000,)  # with the reserve back
+
+
+def test_comparison_and_bitwise_broadcast_errors_name_both_shapes():
+    """VERIFY 446 (the comparison wording): comparisons said "(cols 4 vs 5)" and bitwise ops
+    "(bitwise ops: shapes 4 vs 5)" where + - * / give NumPy's "with shapes (3,4) and (3,5)"."""
+    A, B = pc.matrix(np.ones((3, 4))), pc.matrix(np.ones((3, 5)))
+    for f in (lambda: A < B, lambda: A == B):
+        with pytest.raises(ValueError, match=r"broadcast together with shapes \(3,4\) and \(3,5\)"):
+            f()
+    Ab, Bb = pc.matrix(np.ones((3, 4), bool)), pc.matrix(np.ones((3, 5), bool))
+    with pytest.raises(ValueError, match=r"broadcast together with shapes \(3,4\) and \(3,5\)"):
+        Ab & Bb
+
+
+@pytest.mark.timed
+def test_solve_and_inv_keep_pace_with_numpy_at_large_n():
+    """solve and inv ran 3.2x NumPy at n = 9,000 (34 s against 10.5; 1.6x at 6,000): the
+    triangular solves after the LU ran in panels of 256 right-hand sides for Ctrl-C, and
+    OpenBLAS's right-sided ?trsm divides its work over those rows (27 GFLOP/s against 200 on
+    all of them). Now block substitution along the triangle (?gemm updates): 0.8x NumPy, with
+    Ctrl-C still seen within about half a second."""
+    import time
+
+    n = 5000
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((n, n))
+    A = pc.matrix(a)
+    pc.inv(pc.matrix(a[:500, :500]))  # warm the threads
+    t = time.perf_counter()
+    X = pc.inv(A)
+    ours = time.perf_counter() - t
+    t = time.perf_counter()
+    ref = np.linalg.inv(a)
+    theirs = time.perf_counter() - t
+    assert np.abs(np.asarray(X) - ref).max() <= 1e-9 * np.abs(ref).max()
+    assert ours < 1.3 * theirs, (ours, theirs)
+
+
+def test_pauli_jordan_refuses_a_density_for_a_2d_set():
+    """The second top-k tester's F5: pc.pauli_jordan(c2d, density=5.0) ignored the density
+    silently (the 2D iD = (i/2)(C - C^T) has none); a 2D set's own density is not used either."""
+    c = pc.causet(200, seed=1)
+    with pytest.raises(ValueError, match="density applies to d = 4"):
+        pc.pauli_jordan(c, density=5.0)
+    np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c)), np.asarray(c.pauli_jordan()))

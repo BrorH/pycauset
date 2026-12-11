@@ -296,11 +296,15 @@ auto with_unit_k(DataType dt, F&& f) {
     throw std::logic_error("compare: a scalar routed to the wrong unit");
 }
 
-uint64_t broadcast(uint64_t x, uint64_t y, const char* axis) {
-    if (x == y || y == 1) return x;
-    if (x == 1) return y;
-    throw std::invalid_argument(std::string("comparison: operands could not be broadcast together (") + axis +
-                                " " + std::to_string(x) + " vs " + std::to_string(y) + ")");
+// NumPy's 2-D broadcasting of the two operands' shapes, with NumPy's message (as + - * /; it
+// said "(cols 4 vs 5)").
+bool broadcasts(uint64_t x, uint64_t y) { return x == y || x == 1 || y == 1; }
+uint64_t broadcast(uint64_t x, uint64_t y) { return (x == y || y == 1) ? x : y; }
+void require_broadcast(const MatrixBase& a, const MatrixBase& b) {
+    if (broadcasts(a.rows(), b.rows()) && broadcasts(a.cols(), b.cols())) return;
+    throw std::invalid_argument("comparison: operands could not be broadcast together with shapes (" +
+                                std::to_string(a.rows()) + "," + std::to_string(a.cols()) + ") and (" +
+                                std::to_string(b.rows()) + "," + std::to_string(b.cols()) + ")");
 }
 
 }  // namespace
@@ -1343,8 +1347,9 @@ static void compare_view_rows(const DenseMatrix<T>& ma, const DenseMatrix<T>& mb
 
 template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_kernels(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
-    const uint64_t rows = broadcast(a.rows(), b.rows(), "rows");
-    const uint64_t cols = broadcast(a.cols(), b.cols(), "cols");
+    require_broadcast(a, b);
+    const uint64_t rows = broadcast(a.rows(), b.rows());
+    const uint64_t cols = broadcast(a.cols(), b.cols());
     if (auto cs = closure_compare_scalar(a, b, op)) return cs;
     if (auto fast = compare_scalar(a, b, op)) return fast;
     if (auto sym = compare_symmetric_pair(a, b, op)) return sym;

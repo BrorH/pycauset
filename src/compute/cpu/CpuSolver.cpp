@@ -515,6 +515,9 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
         if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
         return true;
     }
+    // gesdd with vectors: about 4 n^2 of workspace and the factors besides the copy.
+    require_ram(U.cols() == 0 ? "svdvals" : "svd",
+                (U.cols() == 0 ? 1.1 : 4.0) * static_cast<double>(m) * static_cast<double>(n) * sizeof(T), false);
     std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
     // A non-finite element: refused with NumPy's error. gesdd
     // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
@@ -555,23 +558,66 @@ lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
     return lu_factor<T>(n, n, a, n, ipiv);  // LuFactor.hpp: ?getrf's result
 }
 
-// B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n).
-// B's rows (right-hand sides) are independent: many of them (inv: n) in panels of about
-// 2 x 10^10 flops, Ctrl-C between them (one ?trsm of inv at n = 11,000 ran 11 s past Ctrl-C).
+// One ?trsm, B := B inv(op(F)), on m rows of B (leading dimension ldb) and the k x k triangle at
+// f (leading dimension ldf).
+template <typename T>
+void trsm_call(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int m, int k, const T* f, int ldf, T* b, int ldb) {
+    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, 1.0, f, ldf, b, ldb);
+    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, 1.0f, f, ldf, b, ldb);
+    else {
+        const T one(1);
+        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, &one, f, ldf, b, ldb);
+        else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, &one, f, ldf, b, ldb);
+    }
+}
+
+// C := C - A op(B) (C m x n, A m x k, op(B) k x n; column-major).
+template <typename T>
+void gemm_subtract(CBLAS_TRANSPOSE tb, int m, int n, int k, const T* a, int lda, const T* b, int ldb, T* c, int ldc) {
+    if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, -1.0, a, lda, b, ldb, 1.0, c, ldc);
+    else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, -1.0f, a, lda, b, ldb, 1.0f, c, ldc);
+    else {
+        const T minus(-1), one(1);
+        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, &minus, a, lda, b, ldb, &one, c, ldc);
+        else cblas_cgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, &minus, a, lda, b, ldb, &one, c, ldc);
+    }
+}
+
+// B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n), with
+// Ctrl-C between blocks (one ?trsm of inv at n = 11,000 ran 11 s past Ctrl-C). A large solve runs
+// as block substitution along the triangle: per block of 512 columns of B, a ?trsm on the
+// diagonal block (all of B's rows) and a ?gemm that takes it out of the columns still to solve.
+// Panels of B's rows (they were: 256 at n = 9,000) starve OpenBLAS, whose right-sided ?trsm
+// divides its work over the rows: 27 GFLOP/s against 200 on all of them, and solve / inv ran
+// 3.2x NumPy at n = 9,000. The ?gemm updates run at the machine's full rate.
 template <typename T>
 void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
-    const double per_row = double(n) * double(n);
-    const int h = std::clamp<int>(static_cast<int>(2e10 / std::max(per_row, 1.0)), 256, std::max(nrhs, 256));
-    for (int r0 = 0; r0 < nrhs; r0 += h) {
-        if (r0) core::long_run_check_interrupt();
-        const int rows = std::min(h, nrhs - r0);
-        T* bp = b + r0;  // column-major nrhs x n: row r0, leading dimension nrhs
-        if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, 1.0, f, n, bp, nrhs);
-        else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, 1.0f, f, n, bp, nrhs);
-        else {
-            const T one(1);
-            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, &one, f, n, bp, nrhs);
-            else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, rows, n, &one, f, n, bp, nrhs);
+    constexpr bool cplx = !std::is_floating_point_v<T>;
+    const double flops = double(nrhs) * double(n) * double(n) * (cplx ? 4.0 : 1.0);
+    constexpr int nb = 512;
+    if (flops < 2e10 || n <= 2 * nb) {
+        trsm_call<T>(uplo, trans, diag, nrhs, n, f, n, b, nrhs);
+        return;
+    }
+    // op(F) upper: X T = B solves block by block forwards; lower: backwards.
+    const bool upper = (uplo == CblasUpper) == (trans == CblasNoTrans);
+    // The update's columns in chunks of about 10^11 flops (a quarter of a second here).
+    const int chunk = std::max(1024, static_cast<int>(1e11 / (2.0 * nrhs * nb * (cplx ? 4.0 : 1.0))));
+    const int blocks = (n + nb - 1) / nb;
+    for (int s = 0; s < blocks; ++s) {
+        const int j = upper ? s : blocks - 1 - s;
+        const int j0 = j * nb, w = std::min(nb, n - j0);
+        if (s) core::long_run_check_interrupt();
+        T* xj = b + static_cast<size_t>(j0) * nrhs;
+        trsm_call<T>(uplo, trans, diag, nrhs, w, f + static_cast<size_t>(j0) * n + j0, n, xj, nrhs);
+        // The columns still to solve: after the block (upper) or before it (lower).
+        const int k0 = upper ? j0 + w : 0, k1 = upper ? n : j0;
+        for (int c0 = k0; c0 < k1; c0 += chunk) {
+            if (c0 != k0) core::long_run_check_interrupt();
+            const int cw = std::min(chunk, k1 - c0);
+            // T's block (rows j0.., columns c0..): F's at (j0, c0), or the transpose of F's at (c0, j0).
+            const T* tb = trans == CblasNoTrans ? f + static_cast<size_t>(c0) * n + j0 : f + static_cast<size_t>(j0) * n + c0;
+            gemm_subtract<T>(trans, nrhs, cw, w, xj, nrhs, tb, n, b + static_cast<size_t>(c0) * nrhs, nrhs);
         }
     }
 }
@@ -588,6 +634,7 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     debug_trace::set_last("cpu.solve.lu_trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
     // A in column-major (the LU overwrites it with its factors).
+    require_ram("solve", 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs) * sizeof(T), false);
     std::vector<T> wa(n * n);
     {
         const T* ap = A->data();
@@ -632,6 +679,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     std::fill(xp, xp + n * k, T(0));
     if (m == 0 || n == 0 || k == 0) return true;
     const uint64_t ldb = std::max(m, n);
+    require_ram("lstsq", 2.0 * (static_cast<double>(m) * n + static_cast<double>(ldb) * k) * sizeof(T), false);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
     const T* ap = A->data();
     const T* bp = B->data();

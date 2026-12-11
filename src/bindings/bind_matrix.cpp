@@ -48,11 +48,13 @@
 #include <string>
 
 #include "numpy_import.hpp"
+#include "size_arg.hpp"
 #include "matrix_indexing.hpp"
 #include "fast_subscript.hpp"
 
 using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
+using pycauset_bindings::SizeArg;
 
 namespace pycauset_bindings::indexing {
 bool pending_product_read_allowed(const void* storage) {
@@ -659,7 +661,7 @@ void bind_matrix_classes(py::module_& m) {
     // --- DenseMatrix ---------------------------------------------------------------------
     py::class_<pycauset::DenseMatrixBase, MatrixBase, std::shared_ptr<pycauset::DenseMatrixBase>>(
         m, "DenseMatrix", "Dense matrix of any dtype. Prefer pycauset.matrix / zeros / empty to construct.")
-        .def(py::init([](int64_t rows, std::optional<int64_t> cols, const py::object& dtype) {
+        .def(py::init([](SizeArg rows, std::optional<SizeArg> cols, const py::object& dtype) {
                  return make_structure<pycauset::DenseMatrixBase>(
                      dim_arg(rows), dim_arg(cols.value_or(rows)), pycauset::Structure::DENSE, dtype);
              }),
@@ -675,7 +677,7 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def_static(
             "random",
-            [](int64_t rows, std::optional<int64_t> cols, double p, std::optional<uint64_t> seed) {
+            [](SizeArg rows, std::optional<SizeArg> cols, double p, std::optional<uint64_t> seed) {
                 auto out = DenseBitMatrix::random(dim_arg(rows), dim_arg(cols.value_or(rows)), p, "", seed);
                 return std::shared_ptr<MatrixBase>(out.release());
             },
@@ -685,7 +687,7 @@ void bind_matrix_classes(py::module_& m) {
     // --- TriangularMatrix (strictly upper; a causal matrix is TriangularMatrix of dtype 'bool') ---
     py::class_<TriangularMatrixBase, MatrixBase, std::shared_ptr<TriangularMatrixBase>>(
         m, "TriangularMatrix", "Upper-triangular matrix (strict unless has_diagonal). Causal matrices have dtype 'bool'.")
-        .def(py::init([](int64_t n, const py::object& dtype, const py::object& has_diagonal) {
+        .def(py::init([](SizeArg n, const py::object& dtype, const py::object& has_diagonal) {
                  // A bool (NumPy's too): nan, 2.5 and 1+1j were taken as True.
                  const bool exact = PyBool_Check(has_diagonal.ptr()) ||
                                     (std::string(Py_TYPE(has_diagonal.ptr())->tp_name) == "numpy.bool" ||
@@ -702,7 +704,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly("has_diagonal", &TriangularMatrixBase::has_diagonal)
         .def_static(
             "random",
-            [](int64_t n, double p, std::optional<uint64_t> seed) {
+            [](SizeArg n, double p, std::optional<uint64_t> seed) {
                 auto out = TriangularBitMatrix::random(dim_arg(n), p, "", seed);
                 return std::shared_ptr<MatrixBase>(out.release());
             },
@@ -712,7 +714,7 @@ void bind_matrix_classes(py::module_& m) {
     // --- DiagonalMatrix / IdentityMatrix ---------------------------------------------------
     py::class_<pycauset::DiagonalMatrixBase, MatrixBase, std::shared_ptr<pycauset::DiagonalMatrixBase>>(
         m, "DiagonalMatrix", "Diagonal matrix (stores n elements).")
-        .def(py::init([](int64_t n, const py::object& dtype) {
+        .def(py::init([](SizeArg n, const py::object& dtype) {
                  return make_structure<pycauset::DiagonalMatrixBase>(dim_arg(n), dim_arg(n), pycauset::Structure::DIAGONAL, dtype);
              }),
              py::arg("n"), py::arg("dtype") = "float64")
@@ -729,7 +731,7 @@ void bind_matrix_classes(py::module_& m) {
 
     py::class_<pycauset::IdentityMatrixBase, MatrixBase, std::shared_ptr<pycauset::IdentityMatrixBase>>(
         m, "IdentityMatrix", "Identity matrix (no element storage; read-only).")
-        .def(py::init([](int64_t rows, std::optional<int64_t> cols, const py::object& dtype) {
+        .def(py::init([](SizeArg rows, std::optional<SizeArg> cols, const py::object& dtype) {
                  return make_structure<pycauset::IdentityMatrixBase>(
                      dim_arg(rows), dim_arg(cols.value_or(rows)), pycauset::Structure::IDENTITY, dtype);
              }),
@@ -745,7 +747,7 @@ void bind_matrix_classes(py::module_& m) {
                                    const char* from_doc, const char* default_dtype = "float64") {
         using B = typename decltype(marker)::type;
         py::class_<B, MatrixBase, std::shared_ptr<B>>(m, name, doc)
-            .def(py::init([kind](int64_t n, const py::object& dtype) {
+            .def(py::init([kind](SizeArg n, const py::object& dtype) {
                      return make_structure<B>(dim_arg(n), dim_arg(n), kind, dtype);
                  }),
                  py::arg("n"), py::arg("dtype") = default_dtype)

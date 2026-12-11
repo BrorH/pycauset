@@ -8,6 +8,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 
 #include "binding_warnings.hpp"
+#include "size_arg.hpp"
 
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -845,7 +846,7 @@ void bind_vector_classes(py::module_& m) {
     // One Python class per structure; dtype is an attribute.
     py::class_<pycauset::DenseVectorBase, VectorBase, std::shared_ptr<pycauset::DenseVectorBase>>(
         m, "DenseVector", "Dense vector of any dtype. Prefer pycauset.vector / zeros to construct.")
-        .def(py::init([](int64_t n, const py::object& dtype) {
+        .def(py::init([](pycauset_bindings::SizeArg n, const py::object& dtype) {
                  auto obj = pycauset::ObjectFactory::create_vector(dim_arg(n), dtype_arg(dtype), pycauset::Structure::VECTOR, "");
                  auto* typed = dynamic_cast<pycauset::DenseVectorBase*>(obj.get());
                  if (typed == nullptr) throw std::logic_error("factory returned the wrong vector structure");
