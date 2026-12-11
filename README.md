@@ -12,13 +12,15 @@
 
 ## A causal set library with NumPy's interface
 
-PyCauset is a Python library for causal sets and the matrices that describe them. A
-[causal set](https://en.wikipedia.org/wiki/Causal_sets) is a set of events ordered by "x can
-influence y"; causal set theory uses them as a discrete model of spacetime, made by scattering
-("sprinkling") events at random through a region of spacetime. Most of what one computes about
-a causal set, from how many events lie between two others to its quantum field propagators, is
-linear algebra on its causal matrix. PyCauset gives you the causal sets and that linear
-algebra in one place.
+PyCauset is a Python library for causal sets and the very large matrices that describe them,
+with NumPy's interface. A [causal set](https://en.wikipedia.org/wiki/Causal_sets) is a set of
+events ordered by "x can influence y"; causal set theory uses them as a discrete model of
+spacetime, made by scattering ("sprinkling") events at random through a region of spacetime.
+Most of what one computes about a causal set, from how many events lie between two others to
+its quantum field propagators, is linear algebra on its causal matrix, which has a row and a
+column for every event. PyCauset gives you the causal sets and that linear algebra in one place,
+at any size: a matrix too large for memory is kept in a file, and the same code runs on ten
+events or a million.
 
 ```pycon
 >>> import pycauset as pc
@@ -33,10 +35,17 @@ algebra in one place.
 ```
 
 The matrices underneath are general: [`pc.matrix`](https://brorh.github.io/pycauset/docs/functions/pycauset.matrix/), [`pc.solve`](https://brorh.github.io/pycauset/docs/functions/pycauset.solve/), [`pc.eigh`](https://brorh.github.io/pycauset/docs/functions/pycauset.eigh/) and the rest work as
-in NumPy. What differs is storage: each matrix keeps only what its structure needs. A causal
-matrix of a million events is 62.5 GB as bits in one triangle, where NumPy would need 8 TB of
-floats, and a matrix too large for memory is kept in a file, so the same code runs on a set of
-ten events or of a million.
+in NumPy. What differs is scale:
+
+- **Only what the structure needs.** A causal matrix of a million events is 62.5 GB as bits in
+  one triangle, where NumPy would need 8 TB of floats; a symmetric matrix keeps one triangle, a
+  diagonal matrix its diagonal.
+- **Larger than memory.** On a desktop with 32 GB of RAM, a causal set of a million events
+  (its causal matrix a 62.5 GB file) was built in about 3 minutes, and the 10 largest
+  eigenvalues of a million by million matrix made from it found in about 6
+  ([benchmarks](BENCHMARKS.md)).
+- **Only what you ask for.** `A.dot(B)` is computed when first used, and its trace reads only
+  the diagonal; the largest eigenvalues need no dense copy of the matrix.
 
 ## Installation
 

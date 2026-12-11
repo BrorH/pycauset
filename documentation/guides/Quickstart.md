@@ -1,7 +1,7 @@
 # Quickstart
 
-A first tour: some matrices, a causal set, a few questions asked of it, and its spectrum. If
-PyCauset is not installed yet, `pip install pycauset` ([[guides/Installation|Installation]]).
+A first tour: some matrices, a causal set, a few questions asked of it, its spectrum, and how the
+same code runs on matrices far larger than memory. If PyCauset is not installed yet, `pip install pycauset` ([[guides/Installation|Installation]]).
 
 ## Matrices
 
@@ -135,17 +135,19 @@ to time code that uses it.
 [`pc.save`](../docs/functions/pycauset.save.md) writes a matrix, a vector or a whole causal set
 to a `.pycauset` file, and [`pc.load`](../docs/functions/pycauset.load.md) opens it again:
 
+<!-- The file goes to a temporary folder when this page is run as a test. -->
+<!--
 ```python
 import os
 import tempfile
 
-folder = tempfile.mkdtemp()
-path = os.path.join(folder, "diamond.pycauset")
+os.chdir(tempfile.mkdtemp())
 ```
+-->
 
 ```pycon
->>> pc.save(c, path)
->>> pc.load(path)
+>>> pc.save(c, "diamond.pycauset")
+>>> pc.load("diamond.pycauset")
 <CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
 ```
 
@@ -158,8 +160,9 @@ and matrices that do not fit in RAM.
 The Pauli-Jordan matrix of a causal set, `iΔ`, is built from its causal matrix, and its
 eigenvalues and eigenvectors describe a quantum field living on the set.
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md) returns it, and
-[`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds its largest
-eigenvalues:
+[`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds the `k` eigenvalues of
+largest magnitude, as it does for any symmetric or Hermitian matrix, without making a dense
+copy:
 
 ```pycon
 >>> iD = c.pauli_jordan()
@@ -170,6 +173,22 @@ DenseVector([ 237.80994914, -237.80994914,  140.23922561, -140.23922561], dtype=
 They come in pairs `±λ`, as they must for `i` times a real antisymmetric matrix.
 [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] explains the normalisation and works with
 larger sets.
+
+## Larger than memory
+
+Everything above works the same on matrices too large for RAM. A matrix larger than a threshold
+(1 GiB by default) is kept in a temporary file and read as it is used; nothing in your code
+changes, and the file is deleted when the matrix is gone:
+
+```pycon
+>>> pc.get_memory_threshold()
+1073741824
+```
+
+`eigvalsh` with `k` only multiplies the matrix by vectors, so it reads such a file in passes,
+never copying it: the same call finds the largest eigenvalues for a set of a million events.
+[[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]] has the script, its timings
+and what works on a matrix in a file.
 
 ## Where next
 

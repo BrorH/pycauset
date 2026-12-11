@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 25 of 30.** Stopped after round 9 at a clean point, with 5 judges left.
+**Subagents used: 27 of 30.** Bror asked for more rounds after round 9 ("some things may have been made a little too simple: the home page doesn't even mention that it does ridiculously large matrices").
 
 ## Summary (stopping after round 9)
 
@@ -54,6 +54,27 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 10
+
+Bror's note: the front pages had lost the point that PyCauset handles very large matrices.
+Rewritten before judging: the home tagline and "What PyCauset is" (three bullets: larger than
+memory, with the million-event run; only what the structure needs; only what you ask for),
+README lead and bullets, a "Larger than memory" section in the Quickstart, the User Guide
+opening. Judge Z (NumPy power user), then rewrites (home "How it is built" as results, slice
+assignment answered in the User Guide, larger-than-memory paragraph with the default and what
+needs RAM, Quickstart's save without visible temp-folder setup), re-judge AA (default). AA's
+main complaint was the million-event numbers repeated on four pages; they now stay on the home
+page and README only, rounded to minutes.
+
+| page | section | Z (NumPy user) | AA (default) | main complaint |
+|---|---|---|---|---|
+| README | lead / installation / license | 5 / 7 / 6 | 6 / 8 / 7 | physics before the NumPy hook |
+| home | hero / what it is / first look / how built / where next | 8 / 6 / 8 / 5 / 6 | 8 / 5 / 8 / 6 / 6 | numbers wall (cut after AA) |
+| Quickstart | matrices / causal set / products / structure / lazy | 9 / 5 / 8 / 8 / 7 | 8 / 7 / 8 / 7 / 6 | |
+| Quickstart | saving / spectrum / larger than memory | 5 / 5 / 7 | 7 / 5 / 6 | spectrum is physics |
+| User Guide | opening / matrices / structure / dtypes | 7 / 7 / 7 / 7 | 6 / 7 / 6 / 7 | |
+| User Guide | transposes / lazy / saving-larger / NumPy | 6 / 8 / 6 / 8 | 6 / 7 / 5 / 8 | rewritten after AA |
 
 ## Round 9
 

@@ -14,7 +14,7 @@ title: PyCauset
 
 <h1 class="visually-hidden">PyCauset</h1>
 
-**NumPy for causal sets: a linear-algebra engine whose matrices know their structure**
+**NumPy for causal sets: structured matrices, from a handful of elements to far larger than memory**
 
 [Get started](guides/Quickstart.md){ .md-button .md-button--primary }
 [Guides](guides/index.md){ .md-button }
@@ -24,13 +24,24 @@ title: PyCauset
 
 ## What PyCauset is
 
-PyCauset is a Python library for causal sets and the matrices that describe them, with an
-interface that follows NumPy. A causal set is a set of events and, for each pair, whether one
-can influence the other; physicists use them as a discrete model of spacetime.
+PyCauset is a Python library for causal sets and the very large matrices that describe them,
+with an interface that follows NumPy. A causal set is a set of events and, for each pair,
+whether one can influence the other; physicists use them as a discrete model of spacetime.
+Most questions about one, such as how many events lie between two others, are linear algebra on
+its causal matrix, a 0/1 matrix with a row and a column for every event.
 
-Most questions about a causal set, such as how many events lie between two others, are linear
-algebra on one large 0/1 matrix. PyCauset stores that matrix as bits and computes with it
-directly, which is what lets it work with sets of millions of events.
+Those matrices get large fast, and PyCauset is built for that:
+
+- **Matrices larger than memory.** A matrix too large for RAM is kept in a file and read as it
+  is needed, with the same code as for a small one. On a desktop with 32 GB of RAM, a causal set
+  of a million events (its causal matrix a 62.5 GB file) was built in about 3 minutes, and the 10
+  largest eigenvalues of a million by million matrix made from it found in about 6.
+- **Only what the structure needs.** A causal matrix is stored as bits in one triangle: 62.5 GB
+  for a million events, where NumPy would need 8 TB of floats. A symmetric matrix keeps one
+  triangle, a diagonal matrix its diagonal, and results keep the structure where the
+  mathematics allows.
+- **Only what you ask for.** A product is computed when it is used, its trace reads only the
+  diagonal, and the largest eigenvalues come from products with vectors, never a dense copy.
 
 ## A first look
 
@@ -75,15 +86,10 @@ DenseVector([0.1, 0.6], dtype=float64)
 
 ## How it is built
 
-A causal matrix is mostly structure: it is zero on and below the diagonal, and every entry above
-it is a single bit. PyCauset stores it that way, as bits in one triangle, so for a million
-events it takes 62.5 GB where an array of floats would take 8 TB. The same idea runs through
-the whole library: a symmetric matrix keeps one triangle, a diagonal matrix its diagonal, and
-an operation on them returns a matrix that keeps the structure where it can.
-
-A matrix that does not fit in memory is kept in a file and read as it is needed, with no change
-to your code. Underneath is a C++ engine using the same BLAS and LAPACK as NumPy, whose results
-it matches.
+A C++ engine does the work, with the same BLAS and LAPACK as NumPy, and its results match
+NumPy's: dense operations run at about NumPy's speed, and structured ones faster, since they touch
+less data. [[guides/Performance Guide|The Performance Guide]] has the timings against NumPy, and
+[[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]] the million-event run.
 
 ## Where to go next
 

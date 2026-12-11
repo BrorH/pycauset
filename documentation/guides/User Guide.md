@@ -2,8 +2,10 @@
 
 PyCauset works like NumPy, and most code you would write with NumPy arrays works on its
 matrices. A few ideas make it behave differently, and they are what this page is about: a
-matrix knows its structure, integer results never overflow, a transpose behaves as a copy,
-and some results are computed only when you read them. Each section ends with the guide
+matrix knows its structure, a matrix too large for memory lives in a file and works the same,
+integer results never overflow, a transpose behaves as a copy, and some results are computed
+only when you read them. Most of them exist so that the same code runs on a matrix of a few
+elements or of a million rows. Each section ends with the guide
 that goes further. The [[guides/Quickstart|Quickstart]] is a shorter first tour.
 
 ## Matrices, vectors and causal sets
@@ -125,7 +127,8 @@ DenseMatrix([[1., 3.],
 
 The same holds for `A.H` and for a scaled matrix such as `2 * A`. You never have to call
 `.copy()` to protect a result from later edits; the copy is made for you, once, when it is
-needed.
+needed. Assigning to a slice of `A` itself, `A[0:1, :] = x`, writes into `A` as in NumPy; what
+does not work is writing into a slice you kept in a variable and expecting `A` to change.
 
 ## Some results are computed when you read them
 
@@ -166,9 +169,13 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-A matrix too large for your RAM is kept in a file on disk instead of in memory, and works the
-same way, only slower. You do not have to ask for this: it happens when a matrix is larger
-than a memory limit you can set. [[guides/Storage and Memory|Storage and Memory]] describes
+A matrix larger than a memory limit (1 GiB unless you change it) is kept in a temporary file
+on disk instead of in RAM, and works the same way, limited by the disk's speed. You do not have
+to ask for this, and the file is deleted when the matrix is gone.
+
+Operations that read a matrix in passes, such as products with vectors, sums and the largest
+eigenvalues, work on files far larger than RAM. Those that need the whole matrix at once, such
+as a full inverse, need it to fit. [[guides/Storage and Memory|Storage and Memory]] describes
 the limit and where the files go, and
 [[guides/Saving and Loading Data|Saving and Loading Data]] covers NumPy's `.npy` and `.npz`
 files too.
