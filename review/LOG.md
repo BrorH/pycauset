@@ -5106,3 +5106,13 @@ finds them without a change.
   wrapper frame broke two things, both fixed: warnings' fixed stacklevels (now one helper that
   finds the user's frame) and the stub's signatures (`__signature__` on the wrapper). Printing:
   1,865 objects swept, all NumPy's values; CausalSet and BlockMatrix print values too.
+
+## Session 24 (2026-12-11, Windows machine): the plan after the maintainer's break
+
+- Pulled 29b0cf1 (the maintainer's notes of 2026-12-10 in review/LINUX_TEST_NOTES.md). CI green
+  on 9c27bac (the long-call commit, first VS 18 / GCC build of it) and on 29b0cf1.
+- **Decision (maintainer):** no more polishing of dtype x structure x view combinations ("a
+  wild goose chase"; R2 rewrites that layer); only critical bugs until R1 ships; finish R1 fast
+  (R1.md §8). The notes placed: five small user-facing items into R1 (queue item 13), the rest
+  into R2.md §1a. NEXT.md rewritten to the new order; about twenty open VERIFY rows moved to
+  "after R1".

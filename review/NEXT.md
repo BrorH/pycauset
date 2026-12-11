@@ -1,4 +1,4 @@
-# NEXT: start here (written 2026-12-08 evening, end of session 23, the maintainer's Windows PC)
+# NEXT: start here (written 2026-12-11, session 24 start, the maintainer's Windows PC)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
@@ -38,53 +38,30 @@ section "Session 23"). 6. LOG.md, "Session 23".
   usable: shown (left only the speed check at full speed).
 
 ## 3. Next, in order
-0. **First: CI on the long-call commit** (Ctrl-C and progress everywhere, VERIFY 456-457). It was
-   gated on Windows (engine, lazy 0, atlas, ruff, stub, mkdocs: all pass) but **not compiled with
-   VS 18 locally**: CI's Windows runner is the first VS 18 build of WorkEstimate.cpp, LongRun.cpp
-   and the panelled BLAS, and Linux CI the first GCC build. Fix there first. Also watch for a
-   hang: every call over 2^18 elements now runs on a worker thread (a deadlock would show as a
-   CI timeout). The earlier one-off hang on 3212c7a (Linux engine job, near test_fancy_indexing's
-   concurrency tests) did not repeat on 9d4a22c; if it repeats, reproduce on Linux
-   (`-p no:randomly`, that test alone in a loop) before anything else.
-   Not re-run after the last change (a warnings helper, no engine change): the Ctrl-C audit and
-   the 1,865-object print sweep (both clean just before it). A speed reproduction of 424 / 425
-   (bool identity times a column, int8 symmetric plus a row, n = 2000) sat for a long time with
-   no output and was stopped: rerun it with `python -u` under a timeout to rule out a hang.
-1. **Queue item 12 (R1.md §8, the maintainer's laptop notes)**: done 2026-12-08, and widened at
-   the maintainer's request (VERIFY 456-457): Ctrl-C and a named progress line on every call over
-   2^18 operand elements (core::run_watched; names in `_internal/operation_names.py` and the
-   bindings); loops / products / LU / inverses / triangular solves stop within ~1 s, a single
-   LAPACK routine at its end with an immediate notice and a learned estimate
-   (compute/cpu/WorkEstimate). Printing swept over 1,865 objects. Left: a memory refusal before a
-   LAPACK call that would not fit, and the comparison broadcast message (446). Land by 12-17.
-   Then reinstall PyCauset on the maintainer's Linux laptop from main (it ran 0.6.2.dev79). Round
-   40's B should include Ctrl-C at random moments of long calls (the result must be either
-   KeyboardInterrupt with nothing changed, or the full right result; no hang, no half-written
-   object kept) on Linux too: the watcher thread is new code.
-2. **Testing rounds** until two in a row are clean. Briefs: `review/TESTERS.md` (on Windows: the
-   rules in this session's briefs: a watchdog for every script, `WATCHDOG_DISK_GB`, files under
-   ~10 GB at once, the machine in use). Each round: A, the differential fuzzer with a
-   "concentrate on" list naming the code changed since the last round; B, one area per round
-   (rotated: indexing / interop / persistence; linear algebra / causal sets / block matrices;
-   lazy evaluation / reductions / broadcasting; threads / storage (round 39); speed: round 40).
-   New seeds each round (40: 5400-5599). Round 40's A concentrates on 439-446's code and the long-call machinery (every operation now
-   runs on a worker thread past 2^18 elements: thread-locals, traces, exceptions): save of
-   identities / unit vectors, diagonal_row routes (bool / signed diagonals with bools, scalars,
-   bitwise), scaled half diagonals in products, load's metadata checks, mask reads (410), the
-   write budget's per-file counts. Before a fix: the old-vs-new sweep (session 23's
-   `sweep.py` pattern: pickle every dtype x class x view of the touched ops on both builds,
-   compare), then the regression test against the old build (`../pc_old` worktree, built with
-   the same VS 2022 commands into its own build dir).
-2. **Memory safety is done on Windows** (balloon case passed, 2M run completed; VERIFY 298
-   closed). Left: §6's speed comparison at full speed, and the top-k row's "passes over C 0".
-3. **Open rows**: 447 (a deleted sprinkled file's space comes back 15-50 s later on Windows: find
-   what the asynchronous close still has to write after the write-behind's passes; a dense file
-   filled in one pass takes 1-2 s), 445, 446's comparison wording, 448, 443 / 444 (deferred), 424 (float64 D * column 3.5x here), 425 (at NumPy's speed here: Linux 7-22x),
-   411 (bool symmetric + row 5.7x, in a matmul 4.7x the dense product: write the bool operand out
-   as dense bits and take the popcount kernel, ~19 ms against 76 at n = 2000), 412, 409, 422
-   (negated / scaled float16 exports 3.7x, complex32 ~8x), 305 (the maintainer's), 311, 284, 323
-   (not R1), 314, speed leads 277, 280, 330, 331, 345. All under the 10x bar on Windows.
-4. Re-measure "no operation takes seconds" (R1.md §5) with `tests.atlas.timing`, quiet machine.
+**The rule since 2026-12-11 (R1.md §8): no more dtype x structure x view polishing.** Fix only
+wrong results / crashes in core cells and any hang, freeze or data loss; record the rest in
+VERIFY.md as "after R1". Finish R1 fast.
+0. CI is green on 9c27bac (the long-call commit: Linux, Windows VS 18, sanitizers, wheels) and
+   on 29b0cf1. Rerun the 424 / 425 reproduction with `python -u` under a timeout once, only to
+   rule out a hang (it sat with no output; probably buffered output).
+1. **Queue item 13** (R1.md §6, by 12-13): bit matrices print 1 / 0; `pc.causet(C)`; `pc.plot(c)`;
+   plotly required; the Causal Sets guide (spacetime wording; examples with results and a
+   picture; note: the guide uses `x, y = 0, c.n - 1`, not x = y, but the pair may be unrelated
+   for the seed: pick a related pair and show the output).
+2. **Left of item 12**: a memory refusal before a LAPACK call that would not fit (an eigh at
+   n = 40,000 must refuse up front, not swap the machine); the comparison message (446).
+3. **Two testing rounds, aimed at a physicist's use** (TESTERS.md briefs, rewritten to this):
+   the workloads (sprinkle, order methods, `C @ C`, Pauli-Jordan, eig / top-k, save / load, out
+   of core), the causal-set API and docs, Ctrl-C at random moments of long calls (KeyboardInterrupt
+   with nothing changed, or the full right result; no hang). Fast-tier dtypes only; no
+   combinatorial fuzzing of storage-tier dtypes, views and classes. Round 40 seeds 5400-5599 for
+   the workload fuzzer if used. Two clean in a row = release candidate.
+4. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main,
+   the maintainer's check, upload (the maintainer decides).
+5. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
+   277, 280, 330, 331, 345, 443, 444, 445, 448 (dtype / class corners and speed leads), 447
+   (Windows frees a deleted file's space late), 455 (a flaky Windows save / load race: fix only if
+   it repeats), MEMORY_SAFETY §6's full-speed comparison, the top-k row's "passes 0" counter.
 
 ## 4. Notes for either machine
 - `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
@@ -101,17 +78,14 @@ section "Session 23"). 6. LOG.md, "Session 23".
 - Windows frees a deleted, just-unmapped big file's space lazily (minutes): two scale runs back
   to back can hold both files on the disk at once.
 - **Testers hold a private copy of the package** (`cp -r python/pycauset <scratch>/pkg/`).
-- `tools/pytest_shards.py` exits 1 when no `timed` test is selected (the atlas): read the counts.
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- **The named Pauli-Jordan function** (one of the five additions): its name and what it returns.
-  It blocks R1.
-- **305**: float16 (and complex32) times a complex Python scalar: complex32 or NumPy's complex64?
-- **297**: `(A * 1e10) * 1e-20` of 1e300 is inf now, as NumPy's. Say so if you wanted the fold.
-- **Block width 4 as the default** and the block solver in RAM: fine for R1?
-- **94**, **77**, the zero signs (94 / 132 / 118 / 179 / 219 / 284), **201**'s sum digits,
-  **58**'s uint64 side effect: their VERIFY rows.
+- Item 13's choices (the session's proposals, 2026-12-11): 1 / 0 for every bool-dtype object,
+  not only causal matrices; `pc.causet(C)` reads a fully set diagonal as reflexive (dropped) and
+  refuses a matrix that is not upper triangular (natural labelling is R2); plotly required.
+- The dtype questions (305, 297, 94 / 132 / 118 / 179 / 219 / 284's zero signs, 201, 58) are
+  after R1 under the 2026-12-11 rule: no answer needed now.
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and **push to `main` without asking** (maintainer, 2026-12-07); before a
