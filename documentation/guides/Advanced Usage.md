@@ -11,7 +11,6 @@ progress line in a batch job, a trace of what the engine did. Each one is a func
 | memory threshold: objects above it live in files | 1 GiB | [`set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md), [`get_memory_threshold`](../docs/functions/pycauset.get_memory_threshold.md) |
 | backing directory: where those files go | `.pycauset` in the working directory at import | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) |
 | memory reserve: RAM left free for the machine | 10% of the RAM, at most 2 GiB | [`set_memory_reserve`](../docs/functions/pycauset.set_memory_reserve.md), [`get_memory_reserve`](../docs/functions/pycauset.get_memory_reserve.md) |
-| memory pool: freed RAM kept for reuse | 256 MiB | [`set_memory_pool`](../docs/functions/pycauset.set_memory_pool.md), [`get_memory_pool`](../docs/functions/pycauset.get_memory_pool.md) |
 | threads (PyCauset's pool and OpenBLAS) | the CPUs this process may use | [`set_num_threads`](../docs/functions/pycauset.set_num_threads.md), [`get_num_threads`](../docs/functions/pycauset.get_num_threads.md) |
 | progress line of long calls | on, after 5 seconds | [`set_progress`](../docs/functions/pycauset.set_progress.md) |
 | largest export to NumPy | none (only free RAM) | [`set_export_max_bytes`](../docs/functions/pycauset.set_export_max_bytes.md) |
@@ -160,10 +159,12 @@ one call ([[guides/Numpy Integration|Numpy Integration]]).
 
 ## How bool matrices print
 
-By default a bool matrix prints as 1 and 0.
-[`pc.set_bool_print("blocks")`](../docs/functions/pycauset.set_bool_print.md) prints a grid
-instead, where the pattern of a large matrix is easier to see. Its cells are `"██"` and `"· "`,
-or the text you give as `one` and `zero`:
+By default a bool matrix prints as 1 and 0, which is hard to scan once it has more than a few
+dozen columns.
+[`pc.set_bool_print("blocks")`](../docs/functions/pycauset.set_bool_print.md) prints a grid of
+filled and empty cells instead (`"██"` and `"· "`, or the text you give as `one` and `zero`).
+Here the matrix is the 0/1 matrix of a small causal set, `C[i, j]` is 1 when event `i` comes
+before event `j`:
 
 ```pycon
 >>> C = pc.causet(6, seed=1).C
@@ -196,22 +197,15 @@ pc.set_bool_print(**previous)
 
 When a call is slower than you expect, a trace tells you whether it ran from a file and which
 routine did the work. [`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md)
-records each `pc.<op>(...)` call: its operands' shape, dtype and storage, and the kernels the
-engine ran.
-Tracing covers the functions, not the operators, so write
-[`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md), the same product as `A.dot(B)`, to
-trace a product. The storage of an operand is one of:
-
-| storage | meaning |
-|---|---|
-| `"memory"` | in RAM |
-| `"file"` | a saved file |
-| `"temp"` | a temporary backing file |
-| `"pending"` | a lazy product not computed yet |
+records each `pc.<op>(...)` call: where each operand was stored (`"memory"`, `"file"` for a
+saved file, `"temp"` for a temporary file, `"pending"` for a product not computed yet) and the
+name of the routine that did the work. Tracing covers the functions, not the operators, so to
+trace a product write [`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md), the same
+product as `A.dot(B)`.
 
 [`pc.last_io_trace("matmul")`](../docs/functions/pycauset.last_io_trace.md) returns the most
-recent record of that operation, [`pc.last_io_trace()`](../docs/functions/pycauset.last_io_trace.md) the most recent of any. In the session the
-threshold is lowered again so that a small matrix is file-backed:
+recent record of that operation, [`pc.last_io_trace()`](../docs/functions/pycauset.last_io_trace.md) the most recent of any. Here the memory threshold is lowered so that a small matrix goes to a file, and the trace
+confirms that the product read it from there:
 
 ```pycon
 >>> pc.set_memory_threshold(1024**2)
@@ -235,9 +229,9 @@ pc.set_memory_threshold(None)
 ```
 -->
 
-Traces answer "did this run from the file?" and "which kernel ran?". For a pending product `P`,
-[`pc.matmul(P, x)`](../docs/functions/pycauset.matmul.md) shows two `cpu.matvec.gemv` kernels and no matrix product
-([[guides/Lazy Evaluation|Lazy Evaluation]]).
+`'cpu.matvec.gemv'` is a matrix-vector product on the CPU. A trace of [`pc.matmul(A.dot(B), x)`](../docs/functions/pycauset.matmul.md)
+shows two of them and no matrix product, which is how you can check that a chain was evaluated
+from the right ([[guides/Lazy Evaluation|Lazy Evaluation]]).
 
 ## Debug log
 

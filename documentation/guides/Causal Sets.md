@@ -29,14 +29,14 @@ dimension).
 
 ## Sprinkling into Minkowski space
 
-The region is a causal diamond: the points of flat (Minkowski) spacetime that lie in the future
-of one point and the past of another, here of $t = 0$ and $t = 1$ at the spatial origin, with
-the speed of light 1. In 2D it has volume 1/2. Two sprinkled events are ordered when a signal
-no faster than light could travel from one to the other.
+Two sprinkled events are ordered when a signal no faster than light could travel from the
+earlier to the later. By default the events are scattered over a square of flat spacetime
+standing on one corner, with time running up from $t = 0$ to $t = 1$: one dimension of time,
+one of space, area 1/2. Physicists call this region a causal diamond.
 
-The diamond is two-dimensional (one time, one space) unless you pass another
-[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), in any
-dimension from 2 up:
+That is the default. For another dimension, pass a
+[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of
+that dimension, 2 or more:
 
 ```pycon
 >>> st = pc.spacetime.MinkowskiDiamond(4)
@@ -48,7 +48,7 @@ dimension from 2 up:
 ### Fixed n or fixed density
 
 Give `n` for exactly n events, or a `density` for a random number of them, on average the
-density times the region's volume. The second is the Poisson sprinkling of causal set theory.
+density times the region's volume. Causal set theory usually uses the second.
 
 ```pycon
 >>> pc.causet(n=500, seed=3).n
@@ -62,7 +62,8 @@ With volume 1/2, the second set has about 500 events: 463 this time.
 ### Seeds
 
 The same seed gives the same set. A seed is an integer or a string, and `c.seed` holds it,
-even when you gave none and one was picked at random, so any set you made can be made again:
+even when you gave none and one was picked at random, so any set you made can be made again
+(`.C` is the set's causal matrix, explained below):
 
 ```pycon
 >>> a = pc.causet(n=300, seed="run A")
@@ -84,9 +85,10 @@ array([[ 0.069,  0.062,  0.003,  0.002],
        [ 0.089, -0.024,  0.022,  0.019]])
 ```
 
-Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]) or to
-compare a quantity of the order with its continuum value at the same points. They are
-recomputed from the seed when you ask, so a saved and reloaded set has them too.
+Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]), or to
+check a number counted from the order against the same quantity computed from positions, as
+[[guides/Examples|Examples]] does for the volume of a region. A saved and reloaded set has them
+too.
 
 ## The causal matrix
 

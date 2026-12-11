@@ -47,7 +47,8 @@ them:
 ```
 
 The positive part of the spectrum is the SJ Wightman function,
-$W = \sum_{\lambda > 0} \lambda\, v v^\dagger$, and $W - W^T$ gives back $i\Delta$.
+$W = \sum_{\lambda > 0} \lambda\, v v^\dagger$, and because $W$ is Hermitian, $W^T$
+is its complex conjugate and $W - W^T$ gives back $i\Delta$.
 
 The figure shows the positive eigenvalues of three 2D sprinkles divided by n. They fall on one
 curve: the spectrum grows in proportion to n, so sets of different size compare after dividing
@@ -73,7 +74,8 @@ DenseVector([ 131.97028064, -131.97028064,   45.65335217,  -45.65335217], dtype=
 (600, 4)
 ```
 
-The pairs come by descending magnitude, positive first, with unit eigenvectors. A truncated SJ
+The eigenvalues come in pairs $\pm\lambda$ by descending magnitude, each pair positive then
+negative (so `w[::2]` holds the positive ones), with unit eigenvectors. A truncated SJ
 state keeps the positive ones. This needs only products of $i\Delta$ with vectors, which read
 the bits of the causal matrix, so it works for a set larger than RAM whose matrix is kept in a
 file ([[guides/Storage and Memory|Storage and Memory]]). A 2D sprinkle of 300,000 events gives
@@ -108,7 +110,7 @@ dimensions are implemented; other values raise `ValueError`.
 
 | what | memory |
 |---|---|
-| $i\Delta$ itself | none beyond the causal matrix ($n^2/16$ bytes) |
+| $i\Delta$ itself | none beyond the causal matrix ($n^2/16$ bytes: one bit for each pair above the diagonal) |
 | the whole spectrum | the dense matrix, $16 n^2$ bytes (1.6 GB at n = 10,000) |
 | the `k` largest | the causal matrix and a few dozen vectors of length n, more for a large `k` |
 
@@ -122,18 +124,12 @@ correct to about 1e-6 of the largest.
 
 The [[guides/Performance Guide|Performance Guide]] has timings against NumPy and SciPy.
 
-## Working with the real antisymmetric matrix
-
-In 2D, $i\Delta = iD$ with the real antisymmetric $D = \tfrac12 (C - C^T)$, whose eigenvalues
-are $\pm i\lambda$. `eigh` on $i\Delta$ gives the same numbers as reals, so this form is
-rarely needed; the solvers for real antisymmetric matrices are in
-[[guides/Linear Algebra Operations|Linear Algebra Operations]].
-
 ## See also
 
 - [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]
 - [[docs/functions/pycauset.eigh.md|pycauset.eigh]] and [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: the whole spectrum, or the top k
-- [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]], [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]]
+- [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]], [[docs/functions/pycauset.eigvals_arnoldi.md|pycauset.eigvals_arnoldi]]: the same
+  spectrum from the real antisymmetric $D = \tfrac12 (C - C^T)$, as $\pm i\lambda$ (rarely needed)
 - [[guides/howto/Pauli-Jordan Spectrum|How to: the Pauli-Jordan spectrum]]
 - [[guides/Causal Sets|Causal Sets]]: the causal matrix and sprinkling
 - [[guides/Linear Algebra Operations|Linear Algebra Operations]]: the eigensolvers in general

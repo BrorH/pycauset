@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 15 of 30.**
+**Subagents used: 18 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -25,6 +25,39 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 6
+
+Judges: P (physics PhD student: Pauli-Jordan, Examples, Analyzing), Q (default: Causal Sets,
+Linear Algebra, Advanced Usage). Re-judge R (NumPy power user: Causal Sets, Linear Algebra,
+Pauli-Jordan). The NumPy persona is the wrong reader for the two physics pages (it scored the
+Pauli-Jordan opening 3 where the physics reader gave 8), so its physics scores are recorded but
+not acted on. Fixed from P's quotes: $W - W^T$ now says why it equals $i\Delta$ ($W$ is
+Hermitian); the top-k pairs are said to come positive then negative (checked: `eigh(k=6)` gives
++,-,+,-,...); $n^2/16$ bytes explained as one bit per pair above the diagonal; the antisymmetric
+section (4) folded into See also; Examples 3 says the $n/(2\pi k)$ law holds from k = 2; Examples
+4 got a reason. Fixed from Q's quotes: Advanced Usage's table no longer lists a memory pool that
+has no section; bool print and IO traces explained; Linear Algebra opening split into two
+bullets, top-k section with a measured timing (0.03 s for k = 10 against 0.7 s for the whole
+spectrum, n = 2000, 4 cores) and the example before the figure; skew-symmetric `k` explained.
+
+| page | section | before (P or Q) | after (R, NumPy persona) | main complaint |
+|---|---|---|---|---|
+| Pauli-Jordan | opening / build / whole spectrum | 8 / 6 / 8 | 3 / 3 / 4 | persona mismatch |
+| Pauli-Jordan | largest eigenpairs / 4D / memory | 7 / 6 / 6 | 6 / 5 / 7 | 4D call has no example |
+| Pauli-Jordan | antisymmetric matrix | 4 | removed | |
+| Examples | opening / 1 / 2 / 3 / 4 / 5 | 7 / 7 / 6 / 7 / 5 / 6 | not re-judged | |
+| Analyzing | opening / past-future / relations / links | 8 / 9 / 8 / 8 | | |
+| Analyzing | chains / abundances / dimension / checking | 7 / 7 / 7 / 6 | | checking is for developers |
+| Causal Sets | opening / sprinkling / density / seeds | 7 / 6 / 7 / 8 | 6 / 4 / 5 / 7 | physics first; sprinkling rewritten again after R |
+| Causal Sets | coordinates / causal matrix / from an order | 7 / 8 / 7 | 6 / 7 / 6 | |
+| Causal Sets | synthetic / NumPy / saving / large | 7 / 8 / 8 / 7 | 5 / 8 / 7 / 8 | "poset" undefined |
+| Linear Algebra | opening / products / what a product returns | 6 / 8 / 6 | 8 / 8 / 6 | causal example in a plain section |
+| Linear Algebra | exact integers / lazy / element-wise | 9 / 6 / 7 | 9 / 6 / 7 | no abs, sqrt, exp, ** buried |
+| Linear Algebra | top k / repeated / skew | 6 / 7 / 6 | 6 / 7 / 6 | top k reordered after R |
+| Linear Algebra | size / errors / NumPy map | 6 / 8 / 8 | 8 / 8 / 9 | NumPy map belongs near the top |
+| Advanced Usage | opening / threshold / reserve / threads | 8 / 7 / 6 / 7 | | hidden setup blocks |
+| Advanced Usage | bool print / IO traces / debug log / warnings | 8 / 5 / 6 / 8 | | |
 
 ## Round 5
 

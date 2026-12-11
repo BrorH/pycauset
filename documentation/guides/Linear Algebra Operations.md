@@ -3,12 +3,15 @@
 This page covers the linear algebra in PyCauset: products, solving a system, inverses,
 factorizations and eigenvalues. The functions have NumPy's names and give NumPy's answers, so if
 you know `np.linalg.solve`, you know [`pc.solve`](../docs/functions/pycauset.solve.md). Two
-things are added. Where the mathematics allows it, a result keeps the structure of the matrices
-that went in: the inverse of a diagonal matrix is a diagonal matrix, computed and stored as
-its n diagonal entries instead of n x n numbers, and every later operation on it is as cheap
-([[guides/Matrix Guide.md|Matrix Guide]]). And given `k`, the eigenvalue functions find only
-the `k` largest eigenvalues, without copying the matrix, so they work on matrices larger than
-memory.
+things are added:
+
+* **Results keep their shape where the mathematics allows it.** The inverse of a diagonal
+  matrix is a diagonal matrix, stored as its n diagonal entries instead of n x n numbers, so it
+  costs less memory and every later step on it is faster
+  ([[guides/Matrix Guide.md|Matrix Guide]] lists these kinds of matrix).
+* **You can ask for only the largest eigenvalues.** Given `k`, the eigenvalue functions find
+  the `k` largest without copying the matrix, which is much faster and works on matrices larger
+  than memory.
 
 ```pycon
 >>> import numpy as np
@@ -428,27 +431,14 @@ DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex_float64)
 
 Given `k`, `eigh`, `eigvalsh`, `eig` and `eigvals` return only the `k` eigenvalues of largest
 magnitude (and their eigenvectors). The matrix is never copied, so it can be larger than RAM,
-and the time grows far more slowly with the size than for the whole spectrum. Without `k` you
+and it is much faster: for the 2000 x 2000 matrix below, the 10 largest take 0.03 seconds and
+the whole spectrum 0.7 seconds on a 4-core machine, and the gap widens as n grows. Without `k` you
 get all of them, which needs a copy of the whole matrix in memory; a call that would not fit
 is refused with a `MemoryError` that points to `k`.
 
-| Option | Meaning |
-|---|---|
-| `k` | how many eigenvalues to return, ordered by descending magnitude |
-| `tol` | the accuracy asked for (default `1e-6`); a result that does not reach it raises `RuntimeError` |
-
-`eigh` with `k` needs a matrix that is exactly symmetric, and says so otherwise.
-
-![The spectrum of iD with the 10 eigenvalues of largest magnitude marked, and the time of the whole spectrum against the top 10 as n grows](../docs/assets/figures/linalg_topk.png)
-
-The figure shows why `k` is worth having: on the left the eigenvalues of a Pauli-Jordan matrix,
-a few large ones in pairs of plus and minus and many near zero; on the right the time for the
-whole spectrum against the time for the top 10, as the matrix grows.
-
-The example matrix is a Hermitian matrix of order 2000 that PyCauset builds from a random causal
-set ([`pc.pauli_jordan`](../docs/functions/pycauset.pauli_jordan.md) of a
-[`pc.causet`](../docs/functions/pycauset.causet.md); [[guides/Pauli-Jordan.md|Pauli-Jordan]]
-explains it). Its eigenvalues come in pairs of plus and minus:
+Here the matrix is a 2000 x 2000 Hermitian matrix that comes from a causal set
+([[guides/Pauli-Jordan.md|Pauli-Jordan]] explains it); any symmetric or Hermitian matrix works
+the same way. Its eigenvalues come in pairs of plus and minus:
 
 ```pycon
 >>> c = pc.causet(2000, seed=1)
@@ -459,6 +449,19 @@ DenseVector([ 421.50..., -421.50...,  162.60..., -162.60...], dtype=float64)
 >>> V.shape
 (2000, 4)
 ```
+
+`eigh` with `k` needs a matrix that is exactly symmetric, and says so otherwise.
+
+![The spectrum of iD with the 10 eigenvalues of largest magnitude marked, and the time of the whole spectrum against the top 10 as n grows](../docs/assets/figures/linalg_topk.png)
+
+The figure shows why `k` is worth having: on the left the eigenvalues of that matrix, `iD`,
+a few large ones in pairs of plus and minus and many near zero; on the right the time for the
+whole spectrum against the time for the top 10, as the matrix grows.
+
+| Option | Meaning |
+|---|---|
+| `k` | how many eigenvalues to return, ordered by descending magnitude |
+| `tol` | the accuracy asked for (default `1e-6`); a result that does not reach it raises `RuntimeError` |
 
 The same call works for a matrix stored in a file; the timings are in the
 [[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
@@ -478,8 +481,9 @@ measured example.
 
 A real antisymmetric matrix has purely imaginary eigenvalues, in pairs $\pm i\lambda$.
 [`pc.eigvals_skew`](../docs/functions/pycauset.eigvals_skew.md) and
-[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) use that structure. Their second
-argument `k` picks the `k` largest from the whole spectrum, which they always compute:
+[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) use that structure. Unlike the
+functions above, they always compute the whole spectrum; their second argument, `k`, only says
+how many of the largest to return:
 
 ```pycon
 >>> pc.eigvals_skew(pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ]), 2)

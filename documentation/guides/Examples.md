@@ -97,11 +97,15 @@ DenseVector([4254.92237263, 1597.91248851, 1088.27235126,  796.940088  ,
 ```
 
 Beyond the first, the positive eigenvalues follow $\lambda_k \approx n / (2\pi k)$: for
-$k = 2, 3, 4, 5$ that is 1592, 1061, 796 and 637. The first one does not follow the law:
-it is larger than $n / 2\pi = 3183$. The full spectrum of a small set shows the same law (the figure in
+$k = 2, 3, 4, 5$ that is 1592, 1061, 796 and 637. The law holds from $k = 2$ on;
+the first eigenvalue is not described by it and is larger than $n / 2\pi = 3183$. The full spectrum of a small set shows the same law (the figure in
 [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]).
 
 ## 4. The Laplacian of the link graph
+
+The links are the pairs with nothing in between, the skeleton from which the whole order
+follows. Seen as a graph they can be studied with any graph tool; this example takes the graph
+Laplacian and its spectral gap, using only matrix operations.
 
 The links of a causal set, [`c.links()`](../docs/classes/spacetime/pycauset.CausalSet.md#links),
 form an undirected graph once direction is forgotten. Its adjacency matrix is $A = L + L^T$,
