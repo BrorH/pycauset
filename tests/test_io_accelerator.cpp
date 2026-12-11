@@ -2,7 +2,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/core/MemoryHints.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -40,44 +40,32 @@ protected:
     }
 };
 
-TEST_F(IOAcceleratorTest, PrefetchDoesNotCrash) {
+TEST_F(IOAcceleratorTest, PrefetchRecordsTraceAndIgnoresOutOfRange) {
     auto mapper = std::make_unique<MemoryMapper>(temp_file, file_size);
     IOAccelerator accelerator(mapper.get());
 
     // Prefetch start
     accelerator.prefetch(0, 4096);
-    
+    EXPECT_EQ(pycauset::debug_trace::get_last_io(), "io.prefetch");
+
     // Prefetch middle
     accelerator.prefetch(file_size / 2, 4096);
-    
+
     // Prefetch end (clamped)
     accelerator.prefetch(file_size - 100, 200);
 
-    // Prefetch invalid (should be ignored)
+    // Prefetch invalid (ignored)
     accelerator.prefetch(file_size + 100, 100);
 }
 
-TEST_F(IOAcceleratorTest, DiscardDoesNotCrash) {
+TEST_F(IOAcceleratorTest, DiscardRecordsTraceAndKeepsFileData) {
     auto mapper = std::make_unique<MemoryMapper>(temp_file, file_size);
     IOAccelerator accelerator(mapper.get());
 
     accelerator.discard(0, 4096);
-}
+    EXPECT_EQ(pycauset::debug_trace::get_last_io(), "io.discard");
 
-TEST_F(IOAcceleratorTest, ProcessHintSequential) {
-    auto mapper = std::make_unique<MemoryMapper>(temp_file, file_size);
-    IOAccelerator accelerator(mapper.get());
-
-    // Should trigger prefetch internally
-    MemoryHint hint = MemoryHint::sequential(0, 4096);
-    accelerator.process_hint(hint);
-}
-
-TEST_F(IOAcceleratorTest, ProcessHintStrided) {
-    auto mapper = std::make_unique<MemoryMapper>(temp_file, file_size);
-    IOAccelerator accelerator(mapper.get());
-
-    // Should be ignored for now (Phase 1) but not crash
-    MemoryHint hint = MemoryHint::strided(0, file_size, 1024, 8);
-    accelerator.process_hint(hint);
+    // A discarded file-backed range reads back from the file.
+    const auto* data = static_cast<const unsigned char*>(mapper->get_data());
+    EXPECT_EQ(data[0], 0);
 }

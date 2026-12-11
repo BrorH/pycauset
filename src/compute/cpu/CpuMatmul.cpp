@@ -1,4 +1,4 @@
-// CpuSolver: matmul kernels and gemm (split from CpuSolver.cpp).
+// CpuSolver: matmul kernels and gemm.
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -10,36 +10,28 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/Nvtx.hpp"
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <bit>
-#include <filesystem>
 #include <type_traits>
 #include <vector>
 #include <cstring>
 #include <atomic>
-#include <functional>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include <iostream>
 #include <limits>
-#include <random>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif
@@ -53,8 +45,8 @@ namespace pycauset {
 namespace {
 // C = op(A) op(B), row-major ?gemm (alpha 1, beta 0). A large product (from 2 x 10^10 flops: a
 // tenth of a second here) runs as row panels of C, one ?gemm each: Ctrl-C between them, and the
-// panels done are the progress line's fraction (core::long_run_tick). As one call a product of
-// n = 11,000 ran 4 s past Ctrl-C (20 s on a laptop). Each panel keeps 256 rows or more.
+// panels done are the progress line's fraction (core::long_run_tick). One call would not return
+// to Python for the whole product. Each panel keeps 256 rows or more.
 template <typename T>
 void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
                   const T* b, blas_int ldb, T* c, blas_int ldc) {
@@ -89,20 +81,6 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
 }
 }  // namespace
 
-void set_num_threads(size_t n) {
-    ThreadPool::set_num_threads(n);
-    openblas_set_num_threads(static_cast<int>(blas_threads()));
-}
-
-void init_thread_budget() {
-    // One count for every BLAS call, set here and by set_num_threads only:
-    // the budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may
-    // use), as NumPy's OpenBLAS uses. GEMMs used to raise the count around each call and LAPACK
-    // to default to 8: a process-wide setting changed while other Python threads (the GIL is
-    // released) were inside OpenBLAS, which OpenBLAS does not support.
-    // At most the physical cores (blas_threads, ParallelUtils.hpp).
-    openblas_set_num_threads(static_cast<int>(blas_threads()));
-}
 using namespace cpu_detail;
 
 namespace {
@@ -139,14 +117,6 @@ namespace {
         if (v < static_cast<int128>((std::numeric_limits<T>::min)()) || v > static_cast<int128>((std::numeric_limits<T>::max)())) {
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
         }
-    }
-
-    inline int64_t checked_add_int64(int64_t a, int64_t b) {
-        if ((b > 0 && a > (std::numeric_limits<int64_t>::max)() - b) ||
-            (b < 0 && a < (std::numeric_limits<int64_t>::min)() - b)) {
-            throw std::overflow_error("Integer matmul overflow: accumulator overflow");
-        }
-        return a + b;
     }
 
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
@@ -238,7 +208,7 @@ namespace {
 
     // B^T as packed rows (n x k bits, `wpr` words each) from B's packed words, set bits only, in
     // parallel over blocks of 64 rows of B (each block writes its own word of every B^T row). B is
-    // plain (the caller writes views out). It read every element through b.get(), serially.
+    // plain (the caller writes views out).
     std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
         const uint64_t k = b.rows(), n = b.cols();
         auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
@@ -277,17 +247,15 @@ namespace {
 }  // namespace
 
 namespace {
-    // --- Helper: Direct Path Optimization ---
-    // Tries to pin all matrices and run BLAS directly.
-    // Returns true if successful, false if memory budget didn't allow it.
+    // BLAS product of two dense float / double operands on their storage (gemv for a single
+    // row or column, else gemm). Returns false for every other element type, which the caller
+    // handles itself.
     template <typename T>
     bool attempt_direct_path(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense) {
-        NVTX_RANGE("CpuSolver::attempt_direct_path");
         // Only supported for Float/Double where we have BLAS
         if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
-            // BLAS on the operands' storage, mapped or not (out of core the OS pages; a RAM
-            // check here chose between this and the same dgemm further down).
-            // No pinning (VirtualLock): it cost ~1-2 ms per call at n = 1024 for nothing on CPU.
+            // BLAS on the operands' storage, mapped or not (out of core the OS pages). No
+            // pinning (VirtualLock): it costs ~1-2 ms per call at n = 1024 for nothing on CPU.
             {
                 const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
                 const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
@@ -310,8 +278,8 @@ namespace {
                     auto gemv = [&](bool trans, int rows, int cols, const T* mat, int ld, const T* x, int incx,
                                     T* y, int incy) {
                         const auto t = trans ? CblasTrans : CblasNoTrans;
-                        // At least 1 (an empty inner dimension gave lda 0: OpenBLAS's xerbla
-                        // message, VERIFY 72); nothing is read then.
+                        // At least 1 (an empty inner dimension would give lda 0, which
+                        // OpenBLAS's xerbla reports); nothing is read then.
                         ld = std::max(ld, 1), incx = std::max(incx, 1), incy = std::max(incy, 1);
                         if constexpr (std::is_same_v<T, double>) cblas_dgemv(CblasRowMajor, t, rows, cols, 1.0, mat, ld, x, incx, 0.0, y, incy);
                         else cblas_sgemv(CblasRowMajor, t, rows, cols, 1.0f, mat, ld, x, incx, 0.0f, y, incy);
@@ -341,7 +309,6 @@ namespace {
 
     template <typename T>
     void matmul_impl(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense) {
-        NVTX_RANGE("CpuSolver::matmul_impl");
         const uint64_t m = a_dense->rows();
         const uint64_t k = a_dense->cols();
         if (b_dense->rows() != k) {
@@ -352,7 +319,7 @@ namespace {
             throw std::invalid_argument("Matrix dimensions must match");
         }
 
-        // Try Direct Path first (Generalized for Float/Double)
+        // float / double: BLAS directly on the operands.
         if (attempt_direct_path(a_dense, b_dense, c_dense)) {
             return;
         }
@@ -382,8 +349,6 @@ namespace {
         // --- Integer path: exact 128-bit accumulator + overflow check into T ---
         // Policy: never silently wrap, never silently widen output storage. A product of two
         // 64-bit values always fits in 128 bits; the sum is checked; the result must fit T.
-        // (An int64 accumulator multiplied unchecked: [[2**31]] @ [[2**32]] wrapped to -2**63,
-        // and uint64 values >= 2**63 were read as negative.)
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
             size_t block_size = 64;
             const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
@@ -429,35 +394,14 @@ namespace {
             return;
         }
 
-        // --- Optimization: Use OpenBLAS for double/float (Fallback if Direct Path failed) ---
-        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
-            // If C is a transposed view, fall back to scalar loops.
-            if (!t_c) {
-                const int M = static_cast<int>(m);
-                const int N = static_cast<int>(n);
-                const int K = static_cast<int>(k);
-                const int lda_i = static_cast<int>(lda);
-                const int ldb_i = static_cast<int>(ldb);
-                const int ldc_i = static_cast<int>(ldc);
-                gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda_i,
-                                b_data, ldb_i, c_data, ldc_i);
-                c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
-                return;
-            }
-        }
-        
         if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
             // A conjugated operand is BLAS's conj op (ConjNoTrans / ConjTrans) and contributes
-            // conj(its factor): conj(raw s) = conj(raw) conj(s). It was written out first (a
-            // conj(A) @ conj(B) at n = 384 2.5x NumPy's time).
+            // conj(its factor): conj(raw s) = conj(raw) conj(s). No operand is written out.
             const bool ca = a_dense->is_conjugated(), cb = b_dense->is_conjugated();
             if ((ca || cb) && t_c) throw std::logic_error("complex matmul kernel: a conjugated operand needs a plain result");
             if (!t_c) {
-                const T one(1), zero(0);
                 const auto ta = t_a ? (ca ? CblasConjTrans : CblasTrans) : (ca ? CblasConjNoTrans : CblasNoTrans);
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
-                (void)one;
-                (void)zero;
                 gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), a_data,
                                 static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), c_data, static_cast<blas_int>(ldc));
                 auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
@@ -466,7 +410,8 @@ namespace {
             }
         }
 
-        // Initialize result to 0
+        // Scalar loop: only complex operands with a transposed result get here (float / double
+        // return from the BLAS path, integers from their own block above).
         for (uint64_t i = 0; i < m; ++i) {
             for (uint64_t j = 0; j < n; ++j) {
                 c_data[idx_c(i, j)] = static_cast<T>(0);
@@ -494,9 +439,6 @@ namespace {
         
         c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
     }
-
-    // Specializations for Double/Float are now handled by the template above
-    // which includes the Direct Path optimization.
 
 }  // namespace
 
@@ -563,8 +505,8 @@ bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<
     return true;
 }
 
-// Exact integer matmul past one dgemm's 2^53 bound (VERIFY 60: values from 2^22 at n = 1000 took
-// the 128-bit loop, 7.1 s; int64 at n = 1537 52 s). Each operand is split into balanced base-2^w
+// Exact integer matmul past one dgemm's 2^53 bound (values from 2^22 at n = 1000 would otherwise take the
+// 128-bit loop, 7.1 s; int64 at n = 1537 52 s). Each operand is split into balanced base-2^w
 // digits, v = sum_t d_t 2^(w t) with -2^(w-1) <= d_t < 2^(w-1), and k 2^(2w - 2) < 2^53, so every
 // digit product A_s @ B_t is one exact dgemm; C = sum_{s,t} 2^(w (s + t)) A_s B_t is summed in
 // 128 bits. Digits are small where the values are (-1 is one digit), so a partial sum leaves 128
@@ -963,7 +905,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     });
     // Only the set bits' rows are added. A dense bool matrix has no structural zeros: False * inf
     // and False * nan are nan (NumPy), so C(i, j) is nan where A(i, kk) is False against a
-    // non-finite B(kk, j) (VERIFY 169). A column scan of A per non-finite element of B.
+    // non-finite B(kk, j). A column scan of A per non-finite element of B.
     if constexpr (std::is_floating_point_v<T>) {
         std::vector<std::pair<uint64_t, uint64_t>> bad;  // (kk, j)
         for (uint64_t kk = 0; kk < k; ++kk)
@@ -1039,9 +981,7 @@ void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
 // strictly upper TriangularMatrix<O>, O the value-bounds dtype dispatch_matmul chose (a count is
 // at most n - 2: int8 / int16 / int32). Row i of the product, stored as columns
 // i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
-// (in place in C's row for int32, in a row buffer narrowed on the way out otherwise). It was a
-// method of the bit class that walked every set bit of every added row and stored each count
-// through set() (2.8x NumPy's float32 route at n = 256).
+// (in place in C's row for int32, in a row buffer narrowed on the way out otherwise).
 template <typename O>
 bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = dynamic_cast<const TriangularMatrix<bool>*>(&a);
@@ -1112,8 +1052,7 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal
     // triangle out once for both). The product is symmetric and its rows are dot products of one
     // set of packed rows: M's rows for M M^T (no copy at all), M's columns for M^T M (one bit
-    // transpose). Each operand was written out apart and B transposed again: C.T @ C at n = 4000
-    // 91 ms.
+    // transpose).
     if (A->shared_mapper() && A->shared_mapper() == B->shared_mapper() && A->is_transposed() != B->is_transposed() &&
         !A->is_subview() && !B->is_subview() && A->rows() == B->cols()) {
         const DenseMatrix<bool>& plain = A->is_transposed() ? *B : *A;  // the stored orientation
@@ -1129,8 +1068,8 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     }
     // The popcount kernel reads rows of A and columns of B as packed words: a transposed
     // operand gets one typed O(n^2) plain copy (the per-element O(n^3) branch this replaced
-    // took 104 ms vs NumPy 1.4 ms at n = 384).
-    // (write_out: the typed row reader, a block of rows at a time; it was get / set per element.)
+    // is O(n^3) per element, 100x slower at n = 384).
+    // (write_out: the typed row reader, a block of rows at a time.)
     std::unique_ptr<MatrixBase> ha = A->is_transposed() ? write_out(*A) : nullptr;
     std::unique_ptr<MatrixBase> hb = B->is_transposed() ? write_out(*B) : nullptr;
     bit_popcount_matmul(ha ? static_cast<const DenseMatrix<bool>&>(*ha) : *A,

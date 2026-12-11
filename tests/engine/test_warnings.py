@@ -48,12 +48,12 @@ def test_bit_arithmetic_counts_without_a_warning():
     _, w2 = _caught(lambda: (0.5j * (C - C.T), C @ C, pc.vector(np.ones(3, bool)) + pc.vector(np.ones(3, bool)),
                              pc.matrix_power(C, 3)))
     assert not _of(w + w2, pc.PyCausetDTypeWarning, "")
-    assert out.dtype == "int8"  # bool + bool is in [0, 2] (PLAN F1.4b, session 12; int32 before)
+    assert out.dtype == "int8"  # bool + bool is in [0, 2]
     np.testing.assert_array_equal(np.asarray(out), np.full((2, 2), 2))
 
 
 def test_integer_matmul_has_no_overflow_estimate():
-    # The sampled int32 overflow estimate is gone (PLAN F1.4): the value bounds decide the dtype
+    # The sampled int32 overflow estimate is gone: the value bounds decide the dtype
     # exactly (n * v * v does not fit int32, so the product is int64), nothing can wrap.
     n, v = 256, 46340
     x = np.zeros((n, n), dtype=np.int32)

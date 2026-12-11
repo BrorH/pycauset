@@ -6,7 +6,9 @@ tests (see review/TESTS.md).
 """
 from __future__ import annotations
 
+import contextlib
 import os
+import threading
 
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
 
@@ -59,6 +61,30 @@ def _derived_cache_per_suite(request):
     it off for every later cache test)."""
     pc._native._set_derived_cache("atlas" not in request.node.path.parts)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_ctrl_c_timer_left_running():
+    """A test that sends itself Ctrl-C (a threading.Timer calling _thread.interrupt_main) must not
+    leave the timer running: it fired in a later test (CI's sanitizer job stopped with a bare
+    KeyboardInterrupt and no failed test). The test that leaves one fails, by name."""
+    yield
+    left = [t for t in threading.enumerate() if isinstance(t, threading.Timer) and t.is_alive()]
+    for t in left:
+        t.cancel()
+    assert not left, "the test left a threading.Timer running: its Ctrl-C would land in a later test"
+
+
+@contextlib.contextmanager
+def eager():
+    """Inside: lazy evaluation off, so an expression is computed eagerly (the oracle for lazy results)."""
+    native = pc._native
+    previous = native._get_lazy()
+    native._set_lazy(False)
+    try:
+        yield
+    finally:
+        native._set_lazy(previous)
 
 
 def to_np(x):

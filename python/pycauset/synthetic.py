@@ -145,7 +145,7 @@ def poset(relations, n=None) -> CausalSet:
     """
     try:
         pairs = [tuple(p) for p in relations]
-    except TypeError:  # an int or a flat list: "'int' object is not iterable" (VERIFY 205)
+    except TypeError:  # an int or a flat list is not a list of pairs
         raise TypeError("poset: relations must be a list of (i, j) pairs") from None
     for p in pairs:
         if len(p) != 2:

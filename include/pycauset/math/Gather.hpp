@@ -3,8 +3,8 @@
 // written in one pass over the storage (A[rows, cols], A[r, c] paired, A[i, cols], A[mask], and
 // their assignments). The bindings parse the key (src/bindings/matrix_indexing.hpp) and call
 // these. Element by element through get() / set() (a copy-on-write check and a storage-version
-// bump per write), B[idx] of a 200 x 200 float64 took 127 us (NumPy 3.6) and B[B > 0] 1.5 ms
-// (NumPy 0.16).
+// bump per write) is far slower than NumPy's gather, so these kernels read and write the storage
+// directly.
 //
 // Positions are in range (the bindings check them; the kernels check again and throw
 // std::out_of_range), in any order, repeats allowed. A dense matrix is read at its storage
@@ -117,7 +117,7 @@ struct ScatterValues {
 // second owner).
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values);
 // The same for a grid whose columns are the run col_start ... col_start + col_count - 1: no list
-// of the columns (v[:] = 1 of 4M elements built and checked 32 MB of positions: 40x NumPy).
+// of the columns (v[:] = 1 of a long vector would otherwise build and check a position per element).
 bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values);
 
 }  // namespace pycauset

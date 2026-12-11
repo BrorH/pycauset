@@ -1,4 +1,4 @@
-"""Random compositions against NumPy (review session 10). The atlas checks each operation on
+"""Random compositions against NumPy. The atlas checks each operation on
 every dtype x structure x view; this checks chains of them: expressions of depth 1-3 over an
 int32, a float triangular, a float symmetric, an int32 diagonal and a complex matrix, with scalar
 factors, divisions, transposes, negation, identity shifts, conjugation, windows (including
@@ -318,7 +318,7 @@ def test_vector_compositions_match_numpy(seed, threshold):
                 elif rname == "dot" and not np.all(np.isfinite(want)):
                     # A dot with infinities is BLAS's ?dotu on both sides, and how a BLAS kernel
                     # combines complex infinities is unspecified (macOS arm64 gave inf where x86
-                    # gives nan, session 11 CI): NumPy's own answer depends on its BLAS. Only the
+                    # gives nan): NumPy's own answer depends on its BLAS. Only the
                     # non-finite components must agree.
                     wc, gc = np.asarray(want, dtype=complex), np.asarray(got, dtype=complex)
                     for part in (np.real, np.imag):
@@ -350,7 +350,7 @@ BOUNDARY_OPS = {
 def test_integer_boundaries(dtype):
     """Area 3.6 item 12 (boundary cells): every pair of min, min + 1, -1 / 0, 0, 1, max - 1, max of
     each integer dtype under the element-wise operations. + - * (between two matrices, with a
-    scalar) and negation are exact with the bounds-chosen dtype (PLAN F1.4a: no wrapping; past 64
+    scalar) and negation are exact with the bounds-chosen dtype (no wrapping; past 64
     bits OverflowError); the rest as NumPy. Sums are exact Python ints (F-051), where NumPy wraps (uint64)."""
     info = np.iinfo(dtype)
     vals = np.array([info.min, info.min + 1, -1 if info.min < 0 else 0, 0, 1, info.max - 1, info.max], dtype=dtype)

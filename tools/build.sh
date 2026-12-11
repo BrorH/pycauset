@@ -34,7 +34,6 @@ done
 # One module: the core is linked into it (a separate core library of an older build is removed).
 rm -f python/pycauset/libpycauset_core.so
 cp "$BUILD"/_pycauset*.so python/pycauset/
-# The symbol table (template names, about half the module: the core library was 136 -> 68 MB) is
-# not needed to run;
-# the build directory keeps the unstripped module for debugging.
+# The symbol table (template names, about half the module) is not needed to run; the build
+# directory keeps the unstripped module for debugging.
 if [ "$(uname)" = Darwin ]; then strip -x python/pycauset/*.so; else strip --strip-unneeded python/pycauset/*.so; fi

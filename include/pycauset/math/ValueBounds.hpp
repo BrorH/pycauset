@@ -1,6 +1,6 @@
 #pragma once
 // Value bounds (review/features/VALUE_BOUNDS.md): the exact range of an integer
-// result chooses its dtype, so integer arithmetic never wraps silently (maintainer decision).
+// result chooses its dtype, so integer arithmetic never wraps silently.
 // An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
 // until a write); a result's range follows by interval arithmetic. The dtype is the smallest
 // integer type holding the range that is no narrower than NumPy's result dtype (`floor`); a
@@ -31,7 +31,7 @@ std::optional<IntRange> int_range(const VectorBase& v);
 // A range holding every value of a pending integer product (factor 1), from its operands' ranges
 // and its dtype, without computing it; none for anything else. A dtype that holds an op of it
 // holds the op of the exact range too: -P or 2 * P of a lazy C @ C stays lazy (their exact range
-// read the whole product first: 50 ms at n = 3000 before an element read of 0.4 ms).
+// read the whole product first, before an element read).
 std::optional<IntRange> pending_int_bound(const MatrixBase& m);
 // A Python / NumPy integer scalar.
 std::optional<IntRange> int_range(const ScalarArg& s);

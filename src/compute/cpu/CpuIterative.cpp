@@ -1,4 +1,6 @@
-// CpuSolver: iterative eigen solvers (Spectra) and batched gemv (split from CpuSolver.cpp).
+// CpuSolver::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
+// call, Spectra Arnoldi for general input), eigvals_arnoldi (a forwarder to it), and the dense
+// skew solvers.
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
@@ -14,21 +16,17 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/Nvtx.hpp"
 #include <Eigen/Dense>
 #include <stdexcept>
 #include <algorithm>
@@ -36,18 +34,12 @@
 #include <cstdio>
 #include <limits>
 #include <string>
-#include <bit>
-#include <filesystem>
 #include <vector>
 #include <cstring>
-#include <atomic>
-#include <functional>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include <iostream>
 #include <limits>
-#include <random>
 #include "CpuKernelsCommon.hpp"
 
 namespace pycauset {
@@ -82,8 +74,8 @@ namespace {
 class MatVecOperator {
 public:
     using Scalar = double;
-    MatVecOperator(CpuSolver& solver, const MatrixBase& a, const char* op)
-        : solver_(solver), a_(a), n_(a.rows()), x_(n_, ""), op_(op) {}
+    MatVecOperator(const MatrixBase& a, const char* op)
+        : a_(a), n_(a.rows()), x_(n_, ""), op_(op) {}
     Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
     Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
     void perform_op(const double* x_in, double* y_out) const {
@@ -101,7 +93,7 @@ public:
             throw std::runtime_error(std::string(op_) + ": a matrix-vector product is not finite (inf or nan in the matrix)");
         if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
         // Spectra squares its vectors' entries (norms, its Schur step): for a matrix scaled by
-        // 1e-200 they underflowed ("a matrix-vector product is not finite"), by 1e160 overflowed
+        // 1e-200 they underflow ("a matrix-vector product is not finite"), by 1e160 overflow
         // ("Schur decomposition failed"). The first nonzero product fixes a power of two that
         // brings its largest entry near 1 when that lies outside [2^-400, 2^400] (else 1); every
         // product is multiplied by it and the eigenvalues divided: exact, so a matrix in the
@@ -124,7 +116,6 @@ public:
     double scale() const { return scale_ == 0.0 ? 1.0 : scale_; }
 
 private:
-    CpuSolver& solver_;
     const MatrixBase& a_;
     uint64_t n_;
     mutable DenseVector<double> x_;
@@ -145,7 +136,7 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
                                          const char* op);
 
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
-// guard: for the zero matrix that is 0 / 0, every Ritz value was nan and the solver raised
+// guard: for the zero matrix that is 0 / 0, every Ritz value is nan and the solver raises
 // ("TridiagEigen: eigen decomposition failed"). The first product is checked; only when it is
 // exactly zero is `a` read, row by row. All zero: returns false (every eigenvalue is 0, exactly).
 // Otherwise a column j holding a nonzero gives the start v0 + e_j, whose product A v0 + A e_j
@@ -340,9 +331,8 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
 
     // Single-precision input is multiplied in single precision (its products are rounded to
     // float32): a residual below its eps of the largest value is out of reach, and asking for
-    // one ran every restart before "did not converge" (minutes at m = 150). Checked
-    // before the dense route for small input too, so the documented error does not depend on n
-    // (round 26: n = 20 symmetric float32 accepted tol=1e-8).
+    // one would run every restart before "did not converge". Checked before the dense route for
+    // small input too, so the documented error does not depend on n.
     if (a.get_data_type() == DataType::FLOAT32 && tol < static_cast<double>(std::numeric_limits<float>::epsilon())) {
         throw std::invalid_argument(std::string(op) + ": tol=" + tol_str(tol) +
                                     " is below float32's precision (1.19e-07): float32 input is multiplied in "
@@ -368,7 +358,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     // are bit operations (n = 2000: k = 200 0.56x, k = 400 1.18x; n = 4000: k = 400 0.51x).
     // Values only, the dense solve is 4-8x cheaper (LAPACK's values-only mode), so it pays from a
     // far smaller k (measured, eigvalsh: a closure from about n / 35 (2D n / 27, 4D n / 45), a
-    // stored matrix from n / 115; it was the vectors' threshold, and k = 300 at n = 5000 ran 4-8x
+    // stored matrix from n / 115; the vectors' threshold would make k = 300 at n = 5000 run 4-8x
     // the dense solve).
     const bool closure = dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
     const double nd = static_cast<double>(n);
@@ -378,17 +368,16 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader in one call (it read each element virtually).
+        // The typed reader reads the matrix in one call.
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
-        // As the iterative solvers (their products are checked): Eigen returned nan values.
+        // As the iterative solvers (their products are checked): Eigen would return nan values.
         if (!dense.allFinite()) throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
         const size_t nn = static_cast<size_t>(n);
         std::vector<std::complex<double>> vals;
         // Symmetric and antisymmetric: LAPACK, as eigvalsh and eigvals_skew (Eigen's solvers here
-        // took 6-15x their time once the basis reached n: n = 2000, k = 1000 19-23 s against
-        // 1.3-3.4; round 21). The vectors only when asked for: LAPACK's values-only mode is 2-5x
+        // take 6-15x their time once the basis reaches n). The vectors only when asked for: LAPACK's values-only mode is 2-5x
         // faster and rounds differently, so here eigvalsh(a, k) and eigh(a, k) agree to rounding
         // (documented), not bit for bit as on the iterative routes.
         if (symmetric) {
@@ -435,7 +424,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
                 return src[j].second > 0 ? z : std::conj(z);
             });
         } else {
-            // LAPACK's ?geev, as eig / eigvals (Eigen's solver ran on one thread).
+            // LAPACK's ?geev, as eig / eigvals (Eigen's solver runs on one thread).
             DenseVector<std::complex<double>> w(static_cast<uint64_t>(n), std::string());
             std::unique_ptr<DenseMatrix<std::complex<double>>> V;
             if (want) {
@@ -464,7 +453,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
         return;
     }
 
-    MatVecOperator mv(*this, a, op);
+    MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
     if (!start_krylov(eigs, mv, a, op)) {  // the zero matrix: every value 0, the unit vectors
@@ -526,8 +515,8 @@ namespace {
 
 // A real skew-symmetric A: M = -iA is Hermitian, and LAPACK's Hermitian solver gives its real
 // eigenvalues mu with orthonormal eigenvectors u, A u = i mu u: exact +- pairs in real-arithmetic
-// accuracy (?geev's eigenvectors were not orthogonal within a repeated eigenvalue, so the
-// Sorkin-Johnston W built from them was wrong). The row-major buffer of iA,
+// accuracy (?geev's eigenvectors are not orthogonal within a repeated eigenvalue, so a
+// Sorkin-Johnston W built from them would be wrong). The row-major buffer of iA,
 // read column-major, is (iA)^T = -iA. `vectors`: also compute u (columns of `h`, column-major).
 std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
                                          const char* op) {

@@ -38,8 +38,8 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
 
     Raises ``ValueError`` with an actionable message on the first violation.
     """
-    # In the engine: the matrix was exported to NumPy for the diagonal and antisymmetry tests
-    # (NumPy behind a PyCauset call). Only a violation's position is exported.
+    # The tests run in the engine; only one row of the violation's matrix is exported, to name
+    # the position of the first violation.
     import warnings
 
     import pycauset as _pc
@@ -71,7 +71,16 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
         warnings.simplefilter("ignore", _pc.PyCausetDTypeWarning)
         bad = ((M @ M) > 0) & ~M
     if _pc.sum(bad) != 0:
-        i, j = _np.argwhere(_np.asarray(bad))[0]
+        # The first row with a violation, by bisection over the engine's row sums.
+        lo, hi = 0, M.shape[0] - 1
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if _pc.sum(bad[lo : mid + 1, :]) != 0:
+                hi = mid
+            else:
+                lo = mid + 1
+        i = lo
+        j = int(_np.flatnonzero(_np.asarray(bad[i : i + 1, :]))[0])
         raise ValueError(
             f"{context}: causal matrix is not transitive "
             f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation): list every relation "
@@ -206,7 +215,9 @@ class CausalSet:
         # Arguments are checked here, in words: a float n was truncated, a string converted, a
         # density next to n ignored, and a negative n or seed surfaced as the binding's
         # "incompatible function arguments".
-        if spacetime is not None and not hasattr(spacetime, "volume"):
+        if isinstance(spacetime, type):  # the class: "missing 1 required positional argument: 'self'"
+            raise TypeError(f"spacetime must be a spacetime, such as {spacetime.__name__}(4), not the class")
+        if spacetime is not None and not isinstance(spacetime, _DefaultDiamond):
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
@@ -250,13 +261,11 @@ class CausalSet:
             self._seed = _resolve_seed(seed)
 
         # --- Spacetime Setup ---
-        if isinstance(spacetime, type):  # the class: "missing 1 required positional argument: 'self'" (VERIFY 205)
-            raise TypeError(f"spacetime must be a spacetime, such as {spacetime.__name__}(4), not the class")
         self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
 
         # --- N / Density Setup ---
         if n is None and density is None and matrix is not None:
-            n = matrix.rows()  # the order's size (it raised "Must provide either 'n' or 'density'")
+            n = matrix.rows()  # the order's size
         if n is not None:
             self._n = int(n)
             if matrix is None:
@@ -265,7 +274,7 @@ class CausalSet:
             rng = _np.random.default_rng(self._seed)
             volume = self._spacetime.volume()
             # A mean past what a process can address: the documented MemoryError, not NumPy's
-            # "lam value too large" or the engine's "vector::_M_default_append" (round 28).
+            # "lam value too large" or the engine's "vector::_M_default_append".
             self._check_addressable(density * volume)
             self._n = int(rng.poisson(density * volume))
         else:
@@ -282,7 +291,7 @@ class CausalSet:
             self._matrix = matrix
             if validate and self._embedded:
                 # With its spacetime and seed the matrix must be their sprinkle, or coordinates()
-                # contradicts the order (VERIFY 103). A sprinkle is an order: one O(n^2) compare
+                # contradicts the order. A sprinkle is an order: one O(n^2) compare
                 # replaces the O(n^3) check.
                 sprinkled = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
                 if (sprinkled != matrix).any():
@@ -295,11 +304,11 @@ class CausalSet:
         else:
             try:
                 self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
-            except MemoryError as e:  # it said "bad allocation" (density=1e12: n ~ 5e11)
+            except MemoryError as e:  # the engine says "bad allocation" (density=1e12: n ~ 5e11)
                 raise self._memory_error(self._n, f"more than this machine could allocate ({e})") from None
         # The order as made: a write into C afterwards (c.C[i, j] = False) makes it another order,
         # which its seed no longer makes and its coordinates contradict.
-        self._made_version = self._matrix._storage_version()
+        self._made_version = _native._storage_version(self._matrix)
 
     def _memory_error(self, n, why):
         d = self._spacetime.dimension()
@@ -370,7 +379,7 @@ class CausalSet:
 
     def _unchanged(self) -> bool:
         """Whether the causal matrix still holds the order the set was made with."""
-        return self._matrix._storage_version() == self._made_version
+        return _native._storage_version(self._matrix) == self._made_version
 
     def __getstate__(self):
         # The matrix's write count is its own object's: a copy (copy.deepcopy, pickle) starts
@@ -383,7 +392,7 @@ class CausalSet:
     def __setstate__(self, state):
         unchanged = state.pop("_made_version")
         self.__dict__.update(state)
-        version = self._matrix._storage_version()
+        version = _native._storage_version(self._matrix)
         self._made_version = version if unchanged else version - 1
 
     def validate(self) -> None:
@@ -419,9 +428,9 @@ class CausalSet:
         # Native bit kernel on the transitively closed causal matrix: it ORs the futures of the
         # links only (~ #links * n / 64 words a row, not the n^3 / 64 of C @ C), which is the
         # formula for a transitive order only, so it checks transitivity on the way (n / 64
-        # words a row) and raises for an order that is not (it returned wrong links). The former
-        # NumPy uint8 product wrapped path counts of 256 to 0 and reported false links.
-        # The engine's packed triangle itself (it was exported to a dense NumPy array: 8x the
+        # words a row) and raises for an order that is not (wrong links otherwise; a NumPy uint8 product would wrap
+        # path counts of 256 to 0 and report false links).
+        # The engine's packed triangle itself (no export to a dense NumPy array: 8x the
         # memory of the bits, n^2 bytes).
         try:
             return _native._transitive_reduction(self._matrix)
@@ -550,7 +559,7 @@ class CausalSet:
 
         def fraction(d):
             # In logarithms: gamma(3d/2) overflowed from d = 115 ("math range error"; f -> 0, so a
-            # large dmax is a fair call, VERIFY 203).
+            # large dmax is a fair call).
             return math.exp(math.lgamma(d + 1) + math.lgamma(d / 2) - math.lgamma(3 * d / 2)) / 2.0
 
         for name, b in (("dmin", dmin), ("dmax", dmax)):  # float('1') took a string
@@ -634,8 +643,7 @@ class CausalSet:
                 "this causal set's matrix was written to after it was sprinkled: its order is no "
                 "longer the sprinkle, so the sprinkle's coordinates would contradict it")
         if indices is None and self.n > 100000 and not force:
-            # (ValueError: it raised UserWarning, a Warning class, as an exception.)
-            raise ValueError(
+                        raise ValueError(
                 f"CausalSet has {self.n} elements. Retrieving all coordinates is expensive. "
                 "Use 'indices' to select a subset or set 'force=True' to proceed anyway."
             )

@@ -255,7 +255,7 @@ def test_ctrl_c_ends_a_pause():
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/status")
 def test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place():
-    # VERIFY 324: with the machine's own dirty data the level read "rising", and every pass
+    # With the machine's own dirty data the level read "rising", and every pass
     # released the mapped pages of operands a product was reading (a 1.15 GB file-backed dgemm:
     # 236 s against 17). Pages are released only when memory is short now.
     def rss_file() -> int:
@@ -282,7 +282,7 @@ def test_a_rising_level_with_room_to_spare_leaves_mapped_pages_in_place():
 
 
 def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
-    """VERIFY 438: bytes a writer reported into a file freed before a pass stayed in the
+    """Bytes a writer reported into a file freed before a pass stayed in the
     write-behind's unwritten count: the next file's writers waited on them, and a pause could not
     see that PyCauset had given back everything (what ends it when another program is short).
     Seen as the budget test failing after other tests in the same process."""

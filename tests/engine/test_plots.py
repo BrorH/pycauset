@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 # Plotly is optional: skip without it (a MagicMock in sys.modules made every test pass whatever
-# vis did, and leaked into the rest of the session; review 3.12 C-7).
+# vis did, and leaked into the rest of the session).
 pytest.importorskip("plotly")
 
 from pycauset.vis import plot_embedding

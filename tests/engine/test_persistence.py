@@ -252,7 +252,7 @@ def _rewrite_metadata(src, in_place=False, **changes):
 
 
 def test_saved_derived_values_need_the_shape_they_were_computed_for(tmp_path):
-    """VERIFY 419: a file whose rows / cols were rewritten (3 x 3 to 1 x 9, the same bytes)
+    """A file whose rows / cols were rewritten (3 x 3 to 1 x 9, the same bytes)
     served the 3 x 3 matrix's saved norms and rank: the payload checksum covers bytes only."""
     a = np.array([[-1, 2, 3], [4, -5, 6], [7, 8, -9]], np.int16)
     M = pc.matrix(a)
@@ -270,7 +270,7 @@ def test_saved_derived_values_need_the_shape_they_were_computed_for(tmp_path):
 
 
 def test_a_dense_bool_file_with_a_short_payload_raises_value_error(tmp_path):
-    """VERIFY 420: a dense float16 16 x 16 file (512 bytes) relabelled bool (rows of 512 bits:
+    """A dense float16 16 x 16 file (512 bytes) relabelled bool (rows of 512 bits:
     1024 bytes) in a file smaller than that raised RuntimeError "File smaller than expected";
     at 64 x 64 the message said "needs at least 512" where the storage needs 4096."""
     src = tmp_path / "h.pycauset"

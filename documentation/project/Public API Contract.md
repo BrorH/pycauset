@@ -20,21 +20,22 @@ Public API is anything a user is expected to import and rely on.
   (`experimental/physics` in the repository).
 
 Rule of thumb:
-- If it is meant for users, it must be reachable at `pycauset.*` and be in `pycauset.__all__`.
+- If it is meant for users, it must be reachable at `pycauset.*` and be in `pycauset.__all__`
+  (one explicit list in `python/pycauset/__init__.py`; `from pycauset import *` takes it).
   Two kinds of public names are documented but kept out of `__all__`: the dtype sentinels
   (`pycauset.float64`, ..., below) and the warning classes (`pycauset.PyCausetWarning`, ...).
 - If it is not meant for users, it lives under a private namespace or has a leading
-  underscore. Two exceptions are reachable at the top level without being public: every
-  attribute of the native module resolves as `pycauset.<name>` (the module's `__getattr__`),
-  and the names in `_INTERNAL_NATIVE_EXPORTS` that the native module has (`MemoryGovernor`)
-  are engine machinery kept out of `__all__`; they have no API page and may change anytime.
+  underscore. One exception is reachable at the top level without being listed: every
+  attribute of the native module resolves as `pycauset.<name>` (the module's `__getattr__`).
+  `pycauset.max` and `pycauset.min` are such names: they have API pages and are not in
+  `__all__`.
 
 ### Not public (may change anytime)
 
 - Anything under `pycauset._internal.*`.
 - Native binding details under `pycauset._pycauset`.
 - Any symbol whose name starts with `_` (even if it is importable).
-- A top-level name that is not in `pycauset.__all__` (`pycauset.MemoryGovernor`), other than
+- A top-level name that is not in `pycauset.__all__` and has no API page (`pycauset.MemoryGovernor`), other than
   the dtype sentinels and warning classes.
 
 See also: [[internals/Python Internals|Python Internals]] and [[internals/Bindings & Dispatch|Bindings & Dispatch]].

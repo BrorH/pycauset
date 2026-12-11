@@ -108,7 +108,7 @@ size_t physical_cores() {
 // OpenBLAS's count: the budget, at most the physical cores, an explicit count too. Past them
 // its workers oversubscribe the CPUs: qr at n = 1500 took 0.27 s on 4 threads of a 4-core VM,
 // 3.2 s on 8 and 6.6 s on 16; on a 10-core / 20-thread CPU 0.19 s on 16 and 5.6 s on 19-20
-// (VERIFY 59: `set_num_threads(get_num_threads())` fell off that cliff).
+// (`set_num_threads(get_num_threads())` fell off that cliff).
 size_t blas_threads() {
     const size_t budget = ThreadPool::get_num_threads();
     return std::max<size_t>(1, std::min(budget, physical_cores()));
@@ -182,7 +182,7 @@ inline void cpu_relax() {
 constexpr auto kIdleSpin = std::chrono::microseconds(200);
 }  // namespace
 
-ThreadPool::ThreadPool(size_t threads) : stop(false) {
+ThreadPool::ThreadPool(size_t threads) {
     // Ensure at least one thread
     if (threads == 0) threads = 1;
 
@@ -202,11 +202,8 @@ ThreadPool::ThreadPool(size_t threads) : stop(false) {
                     {
                         std::unique_lock<std::mutex> lock(this->queue_mutex);
                         this->condition.wait(lock,
-                            [this]{ return this->stop || !this->tasks.empty(); });
-                        
-                        if(this->stop && this->tasks.empty())
-                            return;
-                        
+                            [this]{ return !this->tasks.empty(); });
+
                         task = std::move(this->tasks.front());
                         this->tasks.pop();
                         this->queued.fetch_sub(1, std::memory_order_relaxed);
@@ -221,10 +218,6 @@ ThreadPool::ThreadPool(size_t threads) : stop(false) {
 void ThreadPool::post(std::function<void()> task) {
     {
         std::unique_lock<std::mutex> lock(queue_mutex);
-
-        // Don't allow enqueueing after stopping
-        if(stop)
-            throw std::runtime_error("enqueue on stopped ThreadPool");
 
         tasks.emplace(std::move(task));
         queued.fetch_add(1, std::memory_order_release);
@@ -397,15 +390,5 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
     }
 }
 }  // namespace detail
-
-ThreadPool::~ThreadPool() {
-    {
-        std::unique_lock<std::mutex> lock(queue_mutex);
-        stop = true;
-    }
-    condition.notify_all();
-    for(std::thread &worker: workers)
-        worker.join();
-}
 
 } // namespace pycauset

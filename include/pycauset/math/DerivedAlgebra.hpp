@@ -24,7 +24,7 @@
 // wrap). Deriving is O(1) or O(n), plus for a float64 / complex128 factor other than +-1 one
 // O(n^2) scan of the storage a version (factors_in_range): cheaper than computing. A non-finite answer, or
 // r^n out of range, falls back to computing. Records are not saved with files (only the
-// views' own entries, DERIVED_CACHE.md D.3).
+// views' own entries).
 
 #include <algorithm>
 #include <any>
@@ -172,9 +172,8 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
 }
 
 // m = r * op'(m0) holds for the values only where neither view's factor takes a stored value past
-// the double range or into subnormals (VERIFY 186: with sum(A) = 0 cached for A = [[3, 2], [0, -5]],
-// sum(1e308 * A), whose values hold inf and -inf, was answered 0 for NumPy's nan; rank(5e-324 * A)
-// 2 for 1). A factor of +-1 keeps every value; any other needs the storage's magnitudes (one scan
+// the double range or into subnormals (with sum(A) = 0 cached for A = [[3, 2], [0, -5]], the sum of
+// 1e308 * A holds inf and -inf and is NumPy's nan, not 0; rank(5e-324 * A) is 1, not 2). A factor of +-1 keeps every value; any other needs the storage's magnitudes (one scan
 // a version, kept with the storage; sum and trace, cheaper than the scan, derive only where they
 // are kept). A closure or cast view whose cells are its factor and 0 (`|P`) has no other value.
 inline bool factors_in_range(const MatrixBase& m, const Basis& b0, const Basis& b, Rule rule) {
@@ -216,9 +215,9 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
             return std::nullopt;
     }
     // Half and single storage: a view's values are k * S rounded to the storage's precision
-    // (ViewValue.hpp, VERIFY 38), not exactly r times m0's, so only a negation, conjugation or
-    // transposition derives (exact); any other factor computes. Derived from a cached unscaled
-    // answer, det(2.5 * D) of a float16 D depended on what had been computed before (VERIFY 121).
+    // (ViewValue.hpp), not exactly r times m0's, so only a negation, conjugation or
+    // transposition derives (exact); any other factor computes. Deriving from a cached unscaled
+    // answer would make det(2.5 * D) of a float16 D depend on what had been computed before.
     if (rel.r != std::complex<double>(1.0, 0.0) && rel.r != std::complex<double>(-1.0, 0.0)) {
         const DataType d = b.dt;
         if (d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
@@ -227,7 +226,7 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
     }
     // A transposition keeps the eigenvalues but not LAPACK's order of them (nor their last bits),
     // so eigvals derives across one only where the class makes the matrix its own transpose up to
-    // conjugation (VERIFY 152: eigvals(A) answered in A.T's order once eigvals(A.T) was asked).
+    // conjugation (else eigvals(A) would answer in A.T's order once eigvals(A.T) was asked).
     if (rule == Rule::Eigvals && rel.tau && b.structure != Structure::SYMMETRIC &&
         b.structure != Structure::HERMITIAN && b.structure != Structure::DIAGONAL &&
         b.structure != Structure::IDENTITY)
@@ -330,8 +329,8 @@ std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, cons
         if (!finite(v0)) return std::nullopt;
         if (rel.r == std::complex<double>(1.0, 0.0)) return cj(v0);
         // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
-        // 2^-2000), without the digits r^n would bring back: det(2.5 A) gave -0.0 where it is
-        // -6.6e193, and from -1e-320 a value 1.1e-5 off (round 20). Computed afresh then, unless
+        // 2^-2000), without the digits r^n would bring back (det(2.5 A) would be -0.0 where it
+        // is -6.6e193). Computed afresh then, unless
         // |r| = 1 (a sign or a phase: exact).
         if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
             return std::nullopt;

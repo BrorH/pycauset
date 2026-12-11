@@ -52,8 +52,8 @@ void temp_budget_charge(uint64_t bytes) {
     if (t_used > t_limit) {
         throw pycauset::storage_error(
             std::string(t_op) + ": refused: computing it this way would create " + human(t_used) +
-            " of temporary storage, more than its operands justify and more than half the free memory (" +
-            human(t_limit) + "): it would fill the machine's memory and disk. Nothing was computed "
+            " of temporary storage, more than its operands justify (the limit is " + human(t_limit) +
+            ", the larger of the operands' own size and a fraction of the free memory): it would fill the machine's memory and disk. Nothing was computed "
             "(please report the call: the route does not scale to this size)");
     }
 }

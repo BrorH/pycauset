@@ -1,4 +1,4 @@
-"""Results keep the structure their operands imply (review session 10): for every pair of
+"""Results keep the structure their operands imply: for every pair of
 structures under + - * (element-wise) and @, the result class is never less structured than
 the mathematics guarantees (a diagonal times anything is diagonal, upper + upper is upper,
 symmetric * antisymmetric is antisymmetric, diagonal @ triangular is triangular, ...). A dense

@@ -310,7 +310,7 @@ namespace {
 // Closing a written temporary's mapping writes its modified pages to the file, deleted as it is,
 // synchronously in CloseHandle of the section (ctypes: 6 GiB 3-6 s, with FILE_ATTRIBUTE_TEMPORARY
 // too; MEM_RESET and DiscardVirtualMemory refuse file-backed views): `del` of a 12.8 GB result
-// took 7-12 s (VERIFY 261). A temporary of kAsyncCloseBytes or more (its name already gone: no
+// took 7-12 s. A temporary of kAsyncCloseBytes or more (its name already gone: no
 // one can open it again) is closed on a thread of its own and `del` returns at once. At most
 // kMaxPendingCloses wait; past that the caller closes its own (the disk is the limit either
 // way). A new file that finds too little free space waits for them first (drain_closes).
@@ -379,14 +379,6 @@ Closer& closer() {
 
 void MemoryMapper::open_file(bool create_new) {
     if (filename_ == ":memory:") {
-        // NOTE: We intentionally do NOT auto-pin ":memory:" backing via
-        // cudaHostAlloc when the GPU is active. Permanent pinning of every
-        // allocation slows CPU-side elementwise/GEMM access (page-locked memory
-        // + the costlier cudaHostAlloc path) and pushed add/multiply/matmul
-        // below NumPy parity once the GPU was active. GPU transfers pin the host
-        // buffers they actually move on-demand (ScopedPinner) instead, so CPU
-        // workloads stay on the plain heap while GPU transfers still get
-        // fast DMA where it matters.
         hFile_ = INVALID_HANDLE_VALUE;
         offset_ = 0; // Ignore offset for memory-only
     } else {
@@ -679,9 +671,6 @@ void MemoryMapper::close_file() {
 void MemoryMapper::open_file(bool create_new) {
     int fd = -1;  // closed once mapped: the mapping keeps the file alive
     if (filename_ == ":memory:") {
-        // NOTE: no auto-pin via cudaHostAlloc here, see the Windows branch
-        // comment. GPU transfers pin on-demand (ScopedPinner) instead.
-
         // RAM-backed storage is plain private anonymous memory (what malloc uses): no file
         // descriptor, pages faulted lazily on first write, transparent huge pages allowed.
         // The former memfd/shm + MAP_SHARED + MAP_POPULATE path zeroed and faulted every page
@@ -766,7 +755,7 @@ void MemoryMapper::open_file(bool create_new) {
                 // Note: fallocate is not standard POSIX, but available on Linux.
                 // If it fails (e.g. not supported by FS), fallback to ftruncate.
                 // The blocks are reserved, not a sparse size: a sparse file larger than the
-                // disk's free space died with SIGBUS at the first write past it (VERIFY 99).
+                // disk's free space died with SIGBUS at the first write past it.
                 // Linux: a check of the free space, then fallocate (ftruncate only where the
                 // file system has no fallocate); elsewhere that check and ftruncate.
                 const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };

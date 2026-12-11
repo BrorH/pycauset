@@ -1,12 +1,11 @@
 // NumPy -> engine import helpers and binding warnings shared by bind_matrix.cpp and
-// bind_vector.cpp (the two files had diverging copies). Internal to src/bindings.
+// bind_vector.cpp. Internal to src/bindings.
 #pragma once
 
 #include <bit>
 
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
-#include "binding_warnings.hpp"
 #include "numpy_dtypes.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Compare.hpp"
@@ -35,13 +34,26 @@
 #include <stdexcept>
 #include <string>
 
+namespace pycauset_bindings {
+
+// Emit a warning of a category from pycauset._internal.warnings (a wrong name is an error, not
+// a silent UserWarning: the module ships with the package). Deduplication is Python's job: the
+// default warnings filter shows each warning once per call site, and users control it with
+// warnings.simplefilter (a C++ "seen" set would override that).
+inline void warn_with_category(const std::string& message, const char* category_name, int stacklevel = 2) {
+    const py::object category = py::module_::import("pycauset._internal.warnings").attr(category_name);
+    py::module_::import("warnings").attr("warn")(py::str(message), category, stacklevel);
+}
+
+}  // namespace pycauset_bindings
+
 namespace pycauset_bindings::numpy_import {
 using namespace pycauset;
 
 // One normalisation of NumPy input for every importer: native byte order, aligned, and strides
-// that are whole items. A big-endian float16 imported byte-swapped, a struct-field view with a
-// 9-byte stride read the wrong memory, and '>f8' / '>i4' raised. Arrays
-// already in that form are returned as they are (no copy).
+// that are whole items (a big-endian dtype or a struct-field view with a 9-byte stride would
+// otherwise read the wrong memory). Arrays already in that form are returned as they are (no
+// copy).
 inline py::array normalize_numpy(const py::array& a) {
     const py::object dt = a.attr("dtype");
     const std::string bo = dt.attr("byteorder").cast<std::string>();
@@ -68,10 +80,8 @@ inline int float_precision_bits(DataType dt) {
 }
 
 // A float or complex result narrower than one of its float / complex operands differs from
-// NumPy (which widens): say so once per call site. It fired for float32 with float64 only;
-// float16 and complex mixes were silent. Every operand kind comes here
-// (matrices, vectors, NumPy scalars, matrix-vector products), either order: the warning
-// depended on the binding and on operand order.
+// NumPy (which widens): say so once per call site. Every operand kind comes here (matrices,
+// vectors, NumPy scalars, matrix-vector products), either order.
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, DataType da, DataType db) {
     const int pa = float_precision_bits(da), pb = float_precision_bits(db);
     if (pa == 0 || pb == 0 || pa == pb) return;  // only a mix of float / complex widths
@@ -81,44 +91,36 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
     std::string message = std::string("pycauset ") + op_name + ": " + pycauset::dtype_name(da) + " with " + pycauset::dtype_name(db) +
                           " gives " + pycauset::dtype_name(r) + " (computed and stored in it; NumPy would widen). " +
                           "Cast the narrower operand first to compute in the wider dtype.";
-    bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }
 
 // Integer (or bool) divided by integer gives the smallest float that holds both (DType System):
 // float32 for 8 / 16-bit operands, where NumPy gives float64. A result narrower than
-// NumPy's is announced once (DType System 9: "whenever a result is narrower than NumPy's");
-// division did not.
+// NumPy's is announced once (DType System 9: "whenever a result is narrower than NumPy's").
 inline void maybe_warn_narrow_division(DataType da, bool b_is_integer, DataType result) {
     if (!pycauset::is_integer_or_bit(da) || !b_is_integer || result != DataType::FLOAT32) return;
     const std::string message = std::string("pycauset divide: ") + pycauset::dtype_name(da) +
                                 " division gives float32, which holds both operands exactly (NumPy gives float64). "
                                 "Cast an operand to float64 first for NumPy's precision.";
-    bindings_warn::warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
 }
 
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b) {
     maybe_warn_float_underpromotion(op_name, op, a.get_data_type(), b.get_data_type());
 }
 
-inline void warn_product(const char* name, promotion::BinaryOp op, DataType da, DataType db) {
-    maybe_warn_float_underpromotion(name, op, da, db);
-}
-
 // vector @ matrix, the one binding path: the vector classes' `__matmul__` and the matrix
-// classes' `__rmatmul__` for a 1-D ndarray (which called the engine directly and so gave a
-// result narrower than NumPy's without the dtype warning).
+// classes' `__rmatmul__` for a 1-D ndarray, with the dtype warning.
 inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
     pycauset::core::OperationName name("vector-matrix product");
-    warn_product("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
+    maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
     return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
 }
 
 // --- NumPy -> engine: one importer -------------------------------------
 // Every path (pc.asarray, operands of arithmetic, comparisons, bitwise and matmul, vectors,
 // rows) comes here: one normalisation (normalize_numpy), one dtype table, one templated
-// strided copy and one bool packer. There were five per-dtype ladders that had diverged (the
-// operand path set bool bits one call at a time: 40 ms for a 2000^2 operand, 1 ms through
-// pc.asarray).
+// strided copy and one bool packer.
 
 // rows x cols elements at src (strides s0, s1 in items) into the row-major dst. Parallel, with
 // the GIL released, from 1 MB.
@@ -126,7 +128,7 @@ template <typename E>
 void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
     const bool parallel = rows * cols * sizeof(E) >= (size_t{1} << 20);
     if (s1 == 1 && (rows == 1 || s0 == static_cast<ptrdiff_t>(cols))) {  // contiguous
-        // ParallelCopy: workers by size (all of them on an 8 MiB copy was 1.8x slower than 4).
+        // ParallelCopy: workers by size (all of them on an 8 MiB copy is 1.8x slower than 4).
         pycauset::ParallelCopy(dst, src, rows * cols * sizeof(E));
         return;
     }
@@ -240,8 +242,7 @@ struct PYCAUSET_BINDINGS_HIDDEN NumpyLayout {
 
 inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
     NumpyLayout l{normalize_numpy(array_in), {}, DataType::UNKNOWN, 0, 0, 0, 0};
-    // The dtype first: a datetime64 array has no buffer (its request raised ValueError, every
-    // other unsupported dtype TypeError).
+    // The dtype first: a datetime64 array has no buffer, so the dtype check gives the TypeError.
     l.dt = pycauset_bindings::dtype_from_numpy(l.array.dtype());
     if (l.dt == DataType::UNKNOWN) {
         throw py::type_error("Unsupported NumPy dtype " + py::str(l.array.dtype()).cast<std::string>() + " for a pycauset object");
@@ -304,7 +305,7 @@ inline std::shared_ptr<MatrixBase> elementwise_operand_matrix_from_numpy(const p
 // through the one normalised import (1-D: a row, as in arithmetic), a Python or NumPy scalar as a
 // 1 x 1 matrix of its NumPy dtype.
 inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
-    // A 0-d array: the scalar it holds (it raised "Unsupported array rank": VERIFY 113).
+    // A 0-d array: the scalar it holds.
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
@@ -313,8 +314,8 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
         return std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
     }
     if (py::isinstance<py::array>(other)) return elementwise_operand_matrix_from_numpy(other.cast<py::array>());
-    // A list or tuple is no operand (as for + and *), and it is said: `v == [1, 2, 3]` fell back to
-    // Python's identity test, one False where NumPy compares element-wise (VERIFY 170).
+    // A list or tuple is no operand (as for + and *), and it is said: falling back to Python's
+    // identity test would give one False where NumPy compares element-wise.
     if (py::isinstance<py::list>(other) || py::isinstance<py::tuple>(other))
         throw py::type_error("a list or tuple operand: comparisons and bitwise operators take PyCauset objects, NumPy "
                              "arrays and scalars; "
@@ -333,13 +334,13 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
 // A Python float / int / complex is weak (NEP 50): against a float32 / float16 / complex64 /
 // complex_float16 operand NumPy 2 first rounds it to that precision (complex64 for a complex
 // scalar against a real one; complex_float16: each part to float16), then compares
-// (`float32 [0.1] == 0.1` is True; it compared 0.1 unrounded: VERIFY 210). Other operands and
+// (`float32 [0.1] == 0.1` is True). Other operands and
 // strong values (NumPy scalars, arrays, bools): unchanged.
 inline py::object weak_scalar(DataType dt, const py::object& other) {
     PyObject* p = other.ptr();
     if (PyBool_Check(p) || !(PyLong_Check(p) || PyFloat_Check(p) || PyComplex_Check(p))) return other;
     // np.float64 and np.complex128 subclass Python's float and complex but are strong: NumPy
-    // compares float32 [0.1] == np.float64(0.1) in float64 (False; it was rounded: VERIFY 361).
+    // compares float32 [0.1] == np.float64(0.1) in float64 (False).
     if (py::isinstance(other, py::module_::import("numpy").attr("generic"))) return other;
     const bool cx = PyComplex_Check(p);
     const char* to = nullptr;
@@ -371,7 +372,7 @@ inline py::object weak_scalar(DataType dt, const py::object& other) {
 }
 
 // `a op k` for a Python int k beyond 64 bits (NumPy 2 answers these comparisons; the scalar
-// does not convert to an engine dtype, so it raised TypeError). Every integer or bool element is
+// does not convert to an engine dtype). Every integer or bool element is
 // on one side of k: a dense bool matrix of one value. A float or complex `a` compares with
 // float(k), as NumPy's. Null when `other` is not such an int.
 inline std::unique_ptr<MatrixBase> huge_int_compare(const MatrixBase& a, const py::object& other, pycauset::CompareOp op) {

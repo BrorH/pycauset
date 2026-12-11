@@ -18,7 +18,6 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/AccessCounter.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -105,11 +104,11 @@ void bind_core_classes(py::module_& m) {
         [](const std::string& path) { pycauset::set_storage_root(std::filesystem::path(path)); },
         py::arg("path"));
     // Internal: this process's live temporary backing files (set_backing_dir's warning, tests).
-    // On POSIX their names are removed from the directory once mapped (VERIFY 247).
+    // On POSIX their names are removed from the directory once mapped.
     m.def("_live_temp_files", &MemoryMapper::live_temporary_files);
 
 
-    // (norm is bound once, in bind_math.cpp; a second pair here was shadowed.)
+    // (norm is bound in bind_math.cpp.)
 
     m.def("sum", [](const pycauset::VectorBase& v) {
         return pycauset_bindings::reduction_to_py(::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::sum(v); }));
@@ -143,9 +142,6 @@ void bind_core_classes(py::module_& m) {
     }, py::arg("x"));
 
     // --- Internal / test-only helpers ---
-    // Exposes the promotion resolver without running kernels.
-    // Internal: `a` converted to `dtype` in the engine (a dense copy; the block layer casts its
-    // leaves to a grid's result dtype with it).
     // The engine's BLAS: the scipy-openblas64 library it is linked against.
     m.def("_blas_info", [] {
         std::string path;
@@ -193,6 +189,7 @@ void bind_core_classes(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::diagonal_of(a, offset).release());
     }, py::arg("a"), py::arg("offset") = 0, "Internal: NumPy's diagonal(a, offset), a vector of a's dtype.");
 
+    // Exposes the promotion resolver without running kernels.
     m.def(
         "_debug_resolve_promotion",
         [](const std::string& op, const std::string& a_dtype, const std::string& b_dtype) {
@@ -357,12 +354,10 @@ void bind_core_classes(py::module_& m) {
         return vec.shared_mapper() ? vec.shared_mapper()->version() : 0;
     }, py::arg("obj"));
 
-    // pc.save's payload: the storage's bytes written straight into the container at `offset`
-    // (it was copied into a populated staging file first, then copied again in
-    // Python: twice the disk, the payload added to RSS, ~8x np.save's time). `handle` is the
-    // staging file Python has open (a file descriptor on POSIX, the OS handle on Windows): a
-    // positioned write into it, so the file is opened once per save (each open of it cost ~2.5 ms
-    // on Windows, four of them half of pc.save's time). Returns the number of bytes written. The
+    // pc.save's payload: the storage's bytes written straight into the container at `offset`,
+    // with no staging copy. `handle` is the staging file Python has open (a file descriptor on
+    // POSIX, the OS handle on Windows): a positioned write into it, so the file is opened once
+    // per save (an open costs ~2.5 ms on Windows). Returns the number of bytes written. The
     // GIL is released during the write.
     auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
@@ -403,8 +398,8 @@ void bind_core_classes(py::module_& m) {
             }
             if (reported) pycauset::core::long_run_finish(started);
         });
-        // NumPy's class for a failed write, with the system's reason (a full disk was a bare
-        // RuntimeError "writing the payload failed": VERIFY 160); save adds the path.
+        // NumPy's class for a failed write, with the system's reason (a full disk is an OSError);
+        // save adds the path.
         if (!ok) {
 #ifdef _WIN32
             PyErr_SetFromWindowsErr(static_cast<int>(err));
@@ -587,31 +582,6 @@ void bind_core_classes(py::module_& m) {
         pycauset::access_counter::g_enabled.store(false);
         return pycauset::access_counter::g_count.load();
     });
-
-    // --- Lookahead protocol / IO accelerator ---
-    py::enum_<pycauset::core::AccessPattern>(m, "AccessPattern")
-        .value("Sequential", pycauset::core::AccessPattern::Sequential)
-        .value("Reverse", pycauset::core::AccessPattern::Reverse)
-        .value("Strided", pycauset::core::AccessPattern::Strided)
-        .value("Random", pycauset::core::AccessPattern::Random)
-        .value("Once", pycauset::core::AccessPattern::Once);
-
-    py::class_<pycauset::core::MemoryHint>(m, "MemoryHint")
-        .def(py::init<>())
-        .def_readwrite("pattern", &pycauset::core::MemoryHint::pattern)
-        .def_readwrite("start_offset", &pycauset::core::MemoryHint::start_offset)
-        .def_readwrite("length", &pycauset::core::MemoryHint::length)
-        .def_readwrite("stride_bytes", &pycauset::core::MemoryHint::stride_bytes)
-        .def_readwrite("block_bytes", &pycauset::core::MemoryHint::block_bytes)
-        .def_static("sequential", &pycauset::core::MemoryHint::sequential, py::arg("start"), py::arg("len"))
-        .def_static(
-            "strided",
-            &pycauset::core::MemoryHint::strided,
-            py::arg("start"),
-            py::arg("len"),
-            py::arg("stride"),
-            py::arg("block"));
-
 
     m.def("_debug_last_io_trace", []() { return pycauset::debug_trace::get_last_io(); });
     m.def("_debug_clear_io_trace", []() { pycauset::debug_trace::clear_io(); });

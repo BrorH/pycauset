@@ -1,7 +1,7 @@
 name: Publish to PyPI.
 
 # What reaches PyPI, and when (PyPI caps the project at 10 GB in total; one
-# release is ~270 MB and deleted dev builds are the only way to free space):
+# release is a few hundred MB and deleted dev builds are the only way to free space):
 #
 #   * Publishing a GitHub Release (not marked pre-release) whose tag is vX.Y.Z
 #     -> builds wheels and uploads that exact version to PyPI.

@@ -252,7 +252,7 @@ def _unpack_slot(raw: bytes) -> dict[str, int]:
     }
 
 
-def _is_new_container(path: Path) -> bool:
+def _is_container(path: Path) -> bool:
     try:
         with _open_for_read(path) as f:
             return f.read(len(_MAGIC)) == _MAGIC
@@ -533,10 +533,9 @@ def _open_section(desc: dict[str, Any], path: Path, *, deps: PersistenceDeps) ->
 
 
 def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
-    """Save a matrix or vector to a file (new single-file format)."""
-    # Internal BlockMatrix persistence.
-    # This is not part of the public API surface; it exists to support the
-    # block-matrix roadmap without introducing a new file format.
+    """Save a matrix or vector to a file (one file: the .pycauset container)."""
+    # A BlockMatrix is saved by this function too (an internal path, not part of the public API
+    # surface), in the same container.
     from .blockmatrix import BlockMatrix  # local import to avoid cycles
     from .thunks import ThunkBlock
 
@@ -553,7 +552,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         causet_obj = obj
         payload_obj = obj.causal_matrix
 
-    # Closure views (LAZY.md L2b) read another object's storage; save their packed result.
+    # Closure views read another object's storage; save their packed result.
     if isinstance(payload_obj, deps.native.MatrixBase):
         payload_obj = deps.native._materialize_for_save(payload_obj)
     if not isinstance(payload_obj, (deps.native.MatrixBase, deps.native.VectorBase)):
@@ -599,7 +598,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             "payload_layout": {"kind": "raw_native", "params": {}},
         }
 
-        # Derived values (determinant, sums, norms, ...; review DERIVED_CACHE.md D.3) of the
+        # Derived values (determinant, sums, norms, ...) of the
         # storage being saved, keyed by view: the payload is that storage's bytes as they are.
         # (Windows and closures were written out above into a new object, which has none.)
         # Object-valued ones (eigenvalue vectors, the inverse, eigenvectors, factorizations)
@@ -714,14 +713,14 @@ def _file_identity(path: Path) -> tuple[int, ...]:
 
 
 def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = False) -> Any:
-    """Load a matrix or vector from a file (new single-file container only); `verify` checks
+    """Load a matrix or vector from a file (the .pycauset container only); `verify` checks
     the payload against its saved checksum (one read of it)."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
     # Load opens the path more than once (the header, then the engine's mapping of the payload
     # and its sections): a save of the same path in between renamed another file over it, and the
-    # load mixed two files' parts ("checksum mismatch", "File smaller than expected"; VERIFY 221).
+    # load mixed two files' parts ("checksum mismatch", "File smaller than expected").
     # The file the path names before and after: when a save replaced it meanwhile, the load is
     # read again, so it returns the old file or the new one, never parts of both. (Holding the file
     # open instead would make the saver's rename fail on Windows.)
@@ -739,8 +738,8 @@ def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = False) -> An
 
 
 def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
-    if not _is_new_container(path):
-        raise ValueError("unsupported file format (expected new .pycauset container)")
+    if not _is_container(path):
+        raise ValueError("unsupported file format (expected a .pycauset container)")
 
     active_slot, _, metadata = _read_active_slot_and_typed_metadata(path)
     if not isinstance(metadata, dict):
@@ -756,7 +755,7 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     if "rows" not in metadata or "cols" not in metadata:
         raise ValueError("invalid file: missing rows/cols in typed metadata")
 
-    # Integers, not anything int() takes: a string "2" was accepted.
+    # Integers, not anything int() takes: a string "2" is refused.
     if any(type(metadata[k]) is not int for k in ("rows", "cols")):
         raise ValueError(f"invalid file: rows / cols must be integers (got {metadata['rows']!r}, {metadata['cols']!r})")
     rows = int(metadata["rows"])
@@ -843,7 +842,7 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
         ) from None
     except RuntimeError as e:
         # A layout the check above bounds from below only (the bit classes' padding): the
-        # storage does not fit the file (RuntimeError "File smaller than expected" was raised).
+        # storage does not fit the file (the engine raises RuntimeError "File smaller than expected").
         if "smaller than expected" not in str(e) and "too small" not in str(e):
             raise
         raise ValueError(
@@ -873,7 +872,7 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
     checksum = None
     if verify and structure not in ("identity", "unit_vector"):
         if not isinstance(saved, str):
-            raise ValueError(f"invalid file: {path} has no payload checksum (written by an earlier build); "
+            raise ValueError(f"invalid file: {path} has no payload checksum (saved without one, or edited by hand); "
                              "load(path, verify=False) opens it unchecked")
         checksum = format(int(deps.native._payload_checksum(obj)), "016x")
         if checksum != saved:

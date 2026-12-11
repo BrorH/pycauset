@@ -72,7 +72,7 @@ Warnings should follow this format:
 
 Noise control requirements:
 
-- Emit through `bindings_warn::warn_with_category` (C++) or `warnings.warn` (Python); never
+- Emit through `pycauset_bindings::warn_with_category` (C++) or `warnings.warn` (Python); never
   keep a private "already warned" set: it would override the user's warnings filter.
 - Pass `stacklevel` so the warning points to user code (Python dedupes per call site).
 
@@ -112,6 +112,8 @@ for the engine's own types (`include/pycauset/core/Errors.hpp`):
   `matrix_rank`, `pinv`, `norm(A, 2)`, `norm(A, "nuc")`, `cond(A)` raise "SVD did not converge"
   on every platform, as NumPy 2.5 on Windows; LAPACK's result for an infinity is undefined and
   NumPy's varies with the platform)
+- `pycauset::storage_error` → `MemoryError` (storage that cannot be reserved)
+- `pycauset::io_error` → `OSError` (a file read or write that fails)
 - `pycauset::interrupted` → the pending `KeyboardInterrupt` (Ctrl-C during a long kernel)
 - `py::cast_error` → `TypeError` (a value of the wrong type reached a cast)
 - `std::invalid_argument`, `std::domain_error`, `std::length_error` → `ValueError` (pybind11)

@@ -1,5 +1,5 @@
-// Internal to src/math: the typed readers for every matrix class with the view applied once
-//, as templates over the wide type W. Compiled once per W, in
+// Internal to src/math: the typed readers for every matrix class with the view applied once,
+// as templates over the wide type W. Compiled once per W, in
 // ViewReadInt64.cpp / ViewReadFloat64.cpp / ViewReadComplex128.cpp (one file for all three took
 // 225 s and 5 GB to compile).
 #pragma once
@@ -198,9 +198,6 @@ inline bool typed_readable(const MatrixBase& a) {
     return true;  // lazy closures read through their own typed get (and in bulk, RawRows.hpp)
 }
 
-// Structural zeros under a non-finite factor: the view rule gave the stored zero times inf / nan
-// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero). A
-// finite factor gives the same value either way, so only a non-finite one is patched.
 // The diagonal elements (i, i + c) among n read into dst[q * stride], q < n, of a Hermitian /
 // skew-Hermitian matrix: a real (imaginary) number under the view (ViewValue.hpp,
 // hermitian_diagonal; under a finite factor too: inf + 0i times 2 is inf + nan i).
@@ -217,6 +214,9 @@ void patch_hermitian(const Src& m, const MatrixBase& a, W* dst, uint64_t n, uint
     }
 }
 
+// Structural zeros under a non-finite factor: the view rule gives the stored zero times inf / nan
+// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero). A finite factor gives the same
+// value either way, so only a non-finite one is patched.
 template <typename W, typename Src>
 void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
     const uint64_t cols = a.cols();

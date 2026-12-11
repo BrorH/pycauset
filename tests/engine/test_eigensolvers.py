@@ -340,7 +340,7 @@ def test_k_about_half_of_n_takes_the_dense_solver():
         ref = 1j * np.linalg.eigvalsh(-1j * a) if skew else np.linalg.eigvalsh(a)
         _assert_same_spectrum(w, _top_k(ref, 300))
     # The hand-off itself is LAPACK's (eigvalsh / eigvals_skew): Eigen's solvers there took 6-15x
-    # their time (n = 2000, k = 1000: 19-23 s against 1.3-3.4; round 21).
+    # their time (n = 2000, k = 1000: 19-23 s against 1.3-3.4).
     q = np.random.default_rng(5).standard_normal((1500, 1500))
     for a in (q + q.T, q - q.T):
         t0 = time.perf_counter()
@@ -367,7 +367,7 @@ def test_k_a_sizeable_part_of_n_stays_fast():
 @pytest.mark.filterwarnings("ignore:pycauset subtract")
 def test_the_real_closure_times_a_complex_vector_reads_the_bits():
     # D = 0.5 (C - C.T) times a complex vector read D's rows as complex values (the dense
-    # route: n = 10,000 2-4 s and 3.2 GB, round 20): now its products with the real and the
+    # route: n = 10,000 2-4 s and 3.2 GB): now its products with the real and the
     # imaginary part, each over C's bits, joined; v @ D too.
     cs = pc.causet(n=2000, seed=3)
     D = 0.5 * (cs.C - cs.C.T)

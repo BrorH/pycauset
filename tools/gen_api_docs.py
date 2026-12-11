@@ -1,4 +1,4 @@
-"""Generate the API pages of the public functions from their docstrings (PLAN 5.2).
+"""Generate the API pages of the public functions from their docstrings.
 
 The docstring is the one source: NumPy style (a summary, then `Parameters`, `Returns`,
 `Raises`, `Notes`, `Examples`, `See Also` sections, each a title underlined with dashes). This

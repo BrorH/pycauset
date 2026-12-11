@@ -172,7 +172,7 @@ float64 = "float64"
 bool_ = "bool"
 bit = "bit"
 
-# Complex float dtype tokens (Phase 3)
+# Complex float dtype tokens
 complex_float16 = "complex_float16"
 complex_float32 = "complex_float32"
 complex_float64 = "complex_float64"
@@ -212,154 +212,37 @@ def __getattr__(name):
     try:
         return getattr(_native, name)
     except AttributeError:
-        # (The message named the private module, pycauset._pycauset.)
         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
 
 
 def __dir__():
-    # dir() lists a module's globals; the native names reached through __getattr__ above
-    # (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) were missing from it, and
-    # so from tab completion, although __all__ names them.
-    # (Without the module's own imports: `annotations` (the __future__ feature) and `os` were
-    # listed as if public; VERIFY 191.)
+    # dir() lists a module's globals plus __all__: the native names reached through __getattr__
+    # above (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) are in __all__, so
+    # they show in tab completion. `annotations` (the __future__ feature) is not public.
     return sorted((set(globals()) | set(__all__)) - {"annotations"})
 
 
-# Native symbols that are internal machinery, not public API. They stay reachable
-# as `pycauset.<name>` (via __getattr__) but are excluded from `__all__` so
-# `from pycauset import *` does not surface implementation details.
-_INTERNAL_NATIVE_EXPORTS = frozenset(
-    {
-        # Memory / I/O machinery.
-        "MemoryGovernor",
-        # Native storage plumbing (public API is set_backing_dir / save / load).
-        "set_storage_root",
-    }
-)
-
+# The public names, one list: `from pycauset import *` takes these. The dtype tokens and the
+# warning classes stay out (documentation/internals/Public API Contract.md).
 __all__ = [
-    name for name in dir(_native)
-    if not name.startswith("_")
-    and name not in _INTERNAL_NATIVE_EXPORTS
-]
-
-# Add pure-Python facade symbols (and any optional native symbols) to __all__.
-# IMPORTANT: Only include names that actually resolve; otherwise
-# `from pycauset import *` can fail if a symbol is not exported by the native module.
-_extra_exports = [
-    "plot_embedding",
-    "plot",
-    "plot_hasse",
-    "plot_causal_matrix",
-    "show",
-    "causet",
-    "pauli_jordan",
-    "CausalSet",
-    "spacetime",
-    "synthetic",
-    "save",
-    "load",
-    "to_numpy",
-    "set_export_max_bytes",
-    "set_backing_dir",
-    "get_memory_threshold",
-    "set_memory_threshold",
-    "last_io_trace",
-    "clear_io_traces",
-    "set_io_trace",
-    "set_memory_pool",
-    "get_memory_pool",
-    "set_memory_reserve",
-    "set_progress",
-    "set_bool_print",
-    "get_bool_print",
-    "get_memory_reserve",
-    "matrix",
-    "vector",
-    "zeros",
-    "ones",
-    "empty",
-    "load_npy",
-    "load_npz",
-    "save_npy",
-    "save_npz",
-    "convert_file",
-    "causal_matrix",
-    "DenseMatrix",
-    "TriangularMatrix",
-    "DiagonalMatrix",
-    "IdentityMatrix",
-    "SymmetricMatrix",
-    "AntiSymmetricMatrix",
-    "HermitianMatrix",
-    "SkewHermitianMatrix",
-    "DenseVector",
-    "UnitVector",
-    "matmul",
-    "dot",
-    "array",
-    "asarray",
-    "add",
-    "subtract",
-    "multiply",
-    "divide",
-    "norm",
-    "compute_k",
-    "bitwise_not",
-    "bitwise_and",
-    "bitwise_or",
-    "bitwise_xor",
-    "bitwise_nand",
-    "bitwise_nor",
-    "bitwise_xnor",
-    "inv",
-    "invert",
-    "solve",
-    "lstsq",
-    "slogdet",
-    "cond",
-    "eigh",
-    "eigvalsh",
-    "solve_triangular",
-    "lu",
-    "cholesky",
-    "svd",
-    "pinv",
-    "trace",
-    "determinant",
-    "det",
-    "svdvals",
-    "matrix_rank",
-    "rank",
-    "matrix_power",
-    "outer",
-    "cross",
-    "vecdot",
-    "eig",
-    "eigvals",
-    "eigvals_skew",
-    "eig_skew",
-    "eigvals_arnoldi",
-    "identity",
-    "diag",
-    "diagonal",
-    "symmetric",
-    "antisymmetric",
-    "hermitian",
-    "I",
-    "MemoryHint",
-    "AccessPattern",
-    "debug_mode",
+    "AntiSymmetricMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
+    "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix",
+    "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
+    "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
+    "lstsq", "lu", "materialize", "matrix_rank", "norm", "outer", "pinv", "qr",
+    "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
+    "plot_hasse", "plot_causal_matrix", "show", "causet", "pauli_jordan", "CausalSet", "spacetime",
+    "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",
+    "last_io_trace", "clear_io_traces", "set_io_trace", "set_memory_pool", "get_memory_pool",
+    "set_memory_reserve", "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve",
+    "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
+    "convert_file", "causal_matrix", "matmul", "dot", "array", "asarray", "add", "subtract",
+    "multiply", "divide", "compute_k", "bitwise_not", "bitwise_and", "bitwise_or", "bitwise_xor",
+    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
+    "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
+    "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
     "StaleThunkError",
 ]
-
-for _name in _extra_exports:
-    if _name in __all__:
-        continue
-    # pc.bool resolves via module __getattr__ (a module global named bool would
-    # shadow the builtin), so it is recognized explicitly here.
-    if _name in globals() or _name == "bool" or getattr(_native, _name, None) is not None:
-        __all__.append(_name)
 
 # Every public function, causal-set method and heavy matrix method names its operation for the
 # progress line of long calls (operation_names.py; pycauset.set_progress turns the line off).

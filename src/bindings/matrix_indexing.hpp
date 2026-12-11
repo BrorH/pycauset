@@ -1,8 +1,10 @@
 #pragma once
-// Indexing of matrices from Python (moved out of bind_matrix.cpp unchanged):
-// subscript parsing (integers, slices, index arrays), dense slicing and assignment,
-// element get / set through every view, and the MatrixBase __getitem__ / __setitem__
-// dispatch. Used only by bind_matrix.cpp.
+// Indexing of matrices and vectors from Python: subscript parsing (integers, slices, index
+// arrays), dense slicing and assignment, element get / set through every view, and the
+// MatrixBase __getitem__ / __setitem__ dispatch. Everything is inline, so each includer
+// (bind_matrix.cpp and bind_vector.cpp) compiles its own copy; the scalar element paths stay
+// inline for speed. `pending_product_read_allowed` is declared here and defined in
+// bind_matrix.cpp.
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -20,10 +22,8 @@
 #include "pycauset/math/Reductions.hpp"
 #include <vector>
 
-#include "binding_warnings.hpp"
 
 #include "pycauset/core/PromotionResolver.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -34,7 +34,6 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
 
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -50,7 +49,6 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -226,7 +224,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // So is a tuple inside a key (M[(0, 1), (1, 2)]) and a PyCauset vector (an integer one, or a
     // bool mask), as NumPy takes arrays.
     const bool sequence = PyList_Check(obj.ptr()) || PyTuple_Check(obj.ptr());
-    // A range is an integer array too, as NumPy reads it (v[range(3)] raised IndexError; VERIFY 185).
+    // A range is an integer array too, as NumPy reads it (v[range(3)]).
     // (int64 also for an empty range, which numpy.asarray makes float64.)
     if (PyRange_Check(obj.ptr()))
         return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj, "int64")), dim);
@@ -242,8 +240,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
         py::slice s = obj.cast<py::slice>();
         py::ssize_t start, stop, step, slicelength;
         if (!s.compute(static_cast<py::ssize_t>(dim), &start, &stop, &step, &slicelength)) {
-            // Python's own error (slice(1.0, 3): TypeError, as NumPy; it was ValueError "Invalid
-            // slice"; VERIFY 185).
+            // Python's own error (slice(1.0, 3): TypeError, as NumPy).
             if (PyErr_Occurred()) throw py::error_already_set();
             throw py::value_error("Invalid slice");
         }
@@ -271,10 +268,10 @@ inline ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, 
         first = full();
         second = full();
     } else if (py::isinstance<py::tuple>(key)) {
-        // Only a tuple is a multi-axis key. A list is an index array on axis 0, as in NumPy:
-        // A[[0, 2]] read the element A[0, 2]. One ellipsis at most, standing for the missing axes
-        // (none, one or two) where it is, as NumPy's (VERIFY 184: M[1, ..., 2] raised "too many
-        // indices", M[..., ...] was accepted); without one the missing axes are trailing.
+        // Only a tuple is a multi-axis key. A list is an index array on axis 0, as in NumPy
+        // (A[[0, 2]] is not the element A[0, 2]). One ellipsis at most, standing for the missing
+        // axes (none, one or two) where it is, as NumPy's (M[1, ..., 2] is M[1, 2], M[..., ...]
+        // is an error); without one the missing axes are trailing.
         py::sequence seq = key.cast<py::sequence>();
         std::vector<py::object> items;
         size_t at = static_cast<size_t>(-1);
@@ -413,7 +410,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
     msg += src_name;
     msg += " to ";
     msg += tgt_name;
-    bindings_warn::warn_with_category(msg,
+    warn_with_category(msg,
         "PyCausetDTypeWarning",
         /*stacklevel=*/3);
 
@@ -426,7 +423,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
             risk += src_name;
             risk += " to ";
             risk += tgt_name;
-            bindings_warn::warn_with_category(risk,
+            warn_with_category(risk,
                 "PyCausetOverflowRiskWarning",
                 /*stacklevel=*/3);
         }
@@ -644,8 +641,8 @@ template <typename T>
 inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const py::object& value) {  // not both scalar
     const SliceInfo& r = parsed.rows;
     const SliceInfo& c = parsed.cols;
-    // Unit-step columns go as a run, without a list of their positions (a long row's write built
-    // and checked a list of every column: v[:] = 1 of 4M int8 elements 40x NumPy; round 27).
+    // Unit-step columns go as a run, without a list of their positions (a list of every column of
+    // a long row made v[:] = 1 of 4M int8 elements 40x NumPy).
     if (!c.is_scalar && !c.is_array && c.step == 1 && c.length > 0 && !r.is_array) {
         const auto rows = slice_positions(r);
         dense_assign(mat, rows, pycauset::Positions(), false, r.is_scalar, false, value, static_cast<uint64_t>(c.start),
@@ -727,7 +724,7 @@ auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double>
         std::complex<double> z = pycauset::view_value(typed.get(i, j), s, conj);
         // A Hermitian (skew-Hermitian) diagonal as the view reads it: real (imaginary) under a
         // real factor, `2 * H` with inf on it reads inf + 0j where the complex product gives
-        // inf + nan j, which the class refused when a write folded the view (VERIFY 287).
+        // inf + nan j, which the class would refuse when a write folds the view.
         const auto st = typed.get_structure();
         if (i == j && (st == pycauset::Structure::HERMITIAN || st == pycauset::Structure::SKEW_HERMITIAN))
             z = pycauset::hermitian_diagonal(z, s, st == pycauset::Structure::SKEW_HERMITIAN);
@@ -838,9 +835,9 @@ inline void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::objec
 
 // The typed form of the write below, for a value of one element per target (or one for all) in
 // the class's own element type: a Python scalar (the element rules, once), or an array already
-// cast to the class's dtype (read through its bytes). Each element went through a Python object
-// twice (element_get for the old value, element_set): `S[0:500, 1000:2000] = 0.5` took 66 ms,
-// NumPy 0.23 ms (VERIFY 345). All or nothing as there: a class that can check a value without
+// cast to the class's dtype (read through its bytes). (Passing each element through a Python
+// object twice, element_get for the old value and element_set, made `S[0:500, 1000:2000] = 0.5`
+// take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
 // False (nothing written) for the cases the general loop keeps: Python lists, half types.
@@ -919,8 +916,8 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     const auto cols = slice_positions(parsed.cols);
     std::vector<std::pair<uint64_t, uint64_t>> targets;
     // The selection's shape, NumPy's: two index arrays pair up into one axis (a length-1 array
-    // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy (VERIFY
-    // 89: `T[0:2, :] = np.zeros(4)` and `T[[0, 1], [3]] = 0` raised; dense took them).
+    // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy
+    // (`T[0:2, :] = np.zeros(4)`, `T[[0, 1], [3]] = 0`).
     py::tuple shape;
     if (parsed.rows.is_array && parsed.cols.is_array) {
         const uint64_t len = paired_length(rows.size(), cols.size());
@@ -940,8 +937,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     // An array (a NumPy array or scalar, a pycauset matrix or vector) casts as dense assignment
     // casts it: NumPy's unsafe astype with its warnings (a complex array into a real class takes
     // the real part with ComplexWarning; uint8 from int64 wraps). Python values (numbers, lists,
-    // tuples) keep the element setter's rules, as dense. The structured classes converted every
-    // value by the element rules (a complex array raised TypeError, VERIFY 90 / 185).
+    // tuples) keep the element setter's rules, as dense.
     PyObject* vp = value.ptr();
     const bool python_value = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || PyLong_Check(vp) ||
                               PyFloat_Check(vp) || PyComplex_Check(vp) || vp == Py_None;
@@ -1008,7 +1004,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     // of A[i, j] (0.4 us).
     PyObject* k = key.ptr();
     if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return std::nullopt;
-    // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0] (VERIFY 289).
+    // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0].
     if (py::isinstance<VectorBase>(key)) {
         const auto& kv = key.cast<const VectorBase&>();
         if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
@@ -1265,10 +1261,10 @@ inline ParsedIndex mask_parsed(const pycauset::MaskPositions& pos) {
 
 // Rows `rows`, columns [c0, c0 + width) of a pending integer product (A @ B, its factor and
 // transpose included), from those rows of A and columns of B alone: an element or a small window
-// of a lazy C @ C computed the whole product first ((C @ C)[0, n - 1] at n = 8000: 1.6 s, the
-// row times the column 0.15 ms; round 28). Integers only: their sums are exact in any order, so
+// of a lazy C @ C would compute the whole product first ((C @ C)[0, n - 1] at n = 8000: 1.6 s, the
+// row times the column 0.15 ms). Integers only: their sums are exact in any order, so
 // the value is the one the whole product holds (a float sum's order could change the last bit).
-// Null when this does not apply (then the whole product is computed, as before).
+// Null when this does not apply (then the whole product is computed).
 inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows,
                                                          uint64_t c0, uint64_t width) {
     const DataType dt = mat.get_data_type();
@@ -1406,11 +1402,11 @@ inline void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, 
 // (a row), an ndarray, a NumPy scalar or 0-d array (strong: its own dtype), or a Python bool / int
 // (weak: it takes the dtype of an integer `a`, and must fit; a Python int with a bool `a` is
 // int64). Other values: nullptr (NotImplemented). Float operands reach `bitwise`, which raises
-// TypeError as NumPy does (scalars, ndarrays and reflected forms raised).
+// TypeError as NumPy does (scalars, ndarrays and reflected forms).
 inline std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other) {
     PyObject* p = other.ptr();
     // A float or complex `a` with a Python int: NumPy's TypeError comes from `bitwise`, for any
-    // int (one past int64 raised OverflowError from the int64 operand first: VERIFY 216).
+    // int (one past int64 included, which the int64 operand would reject with OverflowError first).
     if (PyLong_Check(p) && !PyBool_Check(p) &&
         (pycauset::is_real_float_dtype(a.get_data_type()) || pycauset::is_complex_dtype(a.get_data_type())))
         return compare_operand(py::float_(other));

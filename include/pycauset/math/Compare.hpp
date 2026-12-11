@@ -12,8 +12,7 @@ enum class CompareOp { Eq, Ne, Lt, Le, Gt, Ge };
 // with NumPy's broadcasting (equal axes or 1): a bool matrix, dense or a triangle / diagonal where
 // the zeros stay False (compare() in Compare.cpp). Values compare as NumPy does:
 // integers exactly (signed with unsigned too), an integer with a float in float64, complex
-// lexicographically (NumPy 2), NaN unequal to everything (`!=` true). Comparisons were missing:
-// `M == M2` was Python's identity test.
+// lexicographically (NumPy 2), NaN unequal to everything (`!=` true).
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op);
 
 }  // namespace pycauset

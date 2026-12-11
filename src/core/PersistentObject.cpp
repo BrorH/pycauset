@@ -60,7 +60,7 @@ void PersistentObject::ensure_unique() {
 // copy of a loaded snapshot went to a file that was never deleted, however small).
 // Below 1 MiB an object stays in RAM whatever the free memory: as a file it frees next to
 // nothing and costs a file's creation and removal (milliseconds), so below the reserve a loop
-// of 2 x 2 results or row reads took seconds (VERIFY 156). The threshold still decides.
+// of 2 x 2 results or row reads took seconds. The threshold still decides.
 constexpr uint64_t kAlwaysInRamBytes = uint64_t{1} << 20;
 
 static bool place_in_ram(uint64_t bytes) {
@@ -96,7 +96,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
                                    uint64_t cols,
                                    size_t offset,
                                    bool create_new) {
-    // VERIFY 54: the callers' byte counts are 64-bit products, which wrapped for shapes past
+    // The callers' byte counts are 64-bit products, which wrapped for shapes past
     // 2^64 bytes (pc.zeros((2**61,)) allocated 0 bytes; reads were garbage, a write crashed).
     // The stored elements times their size, in double (ample at this bound), stay below
     // NumPy's limit, 2^63 bytes, or the shape is refused with NumPy's ValueError.
@@ -231,9 +231,4 @@ pycauset::core::IOAccelerator* PersistentObject::get_accelerator() const {
     return accelerator_.get();
 }
 
-void PersistentObject::hint(const pycauset::core::MemoryHint& hint) const {
-    if (auto* acc = get_accelerator()) {
-        acc->process_hint(hint);
-    }
-}
 

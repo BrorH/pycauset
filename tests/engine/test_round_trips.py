@@ -1,5 +1,5 @@
 """Every kind of matrix and vector survives save / load, pickle and deepcopy with its class,
-dtype and values (review session 10): structures, views (factors, transposes, conjugation,
+dtype and values: structures, views (factors, transposes, conjugation,
 windows), the lazy views over causal bits (cast views, shifts, closures) and every dtype family.
 A pickling round trip of each kind found F-145 (a lower triangle pickled as zeros) and a
 complex_float16 that came back complex_float32."""

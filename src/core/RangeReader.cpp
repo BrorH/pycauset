@@ -32,8 +32,7 @@ constexpr uint64_t kSector = 4096;  // direct reads: offsets, lengths and buffer
 
 #ifdef _WIN32
 // Reads in flight at once, over every reader: ~20 keep the NVMe at its ceiling (3.47 GB/s with
-// 4 MB reads and compute between them); 32 fell to 3.1, 64 to 2.0 (disk_read_probe.py,
-// 2026-12-06). The pool has as many workers as threads, so this binds only above 24 threads.
+// 4 MB reads and compute between them); 32 fell to 3.1, 64 to 2.0 (disk_read_probe.py). The pool has as many workers as threads, so this binds only above 24 threads.
 constexpr int kMaxInFlight = 24;
 std::mutex g_slots_m;
 std::condition_variable g_slots_cv;

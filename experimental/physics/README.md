@@ -25,7 +25,7 @@ kernel).
 - The native cylinder and box use the coordinate-wise placeholder for d > 2 that F-105 fixed
   for the diamond; give them the same treatment (sample the region uniformly, Minkowski
   causality, exact volume).
-- One implementation per spacetime (PLAN 4.7): the Python class describes it; sampling and
+- One implementation per spacetime: the Python class describes it; sampling and
   causality are native.
 - Restore the exports in `__init__.py`, the CMake sources, the tests (`testpaths` in
   `pyproject.toml`), the doc pages and their mkdocs nav entries.

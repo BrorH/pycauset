@@ -1,5 +1,5 @@
 #pragma once
-// Long calls: Ctrl-C and the progress bar (maintainer, 2026-12-03; every operation, 2026-12-08).
+// Long calls: Ctrl-C and the progress bar.
 //
 // An operation is one call from Python (a function, an operator, a method), named by the
 // bindings or the Python layer (OperationName: "eigenvalues", "matrix product"). The bindings run
@@ -124,9 +124,6 @@ void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 
-// One blocking call of about `estimate_s` as a step of the current operation (run_watched when
-// there is none). Kept for the eigensolvers' call sites.
-void long_call(const char* what, double estimate_s, const std::function<void()>& work);
 // Bindings run an engine call watched only from this many operand elements on (default 2^18:
 // smaller calls take milliseconds, and a thread costs ~30 us); tests set 0.
 void set_watch_from_elements(double elements);

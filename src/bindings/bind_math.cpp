@@ -6,8 +6,6 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include "numpy_import.hpp"
 
-namespace py = pybind11;
-
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
     m.def("_transitive_reduction", [](const std::shared_ptr<pycauset::MatrixBase>& c) {

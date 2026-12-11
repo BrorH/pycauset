@@ -25,21 +25,20 @@ inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<floa
 #define PYCAUSET_VIEW_INLINE inline
 #endif
 
-// The one definition of an element's logical value (see ViewRead.hpp):
+// The one definition of an element's logical value (typed readers: ViewRead.hpp):
 //
 //     value = conj?(raw * factor)
 //
 // Integer storage with an integer factor wraps like NumPy; real storage with a real
 // factor multiplies in real arithmetic (0.0 * (-1 - 0j) must stay -0.0, as NumPy scales a
 // real array). The conjugation applies to the scaled value: a conj view with a complex
-// factor is NOT conj(raw) * factor (StridedReader did that: m.conj() * 2j + 0 gave -4-2j for
-// 4+2j). Every typed reader calls this (or view_values, the same rule over a span); do not
+// factor is NOT conj(raw) * factor (the conjugation is of the scaled value). Every typed reader calls this (or view_values, the same rule over a span); do not
 // re-derive it.
 namespace detail {
 // A scaled value is the product rounded to the storage's precision, then widened: float32 and
 // float16 storage (each part for complex64 and complex32) give the value the eager result and
-// export hold, by every route (maintainer 2026-12-05, VERIFY 38: element reads, rows, max / min
-// and comparisons used the unrounded double product). float64, complex128, bool and integers
+// export hold, by every route (element reads, rows, max / min and comparisons).
+// float64, complex128, bool and integers
 // are returned as they are.
 template <typename T>
 struct storage_part { using type = T; };
@@ -110,7 +109,7 @@ PYCAUSET_VIEW_INLINE std::complex<double> view_value(const T& raw, std::complex<
 
 // The rule over a span: out[q] = Out(view_value(raw[q * stride], s, conj)) for q < n. For complex
 // storage the factor's case and the conjugation are decided once, not per element (the tests per
-// element kept the loops scalar: complex64 (2.5 * X) - (2.5 * Y) at n = 1024 2.9 ms, NumPy 1.0);
+// element kept the loops scalar);
 // the same operations per element as view_value.
 template <typename T, typename Out>
 inline void view_values(const T* raw, int64_t stride, uint64_t n, std::complex<double> s, bool conj, Out* out) {
@@ -130,7 +129,7 @@ inline void view_values(const T* raw, int64_t stride, uint64_t n, std::complex<d
 
 // The logical value of a structural zero: an element a class does not store (a diagonal
 // matrix's off-diagonal, a triangle's empty part, an identity's zeros) under the view (s, conj).
-// 0 times anything is 0 for a structural zero (maintainer decision; NumPy gives nan for
+// 0 times anything is 0 for a structural zero (NumPy gives nan for
 // 0 * inf and 0 * nan): a finite factor gives the view rule's value (its signed zero), a
 // non-finite part of the factor counts as +-1 of its sign. Every reader uses this one value:
 // export, M[i, j], the row readers and the structured results agreed only for finite factors.
@@ -142,11 +141,11 @@ inline std::complex<double> structural_zero(std::complex<double> s, bool conj) {
 
 // The diagonal of a Hermitian matrix is real (skew-Hermitian: imaginary): its value under the
 // view is that number times the factor (conjugated or not). The part the complex product gets
-// from the diagonal's unstored part is a structural zero (maintainer decision 24b, R1.md): a
+// from the diagonal's unstored part is a structural zero: a
 // real factor's 0 imaginary part, or an imaginary factor's 0 real part, gives a 0 part, where
 // the complex product gives 0 * inf = nan (inf + 0i times 2 is inf + nan i in NumPy). The stored
 // part times the factor follows NumPy as every stored value does: a real factor 0 times an inf
-// diagonal is nan + 0i (it read 0, VERIFY 217), as `H * nan` and `M * 0` of every other class.
+// diagonal is nan + 0i, as `H * nan` and `M * 0` of every other class.
 // `z` is the view rule's value of the stored diagonal element; only a nan part over a zero part
 // of the factor is changed. Complex infinities in the factor are not handled (not R1).
 template <typename C>
@@ -164,7 +163,7 @@ PYCAUSET_VIEW_INLINE C hermitian_diagonal(C z, std::complex<double> s, bool skew
 // factors multiply in real arithmetic: as complex numbers, (1 + 0i) * (inf + 0i) is inf + nan i,
 // so `A * inf` of a real matrix got a complex factor. A factor 1 is the other factor as it is,
 // and complex factors multiply by NumPy's plain formula: std::complex's * (C99 Annex G) gave
-// 1 * (inf + 1i) = inf + nan i, and `M * (inf + 1j)` was nan + nan i everywhere (VERIFY 171).
+// 1 * (inf + 1i) = inf + nan i, which would make `M * (inf + 1j)` nan + nan i.
 inline std::complex<double> compose_factors(std::complex<double> a, std::complex<double> b) {
     if (a == std::complex<double>(1.0, 0.0)) return b;
     if (b == std::complex<double>(1.0, 0.0)) return a;

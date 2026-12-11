@@ -1,9 +1,4 @@
-"""One regression test per finding in review/FINDINGS.md, named test_F<id>_<what>.
-
-Open findings are marked xfail(strict=True): the fix makes the test pass, which makes
-strict-xfail fail, which forces whoever fixed it to remove the marker and set the
-finding's status.
-"""
+"""Regression tests for fixed bugs, grouped by subject. Where a bug has an F-id, it is in the test name."""
 from __future__ import annotations
 
 import operator
@@ -28,9 +23,6 @@ _UNSTORED_LONG = [np.longdouble, np.clongdouble] if _LONGDOUBLE_IS_WIDER else []
 _BIN = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}
 
 native = pc._native
-
-open_bug = lambda fid: pytest.mark.xfail(strict=True, reason=f"{fid} open (review/FINDINGS.md)")  # noqa: E731
-
 
 # ---------------------------------------------------------------- F-001
 @pytest.mark.parametrize("scalar", [3, 3.0, 0, -1])
@@ -1155,7 +1147,7 @@ def test_F136_nan_input_gives_numpy_results_not_errors(op):
 def test_F136_empty_matrices(op):
     """C-2: 0 x 0 input passed lda = 0, which LAPACK rejects."""
     f = getattr(pc, op)
-    f(pc.matrix(np.zeros((0, 0))))
+    f(pc.matrix(np.zeros((0, 0))))  # must not raise
 
 
 def test_F136_rectangular_identity_product():
@@ -3782,11 +3774,6 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
     assert r.dtype == "uint64"
     np.testing.assert_array_equal(to_np(r), np.array([[1, 2], [3, 4]], dtype=np.uint64) + np.uint64(2**63))
     assert m.is_temporary and pc.vector([1.0, 2.0]).is_temporary
-    # A memory hint is advice only: the values do not change.
-    a = pc.matrix(np.arange(6.0).reshape(2, 3))
-    a.hint(pc.MemoryHint.sequential(0, 48))
-    a.hint(pc.MemoryHint.strided(0, 48, 24, 8))
-    np.testing.assert_array_equal(to_np(a[...]), np.arange(6.0).reshape(2, 3))
     v = pc.vector([1.0, 2.0])
     v.set(0, 5.0)
     np.testing.assert_array_equal(to_np(v), [5.0, 2.0])
@@ -4641,7 +4628,7 @@ def test_packed_matvec_one_fused_pass_for_every_layout(dt):
             for st in ("triangular", "strict_triangular", "symmetric", "antisymmetric", "hermitian"):
                 try:
                     X = A.build(st, dt, A.reference(st, dt, 3), 3)
-                except Exception:  # (hermitian: complex dtypes only)
+                except A.Unavailable:  # (hermitian: complex dtypes only)
                     continue
                 x = np.asarray(X).astype(np.complex128)
                 v = np.random.default_rng(n).integers(-3, 4, n).astype(np.asarray(X).dtype)
@@ -4671,7 +4658,7 @@ def test_frobenius_norm_of_packed_storage(dt):
                        "diagonal"):
                 try:
                     X = A.build(st, dt, A.reference(st, dt, 4), 4)
-                except Exception:  # (the Hermitian kinds: complex dtypes only)
+                except A.Unavailable:  # (the Hermitian kinds: complex dtypes only)
                     continue
                 x = np.asarray(X).astype(np.complex128)
                 tol = 1e-5 if dt in ("float32", "complex_float32") else 1e-12
@@ -4742,7 +4729,7 @@ def test_grid_selections_read_rows_in_bulk(dt):
         for st in ("dense", "triangular", "causal", "symmetric", "antisymmetric", "diagonal", "identity"):
             try:
                 X = A.build(st, dt, A.reference(st, dt, 5), 5)
-            except Exception:  # (not every class has every dtype)
+            except A.Unavailable:  # (not every class has every dtype)
                 continue
             for V in (X, X.T) + ((X * 2,) if dt != "bool" else ()):
                 v = np.asarray(V)
@@ -8879,7 +8866,6 @@ def test_poset_refuses_bool_elements():
 
 
 @pytest.mark.timed
-@pytest.mark.timed
 def test_synthetic_generators_do_not_loop_over_pairs_in_python():
     # The random orders drew pair by pair in Python and closed with Floyd-Warshall (n dense
     # n x n passes); product_order compared every pair in Python: percolation at n = 1500 took
@@ -9073,15 +9059,13 @@ def test_a_causal_set_is_not_exported_as_a_pickled_object(tmp_path):
     assert ensemble.shape == (2,) and ensemble[0] is c
     pc.save_npy(c.C, tmp_path / "C.npy")
     np.testing.assert_array_equal(np.load(tmp_path / "C.npy"), to_np(c.C))
-# Checked: on pkg_current it fails (to_numpy(c): DID NOT RAISE TypeError); on a package copy with
-# p45c+p46c+p47c (Python files) it passes.
 
 
 
 
 def test_dir_lists_the_native_names_reached_through_getattr():
     # dir(pc) listed only the module's globals: set_num_threads / get_num_threads (and
-    # MatrixBase, VectorBase, MemoryHint, AccessPattern), reached through the module's
+    # MatrixBase, VectorBase), reached through the module's
     # __getattr__, were missing although __all__ names them, so tab completion hid them.
     names = dir(pc)
     assert {"set_num_threads", "get_num_threads", "MatrixBase", "VectorBase"} <= set(names)
@@ -9126,9 +9110,6 @@ def test_links_of_an_order_that_is_not_transitive_raise():
     c.C[int(i), int(j)] = False
     with pytest.raises(ValueError, match="not transitive"):
         c.links()
-# Uses the module's existing _closure helper (test_regressions.py line 284). On pkg_current it fails
-# (DID NOT RAISE). With a NumPy simulation of the kernel plus the new check patched in, it passes,
-# including the c.C write. The C++ itself is not built here.
 
 
 @pytest.mark.parametrize("dt", ["float16", "float32", "complex64"])
@@ -15029,7 +15010,9 @@ def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
     import threading
 
     rng = np.random.default_rng(5)
-    a = rng.standard_normal((1200, 1200)) + 1j * rng.standard_normal((1200, 1200))
+    # n = 1600: the routine lasts past every Ctrl-C below on any machine (about 1 s here, several
+    # on CI's two threads), so the call never ends before its Ctrl-C.
+    a = rng.standard_normal((1600, 1600)) + 1j * rng.standard_normal((1600, 1600))
     H = pc.matrix(a + a.conj().T)
     native = pc._native
     native._set_watch_from_elements(0.0)
@@ -15037,10 +15020,15 @@ def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
     try:
         # A Ctrl-C that lands before the routine begins (the copy before it is slow under the
         # sanitizers: CI) stops the call there, without the notice: a later one is sent then.
-        for delay in (0.05, 0.25, 0.8):
-            threading.Timer(delay, _thread.interrupt_main).start()
-            with pytest.raises(KeyboardInterrupt):
-                pc.eigh(H)
+        for delay in (0.05, 0.3):
+            timer = threading.Timer(delay, _thread.interrupt_main)
+            timer.start()
+            try:
+                with pytest.raises(KeyboardInterrupt):
+                    pc.eigh(H)
+            finally:
+                timer.cancel()
+                timer.join()
             err = capsys.readouterr().err
             if notice in err:
                 break
@@ -15464,6 +15452,7 @@ def test_loading_a_causal_set_does_not_scan_its_matrix_element_by_element(tmp_pa
 
 
 @pytest.mark.timed
+@requires_lazy  # (eager, C @ C is computed before the Ctrl-C is set: the save alone can be quick)
 def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
     """The maintainer (Windows notes, 2026-12-11): Ctrl-C during a save of a lazy C @ C at
     n = 100,000 took 30+ s to act. The path-count kernel split the rows in 256 fixed chunks and
@@ -15474,10 +15463,15 @@ def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
 
     c = pc.causet(20000, seed=1)
     A = c.C @ c.C  # lazy: computed by the save
-    threading.Timer(0.5, _thread.interrupt_main).start()
+    timer = threading.Timer(0.5, _thread.interrupt_main)
+    timer.start()
     t = time.perf_counter()
-    with pytest.raises(KeyboardInterrupt):
-        pc.save(A, tmp_path / "cc.pycauset")
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            pc.save(A, tmp_path / "cc.pycauset")
+    finally:
+        timer.cancel()
+        timer.join()
     assert time.perf_counter() - t < 1.5
 
 
@@ -15509,7 +15503,7 @@ def test_the_progress_line_names_the_phase_and_never_goes_back(tmp_path, capsys)
     labels = {re.match(r"pycauset (.*?)\s+\[", ln).group(1) for ln in lines}
     # (The writing phase is drawn when it lasts past the printer's 0.4 s redraw; here it is short.)
     assert "save: computing a lazy result" in labels and all(lb.startswith("save: ") for lb in labels), labels
-    assert "load: checking the checksum" in err_load or "checking the checksum" in err_load or err_load == ""
+    assert err_load == "" or "checking the checksum" in err_load  # the checksum is off by default: empty
     for label in labels:
         shares = [int(m) for ln in lines if ln.startswith(f"pycauset {label} ")
                   for m in re.findall(r"\]\s+(\d+)%", ln)]
@@ -15557,7 +15551,9 @@ def test_a_dense_lapack_call_that_cannot_fit_in_ram_is_refused_up_front():
 
     a = pc.matrix(np.random.default_rng(0).standard_normal((2000, 2000)))
     previous = pc.get_memory_reserve()
-    pc.set_memory_reserve(int(psutil.virtual_memory().available - 20e6))  # nothing left above it
+    # Nothing left above it, whatever other processes free meanwhile (with "available - 20 MB"
+    # the parallel suite's other processes freed more and a 35 MB solve fitted).
+    pc.set_memory_reserve(int(psutil.virtual_memory().total))
     try:
         with pytest.raises(MemoryError, match="With k") as info:
             pc.eigvalsh(a)
@@ -15613,3 +15609,75 @@ def test_pauli_jordan_refuses_a_density_for_a_2d_set():
     with pytest.raises(ValueError, match="density applies to d = 4"):
         pc.pauli_jordan(c, density=5.0)
     np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c)), np.asarray(c.pauli_jordan()))
+
+
+@pytest.mark.parametrize("diag", [[np.inf, 0.0], [0.0, np.inf], [-np.inf, 0.0, 2.0], [complex(np.inf, 0), 0j]])
+def test_det_of_an_inf_and_a_zero_pivot_is_zero(diag):
+    """An exact zero pivot makes the determinant 0 wherever it sits, as NumPy (LAPACK info > 0);
+    the product of the pivots alone gives inf * 0 = nan."""
+    a = np.diag(np.array(diag))
+    assert np.linalg.det(a) == 0
+    for m in (pc.matrix(a), pc.matrix(np.triu(a))):
+        assert pc.det(m) == 0
+        assert pc.slogdet(m)[1] == -np.inf
+
+
+def test_det_with_a_nan_pivot_stays_nan():
+    assert np.isnan(pc.det(pc.matrix(np.diag([np.nan, 0.0]))))
+
+
+def test_unitvector_and_the_setters_take_sizes_and_indices_like_their_siblings():
+    """A whole float is a size and bool is not (as DenseVector); a float index is a clean
+    TypeError (as get), not pybind's signature dump."""
+    assert pc.UnitVector(1e1, 2).shape == (10,)
+    with pytest.raises(TypeError, match="a size must be an integer"):
+        pc.UnitVector(True, 0)
+    with pytest.raises(TypeError, match="an index must be an integer"):
+        pc.UnitVector(3, 1.0)
+    with pytest.raises(TypeError, match="an index must be an integer"):
+        pc.DenseMatrix(3).set(1.0, 1, 2)
+    d = pc.DiagonalMatrix(3)
+    with pytest.raises(TypeError, match="an index must be an integer"):
+        d.get_diagonal(1.0)
+    with pytest.raises(TypeError, match="an index must be an integer"):
+        d.set_diagonal(1.0, 2)
+    d.set_diagonal(1, 2)
+    assert d.get_diagonal(1) == 2
+
+
+def test_set_backing_dir_onto_a_file_leaves_the_old_root(tmp_path):
+    """The directory is created before the engine switches to it: a failure leaves both the
+    engine and the Python side on the old root."""
+    blocker = tmp_path / "afile"
+    blocker.write_text("x")
+    old = pc._storage_root()
+    with pytest.raises(OSError):
+        pc.set_backing_dir(str(blocker / "sub"))
+    assert pc._storage_root() == old
+    m = pc.zeros((4, 4), storage="disk")
+    assert m.shape == (4, 4)
+
+
+def test_a_transitivity_violation_is_reported_without_exporting_the_matrix():
+    M = np.zeros((50, 50), dtype=bool)
+    M[40, 41] = M[41, 42] = True  # 40 -> 41 -> 42 without 40 -> 42
+    pc.set_export_max_bytes(100)  # below the 2,500 bytes of the whole matrix
+    try:
+        with pytest.raises(ValueError, match="not transitive"):
+            pc.causet(M)
+    finally:
+        pc.set_export_max_bytes(None)
+
+
+def test_a_causal_set_spacetime_must_be_a_region_from_pycauset_spacetime():
+    class Duck:
+        def volume(self):
+            return 1.0
+
+        def dimension(self):
+            return 2
+
+    with pytest.raises(TypeError, match="pycauset.spacetime"):
+        pc.CausalSet(n=5, spacetime=Duck())
+    with pytest.raises(TypeError, match="not the class"):
+        pc.CausalSet(n=5, spacetime=pc.spacetime.MinkowskiDiamond)

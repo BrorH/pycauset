@@ -41,8 +41,8 @@ Common patterns:
 
 - Set CMake arguments:
   - `CMAKE_ARGS="-DBUILD_TESTS=ON" pip install -e .` (also builds the C++ gtest suite)
-  - `-DENABLE_CUDA=ON` builds the parked CUDA accelerator in `experimental/cuda` (not
-    maintained for R1)
+  - `-DENABLE_CUDA=ON` stops CMake with a fatal error: the CUDA code is parked in
+    `experimental/cuda` and does not build against the engine
 
 - Build type: `-DCMAKE_BUILD_TYPE=Release` (Ninja and Makefiles are single-config; wheels are
   Release, -O3 / /O2).

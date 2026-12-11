@@ -41,6 +41,10 @@ classes elsewhere.**
    to live; fix every ✗ at its root (§5).
 4. Update `tests/engine/test_catalogue.py` (`offered` there is the catalogue as data) and the
    class's API page (dtype list).
+5. A new dtype also goes into `dtypes.NUMPY_EXPORT` in `python/pycauset/_internal/dtypes.py`
+   (`ALL_DTYPES`, `FLOAT_DTYPES` and `INTEGER_DTYPES` derive from it) and into
+   `persistence._ELEMENT_BITS` (the on-disk element sizes);
+   `tests/engine/test_api_surface.py::test_the_dtype_tables_agree` checks that they agree.
 
 ## 3. Adding a structure
 

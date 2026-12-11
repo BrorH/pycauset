@@ -1,6 +1,6 @@
 #include "CudaSolver.hpp"
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/math/Eigen.hpp"
+#include "pycauset/math/Determinant.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include <iostream>

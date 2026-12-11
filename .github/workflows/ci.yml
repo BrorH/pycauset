@@ -6,7 +6,7 @@ on:
   pull_request:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
-# four-hour sanitizer runs were queued at once, session 11).
+# four-hour sanitizer runs were queued at once).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset before
-    # NumPy, pyupgrade UP): the codebase is clean for all of it (review PLAN 1.8).
+    # NumPy, pyupgrade UP): the codebase is clean for all of it.
     name: ruff
     runs-on: ubuntu-latest
     steps:
@@ -61,12 +61,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install system OpenBLAS (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libopenblas-dev liblapacke-dev gfortran
-
       # Linux and Windows: a compiler cache, kept between runs (the build was 13 of the Linux
       # job's 17 minutes and 14 of the Windows job's 18; asan.yml has the reasons for the fixed
       # paths). Windows: sccache (ccache's MSVC counterpart) needs Ninja in the MSVC environment.
@@ -84,7 +78,7 @@ jobs:
 
       - name: Install pycauset with test dependencies (cached compiles)
         env:
-          # Linux: the engine core builds with warnings as errors (PYCAUSET_WERROR, PLAN 1.8).
+          # Linux: the engine core builds with warnings as errors (PYCAUSET_WERROR).
           CMAKE_ARGS: >-
             ${{ runner.os == 'Linux' && '-DPYCAUSET_WERROR=ON' || '' }}
             -DCMAKE_CXX_COMPILER_LAUNCHER=${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
@@ -111,7 +105,7 @@ jobs:
         timeout-minutes: 10
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is
         # for source-tree development): CI tests what pip built, without copying the extension
-        # into the source tree (F-023). testpaths: tests/engine and tests/blockmatrix.
+        # into the source tree. testpaths: tests/engine and tests/blockmatrix.
         # faulthandler_timeout: a test that runs for 4 minutes prints every thread's stack, so
         # a hang is a named test in the log and not only the step's timeout.
         # `-m "not timed"`: a wall-clock bound needs a machine without other load (the marker's
@@ -147,7 +141,7 @@ jobs:
       - name: Install toolchain and BLAS
         run: |
           sudo apt-get update
-          sudo apt-get install -y libopenblas-dev liblapacke-dev gfortran ninja-build
+          sudo apt-get install -y ninja-build
           # The engine links scipy-openblas64 (pinned as in pyproject.toml; ONE_OPENBLAS.md).
           python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3"
 

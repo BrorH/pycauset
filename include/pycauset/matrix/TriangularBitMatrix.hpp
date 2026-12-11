@@ -11,10 +11,6 @@
 
 namespace pycauset {
 
-// Forward declarations
-// using IntegerMatrix = DenseMatrix<int32_t>; // We can not forward declare typedefs easily without including
-// using TriangularFloatMatrix = TriangularMatrix<double>;
-
 template <>
 class TriangularMatrix<bool> : public TriangularMatrixBase {
 public:

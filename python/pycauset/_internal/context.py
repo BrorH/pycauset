@@ -18,7 +18,7 @@ from . import ops as _ops
 _native_mod.configure_windows_dll_search_paths(package_dir=os.path.dirname(os.path.dirname(__file__)))
 native = _native_mod.import_native_extension(package="pycauset")
 
-# One class per structure; the dtype is an attribute (A.dtype). See review/RESTRUCTURE.md 3.1 item 4.
+# One class per structure; the dtype is an attribute (A.dtype).
 MATRIX_CLASSES = (
     native.DenseMatrix,
     native.TriangularMatrix,
@@ -42,7 +42,7 @@ OPS_DEPS = _ops.OpsDeps(
     np_module=np,
     Matrix=_matrix_api.Matrix,
     warnings_module=warnings,
-    # The IO trace is off by default (maintainer: it is a record of the last named
+    # The IO trace is off by default (it is a record of the last named
     # call, about half of a small call's time); `set_io_trace(True)` or PYCAUSET_IO_TRACE=1.
     io_observer=IO_OBS if os.environ.get("PYCAUSET_IO_TRACE", "").strip() in ("1", "true", "yes", "on") else None,
 )

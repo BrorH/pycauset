@@ -157,8 +157,7 @@ constexpr U wrap_scale(U x, int64_t k) {
 inline bool fold_int_factors(std::complex<double> a, int64_t k, int64_t& out) {
     if (!is_exact_int_factor(a)) return false;
     const int64_t f = static_cast<int64_t>(static_cast<uint64_t>(static_cast<int64_t>(a.real())) * static_cast<uint64_t>(k));
-    // Compared as integers: 2^53 + 1 as a double is 2^53, which passed (A * (2**53 + 1) was A * 2**53,
-    // VERIFY 111).
+    // Compared as integers: 2^53 + 1 as a double is 2^53, which passed (A * (2**53 + 1) was A * 2**53).
     constexpr int64_t kMax = int64_t{1} << 53;
     if (f > kMax || f < -kMax) return false;
     out = f;

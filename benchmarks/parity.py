@@ -18,10 +18,10 @@ import time
 
 # pycauset first: it sets OPENBLAS_THREAD_TIMEOUT / OMP_WAIT_POLICY defaults before NumPy's own
 # OpenBLAS loads. Otherwise NumPy's BLAS threads spin ~0.1 s after each NumPy call and slow the
-# pycauset call timed next 3x (FINDINGS F-012; docs "Performance and threads").
+# pycauset call timed next 3x (docs "Performance and threads").
 import pycauset as pc  # noqa: I001
 
-if pc._numpy_imported_first:  # (NumPy's timings would be the spinning threads, review 3.15 C-8)
+if pc._numpy_imported_first:  # (NumPy's timings would be the spinning threads)
     raise SystemExit("parity.py: NumPy was imported before pycauset; run it as a script")
 
 # Time the computation, not the derived-value cache (a repeated det / sum / norm of the same

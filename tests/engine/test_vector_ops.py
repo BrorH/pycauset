@@ -57,13 +57,13 @@ def test_vector_op_equals_row_matrix_op(dtype, op):
     with np.errstate(all="ignore"):
         expected = OPS[op](a.astype(np.int64) if dtype == "bool" and op != "v*v" else a)
     if dtype not in ("bool",) and np.asarray(expected).dtype.kind in "iu":
-        expected = OPS[op](a.astype(object))  # exact: integer arithmetic does not wrap (PLAN F1.4a)
+        expected = OPS[op](a.astype(object))  # exact: integer arithmetic does not wrap
     np.testing.assert_allclose(to_np(got).astype(complex), np.asarray(expected).astype(complex),
                                rtol=2e-3 if "16" in dtype else 1e-6, equal_nan=True)
 
 
 def test_integers_are_exact_and_do_not_wrap():
-    # Value bounds (PLAN F1.4a): exact, widened, or OverflowError past 64 bits.
+    # Value bounds: exact, widened, or OverflowError past 64 bits.
     big = np.array([2**62 + 1, -(2**61) - 3], dtype=np.int64)
     with pytest.raises(OverflowError):
         pc.vector(big) * 3

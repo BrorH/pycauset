@@ -13,8 +13,6 @@
 
 namespace pycauset {
 
-// Explicit template instantiation if needed, but we are defining the specialization here.
-
 TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& backing_file, bool has_diagonal)
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
@@ -110,7 +108,6 @@ std::unique_ptr<TriangularMatrix<bool>> TriangularMatrix<bool>::random(uint64_t 
                                                    const std::string& backing_file,
                                                    std::optional<uint64_t> seed) {
     auto mat = std::make_unique<TriangularMatrix<bool>>(n, backing_file);
-    // Seed storage in header is removed
     mat->fill_random(density, seed);
     return mat;
 }
@@ -129,9 +126,8 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     std::mt19937_64 gen(used);
     set_seed(used);
 
-    // Writes rows through the storage's own mapping. (It mapped 64 MB windows of the file
-    // one at a time and never unmapped them on POSIX; shared file pages are
-    // written back by the kernel, so the windows saved nothing.)
+    // Writes rows through the storage's own mapping. Shared file pages are written back by the
+    // kernel, so no windowed mapping is needed.
     char* const base = static_cast<char*>(require_mapper()->get_data());
     const uint64_t n = rows();
     const bool half = density == 0.5;  // fair coins 64 at a time; p = 0.50005 is not 0.5

@@ -8,7 +8,7 @@
 // transposition applied, view factor and conjugation NOT applied) into a row-major buffer,
 // straight from the packed storage. The per-element `get` costs a bounds check, the
 // triangle / mirror branches and an offset lookup per element; writing structured operands
-// out through it made every structured element-wise op 5-10x slower than NumPy.
+// out through it would make every structured element-wise op several times slower than NumPy.
 //
 // The values are those of m.get(i, j), except that the antisymmetric diagonal reads +0 (the
 // logical value; get() returns what is stored): callers apply the view rule
@@ -45,7 +45,7 @@ inline constexpr bool has_raw_rows_v =
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element
 // 64 w + k) into bytes, eight at a time from a byte of the row (one table load: byte -> eight 0 / 1
-// bytes; bit by bit, np.asarray of a causal matrix ran at 0.22x NumPy's copy).
+// bytes; bit by bit is several times slower than NumPy's copy).
 inline constexpr auto kSpreadByte = [] {
     std::array<uint64_t, 256> t{};
     for (uint64_t v = 0; v < 256; ++v)
@@ -67,7 +67,7 @@ inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
 // where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`
 // per element, or a value computed from a bit (bit * 2.5), became a branch on random bits that
-// mispredicted half the time: a 1024 x 1024 bool B * 2.5 ran at 4.9 ns an element.
+// mispredicted half the time.
 template <typename T>
 inline void select_by_bytes(const bool* __restrict x, uint64_t n, T zero, T one, T* __restrict out) {
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) % 8 == 0);

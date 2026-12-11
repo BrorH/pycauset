@@ -1,4 +1,4 @@
-"""The value-bounds rule (review PLAN F1.4, maintainer decision: integer arithmetic never wraps
+"""The value-bounds rule (maintainer decision: integer arithmetic never wraps
 silently), written independently of the engine: the oracle of the atlas and of the tests.
 
 For integer operands of + - * the interval of the result, from the operands' exact extremes,
@@ -17,7 +17,7 @@ _INT_TYPES = [("int8", -2**7, 2**7 - 1), ("uint8", 0, 2**8 - 1), ("int16", -2**1
 
 
 def bounded_dtype(op_name: str, promised: str, a, b, xdt: str, ydt: str) -> str:
-    """The value-bounds rule (PLAN F1.4a), written independently of the engine: for integer
+    """The value-bounds rule, written independently of the engine: for integer
     operands of + - * the interval of the result (from the operands' exact extremes) chooses the
     smallest integer dtype no narrower than NumPy's (`promised`); a result that needs a sign gets a
     signed type that holds the promised type's range; past 64 bits int64 / uint64."""

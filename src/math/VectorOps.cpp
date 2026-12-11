@@ -238,7 +238,7 @@ std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const Vecto
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
     // A transposed vector is NumPy's (1, n), and (n,) with (1, n) broadcasts to (1, n): the result
-    // is a row when either operand is (`v + w.T` and `ndarray + v.T` were (n,); VERIFY 219).
+    // is a row when either operand is (`v + w.T` and `ndarray + v.T` are (1, n)).
     const bool row = a.is_transposed() || b.is_transposed();
     if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR &&
         a.size() == b.size() && a.size() > 3) {

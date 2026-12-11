@@ -616,8 +616,8 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         const uint64_t* vw = v ? v->data() : &one_word;
         const uint64_t vs = v ? v->stride_bytes() / 8 : 0;
         // A run of columns of an untransposed target: whole words at a time (a value row copied
-        // with shifts, or one value filled), not a bit at a time (v[:] = 1 of 4M bools 14 ms,
-        // NumPy 0.2; round 27).
+        // with shifts, or one value filled), not a bit at a time (a bit-at-a-time fill of 4M bools
+        // is far slower than NumPy's).
         if (!paired && !t && (col_run || is_run(cols))) {
             const uint64_t c0 = col_run ? run_start : cols[0];
             for (uint64_t rr = 0; rr < nr; ++rr) {

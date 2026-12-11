@@ -1,5 +1,5 @@
 """
-Test Phase 6: Block-Matrix Support for Eigen Operations
+Block-Matrix Support for Eigen Operations
 
 Verifies that eigen operations properly handle block matrices:
 - Reject block matrices with clear error messages (not supported)
@@ -22,64 +22,41 @@ class TestEigenBlockMatrixSupport(unittest.TestCase):
         self.block_11 = pycauset.matrix(np.array([[4.0, 5.0], [5.0, 6.0]], dtype=np.float64))
         
         # Create block matrix
-        try:
-            from pycauset._internal.blockmatrix import BlockMatrix
-            self.block_matrix = BlockMatrix(
-                [[self.block_00, self.block_01],
-                 [self.block_10, self.block_11]]
-            )
-            self.has_blockmatrix = True
-        except (ImportError, AttributeError):
-            self.has_blockmatrix = False
-            
+        from pycauset._internal.blockmatrix import BlockMatrix
+
+        self.block_matrix = BlockMatrix(
+            [[self.block_00, self.block_01],
+             [self.block_10, self.block_11]]
+        )
+
     def test_eigh_rejects_block_matrix(self):
         """Test that eigh rejects block matrices with clear error"""
-        if not self.has_blockmatrix:
-            self.skipTest("BlockMatrix not available")
-            
         # eigh should reject block matrices since LAPACK requires dense contiguous
-        with self.assertRaises((NotImplementedError, TypeError, ValueError)) as cm:
+        with self.assertRaises(TypeError) as cm:
             pycauset.eigh(self.block_matrix)
             
-        # Error message should mention block matrix or unsupported
-        error_msg = str(cm.exception).lower()
-        self.assertTrue(
-            "block" in error_msg or "unsupported" in error_msg or "dense" in error_msg,
-            f"Error message should mention block/unsupported/dense: {error_msg}"
-        )
+        self.assertIn("BlockMatrix", str(cm.exception))
         
     def test_eigvalsh_rejects_block_matrix(self):
         """Test that eigvalsh rejects block matrices"""
-        if not self.has_blockmatrix:
-            self.skipTest("BlockMatrix not available")
-            
-        with self.assertRaises((NotImplementedError, TypeError, ValueError)):
+        with self.assertRaises(TypeError):
             pycauset.eigvalsh(self.block_matrix)
             
     def test_eig_rejects_block_matrix(self):
         """Test that eig (general) rejects block matrices"""
-        if not self.has_blockmatrix:
-            self.skipTest("BlockMatrix not available")
-            
-        with self.assertRaises((NotImplementedError, TypeError, ValueError)):
+        with self.assertRaises(TypeError):
             pycauset.eig(self.block_matrix)
             
     def test_eigvals_rejects_block_matrix(self):
         """Test that eigvals rejects block matrices"""
-        if not self.has_blockmatrix:
-            self.skipTest("BlockMatrix not available")
-            
-        with self.assertRaises((NotImplementedError, TypeError, ValueError)):
+        with self.assertRaises(TypeError):
             pycauset.eigvals(self.block_matrix)
             
     def test_eigvals_arnoldi_rejects_block_matrix(self):
         """Test that eigvals_arnoldi rejects block matrices (currently)"""
-        if not self.has_blockmatrix:
-            self.skipTest("BlockMatrix not available")
-            
         # Arnoldi currently doesn't support block matrices at the top level
         # (though the underlying A could be disk-backed dense)
-        with self.assertRaises((NotImplementedError, TypeError, ValueError)):
+        with self.assertRaises(TypeError):
             pycauset.eigvals_arnoldi(self.block_matrix, k=2, m=4, tol=1e-6)
             
     def test_dense_matrix_works(self):

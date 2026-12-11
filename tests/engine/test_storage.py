@@ -40,7 +40,7 @@ def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_facto
         assert Path(m1.get_backing_file()).resolve().parent == backing_dir.resolve()
         other = tmp_path_factory.mktemp("other")
         # Class constructors register the object; changing the directory under it warns.
-        # (pc.matrix results are not registered: PLAN 4.3, the tracking is partial.)
+        # (pc.matrix results are not registered: the tracking is partial.)
         with pytest.warns(pc.PyCausetStorageWarning, match="Changing the backing directory"):
             pc.set_backing_dir(other)
         m2 = pc.TriangularMatrix(64, dtype="bool")
@@ -256,7 +256,7 @@ def test_F121_two_processes_one_directory(backing_dir):
 def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
     """A temporary file's name was removed once it was mapped: it stayed while the file was sized
     and mapped (5 ms for a 200 MB result, 0.45 s with the disk busy), and a process killed then
-    left the file behind (round 19, `C + C` in a loop). Now it goes right after creation: a poll
+    left the file behind (`C + C` in a loop). Now it goes right after creation: a poll
     of the directory sees a name once at most, never for several polls in a row."""
     import os
     import threading
@@ -298,7 +298,7 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
 @pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows writes a deleted file's pages on close")
 def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
     """Closing a written temporary's mapping writes its modified pages to the deleted file on
-    Windows, synchronously: `del` of a 12.8 GB result took 7-12 s (VERIFY 261). Large temporaries
+    Windows, synchronously: `del` of a 12.8 GB result took 7-12 s. Large temporaries
     close on a thread of their own: `del` returns at once and the space comes back when the
     write is done."""
     import shutil
@@ -373,7 +373,7 @@ def file_backed(backing_dir):
 
 def _tmp_files(d):
     # This process's live temporary files in `d` (on POSIX their names leave the directory once
-    # mapped: VERIFY 247), and any still in the directory.
+    # mapped), and any still in the directory.
     d = Path(d).resolve()
     live = {Path(f).name for f in pc._native._live_temp_files() if Path(f).resolve().parent == d}
     return sorted(live | {p.name for p in d.glob("*.pycauset-tmp")})

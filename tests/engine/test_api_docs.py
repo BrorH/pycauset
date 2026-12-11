@@ -1,4 +1,4 @@
-"""The function pages are generated from the docstrings (PLAN 5.2; tools/gen_api_docs.py)."""
+"""The function pages are generated from the docstrings (tools/gen_api_docs.py)."""
 from __future__ import annotations
 
 import importlib.util
@@ -40,7 +40,7 @@ def _class_pages():
 def test_class_pages_name_every_public_member():
     # The class pages are prose (the engine classes' docstrings live in the bindings), so this
     # keeps them from drifting: a base class's page names every public member, another class's
-    # page every member it adds to its bases (session 11, PLAN 5.2).
+    # page every member it adds to its bases.
     import re
 
     gaps = {}

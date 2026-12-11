@@ -83,8 +83,8 @@ static DataType complex_dtype(DataType d) {
 
 // The structure rule for the factorizations, solves and eigen problems of a square diagonal or
 // identity matrix (Linear Algebra Operations, "Size limits": answered from its diagonal, no work
-// buffer). They wrote it out dense and ran LAPACK: svd at n = 3000 17.7 s, lstsq 6.4 s, eigh 2.3
-// s, and solve of a diagonal at n = 100,000 sized an 80 GB file (VERIFY 363). The rule's values
+// buffer): writing such a matrix out dense and running LAPACK costs O(n^3) time and O(n^2)
+// memory (solve of a diagonal at n = 100,000 would size an 80 GB file). The rule's values
 // are LAPACK's on that diagonal; `diagonal_rule` declines (the dense route answers) for inf / nan
 // on the diagonal, a window, and a largest entry where LAPACK rescales the matrix first.
 struct DiagonalRule {
@@ -232,8 +232,8 @@ static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, boo
     return out;
 }
 
-// Structure rule for the spectral functions of a diagonal or identity matrix (VERIFY 190: they
-// ran the dense O(n^3) LAPACK solve, 0.8-3.1 s at n = 2049): its diagonal, read typed (no
+// Structure rule for the spectral functions of a diagonal or identity matrix (the dense route is
+// an O(n^3) LAPACK solve): its diagonal, read typed (no
 // window: a window of a diagonal matrix need not be diagonal), each entry rounded to the
 // precision LAPACK would compute in (single for float16 / float32 / complex64, as NumPy).
 // Empty when the rule does not apply or an entry is inf / nan (the dense route raises or gives
@@ -406,7 +406,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     }
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
     // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
-    // written out first (complex SVD used to fall back to NumPy).
+    // written out first.
     {
         const DataType in = a.get_data_type();
         const DataType want = lapack_dtype(in, in);
@@ -436,8 +436,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
         throw std::invalid_argument("solve: 'b' must have the same number of rows as 'a'");
     }
     // The LAPACK kernel reads dense storage of one dtype: any structure, view or other dtype
-    // is written out first (O(n^2) in front of O(n^3); every input used to fall back to NumPy
-    // or read packed storage as dense).
+    // is written out first (O(n^2) in front of O(n^3)).
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
     if (result_file.empty())
         if (const auto r = diagonal_rule(a))
@@ -488,15 +487,13 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 }
 
 // Matrix inverse, as NumPy's inv computes it: solve(A, I) by LU with partial pivoting (?gesv)
-// in the LAPACK dtype (solve_dtype: integers and bit in float64, float16/32 in float32, complex
-// stays complex). Singular input raises. Structure rules (review Adding Operations §3):
+// in the LAPACK dtype (lapack_dtype: integers and bit in float64, float16/32 in float32, complex
+// stays complex). Singular input raises. Structure rules (Adding Operations.md):
 //   identity:            (s I)^-1 = I / s, O(1)
 //   diagonal:            reciprocal diagonal, O(n)
 //   strictly triangular: singular by structure (zero diagonal)
-//   upper triangular:    the inverse is upper triangular (partial pivoting swaps no rows of an
-//                        upper triangle, so the dense solve's lower part is exactly zero)
-// Replaces the per-class inverse() methods (float32/float64 dense only, a triangular one that
-// called every triangle singular) and the silent NumPy fallback in Python.
+//   upper triangular:    LAPACK ?trtri on a dense copy; the result is upper triangular and packed
+//                        as such (?trtri is about three times faster than solving against I)
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
@@ -544,8 +541,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     }
 
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
-    // the LAPACK dtype), the upper part packed. Through solve(A, I) (trsm on n right-hand sides)
-    // n = 2000 took 92 ms, trtri ~28. The same singular cases: a zero on the diagonal.
+    // the LAPACK dtype), the upper part packed. Singular when a diagonal entry is zero.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
         auto d = convert(a, dt);
         ComputeContext::instance().get_device()->triangular_inverse(*d);
@@ -554,10 +550,6 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye, "");
-
-    if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
-        return pack_as(*x, Structure::TRIANGULAR, /*has_diagonal=*/true);  // upper part, typed
-    }
     return x;
 }
 
@@ -612,7 +604,7 @@ static void require_real(const MatrixBase& a, const char* op) {
 // gave imaginary eigenvalues for a real spectrum.
 static void require_skew(const MatrixBase& a, const char* op) {
     const uint64_t n = a.rows();
-    // nan is not a skew-symmetry failure (nan != -nan): say what it is (round 26).
+    // nan is not a skew-symmetry failure (nan != -nan): say what it is.
     auto no_nan = [&](uint64_t i, uint64_t j, double x) {
         if (std::isnan(x))
             throw std::invalid_argument(std::string(op) + ": the matrix holds nan (A[" + std::to_string(i) + ", " +
@@ -649,7 +641,7 @@ static void require_skew(const MatrixBase& a, const char* op) {
 // iterative and skew solvers take (half the memory; their kernels read real values). For a
 // complex closure whose every value is i times a real one (decided from its constants and view,
 // exactly), the real closure B with the same bits and iD = i B; null otherwise. Its eigenpairs
-// are B's with the eigenvalues times i (the maintainer: top-k must work on iD).
+// are B's with the eigenvalues times i (so top-k works on iD).
 static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a) {
     if (a.is_subview() || a.rows() != a.cols()) return nullptr;
     const auto* c = dynamic_cast<const BitClosure<std::complex<double>>*>(&a);
@@ -1069,13 +1061,13 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
 // NumPy's vector norms: p = inf (max |x|), -inf (min |x|), 0 (count of non-zeros), otherwise
 // (sum |x|^p)^(1/p). Computed in double precision.
 double vector_norm(const VectorBase& v, double p) {
-    // A half / single view's values are rounded (VERIFY 197: `float16 [2, 3] * 65504` reads inf,
-    // its norm was 236178), as the matrix norms.
+    // A half / single view's values are rounded (`float16 [2, 3] * 65504` reads inf, so its norm
+    // is inf), as the matrix norms.
     std::shared_ptr<const MatrixBase> row(as_row_matrix(v));
     if (view_rounds_values(*row)) row = write_out(*row);
     const auto x = abs_values(*row);
     if (std::isinf(p)) {
-        // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises (it raised for both).
+        // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises.
         if (x.empty()) {
             if (p < 0) throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
             return 0.0;
@@ -1269,7 +1261,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, real_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->eigh(h ? *h : in, *w, *v, 'L');
+    ComputeContext::instance().get_device()->eigh(h ? *h : in, *w, *v);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1292,7 +1284,7 @@ static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
     DataType dt;
     auto h = lapack_input(in, dt);
     auto w = ObjectFactory::create_vector(in.rows(), real_dtype(dt), Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->eigvalsh(h ? *h : in, *w, 'L');
+    ComputeContext::instance().get_device()->eigvalsh(h ? *h : in, *w);
     return w;
 }
 
@@ -1369,15 +1361,13 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
 
 }
 
-// --- Special Solvers (Implementation from MatrixOperations.cpp) ---
-
 std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBase& c, double a) {
-    // The kernel reads the stored bits by rows: it ignored a transpose (compute_k(C.T) was K of
-    // C) and divided by a = 0.
+    // The kernel reads the stored bits by rows, so a transposed C is passed as its base and the
+    // result transposed (K of C.T is K of C, transposed); a = 0 makes aI + C singular.
     const auto* C = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&c);
     if (C == nullptr) {
         // The class is named when the dtype is right: "expects ... dtype bool, got bool" for a
-        // dense bool matrix or a window of C (round 28).
+        // dense bool matrix or a window of C.
         if (c.get_data_type() == pycauset::DataType::BIT)
             throw pycauset::dtype_error("compute_k: expects a causal matrix (TriangularMatrix of dtype bool), got a bool "
                                         "matrix of another class (a dense matrix, or a window of C); "

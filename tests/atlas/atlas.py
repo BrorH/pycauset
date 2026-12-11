@@ -16,7 +16,7 @@ Value rules (PyCauset differs from NumPy on purpose in places, review/RESTRUCTUR
   * a result *kind* below NumPy's (float result returned as integer, complex as real) is wrong:
     it loses values. A kind above NumPy's (bool -> int32) is a recorded difference, not an error.
 
-Run `python -m tests.atlas.atlas` (from the repo root) to regenerate review/atlas/; the CI test
+Run `python -m tests.atlas.atlas` (from the repo root) to regenerate review/atlas/; the gate test
 (tests/atlas/test_atlas.py) runs the correctness part and checks it against KNOWN_GAPS.
 """
 from __future__ import annotations
@@ -196,11 +196,6 @@ def build(structure: str, dtype: str, ref: np.ndarray, seed: int):
         raise Unavailable(f"{type(e).__name__}: {e}") from None
 
 
-def _int_factor_ref(a, f):
-    with np.errstate(over="ignore"):
-        return (a * a.dtype.type(f)).astype(a.dtype) if a.dtype != np.bool_ else a.astype(np.int64) * f
-
-
 # view name -> (pycauset, numpy, applies-to-vectors)
 VIEWS: dict[str, tuple[Callable, Callable, bool]] = {
     "plain": (lambda m: m, lambda a: a, True),
@@ -349,7 +344,7 @@ OPS: list[Op] = [
     Op("min", "reduction", lambda x, y: pc.min(x), lambda a, b: np.min(a), vector=True),
     Op("diagonal", "reduction", lambda x, y: pc.diagonal(x, 1), lambda a, b: np.diagonal(a, 1).copy()),
     Op("norm", "reduction", lambda x, y: pc.norm(x), lambda a, b: np.linalg.norm(a), vector=True),
-    # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's; VERIFY 187).
+    # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
     Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
     # products
@@ -562,11 +557,6 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     )
 
 
-def _wide(dtype: str):
-    k = kind(dtype)
-    return np.complex128 if k == "c" else np.float64
-
-
 _SINGLE = ("float16", "float32", "complex_float16", "complex_float32")
 
 
@@ -716,7 +706,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         try:
             promised = pc._debug_resolve_promotion(op.resolver, xdt, ydt)["result_dtype"]
             promised = value_bounds.bounded_dtype(op.name, promised, a, b, xdt, ydt)
-            if op.name == "matmul" and _path_counts(x, y):  # C @ C: counts <= n - 2 (PLAN F1.4b)
+            if op.name == "matmul" and _path_counts(x, y):  # C @ C: counts <= n - 2
                 promised = value_bounds.smallest_signed(max(a.shape[0] - 2, 0))
             if promised != got_dtype:
                 ok, cell.error = False, f"dtype {got_dtype}, resolver promised {promised}"

@@ -109,10 +109,4 @@ size_t pool_held() {
     return st.held;
 }
 
-void pool_clear() {
-    State& st = state();
-    std::lock_guard<std::mutex> lock(st.mutex);
-    evict_locked(st, 0);
-}
-
 }  // namespace pycauset::core

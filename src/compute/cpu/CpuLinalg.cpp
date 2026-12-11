@@ -4,9 +4,7 @@
 // Kernel contract: the input is a plain DenseMatrix<T> (the entry functions in
 // math/LinearAlgebra.cpp normalise every dtype, structure and view with convert in NumPy's
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
-// Anything else is a contract violation and throws. Replaces per-dtype hand-written kernels
-// (float64/float32 only; no complex eigh or Cholesky), behind which the Python layer fell back
-// to NumPy for every other input.
+// Anything else is a contract violation and throws.
 #include <complex>
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
@@ -167,8 +165,7 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const char job = v ? 'V' : 'N';
     const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
                                           [&] { return heevd<T>(job, n, a.data(), wv.data()); });
-    // NumPy's LinAlgError and message (it was RuntimeError; a NaN or infinity can stop ?heevd
-    // converging).
+    // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {
@@ -272,7 +269,7 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
 // on a column-major copy. (The LQ of the row-major buffer, A^T, has the same reflectors in exact
 // arithmetic, but a subcolumn whose leading entry is exactly 0 after the earlier reflectors
 // came out +0 there and -0 in NumPy's route, and the reflector's sign follows it: a row of R and
-// a column of Q of a full-rank matrix were -1 times NumPy's; VERIFY 364.)
+// a column of Q of a full-rank matrix are -1 times NumPy's.)
 template <typename T>
 bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     std::vector<T> a;
@@ -373,7 +370,7 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
     if (n > 0) {
         // The LU of A itself, as NumPy's (the buffer transposed to column-major, O(n^2) next to the
         // O(n^3) factorization). The LU of A^T has the same determinant in exact arithmetic but
-        // other roundings: an exactly singular integer matrix gave -5.3e-15 (NumPy 0.0; VERIFY 70).
+        // other roundings: an exactly singular integer matrix gives -5.3e-15 where NumPy gives 0.0.
         for (lapack_int i = 0; i < n; ++i)
             for (lapack_int j = i + 1; j < n; ++j)
                 std::swap(a[static_cast<size_t>(i) * n + j], a[static_cast<size_t>(j) * n + i]);
@@ -391,14 +388,16 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
 
 }  // namespace
 
-void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v, char) {
+// The lower triangle of `in` is read (NumPy's UPLO = 'L').
+void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eigh_t<float>(in, w, &v) || eigh_t<double>(in, w, &v) || eigh_t<std::complex<float>>(in, w, &v) ||
         eigh_t<std::complex<double>>(in, w, &v)) return;
     contract("eigh");
 }
 
-void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w, char) {
+// The lower triangle of `in` is read (NumPy's UPLO = 'L').
+void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     if (eigh_t<float>(in, w, nullptr) || eigh_t<double>(in, w, nullptr) || eigh_t<std::complex<float>>(in, w, nullptr) ||
         eigh_t<std::complex<double>>(in, w, nullptr)) return;

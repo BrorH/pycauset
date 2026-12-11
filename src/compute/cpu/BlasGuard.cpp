@@ -1,4 +1,4 @@
-// Fork and exit safety of the engine's BLAS calls (Blas.hpp's BlasCall; VERIFY 220).
+// Fork and exit safety of the engine's BLAS calls (Blas.hpp's BlasCall).
 //
 // OpenBLAS stops its worker threads in two places: in a pthread_atfork "prepare" handler
 // (before every fork) and in its library destructor (at exit). Either one, while another
@@ -12,7 +12,10 @@
 // before OpenBLAS's destructor, the engine waits until no thread is busy and holds new calls:
 // until the fork is done, or for good at exit (the thread that exits may still call BLAS).
 // Windows has no fork, and its exit ends the other threads before any library is unloaded.
+//
+// The process-wide BLAS thread count (set_num_threads, init_thread_budget) is set here too.
 #include "pycauset/compute/cpu/Blas.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 
 #ifndef _WIN32
 #include <pthread.h>
@@ -115,3 +118,22 @@ namespace pycauset {
 void install_blas_guard() {}
 }  // namespace pycauset
 #endif
+
+namespace pycauset {
+
+void set_num_threads(size_t n) {
+    ThreadPool::set_num_threads(n);
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
+}
+
+void init_thread_budget() {
+    // One count for every BLAS call, set here and by set_num_threads only:
+    // the budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may
+    // use), as NumPy's OpenBLAS uses. The count is never changed around a call: a process-wide
+    // setting changed while other Python threads (the GIL is released) are inside OpenBLAS is
+    // not supported by OpenBLAS.
+    // At most the physical cores (blas_threads, ParallelUtils.hpp).
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
+}
+
+}  // namespace pycauset

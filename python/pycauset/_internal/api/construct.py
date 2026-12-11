@@ -36,9 +36,9 @@ _PY_NUMBERS = frozenset((bool, int, float, complex))
 
 
 def _typed_buffer(source: Any) -> Any:
-    """A memoryview, bytearray or array.array as the typed ndarray it holds, its dtype kept (they
-    were read as Python values: an int8 memoryview became int32, array('f') float64, a uint64 one
-    overflowed; VERIFY 174)."""
+    """A memoryview, bytearray or array.array as the typed ndarray it holds, its dtype kept (read as
+    Python values, an int8 memoryview would become int32, array('f') float64, and a uint64 one
+    would overflow)."""
     if isinstance(source, (memoryview, bytearray, _array.array)):
         return _np.asarray(source)
     return source
@@ -105,7 +105,7 @@ def vector(
     asarray : NumPy's asarray
     """
     kwargs = _placement(storage, None)
-    if source is None:  # "'NoneType' object is not iterable" (VERIFY 236); matrix(None)'s wording
+    if source is None:  # the wording of matrix(None), not "'NoneType' object is not iterable"
         raise TypeError("vector() expects 1-D input, got None")
     source = _typed_buffer(source)
     if _is_scalar_0d(source):
@@ -136,8 +136,7 @@ def vector(
         source,
         dtype=dtype,
         np_module=_np,
-        native=_native,
-        kwargs=kwargs,
+        storage=storage,
         max_in_ram_bytes=max_in_ram_bytes,
     )
 
@@ -295,8 +294,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         if len(source) == 0:
             return vector(source, dtype=dtype, **kwargs)  # np.asarray([]): an empty float64 1-D array
         first = source[0]
-        # Rows given as 1-D arrays or vectors: NumPy's np.array(rows) (its dtype; they raised
-        # "expects 1D input", VERIFY 173). Other row sequences (range) as lists.
+        # Rows given as 1-D arrays or vectors: NumPy's np.array(rows) (its dtype).
+        # Other row sequences (range) as lists.
         if isinstance(first, (_np.ndarray, _native.VectorBase)) or (
                 _is_sequence_like(first) and any(isinstance(r, (_np.ndarray, _native.VectorBase)) for r in source)):
             rows = [_np.asarray(r).reshape(-1) if isinstance(r, _native.VectorBase) else r for r in source]
@@ -310,8 +309,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if not all(isinstance(r, (list, tuple)) for r in source):
                 source = [list(r) if _is_sequence_like(r) else r for r in source]
             # Rows of plain Python numbers: one pass over their types, then NumPy's import in the
-            # dtype the rules give (bool; any complex: complex128; ints: int32; else float64). The
-            # checks per element made a 3000 x 3000 list 10-14x NumPy's np.array (VERIFY 167).
+            # dtype the rules give (bool; any complex: complex128; ints: int32; else float64). A
+            # check per element makes a 3000 x 3000 list 10-14x NumPy's np.array.
             kinds = {type(v) for r in source if type(r) in (list, tuple) for v in r}
             if kinds and kinds <= _PY_NUMBERS and all(type(r) in (list, tuple) for r in source) and \
                     len({len(r) for r in source}) == 1:
@@ -669,7 +668,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
 def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
     if d == 2:
-        if density is not None:  # it was ignored without a word
+        if density is not None:  # the 2D form has no density
             raise ValueError("pauli_jordan: density applies to d = 4; the 2D iD = (i/2)(C - C^T) has none")
         return 0.5j * (C - C.T)
     if d == 4:
@@ -818,7 +817,7 @@ def asarray(a: Any, dtype: Any = None) -> Any:
     target = _matrix_api.dtype_or_raise(dtype)
     if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
         # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
-        # complex into a float raise (they were wrapped / cast silently, VERIFY 175). An array's
+        # complex into a float raise, not wrapped or cast silently. An array's
         # values convert as its astype does.
         arr = _np.asarray(a, dtype=_matrix_api._NUMPY_DTYPE[target])
     else:
@@ -1171,7 +1170,7 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
         if isinstance(a, _native.VectorBase):
             if getattr(a, "ndim", 1) != 2:
                 raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
-            a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix (round 20)
+            a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
         if _ops._is_block(a):
             raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(a)

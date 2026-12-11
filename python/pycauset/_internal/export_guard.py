@@ -76,7 +76,7 @@ def _check_size(est: int, ceiling_bytes: int | None) -> None:
         return
     from .. import _pycauset  # loaded with the package
 
-    # Free RAM without PyCauset's reserve (the engine's guard does the same; VERIFY 157).
+    # Free RAM without PyCauset's reserve (the engine's guard does the same).
     if _pycauset.MemoryGovernor.instance().get_available_system_ram() <= est:
         raise MemoryError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
 
@@ -105,8 +105,7 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
     engine error is the answer. The Python classes (BlockMatrix, ThunkBlock, SubmatrixView)
     give their values through `_export_numpy()` after one size check for the whole object;
     their `__array__` comes here, so `allow_huge`, `copy` and `dtype` mean the same for every
-    object (`to_numpy(product, allow_huge=True)` still raised, `copy=False`
-    returned a copy, `dtype=` was not counted)."""
+    object."""
     global export_count
     export_count += 1
     import numpy as np  # type: ignore
@@ -124,8 +123,7 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
             target = np.dtype(_dtypes.NUMPY_EXPORT[name])
         else:
             # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
-            # structured): NumPy's astype of the export decides (it raised "unsupported dtype",
-            # VERIFY 178).
+            # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).
             try:
                 target = np.dtype(dtype)
             except TypeError:

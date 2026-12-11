@@ -17,7 +17,6 @@ public:
         : m_(copy ? copy.get() : &original), held_(std::move(copy)) {}
     const MatrixBase& operator*() const { return *m_; }
     const MatrixBase* operator->() const { return m_; }
-    bool converted() const { return held_ != nullptr; }
 
 private:
     const MatrixBase* m_;

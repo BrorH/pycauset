@@ -42,7 +42,7 @@ def values(dtype, shape, seed, wide=True):
     return x.astype(t)
 
 
-def exact(a):
+def exact_ints(a):
     """A NumPy operand in a type that cannot overflow or round for the integer checks."""
     a = np.asarray(a)
     return a.astype(np.int64) if a.dtype.kind in "biu" else a
@@ -81,7 +81,7 @@ def test_elementwise_between_dtypes(op, pair):
     a, b = values(da, (R, C_), 1), values(db, (R, C_), 2)
     with np.errstate(all="ignore"):
         if np.dtype(npdt(da)).kind in "biu" and np.dtype(npdt(db)).kind in "biu":
-            ref = op(exact(a), exact(b))  # PyCauset never wraps: the true integer result
+            ref = op(exact_ints(a), exact_ints(b))  # PyCauset never wraps: the true integer result
         else:
             ref = op(a, b)
     both_int = a.dtype.kind in "iu" and b.dtype.kind in "iu"
@@ -129,7 +129,7 @@ def test_comparisons_and_reductions(dtype):
         check(A >= B, a >= b)
         assert to_np(pc.max(A)) == a.max() and to_np(pc.min(A)) == a.min()
     if a.dtype.kind in "biu":
-        assert int(pc.sum(A)) == int(exact(a).sum())
+        assert int(pc.sum(A)) == int(exact_ints(a).sum())
     else:
         check(np.asarray(pc.sum(A)), np.asarray(a.astype(np.complex128).sum()), rtol=1e-4 if "32" in dtype else 1e-9)
     check(np.asarray(pc.norm(A)), np.asarray(np.linalg.norm(a.astype(np.complex128))), rtol=1e-5)
@@ -157,7 +157,7 @@ def test_rectangular_products(pair):
     da, db = pair
     a, b = values(da, (1203, 2111), 10, wide=False), values(db, (2111, 907), 11, wide=False)
     if a.dtype.kind in "biu" and b.dtype.kind in "biu":
-        ref = exact(a) @ exact(b)  # counts, never wrapped (bool @ bool counts too)
+        ref = exact_ints(a) @ exact_ints(b)  # counts, never wrapped (bool @ bool counts too)
     else:
         ref = a @ b
     check(pc.matrix(a) @ pc.matrix(b), ref)
@@ -203,7 +203,7 @@ def test_structured_classes(dtype):
     assert "Symmetric" in type(S).__name__ and "AntiSymmetric" in type(K).__name__
     d = values(dtype, (N, N), 16, wide=False)
     D = pc.matrix(d)
-    ex = exact if a.dtype.kind in "biu" else (lambda x: x)
+    ex = exact_ints if a.dtype.kind in "biu" else (lambda x: x)
     check(S + K, ex(sym) + ex(anti))
     check(S * K, ex(sym) * ex(anti))
     check(S + D, ex(sym) + ex(d))
@@ -242,7 +242,7 @@ def test_indexing_slicing_and_in_place(dtype):
     if a.dtype.kind != "b":
         b = values(dtype, (R, C_), 20, wide=False)
         A += pc.matrix(b)
-        ref = exact(a) + exact(b) if a.dtype.kind in "iu" else a + b
+        ref = exact_ints(a) + exact_ints(b) if a.dtype.kind in "iu" else a + b
         check(A, ref)
         A *= 2
         check(A, ref * 2)
@@ -257,7 +257,7 @@ def test_results_in_files(dtype, tmp_path):
     pc.set_memory_threshold(1 << 20)
     try:
         A, B = pc.matrix(a), pc.matrix(b)
-        ex = exact if a.dtype.kind in "biu" else (lambda x: x)
+        ex = exact_ints if a.dtype.kind in "biu" else (lambda x: x)
         total = A + B
         assert total.get_backing_file() not in ("", ":memory:")
         check(total, ex(a) + ex(b))

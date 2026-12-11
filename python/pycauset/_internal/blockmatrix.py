@@ -6,6 +6,9 @@ from collections.abc import Iterable
 from typing import Any
 
 from .coercion import safe_rows_cols as _safe_rows_cols
+from .dtypes import ALL_DTYPES as _DTYPES
+from .dtypes import FLOAT_DTYPES as _FLOAT_DTYPES
+from .dtypes import INTEGER_DTYPES as _INTEGER_DTYPES
 from .submatrix_view import SubmatrixView
 from .thunks import ThunkBlock
 
@@ -47,12 +50,6 @@ def _leaf_operand(x: Any) -> Any:
     return x
 
 
-_FLOAT_DTYPES = {"float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
-_DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16",
-           "float32", "float64", "complex_float16", "complex_float32", "complex_float64"}
-_INTEGER_DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
-
-
 def _np() -> Any:
     import numpy
 
@@ -66,7 +63,7 @@ def _is_scalar(x: Any) -> bool:
 
 
 _SCALAR_OPS = {"add": operator.add, "sub": operator.sub, "mul": operator.mul, "div": operator.truediv}
-# Comparisons: element-wise, a bool result, as NumPy (`bm == bm` was an identity check).
+# Comparisons: element-wise, a bool result, as NumPy (`bm == bm` is not an identity check).
 _COMPARE_OPS = {"eq": operator.eq, "ne": operator.ne, "lt": operator.lt, "le": operator.le, "gt": operator.gt,
                 "ge": operator.ge}
 
@@ -88,7 +85,7 @@ def _cast_leaf(x: Any, dtype: str | None) -> Any:
     An integer leaf is never cast to an integer dtype that does not hold it: the engine widens
     an integer result by its values (DType System §5.1), so an evaluated block can be wider than
     the dtype resolved from the operands' dtypes; such a leaf goes in as it is and the engine's
-    rule applies to it (it was cast down and wrapped: the 9th power of a block chain(100)).
+    rule applies to it (cast down it wraps: the 9th power of a block chain(100)).
     Only integer to integer: the float promotion is not monotone (float32 with int32 is
     float64, float32 with float64 float32), so a float32 leaf of a float64 grid is cast up."""
     pc = _get_pycauset()
@@ -178,9 +175,9 @@ def _block_kind(obj: Any) -> str:
 def _extend_staleness_sources(out: list[Any], blk: Any) -> None:
     """Add a leaf and everything its values come from, for staleness pinning: the source of a
     cut tile, and every leaf of a nested grid (recursively). A write to any of them, before or
-    after the first evaluation, makes the thunk stale. A nested grid's leaves were not pinned,
-    so `[[[[a]]]] @ [[b]]` computed with a value written after creation where the flat grid
-    raised. Only the leaves a tile uses are expanded, not whole operand grids."""
+    after the first evaluation, makes the thunk stale. A nested grid's leaves are pinned too:
+    `[[[[a]]]] @ [[b]]` raises for a value written after creation, as the flat grid does. Only
+    the leaves a tile uses are expanded, not whole operand grids."""
     out.append(blk)
     if isinstance(blk, SubmatrixView):
         _extend_staleness_sources(out, blk.source)
@@ -257,8 +254,8 @@ class BlockMatrix:
         self._blocks: list[list[Any]] = grid
         # One dtype for the grid: in a float or complex grid a stored leaf of another dtype is
         # cast to it, so element reads, comparisons and arithmetic use the values the export
-        # shows (a float64 leaf in a float32 grid read 0.1 where the grid has 0.10000000149;
-        # VERIFY 126). Operation results (thunks) take the grid dtype from their operands.
+        # shows (a float64 leaf in a float32 grid would read 0.1 where the grid has 0.10000000149).
+        # Operation results (thunks) take the grid dtype from their operands.
         dt = self.dtype
         if dt in _FLOAT_DTYPES:
             native = _get_pycauset()._native

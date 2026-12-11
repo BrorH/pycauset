@@ -1,7 +1,6 @@
-"""Regenerate the class section (and `__all__`) of python/pycauset/__init__.pyi from the bindings
-(review 3.8 C-9).
+"""Regenerate the class section (and `__all__`) of python/pycauset/__init__.pyi from the bindings.
 
-The native classes (MatrixBase, the structure classes, the vectors, AccessPattern, MemoryHint) are
+The native classes (MatrixBase, the structure classes, the vectors) are
 written by pybind11-stubgen from the compiled extension, so their methods and signatures are the
 bindings' own; the module-level functions stay hand-written above the markers. Run after changing
 a binding:
@@ -28,7 +27,7 @@ END = "# --- END GENERATED ---"
 
 class _BuiltinBool(ast.NodeTransformer):
     """`bool` in annotations -> `builtins.bool`: the stub declares the dtype token `bool: str` at
-    module scope, which shadows the builtin for the whole file (review 3.8 C-9)."""
+    module scope, which shadows the builtin for the whole file."""
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         if node.id == "bool":
@@ -80,7 +79,7 @@ def _clean_docstrings(tree: ast.AST) -> None:
 def _blank_lines_empty(doc: str) -> str:
     """Whitespace-only lines empty and trailing empty lines one: 3.13 empties a docstring's last
     line of indentation (the one before the closing quotes) where 3.12 keeps its spaces, so the
-    two versions gave different stubs (CI, session 11)."""
+    two versions gave different stubs (seen in CI)."""
     lines = [line if line.strip() else "" for line in doc.split(chr(10))]
     while len(lines) > 1 and lines[-1] == "" and lines[-2] == "":
         lines.pop()

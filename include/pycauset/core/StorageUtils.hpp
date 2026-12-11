@@ -9,15 +9,15 @@
 
 namespace pycauset {
 
-// --- Storage Configuration (from StoragePaths.hpp) ---
+// --- Storage Configuration ---
 
 // Global configuration for memory threshold
 void set_memory_threshold(uint64_t bytes);
 uint64_t get_memory_threshold();
 
 // A threshold for objects created on the calling thread only (-1: none, the global one
-// applies). Per-call placement (`storage="disk"`, `max_in_ram_bytes`) used to set the global
-// threshold for the call, so other threads' objects went to files meanwhile.
+// applies). Per-call placement (`storage="disk"`, `max_in_ram_bytes`) sets this one, so
+// other threads' objects keep the global threshold meanwhile.
 // Returns the previous override, to restore.
 int64_t set_thread_memory_threshold(int64_t bytes);
 // This thread's override (-1: none), for an operation's worker thread to take on.

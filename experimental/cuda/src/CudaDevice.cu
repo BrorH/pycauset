@@ -6,7 +6,8 @@
 #include "ArnoldiDriver.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
+#include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/math/Determinant.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include <iostream>

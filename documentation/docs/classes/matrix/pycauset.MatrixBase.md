@@ -52,8 +52,6 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `A.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `A.seed`: the seed a random matrix was drawn with (`causal_matrix(n, seed=7).seed == 7`; 0
   otherwise).
-* `A.hint(pc.MemoryHint.sequential(start, length))`: advice to the operating system on how a
-  file-backed object's bytes will be read (read-ahead); values never change.
 * `A.close()`: drop this object's hold on the storage now (other views keep it). Its
   elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
   stores nothing, still takes part in operations.

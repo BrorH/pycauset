@@ -6,7 +6,6 @@
 #include <complex>
 
 #include "pycauset/core/Types.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 
 class PersistentObject {
@@ -107,12 +106,6 @@ public:
 
     // Access to IO Accelerator
     pycauset::core::IOAccelerator* get_accelerator() const;
-
-    /**
-     * @brief Sends a memory access hint to the IO Accelerator.
-     * This is part of the "Lookahead Protocol".
-     */
-    void hint(const pycauset::core::MemoryHint& hint) const;
 
 protected:
     // Default constructor for subclasses that initialize later

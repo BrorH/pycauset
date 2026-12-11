@@ -21,8 +21,7 @@ namespace pycauset_bindings {
 }
 
 // A value stored into a bool element: its truth value, as NumPy's bool assignment (B[0, 0] = 2.5
-// is True, = None is False). Only 0/1/False/True were accepted, a TypeError otherwise (NumPy is
-// the oracle).
+// is True, = None is False).
 inline bool coerce_bit_value(const py::handle& value) {
     const int t = PyObject_IsTrue(value.ptr());
     if (t < 0) throw py::error_already_set();
@@ -30,7 +29,7 @@ inline bool coerce_bit_value(const py::handle& value) {
 }
 
 // float(value), with Python's own errors: a string that is no number is a ValueError and a
-// non-number a TypeError, as NumPy's element assignment (pybind11's cast raised RuntimeError).
+// non-number a TypeError, as NumPy's element assignment.
 // Numeric strings convert, as in NumPy.
 inline double py_float(const py::object& value) {
     PyObject* f = PyNumber_Float(value.ptr());
@@ -52,9 +51,8 @@ inline bool is_numpy_scalar_value(const py::object& value) {
 }
 
 // A datetime64 / timedelta64 value (a NumPy scalar or array, a list of them) is refused as the
-// constructors refuse those dtypes: an int32 element took np.datetime64("2020-01-01") as 18262,
-// and an array of them raised "cannot include dtype 'M' in a buffer". (NumPy itself stores the
-// count for some target dtypes and raises for others.)
+// constructors refuse those dtypes (NumPy itself stores the count for some target dtypes and
+// raises for others).
 inline void refuse_time_values(const py::object& value) {
     PyObject* p = value.ptr();
     if (PyLong_CheckExact(p) || PyFloat_CheckExact(p) || PyComplex_CheckExact(p) || PyBool_Check(p)) return;  // the common case
@@ -82,8 +80,7 @@ inline void refuse_time_values(const py::object& value) {
 // Python value -> element. Python numbers follow NumPy's rules for them (py_to_element_rules: an
 // int must fit, a complex cannot go into a real dtype). A NumPy scalar or 0-d array those rules
 // refuse (np.int64(-1) into uint8, np.complex128 into float64) is cast as NumPy's element
-// assignment casts it: unsafe, with NumPy's ComplexWarning (255; the real part). They raised
-// (VERIFY 90). Except that NumPy range-checks a scalar (not a 0-d array) into a signed integer
+// assignment casts it: unsafe, with NumPy's ComplexWarning (255; the real part). Except that NumPy range-checks a scalar (not a 0-d array) into a signed integer
 // dtype, after truncation and by a complex one's real part: np.int64(300) or np.float64(128.0)
 // into int8 raises OverflowError. A non-finite NumPy float scalar into any integer dtype raises
 // as a Python float does (NumPy does for signed dtypes; unsigned ones get a platform-dependent
@@ -100,8 +97,7 @@ E py_to_element(const py::object& value) {
         }
     };
     constexpr bool integer = std::is_integral_v<E> && !std::is_same_v<E, bool>;
-    // A sequence for one element is NumPy's ValueError (it was float()'s TypeError, and a bool
-    // element took a list's truth value).
+    // A sequence for one element is NumPy's ValueError.
     PyObject* p = value.ptr();
     if (!PyFloat_Check(p) && !PyLong_Check(p) && !PyComplex_Check(p) &&
         (PyList_Check(p) || PyTuple_Check(p) || py::isinstance<pycauset::MatrixBase>(value) ||
@@ -190,7 +186,7 @@ E py_to_element_rules(const py::object& value) {
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
         return pycauset::float16_t(value.is_none() ? std::numeric_limits<double>::quiet_NaN() : py_float(value));
     } else if constexpr (std::is_floating_point_v<E>) {
-        // None is NaN for float dtypes, as in NumPy (it raised RuntimeError).
+        // None is NaN for float dtypes, as in NumPy.
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
         return value.is_none() ? std::numeric_limits<E>::quiet_NaN() : static_cast<E>(py_float(value));
     } else {

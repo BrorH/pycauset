@@ -29,15 +29,14 @@ class MinkowskiDiamond:
         from ._internal.coercion import as_count
 
         dimension = as_count(dimension, "MinkowskiDiamond: dimension")
-        if dimension >= 2**31:  # past the engine's int: pybind11's signature dump (VERIFY 205)
+        if dimension >= 2**31:  # past the engine's int: not pybind11's signature dump
             raise ValueError(f"MinkowskiDiamond: dimension {dimension} is too large")
         self._native = _native._MinkowskiDiamond(dimension)
 
     def dimension(self) -> int:
         return self._native.dimension()
 
-    # Equal when the same region: a loaded set's `spacetime` compared unequal to the original's
-    # (identity; VERIFY 208).
+    # Equal when the same region (a loaded set's `spacetime` equals the original's), not by identity.
     def __eq__(self, other: object) -> bool:
         if type(other) is not type(self):
             return NotImplemented
@@ -54,7 +53,7 @@ class MinkowskiDiamond:
         """True when point `u` is in the causal past of point `v`. Both are points of the region:
         `dimension()` coordinates each (t first); ValueError otherwise."""
         pu, pv = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
-        if pu.ndim != 1 or pv.ndim != 1:  # 2-D input: "only 0-dimensional arrays ..." (VERIFY 205)
+        if pu.ndim != 1 or pv.ndim != 1:  # 2-D input is refused here, not by NumPy's scalar conversion
             raise ValueError(f"is_causal: a point is a sequence of coordinates (1-D), got {pu.ndim}-D and {pv.ndim}-D")
         pu, pv = pu.tolist(), pv.tolist()
         d = self.dimension()

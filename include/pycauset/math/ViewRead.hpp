@@ -8,8 +8,8 @@
 
 namespace pycauset {
 
-// The one definition of view semantics. The logical value of element
-// (i, j) of any matrix is
+// Typed readers of the logical values (the view rule: math/ViewValue.hpp). The logical value of
+// element (i, j) of any matrix is
 //
 //     conj?(raw(i, j) * factor)
 //
@@ -47,7 +47,7 @@ bool read_diagonal(const MatrixBase& a, int64_t offset, int64_t* out);
 bool read_diagonal(const MatrixBase& a, int64_t offset, double* out);
 bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<double>* out);
 // The same values rounded once to complex64: a complex64 matrix's own diagonal, without the
-// complex128 copy (widened and narrowed again it was ~1.5 us of a 5 us diagonal at n = 1024).
+// complex128 copy (widening and narrowing again is a large part of a small diagonal's cost).
 bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<float>* out);
 
 }  // namespace pycauset

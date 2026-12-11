@@ -56,7 +56,7 @@ def set_export_max_bytes(limit: int | None) -> None:
     if limit is not None:
         limit = _byte_count(limit, "set_export_max_bytes")
     # The engine holds the ceiling as a signed 64-bit count: from 2**63 every export passes it
-    # anyway (2**63 and 2**64 - 1 were a raw pybind11 TypeError, VERIFY 162).
+    # anyway (2**63 and 2**64 - 1 would be a raw pybind11 TypeError).
     engine_limit = None if limit is None else min(limit, 2**63 - 1)
     _native._set_numpy_export_max_bytes(engine_limit)  # the engine first: both or neither change
     _export_guard.set_max_bytes(limit)
@@ -112,9 +112,9 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     save_npy : export to a file
     """
     if isinstance(obj, CausalSet):
-        # It gave NumPy's 0-d object array, and save_npy / save_npz / convert_file (which export
-        # through here) wrote it: a pickled CausalSet that np.load refuses. CausalSet has no
-        # __array__ raising instead: that broke object arrays and pandas columns of causal sets.
+        # Not NumPy's 0-d object array: save_npy / save_npz / convert_file (which export through
+        # here) would write a pickled CausalSet that np.load refuses. CausalSet has no
+        # __array__ raising instead: that would break object arrays and pandas columns of causal sets.
         raise TypeError("a CausalSet is not an array: export its causal matrix, c.C "
                         "(pc.to_numpy(c.C), pc.save_npy(c.C, path), np.asarray(c.C))")
     return _export_guard.export_to_numpy(obj, allow_huge=allow_huge, dtype=dtype, copy=copy)
@@ -163,7 +163,7 @@ def save(obj: Any, path: str | Path) -> None:
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     if isinstance(path, (str, os.PathLike)) and os.fspath(path) == "":
-        # Path("") is "." (the working directory): OSError EBUSY from the rename (VERIFY 224).
+        # Path("") is "." (the working directory): the rename would fail with OSError EBUSY.
         raise FileNotFoundError(2, "No such file or directory", "")
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
@@ -237,7 +237,7 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
     save : write a file
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    if not isinstance(verify, (bool, _np.bool_)):  # "no" was accepted, and verified (VERIFY 224)
+    if not isinstance(verify, (bool, _np.bool_)):  # a string such as "no" is truthy
         raise TypeError(f"load: verify must be True or False, not {type(verify).__name__} ({verify!r})")
     if isinstance(path, (str, os.PathLike)) and os.path.isdir(path):  # "unsupported file format"
         raise IsADirectoryError(21, "Is a directory", os.fspath(path))
@@ -376,8 +376,8 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     load_npy : read one
     to_numpy : the export
     """
-    # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) wrote
-    # into stdout and closed it before Path(path) raised.
+    # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) would write
+    # into stdout and close it before Path(path) raised.
     path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:
@@ -426,8 +426,8 @@ def save_npz(
     load_npz : read one
     save_npy : a single-array file
     """
-    # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) wrote
-    # into stdout and closed it before Path(path) raised.
+    # A path first: open() takes an int (a bool) as a file descriptor, so save_npz(M, True) would
+    # write into stdout and close it before Path(path) raised.
     path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:  # at exactly `path` (np.savez appended ".npz")
@@ -509,7 +509,7 @@ def convert_file(
     src_fmt = _infer_format(src, None, "source")
     dst_fmt = _infer_format(dst, dst_format, "destination")
     if dst_fmt == "pycauset" and dtype is not None:
-        # It was ignored silently: a .pycauset file keeps the source's dtype.
+        # Not ignored silently: a .pycauset file keeps the source's dtype.
         raise TypeError("convert_file: dtype applies to .npy / .npz destinations only; cast first, "
                         "e.g. pc.save(pc.asarray(pc.load(src), dtype=...), dst)")
 

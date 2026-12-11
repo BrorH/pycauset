@@ -151,8 +151,6 @@ nav:
         - docs/classes/vector/pycauset.UnitVector.md
       - Core:
         - docs/classes/core/index.md
-        - docs/classes/core/pycauset.AccessPattern.md
-        - docs/classes/core/pycauset.MemoryHint.md
         - docs/classes/core/pycauset.StaleThunkError.md
         - docs/classes/core/pycauset.PyCausetWarning.md
     - Functions:

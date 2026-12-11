@@ -82,7 +82,7 @@ function Resolve-PythonExecutable {
 # What pip / scikit-build-core leave in the repository: never build/cpp (the in-tree CMake
 # build, slow to redo) or .pycauset (the storage root other sessions may be using). The paths
 # are the repository's: the script runs there (Push-Location below), whatever the current
-# directory (review 3.15 C-16: -Clean deleted build/ and .pycauset/ wherever it was started).
+# directory (a -Clean run from another directory would delete that directory's build/ and .pycauset/).
 function Remove-LocalBuildArtifacts {
     $paths = @('dist', '_skbuild') + @(Get-ChildItem -Directory -Path 'build' -Filter 'cp*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     foreach ($p in $paths) {

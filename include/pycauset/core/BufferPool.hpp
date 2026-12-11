@@ -32,9 +32,8 @@ size_t pool_capacity(size_t bytes);
 // The most bytes the pool keeps (default 256 MiB); setting a smaller limit frees blocks at once.
 void set_pool_limit(size_t bytes);
 size_t pool_limit();
-// Bytes currently held, and frees them all.
+// Bytes currently held.
 size_t pool_held();
-void pool_clear();
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
 // from the pool and back to it: not initialized, T a plain value type. The C library's heap is

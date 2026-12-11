@@ -1,6 +1,6 @@
 #pragma once
-// Write-behind for storage written through a file mapping (maintainer, 2026-12-03: a result
-// larger than RAM froze the whole machine for minutes).
+// Write-behind for storage written through a file mapping (a result larger than RAM
+// froze the whole machine for minutes without it).
 //
 // Pages a kernel writes into a memory-mapped result stay in the process's memory until the
 // operating system evicts them, and evicting a written page means writing it to disk first.
@@ -86,8 +86,7 @@ void set_write_budget_override(uint64_t bytes);
 // memory now, in large requests, so a kernel scanning rows in order finds them resident
 // instead of faulting them in a page at a time (out of core, page faults kept the disk "100%
 // busy" at a third of its bandwidth). A hint that never changes a value; on Windows it blocks
-// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan, session
-// 13), which is one reason the long scans read explicitly (core/RangeReader.hpp).
+// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/RangeReader.hpp).
 void read_ahead(const void* p, size_t bytes);
 // The bytes from `base` (a registered view's start) the write-behind keeps resident: its `keep`,
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.

@@ -126,10 +126,6 @@ MemoryGovernor::MemoryGovernor() {
     uint64_t ten_percent = cached_total_ram_ / 10;
     uint64_t two_gb = 2ULL * 1024 * 1024 * 1024;
     safety_margin_ = std::min(ten_percent, two_gb);
-
-    // Default pinned memory limit:
-    // min(SystemRAM * 0.5, FreeRAM * 0.8, 8GB)
-    max_pinned_memory_ = compute_dynamic_pinning_budget();
 }
 
 MemoryGovernor::~MemoryGovernor() {
@@ -185,7 +181,7 @@ void MemoryGovernor::refresh_system_stats() const {
 #else
     // Linux: sysinfo().freeram reports MemFree, which excludes reclaimable page
     // cache and reads artificially low right after a build (most RAM sits in
-    // cache), causing can_fit_in_ram()/request_ram() to wrongly route small and
+    // cache), causing can_fit_in_ram() to wrongly route small and
     // bit-matrix operations to disk/streaming. Use MemAvailable from
     // /proc/meminfo (the kernel's "memory available without swapping" estimate)
     // instead. Fall back to sysinfo() if /proc/meminfo is unavailable.
@@ -275,7 +271,7 @@ void MemoryGovernor::set_pressure_override(int level) {
     if (level >= 0) last_level_.store(std::min(level, 2), std::memory_order_relaxed);
 }
 
-PressureReading MemoryGovernor::read_pressure() {
+PressureReading MemoryGovernor::read_pressure() const {
     PressureState& st = pressure_state();
     std::lock_guard<std::mutex> lk(st.m);
     const auto now = std::chrono::steady_clock::now();
@@ -390,12 +386,6 @@ void MemoryGovernor::set_safety_margin(uint64_t bytes) {
     safety_margin_ = bytes;
 }
 
-void MemoryGovernor::reset_for_testing() {
-    pinned_memory_usage_ = 0;
-    pinning_budget_override_ = false;
-    // Not the safety margin or the cached stats: they are system dependent.
-}
-
 bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
     refresh_system_stats();
     const uint64_t available = cached_available_ram_;
@@ -403,7 +393,7 @@ bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
     // The OS's pressure (MEMORY_SAFETY.md 3.6): while memory is getting short a new object needs
     // twice the margin above it; while it is short only objects up to 64 MB go to RAM (a file's
     // pages are the OS's to reclaim, private memory is not). A reading at most 50 ms old.
-    switch (const_cast<MemoryGovernor*>(this)->read_pressure().level) {
+    switch (read_pressure().level) {
         case MemoryPressure::high:
             return size_bytes <= (uint64_t{64} << 20) && available > size_bytes + margin;
         case MemoryPressure::rising:
@@ -411,72 +401,6 @@ bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
         default:
             return available > size_bytes + margin;
     }
-}
-
-bool MemoryGovernor::try_pin_memory(size_t size_bytes) {
-    // We use a CAS loop or just atomic operations since we only care about the total
-    uint64_t current = pinned_memory_usage_.load();
-    while (true) {
-        if (current + size_bytes > max_pinned_memory_) {
-            return false;
-        }
-        if (pinned_memory_usage_.compare_exchange_weak(current, current + size_bytes)) {
-            return true;
-        }
-        // If CAS failed, 'current' is updated to the new value, loop again
-    }
-}
-
-void MemoryGovernor::unpin_memory(size_t size_bytes) {
-    pinned_memory_usage_ -= size_bytes;
-    // Sanity check (underflow protection)
-    if (pinned_memory_usage_ > max_pinned_memory_ * 2) { // Wrapped around
-        pinned_memory_usage_ = 0; 
-    }
-}
-
-uint64_t MemoryGovernor::get_pinned_memory_usage() const {
-    return pinned_memory_usage_;
-}
-
-uint64_t MemoryGovernor::get_max_pinned_memory() const {
-    return max_pinned_memory_;
-}
-
-void MemoryGovernor::set_max_pinned_memory(uint64_t bytes) {
-    max_pinned_memory_ = bytes;
-}
-
-void MemoryGovernor::set_pinning_budget_override(uint64_t bytes) {
-    max_pinned_memory_ = bytes;
-    pinning_budget_override_ = true;
-}
-
-void MemoryGovernor::clear_pinning_budget_override() {
-    pinning_budget_override_ = false;
-}
-
-bool MemoryGovernor::has_pinning_budget_override() const {
-    return pinning_budget_override_.load();
-}
-
-uint64_t MemoryGovernor::compute_dynamic_pinning_budget() const {
-    refresh_system_stats();
-
-    uint64_t total = cached_total_ram_.load();
-    uint64_t available = cached_available_ram_.load();
-    if (total == 0 || available == 0) return 0;
-
-    uint64_t half_total = total / 2;
-    uint64_t eighty_percent_free = (available * 8) / 10;
-    uint64_t eight_gb = 8ULL * 1024 * 1024 * 1024;
-
-    return std::min({half_total, eighty_percent_free, eight_gb});
-}
-
-void MemoryGovernor::apply_dynamic_pinning_budget() {
-    if (pinning_budget_override_.load()) return;
-    max_pinned_memory_ = compute_dynamic_pinning_budget();
 }
 
 } // namespace core

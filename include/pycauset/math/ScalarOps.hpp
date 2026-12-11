@@ -79,9 +79,9 @@ bool is_plain(const MatrixBase& a);
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
 
 // Whether a's values under its view are rounded products: half or single storage with a factor
-// other than +-1 (ViewValue.hpp's round_to_storage, VERIFY 38). A kernel that applies the factor
+// other than +-1 (ViewValue.hpp's round_to_storage). A kernel that applies the factor
 // to a whole result (a norm's |k|, a BLAS alpha) reads such a view written out instead
-// (VERIFY 109 / 120: norm(2.5 * X) of float32 used the unrounded products).
+// (else norm(2.5 * X) of float32 would use the unrounded products).
 bool view_rounds_values(const MatrixBase& a);
 
 

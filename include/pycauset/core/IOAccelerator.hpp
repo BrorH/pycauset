@@ -4,18 +4,16 @@
 #include <vector>
 #include <future>
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 
 namespace pycauset {
 namespace core {
 
 /**
- * @brief Handles OS-specific I/O optimization hints and async operations.
- * 
+ * @brief Handles OS-specific I/O optimization hints.
+ *
  * This component is responsible for:
  * 1. Prefetching data into RAM before it is needed (hiding latency).
  * 2. Advising the OS to discard data we are done with (preventing thrashing).
- * 3. Managing background flush operations.
  */
 class IOAccelerator {
 public:
@@ -40,19 +38,12 @@ public:
      */
     void discard(size_t offset, size_t size);
 
-    /**
-     * @brief Processes a high-level memory access hint.
-     * Translates the hint into specific prefetch/discard commands.
-     */
-    void process_hint(const MemoryHint& hint);
-
 private:
     MemoryMapper* mapper_;
     
     // Platform-specific implementation for scatter-gather prefetch
     void prefetch_impl(void* addr, size_t len);
     void discard_impl(void* addr, size_t len);
-    void prefetch_ranges_impl(const std::vector<std::pair<void*, size_t>>& ranges);
 };
 
 } // namespace core

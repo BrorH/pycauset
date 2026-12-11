@@ -19,7 +19,7 @@ native = pc._native
 
 class _NoRam:
     """Context manager: inside it, nothing fits in RAM. The threshold too: an object below 1 MiB
-    stays in RAM whatever the reserve (VERIFY 156)."""
+    stays in RAM whatever the reserve."""
 
     def __enter__(self):
         self.previous = native._get_ram_safety_margin()

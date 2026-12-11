@@ -26,8 +26,8 @@ def as_count(x: Any, what: str) -> int:
 
 
 def dimension(n: int) -> int:
-    """A size the engine can hold (a signed 64-bit count): NumPy's ValueError above it, where the
-    engine's binding raised a raw "incompatible function arguments" (VERIFY 149). Negative
+    """A size the engine can hold (a signed 64-bit count): NumPy's ValueError above it, not the
+    binding's raw "incompatible function arguments". Negative
     sizes are left to the engine's own ValueError."""
     if n >= 2**63:
         raise ValueError("Maximum allowed dimension exceeded")

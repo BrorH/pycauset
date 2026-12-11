@@ -42,9 +42,8 @@ bool is_transpose_pair(const MatrixBase& a, const MatrixBase& b) {
 // (complex inf - inf was packed with a 0 diagonal where NumPy has nan).
 bool diagonal_is_finite(const MatrixBase& a) {
     const DataType dt = a.get_data_type();
-    const bool complex_dt = dt == DataType::COMPLEX_FLOAT16 || dt == DataType::COMPLEX_FLOAT32 ||
-                            dt == DataType::COMPLEX_FLOAT64;
-    if (!complex_dt && dt != DataType::FLOAT16 && dt != DataType::FLOAT32 && dt != DataType::FLOAT64) return true;
+    const bool complex_dt = is_complex_dtype(dt);
+    if (!complex_dt && !is_real_float_dtype(dt)) return true;
     for (uint64_t i = 0; i < a.rows(); ++i) {
         if (complex_dt) {
             const std::complex<double> z = a.get_element_as_complex(i, i);
@@ -76,9 +75,9 @@ bool is_upper(const MatrixBase& m) {
 }
 // Whether m's diagonal is not a structural zero: a triangle without its diagonal and an
 // antisymmetric matrix have structural zeros there; every other class holds values (a symmetric
-// closure C + C^T stores no diagonal but its 0s there are values: (C + C^T) * T was a strict
-// triangle, 0 where NumPy's 0 * inf is nan; VERIFY 214). (Symmetric classes derive from the
-// packed triangle, so its has_diagonal is asked of triangles only.)
+// closure C + C^T stores no diagonal but its 0s there are values: (C + C^T) * T must give
+// 0 * inf = nan there). (Symmetric classes derive from the packed triangle, so its
+// has_diagonal is asked of triangles only.)
 bool stores_diagonal(const MatrixBase& m) {
     if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
     if (m.get_structure() != Structure::TRIANGULAR) return true;
@@ -100,7 +99,7 @@ ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; 
 // The packed kernel also reads views of float / complex storage element by
 // element (a finite factor, conjugation; no window, not transposed: CpuElementwiseKernels'
 // `stored_view`, the same conditions): a Hermitian kind times a real factor, or conjugated, is
-// still that kind (its class carries real factors only). H * 2.5 + H * 2.5 was dense.
+// still that kind (its class carries real factors only).
 bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
     if (m.get_structure() != t || m.get_data_type() != dt) return false;
     if (is_plain(m)) return true;
@@ -130,9 +129,8 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     // (CpuElementwiseKernels' packed_complex16), so a structure is kept only when both operands
     // are that structure in one packed layout (the same class and triangle; read as stored, or a
     // view of a finite factor / conjugation, not transposed except symmetric / diagonal, not an
-    // antisymmetric view: the kernel's stored_view) and the rules below would keep it. X + Y of
-    // two complex32 symmetric matrices was dense, through the general kernel (5 ms at n = 1024,
-    // NumPy's complex64 1.0).
+    // antisymmetric view: the kernel's stored_view) and the rules below would keep it. The packed kernel beats the general one
+    // (X + Y of two complex32 symmetric matrices at n = 1024: 5 ms through the general kernel).
     if (dt == DataType::COMPLEX_FLOAT16) {
         const Structure t = a.get_structure();
         if (b.get_structure() != t || a.get_data_type() != dt || b.get_data_type() != dt || !is_offered(t, dt)) return {};
@@ -202,16 +200,14 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
         // The element-wise product of Hermitian matrices is Hermitian (conj(x) conj(y) = conj(xy)),
         // of skew-Hermitian ones too ((-conj x)(-conj y)), and a Hermitian times a skew-Hermitian
         // one is skew-Hermitian (the packed kernel writes either class from the stored triangles).
-        // S1 * S2 was dense, every element through the row reader (complex64 at n = 1024 3.1 ms,
-        // NumPy 0.92).
         constexpr Structure H = Structure::HERMITIAN, SH = Structure::SKEW_HERMITIAN;
         if (packed_same(a, b, H, dt) || packed_same(a, b, SH, dt)) return of(H, dt);
         if (packed_pair(a, H, b, SH, dt) || packed_pair(a, SH, b, H, dt)) return of(SH, dt);
         return {};
     }
     // Division of symmetric by symmetric is symmetric: the same quotient below the diagonal (0 / 0
-    // = nan where both are zero too). Real dtypes (the symmetric-rows kernel). Dense before: twice
-    // the work, the lower triangle gathered (X / Y of int8 closures at n = 1024 5.6 ms, NumPy 1.2).
+    // = nan where both are zero too). Real dtypes (the symmetric-rows kernel). Dense storage would do twice
+    // the work and gather the lower triangle.
     // Not antisymmetric by antisymmetric: (-a) / 0 is -(a / 0) where the zero
     // has no sign to flip (integers, NumPy's +0.0 of k - k.T).
     if (op == BinaryOp::Divide && !is_complex_dtype(dt) && is_symmetric_like(a) && is_symmetric_like(b) &&

@@ -45,7 +45,7 @@ namespace pycauset::cpu_detail {
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
-    // dense solver is exact and needs less (eigvals_arnoldi takes it there).
+    // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
     // A dense LAPACK call works in RAM: its operand copied whole, and its workspace (`bytes` in
@@ -234,8 +234,7 @@ namespace pycauset::cpu_detail {
             const std::complex<double> s = r.scaled ? r.scalar : std::complex<double>(1.0, 0.0);
             if constexpr (std::is_same_v<U, pycauset::complex_half>) {
                 // Contiguous complex32: the halves converted a span at a time (F16C where present),
-                // then the view rule on the same values (a conversion per element was most of
-                // X.conj() + Y.conj()).
+                // then the view rule on the same values (a conversion per element is far slower).
                 if (sj == 1) {
                     constexpr uint64_t kChunk = 128;
                     float f[2 * kChunk];

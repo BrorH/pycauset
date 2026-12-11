@@ -5,8 +5,6 @@
 //   normaliser: bool result -> plain DenseMatrix<bool> operands (write_out otherwise);
 //               integer result -> DenseMatrix<r> operands (convert, the shared typed reader)
 //   kernels:    words of packed bits (64 elements per operation); one flat loop per integer T
-// Before: only dense bool matrices had & | ^ (every integer dtype and every structure raised),
-// and ~ went through per-class methods.
 #include <array>
 #include "pycauset/math/Bitwise.hpp"
 
@@ -309,6 +307,7 @@ static std::unique_ptr<MatrixBase> bitwise_packed(const MatrixBase& a, const Mat
     auto is_signed = [](DataType d) {
         return d == DataType::INT8 || d == DataType::INT16 || d == DataType::INT32 || d == DataType::INT64;
     };
+    // Signed with uint64: left to bitwise_dense, which raises NumPy's TypeError.
     if ((da == DataType::UINT64 && is_signed(db)) || (db == DataType::UINT64 && is_signed(da))) return nullptr;
     const DataType r = bits ? DataType::BIT : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
     const auto rs = bitwise_structure(a, b, op, r);
@@ -496,8 +495,8 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
     // Signed with uint64: no integer dtype holds both (NumPy's TypeError), before any broadcast
-    // (the broadcast operand was cast to their float64 promotion: RuntimeError "not an integer
-    // dtype", VERIFY 130).
+    // (the broadcast operand would be cast to their float64 promotion: RuntimeError "not an
+    // integer dtype").
     if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da)))
         throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " +
                           dtype_name(db));
@@ -564,14 +563,6 @@ static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const Matr
         return out;
     }
 
-    // Signed with uint64: no integer dtype holds both (NumPy raises TypeError here too).
-    auto is_signed = [](DataType d) {
-        return d == DataType::INT8 || d == DataType::INT16 || d == DataType::INT32 || d == DataType::INT64;
-    };
-    if ((da == DataType::UINT64 && is_signed(db)) || (db == DataType::UINT64 && is_signed(da))) {
-        throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " +
-                                dtype_name(db));
-    }
     const DataType r = promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
     return visit_dtype(r, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;

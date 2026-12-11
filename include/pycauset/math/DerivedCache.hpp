@@ -1,6 +1,6 @@
 #pragma once
 
-// Derived-value cache (review/features/DERIVED_CACHE.md, steps D.1-D.4): scalar results of
+// Derived-value cache: scalar results of
 // whole-matrix computations (determinant, slogdet, trace, sum, norms, rank) are kept on the
 // matrix's storage and dropped the moment the storage can change (MemoryMapper::bump_version,
 // called by PersistentObject::ensure_unique before every write).

@@ -150,33 +150,23 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             base_a.set(0, 0, 1.0 + 1.0j)
             base_b.set(0, 0, 2.0)
 
-            try:
-                _ = pycauset.matmul(base_a, base_a)
-            except Exception as exc:
-                self.skipTest(f"Complex matmul not supported in current build: {exc}")
+            _ = pycauset.matmul(base_a, base_a)
 
             inner = BlockMatrix([[base_a, base_b], [base_b, base_a]])
             outer = BlockMatrix([[inner]])
 
             out = outer @ outer
-            try:
-                val = out.get(0, 0)
-            except Exception as exc:
-                self.skipTest(f"Complex block matmul not supported in current build: {exc}")
+            val = out.get(0, 0)
 
             expected_val = (1.0 + 1.0j) * (1.0 + 1.0j) + 2.0 * 2.0  # (1+i)^2 + 4 = 4 + 2i
             self.assertAlmostEqual(val.real, expected_val.real, places=6)
             self.assertAlmostEqual(val.imag, expected_val.imag, places=6)
 
-            # Persistence of complex block outputs may be backend-limited; skip if unsupported.
             path = Path(tmpdir.name) / "nested_complex.pycauset"
-            try:
-                pycauset.save(out, path)
-                loaded = pycauset.load(path)
-                self.assertEqual(loaded.shape, out.shape)
-                self.assertAlmostEqual(loaded.get(0, 0), out.get(0, 0))
-            except Exception as exc:
-                self.skipTest(f"Complex block persistence not supported in current build: {exc}")
+            pycauset.save(out, path)
+            loaded = pycauset.load(path)
+            self.assertEqual(loaded.shape, out.shape)
+            self.assertAlmostEqual(loaded.get(0, 0), out.get(0, 0))
         finally:
             if tmpdir is not None:
                 tmpdir.cleanup()

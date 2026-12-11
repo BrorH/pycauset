@@ -187,12 +187,6 @@ std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::bitwise_not(const std::str
     return result;
 }
 
-std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::random(uint64_t n, double density,
-                                            const std::string& backing_file,
-                                            std::optional<uint64_t> seed) {
-    return random(n, n, density, backing_file, seed);
-}
-
 std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::random(uint64_t rows, uint64_t cols, double density,
                                             const std::string& backing_file,
                                             std::optional<uint64_t> seed) {

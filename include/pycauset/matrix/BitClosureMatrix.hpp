@@ -2,14 +2,14 @@
 #include <algorithm>
 #include <bit>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
-// triangular) matrix C, read straight from C's bits: LAZY.md L2b.
+// triangular) matrix C, read straight from C's bits.
 //
 // The comparability matrix and the Pauli-Jordan-like C - C^T are the central objects of a
-// causal set. Written out they take n^2/2 int8 elements (L2a); this view keeps the n^2/2
+// causal set. Written out they take n^2/2 int8 elements; this view keeps the n^2/2
 // *bits* of C (32x less) and computes elements on read. Matrix-vector products use the bits
 // directly (two triangular passes), so iterative eigensolvers never materialize anything.
 //
-// Contract (LAZY.md section 2): indistinguishable from the eager result except for speed and
+// Contract: indistinguishable from the eager result except for speed and
 // memory. Structure symmetric/antisymmetric, value semantics (shares C's storage
 // copy-on-write; later writes to C don't leak in), and writable: the first write (or an
 // operation without a closure-aware path) materializes the packed result in place, so the
@@ -19,7 +19,7 @@
 // (the value-bounds dtype of 0 / 1 sums; int16 / int32 when an integer
 // factor widens one, `widen`), and
 // float64, the result of a real scalar times or divided by a closure (0.5 * (C - C.T), the 2D
-// Pauli-Jordan function; it was written out as n^2/2 float64). A closure's stored region (the
+// Pauli-Jordan function, which stays a closure instead of being written out as n^2/2 float64). A closure's stored region (the
 // upper triangle, with the diagonal for the symmetric kind) holds one of two values, `one`
 // where C's bit is set and `zero` where it is clear: exactly what the eager packed result
 // stores, so its elements (signed zeros, inf and nan included) are the eager ones. The lower
@@ -69,15 +69,13 @@ inline uint64_t bits_to_bytes(uint64_t b) {
 }
 
 // dst[b] = tab[bit b of w] for b < nb: a table index, not a branch (random bits mispredicted
-// half the time; packing C + C.T at n = 1024 was 1 ms of a 1.6 ms (C + C.T) * 2.5 with laziness
-// off).
+// half the time).
 template <typename T>
 inline void spread_bits(const uint64_t* w, uint64_t nb, const T (&tab)[2], T* dst) {
     uint64_t q = 0;
     if constexpr (sizeof(T) == 1) {
         // One-byte cells eight at a time: tab[0] in every lane, xor'd with (tab[0] ^ tab[1]) in
-        // the lanes whose bit is set (per cell, a shift, a mask and a table load: ~X of an int8
-        // closure at n = 1024 0.16 ms, NumPy's bool not 0.05).
+        // the lanes whose bit is set (per cell, a shift, a mask and a table load, is slower).
         static_assert(std::endian::native == std::endian::little, "lane j is byte j in memory");
         uint8_t t0, t1;
         std::memcpy(&t0, &tab[0], 1);
@@ -168,7 +166,7 @@ public:
     }
 
     // Typed get follows the codebase convention: the stored value WITHOUT the view factor
-    // (callers apply it, see element_get / exact_int_reader). Use value() for the logical one.
+    // (callers apply it with view_value). Use value() for the logical one.
     T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         return base_get(i, j);
@@ -223,8 +221,8 @@ public:
         }
     }
 
-    // Integer cells: an integer view factor is an O(1) view (int_scale_view); other factors change the
-    // dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
+    // Integer cells: an integer view factor is an O(1) view (the factor composes into the view); other
+    // factors change the dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
         if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(s);
         else return materialized_copy()->multiply_scalar(s, f);
@@ -268,7 +266,7 @@ private:
 
     // The packed form from the bits, a stored row at a time: two cell values and the diagonal
     // written straight into each row (set() per element, with its bounds, diagonal and
-    // copy-on-write checks, took 8 ms at n = 1024). `logical`: the view
+    // copy-on-write checks, is slower). `logical`: the view
     // factor applied (the eager result), otherwise the stored values.
     std::unique_ptr<SymmetricMatrix<T>> packed(bool logical) const {
         const uint64_t n = rows();
@@ -285,7 +283,7 @@ private:
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (row i holds n - i values: equal work per
-        // chunk). Serial, C + C.T written out took 107 ms at n = 4000.
+        // chunk). Parallel, as a serial pass over n^2 / 2 cells is slow.
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // row[j - i] is (i, j)
@@ -305,8 +303,8 @@ private:
 };
 
 // k * C or C / k for a bit triangular matrix C (a causal matrix), int8 / int16 / int32 (the
-// value-bounds dtype of k) or float64 (LAZY.md L1
-// cast views): computed from C's bits, 1/32 or 1/64 of the memory of the
+// value-bounds dtype of k) or float64
+// (cast views): computed from C's bits, 1/32 or 1/64 of the memory of the
 // packed result. 0.5 * C is the 2D retarded propagator, a * L (L the link matrix) the 4D one.
 // A diagonal shift of a strict C (C + I, I - C, C - 2I) has a third value, `diag`,
 // on the diagonal.
@@ -397,7 +395,7 @@ public:
         return out;
     }
 
-    // Integer cells: an integer factor is an O(1) view (int_scale_view); others change the dtype.
+    // Integer cells: an integer factor is an O(1) view (the factor composes into the view); others change the dtype.
     // float64: O(1), the factor composes as TriangularMatrix's.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
         if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
@@ -448,8 +446,7 @@ private:
         const T vd = diag_ ? val(*diag_) : T(0);
         char* base = reinterpret_cast<char*>(m->data());
         const auto* words = reinterpret_cast<const char*>(bits_->data());
-        // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk; serial, 0.5 * C at
-        // n = 1024 took 3.2 ms to pack).
+        // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk).
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
             T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // from column has_diagonal_ ? i : i + 1

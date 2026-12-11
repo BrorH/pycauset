@@ -1,4 +1,4 @@
-"""The structure x dtype catalogue (review N.5; include/pycauset/core/DTypeDispatch.hpp).
+"""The structure x dtype catalogue (include/pycauset/core/DTypeDispatch.hpp).
 
 Values of every operation on every type are the atlas's job (tests/atlas). This file pins what
 exists: which (structure, dtype) pairs construct, that each saves and loads as itself, and

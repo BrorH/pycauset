@@ -71,7 +71,7 @@ def test_view_operand_matches_numpy_exactly(dtype, view, op, fns, rng):
     with np.errstate(over="ignore"):
         expected = OPS[op](ref_a, y_np)
     if expected.dtype.kind in "iu":
-        # Integers: exact, the dtype by the value bounds (PLAN F1.4a: no wrapping; past 64 bits
+        # Integers: exact, the dtype by the value bounds (no wrapping; past 64 bits
         # OverflowError).
         want_dt, exact = value_bounds.expected(op, str(expected.dtype), ref_a, y_np, dtype, dtype)
         if exact is None:

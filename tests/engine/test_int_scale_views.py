@@ -2,7 +2,7 @@
 
 `k * A` on an integer matrix may be an O(1) view (factor stored, storage shared). The failure
 this guards against is F-001: readers that ignore the factor. Each consumer below is compared
-with the exact computation. Integer arithmetic does not wrap (value bounds, PLAN F1.4a): `k * A`
+with the exact computation. Integer arithmetic does not wrap (value bounds): `k * A`
 whose values leave A's dtype is the view over a widened copy, and every result's dtype is the
 bounds-chosen one (tests/value_bounds.py).
 """
@@ -78,7 +78,7 @@ def test_scaled_integer_matrix_consumers(dtype, k, consumer, rng):
     assert ref is not None and m.dtype == dt
     pc_fn, np_fn = CONSUMERS[consumer]
     expected = np_fn(ref, dt)
-    got = pc_fn(m)  # (M @ v is matmul: a result past m's dtype widens, PLAN F1.4c)
+    got = pc_fn(m)  # (M @ v is matmul: a result past m's dtype widens)
     np.testing.assert_array_equal(np.asarray(got).astype(object), expected)
 
 

@@ -8,6 +8,9 @@
 //               (complex64 as itself: the kernel widens each value)
 //   kernel:     one templated loop over the (row-broadcast) result, comparing exactly; against a
 //               1 x 1 operand the matrix is read in its own dtype (compare_scalar)
+// The kernels see fast-tier dtypes plus uint64: compare() converts every other storage-tier operand
+// (unsigned up to 32 bits, float16, complex32) to its compute dtype first, except a uint64 holding
+// values from 2^63.
 // Internal to src/math: the kernels, compiled once per kind of right-hand side (ComparePair.cpp:
 // two matrices; CompareScalar.cpp: a float or complex 1 x 1 operand; CompareScalarInt.cpp: an
 // integer one; split for compile memory). Each defines `kCompareUnit` and `kScalarUnit` before
@@ -861,7 +864,7 @@ static bool widens_exactly(DataType from, DataType to) {
     return false;
 }
 
-// The comparison entry's normaliser (N.1b step 2): operands of the full shape are brought to forms
+// The comparison entry's normaliser: operands of the full shape are brought to forms
 // the kernels read in bulk (a view over causal bits packed: read through the view, X < Y of two
 // C + C.T closures took 8.9 ms at n = 2000, NumPy 1.9), and of two dtypes where one holds the
 // other the narrower is converted, keeping its structure (int32 < float64 converted both to the
@@ -905,7 +908,7 @@ static void sym_pair_upper_row(const SymmetricMatrix<T>& sa, const SymmetricMatr
     const T* yr = reinterpret_cast<const T*>(bb + sb.get_row_offset(i));
     auto bit = [&](uint64_t j) {
         if (diag >= 0 && j == i) return diag == 1;
-        // Each value the view's (ViewValue.hpp): a float32 product rounded to float32 (VERIFY 211).
+        // Each value the view's (ViewValue.hpp): a float32 product rounded to float32.
         if (scaled) return cmp<P>(view_value(xr[j - i], fa, false).real(), view_value(yr[j - i], fb, false).real());
         return cmp<P>(xr[j - i], yr[j - i]);
     };
@@ -994,8 +997,7 @@ static std::unique_ptr<MatrixBase> compare_symmetric_pair(const MatrixBase& a, c
 // symmetric, and above the diagonal each pair of cells is one of four, picked by the two bits; a
 // result word is (t00 & ~x & ~y) | (t01 & ~x & y) | (t10 & x & ~y) | (t11 & x & y) of the two
 // bit words (each t all ones or none), the diagonal op(zero, zero), the lower triangle the upper's
-// transpose. Packing both first cost two n^2 passes (X == Y 8.3 ms at n = 2000, NumPy 1.7; session
-// 11). Null outside that (C - C^T: its lower cells are the mirror, not the transpose).
+// transpose. Packing both first would cost two n^2 passes. Null outside that (C - C^T: its lower cells are the mirror, not the transpose).
 template <bool Unit>
 static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     if constexpr (Unit) {
@@ -1067,11 +1069,11 @@ static std::unique_ptr<MatrixBase> compare_closure_pair(const MatrixBase& a, con
 
 // Two diagonal-class operands (diagonal, identity) of one square shape: every cell off the
 // diagonal is op(zero_a, zero_b) of the two logical zeros, the diagonal elementwise; both read
-// through the typed readers (the general kernel's element rules). The general kernel wrote both
-// out as n x n 64-bit matrices: I == I uint8 at n = 1024 1.9 ms, NumPy 0.11.
-// Not uint64 (no typed reader holds its values), and finite factors only: the row reader reads a
-// structural zero of an infinite view as 0 (User Guide: structural zeros), the general kernel's
-// conversion as 0 * inf = nan (review NEXT §6: the two disagree; this rule does not decide it).
+// through the typed readers (the general kernel's element rules). The general kernel writes both
+// out as n x n 64-bit matrices, far slower for a large shape.
+// Not uint64 (no typed reader holds its values), and finite factors only: an operand with an
+// infinite factor goes the general way (a structural zero of an infinite view is 0, as in
+// ViewValue.hpp, which the general kernel's conversion would read as 0 * inf = nan).
 // (A function template per wide-type pair, not lambdas nested in the dtype visits: MSVC and
 // Clang resolved the inner one's types from another instantiation; CLAUDE.md. Static, as every
 // function here: each unit compiles this header with its own settings (kScalarUnit,
@@ -1145,8 +1147,8 @@ static std::unique_ptr<MatrixBase> compare_diagonal_pair(const MatrixBase& a, co
 // Two row-readable operands of the result's shape, of any dtypes the typed row reader holds
 // (not uint64), finite factors: tiles of rows of each read in the wide type (int64, float64 or
 // complex128: the general kernel's values, ViewRead's element rules) and compared per tile. The
-// general kernel wrote both operands out whole first: complex32 triangle == triangle at n = 1024
-// 25 ms, NumPy's complex64 1.8. Tiles of at most 4K elements (heap buffers).
+// general kernel writes both operands out whole first, which is far slower for a large
+// triangle. Tiles of at most 4K elements (heap buffers).
 template <typename X, typename Y>
 static bool compare_wide_tiles_t(const MatrixBase& a, const MatrixBase& b, CompareOp op, DenseMatrix<bool>& out) {
     const uint64_t rows = out.rows(), cols = out.cols();

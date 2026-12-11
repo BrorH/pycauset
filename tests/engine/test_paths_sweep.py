@@ -1,4 +1,4 @@
-"""Differential sweep of the bulk paths (review N.1b, session 11) against NumPy: random operands
+"""Differential sweep of the bulk paths against NumPy: random operands
 (dense, triangular, symmetric, antisymmetric, diagonal, causal matrices, C +- C.T closures, cast
 views, bool symmetric; plain, transposed, scaled, negated) through comparisons, + - *, scalar ops,
 extremes, slices and copies; every answer is NumPy's on the exported operands. It found the

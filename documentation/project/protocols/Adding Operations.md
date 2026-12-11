@@ -139,7 +139,7 @@ holds a `core::OperationName` for the call.
 | Paths | `python -m tests.atlas.report` | ○ generic only where a finding explains it |
 | Speed | `python -m tests.atlas.timing <op>` | the operation's median over its fast-tier cells ≥ 0.9× NumPy, and no fast-tier cell below 0.5× outside the written exceptions (`GATE_EXCEPTIONS`; the report's gate section says PASS or FAIL) |
 | Suites | `pytest` (testpaths: engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
-| Regressions | `tests/engine/test_regressions.py` | one `test_F<id>_...` per bug fixed |
+| Regressions | `tests/engine/test_regressions.py` | a test per bug fixed, grouped by subject; an F-id in its name where the bug has one |
 
 Commit the regenerated `review/atlas/ATLAS.md`, `atlas.json.gz` and `TIMING.md` with the op.
 

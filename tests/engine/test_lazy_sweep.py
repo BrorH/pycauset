@@ -1,4 +1,4 @@
-"""The lazy contract on random expressions (review session 10). Expressions of depth 1-3 over a
+"""The lazy contract on random expressions. Expressions of depth 1-3 over a
 causal, an int32, a float triangular, a float symmetric, an int32 diagonal and a complex matrix,
 with scalar factors, divisions, transposes, negation, identity shifts, conjugation and the four
 binary operators, including two views of one result (`x op f(x)`). Each is evaluated lazily and

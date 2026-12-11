@@ -37,7 +37,7 @@ class PyCausetOverflowRiskWarning(PyCausetWarning):
 
 
 class PyCausetPerformanceWarning(PyCausetWarning):
-    """Warnings about likely performance pitfalls (e.g., slow fallbacks)."""
+    """Warnings about likely performance pitfalls (e.g., a result that is large to compute or export)."""
 
 
 class PyCausetStorageWarning(PyCausetWarning):

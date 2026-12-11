@@ -1,6 +1,6 @@
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
-#include "pycauset/math/Eigen.hpp"
+#include "pycauset/math/Determinant.hpp"
 
 #include <cmath>
 #include <vector>
@@ -22,8 +22,6 @@ namespace pycauset {
 //   otherwise:           LU (LuFactor.hpp) in NumPy's LAPACK dtype (float16/float32 in single precision),
 //                        after convert (the shared typed reader) for any other dtype, view or
 //                        structure.
-// Replaces a kernel that read every element through the virtual accessor into a float64 /
-// complex128 buffer (every input was a generic, double-precision path).
 static LuPivots pivots_of(const MatrixBase& a) {
     const uint64_t n = a.rows();
     if (n != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
@@ -56,12 +54,19 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
     // inf, then nan; a complex product with an infinite part is nan at once), or reached 0.
     // The answer may still be finite: sign * exp(sum of logs), as NumPy computes every
     // determinant. Where it is not, this gives +-inf or 0, never nan from the overflow.
+    // An exact zero pivot makes the determinant 0 wherever it sits (inf * 0 is nan in the product,
+    // but NumPy gives 0), unless some pivot is nan, which keeps the product's nan.
+    bool has_zero = false;
+    for (const auto& p : lu.pivots) {
+        if (std::isnan(p.real()) || std::isnan(p.imag())) return det;
+        if (p.real() == 0.0 && p.imag() == 0.0) has_zero = true;
+    }
+    if (has_zero) return {0.0, 0.0};
     std::complex<double> sign = lu.odd_permutation ? -1.0 : 1.0;
     double logabs = 0.0;
     for (const auto& p : lu.pivots) {
         const double a = std::abs(p);
-        if (a == 0.0) return {0.0, 0.0};
-        if (!std::isfinite(a)) return det;  // a nan or inf pivot: the product stands
+        if (!std::isfinite(a)) return det;  // an inf pivot: the product stands
         sign *= p / a;
         logabs += std::log(a);
     }
@@ -71,7 +76,7 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
 
 // The determinant in its LAPACK dtype's range: a single-precision one (float16 / float32,
 // complex_float16 / complex64) is rounded to single precision, as NumPy's float32 det is inf past
-// 3.4e38 and 0 below its smallest (eye(3, float32) * 1e20 gave 1e60, VERIFY 98).
+// 3.4e38 and 0 below its smallest.
 static std::complex<double> in_lapack_precision(const MatrixBase& matrix, std::complex<double> det) {
     const DataType dt = lapack_dtype(matrix.get_data_type(), matrix.get_data_type());
     if (dt != DataType::FLOAT32 && dt != DataType::COMPLEX_FLOAT32) return det;

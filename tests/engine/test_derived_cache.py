@@ -181,7 +181,7 @@ def test_saving_a_window_or_a_scaled_view_keeps_values_right(tmp_path):
 
 
 def test_D2_singular_values_are_cached(m):
-    """PLAN D.2: svdvals (and every compute_uv=False SVD) came from LAPACK on each call."""
+    """Svdvals (and every compute_uv=False SVD) came from LAPACK on each call."""
     mat, a = m
     s1 = pc.svdvals(mat)
     before = _hits()
@@ -201,7 +201,7 @@ def test_D2_singular_values_are_cached(m):
 
 
 def test_D4_inverse_and_eigenvectors_are_cached_while_small(m):
-    """PLAN D.4: the inverse and (values, vectors) of eig / eigh are kept on the storage like the
+    """The inverse and (values, vectors) of eig / eigh are kept on the storage like the
     scalar results, as independent copy-on-write copies, only while small and in RAM (a kept
     result lives as long as its matrix)."""
     mat, a = m
@@ -238,7 +238,7 @@ def test_D4_inverse_and_eigenvectors_are_cached_while_small(m):
 
 
 def test_D4_factorizations_are_cached(m):
-    """PLAN D.4: cholesky, lu, qr and the full svd are kept like the inverse (independent
+    """Cholesky, lu, qr and the full svd are kept like the inverse (independent
     copies; separate entries per qr mode / svd full_matrices)."""
     mat, a = m
     spd = pc.matrix(a @ a.T + 6 * np.eye(a.shape[0]))
@@ -284,7 +284,7 @@ D4_OPS = {
 
 
 def test_D4_matrix_valued_results_are_saved_as_container_sections(tmp_path):
-    """PLAN D.4: eigenvalue vectors, the inverse, eigenvectors and factorizations travel with the
+    """Eigenvalue vectors, the inverse, eigenvectors and factorizations travel with the
     file as payload sections; a loaded matrix serves them from its cache, bit for bit."""
     rng = np.random.default_rng(12)
     a = rng.standard_normal((6, 6)) + 6 * np.eye(6)
@@ -350,7 +350,7 @@ def test_D4_saved_sections_are_never_served_stale(tmp_path):
 
 
 def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
-    # PLAN L4 (maintainer, session 12): a view's quantity comes from another view's cached one
+    # A view's quantity comes from another view's cached one
     # (m = r * op(m0)), within a few roundings of computing it; transposition alone is exact.
     rng = np.random.default_rng(31)
     a = rng.standard_normal((40, 40)) + 4 * np.eye(40)
@@ -368,7 +368,7 @@ def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
     np.testing.assert_array_equal(np.asarray(pc.inv(A.T)), inv.T)
     assert _hits() >= before + 3
     # eigvals is not derived through a transposition of a general matrix: LAPACK orders A.T's
-    # eigenvalues differently (VERIFY 152); A.T's answer is a fresh one.
+    # eigenvalues differently; A.T's answer is a fresh one.
     np.testing.assert_array_equal(np.asarray(pc.eigvals(A.T)), np.asarray(pc.eigvals(pc.matrix(a.T.copy()))))
     assert sorted(np.asarray(pc.eigvals(A.T)), key=lambda x: (x.real, x.imag)) == pytest.approx(
         sorted(ev, key=lambda x: (x.real, x.imag)), rel=1e-10)
@@ -394,7 +394,7 @@ def test_L4_scaled_and_transposed_views_are_derived_from_a_cached_answer():
                                    rtol=1e-10, atol=1e-10)
         np.testing.assert_allclose(np.asarray(pc.svdvals(X)), np.linalg.svd(x, compute_uv=False), rtol=1e-12)
         np.testing.assert_allclose(np.asarray(pc.inv(X)), np.linalg.inv(x), rtol=1e-12, atol=1e-14)
-        # every one derived, none computed, except eigvals through a transposition (VERIFY 152)
+        # every one derived, none computed, except eigvals through a transposition
         assert _hits() >= before + (9 if X.is_transposed() else 10)
         assert complex(pc.determinant(X)) == complex(pc.determinant(X))  # cached: the same bits again
     _ = sl, sv

@@ -47,7 +47,7 @@ extern "C" {
 #undef PYCAUSET_BLAS_IMPORT
 
 // Every call marks its thread busy for its duration, so a fork or the process's exit waits for
-// it before OpenBLAS stops its worker threads (BlasGuard.cpp; VERIFY 220). Not on Windows.
+// it before OpenBLAS stops its worker threads (BlasGuard.cpp). Not on Windows.
 #ifndef _WIN32
 void blas_call_begin();
 void blas_call_end();

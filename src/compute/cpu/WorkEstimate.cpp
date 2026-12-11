@@ -14,10 +14,8 @@ namespace {
 // n^3 of work per (rate x second), measured on the development machine (i9-10850K, 20 threads, a
 // dgemm at 243 GFLOP/s) at the sizes where a call takes seconds (n = 3000-16,000: small calls
 // use the machine worse): the first estimate of each kind, until a call of it has run.
-constexpr std::array<double, static_cast<int>(Work::Count)> kFirstFactor = {
-    0.5,     // Gemm
+constexpr double kFirstFactor[] = {
     1.3,     // Lu (n = 16,000: 13 s)
-    0.3,     // Inverse
     2.0,     // Cholesky (n = 14,000: 4.8 s)
     0.23,    // Qr (9000: 13 s a step)
     0.016,   // SvdValues (5000-6000: 31-56 s)
@@ -29,6 +27,8 @@ constexpr std::array<double, static_cast<int>(Work::Count)> kFirstFactor = {
     0.014,   // Lstsq (9000 x 6000: 95 s)
     0.3,     // Triangular
 };
+static_assert(sizeof(kFirstFactor) / sizeof(double) == static_cast<size_t>(Work::Count),
+              "one first factor per kind of Work, in the enum's order");
 
 // The factors in use: kFirstFactor's until a call of the kind has run (0: not learned yet).
 std::array<std::atomic<double>, static_cast<int>(Work::Count)> g_factor{};

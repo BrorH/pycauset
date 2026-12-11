@@ -14,8 +14,7 @@ class StaleThunkError(RuntimeError):
 def _get_version(obj: Any) -> int | None:
     """The source's version: the storage version of an engine matrix (process-unique, changed
     by every write), or a Python object's own `version`. Native matrices have no `version`
-    attribute, so writes to them went unnoticed and stale results were served and saved
-   ."""
+    attribute, so their storage version is what notices a write."""
     from .. import _native
 
     if isinstance(obj, (_native.MatrixBase, _native.VectorBase)):
@@ -119,8 +118,8 @@ class ThunkBlock:
                 )
 
     def __reduce__(self) -> Any:
-        """Pickling and deep copies: the evaluated block (its closure and lock are not data; a
-        result grid raised `Can't get local object` / `cannot pickle '_thread.lock'`, VERIFY 166)."""
+        """Pickling and deep copies: the evaluated block (its closure and lock are not data, and a
+        result grid would fail to pickle with `Can't get local object` / `cannot pickle '_thread.lock'`)."""
         return (_evaluated, (self.materialize(),))
 
     def materialize(self) -> Any:

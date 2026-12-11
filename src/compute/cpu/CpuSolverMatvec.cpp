@@ -1,6 +1,6 @@
 // CpuSolver: matrix-vector products (dense_gemv, matrix_vector_multiply) and their kernels: the bit
-// kernels, the packed / structured and half-precision ones (split from CpuSolver.cpp for compile
-// memory: the file took 3.3 GB).
+// kernels, the packed / structured and half-precision ones (a separate unit from CpuSolver.cpp
+// to keep the compile memory of each down).
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Int128.hpp"
@@ -17,38 +17,30 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/Nvtx.hpp"
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <bit>
-#include <filesystem>
 #include <vector>
 #include <array>
 #include <cstring>
 #include <atomic>
 #include <optional>
-#include <functional>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include <iostream>
 #include <limits>
-#include <random>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif
@@ -1164,8 +1156,8 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
             if (exact) {
                 bit_times<false>(*b, tr, x.data(), acc.data());
             } else {
-                // Checked int64 sums; a partial sum past int64 does not mean the result is (VERIFY
-                // 65: [0, M, M, -M] gives M), so that product is summed again in 128 bits.
+                // Checked int64 sums; a partial sum past int64 does not mean the result is ([0, M, M, -M]
+                // gives M), so that product is summed again in 128 bits.
                 try {
                     bit_times<true>(*b, tr, x.data(), acc.data());
                 } catch (const std::overflow_error&) {
@@ -1192,7 +1184,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 }
 }  // namespace
 
-// Kernel contracts: (1) a lazy closure C +- C^T over causal bits (LAZY.md L2b), a real factor
+// Kernel contracts: (1) a lazy closure C +- C^T over causal bits, a real factor
 // below 2^30, a real vector, a DenseVector<double> result: a gather and a scatter over the
 // bits, nothing materialized. (2) A bit matrix with a real vector (bit_matvec). (3) A
 // structured float64 / complex128 product (below). Every other matrix-vector product is matmul
@@ -1224,8 +1216,8 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     const CBLAS_ORDER order = (conj && !tr) ? CblasColMajor : CblasRowMajor;
     const CBLAS_TRANSPOSE op = conj ? CblasConjTrans : (tr ? CblasTrans : CblasNoTrans);
     const blas_int rows = (conj && !tr) ? c : r, cols = (conj && !tr) ? r : c;  // of the stored matrix in `order`
-    // The leading dimension is at least 1: a matrix of no columns (lda 0) made OpenBLAS print
-    // "On entry to DGEMV parameter number 6 had an illegal value" (VERIFY 72); y is then 0.
+    // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
+    // "On entry to DGEMV parameter number 6 had an illegal value"; y is then 0.
     const blas_int ld = std::max<blas_int>(c, 1);
     if constexpr (std::is_same_v<T, double>) {
         cblas_dgemv(order, op, rows, cols, alpha.real(), a, ld, x, 1, 0.0, y, 1);
@@ -1618,8 +1610,8 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     }
     // A cast view k * C (either orientation): L * (C x) or L * (C^T x) over the bits, L the
     // value of a set bit, when a clear bit reads 0, plus D x for a diagonal shift D (C + I;
-    // LAZY.md L1 / L2; through the structured block reader it unpacked every bit and ran 14x
-    // slower than the eager packed product).
+    // the structured block reader would unpack every bit, many times slower than the eager
+    // packed product).
     if (auto* out = dynamic_cast<DenseVector<double>*>(&result)) {
         struct Unit { double L, D; const TriangularMatrix<bool>* bits; };
         auto unit = [&]() -> std::optional<Unit> {
@@ -1680,7 +1672,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const uint64_t i0 = blk * kRows, i1 = std::min(rows, i0 + kRows);
             std::vector<W> buf((i1 - i0) * cols);
             if (!read_rows(m, i0, i1, buf.data())) { ok = false; return; }
-            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // VERIFY 72
+            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
             if constexpr (std::is_same_v<W, double>) {
                 cblas_dgemv(CblasRowMajor, CblasNoTrans, r, c, 1.0, buf.data(), ld, x.data(), 1, 0.0, y + i0, 1);
             } else {

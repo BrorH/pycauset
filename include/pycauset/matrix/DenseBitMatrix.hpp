@@ -51,12 +51,6 @@ public:
         set(i, j, value != 0.0);
     }
 
-    // Standard Matrix Multiplication: Result = this * other
-    // Returns a DenseMatrix<int32_t>
-    
-    // Logical AND between two boolean matrices
-    std::unique_ptr<DenseMatrix<bool>> elementwise_multiply(const DenseMatrix<bool>& other, const std::string& result_file) const;
-    
     // Scalar multiplication
     std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& result_file = "") const override;
 
@@ -70,9 +64,6 @@ public:
     // Bitwise inversion (NOT)
     std::unique_ptr<DenseMatrix<bool>> bitwise_not(const std::string& result_file = "") const;
 
-    // Matrix Inversion (Linear Algebra)
-    // Throws exception as boolean matrices are not invertible in the standard sense here.
-
     uint64_t stride_bytes() const { return stride_bytes_; }
 
     // Get the raw data pointer (useful for bulk operations)
@@ -83,10 +74,6 @@ public:
     void fill(bool value);
 
     // Factory method for random matrices
-    static std::unique_ptr<DenseMatrix<bool>> random(uint64_t n, double density,
-                                                const std::string& backing_file = "",
-                                                std::optional<uint64_t> seed = std::nullopt);
-
     static std::unique_ptr<DenseMatrix<bool>> random(uint64_t rows, uint64_t cols, double density,
                                                 const std::string& backing_file = "",
                                                 std::optional<uint64_t> seed = std::nullopt);

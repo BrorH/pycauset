@@ -1,7 +1,16 @@
 # Two dtype tiers (design, session 13)
 
-Maintainer decision, 2026-12-03 (R1.md §2). Status: in progress (session 13): scalar ops and
-element-wise done for the unsigned integers; see "Migration".
+Maintainer decision, 2026-12-03 (R1.md §2). Status: the storage tier is shipped for storage,
+conversions and the fast-tier operations. Migration steps 4 (reductions) and 6 (view readers,
+scalar half paths, F16C kernels) are left for after R1.
+
+Still naming a storage-tier element type in kernels:
+- `half_scalar_dense_t`, `half_scalar_rows_t`, `half_scalar_diag_t` and the half-result branch
+  of `scalar_op_compute_raw` in `src/math/ScalarOps.cpp`;
+- the `float16_t` / `complex_half` branches of the sums, products and min / max in
+  `src/math/Reductions.cpp`;
+- `packed_half_cast` in `src/math/Conversions.cpp`;
+- the half readers in `src/math/ViewReadKernels.hpp` (`halves_to_floats`, the F16C span reads).
 
 ## Why
 A kernel family is a template instantiated per result dtype, and inside it per source dtype

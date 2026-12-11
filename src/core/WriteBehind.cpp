@@ -278,8 +278,7 @@ void run(State& s) {
         // could fill what is left above the reserve, or less than twice the reserve is available,
         // or the OS says it is low). Unwritten data or stalls alone are met by writing: releasing then
         // gained no memory, and the product reading those pages faulted them back from disk,
-        // whose stalls kept the level up (a 1.15 GB file-backed dgemm took 236 s for 17;
-        // round 24, VERIFY 324).
+        // whose stalls kept the level up (a 1.15 GB file-backed dgemm took 236 s for 17).
         if (need) pass_locked(s, rising && short_now, short_now);
         // The pause (MEMORY_SAFETY.md 3.5): writers wait between chunks while memory is short
         // and PyCauset is what grows, for as long as that holds (no time limit: it let a run with

@@ -55,52 +55,6 @@ void IOAccelerator::discard(size_t offset, size_t size) {
     discard_impl(base + offset, actual_size);
 }
 
-void IOAccelerator::process_hint(const MemoryHint& hint) {
-    if (!mapper_) return;
-    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data());
-    if (!base) return;
-    size_t max_size = mapper_->get_data_size();
-
-    if (hint.pattern == AccessPattern::Sequential) {
-        prefetch(hint.start_offset, hint.length);
-    }
-    else if (hint.pattern == AccessPattern::Strided) {
-        if (hint.block_bytes == 0) return;
-        
-        // Calculate number of blocks to fetch
-        // We interpret hint.length as the total bytes of interest (sum of blocks)
-        // or the span? The helper in MemoryHints.hpp sets length=len.
-        // Let's assume length is the total bytes to read (count * block).
-        // If the user passed span, they should have adjusted.
-        // Actually, let's be robust:
-        // If stride > block, we have gaps.
-        // We iterate until we cover 'length' bytes of payload or hit max_size.
-        
-        size_t num_blocks = hint.length / hint.block_bytes;
-        if (num_blocks == 0 && hint.length > 0) num_blocks = 1;
-
-        std::vector<std::pair<void*, size_t>> ranges;
-        const size_t BATCH_SIZE = 256; // Windows limit is usually high, but let's be safe
-        ranges.reserve(BATCH_SIZE);
-        
-        for (size_t i = 0; i < num_blocks; ++i) {
-            size_t offset = hint.start_offset + i * hint.stride_bytes;
-            if (offset >= max_size) break;
-            
-            size_t len = std::min(hint.block_bytes, max_size - offset);
-            ranges.push_back({base + offset, len});
-            
-            if (ranges.size() >= BATCH_SIZE) {
-                prefetch_ranges_impl(ranges);
-                ranges.clear();
-            }
-        }
-        if (!ranges.empty()) {
-            prefetch_ranges_impl(ranges);
-        }
-    }
-}
-
 // --- Platform Specific Implementations ---
 
 #ifdef _WIN32
@@ -133,43 +87,10 @@ void IOAccelerator::prefetch_impl(void* addr, size_t len) {
     }
 }
 
-void IOAccelerator::prefetch_ranges_impl(const std::vector<std::pair<void*, size_t>>& ranges) {
-    if (ranges.empty()) return;
-    
-    static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
-    
-    if (pPrefetch) {
-        std::vector<WIN32_MEMORY_RANGE_ENTRY> entries;
-        entries.reserve(ranges.size());
-        for (const auto& r : ranges) {
-            WIN32_MEMORY_RANGE_ENTRY e;
-            e.VirtualAddress = r.first;
-            e.NumberOfBytes = r.second;
-            entries.push_back(e);
-        }
-        
-        pPrefetch(GetCurrentProcess(), static_cast<ULONG_PTR>(entries.size()), entries.data(), 0);
-    }
-}
-
 void IOAccelerator::discard_impl(void* addr, size_t len) {
-    // Windows Discard Implementation
-    // 1. Flush changes to disk so we don't lose data
-    FlushViewOfFile(addr, len);
-
-    // 2. Offer memory to OS for reclamation
-    // VmOfferPriorityVeryLow (1) allows the OS to discard the pages immediately if needed.
-    // Note: If we access this memory again, we must Reclaim it, or we get garbage/fault.
-    // But discard() implies we are done. If we reload from file later, the OS handles the page fault
-    // by reading from disk (since we flushed).
-    // Wait, OfferVirtualMemory makes pages "purgeable". If purged, they are zeroed or garbage?
-    // MSDN: "If the content is discarded, the memory is in the reset state."
-    // Reset state = Zeros? Or undefined?
-    // If we map the file again, do we see the file content?
-    // OfferVirtualMemory operates on the *virtual address*.
-    // If we unmap and remap, we get a new view.
-    // So this is safe for "I am done with this view".
-    
+    // Flush first, so the file holds the data, then offer the pages to the OS: it may drop
+    // them at once (VmOfferPriorityVeryLow). A later access to the range is served from the
+    // file or the next mapping, never from stale memory, because the flush came first.
     static POfferVirtualMemory pOffer = (POfferVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "OfferVirtualMemory");
     
     if (pOffer) {
@@ -186,10 +107,6 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 void IOAccelerator::prefetch_impl(void* addr, size_t len) {
     const auto r = pages_covering(addr, len);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
-}
-
-void IOAccelerator::prefetch_ranges_impl(const std::vector<std::pair<void*, size_t>>& ranges) {
-    for (const auto& [addr, len] : ranges) prefetch_impl(addr, len);
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {

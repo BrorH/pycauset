@@ -1,9 +1,11 @@
 name: Sanitizers (ASan + UBSan)
 
 # Not for pushes that change only prose (the review workspace, the documentation, Markdown
-# files): nothing the sanitizers instrument changes, and a push starts a run that cancels the
-# one in progress (a 25-95 minute run was lost to every log or handover commit). CI's own
-# workflow (ci.yml) still runs for those pushes, the doc-snippet tests included.
+# files) or code the sanitizers do not run (benchmarks, demos, mockups, experimental): nothing
+# the sanitizers instrument changes, and a push starts a run that cancels the one in progress
+# (a 25-95 minute run was lost to every log or handover commit). CI's own workflow (ci.yml)
+# still runs for those pushes, the doc-snippet tests included. tools/ is not ignored: the engine
+# tests run tools/gen_stub.py and tools/gen_api_docs.py.
 on:
   push:
     branches: [main]
@@ -14,6 +16,10 @@ on:
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - "overrides/**"
+      - "benchmarks/**"
+      - "demos/**"
+      - "mockups/**"
+      - "experimental/**"
       # The other workflows: they change nothing this job builds or runs.
       - ".github/workflows/ci.yml"
       - ".github/workflows/wheels.yml"
@@ -22,7 +28,7 @@ on:
   pull_request:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
-# four-hour sanitizer runs were queued at once, session 11).
+# four-hour sanitizer runs were queued at once).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -41,11 +47,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install system OpenBLAS / LAPACK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libopenblas-dev liblapacke-dev gfortran
 
       # The compiler cache, kept between runs: the sanitized build was 73 of the run's 95
       # minutes, and most pushes change a few units. A unit whose preprocessed text and flags
@@ -67,7 +68,7 @@ jobs:
           # interceptor (real___cxa_throw == 0). The single runtime comes from
           # LD_PRELOAD below.
           # UBSan is fatal (-fno-sanitize-recover): non-fatal UB reports are easy to miss
-          # because pytest captures stderr (review/FINDINGS.md F-027).
+          # because pytest captures stderr (review/FINDINGS.md).
           # -g1 (function names and line tables: what a sanitizer report prints; no local
           # variables): with -g the heaviest unit (Conversions.cpp) took 351 CPU-seconds and
           # 6.6 GB, with -g1 279 and 4.9 GB; the whole build was 5,240 CPU-seconds with -g.
@@ -90,7 +91,7 @@ jobs:
           # quarantine_size_mb=128: a freed chunk larger than the quarantine is released at once.
           # With the default 256 MB a freed 200 MB matrix stayed resident and
           # test_repeated_large_allocations_do_not_accumulate failed (+150-220 MB; it passes with
-          # 0 or 128 under the same preloaded runtime; session 12). Smaller chunks are still held.
+          # 0 or 128 under the same preloaded runtime). Smaller chunks are still held.
           ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:verify_asan_link_order=0:quarantine_size_mb=128"
           # The engine takes its own thread count from this variable too. Two threads a
           # process: the parallel loops and their hand-off to the pool run under the
@@ -108,7 +109,7 @@ jobs:
           echo "LD_PRELOAD=$LD_PRELOAD"
           # -s disables pytest's fd capture: ASan writes its report directly to fd 2,
           # and with capture on the report is swallowed when ASan calls _exit(1).
-          # `-o pythonpath=`: the installed (instrumented) package, not the source tree (F-023).
+          # `-o pythonpath=`: the installed (instrumented) package, not the source tree.
           # Four pytest processes side by side, one per core, each a quarter of the tests; the
           # tests that assert a wall-clock bound run after them, alone (tools/pytest_shards.py).
           # (The 17-22 minutes one process took were three tests that multiplied a causal matrix

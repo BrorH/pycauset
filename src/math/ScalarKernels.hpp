@@ -1,8 +1,9 @@
 // Internal to src/math: the scalar-op kernels (a op s for every source class into a result
 // element type R). ScalarOps.cpp holds the entry points and rules; the kernels are compiled in
-// ScalarKernels*.cpp (two integer result types per file, one float or complex type per file): one translation unit instantiating all twelve
-// took more than 13 GB and ~10 minutes to compile, so builds ran one compile at a time (session
-// 11, build-time work).
+// ScalarKernels*.cpp, one result element type per unit (each integer type in its own file; each
+// float and complex type in a dense-source unit and a structured-source unit): a unit
+// instantiating every result type would need far more memory and time to compile than the
+// units together, which build in parallel.
 #pragma once
 
 #include "pycauset/core/BufferPool.hpp"
@@ -82,8 +83,8 @@ inline bool preserves_zero(ScalarOpKind op, const ScalarArg& s) {
 
 // Does `A op s` keep A's class (its structural zeros stay 0)? A structural zero times anything is
 // 0 (R1.md §8; ViewValue.hpp's structural_zero), so a product always does, inf and nan factors
-// included: int32 T * inf and causal C * inf were dense, the float64 views T * inf triangular
-// (VERIFY 198). Other operations: where 0 op s is 0.
+// included: int32 T * inf and causal C * inf keep their class, as the float64 views T * inf
+// do (triangular). Other operations: where 0 op s is 0.
 inline bool keeps_structural_zeros(ScalarOpKind op, const ScalarArg& s) {
     return op == ScalarOpKind::Mul || preserves_zero(op, s);
 }
@@ -102,18 +103,10 @@ R scalar_as(const ScalarArg& s) {
     }
 }
 
-// Forced inline: in apply_span the operator is a compile-time constant, and inlined the
-// switch folds away; out of line it was a call per element (v * 2j for int16: 80% of the time).
-#if defined(__GNUC__) || defined(__clang__)
-#define PYCAUSET_FORCE_INLINE inline __attribute__((always_inline))
-#elif defined(_MSC_VER)
-#define PYCAUSET_FORCE_INLINE __forceinline
-#else
-#define PYCAUSET_FORCE_INLINE inline
-#endif
-
+// Forced inline (PYCAUSET_SCALAR_INLINE): in apply_span the operator is a compile-time constant,
+// and inlined the switch folds away; out of line it would be a call per element.
 template <typename R>
-PYCAUSET_FORCE_INLINE R apply(ScalarOpKind op, R x, R s) {
+PYCAUSET_SCALAR_INLINE R apply(ScalarOpKind op, R x, R s) {
     if constexpr (std::is_integral_v<R>) {
         switch (op) {
             case ScalarOpKind::Add: return static_cast<R>(scalar::WrapPlus{}(x, s));
@@ -149,8 +142,6 @@ R convert_in(In v) {
         return static_cast<R>(v);
     } else if constexpr (std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) {
         return static_cast<R>(v);  // complex to complex
-    } else if constexpr (std::is_same_v<In, complex_half>) {
-        return static_cast<R>(static_cast<std::complex<double>>(v));  // exact widening, then R
     } else {
         using V = typename R::value_type;
         return R(static_cast<V>(v), V(0));
@@ -229,7 +220,7 @@ struct TypedReader {
     bool cj = false;
     // A Hermitian / skew-Hermitian source: its diagonal under the view is hermitian_diagonal's
     // (real, imaginary), as every reader gives it: `2 * H + 0` with inf on the diagonal was
-    // inf + nan i, where the export is inf + 0i (VERIFY 110).
+    // inf + nan i, where the export is inf + 0i.
     int herm = 0;  // 0 none, 1 Hermitian, 2 skew-Hermitian
     In operator()(uint64_t i, uint64_t j) const {
         if constexpr (is_std_complex_v<In>) {
@@ -323,12 +314,12 @@ void apply_span(ScalarOpKind op, const In* __restrict src, R* __restrict out, ui
         const int64_t k_local = k;
         const double f_local = f;
         // The bound a local too: captured by reference, an int8 / uint8 / bool store may alias it,
-        // so it was reloaded every iteration and the loop did not vectorize (int8 S + 3 at 1.4 ns
-        // an element; ParallelUtils.hpp's note on char-typed stores).
+        // so it would be reloaded every iteration and the loop would not vectorize
+        // (ParallelUtils.hpp's note on char-typed stores).
         const uint64_t n_local = len;
         // A real source times a complex scalar: complex_times_real_span (above).
         if constexpr (O == ScalarOpKind::Mul && (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) &&
-                      (std::is_arithmetic_v<In> || std::is_same_v<In, pycauset::float16_t>)) {
+                      std::is_arithmetic_v<In>) {
             if (!(s_local == R(1))) {
                 complex_times_real_span<R, In, decltype(scaled_c)::value>(x, z, n_local, s_local, k_local, f_local);
                 return;
@@ -373,10 +364,9 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     }
     [[maybe_unused]] const bool anti_src = a.get_structure() == Structure::ANTISYMMETRIC;
 
-    // Triangular results for every element type (each has a Python class since the structure
-    // classes; complex: they became dense, e.g. 1j * C).
-    constexpr bool tri_capable = true;
-    if constexpr (tri_capable) if (keep_structure && triangular_in && keeps_structural_zeros(op, s)) {
+    // Triangular results for every element type (each has a Python class; complex included,
+    // e.g. 1j * C).
+    if (keep_structure && triangular_in && keeps_structural_zeros(op, s)) {
         auto out = std::make_unique<TriangularMatrix<R>>(rows, std::string(), has_diag);
         const bool lower = a.is_transposed();
         out->set_transposed(lower);
@@ -465,13 +455,12 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // only the Hermitian kinds do not (complex antisymmetric / 3 went dense, while
     // the lazy closure i (C - C^T) / 3 stays antisymmetric).
     constexpr bool real_case = !(std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>) ||
-                               !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>> ||
-                                 std::is_same_v<In, complex_half>);
+                               !(std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>);
     // A plain Hermitian / skew-Hermitian source under a finite real scalar: the same kind (x * s,
     // x / s of every stored value; + and - keep a Hermitian's diagonal real too). A complex
     // factor would not (H * 1j is skew-Hermitian, H * (1 + 1j) has no structure), nor an
     // infinite one (24b: the diagonal's structural part stays 0, which the stored op does not
-    // give). H / 3 was dense (VERIFY 234).
+    // give). H / 3 keeps the class.
     if constexpr (is_symmetric_src_v<Src> && std::is_same_v<R, In> &&
                   (std::is_same_v<R, std::complex<float>> || std::is_same_v<R, std::complex<double>>)) {
         const Structure hk = a.get_structure();
@@ -496,9 +485,9 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
                     apply_span<R, In>(op, x + k0, z + k0, k1 - k0, sv, 1, 1.0);
                 });
                 // The diagonal's structural part stays 0 (24b): complex arithmetic on -inf + 0i
-                // gives -inf + nan i (x / 2, x * 2: NumPy's too), which the element read
-                // corrected and the export, rows and sum did not (H / 2: V[1, 1] -inf + 0i, its
-                // export -inf + nan i; round 20, VERIFY 264). Only a nan made there is replaced.
+                // gives -inf + nan i (x / 2, x * 2: NumPy's too), where the element read
+                // and the export give -inf + 0i (H / 2: V[1, 1] is -inf + 0i). Only a nan made there is
+                // replaced.
                 char* base = reinterpret_cast<char*>(z);
                 for (uint64_t i = 0; i < rows; ++i) {
                     R& d = *reinterpret_cast<R*>(base + out->get_row_offset(i));
@@ -696,7 +685,7 @@ std::unique_ptr<MatrixBase> run(const Src& src, const MatrixBase& a, ScalarOpKin
     // (Bit sources for every result type: unpacking is the whole cost, and bit arithmetic
     // counts in int32, so R is never bool's own type.)
     if constexpr (has_raw_rows_v<In, Src> &&
-                  (fast_pair || std::is_same_v<In, bool> || std::is_same_v<In, complex_half>)) {
+                  (fast_pair || std::is_same_v<In, bool>)) {
         // A few long rows (a vector is one): read whole, then the arithmetic over spans in parallel
         // (by rows, a 1 x 2^20 bool vector * 2.5 ran on one thread: 5 ms, NumPy 0.6).
         if (rows < 32 && rows * cols >= (uint64_t{1} << 16)) {
@@ -858,10 +847,9 @@ std::unique_ptr<MatrixBase> run_generic(const MatrixBase& a, ScalarOpKind op, co
     return run_virtual<R>(a, op, s);
 }
 
-// Dispatch on the concrete input class for a fixed result type R. Part (compile memory, session
-// 12: one float / complex result type took 3.4-3.7 GB): 0 every source class, 1 dense sources
-// only, 2 structured ones only (the float / complex units are split so; ScalarOps routes by the
-// source's structure). The generic fallback is in every part.
+// Dispatch on the concrete input class for a fixed result type R. Part (compile memory): 0 every
+// source class, 1 dense sources only, 2 structured ones only (the float / complex units are
+// split so; ScalarOps routes by the source's structure). The generic fallback is in every part.
 template <typename R, int Part = 0>
 std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s,
                                            bool keep_structure) {
@@ -931,7 +919,7 @@ std::unique_ptr<MatrixBase> run_for_result(const MatrixBase& a, ScalarOpKind op,
         // complex128 copy and a per-element operator switch: 0.25x NumPy).
         PYCAUSET_TRY_TRI(std::complex<float>) PYCAUSET_TRY_TRI(std::complex<double>)
         // Complex diagonal and identity storage: their class kept where the op keeps zeros
-        // (complex D / 3 is not a view, Smith's division; it came out dense, VERIFY 234).
+        // (complex D / 3 is not a view, Smith's division; the class is kept).
         if (auto* m = dynamic_cast<const DiagonalMatrix<std::complex<float>>*>(&a); m && plain)
             return run<R, std::complex<float>>(*m, a, op, s, false, false, keep_structure);
         if (auto* m = dynamic_cast<const DiagonalMatrix<std::complex<double>>*>(&a); m && plain)

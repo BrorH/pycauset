@@ -37,8 +37,8 @@ public:
     // Queue a task nobody waits for through a future (it must not throw).
     void post(std::function<void()> task);
 
-    // Destructor
-    ~ThreadPool();
+    // The pool is never destroyed: instance() leaks it on purpose, so no worker thread is
+    // joined while it still runs at process exit.
 
     // Global concurrency control. The default is OPENBLAS_NUM_THREADS / OMP_NUM_THREADS when
     // set, else the CPUs this process may run on (the affinity mask, not the host's count).
@@ -63,7 +63,6 @@ private:
     // Synchronization
     std::mutex queue_mutex;
     std::condition_variable condition;
-    bool stop;
     // Tasks queued and not yet taken: an idle worker spins on it briefly before sleeping.
     std::atomic<size_t> queued{0};
     
@@ -72,7 +71,7 @@ private:
 };
 
 // One thread budget: pycauset.set_num_threads caps the pool and OpenBLAS
-// (products, every LAPACK kernel). Defined with the BLAS kernels (CpuMatmul.cpp).
+// (products, every LAPACK kernel). Defined in compute/cpu/BlasGuard.cpp (the BLAS process state).
 void set_num_threads(size_t n);
 // Called once when the extension loads: OpenBLAS gets blas_threads() (one count for every call).
 void init_thread_budget();

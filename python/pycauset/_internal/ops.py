@@ -13,8 +13,8 @@ def _as_pycauset_array(obj: Any, *, deps: OpsDeps) -> Any:
 
 
 def _row_as_matrix(x: Any, *, deps: OpsDeps) -> Any:
-    """A transposed vector as the (1, n) matrix it is (VERIFY 187: solve and lstsq read it as a
-    column, and `solve(A, v.T)` returned a vector where NumPy and `A @ v.T` raise)."""
+    """A transposed vector as the (1, n) matrix it is (solve and lstsq must not read it as a
+    column: `solve(A, v.T)` raises as NumPy and `A @ v.T` do)."""
     if isinstance(x, deps.native.VectorBase) and x.is_transposed():
         return _as_pycauset_array(deps.np_module.asarray(x), deps=deps)
     return x
@@ -74,7 +74,7 @@ def matmul(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     if native_vector_base is not None and (
         isinstance(a, native_vector_base) or isinstance(b, native_vector_base)
     ):
-        # An array-like with a vector is imported first (pc.dot(list, v) raised; VERIFY 179).
+        # An array-like with a vector is imported first (so pc.dot(list, v) works).
         return _import_operand(a, deps=deps) @ _import_operand(b, deps=deps)
 
     if native_matrix_base is not None:
@@ -112,7 +112,7 @@ def _import_operand(x: Any, *, deps: OpsDeps) -> Any:
 
 @_traced("compute_k")
 def compute_k(matrix: Any, a: float, *, deps: OpsDeps) -> Any:
-    # A real number (NumPy's too): float() took "2" and True as 2.0 and 1.0 (VERIFY 206).
+    # A real number (NumPy's too): float() would take "2" and True as 2.0 and 1.0.
     import numbers
 
     if isinstance(a, (bool, deps.np_module.bool_)) or not isinstance(a, numbers.Real):
@@ -143,9 +143,9 @@ def _is_scalar(x: Any, deps: OpsDeps) -> bool:
 def elementwise(op: Any, a: Any, b: Any, name: str, *, deps: OpsDeps) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
-    `pc.divide(ndarray, ndarray)` computed in NumPy and returned an ndarray."""
-    # A 0-d array is its NumPy scalar, as for the operators (it was imported as a matrix:
-    # "expects 2-D input, got 0-D"; VERIFY 219).
+    `pc.divide(ndarray, ndarray)` is computed in the engine, not in NumPy."""
+    # A 0-d array is its NumPy scalar, as for the operators (not imported as a matrix, which
+    # raises "expects 2-D input, got 0-D").
     np_ = deps.np_module
     a = a[()] if isinstance(a, np_.ndarray) and a.ndim == 0 else a
     b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
@@ -223,7 +223,7 @@ def lstsq(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     a, b = _row_as_matrix(a, deps=deps), _row_as_matrix(b, deps=deps)
     _refuse_one_dimensional(a, "lstsq", deps=deps)
     b_rows = b.size if isinstance(b, deps.native.VectorBase) else b.rows()
-    if a.rows() != b_rows:  # NumPy's LinAlgError (a ValueError; VERIFY 188)
+    if a.rows() != b_rows:  # NumPy's LinAlgError (a ValueError)
         raise deps.np_module.linalg.LinAlgError("lstsq: Incompatible dimensions: 'b' must have as many rows as 'a'")
     result = deps.native.lstsq(a, b)
     return result
@@ -258,7 +258,7 @@ def cond(a: Any, *, deps: OpsDeps, p: Any = None) -> float:
         if p == -2:
             return numpy_nan_rule(smin / smax if smax != 0 else float("inf"))
         return numpy_nan_rule(smax / smin if smin != 0 else float("inf"))
-    if a.rows() != a.cols():  # NumPy's: these orders need the inverse (VERIFY 123: inf was returned)
+    if a.rows() != a.cols():  # NumPy's: these orders need the inverse (not inf)
         raise deps.np_module.linalg.LinAlgError("Last 2 dimensions of the array must be square")
     try:
         inv_a = inv(a, deps=deps)
@@ -281,9 +281,9 @@ def _engine_matrix(a: Any, *, deps: OpsDeps) -> Any:
 
 def _linalg_matrix(a: Any, *, deps: OpsDeps) -> Any:
     """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
-    LinAlgError (it raised "matrix() expects 2-D input, got 1-D", VERIFY 188)."""
+    LinAlgError, not "matrix() expects 2-D input, got 1-D"."""
     if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        return deps.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix (round 20)
+        return deps.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, deps.native.VectorBase) or (
         not isinstance(a, deps.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
         and deps.np_module.ndim(a) < 2
@@ -403,7 +403,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float, *, deps: OpsDeps)
 
 def _eigen_count(k: Any, name: str = "k") -> int:
     """The number of eigenvalues asked for: an integer (bool, float and str are TypeErrors, as
-    NumPy's sizes), not a raw binding error (VERIFY 149 / 150). The binding takes a C int; a
+    NumPy's sizes), not a raw binding error. The binding takes a C int; a
     larger count means "more than the matrix has", which the engine answers as for any such k
     (eig_skew keeps n, eigvals_arnoldi raises ValueError)."""
     from .coercion import as_count
@@ -412,8 +412,8 @@ def _eigen_count(k: Any, name: str = "k") -> int:
 
 
 def _refuse_one_dimensional(a: Any, name: str, *, deps: OpsDeps) -> None:
-    """NumPy's LinAlgError for a vector (or 1-D array-like) as the matrix of solve / lstsq; the
-    binding raised a raw "incompatible function arguments" (VERIFY 149)."""
+    """NumPy's LinAlgError for a vector (or 1-D array-like) as the matrix of solve / lstsq; not
+    the binding's raw "incompatible function arguments"."""
     if isinstance(a, deps.native.VectorBase):
         raise deps.np_module.linalg.LinAlgError(
             f"{name}: 1-dimensional array given. Array must be at least two-dimensional")
@@ -470,7 +470,7 @@ def pinv(a: Any, *, deps: OpsDeps) -> Any:
 @_traced("trace")
 def trace(a: Any, *, deps: OpsDeps) -> Any:
     """Sum of the diagonal: exact int for integer matrices, float, or complex. A vector (or a
-    1-D array) raises NumPy's ValueError; it raised matrix()'s "expects 2-D input ... use
+    1-D array) raises NumPy's ValueError, not matrix()'s "expects 2-D input ... use
     vector()", a hint about another function. A transposed vector is NumPy's 1 x n matrix."""
     if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         return deps.native._row_matrix(a).trace()
@@ -490,7 +490,7 @@ def determinant(a: Any, *, deps: OpsDeps) -> Any:
 
 def _ord_name(ord: Any) -> str:
     # NumPy's string orders for matrices: 'fro' (also 'f') and 'nuc'. The engine's names of the
-    # numeric orders ('inf', '2', ...) were accepted as strings, and 'f' was refused.
+    # numeric orders ('inf', '2', ...) are accepted as strings, and 'f' too.
     if isinstance(ord, str):
         if ord in ("f", "fro"):
             return "fro"
@@ -513,14 +513,14 @@ def norm(x: Any, ord: Any = None, *, deps: OpsDeps) -> float:
     """
     if not isinstance(x, (deps.native.MatrixBase, deps.native.VectorBase)) and not _is_block(x) \
             and not _is_causet(x) and deps.np_module.ndim(x) == 1:
-        x = _import_operand(x, deps=deps)  # a 1-D array-like is a vector (VERIFY 125)
+        x = _import_operand(x, deps=deps)  # a 1-D array-like is a vector
     if isinstance(x, deps.native.VectorBase):
         if getattr(x, "ndim", 1) != 2:
             if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
                 raise ValueError(f"Invalid norm order '{ord}' for vectors")
             return float(deps.native.norm(x) if ord is None else deps.native._vector_norm(x, float(ord)))
         # v.T, shape (1, n): NumPy's 1 x n matrix, whose 1-norm is its largest column (|x_j|), not
-        # the vector's sum (norm(v.T, 1) gave 7 for [3, 4, 0], NumPy 4; 'fro' raised; round 20).
+        # the vector's sum (norm(v.T, 1) of [3, 4, 0] is 4, not 7).
         x = deps.native._row_matrix(x)
     x = _engine_matrix(x, deps=deps)
     if ord is None or ord in ("fro", "f"):
@@ -544,12 +544,12 @@ def matrix_rank(a: Any, tol: Any = None, *, deps: OpsDeps) -> int:
             and not _is_causet(a) and deps.np_module.ndim(a) < 2:
         a = _import_operand(a, deps=deps) if deps.np_module.ndim(a) == 1 else deps.np_module.asarray(a)
     if isinstance(a, deps.native.VectorBase) or getattr(a, "ndim", 2) < 2:
-        # NumPy: a 1-D (or 0-d) input has rank 1 unless every element is zero (VERIFY 125).
+        # NumPy: a 1-D (or 0-d) input has rank 1 unless every element is zero.
         return int(bool((a != 0).any()))
     a = _engine_matrix(a, deps=deps)
     if tol is not None and float(tol) < 0:
         # Every singular value but nan exceeds a negative tol (NumPy); the engine reads a negative
-        # tol as "the default" (VERIFY 125: diag(1, 0) with tol=-1 was 1).
+        # tol as "the default" (diag(1, 0) with tol=-1 has rank 2).
         return int(deps.native.sum(svdvals(a, deps=deps) > float(tol)))
     return int(deps.native.matrix_rank(a, -1.0 if tol is None else float(tol)))
 
@@ -620,7 +620,7 @@ def _power_by_squaring(a: Any, n: int, deps: OpsDeps) -> Any:
 
 def _identity_like(a: Any, shape: Any, deps: OpsDeps) -> Any:
     """a^0: the identity in a's dtype, as NumPy's matrix_power (an int16 matrix gives an int16
-    identity; it gave float64 before)."""
+    identity, not float64)."""
     return deps.native.IdentityMatrix(shape[0], dtype=str(a.dtype))
 
 
@@ -646,7 +646,7 @@ def outer(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 def cross(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     """Cross product of two 3-element vectors, as NumPy's cross (multiply dtype; bool raises)."""
     r = deps.native.cross(_engine_vector(a, deps=deps), _engine_vector(b, deps=deps))
-    # A transposed vector is a (1, 3) row: NumPy's result is (1, 3) (VERIFY 187).
+    # A transposed vector is a (1, 3) row: NumPy's result is (1, 3).
     rows = any(isinstance(x, deps.native.VectorBase) and x.is_transposed() for x in (a, b))
     return r.T if rows else r
 

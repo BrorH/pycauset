@@ -78,6 +78,9 @@ def set_backing_dir(path: str | Path) -> Path:
     except OSError:  # the old root cannot be created or resolved: nothing lives there
         old_root = None
 
+    # Create the directory first: when that fails the call raises with the engine and Python
+    # still agreeing on the old root.
+    new_root = _runtime.set_storage_root(new_root)
     # Native code allocates backing files; configure it directly.
     native._set_storage_root(str(new_root))
 
@@ -91,7 +94,7 @@ def set_backing_dir(path: str | Path) -> Path:
         )
 
     debug(f"set_backing_dir -> {new_root}")
-    return _runtime.set_storage_root(new_root)
+    return new_root
 
 
 def get_memory_threshold() -> int:
@@ -117,8 +120,7 @@ def get_memory_threshold() -> int:
 
 def byte_count(limit: Any, what: str) -> int:
     """A non-negative integer number of bytes; anything else raises before a setting changes
-    (0.5 became 0 and "10" a pybind11 RuntimeError after the Python side had changed; True was
-    a 1-byte ceiling, VERIFY 150)."""
+    (a float is not truncated, a string and a bool are refused)."""
     from ..coercion import as_count
 
     try:
@@ -188,9 +190,9 @@ def set_num_threads(n: int) -> None:
     --------
     get_num_threads : the current count
     """
-    # Checked here: 0 became 1 silently, -2 printed the binding's "incompatible function
-    # arguments", and 2**40 was accepted (every loop then ran on one thread, and OpenBLAS's int
-    # count wrapped).
+    # Checked here: 0 is not taken as 1 silently, -2 does not reach the binding's "incompatible
+    # function arguments", and 2**40 is refused (every loop would run on one thread, and
+    # OpenBLAS's int count would wrap).
     from ..coercion import as_count
 
     count = as_count(n, "set_num_threads: n")

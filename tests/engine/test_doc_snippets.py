@@ -1,4 +1,4 @@
-"""The Python code of every documentation page runs (PLAN 5.1): README.md, the guides and the
+"""The Python code of every documentation page runs: README.md, the guides and the
 API pages. A page's blocks run top to bottom as one script, starting at the first block
 that imports something; blocks before it are signatures (an API page opens with one)."""
 from __future__ import annotations

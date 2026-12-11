@@ -10,8 +10,8 @@ namespace pycauset {
 
 uint64_t TriangularMatrixBase::calculate_triangular_offsets(uint64_t element_bits, uint64_t alignment_bits) {
     const uint64_t n = base_rows();
-    // Past what a process can address, NumPy's error for an array too big (the offsets vector's
-    // own resize said "vector::_M_default_append": causal_matrix(2**62, populate=False); round 28).
+    // Past what a process can address, NumPy's error for an array too big (not the offsets
+    // vector's own resize error, e.g. for causal_matrix(2**62, populate=False)).
     const long double bytes = static_cast<long double>(n) * (static_cast<long double>(n) + 1) / 2 * element_bits / 8 +
                               static_cast<long double>(n) * 8;
     if (bytes > static_cast<long double>(std::numeric_limits<std::ptrdiff_t>::max()))

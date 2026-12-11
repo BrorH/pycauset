@@ -14,7 +14,7 @@ kernel) is [[internals/Compute Architecture]].
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces, `MemoryHint`, the derived-value cache's export and import, `_payload_checksum`, the explicit-read, write-behind and memory-pool switches |
+| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces, the derived-value cache's export and import, `_payload_checksum`, the explicit-read, write-behind and memory-pool switches |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
 | `matrix_indexing.hpp` | matrix indexing: subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
@@ -25,7 +25,6 @@ kernel) is [[internals/Compute Architecture]].
 | `numpy_export_guard.hpp` | the size guard on export to NumPy |
 | `numpy_dtypes.hpp` | the one table between engine dtypes and NumPy's |
 | `scalar_args.hpp`, `element_conversion.hpp` | Python scalars as operands (NumPy's weak / strong scalar rules) and as elements (NumPy's assignment rules) |
-| `binding_warnings.cpp` / `.hpp` | `warn_with_category`: warnings in PyCauset's categories |
 | `bindings_common.hpp` | the GIL release and watched calls for every engine call (below) |
 
 ## Rules
@@ -36,8 +35,8 @@ kernel) is [[internals/Compute Architecture]].
 - **NumPy operands are imported, never computed with.** `numpy_import.hpp` turns an array
   into an engine matrix or vector; the engine computes.
 - **Public or internal by name.** Every native name without a leading underscore is
-  public (two pieces of engine machinery excepted, `_INTERNAL_NATIVE_EXPORTS` in
-  `__init__.py`: `MemoryGovernor`, `set_storage_root`): `pycauset.__all__` lists it and it needs a page under `documentation/docs/`
+  public and needs a page under `documentation/docs/` (one exception: `MemoryGovernor`, engine
+  machinery left out of the explicit `pycauset.__all__`)
   (`tests/engine/test_api_surface.py` checks). Helpers the Python layer calls
   (`_sprinkle`, `_matrix_norm`, ...) start with an underscore.
 - **No fallbacks.** If Python needs a native symbol, the build provides it; a missing

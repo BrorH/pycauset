@@ -7,8 +7,8 @@ plus the dtype-pair and structure-pair cells) and fails on
   * an atlas harness error (a bug in the oracle must be fixed, not ignored);
   * a regression: a cell that was correct in the committed snapshot (review/atlas/atlas.json.gz)
     and now raises or is wrong;
-  * a correct cell computed on a generic per-element path or through NumPy (PLAN C.5: both
-    counts reached 0 in session 10 and must stay there), unless listed in KNOWN_SLOW with its
+  * a correct cell computed on a generic per-element path or through NumPy (both
+    counts are 0 and must stay there), unless listed in KNOWN_SLOW with its
     reason.
 
 The written-out path (an O(n^2) copy before the operation) is reported by
@@ -26,6 +26,7 @@ from tests.atlas.atlas import OPS, enumerate_cells, run_cell
 
 # cell key -> finding id. A fixed gap shows up as a failure here ("listed but correct"):
 # remove the entry.
+# Both registries are empty on purpose: they are the mechanism, filled only when a cell must be excused.
 KNOWN_GAPS: dict[str, str] = {}
 # cell key -> why a generic / NumPy path is acceptable there.
 KNOWN_SLOW: dict[str, str] = {}
@@ -37,8 +38,9 @@ def _previously_ok() -> set[str]:
     try:
         with gzip.open(_REPORT, "rt") as f:
             snapshot = json.load(f)
-    except (OSError, ValueError):
-        return set()
+    except (OSError, ValueError) as exc:
+        # A missing or corrupt snapshot would switch the regression check off: refuse instead.
+        raise RuntimeError(f"cannot read the atlas snapshot {_REPORT}: {exc}") from exc
     return {key for key, value in snapshot.items() if value.startswith("ok")}
 
 
@@ -62,5 +64,5 @@ def test_operation_atlas(op):
         elif key in _OK_BEFORE and cell.outcome in ("unsupported", "raises", "wrong"):
             problems.append(f"{key}: regression ({cell.outcome}: {cell.error})")
         elif cell.outcome == "ok" and cell.path in ("generic", "numpy") and key not in KNOWN_SLOW:
-            problems.append(f"{key}: correct but on the {cell.path} path (PLAN C.5)")
+            problems.append(f"{key}: correct but on the {cell.path} path")
     assert not problems, f"{len(problems)} atlas problems:\n" + "\n".join(problems[:40])

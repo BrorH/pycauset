@@ -750,7 +750,7 @@ std::unique_ptr<MatrixBase> half_scalar_dense_t(const DenseMatrix<In>& src, Scal
                     z[2 * q] = static_cast<float>(r.real());
                     z[2 * q + 1] = static_cast<float>(r.imag());
                 } else {
-                    // The view's value rounded to half precision (ViewValue.hpp, VERIFY 38).
+                    // The view's value rounded to half precision (ViewValue.hpp).
                     const W x = plain ? static_cast<W>(f[q]) : detail::round_to_storage<In>(view_value(f[q], sf, false).real());
                     z[q] = static_cast<float>(apply<W>(op, x, sv));
                 }
@@ -920,7 +920,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
 // precision the result keeps: NumPy 2 first rounds it to that precision (NEP 50). The engine
 // applies it in double (Lazy Evaluation: the last digit), except where the rounding leaves the
 // range: a finite value past the dtype's largest is inf, a nonzero one below half its smallest
-// is 0 (float32 [0, inf] * 1e-50 is NumPy's [0, nan]; it was [0, inf]: VERIFY 213). Those
+// is 0 (float32 [0, inf] * 1e-50 is NumPy's [0, nan]). Those
 // scalars are NumPy's rounded value. Null: the scalar as it is.
 static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if (s.strong) return std::nullopt;
@@ -931,8 +931,8 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
     const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
     if (!half && !single) return std::nullopt;
     // Half precision under any operation but `*` (a factor, applied in double): the scalar is
-    // NumPy's float16 value. The half kernels applied it in float32 (float16 [0.1] - 0.1 gave
-    // -2.4e-05 for NumPy's 0; round 24, VERIFY 322).
+    // NumPy's float16 value. Applied in float32 it would not be
+    // (float16 [0.1] - 0.1 would give -2.4e-05 for NumPy's 0).
     const bool to_half = half && op != ScalarOpKind::Mul;
     auto round_part = [&](double x) {
         if (!std::isfinite(x) || x == 0.0) return x;
@@ -942,7 +942,7 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
             return std::copysign(std::numeric_limits<double>::infinity(), x);
         if (half ? std::abs(x) <= std::ldexp(1.0, -25) : static_cast<float>(x) == 0.0f) return std::copysign(0.0, x);
         // Below the normal range NumPy's rounded scalar keeps few digits (float32 1e-45 is
-        // 1.4e-45): its value, not the double's (a vector times 1e-45 was 30% off; round 25).
+        // 1.4e-45): its value, not the double's (a vector times 1e-45 would be 30% off with the double's).
         if (half && std::abs(x) < std::ldexp(1.0, -14)) return static_cast<double>(static_cast<float>(float16_t(x)));
         if (!half && std::abs(x) < static_cast<double>(std::numeric_limits<float>::min()))
             return static_cast<double>(static_cast<float>(x));
@@ -965,8 +965,8 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
             if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r), false));
         }
     // A real rectangular identity with a non-finite factor: its values first (convert writes the
-    // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part read
-    // 0 * inf = nan (X + 0 of identity((2, 3)) * inf; round 21). A square one keeps its class here.
+    // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part would read
+    // 0 * inf = nan (X + 0 of identity((2, 3)) * inf). A square one keeps its class here.
     if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() &&
         !is_complex_dtype(a.get_data_type())) {
         const std::complex<double> f = a.get_scalar();
@@ -1019,8 +1019,8 @@ static bool zero_structural_as(MatrixBase& out, const MatrixBase& a) {
             }
         }
     } else if (a.get_structure() == Structure::ANTISYMMETRIC) {
-        // The diagonal is structurally 0 (VERIFY 193: an integer antisymmetric times inf or nan,
-        // `C - C.T` included, had a nan diagonal; the float class keeps 0).
+        // The diagonal is structurally 0 (an integer antisymmetric times inf or nan,
+        // `C - C.T` included, keeps it 0, as the float class does).
         for (uint64_t i = 0; i < std::min(n, m); ++i) d->set(i, i, T(0));
     } else {
         for (uint64_t i = 0; i < n; ++i)
@@ -1066,8 +1066,8 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
         if (!ra || ra->hi > kInt64Top) storage_tier_overflow(what);
     }
     // A structured float16 view under a negative factor keeps its sign as a view: its empty part
-    // reads -0.0, so a quotient by it is -inf there, as NumPy's (np.uint16(2) / (-D) gave +inf;
-    // VERIFY 179); convert folds the factor into a +0.0 empty part. -a is converted (its values
+    // reads -0.0, so a quotient by it is -inf there, as NumPy's (np.uint16(2) / (-D) is
+    // +inf); convert would fold the factor into a +0.0 empty part. -a is converted (its values
     // -f x rounded on the view, the negation of f x's: rounding is symmetric), then the factor -1.
     const std::complex<double> f = a.get_scalar();
     if (a.get_data_type() == DataType::FLOAT16 && f.imag() == 0.0 && std::signbit(f.real()) && std::isfinite(f.real()) &&
@@ -1189,7 +1189,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
 
     // A rectangular identity times (or over a finite non-zero) scalar of another dtype: the
     // identity of the result dtype with the value as its factor (the kernels' identity rule is
-    // the square diagonal's; a rectangular one came out dense, its zeros stored: VERIFY 245).
+    // the square diagonal's; a rectangular one would come out dense, its zeros stored).
     if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() && out != in &&
         !is_integer_or_bit(out) && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv)) {
         const std::complex<double> k = s.as_complex();
@@ -1217,18 +1217,14 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (auto view = int_scale_view(a, k)) return view;
     }
 
-    // A lazy closure C +- C^T (int32 values over C's bits) under any other scalar operation:
-    // computed on its packed int32 form, which is what the eager C +- C^T is, so the result has
-    // the eager class (0.5 * (C - C.T) is an AntiSymmetricMatrix float64, (C + C.T) + 1 a
-    // SymmetricMatrix; both came out dense: LAZY.md section 2).
     // k * C, C / k of a causal matrix: a cast view over its bits.
     if (in == DataType::BIT) {
         if (auto view = bit_scale_view(a, op, s, out)) return view;
     }
     // A closure or cast view after a write (its values materialized): the materialized class's
     // paths. The kernels have no reader of the view classes: S - 1, 2.5 * S and A / -1.0 of a
-    // written-into C + C^T / C - C^T were dense, the eager (packed) operand's results symmetric /
-    // antisymmetric (VERIFY 196).
+    // written-into C + C^T / C - C^T would be dense, where the eager (packed) operand's results are
+    // symmetric / antisymmetric.
     if (const auto* bv = dynamic_cast<const BitView*>(&a); bv && bv->is_materialized())
         return scalar_op(*bv->materialized_copy(), op, s);
     if (const auto* bv = dynamic_cast<const BitView*>(&a); bv && !bv->is_materialized()) {
@@ -1251,9 +1247,9 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
 
     // A structured complex operand into a narrower complex result (complex128 D * np.float32(2) is
     // complex64): the operand rounded to the result dtype first, class kept, as the dense route
-    // rounds (VERIFY 240), then the dtype-kept paths below. The complex64 kernels have no typed
+    // rounds, then the dtype-kept paths below. The complex64 kernels have no typed
     // reader of a complex128 diagonal, identity, Hermitian or view (a factor, conjugation), so
-    // those came out dense (VERIFY 234).
+    // those would come out dense.
     if (is_complex_dtype(in) && is_complex_dtype(out) && out != in && a.get_structure() != Structure::DENSE &&
         !a.is_subview()) {
         auto narrowed = convert(a, out, Keep::Structure);
@@ -1295,7 +1291,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         const std::complex<double> c = s.as_complex();
         // Chains fold into one factor (Lazy Evaluation), unless the folded factor overflows or
         // underflows where both factors are finite and nonzero: 1e300 * M then * 1e10 was the
-        // factor inf (0 read nan, 1e-300 inf; NumPy's steps: 0 and 1e10, VERIFY 212). Then the
+        // factor inf (0 reads nan, 1e-300 inf; NumPy's steps give 0 and 1e10). Then the
         // view's values are written out first, and the new factor is a view of those.
         auto finite_nonzero = [](std::complex<double> z) {
             return std::isfinite(z.real()) && std::isfinite(z.imag()) && z != std::complex<double>(0.0, 0.0);
@@ -1308,8 +1304,8 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         };
         // And when the view itself shows values out of the normal range (its factor takes a stored
         // value past DBL_MAX / 2 or below DBL_MIN): folding would skip the inf or the 0 the view
-        // reads. M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 gave 1e200 (NumPy inf);
-        // (v * 1e-200) * 1e-200 reads 0, and then * 1e300 gave 1e-100 (VERIFY 297).
+        // reads. M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 would give 1e200 (NumPy inf);
+        // (v * 1e-200) * 1e-200 reads 0, and then * 1e300 would give 1e-100.
         if ((op == ScalarOpKind::Mul && fold_leaves_range(s.kind == ScalarArg::Kind::Complex ? c : c.real())) ||
             (op == ScalarOpKind::TrueDiv && c.imag() == 0.0 && !is_complex_dtype(in) && c.real() != 0.0 &&
              fold_leaves_range(1.0 / c.real())) ||
@@ -1343,7 +1339,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // scalars' sums and products) and round once.
     if (out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16) {
         // A structured operand times or over a factor keeps its class, as in every other dtype
-        // (the typed path keeps it; float16 T * 1j was dense, VERIFY 124): the wide result, then
+        // (the typed path keeps it; float16 T * 1j would be dense): the wide result, then
         // the packed cast (one rounding, through float32 as every half path rounds).
         const Structure sa = a.get_structure();
         if ((op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv) && sa != Structure::DENSE && !a.is_subview() &&
@@ -1351,7 +1347,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
             // The operand widened first (exact; the structured kernels read no half storage).
             const DataType wide = out == DataType::FLOAT16 ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
             // (A real operand widens to float64: an int8 triangle / np.float16(-7) went through
-            // complex128 and came out dense, VERIFY 198.)
+            // complex128 and come out dense.)
             const DataType win = is_complex_dtype(in) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
             std::unique_ptr<MatrixBase> wa;
             if (sa == Structure::IDENTITY) {  // stores nothing: the same identity, its (rounded) value as the factor
@@ -1371,8 +1367,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         return convert(*run_exact(a, wide, op, s), out, Keep::Structure);
     }
     // A structured half operand into a wider result (float16 T * np.float32(2)): the kernels have
-    // no typed half reader for the classes, and the generic route wrote a dense result (VERIFY
-    // 198). The operand in its compute dtype first (exact), class kept.
+    // no typed half reader for the classes, and the generic route writes a dense result. The operand in its compute dtype first (exact), class kept.
     if ((in == DataType::FLOAT16 || in == DataType::COMPLEX_FLOAT16) && a.get_structure() != Structure::DENSE &&
         a.get_structure() != Structure::IDENTITY && !a.is_subview())
         return run_exact(*widened_operand(a, "scalar operation"), out, op, s);

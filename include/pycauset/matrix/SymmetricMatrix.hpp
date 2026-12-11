@@ -146,7 +146,7 @@ public:
     }
 
     // set() for n elements, all or nothing: every position and value is checked before the
-    // first write, and the storage is made unique once (a block write: VERIFY 345). Value k is
+    // first write, and the storage is made unique once (a block write). Value k is
     // values[k * step] (step 0: one value for all).
     void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
         for (size_t k = 0; k < n; ++k) {
@@ -263,21 +263,21 @@ public:
         };
         for (uint64_t i = 0; i < n; ++i) {
             // The diagonal too: set() refuses a non-zero antisymmetric diagonal, as it refuses
-            // a non-real Hermitian one (it was skipped, dropping the values: VERIFY 146).
+            // a non-real Hermitian one, so no value is dropped silently.
             for (uint64_t j = i; j < n; ++j) mat->set(i, j, value(i, j));
         }
         return mat;
     }
 
 private:
-    // The mirror's negation is -v: -0.0 below a stored 0, where NumPy's a - a.T has +0.0 (VERIFY
-    // 68, documented in Differences from NumPy). 0 - v would give +0.0 there, but it does not
+    // The mirror's negation is -v: -0.0 below a stored 0, where NumPy's a - a.T has +0.0
+    // (documented in Differences from NumPy). 0 - v would give +0.0 there, but it does not
     // commute with a negative factor: -s * (0 - u) and 0 - (-s * u) differ at zeros, so a scaled
     // view and its materialized copy would read different zero signs; -v commutes.
     static T negate(T v) {
         if constexpr (std::is_same_v<T, bool>) return v;  // never reached: bool is never antisymmetric
-        // A signed integer's minimum has no negation (stored only through casts that wrap, VERIFY
-        // 22): -v was undefined (UBSan, int32); unsigned arithmetic wraps it to itself, as before.
+        // A signed integer's minimum has no negation (stored only through casts that wrap):
+        // -v is undefined for it; unsigned arithmetic wraps it to itself.
         else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
             return static_cast<T>(0u - static_cast<std::make_unsigned_t<T>>(v));
         else return static_cast<T>(-v);

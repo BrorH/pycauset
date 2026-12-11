@@ -3,16 +3,7 @@
 
 using namespace pycauset::core;
 
-class MemoryGovernorTest : public ::testing::Test {
-protected:
-    void SetUp() override {
-        MemoryGovernor::instance().reset_for_testing();
-    }
-
-    void TearDown() override {
-        MemoryGovernor::instance().reset_for_testing();
-    }
-};
+class MemoryGovernorTest : public ::testing::Test {};
 
 TEST_F(MemoryGovernorTest, SingletonInstance) {
     MemoryGovernor& gov1 = MemoryGovernor::instance();
@@ -42,34 +33,6 @@ TEST_F(MemoryGovernorTest, CanFitInRam) {
     EXPECT_FALSE(gov.can_fit_in_ram(impossible));
 }
 
-TEST_F(MemoryGovernorTest, PinnedMemoryBudget) {
-    MemoryGovernor& gov = MemoryGovernor::instance();
-    
-    // Set a small limit for testing
-    gov.set_max_pinned_memory(1000);
-    
-    // Should succeed
-    EXPECT_TRUE(gov.try_pin_memory(500));
-    EXPECT_EQ(gov.get_pinned_memory_usage(), 500);
-    
-    // Should succeed (total 900)
-    EXPECT_TRUE(gov.try_pin_memory(400));
-    EXPECT_EQ(gov.get_pinned_memory_usage(), 900);
-    
-    // Should fail (total 1100 > 1000)
-    EXPECT_FALSE(gov.try_pin_memory(200));
-    EXPECT_EQ(gov.get_pinned_memory_usage(), 900);
-    
-    // Unpin
-    gov.unpin_memory(500);
-    EXPECT_EQ(gov.get_pinned_memory_usage(), 400);
-    
-    // Should succeed now
-    EXPECT_TRUE(gov.try_pin_memory(200));
-    EXPECT_EQ(gov.get_pinned_memory_usage(), 600);
-}
-
-
 #ifdef __linux__
 #include <unistd.h>
 #include <filesystem>
@@ -82,7 +45,7 @@ void write_file(const std::filesystem::path& p, const std::string& text) {
 }
 }  // namespace
 
-// Review 3.1 C-11: the budget follows a cgroup limit (containers, Kubernetes, Slurm).
+// The budget follows a cgroup limit (containers, Kubernetes, Slurm).
 TEST(CgroupMemory, V2TightestLevelWins) {
     const auto root = std::filesystem::temp_directory_path() / ("pc_cg_v2_" + std::to_string(::getpid()));
     write_file(root / "self", "0::/job/step\n");

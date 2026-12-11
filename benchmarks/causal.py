@@ -5,13 +5,14 @@
     python benchmarks/causal.py --only links eigvalsh
 
 Two groups:
-Lazy results (`C @ C` is a deferred product, `C - C.T` a view over C's bits) are forced with
-`pc.materialize` where the row is about computing them.
 
 * order and counting on a causal set sprinkled into the d-dimensional Minkowski diamond, at
   the sizes `--n`;
 * the Pauli-Jordan matrix iD = (i/2)(C - C^T) (the 2D convention; other dimensions differ by
   the scale and use the links) and its spectrum, at the sizes `--eig-n`.
+
+Lazy results (`C @ C` is a deferred product, `C - C.T` a view over C's bits) are forced with
+`pc.materialize` where the row is about computing them.
 
 Each row is `numpy_time / pycauset_time` (above 1: PyCauset is faster), best of `--repeat`
 runs. The NumPy side is the fastest plain route a user would write: 0/1 matrices as float32

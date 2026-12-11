@@ -122,7 +122,7 @@ def test_block_add_stale_thunk_raises_when_leaf_version_changes_even_if_parent_d
 
 
 def test_block_matrix_transpose_and_thunk_indexing():
-    # Phase 4.1 (session 11): public methods the coverage run found unexecuted.
+    # Public methods the coverage run found unexecuted.
     import pycauset as pc
 
     import numpy as np

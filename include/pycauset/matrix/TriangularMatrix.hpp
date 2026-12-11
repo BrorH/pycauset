@@ -120,7 +120,7 @@ public:
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write (a nonzero outside the triangle throws set's error), and the storage is made
-    // unique once (a block write: VERIFY 345). Value k is values[k * step] (step 0: one for all).
+    // unique once (a block write). Value k is values[k * step] (step 0: one for all).
     void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
         const bool t = is_transposed();
         auto outside = [&](uint64_t i, uint64_t j) { return t ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j); };

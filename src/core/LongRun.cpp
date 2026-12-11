@@ -279,12 +279,4 @@ void run_watched(const std::function<void()>& work) {
     if (st.stop.load()) throw interrupted("pycauset: interrupted");
 }
 
-void long_call(const char* what, double estimate_s, const std::function<void()>& work) {
-    OperationName name(what);
-    run_watched([&] {
-        begin_blocking_step(estimate_s);
-        work();
-    });
-}
-
 }  // namespace pycauset::core

@@ -19,6 +19,12 @@ NUMPY_EXPORT = {
     "complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128",
 }
 
+# The dtype name sets, defined once: every dtype (the keys above), the floating ones (real and
+# complex), and the integer ones (bool, signed and unsigned).
+ALL_DTYPES = frozenset(NUMPY_EXPORT)
+FLOAT_DTYPES = frozenset(n for n in NUMPY_EXPORT if n.startswith(("float", "complex")))
+INTEGER_DTYPES = frozenset(n for n in NUMPY_EXPORT if n == "bool" or n.startswith(("int", "uint")))
+
 
 def itemsize(name: str | None) -> int | None:
     """Bytes per element of an exported array of PyCauset dtype `name` (None: unknown)."""
@@ -30,8 +36,8 @@ def itemsize(name: str | None) -> int | None:
 class DType(str):
     """A matrix's or vector's dtype: its PyCauset name ("float64", "complex_float32", ...), a
     `str`, that also compares equal to the NumPy dtype it holds and to every token the
-    constructors accept: `A.dtype == np.float64`, `== "complex64"`, `== pc.complex64`. It was a
-    bare string, so `if A.dtype == np.float64:` was never taken.
+    constructors accept: `A.dtype == np.float64`, `== "complex64"`, `== pc.complex64`. A bare string would
+    never take `if A.dtype == np.float64:`.
 
     (`np.dtype("complex64") == A.dtype` asks NumPy first, which knows only NumPy names.)"""
 
@@ -146,7 +152,7 @@ def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
 
 def python_int_dtype(lo: int, hi: int) -> str:
     """The dtype of Python integers in [lo, hi]: int32 (PyCauset's default integer), widened to
-    int64 or uint64 when a value needs it, as NumPy's (2**40 raised OverflowError, VERIFY 8);
+    int64 or uint64 when a value needs it, as NumPy's (2**40 is an int64);
     beyond uint64 NumPy's OverflowError."""
     if -(2**31) <= lo and hi < 2**31:
         return "int32"

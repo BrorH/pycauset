@@ -1,11 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
-# CMake warning audit (R2_HARDEN): keep only the policy settings that are still
-# exercised. CMP0135 (timestamps in add_custom_command) and CMP0169 (the still-used
-# FetchContent_Populate) remain. CMP0146 (FindCUDA) and CMP0167 (FindBoost) were
-# removed: this project uses CUDAToolkit, not FindCUDA, and never uses Boost, so
-# those two "allow legacy module" shims were dead and only hid that nothing sets
-# them anymore.
+# Policy settings: CMP0135 (timestamps of downloaded archives) and CMP0169 (the
+# FetchContent_Populate calls below stay allowed).
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
@@ -18,7 +14,7 @@ project(pycauset LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Unity (jumbo) builds stay off: the largest TUs already need ~9 GB RAM to compile.
+# Unity (jumbo) builds stay off: a translation unit should need no more than ~2.5 GB RAM to compile, and a unity build would sum them.
 set(CMAKE_UNITY_BUILD OFF)
 
 # --- Compiler Options ---
@@ -78,9 +74,6 @@ if(MINGW)
     add_compile_definitions(_WIN32_WINNT=0x0A00)
 endif()
 
-# --- CUDA Compiler Options ---
-# (Moved to target definition to ensure correct application)
-
 # --- RPATH Settings ---
 # Ensure installed binaries can find adjacent shared libraries (the BLAS)
 if(APPLE)
@@ -94,8 +87,7 @@ elseif(UNIX)
     set(CMAKE_INSTALL_RPATH "$ORIGIN")
     set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
     # Build-tree RUNPATHs relative to the library ($ORIGIN), not build/cpp's absolute path: the
-    # extension copied into python/pycauset then loads what is beside it, never build/cpp's
-    # (review 3.4 C-14).
+    # extension copied into python/pycauset then loads what is beside it, never build/cpp's.
     set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 endif()
 
@@ -123,19 +115,10 @@ if(NOT pybind11_FOUND)
 endif()
 
 # 3. Eigen (Required for advanced solvers)
-# Disable Eigen documentation and tests to silence build warnings
-set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-# Prevent Eigen from building its own BLAS/LAPACK (the engine uses scipy-openblas64)
-set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
-
+# Eigen's own CMake never runs (an installed copy is used as is; a fetched one gets a hand-made
+# target), so its documentation / tests / BLAS options have nothing to switch off.
 include(FetchContent)
 set(BUILD_TESTING OFF CACHE BOOL "Disable testing for dependencies")
-set(EIGEN_BUILD_TESTING OFF CACHE BOOL "Disable Eigen testing")
-set(EIGEN_BUILD_DOC OFF CACHE BOOL "Disable Eigen docs")
-set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "Disable Eigen pkgconfig")
 
 # An installed Eigen 3.4 (e.g. Debian / Ubuntu libeigen3-dev) is used as is; otherwise the
 # pinned 3.4.0 headers are fetched. Header-only either way.
@@ -158,7 +141,7 @@ else()
 endif()
 
 # 3.5 BLAS / LAPACK: the official prebuilt OpenBLAS that NumPy and SciPy are built from, the
-# `scipy-openblas64` Python package (ILP64, symbols `scipy_<name>64_`; review PLAN 6.0,
+# `scipy-openblas64` Python package (ILP64, symbols `scipy_<name>64_`;
 # include/pycauset/compute/cpu/Blas.hpp). pip installs it as a build requirement (pyproject.toml);
 # for a manual CMake build: `pip install scipy-openblas64==<the pinned version>`. Wheels ship it
 # (auditwheel / delocate / delvewheel copy it in). No OpenBLAS source build, no system OpenBLAS.
@@ -190,7 +173,7 @@ message(STATUS "BLAS: scipy-openblas64 in ${PYCAUSET_BLAS_LIB_DIR}")
 # 4. No OpenMP: the engine's parallel work runs on its own thread pool (core/ParallelUtils.hpp)
 # and OpenBLAS's; `#pragma omp simd` needs only -fopenmp-simd (below). Eigen's own OpenMP
 # parallelism is off (EIGEN_DONT_PARALLELIZE): its work here is small and would run on a third
-# pool outside the thread budget (review PLAN 6.2, F-014).
+# pool outside the thread budget.
 
 # Spectra (header-only, MPL-2.0): ARPACK-style restarted Lanczos/Arnoldi eigensolvers
 # on top of Eigen, used by eigvals_arnoldi. Use a system copy if present (e.g. Debian/Ubuntu
@@ -255,7 +238,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
     src/compute/cpu/WorkEstimate.cpp
-    src/math/Eigen.cpp
+    src/math/Determinant.cpp
     src/math/LinearAlgebra.cpp
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
@@ -308,14 +291,14 @@ target_include_directories(pycauset_core SYSTEM PRIVATE ${SPECTRA_INCLUDE_DIR})
 
 target_link_libraries(pycauset_core PUBLIC PyCausetBLAS PRIVATE Eigen3::Eigen)
 target_compile_definitions(pycauset_core PRIVATE EIGEN_DONT_PARALLELIZE)
-# Warnings as errors for the engine's own sources (review PLAN 1.8): clean under GCC 13 with
+# Warnings as errors for the engine's own sources: clean under GCC 13 with
 # -Wall -Wextra (unused parameters aside). Off by default; the Linux CI job turns it on.
 option(PYCAUSET_WERROR "Compile the engine core and the bindings with -Wall -Wextra -Werror" OFF)
 if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     target_compile_options(pycauset_core PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
 # `#pragma omp simd` without the OpenMP runtime (there is none, section 4): the
-# packed matvec's fused loop vectorises only through it (review 3.4 C-16).
+# packed matvec's fused loop vectorises only through it.
 # clang-cl (Clang with the MSVC driver) takes GCC options through /clang: (it ignored -fopenmp-simd).
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     target_compile_options(pycauset_core PRIVATE /clang:-fopenmp-simd)
@@ -336,7 +319,6 @@ endif()
 python_add_library(_pycauset MODULE
     src/bindings.cpp
     src/bindings/bind_core.cpp
-    src/bindings/binding_warnings.cpp
     src/bindings/bind_matrix.cpp
     src/bindings/bind_vector.cpp
     src/bindings/bind_math.cpp
@@ -347,10 +329,9 @@ python_add_library(_pycauset MODULE
 target_include_directories(_pycauset PRIVATE include)
 
 # Link libraries
-# Note: pycauset_core links to Eigen privately, so we must re-link Eigen here 
-# if the bindings code includes Eigen headers (which it does).
 # The core's objects are linked in (and the BLAS with them, a public dependency of the core).
-target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core Eigen3::Eigen)
+# The bindings include no Eigen header: Eigen is the core's private dependency alone.
+target_link_libraries(_pycauset PRIVATE pybind11::module pycauset_core)
 # Linux: the module exports PyInit__pycauset alone. Hidden visibility, as pybind11_add_module sets
 # it (python_add_library does not), and a version script for what the compiler still marks
 # default: the standard library's template instances, a manylinux build's libstdc++_nonshared.
@@ -359,14 +340,12 @@ if(UNIX AND NOT APPLE)
     target_link_options(_pycauset PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/module_exports.map")
     set_property(TARGET _pycauset APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/module_exports.map")
 endif()
-target_compile_definitions(_pycauset PRIVATE EIGEN_DONT_PARALLELIZE)
 
 
 # Explicit RUNPATHs on Linux: $ORIGIN (the extension finds the BLAS beside it) and the
 # scipy-openblas64 package's directory (a development build; a wheel's repair step copies the
 # library in and rewrites this). CMake's link-path RUNPATH had empty entries, which the loader
-# reads as the current directory: a library of a dependency's name there was loaded (review 3.4
-# C-14).
+# reads as the current directory: a library of a dependency's name there was loaded.
 if(UNIX AND NOT APPLE)
     set(_PYCAUSET_RPATH "$ORIGIN" "${PYCAUSET_BLAS_LIB_DIR}")
     set_target_properties(_pycauset PROPERTIES
@@ -379,17 +358,18 @@ if(MSVC)
     target_compile_options(_pycauset PRIVATE /bigobj)
 endif()
 
-# The bindings under the same warnings as the core (review PLAN 1.8); pybind11's headers are system
+# The bindings under the same warnings as the core; pybind11's headers are system
 # includes and stay out of it.
 if(PYCAUSET_WERROR AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
     target_compile_options(_pycauset PRIVATE -Wall -Wextra -Wno-unused-parameter -Werror)
 endif()
 
 
-# --- CUDA acceleration: on hold, lives in experimental/cuda (not built by default) ---
-option(ENABLE_CUDA "Build the experimental CUDA accelerator (experimental/cuda)" OFF)
+# --- CUDA acceleration: parked in experimental/cuda, which does not build against the engine ---
+option(ENABLE_CUDA "Not available: the CUDA code is parked in experimental/cuda" OFF)
 if(ENABLE_CUDA)
-    add_subdirectory(experimental/cuda)
+    message(FATAL_ERROR "ENABLE_CUDA: the CUDA code is parked in experimental/cuda and does not build "
+                        "against the current engine (it includes headers that no longer exist).")
 endif()
 
 # --- Installation ---

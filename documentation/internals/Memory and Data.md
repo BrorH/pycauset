@@ -152,9 +152,7 @@ fsyncs the container it writes.
 
 The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 
-Callers can declare an access pattern through `pycauset.MemoryHint` (`matrix.hint(h)`):
-`Sequential` and `Strided` become read-ahead calls, the other patterns do nothing yet, and
-no engine operation issues hints itself today. The block-matrix layer prefetches a leaf's
+The block-matrix layer prefetches a leaf's
 whole storage before using it (`_io_prefetch`) and drops the intermediate products and partial
 sums of a block product once they are added (`_io_discard`); the leaves stay resident.
 

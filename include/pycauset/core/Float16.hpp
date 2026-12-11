@@ -56,7 +56,7 @@ PYCAUSET_HALF_INLINE uint16_t float_to_half_bits(float f) {
 // not exactly a float. Its half rounding (nearest even) is then d rounded once to half
 // precision, NumPy's double -> float16: float's 24 bits exceed 2 x 11 + 2, so the odd bit keeps
 // what the second rounding needs. A plain float cast rounds twice (1 + 2^-11 + 2^-40 gave 1.0,
-// NumPy 1.001; VERIFY 128). Masks, not branches, as above.
+// NumPy 1.001). Masks, not branches, as above.
 PYCAUSET_HALF_INLINE float double_to_float_round_odd(double d) {
     const float f = static_cast<float>(d);
     const double back = static_cast<double>(f);
@@ -112,8 +112,7 @@ inline bool operator==(float16_t a, float16_t b) { return static_cast<float>(a) 
 inline bool operator!=(float16_t a, float16_t b) { return !(a == b); }
 
 // Interleaved complex float16 element: the storage of every complex_float16 class
-// (DenseMatrix<complex_half>, TriangularMatrix<complex_half>, ...: the
-// dense class had split real / imaginary planes of its own). Values convert through
+// (DenseMatrix<complex_half>, TriangularMatrix<complex_half>, ...). Values convert through
 // std::complex; arithmetic happens in the readers and kernels, not here.
 struct complex_half {
     float16_t re{}, im{};

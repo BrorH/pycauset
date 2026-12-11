@@ -11,11 +11,10 @@
 #include "pycauset/math/Reductions.hpp"
 #include <vector>
 
-#include "binding_warnings.hpp"
 #include "pycauset/core/Errors.hpp"
 
 #include "pycauset/core/PromotionResolver.hpp"
-#include "pycauset/math/Eigen.hpp"
+#include "pycauset/math/Determinant.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -28,7 +27,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
-#include "pycauset/core/ObjectFactory.hpp"
 
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -40,7 +38,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -247,10 +244,6 @@ py::object export_numpy(const MatrixBase& mat) {
     return out;
 }
 
-// Matrix arithmetic, the single operator path: `a op other` (`other op a` when
-// reflected) for another matrix, any Python/NumPy scalar, or a NumPy array. Scalars go to
-// scalar_op (NumPy result dtypes, exact integers, O(1) float views); matrices to the
-// element-wise ops. Anything else returns NotImplemented (e.g. BlockMatrix handles it).
 // One matmul binding path: `@`, `.matmul`, `pycauset._native.matmul` and NumPy
 // operands all come here. The warnings are advisory and never change the result.
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
@@ -266,6 +259,10 @@ inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase&
     return std::shared_ptr<VectorBase>(without_gil({&a, &v}, [&] { return pycauset::matrix_vector_multiply(a, v); }).release());
 }
 
+// Matrix arithmetic, the single operator path: `a op other` (`other op a` when
+// reflected) for another matrix, any Python/NumPy scalar, or a NumPy array. Scalars go to
+// scalar_op (NumPy result dtypes, exact integers, O(1) float views); matrices to the
+// element-wise ops. Anything else returns NotImplemented (e.g. BlockMatrix handles it).
 inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, Arith op, bool reflected) {
     pycauset::core::OperationName name("element-wise arithmetic");
     std::shared_ptr<MatrixBase> b;
@@ -388,24 +385,16 @@ void bind_matrix_classes(py::module_& m) {
         .def("get_backing_file", &MatrixBase::get_backing_file)
         .def_property_readonly("is_temporary", &MatrixBase::is_temporary)
         .def("close", &MatrixBase::close)
-        // Read-ahead / drop hints for the whole storage. The accelerator is looked up per call:
-        // a handle kept in Python dangled after the next storage swap.
-        // The storage's version (a write gives it a new one; 0: no storage): CausalSet notices a
-        // write into its matrix after it was made.
-        .def("_storage_version", [](const MatrixBase& m) -> uint64_t {
-            const auto mp = m.shared_mapper();
-            return mp ? mp->version() : 0;
-        })
+        // Read-ahead / drop for the whole storage. The accelerator is looked up per call:
+        // a handle kept in Python would dangle after the next storage swap.
         .def("_io_prefetch", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->prefetch(0, SIZE_MAX);
         })
         .def("_io_discard", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->discard(0, SIZE_MAX);
         })
-        .def("hint", &MatrixBase::hint, py::arg("hint"))
         .def_property_readonly("seed", &MatrixBase::get_seed)
-        // The view flags are read-only (set_scalar(0.5) on an int32 matrix gave five
-        // readers five answers); persistence restores conjugation through `_restore_conjugated`
+        // The view flags are read-only; persistence restores conjugation through `_restore_conjugated`
         // (the factor and transpose come with the storage, `_open_storage`).
         .def_property_readonly("scalar", &MatrixBase::get_scalar)
         .def("is_transposed", &MatrixBase::is_transposed)
@@ -421,8 +410,8 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly(
             "H",
             [](const MatrixBase& mat) {
-                // A^H = conj(A^T): toggle the transposed result's flag (a Hermitian transpose
-                // already toggles it; using `mat`'s flag dropped that, so A.H was wrong).
+                // A^H = conj(A^T): toggle the transposed result's flag (the transpose may
+                // already carry one), not `mat`'s.
                 auto out = mat.transpose("");
                 // (Conjugating real values changes nothing: no flag, so kernels read them plain.)
                 out->set_conjugated(is_complex_dtype(mat.get_data_type()) && !out->is_conjugated());
@@ -431,7 +420,7 @@ void bind_matrix_classes(py::module_& m) {
         .def(
             "transpose",
             // NumPy's axes: none, None, (1, 0) or 1, 0 reverse them; (0, 1) keeps them (a view).
-            // np.moveaxis / np.rollaxis / M.transpose(1, 0) raised a raw signature dump (VERIFY 177).
+            // Other axes raise the errors NumPy raises.
             [](const MatrixBase& mat, const py::args& args) {
                 py::sequence axes = args;
                 if (args.size() == 1 && args[0].is_none()) axes = py::tuple();
@@ -489,7 +478,7 @@ void bind_matrix_classes(py::module_& m) {
         .def("cols", &MatrixBase::cols)
         .def("_to_numpy_fast", [](const MatrixBase& mat, bool allow_huge) -> py::object {
             if (!allow_huge) {
-                pycauset::bindings::ensure_numpy_export_allowed(mat);
+                pycauset_bindings::ensure_numpy_export_allowed(mat);
             }
             return export_numpy(mat);
         }, py::arg("allow_huge") = false)
@@ -579,11 +568,11 @@ void bind_matrix_classes(py::module_& m) {
         "_set_numpy_export_max_bytes",
         [](py::object limit) {
             if (limit.is_none()) {
-                pycauset::bindings::g_numpy_export_max_bytes.store(-1);
+                pycauset_bindings::g_numpy_export_max_bytes.store(-1);
                 return;
             }
             const int64_t v = limit.cast<int64_t>();
-            pycauset::bindings::g_numpy_export_max_bytes.store(v);
+            pycauset_bindings::g_numpy_export_max_bytes.store(v);
         },
         py::arg("limit"));
 
@@ -599,7 +588,7 @@ void bind_matrix_classes(py::module_& m) {
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
         .def("get", [](const MatrixBase& mat, const py::object& i, const py::object& j) { return element_get(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols())); },
              py::arg("i"), py::arg("j"))
-        .def("set", [](MatrixBase& mat, int64_t i, int64_t j, const py::object& value) {
+        .def("set", [](MatrixBase& mat, const py::object& i, const py::object& j, const py::object& value) {
                  element_set(mat, index_arg(i, mat.rows()), index_arg(j, mat.cols()), value);
              },
              py::arg("i"), py::arg("j"), py::arg("value"))
@@ -619,10 +608,9 @@ void bind_matrix_classes(py::module_& m) {
                 }
             });
         }, py::arg("value"))
-        // Comparisons: element-wise, a bool matrix (`M == M2` was Python's identity
-        // test). Defining __eq__ makes the class unhashable, as NumPy's arrays.
-        // NumPy's truth value: one element is its value; more (or none) is ambiguous. It was
-        // always True, so `if A == B:` passed for unequal matrices.
+        // Comparisons: element-wise, a bool matrix. Defining __eq__ makes the class unhashable,
+        // as NumPy's arrays. NumPy's truth value: one element is its value; more (or none) is
+        // ambiguous, so `if A == B:` never passes for unequal matrices.
         .def("__bool__", [](const MatrixBase& a) {
             if (a.rows() * a.cols() == 0) throw py::value_error("The truth value of an empty matrix is ambiguous. Use `A.size > 0` to check that it is not empty.");
             if (a.rows() * a.cols() != 1) {
@@ -649,14 +637,13 @@ void bind_matrix_classes(py::module_& m) {
             if (auto* c = dynamic_cast<const pycauset::BitView*>(&mat)) {
                 if (!c->is_materialized()) return true;
             }
-            if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) return true;  // a lazy product (L3)
+            if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) return true;  // a lazy product
             return mat.get_scalar() != std::complex<double>(1.0, 0.0) || mat.is_transposed() || mat.is_conjugated();
         }, "True when the elements are computed on read (a view or closure) rather than stored.")
         .def_property_readonly("_pending", [](const MatrixBase& mat) {
             const auto mp = mat.shared_mapper();
             return mp && mp->is_pending();
         }, "Internal: the storage is a lazy product not computed yet (asking for its file computes it).");
-        // (matmul / eig / eigvals / eigh / eigvalsh methods duplicated the module functions: gone.)
 
     // --- DenseMatrix ---------------------------------------------------------------------
     py::class_<pycauset::DenseMatrixBase, MatrixBase, std::shared_ptr<pycauset::DenseMatrixBase>>(
@@ -718,12 +705,12 @@ void bind_matrix_classes(py::module_& m) {
                  return make_structure<pycauset::DiagonalMatrixBase>(dim_arg(n), dim_arg(n), pycauset::Structure::DIAGONAL, dtype);
              }),
              py::arg("n"), py::arg("dtype") = "float64")
-        .def("get_diagonal", [](const pycauset::DiagonalMatrixBase& mat, int64_t i) {
+        .def("get_diagonal", [](const pycauset::DiagonalMatrixBase& mat, const py::object& i) {
                  const uint64_t k = index_arg(i, mat.rows());
                  return element_get(mat, k, k);
              },
              py::arg("i"))
-        .def("set_diagonal", [](pycauset::DiagonalMatrixBase& mat, int64_t i, const py::object& v) {
+        .def("set_diagonal", [](pycauset::DiagonalMatrixBase& mat, const py::object& i, const py::object& v) {
                  const uint64_t k = index_arg(i, mat.rows());
                  element_set(mat, k, k, v);
              },

@@ -12,7 +12,6 @@ namespace pycauset {
 
 class MatrixBase;
 class VectorBase;
-template <typename T> class TriangularMatrix;
 
 // A lazy product's recipe: the result of a @ b is the eager class with pending
 // storage; a and b are clones of the operands (shared storage, copy-on-write: later writes to
@@ -20,11 +19,6 @@ template <typename T> class TriangularMatrix;
 struct ProductRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a, b;
 };
-
-// The recipe of m when m is a pending product read without a view (factor 1, not transposed,
-// windowed or conjugated); null otherwise (then m's elements are read as any matrix's: the
-// first read computes them).
-std::shared_ptr<const ProductRecipe> pending_product(const MatrixBase& m);
 
 // m = factor * (left @ right) for a pending product m read through a factor and / or a
 // transpose ((A @ B)^T = B^T @ A^T; the operands' transposes are O(1) views). Windows and
@@ -101,8 +95,6 @@ double matrix_norm(const MatrixBase& a, const std::string& ord);
 double vector_norm(const VectorBase& v, double p);
 int64_t matrix_rank(const MatrixBase& a, double tol = -1.0);
 std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase& b);
-
-// Scalar operations on vectors
 
 // --- Matrix-Vector Operations ---
 

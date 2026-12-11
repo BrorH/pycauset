@@ -9,33 +9,20 @@ from .warnings import warn as _warn
 
 
 def vector_factory(
-    size_or_data: Any,
+    data: Any,
     *,
     dtype: Any,
-    np_module: Any | None,
-    native: Any,
-    kwargs: dict[str, Any],
+    np_module: Any,
+    storage: Any = None,
     max_in_ram_bytes: int | None = None,
 ) -> Any:
-    """A DenseVector from a size or 1-D data (dtype inferred when not given). The same rules as
-    `matrix`: a bad dtype or an unknown keyword raises, `storage` and `max_in_ram_bytes` place
-    it (they were ignored for NumPy input, and a bad dtype gave float64)."""
+    """A DenseVector from 1-D data (dtype inferred when not given). The same rules as `matrix`:
+    a bad dtype raises, `storage` and `max_in_ram_bytes` place it."""
     from . import matrix_api
 
     target = matrix_api.dtype_or_raise(dtype)
-    kw = dict(kwargs)
-    limit = kw.pop("max_in_ram_bytes", max_in_ram_bytes)
-    storage = kw.pop("storage", None)
     matrix_api.check_storage(storage)
-    if kw:
-        raise TypeError(f"vector() got unexpected keyword arguments: {sorted(kw)}")
 
-    if isinstance(size_or_data, (int, float)) and not isinstance(size_or_data, bool) and (
-        isinstance(size_or_data, int) or size_or_data.is_integer()
-    ):
-        return matrix_api.allocate((int(size_or_data),), target, storage=storage, max_in_ram_bytes=limit)
-
-    data: Any = size_or_data
     if not isinstance(data, np_module.ndarray):
         values = list(data)
         target = target or _infer_sequence_dtype(values, np_module=np_module)
@@ -44,7 +31,7 @@ def vector_factory(
         data = np_module.array(values, dtype=wire)
         if data.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
-    return matrix_api.from_array(data, target, storage=storage, max_in_ram_bytes=limit)
+    return matrix_api.from_array(data, target, storage=storage, max_in_ram_bytes=max_in_ram_bytes)
 
 
 def causal_matrix_factory(

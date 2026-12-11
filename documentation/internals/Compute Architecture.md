@@ -28,8 +28,8 @@ flowchart LR
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
 | `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
 | `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits; structured: over the packed storage, see below) |
-| `CpuIterative.cpp` | the top-k eigenpairs (`eig_topk`: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, `eigvals_arnoldi`; its dense route; Spectra's Arnoldi), and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
-| `CpuBlockKrylov.cpp` | block Krylov-Schur for symmetric and antisymmetric top-k, with the Ritz vectors it checks |
+| `CpuIterative.cpp` | `CpuSolver::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
+| `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |
 
@@ -107,7 +107,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
   idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
   takes ~30 us, the length of a whole parallel loop at n = 1024).
-- **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`): OpenBLAS stops its worker
+- **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`, which also holds `set_num_threads` and `init_thread_budget`): OpenBLAS stops its worker
   threads before every `fork` and in its destructor at exit, and a call in flight in another
   thread then waited forever (VERIFY 220; NumPy's OpenBLAS does the same after a fork). Every
   wrapper in `Blas.hpp` marks its thread busy for the call (a per-thread flag, not a shared

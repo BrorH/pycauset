@@ -186,7 +186,7 @@ int128 chunk_sum_int(const T* __restrict p, uint64_t len, int64_t k) {
 // accumulators (lanes a vectorizer keeps in registers), halves of longer ranges added. The order
 // is fixed by the length alone (deterministic whatever the threads). The error grows with
 // log(len), not len: four running accumulators summed 10,000 x 0.1 to 999.9999999999603, ~350
-// ulps from NumPy's 999.9999999999999 (VERIFY 273). Accumulators start at +0.0, as NumPy's sum
+// ulps from NumPy's 999.9999999999999. Accumulators start at +0.0, as NumPy's sum
 // (a column of -0.0 sums to +0.0).
 template <typename Acc, typename Get>
 static Acc pairwise_sum(const Get& get, uint64_t i0, uint64_t len) {
@@ -228,9 +228,9 @@ double chunk_sum_real(const T* __restrict p, uint64_t len) {
 }
 
 // The same with each value times the view factor k first, as NumPy sums the scaled elements:
-// k * sum overflowed where the elements did not and hid an inf - inf. Each value the view's:
-// the product rounded to the storage's precision (float32: VERIFY 38, 109 / 120: 1e300 * A of
-// float32 summed to 6e300 where its values are +-inf).
+// k * sum would overflow where the elements do not and hide an inf - inf. Each value the view's:
+// the product rounded to the storage's precision (float32: 1e300 * A of
+// float32 would sum to 6e300 where its values are +-inf).
 template <typename T>
 double chunk_sum_real_scaled(const T* __restrict p, uint64_t len, double k) {
     return pairwise_sum<double>(
@@ -677,8 +677,8 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         const Structure st = m.get_structure();
         if (st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return false;
         if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return true;
-        // The stored diagonal (raw: under the view a factor 0 had made inf 0, and the bulk sum
-        // below gave 0 * inf = nan for `0 * H`, VERIFY 110).
+        // The stored diagonal (raw: under the view a factor 0 makes inf 0, and the bulk sum
+        // below would give 0 * inf = nan for `0 * H`).
         return visit_matrix(m, [&](const auto& typed) -> bool {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
@@ -728,9 +728,9 @@ static C row_total(const C* row, uint64_t n) {
     return pairwise_sum<C>([row](uint64_t j) { return row[j]; }, 0, n);
 }
 
-// It was a matrix-vector product with ones: the complex products gave 0 * inf = nan (a column
-// holding inf + 0i summed to nan + nan i; NumPy inf + 0i), and the real ones went to BLAS gemv,
-// whose last bits depended on the thread count (VERIFY 67, 107). Additions only, in double /
+// Not a matrix-vector product with ones: the complex products give 0 * inf = nan (a column
+// holding inf + 0i would sum to nan + nan i; NumPy inf + 0i), and the real ones through BLAS gemv
+// have last bits that depend on the thread count. Additions only, in double /
 // complex128, rounded once to the dtype. Rows come from the row reader (every view; a Hermitian
 // diagonal is real) or, for a complex class it does not read, the element accessor; column
 // sums are kept per block of rows, the blocks fixed by the shape and combined in order.
@@ -844,8 +844,8 @@ static std::optional<std::vector<double>> dense_axis_totals(const MatrixBase& m,
 
 // Kernel contract: x is the row-major storage of a plain dense rows x cols matrix of T (8 to 32
 // bits), rows < 2^31; z has cols int64 values. Writes z[j] = the exact sum of column j. Column
-// blocks in parallel, each a run of int64 accumulators the rows are added into (in L1): the
-// product with ones read the matrix as doubles (int8 30,000^2: 2.3 s, NumPy 0.70; VERIFY 280).
+// blocks in parallel, each a run of int64 accumulators the rows are added into (in L1): a
+// product with ones would read the matrix as doubles (several times slower for int8 at 30,000^2).
 template <typename T>
 static void column_totals(const T* x, uint64_t rows, uint64_t cols, int64_t* z) {
     constexpr uint64_t W = 2048;
@@ -932,7 +932,7 @@ std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis) {
         return t;
     }();
     const uint64_t len = total.size();
-    if (dt == DataType::COMPLEX_FLOAT16) {  // added in double, rounded once (VERIFY 108)
+    if (dt == DataType::COMPLEX_FLOAT16) {  // added in double, rounded once
         auto out = std::make_unique<DenseVector<complex_half>>(len, std::string());
         complex_half* p = out->data();
         for (uint64_t q = 0; q < len; ++q) p[q] = complex_half(total[q]);
@@ -1083,7 +1083,7 @@ std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
             float f[kChunk * kW];
             cpu_detail::halves_to_floats(reinterpret_cast<const uint16_t*>(x + k0), f, len * kW);
             // The view rule on the widened value rounds to float32: rounded again to the half
-            // storage, as the rule does for half storage itself (VERIFY 109).
+            // storage, as the rule does for half storage itself.
             for (uint64_t q = 0; q < len; ++q) {
                 if constexpr (kC) acc += detail::round_to_storage<T>(view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), s, cj));
                 else acc += detail::round_to_storage<T>(view_value(f[q], s, false).real());
@@ -1216,11 +1216,11 @@ Ext<W> scan_extremes(const MatrixBase& m) {
 }
 
 // The extremes of p[0, n) into lo / hi (seeded by the caller), nan set if one is nan. The loop
-// vectorizes (min / max as selects; the nan test apart); the AVX2 copy is the same loop compiled
-// for AVX2 (GCC / Clang `target`, chosen at run time), as the matmul kernels' row updates. The
-// baseline is SSE2: 16-byte lanes, no 32-bit-lane integer min.
+// vectorizes (min / max as selects; the nan test apart); the AVX2 version is the same loop (one
+// body, minmax_body) compiled for AVX2 (GCC / Clang `target`, chosen at run time), as the matmul
+// kernels' row updates. The baseline is SSE2: 16-byte lanes, no 32-bit-lane integer min.
 template <typename T>
-void minmax_span(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
+PYCAUSET_SCALAR_INLINE void minmax_body(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
     T lo = olo, hi = ohi;
     bool nan = false;
     if constexpr (std::is_floating_point_v<T>) {
@@ -1249,37 +1249,16 @@ void minmax_span(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) 
     ohi = hi;
     onan = onan || nan;
 }
+template <typename T>
+void minmax_span(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
+    minmax_body(p, n, olo, ohi, onan);
+}
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
 #define PYCAUSET_HAS_AVX2_MINMAX 1
+// minmax_body inlined into a function compiled for AVX2: the loop is vectorized with AVX2 lanes.
 template <typename T>
 __attribute__((target("avx2"))) void minmax_span_avx2(const T* __restrict p, uint64_t n, T& olo, T& ohi, bool& onan) {
-    T lo = olo, hi = ohi;
-    bool nan = false;
-    if constexpr (std::is_floating_point_v<T>) {
-        // A sum of v - v is nan iff an element is nan or infinite: it vectorizes, a per-element
-        // nan test did not (float64 max ran at 0.5x NumPy). Only then is the span searched for a nan.
-        // The reductions are reordered (omp simd, as CpuSolver's dot): exact for min / max, and
-        // `bad` only says whether a nan or an infinity was seen.
-        T bad = 0;
-#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
-        for (uint64_t k = 0; k < n; ++k) {
-            const T v = p[k];
-            lo = v < lo ? v : lo;
-            hi = hi < v ? v : hi;
-            bad += v - v;
-        }
-        if (bad != bad)
-            for (uint64_t k = 0; k < n && !nan; ++k) nan = p[k] != p[k];
-    } else {
-        for (uint64_t k = 0; k < n; ++k) {
-            const T v = p[k];
-            lo = v < lo ? v : lo;
-            hi = hi < v ? v : hi;
-        }
-    }
-    olo = lo;
-    ohi = hi;
-    onan = onan || nan;
+    minmax_body(p, n, olo, ohi, onan);
 }
 #endif
 #if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
@@ -1482,7 +1461,7 @@ std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<doubl
             double l = view_value(lo, f, false).real(), h = view_value(hi, f, false).real();
             if (f.real() < 0) std::swap(l, h);
             // A nan value (0 * -inf: (M * 0) with M holding -inf) makes both nan, as NumPy's
-            // min / max; max was 0 (VERIFY 195).
+            // min / max (a max of 0 would be wrong).
             if (l != l || h != h) l = h = std::numeric_limits<double>::quiet_NaN();
             a.r = l;
             b.r = h;
@@ -1645,7 +1624,7 @@ static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::comple
     } else {
         if constexpr (std::is_same_v<T, double>) {
             // A nan diagonal ((C + C^T) * inf: 0 * inf) makes both extremes nan, as NumPy's min /
-            // max; `take` skipped it ((inf, inf): VERIFY 215).
+            // max; `take` would skip it ((inf, inf)).
             if (n > 0 && c->zero() != c->zero()) {
                 ReductionValue q;
                 q.kind = ReductionValue::Kind::Real;
@@ -1857,8 +1836,7 @@ Extremes extremes_compute(const MatrixBase& m) {
             }
         });
         // A nan result is the first nan in NumPy's (logical, row-major) order: storage order is
-        // the transpose's column order, so a transposed matrix holding one is read by its rows
-        // (VERIFY 288).
+        // the transpose's column order, so a transposed matrix holding one is read by its rows.
         auto has_nan = [](std::complex<double> z) { return std::isnan(z.real()) || std::isnan(z.imag()); };
         if (flat && m.is_transposed() && (has_nan(flat->lo) || has_nan(flat->hi))) flat.reset();
         const Ext<std::complex<double>> e = flat ? *flat : scan_extremes<std::complex<double>>(m);
@@ -2003,8 +1981,8 @@ bool view_leaves_range(const MatrixBase& m) {
     if (f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0)) return false;
     auto s = stored_magnitudes(m, true);
     // A window: its own stored values, read in blocks of rows from a clone without the factor
-    // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window took no part
-    // in the rule: (M[0:2, 0:1] * 2) * 0.5 of float32 3e38 folded to 3e38 (NumPy inf; round 25).
+    // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window takes part
+    // in the rule: (M[0:2, 0:1] * 2) * 0.5 of float32 3e38 must not fold to 3e38 (NumPy inf).
     if (!s && m.is_subview() && m.rows() > 0 && m.cols() > 0 &&
         (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type()))) {
         auto c = m.clone();
@@ -2036,8 +2014,8 @@ bool view_leaves_range(const MatrixBase& m) {
     if (s->hi == 0.0) return false;                      // all zeros
     const double k = re + im, least = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
     // The range of the view's own dtype: a float32 / float16 view's values are rounded to it on
-    // every read, as NumPy's every step is ((2 * M) / 4 of 3e38 in float32 folded to 1.5e38
-    // where the steps give inf; round 24, VERIFY 318).
+    // every read, as NumPy's every step is ((2 * M) / 4 of 3e38 in float32 would fold to 1.5e38
+    // where the steps give inf).
     double top = std::numeric_limits<double>::max(), low = std::numeric_limits<double>::min();
     switch (m.get_data_type()) {
         case DataType::FLOAT32:

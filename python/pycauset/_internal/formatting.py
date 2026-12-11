@@ -9,8 +9,8 @@ computed yet (`A @ B`) is never computed by printing: its shown columns come fro
 with a thin selector matrix (two thin products, Lazy Evaluation), as reading an element of it
 would compute the whole product.
 
-One deliberate difference: bool values print as 1 and 0, not True and False (the maintainer's
-choice: causal matrices read as 0 / 1 matrices; Differences from NumPy). `pc.set_bool_print`
+One deliberate difference: bool values print as 1 and 0, not True and False (causal
+matrices read as 0 / 1 matrices; Differences from NumPy). `pc.set_bool_print`
 switches bool objects to a grid of block characters instead (`blocks`: one cell per element,
 like a heat map in the terminal).
 """
@@ -20,12 +20,12 @@ from typing import Any
 
 _np: Any | None = None
 
-# NumPy dtypes that show PyCauset's half-precision complex values.
 # How bool objects print (pycauset.set_bool_print): "digits" (1 / 0 in NumPy's layout) or
 # "blocks" (a grid of the two cell strings).
 _BOOL_PRINT = {"style": "digits", "one": "\u2588\u2588", "zero": "\u00b7 "}
 BOOL_BLOCKS = ("\u2588\u2588", "\u00b7 ")  # the default cells: a full block, a middle dot
 
+# NumPy dtypes that show PyCauset's half-precision complex values.
 _DISPLAY_DTYPE = {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}
 
 

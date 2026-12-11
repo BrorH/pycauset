@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 #include <complex>
-#include <iostream>
+#include <stdexcept>
 #include <algorithm>
 
 #include "pycauset/core/PersistentObject.hpp"
@@ -101,33 +101,29 @@ protected:
 
 public:
 
-    // Phase 4.3: Spill Mechanism
-    // Moves data from RAM (Anonymous) to a file-backed mapping.
-
     virtual std::unique_ptr<MatrixBase> multiply_scalar(double scalar, const std::string& result_file = "") const = 0;
     virtual std::unique_ptr<MatrixBase> multiply_scalar(int64_t scalar, const std::string& result_file = "") const = 0;
     virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar, const std::string& result_file = "") const {
         throw std::runtime_error("Complex scalar multiplication not implemented for this matrix type");
     }
 
-    // O(1) scaled view sharing storage: clone() keeps every view flag (transpose, conjugation,
-    // window), then the factor is scaled. value = conj?(raw * s), so scaling the value by f
-    // scales s by conj(f) under a pending conjugation. Structured classes use this
-    // instead of hand-built copies, which dropped the conjugation flag (A.conj() * 0.5).
+    // The three clone helpers below return O(1) views sharing this object's storage, with its
+    // whole view state (window, offsets, transposition, conjugation, factor) kept: one
+    // implementation for every class, so a hand-built copy cannot drop a flag.
+    //
+    // scaled_clone: clone() keeps every view flag, then the factor is scaled. value =
+    // conj?(raw * s), so scaling the value by f scales s by conj(f) under a pending conjugation.
     std::unique_ptr<MatrixBase> scaled_clone(double f) const {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
         out->set_scalar(compose_factors(get_scalar(), f));
         return out;
     }
-    // O(1) views sharing this object's storage, with its whole view state (window, offsets,
-    // transposition, conjugation, factor) kept: one implementation for every
-    // class (hand-built copies passed the transposed shape as the storage shape and dropped
-    // windows).
     std::unique_ptr<MatrixBase> scaled_clone(std::complex<double> f) const {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
         out->set_scalar(compose_factors(get_scalar(), is_conjugated() ? std::conj(f) : f));
         return out;
     }
+    // transposed_clone: the same view with the transposition flipped.
     std::unique_ptr<MatrixBase> transposed_clone() const {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
         out->set_transposed(!is_transposed());
@@ -137,8 +133,8 @@ public:
     virtual std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const = 0;
 
 protected:
-    // No in-object result caches; the planned derived-value cache lives on the storage
-    // (review/features/DERIVED_CACHE.md).
+    // No in-object result caches; the derived-value cache (math/DerivedCache.hpp) lives on
+    // the storage.
 
     void set_view(uint64_t logical_rows, uint64_t logical_cols, uint64_t row_offset, uint64_t col_offset) {
         logical_rows_ = logical_rows;
@@ -158,7 +154,7 @@ protected:
 // so Python can expose ONE class per structure (DenseMatrix, DiagonalMatrix, ...) with
 // the dtype as an attribute: the polymorphic type hook in
 // src/bindings/bindings_common.hpp maps every concrete template instantiation to its
-// structure class. (review/RESTRUCTURE.md 3.1 item 4.)
+// structure class.
 // ---------------------------------------------------------------------------
 class DenseMatrixBase : public MatrixBase {
 public:

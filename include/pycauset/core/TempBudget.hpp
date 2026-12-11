@@ -6,10 +6,10 @@
 // matrix out in a wider dtype instead took far more: (2 * C) @ x of a causal matrix (bits) and
 // int64 values went to the general integer product, which wrote 2 * C out as a dense integer
 // matrix (n = 5,000: 818 MB for a 40 KB result), and at n = 200,000 it filled the machine's
-// memory and disk until Windows stopped responding (round 21, VERIFY 293). Under a TempBudget
-// scope every new storage (RAM or file) counts; past the bound the creation raises MemoryError
+// memory and disk until Windows stopped responding. Under a TempBudget scope every new storage (RAM or file) counts; past the bound the creation raises MemoryError
 // (storage_error) and nothing more is written. The bound is the caller's (matrix-vector
-// products: proportional to their operands, or half the free memory, whichever is larger).
+// products: the operands' own size, or a fraction of the free memory (set_temp_budget_ram_fraction,
+// default one half), whichever is larger).
 //
 // The outermost scope on a thread governs (a product inside a product shares its bound).
 // Storage that a lazy result is realized into is the user's object, not a temporary:

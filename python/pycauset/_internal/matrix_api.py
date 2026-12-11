@@ -81,10 +81,10 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
     import numpy as np
 
     if target == "complex_float16":
-        # No NumPy dtype: import as complex64, then the engine's one conversion (it was set
-        # element by element from Python: 0.8 s for 10^6 elements). Double-precision input as
+        # No NumPy dtype: import as complex64, then the engine's one conversion (setting
+        # element by element from Python takes 0.8 s for 10^6 elements). Double-precision input as
         # complex128, so its values are rounded once to half precision (through complex64 they
-        # were rounded twice: VERIFY 128 / 168).
+        # would be rounded twice).
         wide = data.dtype in (np.float64, np.complex128)
         c = np.ascontiguousarray(data.astype(np.complex128 if wide else np.complex64, copy=False))
         row = c.reshape(1, -1) if c.ndim == 1 else c

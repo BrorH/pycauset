@@ -14,6 +14,7 @@ from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
 from ..debug import enabled as _debug_enabled
 from ..debug import matrix_desc as _matrix_desc
+from ..dtypes import FLOAT_DTYPES as _FLOAT_DTYPES
 from .construct import vector
 
 # NumPy's keyword signatures (np.sum(x), np.max(x) call the methods with them): a keyword with a
@@ -262,11 +263,10 @@ def dot(a: Any, b: Any) -> Any:
     a_is_vector = native_vector_base is not None and isinstance(a, native_vector_base)
     b_is_vector = native_vector_base is not None and isinstance(b, native_vector_base)
 
-    # A scalar operand scales the other, as NumPy's dot of a 0-d array (VERIFY 191).
+    # A scalar operand scales the other, as NumPy's dot of a 0-d array.
     if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
         return a * b
-    # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product
-    # (it was the inner product, VERIFY 187).
+    # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product.
     if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
         return _ops.matmul(a, b, deps=_OPS_DEPS)
     if a_is_vector and b_is_vector:
@@ -530,9 +530,6 @@ _SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int6
               "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
 
 
-_FLOAT_SUM_DTYPES = ("float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64")
-
-
 def sum(x: Any, axis: int | None = None) -> Any:
     """The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
 
@@ -588,7 +585,7 @@ def sum(x: Any, axis: int | None = None) -> Any:
         dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
         if not a.is_transposed():
             return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
-        # v.T is (1, n), as NumPy's row (its axes were read as a vector's: VERIFY 114).
+        # v.T is (1, n), as NumPy's row (its axes are a matrix's, not a vector's).
         if axis == 0:
             return _native._cast(a.T, dt)  # each column's one element
         total = _native.sum(a)
@@ -601,7 +598,7 @@ def sum(x: Any, axis: int | None = None) -> Any:
         return vector([total], dtype=dt)
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    if str(a.dtype) in _FLOAT_SUM_DTYPES and isinstance(a, _native.MatrixBase) and not a._pending:
+    if str(a.dtype) in _FLOAT_DTYPES and isinstance(a, _native.MatrixBase) and not a._pending:
         # Additions only, in an order fixed by the shape: a product with ones turned inf + 0i
         # into nan + nan i (NumPy's a.sum(axis) adds), and BLAS's real products had last bits
         # that depended on the thread count. A product not computed yet keeps the ones-vector
@@ -621,8 +618,8 @@ def sum(x: Any, axis: int | None = None) -> Any:
         else:
             out = vector(_np.ones(rows), dtype=dt) @ a
         # The product's value bounds give uint64 when the bound passes int64 and no value is
-        # negative; sums of a signed matrix that all fit int64 are int64 as NumPy's (round 23:
-        # [[2**62, 1]] * 2 rows summed to uint64). A sum past int64 stays exact in uint64 (VERIFY 58).
+        # negative; sums of a signed matrix that all fit int64 are int64 as NumPy's
+        # (a sum of [[2**62, 1]] * 2 rows is int64). A sum past int64 stays exact in uint64.
         if dt == "int64" and str(out.dtype) == "uint64":
             if not len(out) or int(out.max()) <= _np.iinfo(_np.int64).max:
                 out = out.astype("int64")
@@ -631,8 +628,8 @@ def sum(x: Any, axis: int | None = None) -> Any:
         if dt not in ("int64", "uint64"):
             raise
     # The product's range rule refused: its bound needs a sign and passes int64, though the sums
-    # themselves may not ([[2**62] * 3, [1, 2, -3]] summed along rows is [3 * 2**62, 0], uint64;
-    # round 29). Each sum exactly (an exact int each), then the documented choice: int64 when
+    # themselves may not ([[2**62] * 3, [1, 2, -3]] summed along rows is [3 * 2**62, 0], uint64).
+    # Each sum exactly (an exact int each), then the documented choice: int64 when
     # they fit it, uint64 when non-negative, else the error.
     # Blocks of lines exported as exact Python ints (a line at a time took 4.6 us a row).
     t = a if axis % 2 == 1 else a.T
@@ -644,7 +641,7 @@ def sum(x: Any, axis: int | None = None) -> Any:
         return vector(_np.array(sums, dtype=_np.int64))
     if all(0 <= v < 2**64 for v in sums):
         return vector(_np.array(sums, dtype=_np.uint64))
-    # The product's message named matmul (VERIFY 73).
+    # The message names sum, not the matmul it is computed with.
     fits = "uint64" if dt == "uint64" else "int64 / uint64"
     raise OverflowError(f"sum: a {'row' if axis % 2 == 1 else 'column'} sum does not fit {fits} "
                         "(PyCauset does not wrap; NumPy would)")

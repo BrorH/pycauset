@@ -1,13 +1,15 @@
-try:
-    import plotly.express as px
-    import plotly.graph_objects as go
-except ImportError:
-    go = None
-    px = None
+"""Plots of a causal set: its embedding, its Hasse diagram and its causal matrix (plotly).
+
+The user-facing documentation of each plot is the docstring of its forwarder in
+``pycauset._internal.api.plots``, which imports this module on first use so that
+``import pycauset`` does not import plotly.
+"""
 
 import random
 
 import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
 
 from ._internal.warnings import PyCausetPerformanceWarning, PyCausetWarning
 from ._internal.warnings import warn as _warn
@@ -28,15 +30,15 @@ def _engine_subset(causet: CausalSet, indices) -> np.ndarray:
     try:
         return np.asarray(C).astype(bool, copy=False)
     except MemoryError as e:
-        # The export guard's advice (allow_huge through to_numpy) is no option a plot takes
-        # (VERIFY 207): the plot's own ones.
+        # The export guard's advice (allow_huge through to_numpy) is no option a plot takes:
+        # name the plot's own ones.
         size = str(e).split("; pass allow_huge")[0]
         raise MemoryError(f"{size}: plot a subset (max_points=...), or raise the ceiling with "
                           "pycauset.set_export_max_bytes") from None
 
 
 def _subset(n: int, max_points: int | None, force: bool, kind: str):
-    """Return (indices_or_None, note) for the large-set policy .
+    """Return (indices_or_None, note) for the large-set policy.
 
     Above ``max_points`` a seeded random subset is drawn and a
     `PyCausetPerformanceWarning` is emitted; ``force=True`` (or ``max_points=None``)
@@ -62,48 +64,24 @@ def _subset(n: int, max_points: int | None, force: bool, kind: str):
 
 
 def _check_causet(causet, kind: str) -> None:
-    """A CausalSet: a matrix or an array reached "object has no attribute 'n'" (VERIFY 205)."""
-    from .causet import CausalSet
-
+    """A CausalSet is required: a matrix or an array has no ``n`` to plot."""
     if not isinstance(causet, CausalSet):
         raise TypeError(f"{kind} takes a CausalSet, not {type(causet).__name__} "
                         "(a causal matrix C becomes one with pycauset.causet(matrix=C))")
 
 
-def _check_plotly():
-    if go is None:
-        raise ImportError("pycauset.vis needs plotly, a dependency of PyCauset that is missing: pip install plotly")
-
-
-def _spacetime_of(causet: CausalSet):
-    """The causet's spacetime (or None if unavailable)."""
-    return getattr(causet, "_spacetime", None)
-
-
 def _boundary_paths(st):
-    """Boundary paths in embedding coordinates (default: none).
-
-    Uses the spacetime's ``boundary()``, in its own coordinates.
-    """
-    if st is None:
-        return []
-    fn = getattr(st, "boundary", None)
-    if fn is None:
-        return []
-    paths = fn() or []
-    return [np.asarray(p, dtype=float) for p in paths]
+    """Boundary paths in embedding coordinates: the spacetime's ``boundary()``, in its own
+    coordinates."""
+    return [np.asarray(p, dtype=float) for p in st.boundary()]
 
 
 def _axis_labels(st, dim: int):
-    """Axis labels for the embedding (default: generic ``c0, c1, …``)."""
-    if st is not None:
-        fn = getattr(st, "display_axes", None)
-        if fn is not None:
-            labels = fn()
-            if labels:
-                labels = [str(x) for x in labels]
-                if len(labels) >= dim:
-                    return labels[:dim]
+    """Axis labels for the embedding: the spacetime's ``display_axes()``, or generic
+    ``c0, c1, ...`` where it names fewer axes than the embedding has (its higher dimensions)."""
+    labels = st.display_axes()
+    if labels is not None and len(labels) >= dim:
+        return [str(x) for x in labels[:dim]]
     return [f"c{i}" for i in range(dim)]
 
 
@@ -154,10 +132,8 @@ def plot_embedding(
     small/medium causets; if there are more than ``max_relations`` pairs, a seeded
     random subset of them is drawn with a warning (``max_relations=None`` draws all).
     """
-    _check_plotly()
     _check_causet(causet, "plot_embedding")
-    # As max_points: an integer >= 0, or None for all (-1, 2.5 and True reached NumPy's errors,
-    # None a comparison TypeError; VERIFY 204).
+    # As max_points: an integer >= 0, or None for all.
     if max_relations is not None and (isinstance(max_relations, (bool, np.bool_)) or
                                       not hasattr(max_relations, "__index__")):
         raise TypeError(f"max_relations must be an integer or None, not {type(max_relations).__name__} "
@@ -168,8 +144,7 @@ def plot_embedding(
     n = causet.n
     indices, note = _subset(n, max_points, force, "plot_embedding")
 
-    st = _spacetime_of(causet)
-    # (force: "render everything" raised above 100,000 elements.)
+    st = causet._spacetime
     coords = np.asarray(causet.coordinates(indices=indices, force=indices is None), dtype=float)
     dim = full_dim = coords.shape[1]
     labels = _axis_labels(st, dim)
@@ -322,7 +297,6 @@ def plot_hasse(
     coordinates: its elements are drawn in layers, each element at the height of the longest
     chain ending at it, the elements of a layer spread side by side.
     """
-    _check_plotly()
     _check_causet(causet, "plot_hasse")
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
@@ -343,7 +317,7 @@ def plot_hasse(
 
     coords = np.asarray(coords, dtype=float)
     dim = coords.shape[1]
-    labels = _axis_labels(_spacetime_of(causet), dim) if embedded else ["layer", ""]
+    labels = _axis_labels(causet._spacetime, dim) if embedded else ["layer", ""]
 
     if dim > 3:
         _warn(
@@ -446,7 +420,6 @@ def plot_causal_matrix(
     tuned for the dark template; it reads as a boolean image rather than a
     gradient.
     """
-    _check_plotly()
     _check_causet(causet, "plot_causal_matrix")
 
     indices, note = _subset(causet.n, max_points, force, "plot_causal_matrix")

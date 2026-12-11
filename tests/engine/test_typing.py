@@ -60,7 +60,7 @@ def test_3_8_C9_stubtest_agrees_with_the_runtime(tmp_path):
     if any(p.name.endswith(tuple(EXTENSION_SUFFIXES)) for p in libs):
         # The OpenBLAS library installed beside the engine (source installs, CMakeLists): a .so
         # name makes it look like a submodule (macOS's .dylib does not). Only where it is there
-        # (an allowlist entry that matches nothing is an error: CI's macOS run, session 11).
+        # (an allowlist entry that matches nothing is an error: seen on CI's macOS run).
         text += "\npycauset\\.libscipy_openblas64_.*\n"
     allowlist.write_text(text)
     r = subprocess.run(

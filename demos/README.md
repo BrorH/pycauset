@@ -10,8 +10,8 @@ Short, runnable examples. Each is a few lines showing one thing.
 | `06_large_n.py` | 100,000 points whose causal matrix is file-backed (the threshold lowered to 256 MiB; about a minute). |
 | `07_relations.py` | The causal relations drawn as lines over the embedding. |
 
-Fields and other spacetimes are parked for R1; their demos are in
-`experimental/physics/scripts/`.
+Fields and other spacetimes are parked for R1; their demos (03 and 04, hence the gap in the
+numbering) are in `experimental/physics/scripts/`.
 
 Run one:
 

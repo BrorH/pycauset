@@ -1,4 +1,4 @@
-"""Value bounds (review PLAN F1, maintainer decision: integer arithmetic never wraps).
+"""Value bounds (maintainer decision: integer arithmetic never wraps).
 
 Soundness sweep (F1.5): random chains of integer operations over small dtypes and boundary
 values. After each step the result must be exact (Python integers as the reference), its dtype
@@ -104,7 +104,7 @@ def test_small_values_keep_numpys_dtype_and_views():
 
 @pytest.mark.parametrize("n, dt", [(2, "int8"), (129, "int8"), (130, "int16"), (400, "int16")])
 def test_causal_path_counts_take_the_smallest_type(n, dt):
-    # PLAN F1.4b: C @ C counts the elements strictly between i and j, at most n - 2.
+    # C @ C counts the elements strictly between i and j, at most n - 2.
     c = pc.causal_matrix(n, seed=n)
     r = c @ c
     assert type(r) is pc.TriangularMatrix and r.dtype == dt
@@ -115,7 +115,7 @@ def test_causal_path_counts_take_the_smallest_type(n, dt):
 
 
 def test_scalar_results_carry_their_bounds():
-    # PLAN F1.2: A + k, A * k, k - A, -A map elements monotonically; the result's extremes are
+    # A + k, A * k, k - A, -A map elements monotonically; the result's extremes are
     # recorded from A's (no scan), and are the exact ones.
     hits = lambda: pc._native._derived_cache_stats()[0]  # noqa: E731
     m = pc.matrix(np.array([[1, -7], [3, 20]], dtype=np.int16))
@@ -169,7 +169,7 @@ def test_complex_dot_as_numpy(dt):
 @pytest.mark.parametrize("da, db", [("int8", "int8"), ("uint8", "int8"), ("int16", "uint16"), ("int64", "int64"),
                                     ("uint64", "int8"), ("bool", "int8")])
 def test_outer_and_cross_do_not_wrap(da, db):
-    # PLAN F1.3 (session 11): outer and cross multiplied in NumPy's dtype and wrapped (int8 100 *
+    # Outer and cross multiplied in NumPy's dtype and wrapped (int8 100 *
     # 100 was 16). The interval of the products chooses the dtype; values are exact.
     rng = np.random.default_rng(7)
 
@@ -205,7 +205,7 @@ def test_outer_and_cross_do_not_wrap(da, db):
 
 @pytest.mark.parametrize("dt", ["int8", "int32", "uint16", "int64"])
 def test_elementwise_results_carry_measured_bounds(dt):
-    # PLAN F1.2 (session 11): + - * of two integer arrays measure their result's extremes while
+    # + - * of two integer arrays measure their result's extremes while
     # writing (a block at a time, in cache); a chain of operations scans its inputs once.
     hits = lambda: pc._native._derived_cache_stats()[0]  # noqa: E731
     rng = np.random.default_rng(8)

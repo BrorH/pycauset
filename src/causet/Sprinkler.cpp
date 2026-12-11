@@ -13,10 +13,6 @@ namespace pycauset {
 
 namespace {
 
-// Distinct message used to signal an interrupt request up to the Python binding
-// (which then translates it into KeyboardInterrupt).
-constexpr const char* kInterrupted = "pycauset: interrupted";
-
 // Deterministic per-block seed (identical to the original scheme, so the RNG
 // stream for a given (spacetime, seed) is unchanged).
 uint64_t block_seed(uint64_t seed, uint64_t block_idx) {
@@ -24,12 +20,6 @@ uint64_t block_seed(uint64_t seed, uint64_t block_idx) {
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
     z = (z ^ (z >> 27)) * 0x94d049bb133111eb;
     return z ^ (z >> 31);
-}
-
-void check_abort(const Sprinkler::AbortCheck& should_abort) {
-    if (should_abort && should_abort()) {
-        throw pycauset::interrupted(kInterrupted);
-    }
 }
 
 // Generate all n points and return their time-sorted order (ascending
@@ -45,15 +35,14 @@ std::vector<uint64_t> generate_time_sorted(
     const CausalSpacetime& spacetime,
     uint64_t n,
     uint64_t seed,
-    std::vector<std::vector<double>>& coords,
-    const Sprinkler::AbortCheck& should_abort
+    std::vector<std::vector<double>>& coords
 ) {
     const uint64_t BLOCK_SIZE = 10000;
     const uint64_t num_blocks = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
     coords.resize(n);
     for (uint64_t b = 0; b < num_blocks; ++b) {
-        check_abort(should_abort);
+        core::long_run_check_interrupt();  // Ctrl-C while the points are drawn
         const uint64_t start = b * BLOCK_SIZE;
         const uint64_t end = std::min(start + BLOCK_SIZE, n);
         std::mt19937_64 rng(block_seed(seed, b));
@@ -62,6 +51,7 @@ std::vector<uint64_t> generate_time_sorted(
         }
     }
 
+    core::long_run_check_interrupt();
     std::vector<uint64_t> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](uint64_t a, uint64_t b) {
@@ -75,18 +65,16 @@ std::vector<uint64_t> generate_time_sorted(
 std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     const CausalSpacetime& spacetime,
     uint64_t n,
-    uint64_t seed,
-    const std::string& saveas,
-    const AbortCheck& should_abort
+    uint64_t seed
 ) {
     // The matrix's storage first: a sprinkle too large for the RAM or the backing disk fails
-    // before the points are drawn (n = 10^8 failed after 68 s of drawing, VERIFY 100).
-    auto matrix = std::make_unique<TriangularMatrix<bool>>(n, saveas);
+    // before the points are drawn (n = 10^8 failed after 68 s of drawing).
+    auto matrix = std::make_unique<TriangularMatrix<bool>>(n);
     uint64_t* const words = matrix->data();
     const TriangularMatrix<bool>& m = *matrix;
 
     std::vector<std::vector<double>> coords;
-    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords, should_abort);
+    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
 
     // The time-sorted points, coordinate-major (the layout causal_row reads).
     const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
@@ -101,7 +89,7 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     // Rows in parallel, each written whole (its own words, so no two threads share one). Row i
     // costs n - i - 1 pairs: the visiting order i = 0, n-1, 1, n-2, ... gives every run of
     // consecutive slots about the same work. Rounds of ~2^25 pairs keep Ctrl-C responsive: the
-    // abort hook runs between rounds, on this thread (it may need the GIL).
+    // interrupt check runs between rounds.
     const auto row_of = [n](uint64_t r) { return (r & 1) ? n - 1 - r / 2 : r / 2; };
     // Into a file: each row's bytes are reported to the write-behind's dirty-data budget, so
     // unwritten rows stay at a few seconds of the disk's writing however many threads write
@@ -109,7 +97,7 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     const bool to_file = core::write_behind_tracks(words);
     const uint64_t round = std::max<uint64_t>(256, (uint64_t{1} << 25) / std::max<uint64_t>(n, 1));
     for (uint64_t r0 = 0; r0 < n; r0 += round) {
-        check_abort(should_abort);
+        core::long_run_check_interrupt();
         const uint64_t r1 = std::min(n, r0 + round);
         ParallelFor(r0, r1, [&](size_t r) {
             const uint64_t i = row_of(r);
@@ -126,11 +114,10 @@ std::vector<std::vector<double>> Sprinkler::make_coordinates(
     const CausalSpacetime& spacetime,
     uint64_t n,
     uint64_t seed,
-    std::vector<uint64_t> indices,
-    const AbortCheck& should_abort
+    std::vector<uint64_t> indices
 ) {
     std::vector<std::vector<double>> coords;
-    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords, should_abort);
+    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
 
     std::vector<std::vector<double>> results;
     results.reserve(indices.size());

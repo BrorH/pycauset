@@ -13,15 +13,6 @@
 
 using namespace pycauset;
 
-// Poll Python's pending-signal flag (raises KeyboardInterrupt when SIGINT was
-// received). Passed into the sprinkle loop so Ctrl+C reliably halts it.
-// The sprinkle runs without the GIL (other Python threads keep going); the check takes it.
-static bool python_interrupt_pending() {
-    if (must_not_retake_gil()) return true;  // (bindings_common.hpp)
-    py::gil_scoped_acquire gil;
-    return PyErr_CheckSignals() != 0;
-}
-
 static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
     const CausalSpacetime& spacetime,
     uint64_t n,
@@ -29,9 +20,10 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
 ) {
     // Ctrl-C: pycauset::interrupted, translated to the pending KeyboardInterrupt (bindings.cpp).
     // Watched (bindings_common.hpp): Ctrl-C through the operation's stop flag, which the
-    // sprinkle's loops check, and the progress line.
+    // sprinkle checks (core::long_run_check_interrupt) while drawing and between rounds of rows,
+    // and the progress line.
     std::unique_ptr<MatrixBase> base = released_and_watched(static_cast<double>(n) * static_cast<double>(n), [&] {
-        return Sprinkler::sprinkle(spacetime, n, seed, "", &python_interrupt_pending);
+        return Sprinkler::sprinkle(spacetime, n, seed);
     });
 
     auto* tbm = dynamic_cast<TriangularBitMatrix*>(base.get());
@@ -78,7 +70,7 @@ void bind_causet_classes(py::module_& m) {
             if (!spacetime) {
                 throw std::invalid_argument("spacetime must not be None");
             }
-            return Sprinkler::make_coordinates(*spacetime, n, seed, indices, &python_interrupt_pending);
+            return Sprinkler::make_coordinates(*spacetime, n, seed, indices);
         },
         py::arg("spacetime"),
         py::arg("n"),

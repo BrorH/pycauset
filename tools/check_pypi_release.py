@@ -2,7 +2,7 @@
 
 PyPI caps the *total* size of a project (default 10 GB, every version ever
 uploaded counts, and yanking does not free space; only deleting a version does).
-One full PyCauset release is ~270 MB (18 wheels + sdist), so the quota holds
+One full PyCauset release is a few hundred MB (every wheel plus the sdist), so the quota holds
 dozens of real releases but is exhausted quickly if dev builds are uploaded.
 
 Two subcommands, both used by `.github/workflows/publish.yml`:
@@ -37,10 +37,11 @@ PROJECT_LIMIT_BYTES = 10 * 1000**3
 MAX_USAGE_FRACTION = 0.95
 # Warn (but continue) above this fraction, so cleanup happens before it is urgent.
 WARN_USAGE_FRACTION = 0.75
-# Used when no previous release exists to estimate from.
+# Used when no previous release exists to estimate from (compare with a measured release when
+# one is published).
 DEFAULT_RELEASE_BYTES = 300 * 1000**2
 # A single release larger than this is almost certainly a mistake (e.g. debug
-# builds or duplicated wheels); the current size is ~270 MB.
+# builds or duplicated wheels): well above one release of wheels and sdist.
 MAX_RELEASE_BYTES = 450 * 1000**2
 
 RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")

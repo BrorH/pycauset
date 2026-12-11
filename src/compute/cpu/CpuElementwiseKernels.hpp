@@ -1,11 +1,11 @@
-// CpuSolver: element-wise add / subtract / multiply / divide (split from CpuSolver.cpp):
-// the kernels, internal to src/compute/cpu. Compiled per operator and per kind of result dtype
+// CpuSolver: element-wise add / subtract / multiply / divide: the kernels, internal to
+// src/compute/cpu. Compiled per operator and per kind of result dtype
 // (CpuElementwise{Add,Subtract,Multiply}{Int,Float}.cpp, CpuElementwiseDivide.cpp; the entry
 // points, routing by result dtype, in CpuElementwise.cpp). Each unit defines `kIntegerUnit` and
 // `kIntegerWidth` (integer units: 1 for 8 / 16-bit results, 2 for 32 / 64-bit, the *IntWide.cpp
 // units; 0 for float units) before including this file and instantiates only its own dtypes: one
-// file for all four operators and twelve dtypes took 6 minutes and 7.1 GB to compile (session
-// 11), one integer unit for every width 3.6 GB.
+// file for all four operators and twelve dtypes took 6 minutes and 7.1 GB to compile; one
+// integer unit for every width 3.6 GB.
 #pragma once
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -20,35 +20,26 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/Nvtx.hpp"
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <bit>
-#include <filesystem>
 #include <vector>
 #include <cstring>
 #include <atomic>
-#include <functional>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
-#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include <iostream>
 #include <limits>
-#include <random>
 #include "CpuKernelsCommon.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -572,7 +563,7 @@ namespace {
         }
     }
 
-    // The element-wise kernels (review N.1b, review/features/NORMALISER.md), tried in this order;
+    // The element-wise kernels (review/features/NORMALISER.md), tried in this order;
     // each states its contract in its comment and declines (falls through) outside it:
     //   identity result   an IdentityMatrix result: one value, op(a(0, 0), b(0, 0));
     //   closure pair      two C +- C^T closures, symmetric-family or dense result: 4-value tables of the
@@ -1023,7 +1014,7 @@ namespace {
                                    [&](const T& v) { return viewed_as<T>(v, fb, cb); });
                     // A Hermitian / skew-Hermitian operand's diagonal under its view is real
                     // (imaginary): hermitian_diagonal, as every reader gives it (2 H + 2 H with inf
-                    // on the diagonal was inf + nan i, the export inf + 0i; VERIFY 110).
+                    // on the diagonal is inf + 0i, not inf + nan i).
                     if constexpr (is_std_complex_v<T> && requires { res_c->get_row_offset(0); }) {
                         auto kind = [](Structure st) {
                             return st == Structure::HERMITIAN ? 1 : st == Structure::SKEW_HERMITIAN ? 2 : 0;

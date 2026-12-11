@@ -12,7 +12,7 @@ template <typename T>
 class TriangularMatrix;
 
 // LU pivots (U's diagonal) and permutation parity of a plain square matrix: det and slogdet
-// both come from these (math/Eigen.cpp). Exactly singular: an exact 0 pivot.
+// both come from these (math/Determinant.cpp). Exactly singular: an exact 0 pivot.
 struct LuPivots {
     std::vector<std::complex<double>> pivots;
     bool odd_permutation = false;
@@ -71,8 +71,8 @@ public:
 
     // Eigen Solvers
     // Hermitian/Symmetric (Real eigenvalues)
-    void eigh(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvectors, char uplo = 'L');
-    void eigvalsh(const MatrixBase& in, VectorBase& eigenvalues, char uplo = 'L');
+    void eigh(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvectors);  // reads the lower triangle
+    void eigvalsh(const MatrixBase& in, VectorBase& eigenvalues);  // reads the lower triangle
     
     // General (Complex eigenvalues)
     void eig(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvector_right);

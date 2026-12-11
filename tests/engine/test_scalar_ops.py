@@ -51,7 +51,7 @@ def _scalar_dtype(matrix_dtype: str, s) -> str:
     """The dtype a scalar takes part as (DType System §9): a NumPy scalar its own; a Python
     scalar the matrix's within its kind (a float with an integer matrix: float64; a complex
     with a real matrix: the complex of its precision); a Python int with bool: int8 (the value
-    bounds widen it; PLAN F1.4b); a bool
+    bounds widen it); a bool
     (Python or NumPy) is bool (review 3.6 C-13)."""
     if isinstance(s, (bool, np.bool_)):
         return "bool"
@@ -82,7 +82,7 @@ def _expected_dtype(opname: str, matrix_dtype: str, s) -> str | None:
         return "bool"
     ints = ("bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
     if op == "/" and m in ints and isinstance(s, int) and not isinstance(s, bool):
-        return "float64"  # a Python int divisor or dividend: float64, as NumPy (session 12, option A)
+        return "float64"  # a Python int divisor or dividend: float64, as NumPy
     want = _expected(op, m, sd) if opname[0] == "A" else _expected(op, sd, m)
     return want
 
@@ -101,7 +101,7 @@ def test_scalar_op_matches_numpy(dtype, opname, sname):
         return
     ints = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
     if want in ints and dtype in ints and isinstance(s, (int, np.integer)) and opname != "A/s":
-        # Integer results: exact, the dtype by the value bounds (PLAN F1.4a: no wrapping).
+        # Integer results: exact, the dtype by the value bounds (no wrapping).
         vop = {"A+s": "+", "s+A": "+", "A-s": "-", "s-A": "r-", "A*s": "*", "s*A": "*"}[opname]
         dt, exact = value_bounds.expected_scalar(vop, a, int(s), want)
         got = to_np(op(pc.matrix(a), s))
@@ -124,7 +124,7 @@ def test_unary_minus_matches_numpy(dtype):
         expected = -a
     got = to_np(-pc.matrix(a))
     if expected.dtype.kind in "iu":
-        # Exact (value bounds, PLAN F1.4a): -A of a non-zero unsigned matrix is signed.
+        # Exact (value bounds): -A of a non-zero unsigned matrix is signed.
         dt, exact = value_bounds.expected_scalar("neg", a, 0, dtype)
         assert str(got.dtype) == dt
         np.testing.assert_array_equal(got.astype(object), exact)
@@ -140,7 +140,7 @@ def test_unary_minus_on_bit_raises_like_numpy():
 
 def test_python_int_out_of_dtype_range_widens():
     # NumPy 2 raises for a Python int outside the array's dtype; with value bounds the result
-    # holds the exact values instead (PLAN F1.4a). Past 64 bits: still OverflowError.
+    # holds the exact values instead. Past 64 bits: still OverflowError.
     r = pc.matrix(np.ones((2, 2), dtype=np.int8)) * 1000
     assert r.dtype == "int16" and to_np(r).tolist() == [[1000, 1000], [1000, 1000]]
     with pytest.raises(OverflowError):

@@ -121,7 +121,7 @@ PYBIND11_MODULE(_pycauset, m) {
         });
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
-    // without it (MemoryMapper::set_runner; as `@` released it when it computed eagerly).
+    // without it (MemoryMapper::set_runner).
     MemoryMapper::set_runner([](const std::function<void()>& body) {
         if (PyGILState_Check()) {
             // Watched: a lazy product computed on its first read is the long part of that read.
@@ -142,7 +142,7 @@ PYBIND11_MODULE(_pycauset, m) {
         try {
             if (p) std::rethrow_exception(p);
         } catch (const pycauset::interrupted&) {
-            // PyErr_CheckSignals raised the KeyboardInterrupt (or another signal handler's
+            // PyErr_CheckSignals has raised the KeyboardInterrupt (or another signal handler's
             // exception) already: it goes on as it is.
             if (!PyErr_Occurred()) PyErr_SetNone(PyExc_KeyboardInterrupt);
         } catch (const pycauset::dtype_error& e) {
@@ -152,8 +152,7 @@ PYBIND11_MODULE(_pycauset, m) {
         } catch (const pycauset::io_error& e) {
             PyErr_SetString(PyExc_OSError, e.what());
         } catch (const py::cast_error& e) {
-            // A value of the wrong type reached a pybind11 cast: TypeError, as NumPy raises
-            // (it surfaced as RuntimeError "Unable to cast").
+            // A value of the wrong type reached a pybind11 cast: TypeError, as NumPy raises.
             PyErr_SetString(PyExc_TypeError, e.what());
         } catch (const pycauset::linalg_error& e) {
             // NumPy's own class, so `except np.linalg.LinAlgError` works as with NumPy.
@@ -162,7 +161,7 @@ PYBIND11_MODULE(_pycauset, m) {
         }
     });
 
-    pycauset::install_blas_guard();  // fork / exit wait for BLAS calls in flight (VERIFY 220)
+    pycauset::install_blas_guard();  // fork / exit wait for BLAS calls in flight
     pycauset::init_thread_budget();  // the OpenBLAS default (core/ParallelUtils.hpp)
 
     // The base class shells first, so every signature names them: functions bound before a class
@@ -182,6 +181,5 @@ PYBIND11_MODULE(_pycauset, m) {
         .def_static("instance", &pycauset::core::MemoryGovernor::instance, py::return_value_policy::reference)
         .def("get_total_system_ram", &pycauset::core::MemoryGovernor::get_total_system_ram)
         .def("get_available_system_ram", &pycauset::core::MemoryGovernor::get_available_system_ram)
-        .def("get_safety_margin", &pycauset::core::MemoryGovernor::get_safety_margin)
-        .def("can_fit_in_ram", &pycauset::core::MemoryGovernor::can_fit_in_ram, py::arg("bytes"));
+        .def("get_safety_margin", &pycauset::core::MemoryGovernor::get_safety_margin);
 }

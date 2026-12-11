@@ -1,6 +1,24 @@
 # tools/
 
-`build.ps1`: a thin wrapper around the pip build for Windows (`documentation/internals/Build System.md`).
-`release.ps1`: creates and pushes the next version tag (`documentation/project/protocols/Release Process.md`).
-`make_gallery.py`: regenerates the plot images the guides show (`documentation/docs/assets/gallery/`; needs plotly and kaleido).
-Checks that used to live here are tests now (`tests/engine/test_api_surface.py`).
+Scripts the build, CI and the maintainer run. `build.ps1` (Windows, pip) and `build.sh` (Linux and
+macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-build-core install
+(`documentation/internals/Build System.md`), `build.sh` configures nothing and only builds
+`build/cpp` and copies the module into `python/pycauset`.
+
+| file | what | called from |
+|---|---|---|
+| `build.ps1` | thin wrapper around the pip build | by hand (Windows) |
+| `build.sh` | build every changed source, copy `_pycauset*.so` into `python/pycauset` | by hand; CLAUDE.md |
+| `release.ps1` | creates and pushes the next version tag | by hand (`documentation/project/protocols/Release Process.md`) |
+| `check_pypi_release.py` | PyPI storage and tag guards before and after a release | `publish.yml` |
+| `repair_windows_wheel.py` | Windows wheel repair (copies the BLAS in) | `wheels.yml` |
+| `test_wheel.py` | smoke test and suites for an installed wheel | `wheels.yml` |
+| `check_dead_code.py` | fails on dead Python code (Skylos) | `ci.yml` lint job |
+| `gen_stub.py` | regenerates the class section of `__init__.pyi` | `tests/engine/test_typing.py`; CLAUDE.md |
+| `gen_api_docs.py` | regenerates the function pages from docstrings | `tests/engine/test_api_docs.py`; CLAUDE.md |
+| `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
+| `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
+| `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
+| `int_sweep.py`, `extreme_sweep.py` | integer and extreme-value sweeps against exact references | by hand |
+
+The API-surface checks are tests (`tests/engine/test_api_surface.py`), not scripts here.

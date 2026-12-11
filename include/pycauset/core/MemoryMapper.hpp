@@ -100,7 +100,7 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files: VERIFY 247). Windows deletes it in the destructor, and
+    // (a killed run left 40-60 GB files). Windows deletes it in the destructor, and
     // the import's sweep deletes a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).

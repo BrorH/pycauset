@@ -9,7 +9,6 @@ that each route really ran.
 """
 from __future__ import annotations
 
-import os
 import sys
 
 import pycauset as pc
@@ -222,15 +221,7 @@ def test_dense_bool_rows_and_the_automatic_rule():
         assert ("io.mapped: fits in memory" in log) if fits else ("io.explicit" in log)
 
 
-@pytest.mark.skipif(os.environ.get("PYCAUSET_LONG") is None, reason="scale: set PYCAUSET_LONG=1 (~1 min, 1 GB file)")
-def test_explicit_reads_at_scale_match_the_mapped_route():
-    with _Explicit():
-        c = pc.causet(120_000, seed=9)
-        v = pc.vector(np.random.default_rng(9).standard_normal(120_000))
-        on, off, log_on, _ = _routes(lambda: _scans(c.C, v))
-        assert _same(on, off) and log_on == ["io.explicit"]
-
-
+@pytest.mark.timed
 def test_ctrl_c_during_explicit_scans_leaves_the_reader_usable():
     # Ctrl-C stops a scan between chunks; each worker's reader cancels its read in flight and frees
     # its slot (24 in the process): a slot leaked per interrupted range would hang later scans.

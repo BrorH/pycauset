@@ -55,12 +55,3 @@ void clear_io() { t_state->last_io.clear(); }
 std::string get_last_io() { return t_state->last_io; }
 
 } // namespace pycauset::debug_trace
-
-#include "pycauset/core/AccessCounter.hpp"
-
-namespace pycauset::access_counter {
-
-std::atomic<bool> g_enabled{false};
-std::atomic<uint64_t> g_count{0};
-
-} // namespace pycauset::access_counter

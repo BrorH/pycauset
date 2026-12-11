@@ -170,8 +170,7 @@ polls and reports. A blocking step of a second or more outside one starts one
 
 ## Hints
 
-Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
-block-matrix layer prefetches leaves and drops intermediate products (leaves stay resident). No kernel issues a `MemoryHint`. On the mapped route a
+The block-matrix layer prefetches leaves and drops intermediate products (leaves stay resident). On the mapped route a
 `RangeReader` asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
 half are read): the bit row pass, the relation count and the chain-rank walk.
 

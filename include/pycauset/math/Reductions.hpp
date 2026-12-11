@@ -58,7 +58,7 @@ void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
-// The magnitudes of m's stored values, without its view (VERIFY 186: whether a factor takes them
+// The magnitudes of m's stored values, without its view (whether a factor takes them
 // past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and
 // whether any is not finite. For float64 and complex128 storage (a bit view: its cells' values);
 // nullopt for the rest and for windows. Kept with the storage (one scan a version); with `scan`
@@ -74,7 +74,7 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
 // (past DBL_MAX / 2, below DBL_MIN, or a factor 0 or with a zero part against a stored inf /
 // nan): then a kernel applying the factor once to a sum or product (a BLAS alpha) is not
 // NumPy's value from the view's values (1e10 * [[-1e300], [1e300]] summed by column: 0 where the
-// values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300: VERIFY 195). Such an operand
+// values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300). Such an operand
 // is written out first. From stored_magnitudes (a scan a version); false where it has no answer.
 bool view_leaves_range(const MatrixBase& m);
 

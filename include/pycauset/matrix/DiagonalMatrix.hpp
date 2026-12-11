@@ -55,7 +55,7 @@ public:
     DiagonalMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
         : DiagonalMatrixBase(n, std::move(mapper), pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {}
 
-    virtual void set(uint64_t i, uint64_t j, T value) {
+    void set(uint64_t i, uint64_t j, T value) {
         ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i != j) {
@@ -65,18 +65,18 @@ public:
         data()[i] = value;
     }
 
-    virtual void set_diagonal(uint64_t i, T value) {
+    void set_diagonal(uint64_t i, T value) {
         ensure_unique();
         if (i >= rows()) throw std::out_of_range("Index out of bounds");
         data()[i] = value;
     }
 
-    virtual T get_diagonal(uint64_t i) const {
+    T get_diagonal(uint64_t i) const {
         if (i >= rows()) throw std::out_of_range("Index out of bounds");
         return data()[i];
     }
 
-    virtual T get(uint64_t i, uint64_t j) const {
+    T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i != j) return T(0);
         return data()[i];
@@ -122,53 +122,6 @@ public:
         (void)result_file;
         return transposed_clone();
     }
-
-protected:
-    // Protected constructor for subclasses (like IdentityMatrix) that might want 0 storage
-    DiagonalMatrix(uint64_t n, 
-                   uint64_t size_in_bytes, 
-                   const std::string& backing_file,
-                   const std::string& fallback_name,
-                   pycauset::Structure mtype,
-                   pycauset::DataType dtype)
-        : DiagonalMatrixBase(n, mtype, dtype) {
-        
-        initialize_storage(size_in_bytes, backing_file, 
-                         fallback_name, 
-                         size_in_bytes > 0 ? sizeof(T) : 0,
-                         mtype, 
-                         dtype,
-                         n, n);
-    }
-    
-    // Protected constructor for loading subclasses
-    DiagonalMatrix(uint64_t n, 
-                   uint64_t size_in_bytes,
-                   const std::string& backing_file,
-                   size_t offset,
-                   uint64_t seed,
-                   std::complex<double> scalar,
-                   bool is_transposed,
-                   pycauset::Structure mtype,
-                   pycauset::DataType dtype)
-        : DiagonalMatrixBase(n, mtype, dtype) {
-            
-        initialize_storage(size_in_bytes, backing_file, 
-                         "", 
-                         size_in_bytes > 0 ? sizeof(T) : 0,
-                         mtype, 
-                         dtype,
-                         n, n,
-                         offset,
-                         false);
-        
-        set_seed(seed);
-        set_scalar(scalar);
-        set_transposed(is_transposed);
-    }
-
-    DiagonalMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, pycauset::Structure mtype, pycauset::DataType dtype)
-        : DiagonalMatrixBase(n, std::move(mapper), mtype, dtype) {}
 };
 
 } // namespace pycauset

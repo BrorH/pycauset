@@ -15,9 +15,7 @@
 namespace pycauset::cpu {
 
 enum class Work : int {
-    Gemm,          // a matrix product
     Lu,            // LU factorization (solve, det)
-    Inverse,       // inv: LU and the inverse from it
     Cholesky,
     Qr,
     SvdValues,

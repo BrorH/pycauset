@@ -1,4 +1,4 @@
-"""Atlas timing pass (PLAN C.3): speed of PyCauset against NumPy, per cell.
+"""Atlas timing pass: speed of PyCauset against NumPy, per cell.
 
     python -m tests.atlas.timing [op ...] [--tag NAME]
 

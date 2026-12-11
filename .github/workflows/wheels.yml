@@ -78,7 +78,7 @@ jobs:
           CIBW_TEST_EXTRAS: test
           CIBW_TEST_COMMAND: python {project}/tools/test_wheel.py {project}
 
-          # Windows: Build only 64-bit wheels (avoids OpenBLAS 32/64 bit mismatch and speeds up CI)
+          # Windows: Build only 64-bit wheels (scipy-openblas64 is the 64-bit build; 32-bit wheels would only add CI time)
           CIBW_ARCHS_WINDOWS: "auto64"
           CIBW_ENVIRONMENT_WINDOWS: "CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'"
           # Windows repair (ONE_OPENBLAS.md): delvewheel copies scipy-openblas64's DLL into the
@@ -91,7 +91,7 @@ jobs:
           # Linux: manylinux_2_28 (AlmaLinux 8) with GCC 13 from gcc-toolset, the major version CI's
           # Linux job builds and tests with (Ubuntu 24.04). GCC 12.2 left the last element of a
           # complex64 view's span unrounded (a scaled complex64 matrix's astype to complex128, [4, 4]
-          # of 5 x 5: VERIFY 246), which GCC 13 and 15 round. The BLAS is scipy-openblas64 (a build
+          # of 5 x 5), which GCC 13 and 15 round. The BLAS is scipy-openblas64 (a build
           # requirement, shipped beside the extension; auditwheel keeps it).
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
@@ -100,20 +100,15 @@ jobs:
 
           # macOS: not supported in R1, and no workflow names a macOS runner. Kept for its return
           # (documentation/internals/MACOS_WHEEL_PORTABILITY.md).
-          CIBW_BEFORE_ALL_MACOS: "brew install libomp openblas ccache"
-          # 1. Point to Homebrew locations for headers/libs (Apple Silicon uses /opt/homebrew, Intel uses /usr/local)
-          # 2. Add ccache to PATH (checking both potential locations)
-          # 3. MACOSX_DEPLOYMENT_TARGET must match the Homebrew bottles on the runner.
-          #    We pin the runner to macos-15 so Homebrew builds against macOS 15 and the
-          #    wheel supports macOS 15+, instead of being dragged to the newest runner OS.
+          # The engine has no OpenMP and links scipy-openblas64 (a build requirement), so only the
+          # compiler cache is installed. ccache goes on PATH (both Homebrew prefixes), and
+          # MACOSX_DEPLOYMENT_TARGET is the oldest macOS the wheel supports.
+          CIBW_BEFORE_ALL_MACOS: "brew install ccache"
           CIBW_ENVIRONMENT_MACOS: >
             MACOSX_DEPLOYMENT_TARGET="15.0"
             CMAKE_ARGS='-DPython_FIND_STRATEGY=LOCATION'
             CC="clang"
             CXX="clang++"
-            CFLAGS="-Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include -I/usr/local/opt/libomp/include"
-            CXXFLAGS="-Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include -I/usr/local/opt/libomp/include"
-            LDFLAGS="-L/opt/homebrew/opt/libomp/lib -L/usr/local/opt/libomp/lib -lomp"
             PATH="/opt/homebrew/opt/ccache/libexec:/usr/local/opt/ccache/libexec:$PATH"
 
       - uses: actions/upload-artifact@v4

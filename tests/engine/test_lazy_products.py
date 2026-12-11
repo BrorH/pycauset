@@ -8,7 +8,6 @@ what work happened (asymptotic tests, not timings).
 """
 from __future__ import annotations
 
-import contextlib
 import threading
 
 import pycauset as pc
@@ -16,20 +15,10 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import requires_lazy, to_np
+from tests.conftest import eager, requires_lazy, to_np
 
 native = pc._native
 N = 300
-
-
-@contextlib.contextmanager
-def eager():
-    previous = native._get_lazy()
-    native._set_lazy(False)
-    try:
-        yield
-    finally:
-        native._set_lazy(previous)
 
 
 @pytest.fixture(scope="module")

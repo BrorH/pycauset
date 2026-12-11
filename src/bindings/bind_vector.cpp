@@ -7,7 +7,6 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 
-#include "binding_warnings.hpp"
 #include "size_arg.hpp"
 
 #include "pycauset/core/PromotionResolver.hpp"
@@ -30,7 +29,6 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
-#include <sstream>
 #include <string>
 #include <limits>
 
@@ -41,27 +39,11 @@ using namespace pycauset_bindings::numpy_import;
 
 namespace {
 
-struct DenseVectorBufferState {
-    Py_ssize_t shape[2];
-    Py_ssize_t strides[2];
-};
-
-inline bool u64_to_py_ssize(uint64_t v, Py_ssize_t* out) {
-    if (v > static_cast<uint64_t>(PY_SSIZE_T_MAX)) {
-        return false;
-    }
-    *out = static_cast<Py_ssize_t>(v);
-    return true;
-}
-
-
 // Inner product of two vectors (orientation ignored, no conjugation, like np.dot).
 // The engine's one dot (math/LinearAlgebra.cpp `dot`: matmul's rule), its 1 x 1 result read as
-// a Python scalar.
-// The products' dtype warnings, as the matrix bindings' (v @ M, dot and the
-// NumPy-operand products did not warn about a float32 result of float32 and float64 operands).
+// a Python scalar. It warns about dtype under-promotion as the matrix products do.
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
-    warn_product("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
+    maybe_warn_float_underpromotion("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
     const auto r = pycauset::dot(a, b);
     return pycauset_bindings::indexing::element_get(*r, 0, 0);
 }
@@ -162,17 +144,10 @@ inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& valu
     });
 }
 
-// v[key] for any NumPy 1-D key: an int (or NumPy integer, 0-d integer array) reads one
-// element; a slice, `...`, an index list / array or a boolean mask (a NumPy array or a pycauset
-// bool vector, as `v[v > 2]`) gives a new vector of those elements, view folded in (only ints
-// were accepted before).
-inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py::object key) {
-    using namespace pycauset_bindings::indexing;
-    // An int (a bool too, refused there) is neither a tuple, `...` nor a vector: straight to the
-    // parser (the VectorBase check below costs 0.1 us).
-    if (PyLong_Check(key.ptr())) return slice_from_object(key, v.size());
+// A vector's own key as the one 1-D key: `...` fills no dimension of a full key, as NumPy
+// (v[..., 1] is v[1], v[...] is v[:]); a tuple of more than one index is an IndexError.
+inline py::object vector_row_key(const py::object& key) {
     if (py::isinstance<py::tuple>(key)) {
-        // `...` fills no dimension of a full key, as NumPy: v[..., 1] is v[1], v[...] is v[:].
         py::list parts;
         bool ellipsis = false;
         for (const auto& item : key.cast<py::tuple>()) {
@@ -184,21 +159,31 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, py
             parts.append(item);
         }
         if (parts.size() > 1) throw py::index_error("too many indices for a vector: it is 1-dimensional");
-        key = parts.size() == 1 ? py::object(parts[0]) : py::object(py::slice(py::none(), py::none(), py::none()));
-    } else if (key.is(py::ellipsis())) {
-        key = py::slice(py::none(), py::none(), py::none());
+        return parts.size() == 1 ? py::object(parts[0]) : py::object(py::slice(py::none(), py::none(), py::none()));
     }
-    return slice_from_object(key, v.size());  // a PyCauset vector: an index array or a mask
+    if (key.is(py::ellipsis())) return py::slice(py::none(), py::none(), py::none());
+    return key;
+}
+
+// v[key] for any NumPy 1-D key: an int (or NumPy integer, 0-d integer array) reads one
+// element; a slice, `...`, an index list / array or a boolean mask (a NumPy array or a pycauset
+// bool vector, as `v[v > 2]`) gives a new vector of those elements, view folded in.
+inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, const py::object& key) {
+    using namespace pycauset_bindings::indexing;
+    // An int (a bool too, refused there) is neither a tuple, `...` nor a vector: straight to the
+    // parser (the VectorBase check below costs 0.1 us).
+    if (PyLong_Check(key.ptr())) return slice_from_object(key, v.size());
+    return slice_from_object(vector_row_key(key), v.size());  // a PyCauset vector: an index array or a mask
 }
 
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     using namespace pycauset_bindings::indexing;
     // A transposed vector is a row: shape (1, n), indexed as NumPy indexes a (1, n) array
-    // (v.T[0, 2], v.T[0], v.T[:, 1:3]); it was indexed as 1-D against its own shape.
+    // (v.T[0, 2], v.T[0], v.T[:, 1:3]).
     if (v.is_transposed()) return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), key);
     // A slice of a dense vector: its 1 x n row's 1-D selection (math/Gather.hpp, in parallel),
-    // the view kept. Element by element through get / set, `v[1:]` of 3e7 float64 took 0.37 s,
-    // 9x NumPy's copy (VERIFY 62).
+    // the view kept (element by element through get / set, `v[1:]` of 3e7 float64 took 0.37 s,
+    // 9x NumPy's copy).
     if (v.get_structure() == pycauset::Structure::VECTOR && py::isinstance<py::slice>(key)) {
         (void)v.require_mapper();  // a closed vector has no storage to share
         return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
@@ -244,10 +229,10 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
 }
 
 // A dense vector's selection written through its 1 x n row (the matrix's bulk writes: one pass
-// over the storage, NumPy's broadcasting, casts and warnings, all or nothing). The vector wrote
-// element by element through Python objects: 50-80x NumPy (`v[:] = x` of 2e7 float64 1.7 s,
-// VERIFY 182). The row shares the vector's storage, so its write copies it (copy on write) and
-// the vector takes the written copy. False: not this case (a unit vector, a short bool buffer).
+// over the storage, NumPy's broadcasting, casts and warnings, all or nothing; element by element
+// through Python objects it was 50-80x NumPy). The row shares the vector's storage, so its write
+// copies it (copy on write) and the vector takes the written copy. False: not this case (a unit
+// vector, a short bool buffer).
 inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
     if (v.get_structure() != pycauset::Structure::VECTOR || v.size() == 0) return false;
@@ -261,22 +246,7 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
     py::object k = key;
     if (!v.is_transposed()) {
         // The vector's own key (`...` stands for no axis) as the row's column key.
-        if (py::isinstance<py::tuple>(key)) {
-            py::list parts;
-            bool ellipsis = false;
-            for (const auto& item : key.cast<py::tuple>()) {
-                if (item.is(py::ellipsis())) {
-                    if (ellipsis) throw py::index_error("an index can only have a single ellipsis ('...')");
-                    ellipsis = true;
-                    continue;
-                }
-                parts.append(item);
-            }
-            if (parts.size() > 1) throw py::index_error("too many indices for a vector: it is 1-dimensional");
-            k = parts.size() == 1 ? py::object(parts[0]) : py::object(py::slice(py::none(), py::none(), py::none()));
-        } else if (key.is(py::ellipsis())) {
-            k = py::slice(py::none(), py::none(), py::none());
-        }
+        k = vector_row_key(key);
         // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
         if (py::isinstance<py::array>(value) || py::isinstance<MatrixBase>(value)) {
             const py::tuple shape = value.attr("shape");
@@ -379,9 +349,6 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
     return std::shared_ptr<VectorBase>(out.release());
 }
 
-// Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
-// NumPy array or a scalar. Everything runs through the matrix machinery (math/VectorOps.hpp),
-// so result dtypes follow NumPy and integers are exact. Anything else: NotImplemented.
 // Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
 // (an array, a block matrix).
 inline bool operand_is_2d(const py::object& other) {
@@ -395,8 +362,7 @@ inline bool operand_is_2d(const py::object& other) {
 }
 
 // NumPy's broadcast check for a vector against another operand, with NumPy's message: the
-// operands' own shapes, (n,) for a vector, not the 1 x n row the engine computes on (it said
-// "shapes (1,6) and (1,5)" for vector(6) + vector(5)). No-op when they broadcast or `other` has
+// operands' own shapes, (n,) for a vector, not the 1 x n row the engine computes on. No-op when they broadcast or `other` has
 // no shape (a scalar).
 inline void check_vector_broadcast(const VectorBase& a, const py::object& other, bool reflected) {
     if (!py::hasattr(other, "shape")) return;
@@ -424,14 +390,14 @@ inline void check_vector_broadcast(const VectorBase& a, const py::object& other,
 }
 
 // Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
-// result of a vector with it is a row (`v < w.T`, `v & w.T` were (n,); VERIFY 219).
+// result of a vector with it is a row (`v < w.T`, `v & w.T`).
 inline bool other_is_row(const py::object& other) {
     return py::isinstance<VectorBase>(other) && other.cast<const VectorBase&>().is_transposed();
 }
 
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
-// unless broadcasting against a matrix makes more than one row (as comparisons). (None marked
-// the inversion: v | None, v ^ None and None & v of an integer vector returned ~v.)
+// unless broadcasting against a matrix makes more than one row (as comparisons). `invert` marks
+// the inversion; None as `other` is NotImplemented.
 inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op,
                                  bool invert = false) {
     pycauset::core::OperationName name("bitwise operation");
@@ -447,16 +413,19 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
         out = pycauset::bitwise(*ra, *b, op);
     }  // pycauset::dtype_error is a TypeError (translated globally)
-    // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n);
-    // VERIFY 131, as the comparisons, 66).
+    // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n),
+    // as the comparisons).
     if (out->rows() != 1 || (!invert && operand_is_2d(other))) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(
         pycauset::as_vector(std::move(out), a.is_transposed() || (!invert && other_is_row(other))).release()));
 }
 
+// Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
+// NumPy array or a scalar. Everything runs through the matrix machinery (math/VectorOps.hpp),
+// so result dtypes follow NumPy and integers are exact. Anything else: NotImplemented.
 inline py::object vector_arith(const VectorBase& a, const py::object& other_in, Arith op, bool reflected) {
     pycauset::core::OperationName name("element-wise arithmetic");
-    // A 0-d array is a scalar of its dtype, as in NumPy and matrix_arith (VERIFY 113).
+    // A 0-d array is a scalar of its dtype, as in NumPy and matrix_arith.
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
@@ -645,14 +614,13 @@ void bind_vector_classes(py::module_& m) {
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
             "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
         .def("get", [](const VectorBase& v, const py::object& i) { return vector_element_get(v, index_arg(i, v.size())); }, py::arg("i"))
-        .def("set", [](VectorBase& v, int64_t i, const py::object& value) { vector_element_set(v, index_arg(i, v.size()), value); },
+        .def("set", [](VectorBase& v, const py::object& i, const py::object& value) { vector_element_set(v, index_arg(i, v.size()), value); },
              py::arg("i"), py::arg("value"))
         .def("__getitem__", &vector_getitem, py::arg("key"))
         .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
         .def("fill", [](VectorBase& v, const py::object& value) {
-            // v[:] = value: the bulk write through the vector's row (its casts and checks). Element
-            // by element through Python objects, pc.ones(10**8, dtype="int8") took 3 s, 300x the
-            // matrix's fill (VERIFY 279).
+            // v[:] = value: the bulk write through the vector's row (its casts and checks);
+            // element by element through Python objects it was 300x the matrix's fill.
             // A dense vector: the matrix's typed fill over its 1 x n row (one parallel store; the
             // general write of a broadcast scalar took 77 ms for 10^7 int8, the row's fill 6 ms).
             // The row shares the storage: its fill copies a shared one (copy on write), which the
@@ -679,25 +647,6 @@ void bind_vector_classes(py::module_& m) {
             }
             vector_setitem(v, py::slice(py::none(), py::none(), py::none()), value);
         }, py::arg("value"))
-        .def(
-            "__repr__",
-            [](py::object self) {
-                const auto& v = self.cast<const VectorBase&>();
-                std::string type_name = py::str(py::type::of(self).attr("__name__"));
-
-                std::ostringstream oss;
-                if (v.is_transposed()) {
-                    oss << "<" << type_name << " shape=(1, " << v.size() << ") dtype=" << pycauset::dtype_name(v.get_data_type()) << " transposed=True>";
-                } else {
-                    oss << "<" << type_name << " shape=(" << v.size() << ",) dtype=" << pycauset::dtype_name(v.get_data_type()) << " transposed=False>";
-                }
-                return oss.str();
-            })
-        .def(
-            "__str__",
-            [](py::object self) {
-                return py::cast<std::string>(self.attr("__repr__")());
-            })
         .def_property_readonly("shape", [](const VectorBase& v) {
             if (v.is_transposed()) {
                 return py::make_tuple(1, v.size());
@@ -708,7 +657,7 @@ void bind_vector_classes(py::module_& m) {
             "_to_numpy_fast",
             [](const VectorBase& v, bool allow_huge) -> py::object {
                 // pycauset.to_numpy: the same exporter as __array__, with the allow_huge policy.
-                if (!allow_huge) pycauset::bindings::ensure_numpy_export_allowed(v);
+                if (!allow_huge) pycauset_bindings::ensure_numpy_export_allowed(v);
                 py::object out = pycauset_bindings::export_matrix_numpy(*pycauset::as_row_matrix(v));
                 if (!v.is_transposed()) out = out.attr("reshape")(static_cast<py::ssize_t>(v.size()));
                 return out;
@@ -738,20 +687,20 @@ void bind_vector_classes(py::module_& m) {
         .def(
             "dot",
             // A transposed vector is the (1, n) row of `@`: v.dot(w.T) is v @ w.T, the outer product
-            // (it was the inner product, VERIFY 187).
+            // (not the inner product).
             [](const py::object& self, const std::shared_ptr<VectorBase>& b) -> py::object {
                 const auto& a = self.cast<const VectorBase&>();
                 if (a.is_transposed() || b->is_transposed()) return self.attr("__matmul__")(b);
                 return vector_dot(a, *b);
             },
             py::arg("other").none(false))
-        // v.dot(M) is v @ M, as NumPy's ndarray.dot (it took vectors only).
+        // v.dot(M) is v @ M, as NumPy's ndarray.dot.
         .def(
             "dot",
             [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
             py::arg("other").none(false))
-        // Anything else is v @ other (a NumPy array), or a TypeError in words (None reached the
-        // overloads above as a null pointer: a segfault).
+        // Anything else is v @ other (a NumPy array), or a TypeError in words (None is refused by
+        // the overloads above).
         .def(
             "dot",
             [](const py::object& self, const py::object& other) -> py::object {
@@ -782,7 +731,7 @@ void bind_vector_classes(py::module_& m) {
         .def(
             "__pos__",
             [](const VectorBase& a) {
-                // As the matrices' unary + (it was missing): a new vector with the same values
+                // As the matrices' unary +: a new vector with the same values
                 // (the factor-one view); NumPy 2 has no `positive` for bool.
                 if (a.get_data_type() == DataType::BIT) throw pycauset::dtype_error("unary + is not supported for bool vectors");
                 return std::shared_ptr<VectorBase>(
@@ -793,9 +742,9 @@ void bind_vector_classes(py::module_& m) {
             "__matmul__",
             [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
                 // Col @ Row -> Outer product; Row @ Row is undefined (a (1, n) by a (1, n), as
-                // NumPy: it was the inner product, VERIFY 187); otherwise dot.
+                // NumPy); otherwise dot.
                 // A (1, 1) row times a (1, k) row (k >= 1) is NumPy's (1, k) matrix: the outer product of the
-                // single element with the row (VERIFY 268).
+                // single element with the row.
                 if (a.is_transposed() && b->is_transposed() && a.size() == 1)
                     return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b, "").release()));
                 if (a.is_transposed() && b->is_transposed() && b->size() != 1)
@@ -827,8 +776,7 @@ void bind_vector_classes(py::module_& m) {
             [](const py::object& self, const py::array& b) -> py::object {
                 const VectorBase& a = self.cast<const VectorBase&>();
                 // A transposed vector is the (1, n) row of `@`: the array converted and the
-                // product taken as with a PyCauset operand (ndarray @ v.T dropped the transpose:
-                // the inner product for a 1-D array, a matrix-vector product for an (n, n) one).
+                // product taken as with a PyCauset operand.
                 if (a.is_transposed()) {
                     py::object lhs = b.ndim() == 1 ? py::cast(vector_from_numpy(b)) : py::cast(matrix_from_numpy(b));
                     return py::module_::import("operator").attr("matmul")(lhs, self);
@@ -836,7 +784,7 @@ void bind_vector_classes(py::module_& m) {
                 if (b.ndim() == 1) return vector_dot(*vector_from_numpy(b), a);
                 if (b.ndim() == 2) {
                     auto m = matrix_from_numpy(b);
-                    warn_product("matmul", promotion::BinaryOp::MatrixVectorMultiply, m->get_data_type(), a.get_data_type());
+                    maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::MatrixVectorMultiply, m->get_data_type(), a.get_data_type());
                     return py::cast(std::shared_ptr<VectorBase>(pycauset::matrix_vector_multiply(*m, a).release()));
                 }
                 throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
@@ -856,7 +804,7 @@ void bind_vector_classes(py::module_& m) {
              py::arg("n"), py::arg("dtype") = "float64");
 
     py::class_<UnitVector, VectorBase, std::shared_ptr<UnitVector>>(m, "UnitVector", "Standard basis vector e_k (read-only).")
-        .def(py::init([](int64_t n, int64_t active_index, const py::object& dtype) {
+        .def(py::init([](pycauset_bindings::SizeArg n, const py::object& active_index, const py::object& dtype) {
                  const uint64_t size = dim_arg(n);
                  return std::make_shared<UnitVector>(size, index_arg(active_index, size), "", dtype_arg(dtype));
              }),
@@ -874,8 +822,7 @@ void bind_vector_classes(py::module_& m) {
         install_vector_slots<UnitVector>(getitem, setitem);
     }
 
-    // pycauset.materialize of a vector (its page promises a matrix or a vector; it took matrices
-    // only): a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
+    // pycauset.materialize of a vector: a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
     // and a unit vector (it stores nothing: its factor is its value, as an identity's), as they are.
     m.def("materialize", [](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
         if (v->get_structure() == pycauset::Structure::UNIT_VECTOR ||

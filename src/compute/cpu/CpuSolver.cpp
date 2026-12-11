@@ -12,40 +12,31 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
-#include "pycauset/math/Eigen.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/Nvtx.hpp"
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <bit>
-#include <filesystem>
 #include <vector>
-#include <array>
 #include <cstring>
 #include <atomic>
-#include <optional>
-#include <functional>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include <iostream>
 #include <limits>
-#include <random>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif
@@ -126,7 +117,7 @@ std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
     char* k_base_ptr = reinterpret_cast<char*>(K->data());
 
     // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
-    // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C (n = 2000: 143 -> ~35 ms).
+    // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C.
     // The back substitution below where the dense scratch would pass 2 GiB, for
     // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
     if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
@@ -248,8 +239,8 @@ namespace {
 // sum (k |x|)^2 of len stored values, eight accumulators (one would serialise on the add) in a
 // fixed order: the same result for any thread count (BLAS ddot splits a block across its own
 // threads). The view factor k multiplies each value before squaring, as NumPy
-// takes the norm of the scaled values (k * sqrt(sum x^2) overflowed: norm(A * 1e-100) with
-// A = 1e200 was inf).
+// takes the norm of the scaled values (k * sqrt(sum x^2) overflows: norm(A * 1e-100) with
+// A = 1e200 would be inf).
 // (omp simd over four interleaved accumulators: the vector order is fixed at compile time, so
 // the result is the same for any thread count; one accumulator ran at the add latency, and a
 // plain loop does not vectorise a reduction.)
@@ -290,7 +281,7 @@ double block_sum_squares(const T* p, uint64_t len, double k) {
         // Single precision: widened to double first, then ddot. (dsdot is specified as a
         // double-precision sum of single products, but OpenBLAS's kernel multiplies and adds 32
         // values at a time in single precision: from 32 elements the norm of (3e19, 4e19, 0...)
-        // was inf and the norm of values near 1e-25 was 0 or a tenth of the right one.)
+        // is inf and the norm of values near 1e-25 is 0 or a tenth of the right one.)
         auto widened_dot = [](const float* x, int m) {
             double wide[1024];
             double sum = 0.0;
@@ -347,8 +338,8 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
         }
         const double af = std::abs(f);  // |f x| = |f| |x|: conjugation and the sign do not matter
         // Not for a non-finite factor: a structural zero stays 0 under it (ViewValue.hpp) where
-        // |f| 0 is nan, and a real inf factor made the zero imaginary part of a real value nan
-        // (VERIFY 197: float16 I * inf and [-inf, 1, -2] * inf were nan for inf). The view's
+        // |f| 0 is nan, and a real inf factor would make the zero imaginary part of a real value nan
+        // (float16 I * inf and [-inf, 1, -2] * inf must give inf). The view's
         // own elements (rare: O(n^2) element reads).
         if (!std::isfinite(af)) {
             debug_trace::set_last("cpu.norm.elements");
@@ -357,9 +348,9 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             }));
         }
         // Bits with factor 1: the root of the count of set bits (sum's popcount; the same value as
-        // summing ones). The bulk path unpacked all n^2 bits: norm(C) at n = 4000 8.2 ms, NumPy's
-        // float32 2.3. A bool symmetric matrix: sum's count of its stored bytes (it read every
-        // element through get(): 2.8 ms at n = 1024, NumPy 0.95).
+        // summing ones). Unpacking all n^2 bits would be several times slower than NumPy's
+        // float32 norm. A bool symmetric matrix: sum's count of its stored bytes (get() per
+        // element is slower).
         if constexpr (std::is_same_v<T, bool>) {
             if (af == 1.0 && !typed.is_subview() && rows == typed.base_rows() && cols == typed.base_cols() &&
                 (std::is_same_v<M, DenseMatrix<bool>> || std::is_same_v<M, TriangularMatrix<bool>> ||
@@ -372,7 +363,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             }
         }
         // The Frobenius norm is the same for A, A^T and conj(A): any dense matrix that is not
-        // a window is its whole storage (a transposed view took the per-element path, 0.03x).
+        // a window is its whole storage (the per-element path is far slower).
         const bool whole = !typed.is_subview() && rows * cols == typed.base_rows() * typed.base_cols();
         if constexpr (std::is_same_v<M, DenseMatrix<T>> && !std::is_same_v<T, bool> &&
                       !std::is_same_v<T, pycauset::float16_t>) {
@@ -399,13 +390,12 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
                       !std::is_same_v<T, pycauset::complex_half>) {
             constexpr bool tri = std::is_same_v<M, TriangularMatrix<T>>, sym = std::is_same_v<M, SymmetricMatrix<T>>;
             if constexpr (std::is_same_v<M, IdentityMatrix<T>>) {
-                // min(rows, cols) ones times the factor (as the diagonal's packed rule): O(1). It
-                // read all n^2 elements: 0.45 ms at n = 1024, NumPy 0.044.
+                // min(rows, cols) ones times the factor (as the diagonal's packed rule): O(1).
                 if (!typed.is_subview()) {
                     debug_trace::set_last("cpu.norm.identity");
-                    // The sum of the squares, as NumPy and the diagonal: |f| sqrt(k) avoided the
-                    // overflow of f^2 (identity * 1e300 gave 1.4e300 where NumPy and the equal
-                    // diagonal give inf; * 1e-300 1.4e-300, NumPy 0; VERIFY 242).
+                    // The sum of the squares, as NumPy and the diagonal: |f| sqrt(k) would avoid the
+                    // overflow of f^2, but NumPy and the equal diagonal give inf for identity *
+                    // 1e300 and 0 for * 1e-300.
                     return std::sqrt(static_cast<double>(std::min(rows, cols)) * (af * af));
                 }
             } else if constexpr (std::is_same_v<M, DiagonalMatrix<T>>) {
@@ -443,7 +433,7 @@ double CpuSolver::frobenius_norm(const MatrixBase& m) {
             std::atomic<bool> ok{true};
             ParallelFor(0, part.size(), [&](size_t t) {
                 const uint64_t r0 = t * tile, r1 = std::min(rows, r0 + tile);
-                std::unique_ptr<T[]> raw(new T[(r1 - r0) * cols]);
+                const core::PoolScratch<T> raw((r1 - r0) * cols);
                 if (!raw_rows<T>(typed, r0, r1, raw.get())) { ok = false; return; }
                 part[t] = sum_squares<T>(raw.get(), (r1 - r0) * cols, af);
             });
@@ -548,8 +538,8 @@ void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBa
 namespace {
 // A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
 // pivoting, NumPy's solve). A is transposed into column-major and factored, A = P L U, as
-// NumPy's (VERIFY 70: the LU of the row-major buffer, A^T, has other roundings: an exactly
-// singular integer matrix got no zero pivot and a 5.6e15 "inverse" where NumPy raises). The
+// NumPy's (the LU of the row-major buffer, A^T, has other roundings: an exactly singular
+// integer matrix gets no zero pivot and a huge "inverse" where NumPy raises). The
 // row-major B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
 // X^T = B^T P L^-T U^-T: the row interchanges as column swaps of B^T in order, then two
 // right-sided triangular solves with the transposed factors. No copies besides A's and B's.
@@ -720,7 +710,7 @@ void CpuSolver::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
 
 namespace {
 // A X = B for a triangular A: X^T A^T = B^T on the row-major buffers read column-major, one
-// right-sided ?trsm (O(n^2) per right-hand side; it was the full LU). A zero
+// right-sided ?trsm (O(n^2) per right-hand side, not a full LU). A zero
 // on the diagonal is NumPy's singular-matrix error.
 template <typename T>
 bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
@@ -845,8 +835,8 @@ void CpuSolver::triangular_inverse(MatrixBase& a) {
     if (info > 0) throw pycauset::linalg_error("Singular matrix");
     if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
     // ?trtri negates exact zeros (-0.0 where NumPy's inverse has 0.0), and its threaded blocking
-    // negates other ones than its serial code (inv(I - C), n = 200: 18,120 on 1 thread, 11,910 on
-    // 2; VERIFY 106). Adding +0.0 to each real part makes every zero +0.0 and changes nothing else.
+    // negates other ones than its serial code (inv(I - C) differs between 1 and 2 threads).
+    // Adding +0.0 to each real part makes every zero +0.0 and changes nothing else.
     if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) plus_zero_upper(d->data(), n, 1);
     else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) plus_zero_upper(f->data(), n, 1);
     else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a)) plus_zero_upper(reinterpret_cast<double*>(z->data()), n, 2);

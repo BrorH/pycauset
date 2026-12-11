@@ -1,11 +1,11 @@
 // Process-wide switches and counters that the bindings and the engine must share.
 //
-// They used to be function-local statics of inline functions in headers. On Windows every DLL
-// keeps its own copy of such a static: when the engine and the bindings were two DLLs,
-// `_set_lazy(False)` and the derived-cache counters reached the bindings' copy and the engine never
-// saw them (the Windows run). Defined once here, in a .cpp: one copy in every binary, whatever its
-// layout (the engine is now linked into the extension module).
+// They are defined here, in a .cpp, not as function-local statics of inline functions in
+// headers: on Windows every DLL keeps its own copy of such a static, so a switch set through the
+// bindings' copy never reaches the engine's. One definition here is one copy in every binary,
+// whatever its layout.
 
+#include "pycauset/core/AccessCounter.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 
@@ -36,3 +36,10 @@ std::atomic<bool>& ranges_kept() {
 }  // namespace derived_cache
 
 }  // namespace pycauset
+
+namespace pycauset::access_counter {
+
+std::atomic<bool> g_enabled{false};
+std::atomic<uint64_t> g_count{0};
+
+}  // namespace pycauset::access_counter

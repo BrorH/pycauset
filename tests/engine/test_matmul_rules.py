@@ -53,7 +53,7 @@ def test_R3_lower_operand_goes_dense():
 
 
 def test_R3_integer_products_widen():
-    # Value bounds (PLAN F1.4c): entries past int8 give an int16 triangle (it raised, F-055).
+    # Value bounds: entries past int8 give an int16 triangle (it raised, F-055).
     a = pc.TriangularMatrix(3, dtype="int8", has_diagonal=True)
     a[0, 1] = 100
     a[1, 1] = 100

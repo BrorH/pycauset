@@ -65,7 +65,7 @@ TEST(ParallelUtilsTest, NestedParallelism) {
 }
 
 TEST(ParallelUtilsTest, ExceptionWaitsForAllWorkers) {
-    // F-005: when a chunk throws, ParallelFor must not return (rethrow) while other
+    // When a chunk throws, ParallelFor must not return (rethrow) while other
     // workers are still running the body, which references this stack frame.
     const size_t N = 4000;
     std::atomic<int> running{0};
@@ -88,7 +88,7 @@ TEST(ParallelUtilsTest, ExceptionWaitsForAllWorkers) {
 }
 
 TEST(ParallelUtilsTest, NestedParallelismManyLevels) {
-    // F-004: nesting must never deadlock, even three levels deep.
+    // Nesting must never deadlock, even three levels deep.
     std::atomic<int> count{0};
     ParallelFor(0, 8, [&](size_t) {
         ParallelFor(0, 8, [&](size_t) {

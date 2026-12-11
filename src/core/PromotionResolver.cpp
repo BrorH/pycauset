@@ -39,7 +39,7 @@ inline DataType signed_from_bits(uint8_t bits) {
         case 64:
             return DataType::INT64;
         default:
-            throw std::invalid_argument("resolve_promotion: invalid signed int width");
+            throw std::invalid_argument("promotion::resolve: invalid signed int width");
     }
 }
 
@@ -54,7 +54,7 @@ inline DataType unsigned_from_bits(uint8_t bits) {
         case 64:
             return DataType::UINT64;
         default:
-            throw std::invalid_argument("resolve_promotion: invalid unsigned int width");
+            throw std::invalid_argument("promotion::resolve: invalid unsigned int width");
     }
 }
 
@@ -118,7 +118,7 @@ inline DataType complex_from_rank(uint8_t r) {
         case 64:
             return DataType::COMPLEX_FLOAT64;
         default:
-            throw std::invalid_argument("resolve_promotion: invalid float rank for complex");
+            throw std::invalid_argument("promotion::resolve: invalid float rank for complex");
     }
 }
 
@@ -142,7 +142,7 @@ inline DataType largest_float(DataType a, DataType b) {
 // Under-promotion within floats: of float32 and float64 the smaller wins (float32's range and
 // seven digits are enough for the work, at half the memory). Half precision does not win: it
 // rounds to three digits and ends at 65,504, so float16 with a wider float is the wider one,
-// as in NumPy (maintainer, 2026-12-05).
+// as in NumPy.
 inline uint8_t choose_rank(uint8_t ra, uint8_t rb) {
     const uint8_t lo = std::min(ra, rb), hi = std::max(ra, rb);
     return lo == 16 ? hi : lo;
@@ -151,13 +151,12 @@ inline uint8_t choose_rank(uint8_t ra, uint8_t rb) {
 
 Decision resolve(BinaryOp op, DataType a, DataType b) {
     if (a == DataType::UNKNOWN || b == DataType::UNKNOWN) {
-        throw std::invalid_argument("resolve_promotion: UNKNOWN dtype");
+        throw std::invalid_argument("promotion::resolve: UNKNOWN dtype");
     }
 
     // Complex dominates real float/int/bit for every op. Precision rule: the narrowest
     // participating float precision; an int/bit operand raises the floor to the float that
-    // holds it (DType System 4.3). (One branch: it was written twice, once per op group,
-    // with an unreachable fallback.)
+    // holds it (DType System 4.3).
     if (is_complex_dtype(a) || is_complex_dtype(b)) {
         const uint8_t ra = float_rank(a);
         const uint8_t rb = float_rank(b);
@@ -193,8 +192,8 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     }
 
     // Division of integers/bits yields a float that must hold both operand types:
-    // float32 at least (int8/int16/bit), float64 for 32/64-bit integers. (Previously
-    // always float32, contradicting the comment here, so int32 / int32 lost precision.)
+    // float32 at least (int8/int16/bit), float64 for 32/64-bit integers.
+    // (int32 / int32 must not lose precision to float32.)
     if (op == BinaryOp::Divide) {
         const uint8_t need = std::max<uint8_t>(32, std::max(float_rank_for_int(a), float_rank_for_int(b)));
         return Decision{real_float_from_rank(need), false, DataType::UNKNOWN};
@@ -217,7 +216,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         const uint8_t b_bits = int_rank_bits(b);
 
         if (a_bits == 0 || b_bits == 0) {
-            throw std::invalid_argument("resolve_promotion: invalid integer dtype");
+            throw std::invalid_argument("promotion::resolve: invalid integer dtype");
         }
 
         // Same signedness: widen within that family.
@@ -248,8 +247,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     // Both are bit.
     if ((a == DataType::BIT) && (b == DataType::BIT)) {
         switch (op) {
-            // bool +- bool counts in int8: every value is in [-1, 2] (int32
-            // before). Products count up to the inner dimension: int32 here, the value bounds
+            // bool +- bool counts in int8: every value is in [-1, 2]. Products count up to the inner dimension: int32 here, the value bounds
             // narrowing where they prove less (C @ C by n).
             case BinaryOp::Add:
             case BinaryOp::Subtract:
@@ -265,7 +263,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         }
     }
 
-    throw std::invalid_argument("resolve_promotion: unsupported dtype combination");
+    throw std::invalid_argument("promotion::resolve: unsupported dtype combination");
 }
 
 } // namespace pycauset::promotion

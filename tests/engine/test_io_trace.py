@@ -15,7 +15,7 @@ native = pc._native
 
 @pytest.fixture(autouse=True)
 def _clean():
-    before = pc.set_io_trace(True)  # off by default (session 12)
+    before = pc.set_io_trace(True)  # off by default
     pc.clear_io_traces()
     yield
     pc.clear_io_traces()
@@ -23,7 +23,7 @@ def _clean():
 
 
 def test_trace_is_off_by_default_and_switchable():
-    # Maintainer (session 12): the trace is a record of the last named call and cost about half
+    # Maintainer: the trace is a record of the last named call and cost about half
     # of a small call, so it is off by default; set_io_trace / PYCAUSET_IO_TRACE=1 turn it on.
     import os
     import subprocess

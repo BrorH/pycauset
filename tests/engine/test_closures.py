@@ -7,27 +7,15 @@ and with NumPy.
 """
 from __future__ import annotations
 
-import contextlib
-
 import pycauset as pc
 
 import numpy as np
 import pytest
 
-from tests.conftest import requires_lazy, to_np
+from tests.conftest import eager, requires_lazy, to_np
 
 native = pc._native
 N = 23
-
-
-@contextlib.contextmanager
-def eager():
-    previous = native._get_lazy()
-    native._set_lazy(False)
-    try:
-        yield
-    finally:
-        native._set_lazy(previous)
 
 
 EXPRS = {
@@ -65,7 +53,7 @@ def causal():
 def test_closure_is_lazy_and_structured(expr, causal):
     c, a = causal
     m = EXPRS[expr][0](c)
-    assert m.is_lazy and m.dtype == "int8"  # bool +- bool counts in int8 (PLAN F1.4b, session 12)
+    assert m.is_lazy and m.dtype == "int8"  # bool +- bool counts in int8
     expected_cls = pc.SymmetricMatrix if "+" in expr else pc.AntiSymmetricMatrix
     assert type(m) is expected_cls
     with eager():
@@ -148,7 +136,7 @@ SCALAR_OPS = {
 @pytest.mark.parametrize("expr", ["C+C.T", "C-C.T"])
 @pytest.mark.parametrize("op", list(SCALAR_OPS))
 def test_closure_scalar_ops_have_the_eager_class(expr, op, causal):
-    """Review session 10 (LAZY.md section 2): a scalar operation on a closure that is not an
+    """(LAZY.md section 2) A scalar operation on a closure that is not an
     integer view came out dense while the eager result kept its structure (0.5 * (C - C.T),
     (C + C.T) + 1). It is computed on the packed form now: the eager class and values."""
     c, a = causal
@@ -178,7 +166,7 @@ def test_complex_multiples_of_real_symmetric_matrices_keep_the_structure(causal)
     assert type(h * 1j) is not pc.HermitianMatrix  # a Hermitian matrix times 1j is not Hermitian (3.2 C-4)
 
 
-# Float64 closures (review session 10, PLAN L2): a real scalar times or divided by a closure is
+# Float64 closures: a real scalar times or divided by a closure is
 # a float64 closure over the same bits, not n^2/2 float64 values. 0.5 * (C - C.T) is the 2D
 # Pauli-Jordan function; the Sorkin-Johnston construction diagonalises i times it.
 INF, NAN = float("inf"), float("nan")
@@ -298,7 +286,7 @@ def test_float_closure_save_load(causal, tmp_path):
     np.testing.assert_array_equal(to_np(loaded), 0.5 * (a - a.T))
 
 
-# Cast views (review session 10, PLAN L1): k * C and C / k of a causal matrix are int32 / float64
+# Cast views: k * C and C / k of a causal matrix are int32 / float64
 # triangular views over C's bits (1/32 or 1/64 of the packed result's memory). 0.5 * C is the
 # 2D retarded propagator.
 CAST_EXPRS = {
@@ -321,7 +309,7 @@ CAST_EXPRS = {
     "(C*0.1)*3": (lambda c: (c * 0.1) * 3, True),
     "C*-0.0": (lambda c: c * -0.0, True),
     # Below the diagonal a structural zero (R1.md §8: 0 times inf is 0 there): the view,
-    # triangular as eager; a stored False times inf is nan (VERIFY 198).
+    # triangular as eager; a stored False times inf is nan.
     "C*inf": (lambda c: c * INF, True),
     "C/0": (lambda c: c / 0, False),
     "(2*C)+1": (lambda c: (2 * c) + 1, False),
@@ -437,7 +425,7 @@ def test_cast_view_matvec_uses_the_bits(expr, causal):
     np.testing.assert_allclose(to_np(yt), x @ to_np(m), rtol=1e-13, atol=1e-13)
 
 
-# Diagonal shifts (review session 10, PLAN L2): C + cI, C - cI and cI +- C of a strict causal C
+# Diagonal shifts: C + cI, C - cI and cI +- C of a strict causal C
 # are cast views with a diagonal value. I - C is the matrix whose inverse counts chains.
 SHIFT_EXPRS = {
     "C+I": lambda c: c + pc.IdentityMatrix(N),
@@ -520,7 +508,7 @@ def test_shift_writes_materialize_in_place(causal):
     np.testing.assert_array_equal(to_np(c).astype(np.int32), a)
 
 
-# K - K.T of a cast view K = k * C (review session 10, PLAN L2): the retarded minus the advanced
+# K - K.T of a cast view K = k * C: the retarded minus the advanced
 # propagator is a closure over C's bits, with the eager antisymmetric result's values.
 def _k_minus_kt(k):
     return k - k.T
@@ -600,7 +588,7 @@ def test_integer_cast_view_sums_are_exact_popcounts(n):
         assert isinstance(got, int) and got == want, (got, want)
 
 
-# --- complex closures (PLAN L2, session 11): k (C +- C^T) with a complex k, the Pauli-Jordan
+# --- complex closures: k (C +- C^T) with a complex k, the Pauli-Jordan
 # operator i a (C - C^T), over C's bits (it was a packed complex128 copy: 16 bytes per element).
 COMPLEX_EXPRS = {
     "1j*(C-C.T)": lambda c: 1j * (c - c.T),

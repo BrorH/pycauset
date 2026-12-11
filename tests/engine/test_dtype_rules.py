@@ -55,7 +55,7 @@ def _expected(op: str, a: str, b: str) -> str | None:
     if a == b == "bool":
         if op == "@":
             return "int32"  # products count up to the inner dimension (C @ C narrows by n)
-        return "bool" if op == "*" else "int8"  # sums count in int8 (F-013, PLAN F1.4b); a product stays 0/1
+        return "bool" if op == "*" else "int8"  # sums count in int8 (F-013); a product stays 0/1
     return np.result_type(a, b).name  # NumPy's integer rules
 
 

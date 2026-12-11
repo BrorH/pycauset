@@ -3,7 +3,7 @@
     python tools/repair_windows_wheel.py <wheel> <dest_dir>
 
 `delvewheel repair` copies the engine's BLAS, scipy-openblas64's `libscipy_openblas64_.dll`
-(review PLAN 6.0, ONE_OPENBLAS.md), into the wheel under a mangled name (`pycauset.libs/
+(ONE_OPENBLAS.md), into the wheel under a mangled name (`pycauset.libs/
 libscipy_openblas64_-<hash>.dll`, so it cannot be confused with another library's copy of that
 name in the process) and patches the DLLs that load it. The library is found through the
 scipy_openblas64 package of the Python running this script (cmd has no `$(...)` to pass the

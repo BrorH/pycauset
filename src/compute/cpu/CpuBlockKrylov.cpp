@@ -1,6 +1,6 @@
-// CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, behind
-// CpuSolver::eigvals_arnoldi (CpuIterative.cpp). Its own unit: with Spectra's Arnoldi in one file the
-// two were the build's longest unit (79 s of a 91 s MSVC build).
+// CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
+// CpuSolver::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
+// Arnoldi, to keep the compile time of each down.
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -313,9 +313,8 @@ public:
 
 namespace cpu_detail {
 
-// The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
-// |value| descending, each checked by a fresh product (see CpuSolver::eig_topk); k + 1 when a
-// pair +-i mu is cut by k.
+// The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
+// the operator's block width, at least 2 k + 2 w and at most n.
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
@@ -323,6 +322,9 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
+// The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
+// |value| descending, each checked by a fresh product (see CpuSolver::eig_topk); k + 1 when a
+// pair +-i mu is cut by k.
 std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
                                                      BlockVectors* vectors, const char* op_name) {
     const std::string op(op_name);
@@ -523,7 +525,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         }
         const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
         // Near the ends of float64 (values about 1e-300) the products lose their digits: m and tol
-        // are not the remedy there ("increase m or tol" was the advice).
+        // are not the remedy there ("increase m or tol" would mislead).
         const std::string advice = bk.scale_ > 0.0 && (bk.scale_ < 1e-250 || bk.scale_ > 1e250)
                                        ? "; the matrix's values are near the limits of float64 (largest |eigenvalue| about " +
                                              tol_str(bk.scale_) + "): scale it first"

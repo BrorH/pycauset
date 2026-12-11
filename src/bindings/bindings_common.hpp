@@ -30,7 +30,7 @@ void bind_math_ops(py::module_& m);
 void bind_causet_classes(py::module_& m);
 
 // ---------------------------------------------------------------------------
-// One Python class per structure (review/RESTRUCTURE.md 3.1 item 4).
+// One Python class per structure.
 //
 // pybind11 normally exposes an object under its most-derived C++ type
 // (DenseMatrix<int8_t>, TriangularMatrix<bool>, ...). Python instead registers one class per

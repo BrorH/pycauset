@@ -44,7 +44,7 @@ def _minkowski_rows(x: np.ndarray, rows: slice) -> np.ndarray:
 @pytest.mark.parametrize(("d", "n"), [(2, 8000), (3, 1500), (4, 1500), (5, 1500)])
 @pytest.mark.parametrize("threads", [1, 4])
 def test_sprinkle_kernel_matches_the_interval_bit_for_bit(d, n, threads):
-    """PLAN 6.7: the sprinkler computes 64 pairs a word (AVX2 where the CPU has it), writes
+    """The sprinkler computes 64 pairs a word (AVX2 where the CPU has it), writes
     packed rows, and runs rows across threads in rounds (n = 8000: two). Its bits are exactly
     the interval's, for every row length mod 64 and any thread count."""
     previous = pc.get_num_threads()
@@ -188,7 +188,7 @@ def _old_longest_chain(C: np.ndarray) -> list[int]:
 
 @pytest.mark.parametrize(("d", "n"), [(2, 700), (4, 1500)])
 def test_chain_ranks_and_layers_of_a_sprinkle_are_the_definitions(d, n):
-    """PLAN 6.7: longest_chain / layers run natively on the bits (they exported a dense NumPy
+    """longest_chain / layers run natively on the bits (they exported a dense NumPy
     copy and looped in Python), rows pushed on the pool; the old loop's chain is kept."""
     c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=4)
     C = np.asarray(c.C).astype(bool)
