@@ -1,4 +1,4 @@
-﻿# Vector Guide
+# Vector Guide
 
 Vectors work with the matrix operations. Small ones live in RAM (like NumPy arrays); large ones live in a temporary memory-mapped file (`.pycauset-tmp`).
 
@@ -79,8 +79,8 @@ of the dtype the same operation on a dense vector of its dtype gives: `UnitVecto
 ## Vector Arithmetic
 
 Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the same length, a
-1-D NumPy array, or a scalar, on either side) and unary `-`. A vector behaves exactly like a
-1 x n matrix: the same kernels and the same result-dtype rules
+1-D NumPy array, or a scalar, on either side) and unary `-`. A vector is 1-D, not a 1 x n
+matrix, but it uses the matrices' kernels and result-dtype rules
 ([[internals/DType System|DType System]]), which follow NumPy:
 
 * integer op Python int keeps the integer dtype when the result's values fit it (`int8` stays
@@ -89,7 +89,8 @@ Vectors support `+`, `-`, `*`, `/` (element-wise, with another vector of the sam
 * bool/bit vectors count: `bit + bit` and `bit * 3` give `int8` (wider when the scalar needs it: `bit * 300` is `int16`; NumPy keeps `bool` for
   `+`).
 
-Orientation (row/column) is taken from the left operand.
+Two plain vectors give a vector of shape `(n,)`; when either operand is transposed (`v + w.T`,
+`v.T + w`) the result has NumPy's shape `(1, n)`.
 
 ```python
 v1 = pc.vector([1, 2, 3])
@@ -139,7 +140,7 @@ v_orig = vt.T     # Back to column vector
 print(v_orig.shape) # (3,)
 ```
 
-**Note**: Transposing gives a new object that shares the original's storage, with the `is_transposed` flag flipped. Nothing is copied, and the original vector is not modified.
+**Note**: Transposing gives a new object that shares the original's storage (`vt.is_transposed()` is True). Nothing is copied, and the original vector is not modified.
 
 ### Inner Product (Dot Product)
 
@@ -184,8 +185,7 @@ M = v1 @ v2.T
 
 **Type Safety**:
 *   [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`) @ [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `bool`).T -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `bool`) (Logical AND)
-*   [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `int32`) @ [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]] (dtype `int32`).T -> [[docs/classes/matrix/pycauset.DenseMatrix.md|pycauset.DenseMatrix]] (dtype `int32`)
-*   Others -> the dtype NumPy's `multiply` gives for the two operands (`float32` with `float32` stays `float32`); integer results take the smallest dtype that holds the largest possible product (two `int8` vectors holding 100 give `int16`).
+*   Others -> the dtype NumPy's `multiply` gives for the two operands (`float32` with `float32` stays `float32`, `int32` with `int32` is `int32`); integer results widen to the smallest dtype that holds the largest possible product (two `int8` vectors holding 100 give `int16`, two `int32` vectors holding 2^31 - 1 give `int64`).
 
 ### Matrix-Vector Multiplication
 

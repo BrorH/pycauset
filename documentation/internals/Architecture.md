@@ -130,7 +130,8 @@ owner (views share the storage). `pc.save` writes a single-file `.pycauset` cont
 
 `__init__.py` is the facade: it sets the OpenBLAS environment before the engine loads, then
 re-exports the public functions, the classes, the dtype tokens and `__all__`; every other
-non-underscore native name reaches users through its `__getattr__`. The functions live in
+native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches users through
+its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
 engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
 (constructors), `compute.py` (operations), `io.py` (files and NumPy), `plots.py`, and
@@ -150,5 +151,5 @@ Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet
 
 NumPy is the oracle, never a backend. `tests/atlas` enumerates every operation x dtype x
 structure x view x storage against NumPy (`review/atlas/ATLAS.md`); `tests/engine` holds
-the subject suites and one regression test per fixed bug; the code on every documentation
-page runs (`test_doc_snippets.py`).
+the subject suites and the regression tests of fixed bugs; the code in README.md, the guides
+and the API pages (`documentation/docs/`) runs (`test_doc_snippets.py`).

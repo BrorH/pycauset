@@ -18,7 +18,7 @@ subset and emit a `PyCausetPerformanceWarning`; `force=True` renders everything.
 
 ## Description
 
-This module uses [Plotly](https://plotly.com/python/) for interactive 3D plots. Large causal sets are handled by sampling and by generating coordinates on demand.
+This module uses [Plotly](https://plotly.com/python/) for interactive plots (2D for a 2-D spacetime, 3D above). Large causal sets are handled by sampling and by generating coordinates on demand.
 
 ## Examples
 
@@ -26,7 +26,7 @@ This module uses [Plotly](https://plotly.com/python/) for interactive 3D plots. 
 from pycauset import CausalSet
 from pycauset.vis import plot_embedding
 
-c = CausalSet(n=1000)
+c = CausalSet(n=1000, seed=1)
 fig = plot_embedding(c)
-fig.show()
+fig.write_html("embedding.html")  # or fig.show() to open it in the browser
 ```

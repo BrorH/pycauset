@@ -1,6 +1,6 @@
 # Protocol: Adding a Structure or a dtype
 
-**Status:** authoritative (2026 review, N.5). Companion to
+**Status:** authoritative. Companion to
 [[project/protocols/Adding Operations|Adding Operations]].
 
 **Objective:** a new (structure, dtype) combination that works in *every* operation, view and

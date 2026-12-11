@@ -1282,6 +1282,17 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
         });
         return {false, lower.load()};
     }
+    // A causal matrix (bits, upper triangle, read as stored): nothing below its diagonal by
+    // construction, so only a stored diagonal can be "lower" (n reads). Through the generic scan,
+    // element by element, it took 5 s at n = 30,000 and made loading a causal set of 100,000
+    // elements take a minute (its constructor checks the matrix).
+    if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+        t && !a.is_subview() && !a.is_transposed() && a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+        bool diag = false;
+        if (t->has_diagonal())
+            for (uint64_t i = 0; i < std::min(a.rows(), cols) && !diag; ++i) diag = t->get(i, i);
+        return {false, diag};
+    }
     auto scan = [&](auto tag) {
         using W = typename decltype(tag)::type;
         for_row_blocks<W>(a, [&](uint64_t i0, uint64_t i1, const W* rows) {

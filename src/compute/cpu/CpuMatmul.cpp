@@ -1063,11 +1063,14 @@ bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBa
     const char* b_base = reinterpret_cast<const char*>(B->data());
     char* c_base = reinterpret_cast<char*>(C->data());
     // Rows shrink with i: chunk c takes rows c, c + chunks, ... so the chunks carry equal work.
+    // A chunk is long (n = 100,000: about 30 s of one thread), so Ctrl-C is checked every row.
     const uint64_t chunks = std::min<uint64_t>(n, 256);
+    const std::atomic<bool>* stop = core::stop_flag();
     ParallelFor(0, chunks, [&](size_t c) {
         std::vector<int32_t> buf;
         if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
         for (uint64_t i = c; i + 1 < n; i += chunks) {
+            core::throw_if_stopped(stop);
             O* out = reinterpret_cast<O*>(c_base + C->get_row_offset(i));  // columns i+1 .. n-1
             int32_t* acc;
             if constexpr (std::is_same_v<O, int32_t>) acc = out;

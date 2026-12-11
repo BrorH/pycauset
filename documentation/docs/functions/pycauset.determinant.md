@@ -9,11 +9,12 @@ search:
 pycauset.determinant(a)
 ```
 
-The determinant of a square matrix (NumPy's `linalg.det`; also `pycauset.det`).
+The determinant of a square matrix (NumPy's `linalg.det`; `det` and `determinant` are two names for it).
 
 LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies
 its diagonal). Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is.
 
 ## Parameters
 

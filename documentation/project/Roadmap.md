@@ -1,26 +1,32 @@
 # Roadmap
 
-What PyCauset is for, release by release. What Release 1 is, its definition of done and the
-work queue are in `review/R1.md` (it governs; the current state is `review/NEXT.md`, the
-history `review/LOG.md`); this page is the summary.
+What PyCauset is for, release by release. For contributors, the detailed plans are in the
+repository's `review/` folder: `R1.md` governs Release 1, `R2.md` collects the planning for
+Release 2.
 
 ## Release 1: the engine (in progress)
 
 "NumPy for causal sets": a NumPy-like matrix engine whose structure classes (bit-packed
-causal matrices, triangular, symmetric, Hermitian, diagonal, identity) exist for every dtype,
-with NumPy as the reference for every value and dtype.
+causal matrices, triangular, symmetric, antisymmetric, Hermitian, diagonal, identity, vectors)
+exist for every dtype that suits them, with NumPy as the reference for every value and dtype.
 
 In scope:
 
 - Every operation for every dtype, structure and view, checked against NumPy (the operation
-  atlas: about 66,000 combinations computed and compared, 0 wrong).
-- Linear algebra through LAPACK with NumPy's conventions.
+  atlas: about 70,000 combinations computed and compared, 0 wrong).
+- Linear algebra through LAPACK with NumPy's conventions, and the largest eigenvalues and
+  eigenvectors of a matrix through matrix-vector products only (`pc.eigh(M, k=...)`, a block
+  Krylov solver), so the matrix can be larger than RAM.
 - Storage in RAM or memory-mapped files (decided when an object is made, by size and free
-  RAM), and `.pycauset` snapshots.
-- Causal sets: `pc.causet`, sprinkling into the d-dimensional Minkowski diamond, the order
-  methods (links, chains, layers, intervals, past / future), Myrheim-Meyer, synthetic orders,
-  save / load.
-- Lightweight plots (`pc.vis`).
+  RAM), and `.pycauset` snapshots. Long calls stop on Ctrl-C and show their progress; PyCauset
+  leaves memory free for the rest of the machine (`pc.set_memory_reserve`, and the operating
+  system's own memory-pressure signal); on Windows large files are read with direct reads.
+- Causal sets: `pc.causet` (a sprinkle into the d-dimensional Minkowski diamond, or a causal
+  matrix: the strict relation, naturally labelled), the order methods (links, chains, layers,
+  intervals, past / future), Myrheim-Meyer, synthetic orders, save / load, and the
+  Pauli-Jordan matrix (`pc.pauli_jordan`) with its eigendecomposition.
+- Lightweight plots: `pc.plot` (the Hasse diagram), `pc.plot_embedding`,
+  `pc.plot_causal_matrix`.
 
 Number types come in two tiers. The fast tier (bool, int8-int64, float32, float64,
 complex64, complex128) is optimized and held to NumPy's speed. The storage tier (unsigned
@@ -29,58 +35,99 @@ correct, not tuned.
 
 The R1 workloads, which must beat NumPy: building and analysing causal orders (sprinkling,
 links, path and chain counts, intervals, longest chains, layers, dimension estimators) and the
-Pauli-Jordan matrix with its eigendecomposition. Causal sets bigger than RAM are the headline;
-the claim will state exactly which operations were measured at which sizes.
+Pauli-Jordan matrix with its eigendecomposition. Causal sets bigger than RAM are the headline:
+`BENCHMARKS.md` ("Bigger than RAM") states what was measured at a million elements.
 
-Done (the checklist is `review/R1.md` §5): the two tiers, the causal-set benchmark
-(`benchmarks/causal.py`, tables in `BENCHMARKS.md`), the out-of-core measurements and memory
-strategy (a causal set of 10^6 elements, 62.5 GB, measured on a 32 GB machine; write-behind,
-part of a large matrix kept resident in RAM), readable code comments, clean installs from the
-wheels. Still open before the release: a last green sanitizer run, the per-operation speed
-gate on Linux (it holds on Windows), the build's size and time read on Windows, and the pass
-over this documentation that checks every claim against the code.
-Nothing new is added to R1.
+Done:
 
-## Release 2: physics on causal sets (parked)
+- Correctness: the atlas has no wrong cell over all 15 dtypes; the test suites pass on Linux
+  and Windows, and under the address and undefined-behaviour sanitizers.
+- Speed: every fast-tier operation's median is at least 0.9x NumPy on Linux and Windows. The
+  workloads are ahead of NumPy on the Windows machine in every row; on the Linux VM in 38 of
+  42 (the complex128 full spectrum is at parity, the Pauli-Jordan product at n = 1,000 below).
+- Out of core: a causal set of 10^6 elements (62.5 GB) measured on a 32 GB machine.
+- The build: a fifth of its former size, under a third of its former compile time.
+- Installs: the wheels build and pass the suites on Linux and Windows in CI.
+- Added during Release 1: the block eigensolver and top-k eigenvectors, direct reads on Windows,
+  memory safety (shown on Linux and Windows, up to a 2,000,000-element set), Ctrl-C and
+  progress for every long call, `pc.pauli_jordan`, `pc.array`, `pc.causet(C)`, `pc.plot`,
+  booleans printing as 1 / 0.
 
-Fields on causal sets (retarded and advanced propagators as tuned workloads, the
-Sorkin-Johnston vacuum and entanglement entropy), a spacetime library beyond flat Minkowski (curved and user-defined
-spacetimes) and large propagator experiments. The code and its design documents are in
-`experimental/physics/` (plans in `experimental/physics/docs/plans/`); they come back into the
-package after Release 1.
+Still open before the release:
 
-**Causal sets held as coordinates, and a new operator layer** (maintainer, 2026-12-07): a
-sprinkled causal set keeps its points (32 MB at a million elements in 4D, where its causal
-matrix is 62.5 GB of bits) and computes its causal relations from them when needed, which is
-what puts ten million elements within reach; and one operator layer behind every structure,
-dtype and view, in place of today's many special cases. Planning notes: `review/R2.md`.
+- Testing beyond the project's own tests: independent trials, random programs against NumPy,
+  values at large sizes, and the maintainer's own use; the top-k eigensolver tested and timed
+  until robust.
+- A full eigendecomposition that does not fit in RAM raises up front, with the memory it needs
+  (decided, not built yet; the top-k solver is the route past RAM).
+- Element access, iteration, indexing and saving timed at causal-set sizes, with their numbers
+  in `BENCHMARKS.md`; the memory-safety speed comparison at full speed.
+- A pass over all the documentation, this page included, and a check of the repository's health.
+- The release itself: the wheels uploaded to PyPI.
 
-**Element-wise math functions** (maintainer, 2026-12-08: a must): `np.exp(M)`, `np.log(M)`,
-`np.sqrt(M)`, `abs(M)`, `M ** k` and the trigonometric family on every class, dtype and view,
-with NumPy's values and dtypes. In Release 1 they raise `TypeError` (convert first:
-`pc.matrix(np.exp(np.asarray(M)))`, dense and in RAM). A function that keeps 0 at 0 (`abs`,
-`sqrt`, `sin`, powers) keeps the matrix's class; one that does not (`exp`, `log`, `cos`) gives
-a dense result.
+The top-k eigensolver was the last feature: nothing more is added to Release 1.
 
-**A poset builder** (maintainer, 2026-12-05; design first, nothing built yet): creating a
-causal set by hand, element by element and relation by relation ("A is in the causal past of
-B"), in a notation that is quick to write and read. Today `pycauset.synthetic.poset` takes a
-list of index pairs whose labels must already be in a compatible order; the builder should
-take named elements in any order, close the relations transitively, refuse a cycle with a
-message that names it, and give back a `CausalSet`. Open: the notation itself (chained
-comparisons such as `a < b < c`, a small text form such as `"a<b, a<c, b<d"`, or a
-Hasse-diagram description).
+## Release 2: causal-set physics at scale (planning)
+
+Release 2 turns the engine into a tool for causal-set physics. Nothing on this list is
+started before Release 1 is out.
+
+**Causal sets held as coordinates.** A sprinkled causal set keeps its points (32 MB at a
+million elements in 4D, where its causal matrix is 62.5 GB of bits) and computes its relations
+from them when an operation needs them, instead of storing the matrix: what puts ten million
+elements within reach. In 2D a product with the causal matrix becomes a sweep over sorted
+points (O(n log n), no n² at all); in 4D the relation is tested per pair on the fly, possibly on
+a GPU; the links from coordinates are the hardest part. Orders that do not come from
+coordinates keep the bit matrix.
+
+**A new operator layer** behind every structure, dtype and view, in place of today's many
+special cases: one abstraction for anything that multiplies blocks of vectors (stored
+matrices, closures such as `C - C.T`, coordinate operators, lazy products).
+
+**Element-wise math functions** (a must): `np.exp(M)`, `np.log(M)`, `np.sqrt(M)`, `abs(M)`,
+`M ** k` and the trigonometric family on every class, dtype and view, with NumPy's values and
+dtypes. In Release 1 they raise `TypeError` (convert first: `pc.matrix(np.exp(np.asarray(M)))`,
+dense and in RAM). A function that keeps 0 at 0 (`abs`, `sqrt`, `sin`, powers) keeps the
+matrix's class; one that does not (`exp`, `log`, `cos`) gives a dense result.
+
+**Eigenvectors and spectra beyond RAM.** Release 1 gives the top-k eigenpairs of a matrix of
+any size; past RAM, the full spectrum needs an out-of-core dense solver (up to about 10^5 to
+2·10^5 elements) or the spectral density from matrix-vector passes (any size): to decide.
+Structures that know their symmetry (lattices, product orders) should warn before a top-k solve
+that can return a repeated eigenvalue fewer times than it occurs.
+
+**A causal set is a poset.** `pc.causet` takes a causal matrix or a poset; sprinkling belongs
+to the spacetime (`st.sprinkle(...)`); any labelling is converted to a natural one before
+computing; a short text form for writing an order by hand (such as `"A<B, B<C"`); a drawing
+tool that shows the order as it is drawn and saves a `.pycauset` file; export to other
+causal-set tools. Today `pycauset.synthetic.poset` takes a list of index pairs whose labels
+must already be in a compatible order. Later, perhaps: overlays of an embedding on a Hasse
+diagram, and a web viewer for `.pycauset` files.
+
+**Long computations:** Ctrl-C with a choice (stop and discard, or stop and keep the work so that
+running the same script again continues), and resuming a long file-backed computation after a
+shutdown.
+
+**Physics on causal sets:** fields (retarded and advanced propagators as tuned workloads, the
+Sorkin-Johnston vacuum and entanglement entropy), a spacetime library beyond flat Minkowski
+(curved and user-defined spacetimes) and large propagator experiments. The code and its design
+documents are in `experimental/physics/` in the repository.
 
 ## Later
 
-The list is `review/R1.md` §7; nothing on it is started before Release 1 is out.
+Not yet placed in a release:
 
-- Out-of-core eigenvalues with several vectors per pass over the matrix (a block Krylov
-  solver), and a real skew-symmetric solver for the Pauli-Jordan matrix (half the memory).
-- A read path without memory mapping (the mapping caps the disk below its rated speed).
-- `diagonal` as a view; resuming a long file-backed computation after a shutdown.
-- macOS (not supported in Release 1: no wheels, no CI job).
+- A real skew-symmetric solver for the Pauli-Jordan matrix (half the memory of the complex
+  Hermitian route, about twice as fast); block Arnoldi for non-symmetric matrices.
+- Direct reads on Linux, several drives read at once, compressed bit rows on disk; a faster
+  save.
+- `diagonal` as a view (NumPy's is one; PyCauset's is a copy).
+- AVX-512 kernels: on CPUs with AVX-512 some matrix-vector products, comparisons and norms
+  are below NumPy at n = 1,024.
 - Speed for the storage-tier dtypes.
-- A release about visualization.
-- GPU (CUDA) acceleration: the device code is parked in `experimental/cuda/`; before it
-  returns, GPU failures must raise instead of printing and falling back.
+- macOS (not supported in Release 1: no wheels, no CI job).
+- Actions and the d'Alembertian, random walks and the spectral dimension; a release about
+  visualization.
+- GPU (CUDA) acceleration, in Release 2 or later: the device code is parked in
+  `experimental/cuda/`; before it returns, GPU failures must raise instead of printing and
+  falling back.

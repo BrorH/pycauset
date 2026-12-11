@@ -1,6 +1,8 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
 
+#include <cstring>
+
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/StorageUtils.hpp"
@@ -43,10 +45,12 @@ struct OpState {
     std::atomic<bool> step_checks{false};     // the blocking step checks for Ctrl-C itself
     std::atomic<bool> stop{false};            // Ctrl-C seen: loops throw at their next check
     std::atomic<bool> owned{false};           // an OwnProgress reports the fraction, not the loops
+    std::atomic<const char*> phase{nullptr};  // OperationPhase: shown after the name
 };
 
 thread_local OpState* t_op = nullptr;       // set on an operation's worker thread
 thread_local const char* t_name = nullptr;  // OperationName
+thread_local const char* t_phase = nullptr;  // OperationPhase before an operation starts
 
 void say(const char* text) {
     if (const NoticeReport notice = g_notice.load()) notice(text);
@@ -66,7 +70,30 @@ OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
 OperationName::~OperationName() { t_name = previous_; }
 const char* operation_name() { return t_name; }
 
+OperationPhase::OperationPhase(const char* phase) noexcept {
+    if (OpState* op = t_op) {
+        previous_ = op->phase.exchange(phase);
+        on_operation_ = true;
+    } else {
+        previous_ = t_phase;
+        t_phase = phase;
+    }
+}
+OperationPhase::~OperationPhase() {
+    if (on_operation_) {
+        if (OpState* op = t_op) op->phase.store(previous_);
+    } else {
+        t_phase = previous_;
+    }
+}
+
 bool in_watched_operation() { return t_op != nullptr; }
+
+const std::atomic<bool>* stop_flag() { return t_op ? &t_op->stop : nullptr; }
+
+void throw_if_stopped(const std::atomic<bool>* flag) {
+    if (flag && flag->load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
+}
 
 void begin_blocking_step(double seconds, bool checks_ctrl_c) {
     if (OpState* op = t_op; op && !op->owned.load(std::memory_order_relaxed)) {
@@ -142,6 +169,7 @@ void run_watched(const std::function<void()>& work) {
     }
     OpState st;
     st.name = t_name ? t_name : "working";
+    st.phase.store(t_phase);
     st.start = Clock::now();
     st.step_start_ns.store(ns_of(st.start));
     std::mutex m;
@@ -170,6 +198,13 @@ void run_watched(const std::function<void()>& work) {
     });
     bool shown = false;
     auto last_draw = st.start - std::chrono::seconds(1);
+    // The line's fraction never goes back within a phase: a phase made of several loops drew each
+    // from 0 to 100% ("the percentage jumps all over the place"); from the first loop that would
+    // go back, the line shows the time spent alone, until the phase changes.
+    double shown_max = -1.0;
+    bool several_loops = false;
+    const char* drawn_phase = st.phase.load();
+    char label[128];
     {
         std::unique_lock<std::mutex> lk(m);
         while (!cv.wait_for(lk, std::chrono::milliseconds(100), [&] { return finished; })) {
@@ -196,8 +231,18 @@ void run_watched(const std::function<void()>& work) {
                 }
             }
             const ProgressReport report = g_report.load();
-            if (report && elapsed >= g_report_after.load() && now - last_draw >= std::chrono::milliseconds(500)) {
-                double fraction = -1.0, left = -1.0;
+            // After Ctrl-C the line is not drawn again: the notice above stays the last line
+            // (a bar ticking on under it said the work went on, and drew itself below it).
+            if (report && !st.stop.load() && elapsed >= g_report_after.load() &&
+                now - last_draw >= std::chrono::milliseconds(500)) {
+                const char* phase = st.phase.load();
+                if (phase != drawn_phase) {  // a new phase: its own bar
+                    drawn_phase = phase;
+                    shown_max = -1.0;
+                    several_loops = false;
+                }
+                const bool owned = st.owned.load();
+                double fraction = -1.0, left = owned ? -2.0 : -1.0;
                 if (f > 0.0) {
                     fraction = f;
                     left = step_elapsed * (1.0 - f) / f;
@@ -207,7 +252,18 @@ void run_watched(const std::function<void()>& work) {
                     fraction = step_elapsed / total;
                     left = total - step_elapsed;
                 }
-                report(st.name, fraction, elapsed, left, false);
+                if (!owned && fraction >= 0.0) {
+                    if (!several_loops && fraction < shown_max - 0.02) several_loops = true;
+                    if (several_loops) {
+                        fraction = -1.0;
+                        left = -2.0;
+                    } else {
+                        shown_max = std::max(shown_max, fraction);
+                    }
+                }
+                const bool named_phase = phase && std::strcmp(phase, st.name) != 0;
+                if (named_phase) std::snprintf(label, sizeof label, "%s: %s", st.name, phase);
+                report(named_phase ? label : st.name, fraction, elapsed, left, false);
                 shown = true;
                 last_draw = now;
             }

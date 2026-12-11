@@ -2,13 +2,13 @@
 
 How an operation reaches a kernel. R1 runs on the CPU only; the CUDA backend is parked in
 `experimental/cuda`, with the dispatch layer it needs (a device interface, a router with a
-cost model, a plugin loader, a hardware profile). The core has none of it (review 3.4 C-13).
+cost model, a plugin loader, a hardware profile). The core has none of it.
 
 ## The path of an operation
 
 ```mermaid
 flowchart LR
-    Py["Python entry function<br/>(pycauset/_internal/ops.py)"] --> Bind["binding<br/>(src/bindings)"]
+    Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
     Bind --> Entry["engine entry function<br/>(structure rules, normaliser)"]
     Entry --> Ctx["ComputeContext::get_device()"]
     Ctx --> Solver["CpuSolver kernels<br/>(on RAM or mapped storage)"]
@@ -18,19 +18,19 @@ flowchart LR
   the result is), the normaliser (views read in place) and allocates the result. The
   procedure is [[project/protocols/Adding Operations|Adding Operations]].
 - **`ComputeContext`** (`src/compute/ComputeContext.cpp`): a singleton holding the device, a
-  `CpuSolver`. (It used to route through an `AutoSolver` and a `CpuDevice` that forwarded every
-  call, and to load a CUDA plugin from the library search path at start.)
+  `CpuSolver`.
 - **`CpuSolver`**: the kernels, on RAM or mapped storage alike, split by family:
 
 | File | Kernels |
 |---|---|
-| `CpuMatmul.cpp` | dense GEMM (BLAS), structured and bit matmul (`popcount`) |
+| `CpuMatmul.cpp` | dense GEMM (BLAS; a call of more than 2 x 10^10 flops and 512 rows runs as row panels, `gemm_watched`, for Ctrl-C and progress), structured and bit matmul (`popcount`) |
 | `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
-| `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq` |
+| `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
 | `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits; structured: over the packed storage, see below) |
-| `CpuIterative.cpp` | Arnoldi (Spectra), skew eigensolvers |
-| `CpuBlockKrylov.cpp` | block Krylov-Schur (symmetric and antisymmetric `eigvals_arnoldi`) |
+| `CpuIterative.cpp` | the top-k eigenpairs (`eig_topk`: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, `eigvals_arnoldi`; its dense route; Spectra's Arnoldi), and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
+| `CpuBlockKrylov.cpp` | block Krylov-Schur for symmetric and antisymmetric top-k, with the Ritz vectors it checks |
+| `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
@@ -43,23 +43,33 @@ buffers per thread).
 
 ## Out-of-core execution
 
-The kernels run on mapped storage; the OS pages. (The tiled StreamingManager is gone,
-review 3.5.) Details: [[internals/Out of Core|Out of Core]].
+The kernels run on mapped storage; the OS pages; there is no tiled streaming path. Details:
+[[internals/Out of Core|Out of Core]].
+
+## Ctrl-C and progress
+
+A call over 2^18 operand elements runs on a worker thread watched by the calling thread
+(`core/LongRun.hpp`). Loops (`ParallelFor`) and the panels of large BLAS calls (`gemm_watched`
+in `CpuMatmul.cpp`, the LU's column panels in `LuFactor.hpp`, the blocked triangular inverse)
+check for Ctrl-C and report progress; a single LAPACK routine runs whole, its time estimated by
+`WorkEstimate.cpp`. Details: [[internals/Out of Core|Out of Core]], "Ctrl-C and progress".
 
 ## LAPACK
 
 Factorizations and eigen problems call LAPACKE in the operand's precision (single stays
-single, as in NumPy) and need the matrix in memory. They are called **column-major on the
-row-major buffer**, which is the column-major transpose `A^T`, so LAPACKE never transposes
+single, as in NumPy) and need the matrix in memory (the top-k eigen functions do not: see
+[[internals/Algorithms|Algorithms]]). They are called **column-major on the row-major buffer**
+(`?geev` excepted, below), which is the column-major transpose `A^T`, so LAPACKE never transposes
 operands in and out (row-major calls did, and that cost about half of each factorization;
 F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 
 | Operation | LAPACK |
 |---|---|
 | `eigh`, `eigvalsh` | `?syevd` / `?heevd` on `A^T`'s upper triangle (= `A`'s lower, NumPy's `UPLO`); vectors transposed (and conjugated) once |
-| `eig`, `eigvals` | `?geev` |
 | `svd` | `?gesdd` on `A^T` (job `N` without vectors): its `U` and `V^H` are `A`'s `V^H` and `U` |
 | `solve`, `inv` | the LU on `A^T`, then two right-sided `?trsm` and the row interchanges on `B`'s buffer (the algorithm of `?gesv`; `inv` solves `A X = I`, as NumPy does) |
+| `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuSolver.cpp) |
+| `inv` of an upper triangle (not transposed, no window) | `?trtri` on a dense copy, blocked above n = 1024 into `?trmm` panels with Ctrl-C between them (`triangular_inverse`) |
 | `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
 | `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
 | `cholesky` | `?potrf('U')` on `A^T`: `L` lands in the buffer's lower triangle |
@@ -81,14 +91,14 @@ the columns among OpenBLAS's threads: after a threaded `?gemm` the block is in t
 cores' caches, and one thread exchanging the rows fetched every cache line from another core
 (a complex128 LU at n = 384 on 4 threads: 1.5 of 3.5 ms; with `?laswp` 2.8 ms in all). Only a
 matrix that needs pivoting pays this: the timing atlas's dense cells are diagonally dominant
-and never exchange a row. `solve` on that CPU, float64, ms (NumPy): n = 64 0.03 (0.03),
-384 1.5 (1.5), 1024 12.8 (18.3), 4096 307 (1,016).
+and never exchange a row. `solve` on that CPU (Windows, 2026-12-04), float64, ms (NumPy):
+n = 64 0.03 (0.03), 384 1.5 (1.5), 1024 12.8 (18.3), 4096 307 (1,016).
 
 Structure shortcuts come first: the determinant of a triangular or diagonal matrix is the
 product of its diagonal, an identity's is `scale^n`, and so on.
 
-`eigvals_arnoldi(a, k, m, tol)` needs only matrix-vector products, so it works on
-file-backed matrices that do not fit in RAM.
+The top-k eigen functions (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, `eigvals_arnoldi`)
+need only matrix-vector products, so they work on file-backed matrices that do not fit in RAM.
 
 ## Parallelism and SIMD
 

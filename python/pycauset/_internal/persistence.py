@@ -713,7 +713,7 @@ def _file_identity(path: Path) -> tuple[int, ...]:
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
-def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = True) -> Any:
+def load(path: str | Path, *, deps: PersistenceDeps, verify: bool = False) -> Any:
     """Load a matrix or vector from a file (new single-file container only); `verify` checks
     the payload against its saved checksum (one read of it)."""
     path = Path(path)

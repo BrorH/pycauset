@@ -23,8 +23,8 @@ A causal matrix: a strictly upper triangular `TriangularMatrix` of dtype bool (b
 
 ## Raises
 
-* **TypeError**: `seed` with data or with `populate=False`, or a seed not an integer or a string.
-* **ValueError**: An integer seed outside 0 .. 2**64 - 1.
+* **TypeError**: `seed` with data or with `populate=False`, a seed not an integer or a string, or a size that is not an integer.
+* **ValueError**: An integer seed outside 0 .. 2**64 - 1, a negative size, or data that is not a square 2-D array.
 
 ## Examples
 

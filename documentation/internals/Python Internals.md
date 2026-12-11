@@ -32,7 +32,8 @@ Nothing in `_internal/` should be treated as a public API.
 | `persistence.py` | the `.pycauset` container: save, load, metadata |
 | `io_observability.py` | IO traces (`last_io_trace`) |
 | `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
-| `warnings.py` | the warning categories |
+| `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |
+| `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them in `_native._Operation(name)`; `LABELS` holds the readable names) |
 
 If you’re unsure where a new helper belongs, prefer `_internal/` first.
 
@@ -40,12 +41,13 @@ If you’re unsure where a new helper belongs, prefer `_internal/` first.
 
 1. Implement the logic in an `_internal/` module.
 2. Add the thin public function in the `_internal/api/` module of its area and re-export it in
-   `python/pycauset/__init__.py` (the import and `_extra_exports`).
+   `python/pycauset/__init__.py` (the import and `_extra_exports`). Its progress line is named
+   after it automatically; add an entry to `LABELS` in `operation_names.py` where the function's
+   own name does not read well.
 3. Add or update a test under `tests/engine/` (usually `test_api_surface.py`) that uses the symbol through `pycauset.*`.
 4. Add its doc page under `documentation/docs/` (`test_api_surface.py` fails for a public name without one).
 5. If the feature needs a new native binding, follow [[internals/Bindings & Dispatch]].
 
 ## Status
 
-`__init__.py` is a facade of about 330 lines (review PLAN 4.2 / 4.4, session 11): the
-functions moved to `_internal/api/` unchanged.
+`__init__.py` is a facade of about 370 lines: the functions live in `_internal/api/`.

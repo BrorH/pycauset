@@ -18,7 +18,8 @@ fig = c.plot_embedding()      # method (no import needed): the same figure
 fig.show()                    # opens it in a browser tab (in a notebook: below the cell)
 ```
 
-`pc.show(c)` does the last two lines in one call (`c.plot_embedding().show()`). The other two
+`pc.show(c)` does the last two lines in one call (`c.plot_embedding().show()`; for a set
+without coordinates, below, it shows the Hasse diagram, `pc.plot(c).show()`). The other two
 views are `plot_hasse` and `plot_causal_matrix`, also available both ways. The examples below
 build figures and leave `.show()` to you: each call opens another browser tab.
 
@@ -82,8 +83,8 @@ The plotter does not guess the shape of a spacetime; the spacetime declares it.
 tip-to-tip lines in 3D) and its axis names (`display_axes()`: `t`, `x`, `y`, ...). Time is
 the vertical axis.
 
-Lightweight by design: three plots and `show`. Causal-set visualization gets a release of
-its own later.
+Lightweight by design: three plots, `pc.plot` (the Hasse diagram) and `show`. Causal-set
+visualization gets a release of its own later.
 
 Embeddings with more than 3 dimensions show the first three
 axes and warn explicitly; nothing is silently truncated.
@@ -96,8 +97,8 @@ warns, rather than silently dropping the fourth.*
 ## Hasse diagrams
 
 `plot_hasse` draws only the links (the transitive reduction), so you see the skeleton
-of the partial order rather than every relation. It places elements at their
-spacetime coordinates.
+of the partial order rather than every relation. It places a sprinkled set's elements at
+their spacetime coordinates.
 
 ```python
 c = pc.causet(n=80, seed=7)
@@ -113,9 +114,10 @@ The default cap is 500 points; above that it subsets with a warning, and then it
 the links of the sampled sub-order (two sampled elements with no sampled element between
 them), not all links of the causal set: the title and the warning say so.
 
-The embedding and Hasse plots need coordinates, so they work for sprinkled causal sets. A causal
-set built from a matrix (`CausalSet(n, matrix=M)`, `pc.synthetic`) has none and raises
-`ValueError`; `plot_causal_matrix` plots any causal set.
+A causal set built from a matrix (`pc.causet(C)`, `pc.synthetic`) has no coordinates:
+`plot_hasse` (and `pc.plot`) draws it in layers, each element at the height of the longest
+chain ending at it (`pc.show` shows that diagram), and `plot_embedding` raises `ValueError`.
+`plot_causal_matrix` plots any causal set.
 
 ## Causal-matrix heatmaps
 
@@ -138,7 +140,8 @@ The default cap is 2,000 points; above that it subsets with a warning.
 `pc.set_bool_print("blocks")` makes every bool matrix and vector print as a grid, a filled
 cell for 1 and a dot for 0: the same picture as the heatmap, as text, in `print` and in an
 interactive session. It stays on until you change it; `pc.set_bool_print("digits")` (the
-default) goes back to 1 / 0, and `one=` / `zero=` choose your own cells.
+default) goes back to 1 / 0, and `one=` / `zero=` choose your own cells (given alone, as in
+`pc.set_bool_print(one="#", zero=".")`, they turn the grid on too).
 
 ```python
 previous = pc.set_bool_print("blocks")
@@ -163,6 +166,8 @@ pc.set_bool_print(**previous)
 
 A large matrix is summarised as NumPy summarises (`np.set_printoptions`): its edge rows and
 columns, with ellipsis cells for the middle. The block characters need a terminal that shows
-Unicode (VS Code's, Windows Terminal, any Linux terminal); `one="#", zero="."` is plain ASCII.
+Unicode (VS Code's, Windows Terminal, any Linux terminal); `one="#", zero="."` is plain ASCII,
+and with ASCII cells the summary marks are ASCII too. A console that cannot show the cells (a
+Windows console in the cp1252 code page) makes `set_bool_print` raise `ValueError`.
 
 See [[docs/pycauset.vis/index.md|pycauset.vis]] for the exact signatures.

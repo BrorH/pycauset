@@ -54,6 +54,10 @@ see [[internals/Build System|Build System]].
 PyCauset has a test suite covering both the C++ core and the Python interface.
 
 ### Python Tests
+The tests import `pycauset` from `python/` (`pythonpath` in `pyproject.toml`), so the compiled
+module must sit next to the sources: build it ([[internals/Build System|Build System]]) and copy
+`_pycauset*.so` (Linux) or `_pycauset.pyd` (Windows) into `python/pycauset/`. To test what
+`pip install .` installed instead, add `-o pythonpath=` to each command, as CI does.
 ```bash
 pytest                          # tests/engine and tests/blockmatrix
 PYCAUSET_LAZY=0 pytest tests/engine
@@ -102,13 +106,15 @@ mkdocs serve
 
 ## Submitting a change
 
-The maintainer and the sessions working through the Release 1 queue commit and push straight
-to `main`; CI (Linux, Windows, the sanitizers) runs on every push. Without push access, send a
-pull request from a fork:
+The maintainer commits and pushes straight to `main`. CI runs on every push and pull request:
+ruff and the dead-code check, the documentation build, the suites on Linux and Windows and the
+C++ tests; the sanitizers run for every change that is not prose only. Without push access,
+send a pull request from a fork:
 
 1.  Fork the repository and create a branch.
 2.  Make the change with its regression test (`tests/engine/test_regressions.py` for a fix)
     and its documentation in the same commit.
 3.  Run the gates: the three test commands above, `ruff check python tests benchmarks tools`,
+    `python tools/check_dead_code.py` (needs `skylos==5.8.0`),
     `PYTHONPATH=python python tools/gen_stub.py --check` and `mkdocs build --strict`.
 4.  Push the branch and open a pull request against `main`.

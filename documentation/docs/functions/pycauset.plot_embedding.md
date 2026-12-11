@@ -15,7 +15,7 @@ The same as `CausalSet.plot_embedding` (Plotly is imported on first use).
 
 ## Parameters
 
-* **causet** (*CausalSet*): The causal set; further keyword arguments go to `CausalSet.plot_embedding`.
+* **causet** (*CausalSet*): The causal set (a sprinkled one: a set built from a matrix has no coordinates, `ValueError`); further keyword arguments (`max_points`, `force`, `title`, `marker_size`, `show_relations`, `max_relations`) go to `pycauset.vis.plot_embedding`.
 
 ## Returns
 
@@ -31,5 +31,6 @@ fig = pc.plot_embedding(pc.causet(n=200, seed=1))
 
 ## See also
 
-* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the embedding and open it
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the set and open it
+* [[docs/pycauset.vis/plot_embedding.md|pycauset.vis.plot_embedding]]: the keyword arguments
 * [[guides/Visualization.md|Visualization]]

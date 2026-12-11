@@ -1,8 +1,9 @@
 # Saving and Loading Data
 
 PyCauset puts everything into a single `.pycauset` file: the payload, its dtype and
-shape, and any metadata. This page covers saving, loading, and converting between
-formats.
+shape, and any metadata (a block matrix adds a sidecar directory of its blocks:
+[[guides/Storage and Memory|Storage and Memory]]). This page covers saving, loading, and
+converting between formats.
 
 ## Save a matrix or vector
 

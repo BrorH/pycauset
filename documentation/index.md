@@ -16,8 +16,8 @@ title: PyCauset
 
 **NumPy for causal sets: a matrix engine for numerical causal set theory**
 
-[Get started](guides/index/){ .md-button .md-button--primary }
-[API reference](docs/index/){ .md-button }
+[Get started](guides/index.md){ .md-button .md-button--primary }
+[API reference](docs/index.md){ .md-button }
 
 </div>
 
@@ -29,11 +29,15 @@ propagators, spectra). PyCauset is that linear algebra with [NumPy](https://nump
 interface and results, built for these matrices: causal matrices stored one bit per element,
 classes that know their structure (triangular, symmetric, diagonal, ...), and storage that
 moves to disk when RAM runs out. Small matrices behave like NumPy arrays; large ones are
-limited by disk and time. See the [philosophy](project/Philosophy/) page.
+limited by disk and time. See the [philosophy](project/Philosophy.md) page.
 
-Causal sets are part of R1: sprinkling into the Minkowski diamond, the order methods and
-light plots. The rest of the physics layer (fields, actions) is parked while R1 completes the
-engine.
+For causal sets, this release has: sprinkling into the Minkowski diamond of any dimension; the
+order methods (links, chains, layers, intervals, the Myrheim-Meyer dimension); causal sets built
+from a causal matrix; the Pauli-Jordan matrix, and its largest eigenpairs computed out of core,
+for sets larger than RAM; and plots (Hasse diagrams, embeddings, causal-matrix heatmaps). See
+[[guides/Causal Sets|Causal Sets]], [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] and
+[[guides/Visualization|Visualization]]. Fields and actions on causal sets are not part of this
+release.
 
 ## Documentation
 
@@ -48,6 +52,8 @@ engine.
     - [[guides/Installation|Installation]]
     - [[guides/Quickstart|Quickstart]]
     - [[guides/User Guide|User Guide]]
+    - [[guides/Causal Sets|Causal Sets]]
+    - [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]
     - [[guides/Linear Algebra Operations|Linear Algebra]]
     - [[guides/Performance Guide|Performance]]
     - [[guides/Storage and Memory|Storage]]

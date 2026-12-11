@@ -16,7 +16,7 @@ layers (each element at the height of the longest chain ending at it).
 
 ## Parameters
 
-* **causet** (*CausalSet*): The causal set; further keyword arguments go to `plot_hasse`.
+* **causet** (*CausalSet*): The causal set; further keyword arguments (`max_points`, `force`, `title`, `marker_size`, `line_width`, `line_color`) go to `plot_hasse`.
 
 ## Returns
 
@@ -35,4 +35,5 @@ fig = pc.plot(pc.causet([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ]))  # a chain of thre
 
 * [[docs/functions/pycauset.plot_hasse.md|pycauset.plot_hasse]]: the same plot, by its name
 * [[docs/functions/pycauset.plot_causal_matrix.md|pycauset.plot_causal_matrix]]: the causal matrix as a heatmap
+* [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]: the keyword arguments
 * [[guides/Visualization.md|Visualization]]

@@ -52,7 +52,8 @@ ratios vary by about ±10% between runs):
 | import from and export to NumPy | 2–3.4× faster |
 
 **CPUs with AVX-512** (recent Intel server chips, AMD from Zen 4): NumPy and its OpenBLAS use
-512-bit instructions there and PyCauset's kernels stop at AVX2, so a few operations on
+512-bit instructions there and PyCauset's kernels stop at AVX2 (one exception: the popcount of
+dense bit-matrix products uses AVX-512 where the CPU has it), so a few operations on
 matrices around 1,000 x 1,000 run at a fifth to a half of NumPy's speed on such a machine:
 matrix-vector products of the packed classes (symmetric, triangular), comparisons, `~`,
 `outer`, `max` / `min` of int8 and bool data, and norms of a scaled matrix. Every operation's

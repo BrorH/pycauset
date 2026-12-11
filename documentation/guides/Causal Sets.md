@@ -64,7 +64,7 @@ C = c.C
 print(C)
 ```
 
-> **Performance Note:** `TriangularMatrix` (dtype `bool`) and `DenseMatrix` (dtype `bool`) use hardware-accelerated bit manipulation (the CPU's `popcount`, AVX-512 where available, chosen at run time). Bit-matrix matmul and dot products run through a popcount kernel; at N=5000 it beats NumPy's dense int64 matvec by roughly 30x.
+> **Performance Note:** `TriangularMatrix` (dtype `bool`) and `DenseMatrix` (dtype `bool`) use hardware-accelerated bit manipulation (the CPU's `popcount`, and AVX-512 for dense bit-matrix products on CPUs that have it, chosen at run time). Bit-matrix matmul and dot products run through a popcount kernel; at N=5000 it beats NumPy's dense int64 matvec by roughly 30x.
 
 ### Causal Structure
 
@@ -138,8 +138,8 @@ The diamond exists in any dimension $d \ge 2$; the order is Minkowski causality.
 c4 = pycauset.CausalSet(n=1000, spacetime=spacetime.MinkowskiDiamond(dimension=4), seed=1)
 ```
 
-The rest of the spacetime library (cylinders, boxes, curved spacetimes) is parked in
-`experimental/physics` for R1.
+The Minkowski diamond is the only spacetime in this release; cylinders, boxes and curved
+spacetimes are not part of it.
 
 ## Sprinkling Modes
 

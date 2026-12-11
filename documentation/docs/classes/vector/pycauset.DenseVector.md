@@ -8,7 +8,7 @@ A vector of length `n` of any dtype (see the [[docs/classes/matrix/index.md|dtyp
 Prefer [[docs/functions/pycauset.vector.md|pycauset.vector]] (from data) or
 [[docs/functions/pycauset.zeros.md|pycauset.zeros(n)]].
 
-Element access, arithmetic, `fill`, `T`/`H` and `dtype` are described in
+Element access, arithmetic, `fill`, `T` / `H`, `shape` and `dtype` are described in
 [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]].
 
 ## Example

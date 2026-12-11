@@ -11,11 +11,13 @@ pycauset.plot_hasse(causet, **kwargs)
 
 Plot a causal set's Hasse diagram: its elements at their coordinates, lines between links.
 
+A set built from a causal matrix (no coordinates) is drawn in layers, as by `plot`.
+
 The same as `CausalSet.plot_hasse` (Plotly is imported on first use).
 
 ## Parameters
 
-* **causet** (*CausalSet*): The causal set; further keyword arguments go to `CausalSet.plot_hasse`.
+* **causet** (*CausalSet*): The causal set; further keyword arguments (`max_points`, `force`, `title`, `marker_size`, `line_width`, `line_color`) go to `pycauset.vis.plot_hasse`.
 
 ## Returns
 
@@ -31,5 +33,6 @@ fig = pc.plot_hasse(pc.causet(n=200, seed=1))
 
 ## See also
 
-* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the embedding and open it
+* [[docs/functions/pycauset.show.md|pycauset.show]]: plot the set and open it
+* [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]: the keyword arguments
 * [[guides/Visualization.md|Visualization]]

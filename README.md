@@ -45,12 +45,13 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
   - The empty part of a triangular or diagonal matrix stays 0 when scaled by `inf` or `nan`.
   - Results never share writes with their operands: `pc.diagonal(A)` is a copy and writing into `A` does not change an earlier `A.T` (NumPy's are views of the same memory).
   - Matrices and vectors only: no arrays beyond 2-D and no `reshape`, NumPy's ufuncs (`np.sin(M)`) do not apply, and PyCauset must be imported before NumPy.
+  - Booleans (causal matrices included) print as `1` / `0`, not `True` / `False`.
 - **Bit-packed causal matrices.** One bit per relation (8x less than bytes); products, sums and closures run on the packed words.
 - **Structure-aware.** Triangular, symmetric, antisymmetric, Hermitian, diagonal and identity matrices store only what they need, and operations keep the structure when the result has it.
-- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the mapped files (the OS pages); results that do not fit in RAM go to files too. On a 32 GB machine, a causal set of 1,000,000 elements (a 58 GB causal matrix) sprinkles in about 4 minutes, its relation count, future sizes, longest chain and layers take 18-23 s each (the file is read with direct reads at the disk's speed), and its 10 largest Pauli-Jordan eigenvalues 12-13 minutes (there the drive's own heat throttling sets the pace), with the process itself using under 2 GB ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)).
-- **Fast where causal-set work needs it.** At 2,000-20,000 elements, sprinkling, links, path counts, longest chains and layers run 10-500x faster than the best NumPy route, and building and multiplying the Pauli-Jordan matrix 2-1,600x ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at its speed, full Pauli-Jordan eigendecompositions included; some rare dtype and structure combinations are slower than NumPy ([the timing tables](https://github.com/BrorH/pycauset/blob/main/review/atlas/TIMING.md)).
+- **Bigger than RAM.** Matrices above a memory threshold live in memory-mapped files; operations run on the files; results that do not fit in RAM go to files too. On a 32 GB Windows machine (10-core i9-10850K, NVMe drive), a causal set of 1,000,000 elements (a 62.5 GB causal matrix) sprinkles in about 4 minutes; its relation count, future sizes, longest chain and layers take 18-23 s each with under 1.3 GB of process memory (Windows reads such files with direct reads at the disk's speed; Linux reads them through the mapping); its 10 largest Pauli-Jordan eigenvalues take about 6 minutes (15 passes over the file; the solver adds about 1 GB of vectors). The 10 largest eigenpairs of a 300,000-element set stored in a file take 78 s ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)).
+- **Fast where causal-set work needs it.** At 2,000-20,000 elements on the 10-core Windows machine, sprinkling, links, path counts, longest chains and layers run 12-530x faster than the best NumPy route, building and multiplying the Pauli-Jordan matrix 2-1,600x, and its 10 largest eigenpairs 1.8-19x faster than SciPy's `eigsh`. On a 4-core Linux VM whose CPU has AVX-512 the order operations run 8-330x faster, and the Pauli-Jordan matrix-vector product at n = 1,000 is slower than NumPy's (0.4-0.7x; 2.7x faster from n = 3,000) ([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)). Dense linear algebra uses the same OpenBLAS / LAPACK as NumPy and runs at about its speed, full Pauli-Jordan eigendecompositions included (complex128 on the Linux VM: 0.85-1.02x). Over the main dtypes (bool, signed integers, float32 / float64, complex64 / complex128) every operation's median is at least 0.9x NumPy's speed; single dtype and structure combinations are slower, mostly complex and packed products and factorizations at 0.5-0.9x ([the timing tables](https://github.com/BrorH/pycauset/blob/main/review/atlas/TIMING.md)).
 
-- **Causal sets.** Sprinkle into the Minkowski diamond in any dimension, read links, chains, layers and intervals off the order, estimate the dimension, or build synthetic orders. Plot causal sets with Plotly (`pc.vis`). Fields and the wider spacetime library are parked in `experimental/physics` while R1 completes the engine.
+- **Causal sets.** Sprinkle into the Minkowski diamond in any dimension, or make a causal set from a causal matrix (`pc.causet(C)`); read links, chains, layers and intervals off the order, estimate the dimension, build synthetic orders, or build the Pauli-Jordan matrix (`pc.pauli_jordan`). Plot causal sets with Plotly (`pc.plot`, `pc.plot_hasse`, `pc.plot_embedding`). Fields and the wider spacetime library are not in this release.
 
 ## Installation
 
@@ -58,6 +59,7 @@ w = pc.eigvalsh(A + A.T)                    # LAPACK, NumPy's dtypes and convent
 pip install pycauset
 ```
 
+Requirements: Python 3.10+, NumPy 2 and plotly (installed with it), on 64-bit Linux or Windows.
 Pre-compiled wheels for Windows and Linux (macOS is not supported in this release). From source:
 
 ```bash
@@ -88,7 +90,7 @@ is the time to set it up; `pc.materialize(pc.matmul(A, A))` computes it.
 
 ## Status
 
-Pre-alpha, no backwards compatibility between versions. R1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support (`experimental/cuda`) and the rest of the physics layer (`experimental/physics`) are parked until it is complete. The ongoing review and its plan are in the repository's [`review/`](https://github.com/BrorH/pycauset/tree/main/review) folder.
+Pre-alpha, no backwards compatibility between versions. Release 1 is the linear-algebra engine with the causal-set basics, CPU only; GPU support and the rest of the physics layer come in later releases ([Roadmap](https://brorh.github.io/pycauset/project/Roadmap/)).
 
 ## Documentation
 

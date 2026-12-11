@@ -21,17 +21,19 @@ Recompute the operation.
 ```python
 import pycauset as pc
 import numpy as np
-from pycauset._internal.blockmatrix import BlockMatrix
 
 a = pc.matrix(np.ones((2, 2)))
-out = BlockMatrix([ [a] ]) @ BlockMatrix([ [pc.matrix(np.eye(2))] ])
+eye = pc.matrix(np.eye(2))
+out = pc.matrix([ [a] ]) @ pc.matrix([ [eye] ])   # a grid of blocks: a block matrix
 a[0, 0] = 5.0
 try:
-    out.get(0, 0)
+    out[0, 0]
+    raise AssertionError("not stale")
 except pc.StaleThunkError:
-    out = BlockMatrix([ [a] ]) @ BlockMatrix([ [pc.matrix(np.eye(2))] ])  # recompute
+    out = pc.matrix([ [a] ]) @ pc.matrix([ [eye] ])   # recompute
+assert out[0, 0] == 5.0
 ```
 
 ## See also
 
-[[internals/Block Matrices|Block Matrices]]
+[[guides/Matrix Guide|Matrix Guide]] (block matrices)

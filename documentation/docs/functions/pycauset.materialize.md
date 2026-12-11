@@ -13,7 +13,8 @@ pycauset.materialize(a)
 
 A plain stored matrix is returned as it is. Operations read views and lazy results directly, so
 this is only worth calling to trade memory for repeated-access speed (for example before
-millions of single-element reads). An array-like is imported. A triangle's transpose (`T.T`,
+millions of single-element reads). An array-like is imported as `asarray` does (Python ints
+as int64). A triangle's transpose (`T.T`,
 `C.T`) is stored as a triangle and stays flagged transposed (`is_lazy` is True; its values are
 stored): the class stores only upper triangles.
 

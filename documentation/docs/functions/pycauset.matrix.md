@@ -31,6 +31,8 @@ does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
 ## Raises
 
 * **TypeError**: Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
+* **ValueError**: Rows of different lengths, or a `storage` other than "ram" / "disk".
+* **OverflowError**: A Python int beyond 64 bits (NumPy's message).
 
 ## Examples
 

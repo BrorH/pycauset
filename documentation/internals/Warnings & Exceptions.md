@@ -15,9 +15,9 @@ This page defines the project-wide conventions for **user-facing warnings** and 
 Warnings are for cases where execution can continue correctly, but the user should be informed.
 
 - **Policy surprises**: a result dtype that differs from NumPy's in a way that loses
-  precision (a float or complex result narrower than an operand) or range (bit + bit →
-  int8 where NumPy keeps bool). Internal details that don't change the result
-  (e.g. which accumulator a reduction uses) are not warned about.
+  precision (a float or complex result narrower than an operand). (Bit `+` and `-` count in
+  `int8` without a warning: a documented difference.) Internal details that don't change the
+  result (e.g. which accumulator a reduction uses) are not warned about.
 - **Lossy assignments** (e.g., narrowing or float→int casts)
 
 Guesses may inform, never decide: a warning may be based on sampling or a heuristic,
@@ -37,7 +37,7 @@ Exceptions are for correctness and contract failures.
 
 - **Invalid arguments / shape mismatches**
 - **Unsupported dtype/structure combinations** (unless there is an explicit, documented fallback)
-- **Integer overflow past 64 bits** (`OverflowError`): integer arithmetic does not wrap; element-wise results and products (`matmul`, `dot`) widen to hold their values (value bounds, DType System §5.1) and raise only when an element does not fit the operands' 64-bit family (int64, or uint64 for unsigned operands).
+- **Integer overflow past 64 bits** (`OverflowError`): integer arithmetic does not wrap; element-wise results and products (`matmul`, `dot`) widen to hold their values (value bounds, DType System §5.1) and raise only when an element fits neither int64 nor uint64 (the elements decide: int64 2^62 + 2^62 is uint64 2^63).
 
 Exceptions must be **deterministic** and should include stable, specific messages.
 
@@ -67,7 +67,7 @@ Warnings should follow this format:
 - Include **operation name** (e.g., `matmul`, `dot`)
 - Include **relevant dtypes / structures** (the names users pass: `int32`, `float32`, `triangular`)
 - State what was changed (output dtype/storage behavior)
-- State the reason (e.g., “reduction-aware integer width”, “heuristic bound indicates plausible overflow”)
+- State the reason (e.g., “reduction-aware integer width”, “float32 with float64 stays float32”)
 - Provide a mitigation hint when reasonable (e.g., scale inputs, use float output)
 
 Noise control requirements:

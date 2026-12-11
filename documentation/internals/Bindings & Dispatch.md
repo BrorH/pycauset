@@ -8,11 +8,13 @@ kernel) is [[internals/Compute Architecture]].
 - **`pycauset.*`** (`python/pycauset/__init__.py`, the facade; the functions in
   `_internal/api/`): the public names. Thin: argument checks, then the engine.
 - **`pycauset._pycauset`**: the pybind11 module. `src/bindings.cpp` is the
-  `PYBIND11_MODULE` entry; the bindings live in `src/bindings/`, one file per subsystem:
+  `PYBIND11_MODULE` entry (it also installs the exception translator, the Ctrl-C poll and the
+  progress printer, and binds `_Operation` and `_set_progress`); the bindings live in
+  `src/bindings/`, one file per subsystem:
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces |
+| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces, `MemoryHint`, the derived-value cache's export and import, `_payload_checksum`, the explicit-read, write-behind and memory-pool switches |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
 | `matrix_indexing.hpp` | matrix indexing: subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
@@ -21,6 +23,10 @@ kernel) is [[internals/Compute Architecture]].
 | `bind_causet.cpp` | the Minkowski diamond and the sprinkler |
 | `numpy_import.hpp` | NumPy arrays as operands (one importer for every binding), the dtype warnings and the vector @ matrix helper shared by the matrix and vector classes |
 | `numpy_export_guard.hpp` | the size guard on export to NumPy |
+| `numpy_dtypes.hpp` | the one table between engine dtypes and NumPy's |
+| `scalar_args.hpp`, `element_conversion.hpp` | Python scalars as operands (NumPy's weak / strong scalar rules) and as elements (NumPy's assignment rules) |
+| `binding_warnings.cpp` / `.hpp` | `warn_with_category`: warnings in PyCauset's categories |
+| `bindings_common.hpp` | the GIL release and watched calls for every engine call (below) |
 
 ## Rules
 
@@ -67,10 +73,18 @@ kernel) is [[internals/Compute Architecture]].
   once (also one sharing the target's storage on assignment, `A[A] = False`), or a NumPy bool
   array's bytes; it is no longer exported through Python. The integer-tuple key never reaches
   this (the slots above, and the mask check returns at once for tuples, ints and slices).
+- **Engine calls release the GIL and are watched.** Every engine call goes through
+  `without_gil` / `without_gil_sized`, `released_and_watched` or, for element-wise operations,
+  scalar operations and reductions, `maybe_without_gil` (GIL released from 2^14 elements)
+  (`bindings_common.hpp`): the operands' storage is pinned and the GIL released; from 2^18
+  operand elements the call runs through `core::run_watched`, on a thread of its own while the
+  Python thread polls Ctrl-C and draws the progress line
+  ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). Nothing in the call may touch
+  Python: warnings are emitted before it, exceptions propagate after the GIL is back.
 - **The GIL around engine loops.** A kernel takes everything from the engine objects with the
   GIL held: the result, `ensure_unique` (the write gate, which can replace the storage), the
   storage pins (`shared_mapper()` copies) and the data pointers. A gather then runs its loop over
-  those raw pointers through `release_gil_if_large` (the GIL released from 2^18 elements); a
+  those raw pointers through `release_gil_if_large` (from 2^18 elements, a watched call); a
   write keeps the GIL, since another thread could otherwise take a view of the storage being
   written and see the rest of the write (`Gather.hpp`, `scatter_dense`). The structured row
   reader works on the objects and keeps the GIL too.

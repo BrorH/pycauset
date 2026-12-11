@@ -656,15 +656,25 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
     if (!c || c->is_materialized()) {
         // A stored complex antisymmetric matrix (iD computed, or built from values) whose every
         // real part is exactly 0: its imaginary parts as a real antisymmetric matrix (read once).
+        // Its storage placed as any result's (RAM, or a temporary file when large); read a row at a
+        // time (an element at a time took 7 s at n = 20,000) and written straight into the packed
+        // rows (row i holds columns i..n-1).
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
-        for (uint64_t i = 0; i < n; ++i)
+        char* base = reinterpret_cast<char*>(b->data());
+        std::vector<std::complex<double>> row(n);
+        for (uint64_t i = 0; i < n; ++i) {
+            if (!read_rows(a, i, i + 1, row.data()))
+                for (uint64_t j = i; j < n; ++j) row[j] = a.get_element_as_complex(i, j);
+            double* dst = reinterpret_cast<double*>(base + b->get_row_offset(i));  // dst[j - i] is (i, j)
+            dst[0] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
-                const std::complex<double> z = a.get_element_as_complex(i, j);
+                const std::complex<double> z = row[j];
                 if (z.real() != 0.0 || !std::isfinite(z.imag())) return nullptr;
-                b->set(i, j, z.imag());
+                dst[j - i] = z.imag();
             }
+        }
         return b;
     }
     const std::complex<double> one = view_value(c->one(), a.get_scalar(), a.is_conjugated());

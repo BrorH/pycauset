@@ -177,7 +177,7 @@ private:
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
 // From core::watch_from_elements() operand elements on (2^18: calls of milliseconds and more)
 // the call runs watched (core::run_watched): on a thread of its own, this one polling for Ctrl-C
-// and drawing the progress line (named by the innermost OperationName on this thread's stack:
+// and drawing the progress line (named by the outermost OperationName on this thread's stack:
 // the Python layer's or the operator's).
 template <typename F>
 auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {

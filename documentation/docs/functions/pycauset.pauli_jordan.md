@@ -23,9 +23,9 @@ it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 
 ## Parameters
 
-* **c** (*CausalSet or causal matrix*): The causal set, or its causal matrix (a bool `TriangularMatrix`, time-ordered).
+* **c** (*CausalSet or causal matrix*): The causal set, or its causal matrix: a strictly upper triangular bool `TriangularMatrix` (time-ordered), as `c.C` and `pc.causal_matrix(data)` give.
 * **d** (*int, optional*): The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
-* **density** (*float, optional*): ρ for d = 4. Default: the set's `density`; required for a bare matrix in 4D.
+* **density** (*float, optional*): ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a bare matrix and for a set built from a matrix (it has no density of its own).
 
 ## Returns
 
@@ -33,15 +33,18 @@ it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 
 ## Raises
 
-* **ValueError**: For another dimension (the massless propagator is known in 2 and 4), or d = 4 without a density.
+* **TypeError**: `c` is neither a CausalSet nor a causal matrix (a dense or float matrix, a transposed or diagonal triangle, a NumPy array), or `density` is not a real number.
+* **ValueError**: For another dimension (the massless propagator is known in 2 and 4), d = 4 without a density, or a density that is not positive and finite.
 
 ## Examples
 
 ```python
->>> import pycauset as pc, numpy as np
->>> c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
->>> iD = pc.pauli_jordan(c)
->>> np.allclose(np.asarray(iD), 0.5j * (np.asarray(c.C) - np.asarray(c.C).T))
-True
->>> w, V = pc.eigh(iD, k=4)          # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
+import numpy as np
+import pycauset as pc
+
+c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+iD = pc.pauli_jordan(c)
+C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
+assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
+w, V = pc.eigh(iD, k=4)            # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
 ```

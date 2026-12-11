@@ -10,7 +10,8 @@ def plot(causet, **kwargs):
     Parameters
     ----------
     causet : CausalSet
-        The causal set; further keyword arguments go to `plot_hasse`.
+        The causal set; further keyword arguments (`max_points`, `force`, `title`, `marker_size`,
+        `line_width`, `line_color`) go to `plot_hasse`.
 
     Returns
     -------
@@ -28,6 +29,8 @@ def plot(causet, **kwargs):
     --------
     plot_hasse : the same plot, by its name
     plot_causal_matrix : the causal matrix as a heatmap
+    [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]
+        the keyword arguments
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_hasse as _f
@@ -42,7 +45,9 @@ def plot_embedding(causet, **kwargs):
     Parameters
     ----------
     causet : CausalSet
-        The causal set; further keyword arguments go to `CausalSet.plot_embedding`.
+        The causal set (a sprinkled one: a set built from a matrix has no coordinates,
+        `ValueError`); further keyword arguments (`max_points`, `force`, `title`, `marker_size`,
+        `show_relations`, `max_relations`) go to `pycauset.vis.plot_embedding`.
 
     Returns
     -------
@@ -57,7 +62,9 @@ def plot_embedding(causet, **kwargs):
 
     See Also
     --------
-    show : plot the embedding and open it
+    show : plot the set and open it
+    [[docs/pycauset.vis/plot_embedding.md|pycauset.vis.plot_embedding]]
+        the keyword arguments
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_embedding as _f
@@ -67,12 +74,15 @@ def plot_embedding(causet, **kwargs):
 def plot_hasse(causet, **kwargs):
     """Plot a causal set's Hasse diagram: its elements at their coordinates, lines between links.
 
+    A set built from a causal matrix (no coordinates) is drawn in layers, as by `plot`.
+
     The same as `CausalSet.plot_hasse` (Plotly is imported on first use).
 
     Parameters
     ----------
     causet : CausalSet
-        The causal set; further keyword arguments go to `CausalSet.plot_hasse`.
+        The causal set; further keyword arguments (`max_points`, `force`, `title`, `marker_size`,
+        `line_width`, `line_color`) go to `pycauset.vis.plot_hasse`.
 
     Returns
     -------
@@ -87,7 +97,9 @@ def plot_hasse(causet, **kwargs):
 
     See Also
     --------
-    show : plot the embedding and open it
+    show : plot the set and open it
+    [[docs/pycauset.vis/plot_hasse.md|pycauset.vis.plot_hasse]]
+        the keyword arguments
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_hasse as _f
@@ -102,7 +114,8 @@ def plot_causal_matrix(causet, **kwargs):
     Parameters
     ----------
     causet : CausalSet
-        The causal set; further keyword arguments go to `CausalSet.plot_causal_matrix`.
+        The causal set; further keyword arguments (`max_points`, `force`, `title`, `color_scale`) go to
+        `pycauset.vis.plot_causal_matrix`.
 
     Returns
     -------
@@ -117,7 +130,9 @@ def plot_causal_matrix(causet, **kwargs):
 
     See Also
     --------
-    show : plot the embedding and open it
+    show : plot the set and open it
+    [[docs/pycauset.vis/plot_causal_matrix.md|pycauset.vis.plot_causal_matrix]]
+        the keyword arguments
     [[guides/Visualization.md|Visualization]]
     """
     from ...vis import plot_causal_matrix as _f
@@ -125,7 +140,9 @@ def plot_causal_matrix(causet, **kwargs):
 
 
 def show(causet):
-    """Plot a causal set's embedding and open it in the browser: `causet.plot_embedding().show()`.
+    """Plot a causal set and open it in the browser: its embedding (`causet.plot_embedding().show()`)
+    for a sprinkled set, its Hasse diagram in layers (`pc.plot(causet).show()`) for a set without
+    coordinates (one built from a causal matrix).
 
     Parameters
     ----------
@@ -141,6 +158,9 @@ def show(causet):
     See Also
     --------
     plot_embedding : the figure without showing it
+    plot : the Hasse diagram (a set built from a matrix), without showing it
     """
+    if not getattr(causet, "_embedded", True):
+        return plot(causet).show()
     return causet.plot_embedding().show()
 

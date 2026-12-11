@@ -9,7 +9,9 @@ search:
 pycauset.show(causet)
 ```
 
-Plot a causal set's embedding and open it in the browser: `causet.plot_embedding().show()`.
+Plot a causal set and open it in the browser: its embedding (`causet.plot_embedding().show()`)
+for a sprinkled set, its Hasse diagram in layers (`pc.plot(causet).show()`) for a set without
+coordinates (one built from a causal matrix).
 
 ## Parameters
 
@@ -26,3 +28,4 @@ pc.show(pc.causet(n=3000, seed=42))
 ## See also
 
 * [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: the figure without showing it
+* [[docs/functions/pycauset.plot.md|pycauset.plot]]: the Hasse diagram (a set built from a matrix), without showing it

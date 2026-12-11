@@ -28,7 +28,7 @@ Where things live and how a call flows through them.
 | `benchmarks/` | speed scripts (`BENCHMARKS.md` at the root) |
 | `demos/` | short runnable examples |
 | `documentation/` | this site (mkdocs) |
-| `experimental/cuda`, `experimental/physics` | parked code: not built, imported, tested or documented with the package |
+| `experimental/cuda`, `experimental/physics` | parked code: not imported, tested or documented with the package, and not built by default (`-DENABLE_CUDA=ON` builds the CUDA accelerator; [[internals/Build System]]) |
 | `review/` | the review workspace: what R1 is and its work queue (`R1.md`), the handoff (`NEXT.md`), the log, feature specs, the operation atlas and timing tables |
 | `tools/` | build and release scripts (`build.sh`, `build.ps1`, wheel repair and checks), the generators of the type stub and the function pages (`gen_stub.py`, `gen_api_docs.py`), the dead-code check, the Windows sampler |
 
@@ -36,7 +36,7 @@ Where things live and how a call flows through them.
 
 | Folder | Contents |
 |---|---|
-| `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`), `ObjectFactory`, `StructureResolver`, dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils` |
+| `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`, the RAM `BufferPool`, `IOAccelerator`, `WriteBehind`, the explicit reads of `RangeReader`, the `TempBudget` bound), `ObjectFactory`, `StructureResolver`, `PromotionResolver` and dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils`, Ctrl-C and progress (`LongRun`), process-wide switches (`ProcessState.cpp`) |
 | `matrix/`, `vector/` | the structure classes: dense, triangular (bit-packed for `bool`), symmetric / antisymmetric, Hermitian / skew-Hermitian, diagonal, identity; dense and unit vectors |
 | `math/` | entry functions of the operations (`LinearAlgebra`: products, element-wise arithmetic; `Decompositions`: solve, inverse, the factorizations; `Eigen`, `Reductions`, `Bitwise`, `Compare`, `ScalarOps`, `VectorOps`, `Conversions`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain; `Gather`: the gathers and scatters of indexing, `A[idx]`, `A[mask]` and their assignments); `Normaliser` (operands brought to the form a kernel reads), `ValueBounds` (result dtypes from the operands' value ranges), `DerivedCache`; the per-dtype kernel units `ScalarKernels*`, `Compare{Pair,Scalar,ScalarInt}` and `ViewRead*` ([[internals/Build System]]); `ViewRead` (typed reads of views), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
 | `compute/` | `ComputeContext`; `cpu/` holds the kernels ([[internals/Compute Architecture]]) |

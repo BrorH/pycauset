@@ -1,7 +1,7 @@
 # PyCauset Benchmarks
 
-PyCauset against NumPy, measured. Speed work is review Phase 6; until it lands, these
-numbers are the honest state, not a goal.
+PyCauset against NumPy, measured. Every table names its machine, its date and the command
+that produced it.
 
 ## How to measure
 
@@ -24,7 +24,8 @@ the same machine only; BLAS timings differ a lot between machines and OpenBLAS b
 `python benchmarks/causal.py --n 2000 8000 20000 --eig-n 1000 3000` on Windows 11, i9-10850K
 (10 cores, AVX2), 32 GB, MSVC build, NumPy 2.4.0 with its OpenBLAS, 2026-12-04. Order rows:
 a causal set sprinkled into the 4D Minkowski diamond. Pauli-Jordan rows: iD = (i/2)(C - C^T)
-of a 2D sprinkle. Ratio = NumPy time / PyCauset time; best of 3 (eigensolvers: one run).
+of a 2D sprinkle. Ratio = NumPy time / PyCauset time; best of 3 (eigensolvers: one run). The
+top-10 eigenpairs row was added on 2026-12-11 (`--k 10`, n up to 10,000).
 
 | operation | n = 2000 | n = 8000 | n = 20,000 | NumPy route |
 |---|---|---|---|---|
@@ -52,9 +53,9 @@ Where the ratios are near 1, both sides run the same LAPACK routine (`?heevd`): 
 full Pauli-Jordan spectrum is at NumPy's speed, not beyond it. (On this machine NumPy's
 complex64 solve is no faster than its complex128 one, which makes the complex64 ratios look
 better than the routine is.) A real skew-symmetric solver (iD is i times a real
-antisymmetric matrix) is the planned step past it (review/R1.md).
-Run again on 2026-12-05 on the engine as released (42 rows, none below NumPy, geometric mean
-19.7x): every row within run-to-run variation of the table above.
+antisymmetric matrix) is planned after Release 1 (Roadmap).
+Run again on 2026-12-05 (the 42 rows above the 2026-12-11 one: none below NumPy, geometric
+mean 19.7x): every row within run-to-run variation of the table above.
 
 The same command on Linux: a 4-core cloud VM (Intel Sapphire Rapids, AVX-512, 15 GB), GCC 13
 build, NumPy 2.5.3 with its OpenBLAS, 2026-12-04.
@@ -89,8 +90,8 @@ from n = 3000 the bits are ahead.
 ## Bigger than RAM (R1)
 
 `python benchmarks/out_of_core.py --dir <scratch directory> --n 1000000 --ops sprinkle relations future chain layers topk`
-on the machine above (32 GB RAM, 26 GB available at the start; files on the internal Samsung
-970 EVO NVMe, rated 3.4 GB/s sequential read), 2026-12-04. A 4D Minkowski diamond of
+on the Windows machine above (i9-10850K, 10 cores; 32 GB RAM, 26 GB available at the start;
+files on the internal Samsung 970 EVO NVMe, rated 3.4 GB/s sequential read), 2026-12-04. A 4D Minkowski diamond of
 n = 1,000,000: the causal matrix is a 58.2 GiB file, about twice the RAM. "Private" is the
 process's own peak memory; the matrix lives in the file and the system's file cache.
 
@@ -107,7 +108,7 @@ Every operation after the sprinkle reads the whole file once per pass. The first
 the file stay in memory between passes (the resident part, sized from the available memory:
 documentation/internals/Out of Core.md); the rest comes from the disk at ~2.0 GB/s, the most
 a file mapping gives on this drive. The eigenvalues take 31 such passes of ~24 s (one product
-of iD with a vector each; Krylov subspace m = 30, the default). On 2026-12-03, before the
+of iD with a vector each; the Arnoldi solver of that date, m = 30). On 2026-12-03, before the
 resident part and with m = 21: 31-36 s a pass, 36 passes, 1,137 s. The disk is still the
 limit: in RAM the same product kernel processes ~7 GB of bits per second.
 
@@ -132,8 +133,34 @@ One pass alone (the opened 62.5 GB file, a cool drive): a Pauli-Jordan product 2
 limits long runs on this machine:** the 970 EVO (no heatsink) slows itself to ~0.6-0.9 GB/s for
 minutes after about two minutes at 2.5+ GB/s, so the twelve-minute eigenvalue run (31 passes) gains
 only ~10% where its passes would allow ~1.6x. The mapped route's ~1.8 GB/s stayed below that
-limit. A drive with a heatsink, or one that does not throttle, keeps the full rate. Next lever:
-a block eigensolver (several vectors per pass: fewer bytes per result, review/R1.md).
+limit. A drive with a heatsink, or one that does not throttle, keeps the full rate. The block
+eigensolver below reads the file fewer times instead.
+
+### With the block eigensolver (2026-12-07)
+
+The same machine and set (n = 1,000,000, 4D diamond, the bits a 62.5 GB file read with direct
+reads), with the block solver that `eigvals_arnoldi(0.5 * (C - C.T), 10)` and
+`eigvalsh(iD, k=10)` use: 4 vectors per pass over the file, which costs about one single pass.
+
+| operation | seconds | passes |
+|---|---|---|
+| top 10 Pauli-Jordan eigenvalues of `0.5 * (C - C.T)` | 344 | 15 of ~19 s, and a final check of all 10 (~55 s) |
+
+The solver adds its basis (2m vectors of n doubles, m = 64: about 1 GB at this n) and its read
+buffers (up to a quarter of the available memory) to the process memory.
+
+### Top-k eigenpairs from a file (2026-12-11)
+
+The same machine; a 2D sprinkle of n = 300,000, its bits in a 5.6 GB file (this fits in the
+machine's RAM: a file-backed run, not a bigger-than-RAM one); iD = `0.5j * (C - C.T)`, a view.
+
+| operation | seconds |
+|---|---|
+| `eigvalsh(iD, k=10)`: the 10 largest eigenvalues | 75 |
+| `eigh(iD, k=10)`: the same with their eigenvectors | 78 |
+
+Residuals 1e-14 to 3e-7, the vectors orthonormal to 8e-15. Against SciPy's `eigsh` on the dense
+iD in RAM: the causal-set table above (n = 1,000-10,000).
 
 ## Current numbers
 
@@ -186,7 +213,7 @@ BLAS calls); and the LU is PyCauset's own recursive one on OpenBLAS's level-3 ke
 
 - **Causal (bit) matrices:** one bit per relation, 8x smaller than a NumPy `bool` array and
   64x smaller than float64. `C @ C` adds packed bit rows and `C @ v` visits the set bits
-  (`causal.py`, below).
+  (`causal.py`, above).
 - **Structure:** identity and diagonal products, inverses and determinants are O(N) or
   O(1); triangular, symmetric and antisymmetric matrices store about half the elements; a
   lazy `C + C.T` is never written out.

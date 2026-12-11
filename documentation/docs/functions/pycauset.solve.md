@@ -15,7 +15,8 @@ NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf
 triangular solves) in the operands'
 common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
 structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is.
 
 ## Parameters
 

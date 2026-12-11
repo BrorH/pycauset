@@ -100,3 +100,8 @@ class MinkowskiDiamond:
 
     def __repr__(self) -> str:
         return f"MinkowskiDiamond(dimension={self.dimension()})"
+
+
+def __dir__():
+    # The public names only (the module's imports cluttered tab completion: math, np, operator, ...).
+    return ["MinkowskiDiamond"]

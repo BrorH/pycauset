@@ -9,7 +9,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `"complex_float32"`. It also compares equal to NumPy's dtypes and to every dtype token the
   constructors accept: `A.dtype == np.float64`, `C.dtype == "complex64"`, `== pc.float64`.
 * **shape** (*tuple*): `(rows, cols)`; **size** (*int*): `rows * cols` (attributes, as in NumPy). Also `rows()`, `cols()`.
-* **T**, **H**: transpose and conjugate transpose. O(1): they share storage.
+* **T**, **H**: transpose and conjugate transpose (also `A.transpose()`). O(1) views: they share
+  storage (copy-on-write: writing into either one does not change the other; see the
+  [[guides/Matrix Guide|Matrix Guide]]).
 * **backing_file** (*str*): `":memory:"` or the path of the file holding the data.
 * **value_bounds** (*tuple or None*): `(lo, hi)`, the exact smallest and largest element (the
   implicit zeros of a structured class included; `(False, True)` for a causal matrix with a
@@ -25,15 +27,16 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `TriangularMatrix`) raises `ValueError`.
 * NumPy's indexing for every structure: `A[0]` (a row), slices, index arrays and boolean
   masks (`A[A > 5]`), for reading and assignment: `A[0:2, 1:3] = 0`,
-  `A[ [0, 1], [2, 3] ] = [5, 6]`. Dense slices with step 1 are views, everything else a copy; a
-  principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure
-  ([[guides/Matrix Guide|Matrix Guide]]).
-* `A.fill(v)`: set every stored element (dense matrices).
+  `A[ [0, 1], [2, 3] ] = [5, 6]`. Dense slices with step 1 are views (copy-on-write: writing into
+  either one does not change the other; see the [[guides/Matrix Guide|Matrix Guide]]), everything
+  else a copy; a principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure.
+* `A.fill(v)`: set every element (`DenseMatrix` only; the other classes raise `TypeError`).
 * NumPy's `A.max()` and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.diagonal(offset=0)`,
   `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
-  `A.astype(dtype)` (the class kept where the target dtype has it: an `IdentityMatrix` becomes a
-  `DiagonalMatrix`, an antisymmetric matrix to an unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); to bool
-  is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  `A.astype(dtype)` (the class kept where the target dtype has it: an antisymmetric matrix to an
+  unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); an
+  `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
+  dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 
@@ -56,6 +59,23 @@ Base class of every matrix. Not constructed directly; its methods are available 
   stores nothing, still takes part in operations.
 * `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `A.ndim`: 2 (NumPy's attribute).
+
+## Operators
+
+* `+`, `-`, `*`, `/` element-wise with a matrix, a NumPy array or a scalar, on either side, with
+  NumPy's broadcasting; unary `-` and `+`. Values and result dtypes are NumPy's except for the
+  deliberate differences in [[guides/Differences from NumPy|Differences from NumPy]] (integers
+  never wrap, for one). The class pages say which results keep a structure.
+* `&`, `|`, `^`, `~`: element-wise logic for `bool`, bitwise for integer dtypes, on every class
+  (NumPy's rules: see [[docs/functions/pycauset.bitwise_and.md|bitwise_and]]); a float operand
+  raises `TypeError`.
+* `==`, `!=`, `<`, `<=`, `>`, `>=`: element-wise, a `bool` matrix. `bool(A)` of more than one
+  element raises `ValueError`, as in NumPy.
+* `len(A)` is the number of rows, iteration gives the rows (vectors), and `x in A` tests the
+  elements. Matrices can be pickled and copied (`copy.deepcopy`); they are not hashable.
+* `abs(A)`, `A ** k`, `//`, `%` and NumPy's ufuncs (`np.abs(A)`, `np.sin(A)`, `np.add(A, 1)`)
+  raise `TypeError`; [[guides/Differences from NumPy|Differences from NumPy]] gives the
+  replacements.
 
 ## Linear algebra
 

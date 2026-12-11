@@ -23,7 +23,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   stored bit matrix compute the symmetric half over one set of packed rows. The result counts
   paths: int32 for dense bit operands, int8 / int16 / int32 by n for `C @ C` (a count is at
   most n - 2; DType System §5.1).
-- **Bit matrix times a vector:** above ~5% set bits, byte tables (the "four Russians" method):
+- **Bit matrix times a vector:** from 32,768 columns (in parallel), one pass over the rows in
+  storage order, tiled by columns, for either orientation (`bit_rows_pass`,
+  `CpuSolverMatvec.cpp`): a file-backed matrix is read once, through explicit reads out of core
+  ([[internals/Out of Core|Out of Core]]). Below that, above ~5% set bits, byte tables (the "four Russians" method):
   `C @ x` looks up, per row byte, the sum of x over that byte's set bits (a 256-entry table
   per 8 columns); `x @ C` adds x_i into the bucket of each row byte, per 64-column chunk, then
   each bucket into its columns. Sparser matrices visit the set bits one by one. Integer vectors
@@ -44,28 +47,38 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   `?heevd`, `eig` / `eigvals` call `?geev` (also for a `SymmetricMatrix` or `HermitianMatrix`:
   the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
   diagonal or identity matrix is its diagonal.
-- **`eigvals_arnoldi(a, k, m, tol)`:** the top-k eigenvalues by magnitude from products with
-  vectors only, so `a` may be file-backed: the number of passes over it is the cost (one read
-  of the file each). Symmetric and antisymmetric input (the class, else every element) take a
+- **Top-k: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, and `eigvals_arnoldi(a, k, m, tol)`:**
+  one engine path, `CpuSolver::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
+  and with them the unit eigenvectors, from products with vectors only, so `a` may be
+  file-backed: the number of passes over it is the cost (one read of the file each). The Pauli-Jordan
+  iD = i B (a closure, or a complex matrix whose values are all imaginary) is solved as B, the
+  values times i. Symmetric and antisymmetric input (the class, else every element) take a
   block Krylov-Schur solver (`CpuBlockKrylov.cpp`, design in review/features/BLOCK_EIGENSOLVER.md):
   it keeps the basis V and its products W = A V, takes Ritz pairs from the projection (for
   antisymmetric input from the Hermitian -iH, each pair kept as the real plane of its vector, so
   the values are exactly imaginary and come in exact pairs), restarts by plain algebra, and
   multiplies the returned values' Ritz vectors once more to check each residual (a failure
-  raises). Its block width is 4 where one pass multiplies several vectors (the lazy closures
+  raises); those checked vectors are the eigenvectors returned (`BlockVectors`: no extra pass).
+  Values tied at the cut (a +- pair) are all returned, and the caller's order (ties positive
+  first) picks which are kept. Its block width is 4 where one pass multiplies several vectors (the lazy closures
   `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one `bit_rows_pass` for all, each
   product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
   raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
-  norms whose sums of squares would underflow or overflow are rescaled by a power of two. Where
-  its basis would reach n, `eigvals_arnoldi` takes the dense solver instead.
-  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default
-  (from product counts on 4D Pauli-Jordan matrices, `benchmarks/arnoldi_subspace.py`: a cluster
-  of four eigenvalue pairs below the largest needs about 30 Krylov vectors to separate).
-  Non-convergence raises (no partial answers); problems too small for the Krylov parameters use
-  the dense solver.
-- **Skew matrices:** `eigvals_skew` / `eig_skew` use the real-antisymmetric structure
-  (purely imaginary pairs).
+  norms whose sums of squares would underflow or overflow are rescaled by a power of two.
+  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default (a
+  random n = 6000 matrix did not converge with 30), its vectors checked with fresh products too.
+  Non-convergence raises (no partial answers); float32 input with `tol` below float32's epsilon
+  raises up front.
+  **The dense route** (LAPACK on the whole matrix, then the k largest) is taken where the Krylov
+  parameters cannot be met, where the block basis would reach n, and where it is measured faster:
+  a fixed rule for n <= 8192 (so the route does not depend on the machine), k >= max(20, n / 90)
+  for a stored matrix and k >= n^2 / 12,500 for a causal closure (an iterative solve pays per
+  expansion for its projected problem and residuals). There `eigvalsh(a, k)` and `eigh(a, k)` agree
+  to rounding (LAPACK's values-only mode), on the iterative routes bit for bit.
+- **Skew matrices:** `eigvals_skew` / `eig_skew` are dense: one Hermitian solve of -iA in
+  complex128 (`skew_hermitian_solve`, O(n^3) time and 16 n^2 bytes, whatever k), giving exact
+  +- pairs of purely imaginary values.
 - **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
   order; an inf or nan element still raises, as NumPy).
 
@@ -75,8 +88,11 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 triangular solves, column-major on the row-major buffers; see
 [[internals/Compute Architecture|Compute Architecture]]). An
 upper triangular matrix's inverse is upper triangular (the class is kept), a diagonal's is
-elementwise, an identity's is `1/scale`. `solve_triangular` checks that `A` is triangular,
-diagonal or identity by class and then runs `solve`.
+elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is
+inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
+(`triangular_inverse` in CpuSolver.cpp). `solve` with a triangular or diagonal `A` is one
+triangular solve, no LU. `solve_triangular` checks that `A` is triangular, diagonal or identity
+by class and then runs `solve`.
 
 ## Structure-aware shortcuts
 
@@ -102,9 +118,13 @@ operation's entry function lists its structure rules
    word in loops the compiler vectorises (an AVX2 build chosen at run time), and packs the
    results eight bytes per multiply. It does each pair's arithmetic exactly as `causality()`
    does (`-ffp-contract=off`), so the bits are the same.
-4. Rows run on the thread pool in rounds of about 2^25 pairs, visited `0, n-1, 1, n-2, ...`
-   so every chunk has about the same work (row `i` has `n - i - 1` pairs). Between rounds
-   the calling thread polls Ctrl-C; the sprinkle runs without the GIL.
+4. Rows run on the thread pool in rounds of max(256, 2^25 / n) rows (about 2^24 pairs),
+   visited `0, n-1, 1, n-2, ...` so every chunk has about the same work (row `i` has
+   `n - i - 1` pairs). The sprinkle runs without the GIL; from n = 512 (n^2 >= 2^18) it is a
+   watched call: it runs on a worker thread while the Python thread polls Ctrl-C and draws the
+   progress line, and the loops stop at their next piece ([[internals/Out of Core|Out of Core]],
+   "Ctrl-C and progress"). A smaller sprinkle runs on the calling thread, which checks Python's
+   signals between rounds.
 
 Speed (4 cores, AVX2): about 1.5 billion pairs a second per core in 4D and 2.5 in 2D; a
 20,000-point 4D sprinkle takes 0.05 s (it took 1.4 s with the serial pair loop).
@@ -155,7 +175,8 @@ $C$ commutes with $\alpha I + C$, so $X = C(\alpha I + C)^{-1} = I - \alpha(\alp
 the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k` writes
 $\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
 times its strict upper triangle in a `TriangularMatrix` (`CpuSolver::compute_k_matrix`; n = 2000
-in 55 ms). Below n = 64, and where the dense scratch would pass 2 GiB, it solves
+in ~35 ms). The `?trtri` is one unblocked call (n <= 16,384, the 2 GiB scratch bound), which runs
+to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB, it solves
 $X(\alpha I + C) = C$ column by column instead: back
 substitution, $X_{ij} = (C_{ij} - \sum_{i<m<j} C_{im} X_{mj}) / \alpha$, the sum over the set bits
 of row $i$ of $C$; columns in parallel, each with one column of workspace.

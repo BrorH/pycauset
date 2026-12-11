@@ -10,7 +10,8 @@ will be read, passed with `matrix.hint(h)`. The IO accelerator reads `Sequential
 patterns are accepted and do nothing yet. No engine operation issues hints itself today.
 
 Build one with the static constructors `MemoryHint.sequential(start, len)` and
-`MemoryHint.strided(start, len, stride, block)`.
+`MemoryHint.strided(start, len, stride, block)`. `MemoryHint()` is an empty `Sequential` hint
+(every size 0).
 
 ## Attributes
 

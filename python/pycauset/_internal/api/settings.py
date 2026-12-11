@@ -49,6 +49,11 @@ def set_backing_dir(path: str | Path) -> Path:
     Path
         The resolved directory.
 
+    Raises
+    ------
+    FileExistsError
+        `path` is an existing file.
+
     Notes
     -----
     Call it once, right after importing PyCauset and before creating large matrices: objects
@@ -288,9 +293,12 @@ def set_progress(enabled: bool) -> bool:
 
     Any operation that runs longer than 5 seconds shows
     `pycauset eigenvalues [#########-----------]  44%  1 min 05 s spent, ~1 min 21 s left`:
-    the operation's name, a bar, the share done, the time spent and the time left, twice a
-    second, erased when it ends (Storage and Memory, "Long calls"). On by default. Ctrl-C stops
-    long calls either way (one LAPACK routine when it ends, with a notice at once).
+    the operation's name (and its stage: `save: computing a lazy result`, `save: writing`), a
+    bar, the share done (never going back within a stage), the time spent and the time left
+    (`estimating time left...` until there is an estimate, `time left unknown` where there will
+    be none), twice a second, erased when it ends (Storage and Memory, "Long calls"). On by
+    default. Ctrl-C stops long calls either way (one LAPACK routine when it ends, with a notice at
+    once; the line is not drawn after it).
 
     Parameters
     ----------
@@ -323,7 +331,7 @@ def set_progress(enabled: bool) -> bool:
     return bool(native._set_progress(enabled))
 
 
-def set_bool_print(style: str = "digits", *, one: str | None = None, zero: str | None = None) -> dict:
+def set_bool_print(style: str | None = None, *, one: str | None = None, zero: str | None = None) -> dict:
     """How bool matrices and vectors print: 1 / 0, or a grid of block characters.
 
     `"digits"` (the default) prints 1 and 0 in NumPy's layout. `"blocks"` prints a grid with one
@@ -337,8 +345,9 @@ def set_bool_print(style: str = "digits", *, one: str | None = None, zero: str |
 
     Parameters
     ----------
-    style : str
-        `"digits"` or `"blocks"`.
+    style : str or None
+        `"digits"` or `"blocks"`. None: `"blocks"` when `one` or `zero` is given, else
+        `"digits"` (so `pc.set_bool_print()` restores the default).
     one : str or None
         With `"blocks"`: the cell for a 1 (default `"██"`); any string, padded to the wider of
         the two cells. Ignored with `"digits"`.
@@ -354,7 +363,9 @@ def set_bool_print(style: str = "digits", *, one: str | None = None, zero: str |
     Raises
     ------
     ValueError
-        `style` is neither `"digits"` nor `"blocks"`.
+        `style` is neither `"digits"` nor `"blocks"`, or the cells cannot be written to this
+        console (a Windows console in the cp1252 code page cannot show `"██"`: pass
+        `one="#", zero="."`, or set `PYTHONIOENCODING=utf-8`).
     TypeError
         `one` or `zero` is not a string.
 
@@ -374,14 +385,29 @@ def set_bool_print(style: str = "digits", *, one: str | None = None, zero: str |
     """
     from .. import formatting as _fmt
 
+    if style is None:
+        style = "blocks" if (one is not None or zero is not None) else "digits"
     if style not in ("digits", "blocks"):
         raise ValueError(f"set_bool_print: style must be 'digits' or 'blocks', got {style!r}")
     for name, value in (("one", one), ("zero", zero)):
         if value is not None and not isinstance(value, str):
             raise TypeError(f"set_bool_print: {name} must be a string, got {type(value).__name__}")
-    previous = _fmt.bool_print()
     default_one, default_zero = _fmt.BOOL_BLOCKS
-    _fmt.set_bool_print(style, default_one if one is None else one, default_zero if zero is None else zero)
+    one = default_one if one is None else one
+    zero = default_zero if zero is None else zero
+    if style == "blocks":
+        # A console that cannot show the cells raised UnicodeEncodeError at the first print.
+        import sys
+
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        try:
+            (one + zero + "".join(_fmt.summary_marks(one, zero))).encode(enc)
+        except (UnicodeEncodeError, LookupError):
+            raise ValueError(f"set_bool_print: this console ({enc}) cannot show the cells "
+                             f"{ascii(one)} / {ascii(zero)}: "
+                             f"pass one='#', zero='.', or run with PYTHONIOENCODING=utf-8") from None
+    previous = _fmt.bool_print()
+    _fmt.set_bool_print(style, one, zero)
     return previous
 
 

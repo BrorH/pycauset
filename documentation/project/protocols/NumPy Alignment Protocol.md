@@ -25,8 +25,8 @@ This protocol does **not** force domain-specific objects (e.g. causal set / spac
 
 Examples:
 
-- `pycauset.matrix(...)` (aligned with `np.array(...)` conceptually)
-- `pycauset.vector(...)` (aligned with 1D `np.array([...])` output)
+- `pycauset.array(...)` (NumPy's `np.array`: a vector for 1-D input, a matrix for 2-D)
+- `pycauset.matrix(...)` (2-D input only) and `pycauset.vector(...)` (1-D input)
 - `pycauset.zeros(...)`, `pycauset.ones(...)`, `pycauset.empty(...)`
 
 ### B) Concrete types remain PascalCase
@@ -68,9 +68,9 @@ When applicable, match NumPy’s parameter naming and behavior:
 
 Constructor vs allocation rule:
 
-- `pycauset.matrix(...)` and `pycauset.vector(...)` construct from data.
+- `pycauset.array(...)`, `pycauset.matrix(...)` and `pycauset.vector(...)` construct from data.
 - Shape-based allocation uses `pycauset.zeros/ones/empty(shape, dtype=...)`.
-- Scalars/0D arrays are out of scope; scalar input to `matrix/vector` must raise.
+- Scalars/0D arrays are out of scope; scalar input to `array/matrix/vector` must raise.
 
 ### B) `size` and `shape` match NumPy
 
@@ -89,7 +89,7 @@ This protocol assumes a lower-case, NumPy-aligned public surface.
 
 Canonical public entrypoints:
 
-- `pycauset.matrix(...)` and `pycauset.vector(...)` construct from data.
+- `pycauset.array(...)`, `pycauset.matrix(...)` and `pycauset.vector(...)` construct from data.
 - `pycauset.zeros/ones/empty(..., dtype=...)` allocate by shape.
 - `pycauset.causal_matrix(...)` constructs causal matrices.
 

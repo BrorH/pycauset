@@ -38,7 +38,7 @@ void format_seconds(double s, char* out, size_t n) {
 //   pycauset eigenvalues          [########------------]  41%  12 s spent, ~17 s left
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
 constexpr int kBarWidth = 20;
-constexpr int kLineWidth = 100;
+constexpr int kLineWidth = 120;
 std::atomic<int64_t> g_last_draw_ns{0};
 
 void python_progress(const char* name, double fraction, double elapsed, double remaining, bool done) {
@@ -66,8 +66,12 @@ void python_progress(const char* name, double fraction, double elapsed, double r
             char r[32];
             format_seconds(remaining, r, sizeof r);
             std::snprintf(left, sizeof left, ", ~%s left", r);
+        } else if (remaining > -1.5) {  // -1: no estimate yet
+            std::snprintf(left, sizeof left, ", estimating time left...");
+        } else {  // -2: none to come
+            std::snprintf(left, sizeof left, ", time left unknown");
         }
-        std::snprintf(line, sizeof line, "\rpycauset %-24.24s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
+        std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;
@@ -122,8 +126,10 @@ PYBIND11_MODULE(_pycauset, m) {
         if (PyGILState_Check()) {
             // Watched: a lazy product computed on its first read is the long part of that read.
             pycauset::core::OperationName name("computing a lazy result");
+            pycauset::core::OperationPhase phase("computing a lazy result");  // inside another call's name
             released_and_watched(1e18, [&] { body(); });
         } else {
+            pycauset::core::OperationPhase phase("computing a lazy result");
             body();
         }
     });

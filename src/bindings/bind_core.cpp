@@ -370,6 +370,7 @@ void bind_core_classes(py::module_& m) {
         const uint64_t size = mapper->get_data_size();
         bool ok = true;
         unsigned long err = 0;  // errno / GetLastError() of a failed write
+        pycauset::core::OperationPhase phase("writing");
         released_and_watched(static_cast<double>(size) / 8.0, [&] {
             constexpr uint64_t chunk = 64ull << 20;
             const auto started = std::chrono::steady_clock::now();
@@ -423,6 +424,7 @@ void bind_core_classes(py::module_& m) {
         const auto* p = static_cast<const unsigned char*>(mapper->get_data());
         const uint64_t n = mapper->get_data_size();
         // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
+        pycauset::core::OperationPhase phase("checking the checksum");
         return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
         const auto started = std::chrono::steady_clock::now();
         bool reported = false;

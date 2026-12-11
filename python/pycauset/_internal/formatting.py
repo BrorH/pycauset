@@ -85,12 +85,21 @@ def set_bool_print(style: str, one: str, zero: str) -> None:
     _BOOL_PRINT.update(style=style, one=one, zero=zero)
 
 
+def summary_marks(one: str, zero: str) -> tuple:
+    """The cells standing for a summarised middle (a hidden column, row, both): Unicode ellipses,
+    or ASCII ones with ASCII cells (a console that shows only ASCII, cp1252, shows those)."""
+    if (one + zero).isascii():
+        return ("~", ":", "+")
+    return ("\u2026", "\u22ee", "\u22f1")
+
+
 def _blocks(values: Any, shape: tuple, summarised: bool) -> str:
     """The bool values as a grid: `one` / `zero` per element, a row per line, no brackets. A
     summarised axis has a stand-in for its hidden middle (`_picks`): an ellipsis cell."""
     np = _np
     edge = int(np.get_printoptions()["edgeitems"])
     one, zero = _BOOL_PRINT["one"], _BOOL_PRINT["zero"]
+    col_mark, row_mark, corner = summary_marks(one, zero)
     width = max(len(one), len(zero), 1)
     rows = values.reshape(1, -1) if values.ndim == 1 else values
     shape2 = (1, shape[0]) if len(shape) == 1 else shape
@@ -101,9 +110,9 @@ def _blocks(values: Any, shape: tuple, summarised: bool) -> str:
         cells = []
         for j, v in enumerate(row):
             if i == mid_row:
-                cell = "\u22f1" if j == mid_col else "\u22ee"
+                cell = corner if j == mid_col else row_mark
             elif j == mid_col:
-                cell = "\u2026"
+                cell = col_mark
             else:
                 cell = one if v else zero
             cells.append(cell.ljust(width))

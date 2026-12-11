@@ -29,6 +29,8 @@ matrices gives a `BlockMatrix`. PyCauset has no arrays of other dimensions.
 ## Raises
 
 * **TypeError**: Scalar or 3-D input, a grid mixing matrices and numbers, a grid of NumPy arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a block grid as input.
+* **ValueError**: Rows of different lengths, or a `storage` other than "ram" / "disk".
+* **OverflowError**: A Python int beyond 64 bits (NumPy's message).
 
 ## Examples
 

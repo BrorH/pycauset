@@ -3,7 +3,7 @@
 ```python
 pycauset.vis.plot_embedding(
     causet: CausalSet,
-    max_points: int = 50000,
+    max_points: int | None = 50000,
     force: bool = False,
     title: str = None,
     marker_size: int = 2,
@@ -17,7 +17,7 @@ Visualize the spacetime embedding of a causal set.
 ## Parameters
 
 *   **causet** (*CausalSet*): The causal set to visualize.
-*   **max_points** (*int*, optional): Render at most this many elements. Above it, a seeded random subset is drawn and a `PyCausetPerformanceWarning` is emitted. Defaults to 50000.
+*   **max_points** (*int or None*, optional): Render at most this many elements (`None`: all). Above it, a seeded random subset is drawn and a `PyCausetPerformanceWarning` is emitted. Defaults to 50000.
 *   **force** (*bool*, optional): Render every element, ignoring `max_points`. Defaults to `False`.
 *   **title** (*str*, optional): The title of the plot. If `None`, a default title is generated.
 *   **marker_size** (*int*, optional): The size of the scatter points. Defaults to 2.

@@ -400,7 +400,10 @@ class CausalSet:
         from ._internal.api.construct import _pauli_jordan_of
 
         d = self._spacetime.dimension() if d is None else int(d)
-        return _pauli_jordan_of(self._matrix, d, self.density if density is None else density, self.links)
+        # A set built from a matrix has no density of its own (n over a placeholder region's
+        # volume): d = 4 then needs density= (it used that number without a word).
+        own = self.density if self._embedded else None
+        return _pauli_jordan_of(self._matrix, d, own if density is None else density, self.links)
 
     def links(self):
         """Transitive reduction (Hasse / link matrix): ``L = C & ~(C @ C > 0)``, the pairs
@@ -648,9 +651,10 @@ class CausalSet:
         _pycauset.save(self, Path(path))
 
     @staticmethod
-    def load(path: str | os.PathLike, *, verify: bool = True) -> 'CausalSet':
+    def load(path: str | os.PathLike, *, verify: bool = False) -> 'CausalSet':
         """Load a CausalSet from the single-file `.pycauset` container (`verify`: as
-        `pycauset.load`, the causal matrix checked against the checksum saved with it)."""
+        `pycauset.load`; True checks the causal matrix against the checksum saved with it, off
+        by default)."""
         import pycauset as _pycauset
         obj = _pycauset.load(Path(path), verify=verify)
         if not isinstance(obj, CausalSet):

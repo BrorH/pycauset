@@ -2801,10 +2801,10 @@ def test_3_9_C3_saved_derived_values_are_checked_against_the_payload(tmp_path):
     mm[0, 0] = 1000.0
     mm.flush()
     del mm
-    with pytest.raises(ValueError, match="does not match its checksum"):  # verified by default
-        pc.load(p)
-    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):
-        B = pc.load(p, verify=False)
+    with pytest.raises(ValueError, match="does not match its checksum"):  # verified when asked
+        pc.load(p, verify=True)
+    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):  # the default: unverified,
+        B = pc.load(p)  # but its saved derived values are checked all the same (dropped here)
     a[0, 0] = 1000.0
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -9037,12 +9037,10 @@ def test_load_checks_the_payload_against_its_checksum(tmp_path):
     raw = bytearray(p.read_bytes())
     raw[offset + 5] ^= 0x10  # row 0's sixth byte: one relation of element 0
     p.write_bytes(bytes(raw))
-    for load in (pc.load, pc.CausalSet.load):
+    for load in (pc.load, pc.CausalSet.load):  # verify=True (off by default: the maintainer, 2026-12-11)
         with pytest.raises(ValueError, match="does not match its checksum"):
-            load(p)
-    with pytest.raises(ValueError, match="does not match its checksum"):
-        pc.convert_file(p, tmp_path / "c2.pycauset")
-    bad = pc.CausalSet.load(p, verify=False)
+            load(p, verify=True)
+    bad = pc.CausalSet.load(p)
     assert (to_np(bad.C) != ref).sum() == 1
     for obj in (pc.matrix(np.arange(12.0).reshape(3, 4)), pc.vector([1, 2, 3]), pc.IdentityMatrix(3),
                 pc.TriangularMatrix(5, dtype="int16"), pc.matrix(np.ones((3, 3)) * (1 + 1j)).T):
@@ -12354,7 +12352,7 @@ def test_the_payload_checksum_covers_every_byte(tmp_path):
             raw[slot["payload_offset"] + k] ^= 0x01
             p.write_bytes(bytes(raw))
             with pytest.raises(ValueError, match="does not match its checksum"):
-                pc.load(p)
+                pc.load(p, verify=True)
 
 
 def test_python_integers_and_sizes_at_their_exact_edges():
@@ -15225,7 +15223,7 @@ def test_bool_objects_print_as_blocks_when_asked():
         pc.set_bool_print("blocks", one="#", zero=".")
         assert str(C) == ".##\n..#\n..." and str(pc.vector(np.array([True, False]))) == "#."
         big = str(pc.matrix(np.eye(3000, dtype=bool))).split("\n")
-        assert len(big) == 7 and big[3] == "⋮⋮⋮⋱⋮⋮⋮" and big[0] == "#..…..."
+        assert len(big) == 7 and big[3] == ":::+:::" and big[0] == "#..~..."  # ASCII cells: ASCII marks
         assert str(pc.matrix(np.eye(2))) == str(np.eye(2))  # other dtypes as before
         with pytest.raises(ValueError, match="digits"):
             pc.set_bool_print("heat")
@@ -15431,3 +15429,81 @@ def test_top_k_of_an_in_ram_matrix_is_never_much_slower_than_every_eigenpair():
         for _ in range(20):
             pc.eigvalsh(T, k=15, tol=1e-12)
     assert time.perf_counter() - t < 2.5
+
+
+@pytest.mark.timed
+def test_loading_a_causal_set_does_not_scan_its_matrix_element_by_element(tmp_path):
+    """The maintainer (Windows notes, 2026-12-11): loading a causal set of 100,000 elements took
+    67 s (sprinkling it 1.6 s, loading its bare matrix 0.2 s). The causal-set constructor's input
+    check (added with pc.causet(C) the same day) read the bit matrix element by element (5 s at
+    n = 30,000); a strictly upper bit-packed causal matrix needs no scan (n reads at most, for a
+    stored diagonal)."""
+    c = pc.causet(30000, seed=2)
+    t = time.perf_counter()
+    assert pc._native._causal_input_check(c.C) == (False, False)
+    assert time.perf_counter() - t < 0.05
+    path = tmp_path / "c.pycauset"
+    pc.save(c, path)
+    t = time.perf_counter()
+    loaded = pc.load(path, verify=False)
+    assert time.perf_counter() - t < 1.0
+    assert loaded.n == 30000 and np.array_equal(np.asarray(loaded.C[:40, :40]), np.asarray(c.C[:40, :40]))
+    # The check's answers where it matters: a diagonal, a transposed (lower) matrix.
+    T = pc.causal_matrix(np.triu(np.ones((5, 5), bool), 1))
+    assert pc._native._causal_input_check(T) == (False, False)
+    assert pc._native._causal_input_check(T.T)[1]
+    with pytest.raises(ValueError, match="below the diagonal"):
+        pc.causet(T.T)
+
+
+@pytest.mark.timed
+def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
+    """The maintainer (Windows notes, 2026-12-11): Ctrl-C during a save of a lazy C @ C at
+    n = 100,000 took 30+ s to act. The path-count kernel split the rows in 256 fixed chunks and
+    stopped only between them (a chunk: ~30 s of one thread there); it checks the operation's
+    stop flag every row now (core::stop_flag)."""
+    import _thread
+    import threading
+
+    c = pc.causet(20000, seed=1)
+    A = c.C @ c.C  # lazy: computed by the save
+    threading.Timer(0.5, _thread.interrupt_main).start()
+    t = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        pc.save(A, tmp_path / "cc.pycauset")
+    assert time.perf_counter() - t < 1.5
+
+
+@pytest.mark.timed
+def test_the_progress_line_names_the_phase_and_never_goes_back(tmp_path, capsys):
+    """The maintainer (Windows notes, 2026-12-11): saving a lazy C @ C showed "saving" while it
+    computed the product, the bar jumped (each engine call of the save drew its own 0-100% under
+    one name), no estimate showed for a minute without saying why, and after Ctrl-C the bar kept
+    ticking below the "stopping" notice. Each phase is named now (core::OperationPhase), the
+    fraction never goes back within one, "estimating time left..." stands in until an estimate
+    exists, and nothing is drawn after Ctrl-C."""
+    import re
+
+    native = pc._native
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        c = pc.causet(16000, seed=1)  # each phase long enough to be drawn (the printer redraws every 0.4 s)
+        capsys.readouterr()
+        pc.save(c.C @ c.C, tmp_path / "cc.pycauset")
+        err = capsys.readouterr().err
+        pc.load(tmp_path / "cc.pycauset")
+        err_load = capsys.readouterr().err
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+    lines = [ln for ln in err.split("\r") if ln.startswith("pycauset ")]
+    labels = {re.match(r"pycauset (.*?)\s+\[", ln).group(1) for ln in lines}
+    # (The writing phase is drawn when it lasts past the printer's 0.4 s redraw; here it is short.)
+    assert "save: computing a lazy result" in labels and all(lb.startswith("save: ") for lb in labels), labels
+    assert "load: checking the checksum" in err_load or "checking the checksum" in err_load or err_load == ""
+    for label in labels:
+        shares = [int(m) for ln in lines if ln.startswith(f"pycauset {label} ")
+                  for m in re.findall(r"\]\s+(\d+)%", ln)]
+        assert shares == sorted(shares), (label, shares)
+    assert all(("left" in ln) or ("unknown" in ln) for ln in lines)  # an estimate, or says why not

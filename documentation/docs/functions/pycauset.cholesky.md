@@ -13,7 +13,8 @@ The Cholesky factor L, `L @ L.H = a`, of a symmetric / Hermitian positive-defini
 
 As NumPy's `linalg.cholesky`: only the lower triangle is read; L is dense, in the LAPACK dtype.
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?potrf`.
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is. LAPACK `?potrf`.
 
 ## Parameters
 

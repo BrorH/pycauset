@@ -39,6 +39,7 @@ flowchart LR
 - **[[guides/Vector Guide|Vector Guide]]** — vectors and vector arithmetic.
 - **[[guides/Linear Algebra Operations|Linear Algebra Operations]]** — matmul, solves, factorizations, spectral/SVD.
 - **[[guides/NxM Support|NxM Support]]** — what is and isn't rectangular yet.
+- **[[guides/Value Bounds|Value Bounds]]** — integer results that never wrap: how their dtype is chosen.
 
 ## Views and laziness
 

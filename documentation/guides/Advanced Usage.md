@@ -76,4 +76,18 @@ pc.clear_io_traces()        # reset the log
 A file-backed object's `.pycauset-tmp` file is deleted when the last object using it goes (views
 share it). To keep a matrix, save it with `pc.save`.
 
+## 6. Other settings
+
+- `pc.set_progress(False)`: no progress line for long calls (on by default; Ctrl-C stops a long
+  call either way). [[docs/functions/pycauset.set_progress.md|set_progress]]
+- `pc.set_memory_reserve(bytes)`: the RAM PyCauset leaves free for the rest of the machine.
+  [[docs/functions/pycauset.set_memory_reserve.md|set_memory_reserve]]
+- `pc.set_memory_pool(bytes)`: how much freed RAM storage is kept for reuse (256 MiB by
+  default). [[docs/functions/pycauset.set_memory_pool.md|set_memory_pool]]
+- `pc.set_export_max_bytes(bytes)`: a ceiling on exports to NumPy.
+  [[docs/functions/pycauset.set_export_max_bytes.md|set_export_max_bytes]]
+- `pc.set_bool_print("blocks")`: bool matrices print as a grid of blocks instead of 1 / 0.
+  [[docs/functions/pycauset.set_bool_print.md|set_bool_print]]
+
+[[guides/Storage and Memory|Storage and Memory]] explains the memory settings.
 See [[docs/index|API Reference]] for exact signatures.

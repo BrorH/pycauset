@@ -8,8 +8,8 @@ object lives in RAM or on disk.
 PyCauset can handle matrices larger than RAM. It does that by keeping each object
 in one of two places:
 
-- **RAM** — the C heap (`calloc`, or `malloc` for results every byte of which is written:
-  `UninitializedStorage`, e.g. an import from NumPy). The fast path. On Linux, blocks of
+- **RAM** — the C heap, through the RAM buffer pool (below): `calloc`, or `malloc` for results
+  every byte of which is written (`UninitializedStorage`, e.g. an import from NumPy). The fast path. On Linux, blocks of
   32 MiB and more (a fresh mapping on every allocation) are marked `MADV_HUGEPAGE`, as NumPy
   marks its arrays, so filling them faults per 2 MiB page instead of per 4 KiB.
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
@@ -38,8 +38,9 @@ siblings share one) and the view metadata.
   file's, right after `CreateFileW` for a new `.pycauset-tmp` file (`posix_delete` in
   `open_file`: sizing, mapping and the explicit-read handle work on the deleted file's handle),
   in `set_temporary` for the others; the open handles and the mapping keep the data. Where that
-  fails (no NTFS) the destructor deletes the file, and a sweep a dead process's (the pid in the
-  name, checked on Windows too: the engine's files share delete). Closing the mapping of a
+  fails (no NTFS) the destructor deletes the file, and the sweep at import and at exit deletes a
+  dead process's files (the pid in the name, checked on Windows too: the engine's files share
+  delete). Closing the mapping of a
   deleted file still writes its modified pages on Windows (6 GiB: 3-6 s, measured with
   `FILE_ATTRIBUTE_TEMPORARY` too); `MEM_RESET` and `DiscardVirtualMemory` refuse file-backed
   views (error 1224). So a nameless temporary of 64 MB or more is closed on a thread of its own
@@ -72,8 +73,8 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
-- **Budget.** It polls the OS for actually-available RAM (using `free + inactive`
-  pages on macOS, `MemAvailable` on Linux) and keeps a safety margin, the **memory
+- **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
+  physical memory on Windows, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
@@ -133,8 +134,8 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
   it failed, so other writers to that disk saw it full for a moment (VERIFY 313). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
-  in Python), and the file is removed. (Windows' `SetFileValidData`, which skipped the zeroing,
-  exposed stale disk contents and is gone, review 3.5 C-9.) A new file that fits in RAM is
+  in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the
+  zeroing and exposed stale disk contents.) A new file that fits in RAM is
   pre-faulted (`MAP_POPULATE` / a prefetch).
 - **Read:** `PrefetchVirtualMemory` (Windows) / `madvise(MADV_WILLNEED)` or
   `MAP_POPULATE` (Linux) pulls pages into the page cache before the CPU faults on
@@ -176,24 +177,27 @@ Portable, persistent storage for matrices and causal sets. Managed by
 `python/pycauset/_internal/persistence.py`.
 
 - A fixed header (magic `PYCAUSET`, version, and A/B slot pointers).
-- Double-buffered slots for crash-consistent metadata updates.
+- Two header slots, each with a CRC: the valid one with the highest generation is active. Every
+  save writes a whole new file with both slots (a damaged one has a checked backup); the slots
+  also leave room for in-place metadata updates, which no code makes.
 - A typed, sparse metadata block (shape, dtype, structure, view state).
 - A raw payload region at a stable, aligned offset so it can be mmap'd.
 
 The payload is laid out exactly as it would be in memory (row-major dense, packed
-words for bit matrices). Metadata updates never shift the payload.
+words for bit matrices).
 
 ### `.pycauset-tmp` (session backing file)
 
 Temporary storage for objects placed in files (large ones, or those that did not fit RAM).
-Named `<prefix>_<pid>_<n>.pycauset-tmp`, so processes sharing a backing directory never collide (F-121), and the sweep can tell them from every other file (review 3.8 C-1). Managed by
+Named `<prefix>_<pid>_<n>.pycauset-tmp`, so processes sharing a backing directory never collide (F-121), and the sweep can tell them from every other file. Managed by
 `src/core/MemoryMapper.cpp`, which deletes the file when the storage's last owner goes.
 
 - A 64-byte header (magic + version + reserved).
 - The raw payload.
 
-The header stops a raw file from being mistaken for a `.pycauset` container (and
-the other way around).
+The header begins like a container's preamble (magic `PYCAUSET`, version 1) but the rest of
+it is zero, so the container reader refuses a temporary file (its endian marker and header size
+are 0).
 
 ### Typed metadata is the only schema
 
@@ -265,7 +269,8 @@ classDiagram
     VectorBase <|-- UnitVector
 ```
 
-The `...Base` classes are the Python classes (one per structure, `.dtype` an attribute); the
+The `...Base` classes are the Python classes, bound under the name without `Base`
+(`DenseMatrixBase` is `pycauset.DenseMatrix`; one per structure, `.dtype` an attribute); the
 templates are the per-dtype storage. `SymmetricMatrix<T>` is one class for the four packed
 kinds (symmetric, antisymmetric, Hermitian, skew-Hermitian; its `kind_`), and derives from
 every kind's base so that each Python class accepts it. `DenseMatrix<bool>` and

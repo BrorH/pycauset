@@ -3,7 +3,7 @@
 ```python
 pycauset.vis.plot_hasse(
     causet: CausalSet,
-    max_points: int = 500,
+    max_points: int | None = 500,
     force: bool = False,
     title: str = None,
     marker_size: int = 5,
@@ -16,9 +16,10 @@ Generates a Hasse diagram of the Causal Set.
 
 ## Parameters
 
-*   **causet** (*CausalSet*): The causal set to visualize. It needs coordinates: a sprinkled
-    causal set (a causet built from a matrix has none, `ValueError`).
-*   **max_points** (*int*, optional): Draw at most this many elements. Above it, a seeded random
+*   **causet** (*CausalSet*): The causal set to visualize. A sprinkled set is drawn at its
+    coordinates; one built from a causal matrix (no coordinates) in layers, each element at the
+    height of the longest chain ending at it.
+*   **max_points** (*int or None*, optional): Draw at most this many elements (`None`: all). Above it, a seeded random
     subset is drawn with a `PyCausetPerformanceWarning`, and its lines are the links of that
     sub-order (two sampled elements with no *sampled* element between them), not all links of
     the causal set; the title says so. Defaults to 500.
@@ -34,12 +35,13 @@ Generates a Hasse diagram of the Causal Set.
 
 ## Raises
 
-*   **ValueError**: the causal set has no coordinates (it was built from a matrix).
+*   **TypeError**: `causet` is not a `CausalSet` (a causal matrix `C` becomes one with
+    `pycauset.causet(matrix=C)`).
 *   **ImportError**: Plotly is not installed (it is a dependency of PyCauset: `pip install plotly`).
 
 ## Description
 
-A Hasse diagram displays the transitive reduction of the partial order. Elements are placed at their spacetime coordinates, and lines are drawn only between immediate causal neighbors (links). This reveals the "skeleton" of the causal structure.
+A Hasse diagram displays the transitive reduction of the partial order. Elements are placed at their spacetime coordinates (or in layers, for a set built from a matrix), and lines are drawn only between immediate causal neighbors (links). This reveals the "skeleton" of the causal structure.
 
 Elements are drawn at their coordinates. Embeddings beyond 3 dimensions are shown as their
 first three axes, with a `PyCausetWarning`.

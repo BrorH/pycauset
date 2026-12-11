@@ -5,8 +5,8 @@ pycauset.AccessPattern
 ```
 
 How a file-backed object's bytes will be read: part of a `MemoryHint`, which `A.hint(...)` passes
-to the operating system as read-ahead advice. Each member has NumPy-enum-style `.name` and
-`.value` attributes.
+to the operating system as read-ahead advice. Each member has `.name` and `.value` attributes,
+as a Python enum (`AccessPattern.Sequential.value == 0`).
 
 ## Members
 

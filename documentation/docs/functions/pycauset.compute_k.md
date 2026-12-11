@@ -24,8 +24,8 @@ A column-wise back substitution over C's bits; K is strictly upper triangular li
 
 ## Raises
 
-* **TypeError**: `matrix` is not a causal matrix.
-* **ValueError**: A triangle with a diagonal or a scaled view (a principal window such as `C[1:5, 1:5]` is a causal matrix and is accepted).
+* **TypeError**: `matrix` is not a bool `TriangularMatrix` (`2 * C` is int8), or `a` is not a real number.
+* **ValueError**: A bool triangle with a diagonal (a principal window such as `C[1:5, 1:5]` is a causal matrix and is accepted), or `a` is inf or nan.
 * **numpy.linalg.LinAlgError**: `a == 0` (aI + C is singular).
 
 ## Examples

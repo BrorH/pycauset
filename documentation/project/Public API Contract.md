@@ -13,24 +13,29 @@ Public API is anything a user is expected to import and rely on.
 ### Public (stable entrypoints)
 
 - `pycauset.*` symbols that are documented in the API reference under `documentation/docs/`.
-- Public submodules in R1: `pycauset.spacetime` (the Minkowski diamond), `pycauset.synthetic`
-  (poset generators) and `pycauset.vis` (lightweight plots). The rest of the physics layer
-  (fields, other spacetimes) is parked in `experimental/physics`.
+- Public submodules in Release 1: `pycauset.spacetime` (the Minkowski diamond),
+  `pycauset.synthetic` (poset generators) and `pycauset.vis` (lightweight plots; imported
+  explicitly, `import pycauset.vis`, while its functions and `pycauset.plot` are top-level
+  names too). The rest of the physics layer (fields, other spacetimes) is not in the package
+  (`experimental/physics` in the repository).
 
 Rule of thumb:
 - If it is meant for users, it must be reachable at `pycauset.*` and be in `pycauset.__all__`.
+  Two kinds of public names are documented but kept out of `__all__`: the dtype sentinels
+  (`pycauset.float64`, ..., below) and the warning classes (`pycauset.PyCausetWarning`, ...).
 - If it is not meant for users, it lives under a private namespace or has a leading
   underscore. Two exceptions are reachable at the top level without being public: every
   attribute of the native module resolves as `pycauset.<name>` (the module's `__getattr__`),
-  and the names in `_INTERNAL_NATIVE_EXPORTS` (`MemoryGovernor`, `set_storage_root`) are
-  engine machinery kept out of `__all__`; they have no API page and may change anytime.
+  and the names in `_INTERNAL_NATIVE_EXPORTS` that the native module has (`MemoryGovernor`)
+  are engine machinery kept out of `__all__`; they have no API page and may change anytime.
 
 ### Not public (may change anytime)
 
 - Anything under `pycauset._internal.*`.
 - Native binding details under `pycauset._pycauset`.
 - Any symbol whose name starts with `_` (even if it is importable).
-- A top-level name that is not in `pycauset.__all__` (`pycauset.MemoryGovernor`).
+- A top-level name that is not in `pycauset.__all__` (`pycauset.MemoryGovernor`), other than
+  the dtype sentinels and warning classes.
 
 See also: [[internals/Python Internals|Python Internals]] and [[internals/Bindings & Dispatch|Bindings & Dispatch]].
 

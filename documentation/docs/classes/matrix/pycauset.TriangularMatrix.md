@@ -6,7 +6,7 @@ class pycauset.TriangularMatrix(n, dtype="float64", has_diagonal=False)
 
 An `n × n` upper-triangular matrix that stores only the upper triangle: strictly above the
 diagonal, or including it with `has_diagonal=True`. Reading below the stored part gives 0;
-writing there raises `ValueError`. `A.T` reads as lower triangular.
+writing a non-zero value there raises `ValueError`. `A.T` reads as lower triangular.
 
 A **causal matrix** is a `TriangularMatrix` of dtype `"bool"` (1 bit per element); build it
 with [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]].
@@ -32,13 +32,17 @@ dense result: 0/0 is NaN):
 
 | Operands (`U` upper triangular, as stored) | Result |
 |---|---|
-| `U + U`, `U - U` | `TriangularMatrix`, with a diagonal if either operand has one (uint64 `U - U`: dense) |
-| `U ± DiagonalMatrix / IdentityMatrix` | `TriangularMatrix` with a diagonal (uint64 `U - I`, `I - U`: dense) |
+| `U + U`, `U - U` | `TriangularMatrix`, with a diagonal if either operand has one |
+| `U ± DiagonalMatrix / IdentityMatrix` | `TriangularMatrix` with a diagonal |
 | `U * X` (`X` anything but a lower triangle) | `TriangularMatrix`, with a diagonal only if both can be non-zero there (`DiagonalMatrix` when `X` is a `DiagonalMatrix` or `IdentityMatrix`) |
 | `L` lower (`U.T`, `C.T * 2`) in any of the rows above, with no upper operand (`L + L`, `L ± DiagonalMatrix`, `L * X`) | `TriangularMatrix` viewed transposed (lower), by the same rules |
-| `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix, except for the storage-tier dtypes: unsigned integers, float16, complex_float16) |
+| `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix, except for unsigned integers, float16 and complex_float16) |
 
-Values and dtypes are NumPy's; only the storage is smaller. One exception, as for structured matmul: a product with a structural zero is 0 even where the
+Values and result dtypes are those of the same operation on dense matrices (NumPy's, except for
+the deliberate differences in [[guides/Differences from NumPy|Differences from NumPy]]: a uint8
+`U - U` that can go negative is int16, as for dense matrices, where NumPy wraps); only the
+storage is smaller. One
+exception, as for structured matmul: a product with a structural zero is 0 even where the
 other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), and a structural zero of a
 computed structured result is `+0.0` (NumPy's `0 * -1.5` is `-0.0`, which only a later division
 by it, or `copysign`, can tell apart). The same holds for views: a structural zero (a diagonal

@@ -4,7 +4,7 @@ This guide shows how to use PyCauset’s linear algebra surface end-to-end: matr
 
 ## Shapes, dtypes, and storage
 
-- Matrices are 2D only; vectors are treated as 1×N or N×1 matrices under the hood.
+- Matrices are 2D only; vectors are 1-D, as NumPy's (`A @ v` is a vector of shape `(n,)`), and `v.T` is a `(1, n)` row.
 - Choose dtype at creation (`float64/32/16`, `int*`, `uint*`, `complex_float*`, `bit/bool`). No implicit promotion beyond the documented promotion rules.
 - Large data may be memory-mapped to disk automatically; see [[guides/Storage and Memory|Storage and Memory]].
 
@@ -33,7 +33,7 @@ Q = pc.matmul(M, N)         # same as @
 E = M * N                   # elementwise multiply
 S = M + N                   # elementwise add
 ```
-- Matmul shape rule: `M.cols() == N.rows()`; result `(M.rows(), N.cols())`.
+- Matmul shape rule: `M.shape[1] == N.shape[0]`; result `(M.shape[0], N.shape[1])`.
 - Elementwise ops follow NumPy 2D broadcasting.
 - See [[docs/functions/pycauset.matmul.md|pycauset.matmul]], [[docs/functions/pycauset.sum.md|pycauset.sum]], [[docs/functions/pycauset.divide.md|pycauset.divide]].
 
@@ -63,7 +63,7 @@ b_ls = pc.matrix([ [1.], [2.], [2.5] ], dtype="float64")
 x_ls = pc.lstsq(A_ls, b_ls)
 ```
 - `solve` requires square `A`; raises if singular/shape mismatch.
-- `lstsq` works for over/underdetermined systems; returns best-fit.
+- `lstsq` works for over/underdetermined systems and returns the least-squares solution `x` only (NumPy's `lstsq(a, b)[0]`; NumPy also returns the residuals, rank and singular values).
 - Triangular systems: `solve` recognises a triangular, diagonal or identity `A` by its class and does one triangular solve. [[docs/functions/pycauset.solve_triangular.md|pycauset.solve_triangular]] gives the same answer and raises for any other class of `A`.
 - See [[docs/functions/pycauset.solve.md|pycauset.solve]], [[docs/functions/pycauset.lstsq.md|pycauset.lstsq]].
 
@@ -113,7 +113,8 @@ val, logabsdet = pc.slogdet(A)
 
 - Respect user dtype; no silent promotion except documented mixes (float32 with float64 →
   float32 with a `PyCausetDTypeWarning`, integer with float → a float wide enough for the
-  integer, bit arithmetic → int8 counts, int32 for products). Cast inputs to float64 to compute in float64.
+  integer, bool `+` / `-` → int8 counts, a causal matrix's `C @ C` → path counts in int8,
+  int16 or int32 by its size, other bool products → int32). Cast inputs to float64 to compute in float64.
 
 ## Indexing/slicing recap
 
@@ -137,7 +138,10 @@ element-wise operations stream through larger-than-RAM matrices, and the eigen f
 largest magnitude of a file-backed matrix through matrix-vector products only: the matrix is
 never copied; the solver keeps its Krylov basis (2m vectors of length n, m about 2k and at least
 30-64) and the n x k result. Every eigenpair (no `k`) needs the
-dense matrix in RAM; past it, use `k`.
+dense matrix in RAM; past it, use `k`. One limit of `k`: an eigenvalue repeated exactly among
+the k largest (a lattice or another highly symmetric order) can come back fewer times than it
+occurs, with no error (every returned pair is a true eigenpair); for such matrices use the full
+decomposition.
 
 ## Troubleshooting & warnings
 

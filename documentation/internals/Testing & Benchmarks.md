@@ -10,9 +10,10 @@ The strategy is `review/TESTS.md`.
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (CLAUDE.md; CI's workflows run `testpaths` only, not the atlas), `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
-| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (one `test_F<id>` per fixed bug), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (`review/NEXT.md` §7 lists the gates; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
+| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (one `test_F<id>` per fixed finding, other fixed bugs by subject), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
 | `tests/blockmatrix/` | the BlockMatrix feature (construction, views, refinement, lazy thunks, persistence) | examples |
+| `tests/scale/` | not in `testpaths` (minutes, gigabytes): dense work and the R1 workloads at large sizes against NumPy (`test_dense_scale`, `test_workloads_scale`; `PYCAUSET_SCALE=full` for the largest), and the machine staying usable on data larger than RAM (`test_memory_safety`, with `PYCAUSET_LONG=1`); `python -m pytest tests/scale -q -p no:cacheprovider` | NumPy oracle, measured |
 | `tests/*.cpp` | gtest: MemoryGovernor, IO accelerator, CoW, ParallelUtils, the 128-bit integer | unit |
 
 **Several processes at once.** `python tools/pytest_shards.py N [pytest arguments]` runs the
@@ -34,8 +35,8 @@ compiler cache too (ccache; sccache with Ninja in the MSVC environment on Window
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
 build, as a user would. There is no macOS job (not supported in Release 1).
 
-Coverage-based retirement of the old `tests/python/` suite (TESTS.md §4) is complete; the
-tools are `review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
+The old `tests/python/` suite is retired (by coverage: `review/TESTS.md` §4); the tools were
+`review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
 
 ## Benchmarks
 

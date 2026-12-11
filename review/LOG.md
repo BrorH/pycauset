@@ -5142,3 +5142,10 @@ finds them without a change.
   1.2e-14), and an independent docs-only tester. Found and fixed: VERIFY 461, 462. Measured
   against SciPy / NumPy: 462. The temperature guard is a session script for unattended runs
   only, not part of the module (the maintainer, at home: off).
+- **The maintainer's Windows notes** (review/WINDOWS_TEST_NOTES.md, their own use today): a
+  load regression of the afternoon's (VERIFY 464a, 67 s -> 1 s), Ctrl-C in the path-count product
+  (464b), the progress line's stages / monotone share / estimates (464c). Their R1 / R2 split and
+  the checksum default were put to them (open).
+- **Documentation pass** (VERIFY 465): five reviewers, about 140 findings, applied by the same
+  agents per area. The top-k gaps the maintainer asked about (VERIFY 463: 4D at 36,000, k = 200 at
+  100,000, the stored iD) passed; a second independent tester round on the final build is running.

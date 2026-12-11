@@ -23,6 +23,10 @@ objects, and leftovers of crashed runs are swept at import.
 
 * **Path**: The resolved directory.
 
+## Raises
+
+* **FileExistsError**: `path` is an existing file.
+
 ## Notes
 
 Call it once, right after importing PyCauset and before creating large matrices: objects

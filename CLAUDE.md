@@ -34,7 +34,8 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 pip install scipy-openblas64==0.3.34.481.3              # the engine's BLAS (pinned in pyproject.toml)
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3)
 tools/build.sh                                        # all cores; copies the .so files into python/pycauset
-tools/build.sh all                                    # every target (ctest's binaries too)
+tools/build.sh all                                    # every target (ctest's binaries too, once
+                                                      # configured with -DBUILD_TESTS=ON: off by default)
 # Editing sources during a build is fine: build.sh rebuilds anything changed after it started.
 # No translation unit should need more than ~2.5 GB to compile (split heavy template files, as
 # ScalarKernels*.cpp / CompareKernels.hpp; documentation/internals/Build System.md).

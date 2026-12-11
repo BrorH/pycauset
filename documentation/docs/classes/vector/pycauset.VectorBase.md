@@ -6,10 +6,13 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 
 ## Shape and transposes
 
+- `v.dtype`: the element type, as for matrices (see MatrixBase); `v.shape`: `(n,)`.
 - A non-transposed vector behaves like a 1D array with shape `(n,)`.
-- `v.T` returns a transposed view, a row: shape `(1, n)`, indexed as NumPy indexes a `(1, n)`
-  array (`v.T[0, 2]` is an element, `v.T[0]` the whole row, `v.T[:, 1:3]` a `(1, 2)` row).
-- For complex vector types, `v.H` returns the conjugate-transpose view.
+- `v.T` (also `v.transpose()`) returns a transposed view, a row: shape `(1, n)`, indexed as NumPy
+  indexes a `(1, n)` array (`v.T[0, 2]` is an element, `v.T[0]` the whole row, `v.T[:, 1:3]` a
+  `(1, 2)` row). A view shares the storage (copy-on-write: writing into either one does not
+  change the other; see the [[guides/Matrix Guide|Matrix Guide]]).
+- `v.H` returns the conjugate-transpose view (for a real vector, the transpose).
 
 ## NumPy methods
 
@@ -52,7 +55,7 @@ v.dot(other) -> int | float | complex
 ```
 
 Computes the dot product: an exact `int` for integer/bool vectors (`OverflowError` when the result
-does not fit the type the value bounds give, as [dot](../../functions/pycauset.dot.md)), a `float` for real float vectors, a `complex` if either is complex.
+does not fit the type the value bounds give, as [[docs/functions/pycauset.dot.md|dot]]), a `float` for real float vectors, a `complex` if either is complex.
 `v.dot(M)` with a matrix is `v @ M` (NumPy's `ndarray.dot`).
 
 Notes:
@@ -72,7 +75,9 @@ Vector `@` uses NumPy-like semantics:
 
 `+`, `-`, `*`, `/` with another vector (same length), a 1-D NumPy array or a scalar, on
 either side, and unary `-` and `+` (a `TypeError` for bool, as NumPy). Element-wise, with the
-same result dtypes as the equivalent 1 x n matrix operation (NumPy's rules; see the [[guides/Vector Guide|Vector Guide]]).
+same result dtypes as the equivalent 1 x n matrix operation (NumPy's, except for the deliberate
+differences in [[guides/Differences from NumPy|Differences from NumPy]]; see the
+[[guides/Vector Guide|Vector Guide]]).
 
 ## NumPy interoperability
 

@@ -3,7 +3,7 @@
 ```python
 pycauset.vis.plot_causal_matrix(
     causet: CausalSet,
-    max_points: int = 2000,
+    max_points: int | None = 2000,
     force: bool = False,
     title: str = None,
     color_scale: str = None
@@ -15,7 +15,7 @@ Visualize the causal matrix as a heatmap.
 ## Parameters
 
 *   **causet** (*CausalSet*): The causal set to visualize.
-*   **max_points** (*int*, optional): Render at most this many elements. Above it, a seeded random subset is drawn and a `PyCausetPerformanceWarning` is emitted. Defaults to 2000.
+*   **max_points** (*int or None*, optional): Render at most this many elements (`None`: all). Above it, a seeded random subset is drawn and a `PyCausetPerformanceWarning` is emitted. Defaults to 2000.
 *   **force** (*bool*, optional): Render every element, ignoring `max_points`. Defaults to `False`.
 *   **title** (*str*, optional): The title of the plot.
 *   **color_scale** (*str*, optional): Any Plotly continuous colorscale name (e.g. `'Greys'`, `'Viridis'`). Defaults to a two-tone scale (dark `0`, teal `1`) that reads as a boolean image.

@@ -12,8 +12,10 @@ pycauset.asarray(a, dtype=None)
 A PyCauset vector (1-D input) or matrix (2-D input), as NumPy's `asarray`.
 
 A PyCauset object is returned as it is (no copy) unless another dtype is asked for; NumPy
-arrays, lists and tuples are imported by the rules of `matrix` / `vector` (one import path;
-any byte order and strides).
+arrays, lists and tuples are imported as `np.asarray` reads them (any byte order and
+strides). Python ints therefore become int64, as in NumPy, where `matrix` / `vector` give
+int32 (`pc.asarray([1, 2])` is int64, `pc.vector([1, 2])` int32); so do lists passed to
+functions that import them this way (`matmul`, `materialize`, `norm`, ...).
 
 ## Parameters
 

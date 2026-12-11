@@ -11,7 +11,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "pycauset"
 dynamic = ["version"]
-description = "High-performance Causal Set matrix operations using memory-mapped files"
+description = "NumPy for causal sets: a C++ matrix engine with bit-packed causal matrices, structured matrix classes and out-of-core storage"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -23,7 +23,14 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: C++",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Physics",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
 ]

@@ -18,6 +18,7 @@
 // The core library knows nothing of Python: the poll, report and notice functions are set by
 // the bindings (none in C++-only use). Values never depend on any of it. State in LongRun.cpp.
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -26,8 +27,10 @@ namespace pycauset::core {
 
 // True when an interrupt is pending (called on the thread that started the operation).
 using InterruptPoll = bool (*)();
-// One progress line: `name` (never null), `fraction` in [0, 1] or < 0 when unknown, seconds
-// spent, estimated seconds left (< 0 when unknown); `done` erases the line.
+// One progress line: `name` (never null; with its phase, "save: writing"), `fraction` in [0, 1]
+// or < 0 when unknown, seconds spent, estimated seconds left: -1 while there is no estimate yet,
+// -2 when there will be none (an iterative solve without one, several loops in one phase);
+// `done` erases the line.
 using ProgressReport = void (*)(const char* name, double fraction, double elapsed_s, double remaining_s, bool done);
 // One line of its own (a notice during a long call).
 using NoticeReport = void (*)(const char* text);
@@ -52,6 +55,24 @@ private:
 };
 const char* operation_name();  // this thread's, or nullptr
 
+// The phase of the operation a progress line names after it ("save: computing a lazy result",
+// "save: writing", "load: verifying"), for as long as it lives: one Python call is often several
+// engine calls or stages, each drawing its own bar, and a bar starting again under the same name
+// read as a bug. Inside an operation's work (its worker thread) it renames the running
+// operation's phase; before one (the calling thread) the next operation starts with it. The
+// innermost phase shows. `phase` must outlive it.
+class OperationPhase {
+public:
+    explicit OperationPhase(const char* phase) noexcept;
+    ~OperationPhase();
+    OperationPhase(const OperationPhase&) = delete;
+    OperationPhase& operator=(const OperationPhase&) = delete;
+
+private:
+    const char* previous_ = nullptr;
+    bool on_operation_ = false;
+};
+
 // Runs `work` as a watched operation (above): on a thread of its own, the calling thread polling
 // for Ctrl-C and drawing the progress line. Its exception is rethrown here; after Ctrl-C,
 // pycauset::interrupted (once the work has stopped). Inside an operation already (on its worker
@@ -59,6 +80,13 @@ const char* operation_name();  // this thread's, or nullptr
 void run_watched(const std::function<void()>& work);
 // True on a thread doing an operation's work.
 bool in_watched_operation();
+// The running operation's stop flag (raised at Ctrl-C), or null outside one: taken on the
+// operation's thread and tested in a kernel's long inner loops on any thread (the pool's workers
+// have no operation of their own). A loop split in fixed coarse chunks stopped only between
+// them: C @ C at n = 100,000 ran 30 s past Ctrl-C.
+const std::atomic<bool>* stop_flag();
+// Throws pycauset::interrupted when `flag` (stop_flag()'s) is raised.
+void throw_if_stopped(const std::atomic<bool>* flag);
 
 // A blocking step (one BLAS / LAPACK call) of about `seconds` starts on this thread: the progress
 // line's fraction and time left come from it until a loop reports again; a Ctrl-C notice says

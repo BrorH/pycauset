@@ -21,7 +21,7 @@ c = synthetic.poset([(0, 1), (1, 2)])
 | `antichain(n)` | The empty order (no relations). |
 | `transitive_percolation(p, n, seed=None)` | Random causet from bond percolation on a total order: every pair `i < j` related with probability `p`, independently, then transitively closed. |
 | `random_dag_order(p, n, seed=None)` | Another name for `transitive_percolation` (the same model, also called the random graph order): the same arguments give the same set. |
-| `product_order(dims)` | The grid poset (product of chains): an element per grid point, labelled in row-major order, `a < b` when every coordinate of `a` is at most that of `b`. `product_order(())` is the one-element set. |
+| `product_order(dims)` | The grid poset (product of chains): an element per grid point, labelled in row-major order, `a < b` when every coordinate of `a` is at most that of `b`. `product_order(())` is the one-element set. Its spectra have exactly repeated eigenvalues: the top-k eigen functions (`k=`) can return them fewer times than they occur; use the full `eigh` / `eigvalsh`. |
 | `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`, an index that is not an integer (a bool included) `TypeError`. |
 
 Each generator applies the transitive closure internally and returns a validated `CausalSet`.

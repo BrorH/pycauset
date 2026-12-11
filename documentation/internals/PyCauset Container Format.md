@@ -12,13 +12,14 @@ The container format is designed to satisfy three constraints at once:
 
 1) **mmap-friendly payload**: large payload bytes live at a stable, aligned offset.
 2) **deterministic load**: loading selects an active header slot in $O(1)$.
-3) **crash-consistent metadata updates**: metadata updates are append-only and committed by flipping a header slot.
+3) **crash-consistent saves**: every save writes a whole new file and renames it over the target (below). Both CRC-checked header slots are written (a damaged one has a backup); they also leave room for append-only metadata updates committed by flipping a slot, which no code makes.
 
 ## High-level layout
 
 1) Fixed **4096-byte header** with a preamble + two header slots (A/B).
 2) **Payload region** at `payload_offset` (aligned to 4096 bytes).
-3) **Append-only metadata block** at `metadata_offset` (aligned to 16 bytes).
+3) **Metadata block** at `metadata_offset` (aligned to 16 bytes), after the payload and any
+   derived-value sections (below).
 
 ## Endianness
 
@@ -126,6 +127,15 @@ Reserved namespaces:
   imports them only into the same build, and only when the loaded payload hashes to
   `payload_checksum`, so a payload changed by another program drops them (with a
   `PyCausetStorageWarning`, under `verify=False`; verified, load raises first).
+- `derived_objects`: object-valued derived values (eigenvalue vectors, the inverse,
+  eigenvectors, factorizations), stored as sections after the payload, each at a 64-byte-aligned
+  offset: a list of `{key, signature, parts}`, each part describing one stored object
+  (`offset`, `length`, `checksum`, `structure`, `dtype`, `rows`, `cols`, `seed`,
+  `is_transposed`, `is_conjugated`, `scalar`, `has_diagonal` for triangles). Load maps a section
+  copy-on-write and keeps it only if its length and checksum match. `derived_for` records the
+  shape, dtype, structure and view the derived values were computed for; load imports `derived`
+  and `derived_objects` only when it matches the file's (with `derived_engine` and
+  `payload_checksum` as above).
 
 Readers ignore unknown keys.
 

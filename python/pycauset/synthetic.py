@@ -117,7 +117,9 @@ def product_order(dims) -> CausalSet:
     """The grid poset (product of chains): one element per point of the grid
     ``range(dims[0]) x range(dims[1]) x ...``, labelled in row-major order, and ``a < b`` when
     every coordinate of ``a`` is ``<=`` that of ``b`` (and ``a != b``). ``product_order(())`` is
-    the one-element set (the empty product)."""
+    the one-element set (the empty product). Its matrices (the Pauli-Jordan iD included) have
+    exactly repeated eigenvalues, which the top-k eigen functions (``k=``) can return fewer
+    times than they occur: use the full ``eigh`` / ``eigvalsh`` for them."""
     dims = tuple(_size(d, "a chain length in dims") for d in dims)
     n = math.prod(dims)
     C = np.ones((n, n), dtype=bool)

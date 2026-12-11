@@ -655,7 +655,8 @@ def materialize(a: Any) -> Any:
 
     A plain stored matrix is returned as it is. Operations read views and lazy results directly, so
     this is only worth calling to trade memory for repeated-access speed (for example before
-    millions of single-element reads). An array-like is imported. A triangle's transpose (`T.T`,
+    millions of single-element reads). An array-like is imported as `asarray` does (Python ints
+    as int64). A triangle's transpose (`T.T`,
     `C.T`) is stored as a triangle and stays flagged transposed (`is_lazy` is True; its values are
     stored): the class stores only upper triangles.
 
@@ -704,10 +705,11 @@ def compute_k(matrix: Any, a: float):
     Raises
     ------
     TypeError
-        `matrix` is not a causal matrix.
+        `matrix` is not a bool `TriangularMatrix` (`2 * C` is int8), or `a` is not a real
+        number.
     ValueError
-        A triangle with a diagonal or a scaled view (a principal window such as `C[1:5, 1:5]` is
-        a causal matrix and is accepted).
+        A bool triangle with a diagonal (a principal window such as `C[1:5, 1:5]` is a causal
+        matrix and is accepted), or `a` is inf or nan.
     numpy.linalg.LinAlgError
         `a == 0` (aI + C is singular).
 
@@ -1031,7 +1033,8 @@ def inv(a: Any) -> Any:
     NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
     triangular solves on A X = I).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
     Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,
     a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`; a scaled view inverts with the
     reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
@@ -1154,7 +1157,8 @@ def slogdet(a: Any) -> tuple[float, float]:
 
     It does not overflow where `determinant` would. Every dtype, structure and view, in NumPy's
     LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
 
     Parameters
     ----------
@@ -1166,6 +1170,11 @@ def slogdet(a: Any) -> tuple[float, float]:
     tuple
         `(sign, logabsdet)`: `sign` is -1.0, 0.0 or 1.0 for real matrices, a complex number of
         modulus 1 for complex ones; `logabsdet` is `log(abs(det(a)))`, `-inf` when singular.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
 
     Examples
     --------
@@ -1204,6 +1213,8 @@ def cond(a: Any, p: Any = None) -> float:
         An inf or nan element with p None / 2 / -2 ("SVD did not converge", as every SVD-based
         function: NumPy's result there depends on the platform); `p` other than None / 2 / -2
         on a non-square matrix.
+    ValueError
+        A `p` NumPy does not define (`3`).
 
     Examples
     --------
@@ -1224,7 +1235,8 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes.
 
     **Top-k (`k`).** `pc.eigh(a, k=10)` returns only the 10 eigenpairs of largest magnitude, by
@@ -1246,12 +1258,17 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     matrix, n^2 / 12,500 for a causal closure, up to n = 8192) the dense solve is faster and is
     taken; its values agree with `eigvalsh(a, k=k)`'s to rounding (bit for bit otherwise).
 
-    Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
-    one product per pass (every matrix but the large causal closures, which take 4) an
-    eigenvalue repeated exactly among the k largest comes back once and the next distinct value
-    follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
-    in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
-    a value that was never found: for such spectra use the full decomposition (no `k`).
+    **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
+    error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
+    pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
+    eigenvalue repeated exactly among the k largest can come back once, and the next distinct
+    value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
+    266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
+    96.04, -96.04, -96.04). Every returned pair is a true
+    eigenpair; what is missing cannot be detected from them. Symmetric structures do this
+    (lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
+    For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
+    resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
     The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
     rounding level of the largest one instead.
 
@@ -1282,11 +1299,11 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     numpy.linalg.LinAlgError
         Not square.
     ValueError
-        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
-        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), or a matrix that is not exactly
+        symmetric (the top-k solver reads both triangles).
     TypeError
-        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
-        nor all imaginary.
+        `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose
+        values are neither all real nor all imaginary.
     RuntimeError
         With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
         `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
@@ -1314,7 +1331,8 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
     the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
     vectors.
@@ -1325,7 +1343,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         Square.
     k : int or None
         None (the default): every eigenvalue, by the dense solver above. An integer: only the
-        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+        `k` of largest magnitude, by the top-k solver (see `eigh`).
     m : int or None
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
@@ -1345,11 +1363,11 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         Not square. (An inf or nan element does not raise without `k`, as in NumPy: the values
         are LAPACK's, nan for an inf, and a nan may give finite values.)
     ValueError
-        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
-        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), or a matrix that is not exactly
+        symmetric (the top-k solver reads both triangles).
     TypeError
-        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
-        nor all imaginary.
+        `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose
+        values are neither all real nor all imaginary.
     RuntimeError
         With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
         `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
@@ -1444,7 +1462,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         value near 0 (k above the rank) cannot get below (such a value is then accurate to
         that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`,
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
-        Positive and finite. For symmetric and other normal `a`, the relative accuracy of each
+        In (0, 1). For symmetric and other normal `a`, the relative accuracy of each
         eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
         ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
         more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
@@ -1464,7 +1482,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         No convergence to `tol` (increase m or tol), a value that failed its residual check
         (unconverged values are never returned), or an inf or nan in `a`.
     ValueError
-        Non-square `a`, k / m below 1, k above n, `tol` not positive and finite, or below
+        Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below
         float32's precision for float32 `a`.
     TypeError
         A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
@@ -1542,7 +1560,8 @@ def pinv(a: Any) -> Any:
     singular values of single-precision input (a rank-2 float32 6 x 6 matrix: entries up to 6e8
     in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as
     is. Through `svd` and the engine's matmul; a `DiagonalMatrix` or `IdentityMatrix` from its
     diagonal (1 / d above the cutoff, else 0), in O(n).
 
@@ -1580,9 +1599,11 @@ def pinv(a: Any) -> Any:
 def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
-    Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
-    float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
-    complex64, complex128 as is. LAPACK `?geev`. Single-precision input is solved in single
+    Every dtype, structure and view, computed with integers and bool in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
+    eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
+    Single-precision input is solved in single
     precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
     float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
     there, 4e-6 here). For those digits convert first: `pc.eig(a.astype("float64"))`
@@ -1601,12 +1622,17 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
     Arnoldi can return a slightly smaller one in place of a larger.
 
-    Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
-    one product per pass (every matrix but the large causal closures, which take 4) an
-    eigenvalue repeated exactly among the k largest comes back once and the next distinct value
-    follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
-    in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
-    a value that was never found: for such spectra use the full decomposition (no `k`).
+    **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
+    error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
+    pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
+    eigenvalue repeated exactly among the k largest can come back once, and the next distinct
+    value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
+    266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
+    96.04, -96.04, -96.04). Every returned pair is a true
+    eigenpair; what is missing cannot be detected from them. Symmetric structures do this
+    (lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
+    For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
+    resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
     The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
     rounding level of the largest one instead.
 
@@ -1628,20 +1654,21 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     Returns
     -------
     tuple
-        `(w, v)`: `w` the complex eigenvalues (complex64 or complex128) in LAPACK's order, `v` a
+        `(w, v)`: `w` the eigenvalues, always complex (complex64 or complex128; NumPy: real when
+        they all are), in LAPACK's order, `v` a
         complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by
         descending magnitude, `v` n x k (complex128).
 
     Raises
     ------
     numpy.linalg.LinAlgError
-        Not square.
+        Not square, or an element is inf or nan (without `k`).
     ValueError
-        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
-        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), or a triangular matrix (its
+        eigenvectors are not computed with `k`).
     TypeError
-        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
-        nor all imaginary.
+        `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose
+        values are neither all real nor all imaginary.
     RuntimeError
         With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
         `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
@@ -1666,10 +1693,12 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
 def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
-    Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
-    float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
+    Every dtype, structure and view, computed with integers and bool in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
     complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
-    eigenvalues are its diagonal entries (exact, no solve). Single-precision input is solved in
+    eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
+    when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a
+    real array). Single-precision input is solved in
     single precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
     float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
     there, 4e-6 here). For those digits convert first: `pc.eigvals(a.astype("float64"))`
@@ -1683,7 +1712,7 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         Square.
     k : int or None
         None (the default): every eigenvalue, by the dense solver above. An integer: only the
-        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+        `k` of largest magnitude, by the top-k solver (see `eig`).
     m : int or None
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
@@ -1695,7 +1724,8 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     Returns
     -------
     DenseVector
-        Complex (complex64 or complex128), in LAPACK's order (a triangular, diagonal or identity
+        Always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order
+        (a triangular, diagonal or identity
         matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by
         descending magnitude.
 
@@ -1704,11 +1734,10 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     numpy.linalg.LinAlgError
         Not square, or an element is inf or nan (without `k`).
     ValueError
-        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
-        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+        With `k`: k not in 1..n, m < 1 or tol not in (0, 1).
     TypeError
-        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
-        nor all imaginary.
+        `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose
+        values are neither all real nor all imaginary.
     RuntimeError
         With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
         `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
@@ -1741,6 +1770,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
     whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
     and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
+    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
 
     Parameters
     ----------
@@ -1796,6 +1827,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
+    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
 
     Parameters
     ----------
@@ -1875,7 +1908,8 @@ def cholesky(a: Any) -> Any:
 
     As NumPy's `linalg.cholesky`: only the lower triangle is read; L is dense, in the LAPACK dtype.
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?potrf`.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is. LAPACK `?potrf`.
 
     Parameters
     ----------
@@ -1918,7 +1952,8 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     for real pivots), Q and R in its class.
     Every dtype, structure and view, in NumPy's LAPACK dtype:
     integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
 
     Parameters
     ----------
@@ -1958,7 +1993,8 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
     """The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
 
     Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
 
     Parameters
     ----------
@@ -2003,7 +2039,8 @@ def lu(a: Any) -> Any:
 
     A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
     The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
     Parameters
@@ -2041,7 +2078,8 @@ def solve(a: Any, b: Any) -> Any:
     triangular solves) in the operands'
     common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
     structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
 
     Parameters
     ----------
@@ -2085,11 +2123,12 @@ def solve(a: Any, b: Any) -> Any:
 
 
 def determinant(a: Any) -> Any:
-    """The determinant of a square matrix (NumPy's `linalg.det`; also `pycauset.det`).
+    """The determinant of a square matrix (NumPy's `linalg.det`; `det` and `determinant` are two names for it).
 
     LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies
     its diagonal). Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    in complex64, complex128 as is.
 
     Parameters
     ----------
@@ -2155,7 +2194,7 @@ def svdvals(a: Any) -> Any:
 def matrix_rank(a: Any, tol: Any = None) -> int:
     """The numerical rank: the number of singular values above `tol` (NumPy's `linalg.matrix_rank`).
 
-    Also `pycauset.rank`. Every dtype, structure and view.
+    `matrix_rank` and `rank` are two names for it. Every dtype, structure and view.
 
     Parameters
     ----------

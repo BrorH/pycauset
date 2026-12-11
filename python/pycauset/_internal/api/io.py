@@ -171,7 +171,7 @@ def save(obj: Any, path: str | Path) -> None:
         return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS)
 
 
-def load(path: str | Path, *, verify: bool = True) -> Any:
+def load(path: str | Path, *, verify: bool = False) -> Any:
     """Open a `.pycauset` file: the matrix, vector, block matrix or causal set saved in it.
 
     The values are memory-mapped copy-on-write from the file, and the file is never changed:
@@ -179,9 +179,13 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
     change). The pages written that way are held in RAM (or swap), outside the memory reserve and
     the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
     first (the copy is placed as a new object is, in a file if need be). Derived values saved
-    with the file come back with it. The values are checked
-    against the checksum `save` wrote with them, so a file changed or damaged since (one flipped
-    bit) raises instead of loading as another matrix.
+    with the file come back with it, once the values they were computed from are checked against
+    the checksum `save` wrote (one read of the payload; a file whose values changed loads without
+    them). The values themselves are checked only with `verify=True`: a file changed or damaged
+    since (one flipped bit) then raises instead of loading as another matrix. Off by default: a
+    load maps the file in a few milliseconds whatever its size, and the check is one full read (n =
+    100,000 causal set: 0.33 s against 3 ms; NumPy's `.npy` files carry
+    no checksum).
 
     Leave the file in place while the loaded object lives: deleting it, or replacing it with
     `save` (one step), is safe, but truncating it or rewriting it in place from another program
@@ -194,9 +198,8 @@ def load(path: str | Path, *, verify: bool = True) -> Any:
         The file.
     verify : bool
         Check the values against their checksum: one sequential read of the whole payload
-        (pages that fit in RAM stay cached for what follows). `False` skips it and opens the
-        file in O(1) time, for a file larger than RAM of which only a part will be read; a
-        damaged payload then loads as it is.
+        (pages that fit in RAM stay cached for what follows). `False` (the default) skips it and
+        opens the file in O(1) time; a damaged payload then loads as it is.
 
     Returns
     -------

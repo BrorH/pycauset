@@ -11,7 +11,7 @@ pycauset.rank(a, tol=None)
 
 The numerical rank: the number of singular values above `tol` (NumPy's `linalg.matrix_rank`).
 
-Also `pycauset.rank`. Every dtype, structure and view.
+`matrix_rank` and `rank` are two names for it. Every dtype, structure and view.
 
 ## Parameters
 

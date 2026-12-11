@@ -76,10 +76,9 @@ Rules:
 5) Integer ÷ integer gives at least float32, and float64 when an operand is a 32/64-bit
    integer (`int16 / uint16` is float32, which holds both exactly; `int8 / uint64` is float64,
    as in NumPy: a quotient is a float anyway). A Python `int` divisor or dividend gives float64,
-   as in NumPy (`int8 M / 3`, `C / 3`, `(C - C.T) / 2`; session 12): the float32 rule is for two
+   as in NumPy (`int8 M / 3`, `C / 3`, `(C - C.T) / 2`): the float32 rule is for two
    integer arrays, or a NumPy integer scalar, of 8 / 16 bits.
-6) `bool + bool` and `bool - bool` count in int8 (every value is in [-1, 2]; int32 before
-   session 12), `bool @ bool` in int32 (a causal `C @ C` in the smallest type its count bound
+6) `bool + bool` and `bool - bool` count in int8 (every value is in [-1, 2]), `bool @ bool` in int32 (a causal `C @ C` in the smallest type its count bound
    n - 2 allows, §5.1); `bool * bool` stays bool (a product of 0/1 values), as in NumPy. A
    Python `int` with a bool matrix takes part as int8 and the value bounds widen the result as
    far as it needs (`2 * C` is int8, `300 * C` int16).
@@ -150,6 +149,13 @@ the layout) keep that structure and run over the stored halves; mixed classes fo
 of the other dtypes (a triangle with a diagonal matrix stays triangular; a symmetric with a
 triangular or Hermitian operand is dense).
 
+### 4.2 Complex non-floats (including complex-bit)
+
+Complex permutations of non-float dtypes are a non-goal by design.
+
+- `complex int*` and `complex bit` are not supported.
+- Complex support is limited to complex floats.
+
 ### 4.3 Promotion with complex operands
 
 The real rules of §2 and §3 apply to the precision, and a complex operand makes the result
@@ -165,13 +171,6 @@ complex:
   `complex128 + int8 -> complex128`.
 
 `tests/engine/test_dtype_rules.py` checks these for every pair.
-
-### 4.2 Complex non-floats (including complex-bit)
-
-Complex permutations of non-float dtypes are a non-goal by design.
-
-- `complex int*` and `complex bit` are not supported.
-- Complex support is limited to complex floats.
 
 ## 5) Overflow
 
@@ -201,7 +200,7 @@ Overflow behavior depends on the operation class:
   k times the operands' corner products (k the inner dimension): `int8 @ int8` whose entries
   could pass 127 is computed in the bounds-chosen wider dtype (a loose bound may widen more than
   the values need; it never wraps). The kernels accumulate exactly; past 64 bits an element that
-  does not fit raises `OverflowError`. `dot` is the 1-D case of matmul (review 3.6 C-9). A causal
+  does not fit raises `OverflowError`. `dot` is the 1-D case of matmul. A causal
   matrix product `C @ C` (strict triangles) counts paths, at most n - 2: int8 for n <= 129, int16
   up to 32,769, int32 beyond; other bool @ bool products count in int32 (§2, rule 6).
 - **Integer powers** (`matrix_power`): squaring through matmul, each product by the rule above.
@@ -245,13 +244,11 @@ A key fact:
 
 So widening a 100GB bit dataset can easily become multi-terabyte storage.
 
-Because of that, every operation must explicitly declare its `bit` behavior as one of:
-
-- **bitwise**: preserves `bit` and stays bit-packed
-- **numeric**: produces non-binary results and therefore widens to `int`/`float`
-- **error-by-design**: for `bit` inputs, the operation throws unless the caller explicitly requests a widened dtype/output
-
-This declaration is part of the operation’s contract (and is tested).
+Because of that, an operation on `bit` operands does one of three things, and the atlas's bool
+rows (`tests/atlas`, every operation x structure x view) pin which: **bitwise** (preserves
+`bit` and stays bit-packed: `&`, `|`, `^`, `~`, comparisons), **numeric** (non-binary results,
+widened to an integer dtype by value bounds: `+`, `-`, `@`, sums), or **refused** (`-C`, as
+NumPy's bool negation).
 
 ## 7) Signed/unsigned mixing
 
@@ -269,6 +266,17 @@ identity has the dtype the same rule gives a dense eye, and where no type holds 
 still exact, as `*` is, its elements being each one term (`identity(2, int8) @ uint64 [1, 2]`
 is int64, `identity(2, int8) @ uint64 [2**63, 1]` uint64). Bitwise operations
 raise `TypeError` there, as NumPy does.
+
+## 8) Coverage and enforcement
+
+Which (structure, dtype) pairs exist is decided by one catalogue
+(`include/pycauset/core/DTypeDispatch.hpp`, see the Adding Types protocol).
+`tests/engine/test_dtype_rules.py` checks the result dtype of every pair of real dtypes for
+`+ - * / @` against these rules (NumPy, with the differences above written out), independently
+of the promotion resolver. What every operation does on every pair, view and storage mode is
+enumerated against NumPy by the operation atlas (`tests/atlas/`, report in
+`review/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
+commit; CI does not run it). (The hand-maintained support matrix it replaced is removed.)
 
 ## 9) Matrix with scalar
 
@@ -301,14 +309,3 @@ decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotio
 
 `tests/engine/test_scalar_ops.py` checks every dtype against these rules, and the values
 against NumPy.
-
-## 8) Coverage and enforcement
-
-Which (structure, dtype) pairs exist is decided by one catalogue
-(`include/pycauset/core/DTypeDispatch.hpp`, see the Adding Types protocol). What every
-`tests/engine/test_dtype_rules.py` checks the result dtype of every pair of real dtypes for
-`+ - * / @` against these rules (NumPy, with the differences above written out), independently
-of the promotion resolver. What every
-operation does on every pair, view and storage mode is enumerated against NumPy by the
-operation atlas (`tests/atlas/`, report in `review/atlas/ATLAS.md`); its CI test fails on any
-wrong result or regression. (The hand-maintained support matrix it replaced is removed.)

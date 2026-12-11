@@ -13,9 +13,12 @@ Show the progress bar of long calls: one line on stderr, rewritten in place.
 
 Any operation that runs longer than 5 seconds shows
 `pycauset eigenvalues [#########-----------]  44%  1 min 05 s spent, ~1 min 21 s left`:
-the operation's name, a bar, the share done, the time spent and the time left, twice a
-second, erased when it ends (Storage and Memory, "Long calls"). On by default. Ctrl-C stops
-long calls either way (one LAPACK routine when it ends, with a notice at once).
+the operation's name (and its stage: `save: computing a lazy result`, `save: writing`), a
+bar, the share done (never going back within a stage), the time spent and the time left
+(`estimating time left...` until there is an estimate, `time left unknown` where there will
+be none), twice a second, erased when it ends (Storage and Memory, "Long calls"). On by
+default. Ctrl-C stops long calls either way (one LAPACK routine when it ends, with a notice at
+once; the line is not drawn after it).
 
 ## Parameters
 

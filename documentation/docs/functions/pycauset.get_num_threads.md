@@ -1,28 +1,27 @@
 # pycauset.get_num_threads
 
-Gets the current number of threads used for parallel operations.
-
-## Syntax
-
 ```python
-n = pycauset.get_num_threads()
+pycauset.get_num_threads()
 ```
+
+The number of threads of PyCauset's thread pool: the count `set_num_threads` sets.
 
 ## Returns
 
-| Type | Description |
-| :--- | :--- |
-| `int` | The current number of threads. |
+* **int**: The current count. Until `set_num_threads` is called: `OPENBLAS_NUM_THREADS` or
+  `OMP_NUM_THREADS` when set, otherwise the CPUs this process may run on (its affinity mask, not
+  the host's count). OpenBLAS's own count can be lower: at most the physical cores (see
+  `set_num_threads`).
 
-## Description
-
-Returns the number of threads currently configured for the global thread pool. If `set_num_threads` has not been called, this returns the default value (usually the number of hardware threads).
-
-## Example
+## Examples
 
 ```python
-import pycauset
+import pycauset as pc
 
-n = pycauset.get_num_threads()
-print(f"PyCauset is using {n} threads.")
+n = pc.get_num_threads()
+assert n >= 1
 ```
+
+## See also
+
+* [[docs/functions/pycauset.set_num_threads.md|pycauset.set_num_threads]]: change it

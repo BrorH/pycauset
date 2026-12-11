@@ -25,6 +25,8 @@ A vector from 1-D data (NumPy's 1-D `np.array`).
 ## Raises
 
 * **TypeError**: 2-D or scalar input, an unknown dtype, or `dtype` / placement with a vector as input.
+* **ValueError**: A `storage` other than "ram" / "disk".
+* **OverflowError**: A Python int beyond 64 bits (NumPy's message).
 
 ## Examples
 

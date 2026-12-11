@@ -1,6 +1,6 @@
 # Protocol: Adding or Changing an Operation
 
-**Status:** authoritative (2026 review, Phase N). Supersedes the device-chain protocol
+**Status:** authoritative. Supersedes the device-chain protocol
 (`ComputeDevice` → `AutoSolver` → CUDA checklists) and the property-driven dispatch it
 described. GPU work is on hold; see `experimental/cuda/README.md`.
 
@@ -41,7 +41,9 @@ function; no kernel reads element by element.
 
 - What NumPy returns for the same logical arrays: values, result dtype, and where it raises.
   PyCauset matches NumPy unless a documented PyCauset rule says otherwise (bit operands
-  counting: `bool + bool` is int8, `bool @ bool` int32; integer matmul raising on overflow); such rules live in
+  counting: `bool + bool` is int8, `bool @ bool` an integer count, `C @ C` of a causal matrix
+  int8 / int16 / int32 by its size; integer results widening by their value bounds instead of
+  wrapping, `OverflowError` only past 64 bits); such rules live in
   [[internals/DType System|DType System]].
 - The result dtype comes from `promotion::resolve` (`core/PromotionResolver`). If the op
   needs a new rule, add it there, not in the op.
@@ -102,9 +104,10 @@ there is no element-by-element path; a contract violation there is a `std::logic
   complex<float>, complex<double> whose contract is "plain dense in the LAPACK dtype"
   (`compute/cpu/CpuLinalg.cpp` is the pattern: `?syevd`/`?heevd`, `?geev`, `?potrf`,
   `?geqrf`; the LU is `LuFactor.hpp`). Single precision stays single precision, as in NumPy.
-- Integer arithmetic: element-wise `+ - *` between arrays does not wrap (the value-bounds dtype,
-  `math/ValueBounds.hpp`; DType System §5.1); reductions that change magnitude (matmul)
-  raise `OverflowError` on overflow of the result dtype (DType System).
+- Integer arithmetic: element-wise `+ - *` and products (`@`, `dot`) do not wrap: when a result
+  could leave NumPy's dtype (judged from the operands' value bounds, `math/ValueBounds.hpp`;
+  DType System §5.1) it gets the smallest wider integer dtype that holds it, and past 64 bits
+  `OverflowError`.
 - Determinism: parallel reductions sum fixed blocks in a fixed order (see `block_sum` in
   CpuSolver.cpp), so results do not depend on the thread count.
 - Long calls (Ctrl-C and the progress line; `core/LongRun.hpp`, guide: Storage and Memory,

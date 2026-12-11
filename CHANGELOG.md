@@ -1,10 +1,12 @@
 # Changelog
 
 All notable changes to PyCauset are documented in this file. The project follows
-[Semantic Versioning](https://semver.org/). The documentation's **"Release 1 (R1)"**
-milestone corresponds to **v0.6.1**.
+[Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 were tagged on
+2026-09-03 without release notes; the changes since 0.6.1 are listed here together.
 
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
@@ -12,11 +14,20 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of
   largest magnitude through matrix-vector products only, so the matrix can be larger than RAM
   (the Pauli-Jordan iD over a causal matrix in a file). Without `k`, every eigenpair as before.
+- `pc.pauli_jordan(C, d=..., density=...)` and `CausalSet.pauli_jordan()`: the Pauli-Jordan
+  matrix iD, a lazy complex128 view over the bits of C (2D) or of the links (4D); the
+  eigensolvers take it as it is, with `k` out of core.
+- `pc.array`: a vector for 1-D input, a matrix for 2-D (NumPy's constructor name).
+  `pc.causet(100)` sprinkles like `pc.CausalSet(100)`.
 - `pc.plot(c)`: a causal set's Hasse diagram. A set built from a causal matrix (no coordinates)
-  is drawn in layers.
+  is drawn in layers. The plots are top-level functions (`pc.plot`, `pc.plot_hasse`,
+  `pc.plot_embedding`, `pc.plot_causal_matrix`, `pc.show`).
 - `pc.causet(C)`: a causal set from a causal matrix or a 2-D array of 0 / 1 (as `matrix=`). PyCauset uses the
-  strict relation (x < y): set diagonal entries (x <= x) are dropped with a warning.
+  strict relation (x < y): set diagonal entries (x <= x) are dropped with a warning; an order
+  that is not naturally labelled (a relation below the diagonal) raises `ValueError`.
 - plotly is a dependency (it was the `plot` extra).
+- `pc.set_memory_pool` / `pc.get_memory_pool` (freed result storage kept for reuse) and
+  `pc.set_io_trace` (the trace `pc.last_io_trace` reads; off by default).
 - Booleans print as 1 / 0 (`print(c.C)`), a deliberate difference from NumPy;
   `pc.set_bool_print("blocks")` prints them as a grid of block characters (a heatmap in the
   terminal), `pc.get_bool_print()` reads the setting.
@@ -35,6 +46,19 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   stores the scalar ones in the file and `pc.load` brings them back.
 
 ### Changed
+- `pc.matrix` takes 2-D input only: a 1-D list or array raises `TypeError` (it returned a
+  vector; use `pc.vector` or `pc.array`).
+- `bool` `+`, `-` and `@` count without a warning (the dtype warning on bit operands is gone).
+- float16 and complex32 mixed with a wider float follow NumPy and give the wider type (`float16 M
+  + np.float32(1)` is float32). float32 with float64 stays float32, with its warning.
+- `pc.svd`, `pc.svdvals`, `pc.matrix_rank`, `pc.pinv` and `pc.norm(M, 2)` of a matrix with an
+  infinite element raise `LinAlgError`, as NumPy 2.5 does.
+- `HermitianMatrix.astype(...)` to another complex dtype and `.copy()` of a view keep the packed
+  Hermitian class.
+- Windows: the long scans of large files (matrix-vector products over causal bits, row and
+  column sums, relation counts, chains, layers) read the file with direct reads, ~20 in flight,
+  instead of through its memory mapping (a pass over a 62.5 GB file 27 -> 15 s on an NVMe
+  drive). Linux keeps the mapping.
 - An exact integer matrix product whose values pass one float64 product's exact range (k x
   max|a| x max|b| from 2^53) runs as a few exact float64 products: int64 at n = 1537 takes
   0.27 s (52 s; NumPy 3.4 s).
@@ -54,7 +78,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   `DenseMatrix`); a `HermitianMatrix` / `SkewHermitianMatrix` divided by a real scalar keeps its kind.
 - `bool + bool` and `bool - bool` (int8 counts) are 4x faster (n = 4000 on one thread: 17 -> 4 ms).
 - The Windows binaries are under a fifth of their size (the core library and the extension, 65
-  and 12 MB, are now one module of 13.8 MB) and a clean build takes under half the time: a
+  and 12 MB, are now one module of about 15 MB) and a clean build takes under half the time: a
   parallel loop's scheduler is compiled once, not once per kernel, and the engine is linked into
   the extension with nothing exported but its init function.
 - Element access and iteration at NumPy's speed (no API change): `M[i, j]`, `M[i, j] = x`,
@@ -80,16 +104,17 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   ~1.1 ms).
 - `eigvals_arnoldi` of a symmetric or antisymmetric matrix takes a block Krylov-Schur solver
   (Arnoldi stays for the rest). The lazy closures `k * (C - C.T)` and `k * (C + C.T)` of a causal
-  matrix of 32,768 elements or more multiply 8 vectors in one pass over C's bits, each product
-  bit for bit the single one, so the 10 largest eigenvalues of a 4D Pauli-Jordan matrix take
-  13-14 passes over the file instead of 31. Antisymmetric values are exactly imaginary and come
-  in exact pairs, +i mu first. Every returned value of these solvers is checked with a fresh
+  matrix of 32,768 elements or more multiply 4 vectors in one pass over C's bits, each product
+  bit for bit the single one, so the 10 largest eigenvalues of a 4D Pauli-Jordan matrix of
+  10^6 elements take 15 passes over the file and a final check instead of 31 passes.
+  Antisymmetric values are exactly imaginary and come in exact pairs, +i mu first. Every returned value of these solvers is checked with a fresh
   product, and a value that fails raises RuntimeError. A value near 0 (k above the rank) is
   accepted at the rounding level of a product, `64 eps sqrt(n) |w_1|`: those failed to converge
-  or passed on an estimate before. `m=None` is the default for the solver taken (64 or more for
-  the 8-vector passes); the solver keeps the vectors and their products, 2 n m doubles.
-- `eigvals_arnoldi(a, k, m=None, tol=1e-6)`: the subspace size `m` is optional, default
-  max(2k + 1, 30), chosen by counting matrix-vector products (each one a pass over the file out
+  or passed on an estimate before. `m=None` is the default for the solver taken (max(64, 2k + 16)
+  for the 4-vector passes); the solver keeps the vectors and their products, 2 n m doubles.
+- `eigvals_arnoldi(a, k, m=None, tol=1e-6)`: the subspace size `m` is optional; for one product
+  per pass the default is max(2k + 1, 30) (the 4-vector passes and Arnoldi have their own, in
+  the docstring), chosen by counting matrix-vector products (each one a pass over the file out
   of core) on Pauli-Jordan matrices of 4D causal sets: the top 10 at n = 400,000 take 31
   products where m = 21 took 36; k = 4 takes 31 where m = 9 took 324.
 - Faster small operations and views over causal bits (no API change): the engine's worker
@@ -170,10 +195,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - `pc.matrix` / `pc.vector` from lists containing NumPy scalars take NumPy's dtype
   (`[np.complex64(1j), 2]` lost its imaginary part); `pc.vector([])` is float64.
 - Matrix with scalar follows the matrix rules, with the scalar as an operand of its dtype (a
-  NumPy scalar its own; a Python scalar the matrix's): a NumPy scalar never widens a float
-  matrix (`float16 M + np.float32(1)` is float16, warned; NumPy widens), `int8 M + np.uint64(1)`
-  raises as for two matrices, `int8 M / 1` is float32. `np.float64` / `np.complex128` count as
-  NumPy scalars.
+  NumPy scalar its own; a Python scalar the matrix's): `float32 M + np.float64(1)` stays float32
+  (warned; NumPy widens), `int8 M + np.uint64(1)` is exact in int64 (NumPy: float64), `int8 M / 1`
+  is float64 as in NumPy. `np.float64` / `np.complex128` count as NumPy scalars.
 - Fixed: element-wise ops of a structured matrix with a 1x1 operand (`Diagonal(3) +
   Diagonal(1)`) dropped broadcast values; `I @ X` rounded int64 / uint64 values above 2**53.
 - `to_numpy(x, copy=False)` raises (every export is a copy); `np.asarray(block_matrix)` works;
@@ -182,7 +206,6 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - `pc.save`: staging files are unique (two concurrent saves could swap payloads), the saved
   file is fsynced, and saved derived values are only brought back by the same build.
   `load_npy` memory-maps the file.
-- plotly is an optional extra (`pip install "pycauset[plot]"`), needed only by `pycauset.vis`.
 - `pc.TriangularMatrix(4.0)` and other float sizes raise (as NumPy); `debug_mode` no longer
   logs allocations.
 - Faster on structured, transposed, windowed and bool matrices (no API change): whole-matrix
@@ -193,7 +216,8 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   matrices.
 - Faster linear algebra (no API change): solve / invert / det 1.6-1.8x NumPy's speed,
   cholesky 2.4x, svd 1.3x (was 0.5-0.7x). `svd(compute_uv=False)` and `svdvals` compute
-  only the values. `OPENBLAS_THREAD_TIMEOUT` default 4 -> 18.
+  only the values. `import pycauset` sets `OPENBLAS_THREAD_TIMEOUT=18` unless it is already set
+  (OpenBLAS's threads wait about 0.1 ms for more work; Performance Guide).
 - Indexing follows NumPy's shapes: `M[0, :]`, `M[:, 0]` and paired index arrays
   (`M[[0, 1], [2, 1]]`) return 1-D vectors (were 1 x n / n x 1 matrices).
 - Requires Python 3.10+ and NumPy 2 (the code already needed 3.10; NumPy 2's promotion rules
@@ -208,9 +232,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   are uniform in |x| < min(t, 1 - t) with coordinates (t, x), and the order is Minkowski
   causality (for d > 2 it was a coordinate-wise order on a cube). Coordinates are (t, x) in
   d = 2 too (were lightcone coordinates); `volume()` is the true volume (1/2 in d = 2).
-- Fields and spacetimes other than the Minkowski diamond are parked in
-  `experimental/physics` for R1. Lightweight plots stay (`pc.vis`: `plot_embedding`,
-  `plot_hasse`, `plot_causal_matrix`, `show`); the diamond declares its outline and axes.
+- Fields and spacetimes other than the Minkowski diamond are moved out of the package (to
+  `experimental/physics` in the repository) until a later release. Lightweight plots stay
+  (`pc.plot_embedding`, `pc.plot_hasse`, `pc.plot_causal_matrix`, `pc.show`); the diamond
+  declares its outline and axes.
 - Element-wise `+ - *` of upper triangular matrices return a `TriangularMatrix` (with a
   diagonal exactly when the result can be non-zero there), also with a diagonal or identity
   operand; these were dense results before. Values and dtypes unchanged.
@@ -224,22 +249,20 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   `UnitVector(n, k, dtype=...)` for every dtype.
 - `invert` / `inverse` run in the engine for every dtype, structure and view (NumPy's
   algorithm, no NumPy fallback); the inverse of an upper triangular matrix is a
-  `TriangularMatrix`; singular input raises `RuntimeError`.
+  `TriangularMatrix`; singular input raises `LinAlgError`.
 - `eig`, `eigvals`, `eigh`, `eigvalsh`, `cholesky`, `qr` and `pinv` run in the engine for
   every dtype, structure and view, in NumPy's LAPACK dtype (single precision for
   float16/float32/complex32/complex64 input); no NumPy fallback. `eig`/`eigvals` always return
   complex results (NumPy returns a real array when every eigenvalue happens to be real).
   `eigh`/`eigvalsh`/`cholesky` read the lower triangle, as NumPy; `eigvalsh` no longer
   consults the `is_hermitian` property. `cholesky` of a matrix that is not positive definite
-  raises `ValueError`. `qr` supports `mode='reduced'|'complete'|'r'`; `'raw'` raises.
+  raises `LinAlgError`. `qr` supports `mode='reduced'|'complete'|'r'`; `'raw'` raises.
 - `lu`, `outer`, `cross`, `vecdot`, `norm(x, ord)`, `matrix_rank` and `cond` run in the
   engine for every dtype (`lu` was float32/float64 only; the others were NumPy). `outer`
   takes vectors of any lengths and follows NumPy's multiply dtype (it used to require equal
   lengths); `cross` follows NumPy's dtype (it was float64) and rejects bool.
 - Fixed: `matrix_rank` of a triangular (e.g. causal) matrix counted its non-zero diagonal;
   a strictly triangular matrix of ones now has rank n - 1, not 0.
-- Properties no longer change results anywhere: `eigvalsh` ignores `is_hermitian`, `solve`
-  and `matrix_power` ignore `is_zero`, `norm` ignores `is_zero` / identity.
 - `obj.properties` is removed (the boolean structure flags `is_symmetric`,
   `is_upper_triangular`, `is_zero`, ..., their validation and propagation, and the
   `properties` entry of saved files). Structure is the class (`TriangularMatrix`,
@@ -268,10 +291,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   is `A == A.T`. A combination that does not exist raises `ValueError` saying why.
 - Complex division follows NumPy's algorithm (division by a signed zero gives NumPy's
   infinities). `A.conjugate()` is an alias of `A.conj()`.
-- Results are never cached. `sum`, `trace`, `determinant`, `norm`, eigenvalues and inverses
-  are computed on every call (cached values went stale after `M[i, j] = v`). Properties are
-  metadata only: they never change a result (`is_zero=True` no longer makes `det` 0). Save
-  files no longer have a `cached` section or `.objects/` sidecar.
+- The old result caches are removed (cached values went stale after `M[i, j] = v`, and
+  `is_zero=True` made `det` 0): computed values are kept only as described under Added, and any
+  write discards them. Save files no longer have a `cached` section or `.objects/` sidecar.
 - `~A` follows NumPy for structured matrices (every element is complemented, so the result
   is dense). `AntiSymmetricMatrix` requires a signed dtype.
 - `solve`, `solve_triangular`, `lstsq`, `pinv`, `svd`, `svdvals` and `slogdet` run in the
@@ -298,8 +320,6 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - Vector arithmetic follows the matrix (NumPy) dtype rules: `int8` vector `+ 1` stays `int8`
   (was float64); `v / 2`, `2 - v`, `-v`, `v * w`, `v / w` are supported; integer `dot`
   returns an exact `int`. `2 / A` works for matrices.
-- `import pycauset` sets `OMP_WAIT_POLICY=PASSIVE` and `OPENBLAS_THREAD_TIMEOUT=4` unless
-  already set (thread pools no longer starve each other; see the Performance Guide).
 - Warnings are deduplicated by Python's warnings filter only (no hidden "warn once" state);
   the int32 accumulator notices are removed.
 
@@ -308,7 +328,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   macOS is untested).
 - `MatrixBase.multiply(other)`: an undocumented alias of `@`; use `a @ b` or `a.matmul(b)`.
 - `pc.set_io_streaming_threshold` / `pc.get_io_streaming_threshold`: they changed only what the
-  IO trace *said*; whether an operation runs out of core is the engine's decision (F-100).
+  IO trace *said*; whether an operation runs out of core is the engine's decision.
   `pc.last_io_trace()` now reports facts: operand shape/dtype/storage, the kernels the engine
   ran, and `streamed`. The keys `route`, `reason`, `tile_shape`, `queue_depth`, `events` and
   `storage` are gone with the Python planner that produced them.
@@ -388,7 +408,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   that uses BLAS (`solve`, a dense `A @ B`, ...) left that call waiting forever, and the
   interpreter did not exit while a daemon thread was in one: OpenBLAS stops its worker threads
   before a fork and at exit. A fork and the exit now wait for the BLAS call in progress.
-- Linux / macOS: a killed process left its temporary backing files (`*.pycauset-tmp`, tens of GB
+- Linux: a killed process left its temporary backing files (`*.pycauset-tmp`, tens of GB
   for a large causal set) in the backing directory. A temporary file's name is removed once it is
   mapped, so its space comes back when the process ends, however it ends.
 - `eigvals_arnoldi` of the zero matrix returns zeros (it raised "TridiagEigen: eigen
@@ -409,7 +429,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   with 256 or more such paths.
 - `pycauset.sum` returns `int` for integer/bool inputs (exact), `float` for real, `complex` for
   complex (was always `complex`).
-- Many silent wrong results (review/FINDINGS.md F-001 ... F-058), among them: integer scalar
+- Many silent wrong results, among them: integer scalar
   multiplication, `C + C.T` dropping the lower triangle, views ignored by `.get`, writes and
   several kernels, int64 precision in matvec and element-wise ops, false links in
   `CausalSet.links()`.

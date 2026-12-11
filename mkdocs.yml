@@ -151,14 +151,15 @@ nav:
         - docs/classes/vector/pycauset.UnitVector.md
       - Core:
         - docs/classes/core/index.md
-        - docs/classes/core/pycauset.PersistentObject.md
         - docs/classes/core/pycauset.AccessPattern.md
         - docs/classes/core/pycauset.MemoryHint.md
         - docs/classes/core/pycauset.StaleThunkError.md
+        - docs/classes/core/pycauset.PyCausetWarning.md
     - Functions:
       - docs/functions/index.md
       - docs/functions/pycauset.I.md
       - docs/functions/pycauset.antisymmetric.md
+      - docs/functions/pycauset.array.md
       - docs/functions/pycauset.asarray.md
       - docs/functions/pycauset.bitwise_and.md
       - docs/functions/pycauset.bitwise_nand.md
@@ -179,6 +180,7 @@ nav:
       - docs/functions/pycauset.cross.md
       - docs/functions/pycauset.det.md
       - docs/functions/pycauset.determinant.md
+      - docs/functions/pycauset.diag.md
       - docs/functions/pycauset.diagonal.md
       - docs/functions/pycauset.add.md
       - docs/functions/pycauset.divide.md
@@ -193,6 +195,7 @@ nav:
       - docs/functions/pycauset.eigvals_skew.md
       - docs/functions/pycauset.eigvalsh.md
       - docs/functions/pycauset.empty.md
+      - docs/functions/pycauset.get_bool_print.md
       - docs/functions/pycauset.get_memory_pool.md
       - docs/functions/pycauset.get_memory_reserve.md
       - docs/functions/pycauset.get_memory_threshold.md
@@ -216,6 +219,7 @@ nav:
       - docs/functions/pycauset.ones.md
       - docs/functions/pycauset.outer.md
       - docs/functions/pycauset.pinv.md
+      - docs/functions/pycauset.plot.md
       - docs/functions/pycauset.plot_causal_matrix.md
       - docs/functions/pycauset.plot_embedding.md
       - docs/functions/pycauset.plot_hasse.md
@@ -225,6 +229,7 @@ nav:
       - docs/functions/pycauset.save_npy.md
       - docs/functions/pycauset.save_npz.md
       - docs/functions/pycauset.set_backing_dir.md
+      - docs/functions/pycauset.set_bool_print.md
       - docs/functions/pycauset.set_export_max_bytes.md
       - docs/functions/pycauset.set_io_trace.md
       - docs/functions/pycauset.set_memory_pool.md

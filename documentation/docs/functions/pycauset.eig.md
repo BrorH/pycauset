@@ -11,9 +11,11 @@ pycauset.eig(a, *, k=None, m=None, tol=None)
 
 The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
-Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
-float64, float16 / float32 in single precision, complex_float16 / complex_float32 in
-complex64, complex128 as is. LAPACK `?geev`. Single-precision input is solved in single
+Every dtype, structure and view, computed with integers and bool in
+float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
+eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
+Single-precision input is solved in single
 precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
 float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
 there, 4e-6 here). For those digits convert first: `pc.eig(a.astype("float64"))`
@@ -32,12 +34,17 @@ its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with 
 where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
 Arnoldi can return a slightly smaller one in place of a larger.
 
-Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
-one product per pass (every matrix but the large causal closures, which take 4) an
-eigenvalue repeated exactly among the k largest comes back once and the next distinct value
-follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
-in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
-a value that was never found: for such spectra use the full decomposition (no `k`).
+**Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
+error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
+pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
+eigenvalue repeated exactly among the k largest can come back once, and the next distinct
+value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
+266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
+96.04, -96.04, -96.04). Every returned pair is a true
+eigenpair; what is missing cannot be detected from them. Symmetric structures do this
+(lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
+For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
+resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 
@@ -50,13 +57,13 @@ rounding level of the largest one instead.
 
 ## Returns
 
-* **tuple**: `(w, v)`: `w` the complex eigenvalues (complex64 or complex128) in LAPACK's order, `v` a complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by descending magnitude, `v` n x k (complex128).
+* **tuple**: `(w, v)`: `w` the eigenvalues, always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order, `v` a complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by descending magnitude, `v` n x k (complex128).
 
 ## Raises
 
-* **numpy.linalg.LinAlgError**: Not square.
-* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh, eigvalsh), or the eigenvectors of a triangular matrix (eig).
-* **TypeError**: With `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
+* **numpy.linalg.LinAlgError**: Not square, or an element is inf or nan (without `k`).
+* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), or a triangular matrix (its eigenvectors are not computed with `k`).
+* **TypeError**: `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
 * **RuntimeError**: With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
 ## Examples

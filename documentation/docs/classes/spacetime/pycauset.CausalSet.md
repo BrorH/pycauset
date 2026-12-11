@@ -1,19 +1,21 @@
 # pycauset.CausalSet
 
-```py
-class CausalSet(n=None, density=None, spacetime=None, seed=None, matrix=None, validate=True)
+```python
+class pycauset.CausalSet(n=None, density=None, spacetime=None, seed=None, matrix=None, validate=True)
 ```
 
 The `CausalSet` class represents a causal set, a discrete partial order. It is the primary object of PyCauset: a `TriangularMatrix` of dtype `bool` (the causal relations, one bit each) plus provenance (the spacetime and seed it was sprinkled from). Elements are labelled by time, so the matrix is strictly upper triangular.
+[[docs/functions/pycauset.causet.md|pycauset.causet]] builds the same object (its arguments after
+`n` are keyword-only).
 
 ## Parameters
 
-*   **n** (*int, optional*): The number of elements to sprinkle. Either `n` or `density` is required, unless `matrix` is given.
+*   **n** (*int or causal matrix, optional*): The number of elements to sprinkle. Either `n` or `density` is required, unless a matrix is given. A causal matrix as the first argument is the same as `matrix=` (`CausalSet(C)`, `pc.causet(C)`).
 *   **density** (*float, optional*): The sprinkling density; `n` is drawn as `Poisson(density × volume)`.
 *   **spacetime** (*[[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], optional*): the region to sprinkle into. Defaults to the 2D diamond.
 *   **seed** (*int | str, optional*): The random seed: an integer in `[0, 2**64)` (NumPy integers too) or a string. Defaults to a random seed. A float or a bool raises `TypeError`.
-*   **matrix** (*PyCauset matrix of dtype bool, optional*): A pre-existing order (`True` is related), normally a causal matrix (`pc.causal_matrix(data)` makes one; `load()` passes one). If provided, sprinkling is skipped and its size is the set's. A matrix of another dtype raises `TypeError` (its values would be counted as relations: `pc.causal_matrix(M)` takes its non-zeros), and so does anything that is not a PyCauset matrix. `density` does not apply (`ValueError`); a `seed` needs the `spacetime` the matrix was sprinkled into (`ValueError` alone).
-*   **validate** (*bool*): When `True` (default), a supplied `matrix` is validated as a strict partial order (O(n³) bit operations); given with a `spacetime` and a `seed`, it must be their sprinkle instead (`ValueError` otherwise: `coordinates()` would contradict the order), an O(n²) compare. `False` trusts it.
+*   **matrix** (*square matrix or 2-D array of 0 / 1, optional*): A pre-existing order instead of a sprinkle: a PyCauset matrix of any dtype, a NumPy array or nested lists, 1 where element `i` precedes element `j`. It must be naturally labelled: relations above the diagonal only (relabelling comes in a later release); relations below the diagonal raise `ValueError`, also with `validate=False`. PyCauset uses the strict relation (x ≺ y): set diagonal entries (the reflexive x ⪯ x) are dropped with a `PyCausetWarning`. Values other than 0 and 1 raise `ValueError` (`pc.causal_matrix(M)` takes the non-zeros as relations); a non-square matrix raises `ValueError`, data that is not 2-D `TypeError`. The set's causal matrix is a bool `TriangularMatrix`: a strictly upper triangular bool `TriangularMatrix` is used as it is (`c.C` is that object), anything else is converted. Its size is the set's; `density` does not apply (`ValueError`); a `seed` needs the `spacetime` the matrix was sprinkled into (`ValueError` alone).
+*   **validate** (*bool*): When `True` (default), a supplied `matrix` is validated as a strict partial order (O(n³) bit operations); given with a `spacetime` and a `seed`, it must be their sprinkle instead (`ValueError` otherwise: `coordinates()` would contradict the order), an O(n²) compare. `False` trusts it: on a matrix that is not an order the results are not defined (`longest_chain` and `layers` assume transitivity, and `longest_chain` can return a chain that `is_chain` rejects; `links` raises `ValueError`).
 
 A `CausalSet` is not itself a matrix: pass `c.C` to the matrix functions (`pc.eigvalsh(c)` raises
 `TypeError` saying so).
@@ -32,6 +34,13 @@ def causal_matrix(self) -> TriangularMatrix (bool)
 ```
 
 The causal matrix (`C[i, j] == 1` iff `i ≺ j`). `C` is an alias.
+
+Writing into it (`c.C[0, 5] = False`) makes the set another order. A write below the diagonal
+raises `ValueError` (the matrix stays strictly upper triangular), and `validate()` checks that the
+order is still transitive. A sprinkled set written to is no longer its sprinkle: from then on
+`seed` is `None`, the repr shows no seed, and `coordinates()` raises `ValueError` (the sprinkle's
+coordinates would contradict the order), as do `plot_embedding` and `plot_hasse`;
+`plot_causal_matrix` still works. A pickled or copied set (`copy.deepcopy`) keeps this.
 
 ### n / N
 
@@ -60,7 +69,7 @@ def spacetime(self) -> MinkowskiDiamond
 
 The spacetime used for sprinkling.
 
-A causal set built from a matrix alone (`pc.causet(matrix=M)`, `CausalSet(n, matrix=M)`, `pc.synthetic`) was not sprinkled, but these two still answer: `spacetime` is the one given or the default 2D diamond (`MinkowskiDiamond(2)`, also in the repr), and `density` is `n` divided by that region's volume. Neither says anything about the order; only `seed` (`None`) shows that nothing was sprinkled.
+A causal set built from a matrix alone (`pc.causet(C)`, `CausalSet(matrix=M)`, `pc.synthetic`) was not sprinkled, but these two still answer: `spacetime` is the one given or the default 2D diamond (`MinkowskiDiamond(2)`), and `density` is `n` divided by that region's volume. Neither says anything about the order; the repr, which names no spacetime for such a set (`<CausalSet n=8>`), shows that nothing was sprinkled.
 
 ### seed
 
@@ -69,7 +78,7 @@ A causal set built from a matrix alone (`pc.causet(matrix=M)`, `CausalSet(n, mat
 def seed(self) -> int | None
 ```
 
-The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. For a random synthetic order (`pc.synthetic.transitive_percolation`, `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again; `save` / `load` keep it while the matrix is unwritten. `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
+The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `pc.causet(n=c.n, spacetime=c.spacetime, seed=c.seed)` makes the same set again. For a random synthetic order (`pc.synthetic.transitive_percolation`, `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again; `save` / `load` keep it while the matrix is unwritten. `None` for a set built from a matrix alone, for the other synthetic orders, and once the causal matrix has been written to (see `causal_matrix`). The repr shows it.
 
 ## Methods
 
@@ -87,12 +96,13 @@ Validates that the order is a strict partial order (reflexive-free, antisymmetri
 def coordinates(self, indices=None, force=False) -> np.ndarray
 ```
 
-Returns the spacetime coordinates of the elements, `(n, d)`, regenerated from `(spacetime, seed)` (the sprinkle's RNG stream) and time-labelled like the matrix; with `indices`, those elements' rows, `(len(indices), d)` (`(0, d)` for none). Indices follow the element rules below (integers, negative from the end; `TypeError` for a float or a bool, `IndexError` out of range). Raises `ValueError` above 100,000 elements unless `force=True`.
+Returns the spacetime coordinates of the elements, `(n, d)`, regenerated from `(spacetime, seed)` (the sprinkle's RNG stream) and time-labelled like the matrix; with `indices`, those elements' rows, `(len(indices), d)` (`(0, d)` for none). Indices follow the element rules below (integers, negative from the end; `TypeError` for a float or a bool, `IndexError` out of range). Without `indices`, it raises `ValueError` above 100,000 elements unless `force=True`; with `indices` there is no limit.
 
-A causal set built from a matrix (`CausalSet(n, matrix=M)`, `pc.synthetic`) without both a `spacetime` and a `seed` has no coordinates:
-there is no sprinkling to regenerate them from, so this raises `ValueError` (and so do
-`plot_embedding` and `plot_hasse`; `plot_causal_matrix` works). A loaded causal set keeps what it
-had when saved.
+A causal set built from a matrix (`pc.causet(C)`, `CausalSet(matrix=M)`, `pc.synthetic`) without both a `spacetime` and a `seed` has no coordinates:
+there is no sprinkling to regenerate them from, so this raises `ValueError` (and so does
+`plot_embedding`; `plot_hasse` draws such a set in layers, and `plot_causal_matrix` works). So
+does a sprinkled set whose causal matrix was written to (see `causal_matrix`). A loaded causal
+set keeps what it had when saved.
 
 ### pauli_jordan
 
@@ -102,7 +112,7 @@ def pauli_jordan(self, d=None, density=None) -> AntiSymmetricMatrix
 
 The Pauli-Jordan matrix iΔ of this set: `0.5j * (C - C.T)` in 2D, `1j * a * (L - L.T)` with
 `a = sqrt(density) / (2 pi sqrt(6))` in 4D, a lazy complex128 view over the bits. `d` defaults to
-the spacetime's dimension, `density` to the set's. The same as
+the spacetime's dimension, `density` to the set's; a `d` other than 2 or 4 raises `ValueError`. The same as
 [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]; the
 [[guides/Pauli-Jordan|Pauli-Jordan]] guide shows its spectrum.
 
@@ -116,9 +126,7 @@ The link (Hasse) matrix, the transitive reduction `L = C & ~(C @ C > 0)`: a bool
 [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]] (packed bits, as the causal
 matrix itself), `L[i, j]` is `True` when `j` covers `i`. Use it like any PyCauset matrix
 (`L.sum()` counts the links, `L.sum(axis=1)` each element's links to its future);
-`pc.to_numpy(L)` gives a NumPy array. Needs the causal matrix in time order (a strictly upper
-triangular `TriangularMatrix` of dtype bool): a set built from another bool matrix (a dense one,
-or an order in another labelling) raises `TypeError`.
+`pc.to_numpy(L)` gives a NumPy array.
 
 Computed on the bits without forming `C @ C`, which needs a transitive order: raises
 `ValueError` for a matrix that is not (passed with `validate=False`, or changed by writes into
@@ -131,8 +139,9 @@ def past(self, x) -> np.ndarray
 def future(self, x) -> np.ndarray
 ```
 
-Indices `i` with `i ≺ x` (`past`) or `x ≺ i` (`future`). O(n), like `layers` and
-`longest_chain`: not subject to `set_export_max_bytes`.
+Indices `i` with `i ≺ x` (`past`) or `x ≺ i` (`future`), read from one column or row of the
+causal matrix. Their results, like those of `layers` and `longest_chain`, are O(n) in size, so
+they are not subject to `set_export_max_bytes`.
 
 ### interval
 
@@ -163,8 +172,7 @@ def longest_chain(self) -> np.ndarray
 
 A longest causal chain (indices, in order); its length is the poset's height. Of several, the
 one ending at the first element (by index) of the largest rank, each step back taking the first
-predecessor one rank below. Any labelling of the order (a matrix you pass need not be
-time-labelled); computed on the bits, on every core for a causal matrix.
+predecessor one rank below. Computed on the bits, on every core.
 
 ### layers
 
@@ -173,8 +181,7 @@ def layers(self) -> list[np.ndarray]
 ```
 
 Ranked layering: `layers[k]` holds the elements whose longest past-chain has length `k+1`
-(sorted). Any labelling of the order; raises `ValueError` if the matrix has a cycle (a matrix
-passed with `validate=False`).
+(sorted).
 
 ### relation_fraction
 
@@ -215,6 +222,17 @@ def plot_causal_matrix(self, **kwargs)
 ```
 
 The plots of [[docs/pycauset.vis/index.md|pycauset.vis]] for this causal set (Plotly figures; plotly is installed with PyCauset).
+`plot_embedding` needs coordinates (see `coordinates`). `plot_hasse` places the elements at their
+coordinates, or, for a set built from a matrix alone, in layers (each element at the height of the
+longest chain ending at it). `plot_causal_matrix` works for every set.
+
+## Printing, length and copies
+
+`len(c)` is `c.n`. `repr(c)` is a summary line (`<CausalSet n=500 spacetime=MinkowskiDiamond(dimension=2) seed=42>`);
+`str(c)` (and `print(c)`) adds the causal matrix, printed as bool matrices print: 1 and 0, or a
+grid of blocks after `pc.set_bool_print("blocks")`
+([[docs/functions/pycauset.set_bool_print.md|pycauset.set_bool_print]]).
+Causal sets can be pickled and copied (`copy.deepcopy`).
 
 ## NumPy
 

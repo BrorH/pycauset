@@ -20,12 +20,14 @@ laziness only changes speed and memory.
 
 `0.5 * (C - C.T)` (the Pauli-Jordan function of a 2D causal set) is a float64
 `AntiSymmetricMatrix` that keeps only `C`'s bits: 1/64 of the memory of the packed float64
-result, and its products with a real vector (so `eigvals_arnoldi`) read the bits. (`eigvals_skew` and
+result, and its products with a real vector (so `eigvals_arnoldi` and `eig(D, k=...)`) read the bits. (`eigvals_skew` and
 `eig_skew` solve the full dense problem with LAPACK, which needs the n x n matrix in memory.)
 The Pauli-Jordan operator `i a (C - C.T)` (`0.5j * (C - C.T)` in 2D) is a complex128
 `AntiSymmetricMatrix` over `C`'s bits too (at n = 2,000: 0.26 MB, where the packed complex
 result is 32 MB); its matrix-vector products use the bit kernel, one pass for a real vector, two
-for a complex one. `eigvalsh` writes the dense Hermitian matrix out (LAPACK needs it).
+for a complex one. `eigvalsh` and `eigh` without `k` write the dense Hermitian matrix out
+(LAPACK needs it); with `k` (`pc.eigvalsh(iD, k=10)`, the k eigenvalues of largest magnitude)
+they read the bits through products only ([[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]).
 Other scalar operations on `C + C.T` / `C - C.T` (`(C + C.T) + 1`) are computed into the packed
 symmetric / antisymmetric result, the same class as computing `C - C.T` first. A complex multiple of a real symmetric or antisymmetric matrix keeps its
 structure (it is complex symmetric / antisymmetric).
@@ -46,8 +48,9 @@ is computed, as the result is not triangular.
 (`49 / 49` would be `0.9999999999999999`), and division must give NumPy's values.
 
 Chains fold: `2 * (3 * A)` stores one factor, 6. Products of a causal matrix `C`, `C.T`,
-`C +- C.T` and their real multiples with a vector read the bits directly, so iterative
-eigensolvers (`eigvals_arnoldi`) never build the full matrix. A float32 or complex vector takes
+`C +- C.T` and their real multiples with a vector read the bits directly, so the iterative
+eigensolvers (`eigvals_arnoldi`, and `eigh`, `eigvalsh`, `eig`, `eigvals` with `k`) never build
+the full matrix. A float32 or complex vector takes
 two float64 passes over the bits (its real and imaginary parts), rounded once to the result
 dtype; a float32 vector with a factor that float32 does not hold (`0.1 * C`) rounds the matrix to
 float32 first, which writes it out.

@@ -12,7 +12,8 @@ pycauset.svd(a, full_matrices=True, compute_uv=True)
 The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
 
 Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is.
 
 ## Parameters
 

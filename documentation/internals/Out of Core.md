@@ -22,7 +22,7 @@ kernels that scan a causal matrix front to back read it with explicit reads inst
 ## Explicit reads
 
 Reading a file through its mapping stops at ~2 GB/s on the maintainer's NVMe (Samsung 970 EVO),
-whatever the prefetch shape (session 13), while the drive delivers ~3.45 GB/s to direct reads of
+whatever the prefetch shape, while the drive delivers ~3.45 GB/s to direct reads of
 4 MB with about 20 in flight (`benchmarks/disk_read_probe.py`: 3.47-3.51 GB/s with 20 readers on
 one overlapped handle; 32 readers 3.1, 64 readers 2.0). So the kernels that scan large storage
 front to back, the bit row pass (`C @ v`, `v @ C`, row and column sums, the Pauli-Jordan
@@ -155,8 +155,10 @@ after each piece; pieces of a chunk double while under 10 ms, so items of very d
 stay interruptible) and `long_run_check_interrupt` (other loops, the LU's recursion, the panels
 of large ?gemm / ?trsm / ?trmm calls) throw `pycauset::interrupted` once the flag is up; a
 pool worker leaves its chunk at its next piece once the loop has failed; ParallelFor's calling
-thread keeps checking while it waits for the workers. One LAPACK routine (?heevd, ?geev, ?gesdd,
-?geqrf / ?orgqr, ?gelsd, ?potrf) runs to its end; the notice says so. **Progress.** Loops report
+thread keeps checking while it waits for the workers. One LAPACK routine (?syevd / ?heevd,
+?geev, ?gesdd, ?geqrf / ?orgqr, ?gelsd, ?potrf) runs to its end; the notice says so, with its
+estimated time left. (`compute_k`'s one ?trtri, n <= 16,384, also runs to its end; it declares
+no estimate, so the notice is the plain one.) **Progress.** Loops report
 their share of items done to the operation (ParallelFor, panels); a blocking BLAS / LAPACK call
 declares its estimate (`core::begin_blocking_step`, from `cpu::estimate_seconds`: the call's work
 over the machine's matrix-product rate times a factor per kind, learned from each call). From 5 s
@@ -169,7 +171,7 @@ polls and reports. A blocking step of a second or more outside one starts one
 ## Hints
 
 Callers can declare an access pattern (`pycauset.MemoryHint`, `matrix.hint(h)`); the
-block-matrix layer prefetches and drops leaves. No kernel issues a `MemoryHint`. On the mapped route a
+block-matrix layer prefetches leaves and drops intermediate products (leaves stay resident). No kernel issues a `MemoryHint`. On the mapped route a
 `RangeReader` asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
 half are read): the bit row pass, the relation count and the chain-rank walk.
 

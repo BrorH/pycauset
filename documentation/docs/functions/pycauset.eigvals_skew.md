@@ -21,6 +21,8 @@ largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
 whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
 and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
 matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
+For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
+values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
 
 ## Parameters
 

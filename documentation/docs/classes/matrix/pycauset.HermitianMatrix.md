@@ -13,10 +13,9 @@ A complex `SymmetricMatrix` (`A == A.T`) is a different structure. In causal set
 `i` times the Pauli–Jordan operator is Hermitian.
 
 Writing a diagonal element with a non-zero imaginary part raises `ValueError`. `A.T` is
-`A.conj()` and `A.H` is `A` (both O(1) views). A write into a scaled view (`V = -2.0 * H`)
-first stores the view's values; where one of them is not Hermitian (an `inf` on the diagonal
-times a real factor is NumPy's complex product, `-inf + nan j`), the write raises `ValueError`
-and the view is left unchanged.
+`A.conj()` and `A.H` is `A` (both O(1) views). The diagonal stays real under every real factor:
+with `H[0, 0] = inf`, `(-2.0 * H)[0, 0]` reads `-inf + 0j` where NumPy's complex product gives
+`-inf + nan j` ([[guides/Differences from NumPy|Differences from NumPy]]).
 
 ## Results that stay Hermitian
 
@@ -28,9 +27,10 @@ element-wise product `S1 * S2` of two `SkewHermitianMatrix`, while `S1 ± S2` an
 element-wise product with a `DiagonalMatrix` is a `DiagonalMatrix`. Mixed dtypes and other
 operands give a `DenseMatrix` with the same values.
 
-`H.astype(dtype)` to `complex_float32` or `complex_float64`, `.copy()` and `pc.materialize` keep
-the class, of a view too (`H.conj()`, `2 * H`, `-H`, `S.T` of a skew-Hermitian `S`); a view that
-is not Hermitian (`1j * H`) gives a `DenseMatrix` with the same values.
+`H.astype(dtype)` to a complex dtype, `.copy()` and `pc.materialize` keep the class, of a view
+too (`H.conj()`, `2 * H`, `-H`, `S.T` of a skew-Hermitian `S`); a view that is not Hermitian
+(`1j * H`) gives a `DenseMatrix` with the same values. `H.astype` to a real dtype (NumPy's values: the
+real part, or `x != 0` for `bool`) is a [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]].
 
 ## Methods
 

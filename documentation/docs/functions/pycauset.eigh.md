@@ -13,7 +13,8 @@ The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix
 
 Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is. LAPACK `?syevd` /
 `?heevd`. The result is kept with the matrix (a derived value) until it changes.
 
 **Top-k (`k`).** `pc.eigh(a, k=10)` returns only the 10 eigenpairs of largest magnitude, by
@@ -35,12 +36,17 @@ times that with vectors). Where k is large for n (from about max(20, n / 90) for
 matrix, n^2 / 12,500 for a causal closure, up to n = 8192) the dense solve is faster and is
 taken; its values agree with `eigvalsh(a, k=k)`'s to rounding (bit for bit otherwise).
 
-Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
-one product per pass (every matrix but the large causal closures, which take 4) an
-eigenvalue repeated exactly among the k largest comes back once and the next distinct value
-follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
-in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
-a value that was never found: for such spectra use the full decomposition (no `k`).
+**Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
+error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
+pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
+eigenvalue repeated exactly among the k largest can come back once, and the next distinct
+value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
+266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
+96.04, -96.04, -96.04). Every returned pair is a true
+eigenpair; what is missing cannot be detected from them. Symmetric structures do this
+(lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
+For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
+resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 
@@ -58,8 +64,8 @@ rounding level of the largest one instead.
 ## Raises
 
 * **numpy.linalg.LinAlgError**: Not square.
-* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh, eigvalsh), or the eigenvectors of a triangular matrix (eig).
-* **TypeError**: With `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
+* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), or a matrix that is not exactly symmetric (the top-k solver reads both triangles).
+* **TypeError**: `m` or `tol` without `k`; with `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
 * **RuntimeError**: With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
 ## Examples

@@ -85,6 +85,10 @@ def vector(
     ------
     TypeError
         2-D or scalar input, an unknown dtype, or `dtype` / placement with a vector as input.
+    ValueError
+        A `storage` other than "ram" / "disk".
+    OverflowError
+        A Python int beyond 64 bits (NumPy's message).
 
     Examples
     --------
@@ -172,6 +176,10 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
         Scalar, 1-D or 3-D input, a vector, a grid mixing matrices and numbers, a grid of NumPy
         arrays (make each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with
         a matrix or a block grid as input.
+    ValueError
+        Rows of different lengths, or a `storage` other than "ram" / "disk".
+    OverflowError
+        A Python int beyond 64 bits (NumPy's message).
 
     Examples
     --------
@@ -230,6 +238,10 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         Scalar or 3-D input, a grid mixing matrices and numbers, a grid of NumPy arrays (make
         each block a PyCauset matrix), an unknown dtype, or `dtype` / placement with a matrix or a
         block grid as input.
+    ValueError
+        Rows of different lengths, or a `storage` other than "ram" / "disk".
+    OverflowError
+        A Python int beyond 64 bits (NumPy's message).
 
     Examples
     --------
@@ -554,9 +566,11 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
     Raises
     ------
     TypeError
-        `seed` with data or with `populate=False`, or a seed not an integer or a string.
+        `seed` with data or with `populate=False`, a seed not an integer or a string, or a size
+        that is not an integer.
     ValueError
-        An integer seed outside 0 .. 2**64 - 1.
+        An integer seed outside 0 .. 2**64 - 1, a negative size, or data that is not a square
+        2-D array.
 
     Examples
     --------
@@ -607,11 +621,13 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     Parameters
     ----------
     c : CausalSet or causal matrix
-        The causal set, or its causal matrix (a bool `TriangularMatrix`, time-ordered).
+        The causal set, or its causal matrix: a strictly upper triangular bool `TriangularMatrix`
+        (time-ordered), as `c.C` and `pc.causal_matrix(data)` give.
     d : int, optional
         The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
     density : float, optional
-        ρ for d = 4. Default: the set's `density`; required for a bare matrix in 4D.
+        ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a
+        bare matrix and for a set built from a matrix (it has no density of its own).
 
     Returns
     -------
@@ -621,23 +637,33 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
     Raises
     ------
+    TypeError
+        `c` is neither a CausalSet nor a causal matrix (a dense or float matrix, a transposed or
+        diagonal triangle, a NumPy array), or `density` is not a real number.
     ValueError
-        For another dimension (the massless propagator is known in 2 and 4), or d = 4 without a
-        density.
+        For another dimension (the massless propagator is known in 2 and 4), d = 4 without a
+        density, or a density that is not positive and finite.
 
     Examples
     --------
-    >>> import pycauset as pc, numpy as np
-    >>> c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
-    >>> iD = pc.pauli_jordan(c)
-    >>> np.allclose(np.asarray(iD), 0.5j * (np.asarray(c.C) - np.asarray(c.C).T))
-    True
-    >>> w, V = pc.eigh(iD, k=4)          # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
+    import numpy as np
+    import pycauset as pc
+
+    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    iD = pc.pauli_jordan(c)
+    C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
+    assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
+    w, V = pc.eigh(iD, k=4)            # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
     """
     if isinstance(c, CausalSet):
         return c.pauli_jordan(d=d, density=density)
-    if not isinstance(c, _native.MatrixBase):
-        raise TypeError(f"pauli_jordan: a CausalSet or its causal matrix, not {type(c).__name__}")
+    # A causal matrix only: any other matrix was taken as one without a word (its non-zeros read as
+    # relations, a float matrix's values dropped).
+    if not (isinstance(c, _native.TriangularMatrix) and c.dtype == "bool" and not c.is_transposed()
+            and not c.has_diagonal):
+        what = type(c).__name__ if not isinstance(c, _native.MatrixBase) else f"a {c.dtype} {type(c).__name__}"
+        raise TypeError(f"pauli_jordan: a CausalSet or its causal matrix (a strictly upper bool TriangularMatrix, "
+                        f"as c.C or pc.causal_matrix(data) give), not {what}")
     return _pauli_jordan_of(c, 2 if d is None else d, density, lambda: CausalSet(matrix=c, validate=False).links())
 
 
@@ -647,6 +673,10 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
     if d == 4:
         if density is None:
             raise ValueError("pauli_jordan: d = 4 needs the sprinkling density (density=...)")
+        if isinstance(density, bool) or not isinstance(density, (int, float, _np.integer, _np.floating)):
+            raise TypeError(f"pauli_jordan: density must be a real number, not {type(density).__name__}")
+        if not 0 < float(density) < float("inf"):  # a negative one gave an all-nan matrix
+            raise ValueError(f"pauli_jordan: density must be positive and finite, got {density!r}")
         a = float(_np.sqrt(density) / (2 * _np.pi * _np.sqrt(6)))
         L = links()
         return 1j * a * (L - L.T)
@@ -676,7 +706,9 @@ def causet(
     density : float or None
         The mean number of elements per unit volume (a Poisson number), instead of `n`.
     spacetime : MinkowskiDiamond or None
-        The region; the 2-D causal diamond by default.
+        The region; the 2-D causal diamond by default. With `matrix` and no `seed` it is only
+        recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the set has
+        no coordinates.
     seed : int, str or None
         The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
         With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
@@ -705,8 +737,9 @@ def causet(
     TypeError
         `n`, `density`, `seed` or `spacetime` of another type; `matrix` not 2-D data.
     ValueError
-        A negative `n`, `n` and `density` together, a density not positive and finite, a seed
-        out of range, `density` or a lone `seed` with `matrix`, a `matrix` with values other
+        Neither `n` nor `density`, a negative `n`, `n` and `density` together, a density not
+        positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, an
+        `n` other than the matrix's size, a `matrix` that is not square or has values other
         than 0 / 1, relations below the diagonal, or one that is not a partial order
         (transitive: every relation of a relation's relation), or one given with a `spacetime`
         and `seed` it is not the sprinkle of.
@@ -738,8 +771,10 @@ def asarray(a: Any, dtype: Any = None) -> Any:
     """A PyCauset vector (1-D input) or matrix (2-D input), as NumPy's `asarray`.
 
     A PyCauset object is returned as it is (no copy) unless another dtype is asked for; NumPy
-    arrays, lists and tuples are imported by the rules of `matrix` / `vector` (one import path;
-    any byte order and strides).
+    arrays, lists and tuples are imported as `np.asarray` reads them (any byte order and
+    strides). Python ints therefore become int64, as in NumPy, where `matrix` / `vector` give
+    int32 (`pc.asarray([1, 2])` is int64, `pc.vector([1, 2])` int32); so do lists passed to
+    functions that import them this way (`matmul`, `materialize`, `norm`, ...).
 
     Parameters
     ----------

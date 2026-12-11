@@ -38,7 +38,7 @@ Practical implications:
 
 Preferred tool: `git filter-repo`.
 
-High-level steps (to be executed deliberately):
+The steps taken (should binaries ever be committed again, repeat them deliberately):
 1. Remove tracked binaries from the current tree.
 2. Run filter-repo to excise them from history.
 3. Force-push the cleaned history.

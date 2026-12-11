@@ -19,8 +19,6 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus:
 
 * `set_identity()`: ones on the diagonal, zeros elsewhere (square matrices, not `bool`:
   `ValueError` / `TypeError` otherwise).
-* `&`, `|`, `^`, `~`: element-wise logic for `bool`, bitwise for integer dtypes (NumPy's
-  rules: see [[docs/functions/pycauset.bitwise_and.md|bitwise_and]]).
 * `DenseMatrix.random(rows, cols=None, p=0.5, seed=None)`: a `bool` matrix whose entries
   are 1 with probability `p`.
 

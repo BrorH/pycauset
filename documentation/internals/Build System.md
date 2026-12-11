@@ -44,16 +44,29 @@ Common patterns:
   - `-DENABLE_CUDA=ON` builds the parked CUDA accelerator in `experimental/cuda` (not
     maintained for R1)
 
-- Choose build type (platform-dependent):
-  - On Windows/MSVC, CMake uses multi-config generators; Release/Debug are selected at build time.
-  - On single-config generators (many Linux setups), you pass `-DCMAKE_BUILD_TYPE=Release`.
+- Build type: `-DCMAKE_BUILD_TYPE=Release` (Ninja and Makefiles are single-config; wheels are
+  Release, -O3 / /O2).
+
+### Windows in-tree build (MSVC)
+
+From an "x64 Native Tools" prompt (or after `vcvars64.bat`), as CLAUDE.md gives it:
+
+```
+cmake -S . -B build/win_msvc -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/win_msvc
+copy build\win_msvc\_pycauset.pyd python\pycauset\
+```
+
+One module (the core is linked into it). CI's Windows runner compiles with VS 18 (MSVC
+14.5x): after a change to a kernel header, compile with it too where it is installed (its
+`vcvars64.bat`, the same two cmake commands into `build/win_msvc18`, nothing copied).
 
 ### In-tree development build
 
-Rebuilding only the extension, without reinstalling (what the review sessions use):
+Rebuilding only the extension, without reinstalling:
 
 ```
-tools/build.sh                     # the extension, all cores, then copies the .so files
+tools/build.sh                     # the extension, all cores, then strips and copies it
 tools/build.sh all                 # every target (the C++ unit tests too)
 JOBS=2 tools/build.sh              # fewer parallel compiles (less memory)
 PYTHONPATH=python python -m pytest -q -p no:cacheprovider
@@ -69,7 +82,7 @@ build at a time: two `make`s in one build directory race on the same objects.
 
 The engine is template-heavy: a kernel is one template instantiated per element type, view and
 class (Adding Operations). The cost lands on few translation units, and a unit that instantiates
-everything needs both time and memory. Session 11 measured every unit alone (GCC 13, -O3):
+everything needs both time and memory. Every unit measured alone before the split (GCC 13, -O3):
 
 | unit (before) | time | peak memory |
 |---|---|---|
@@ -86,7 +99,7 @@ complex one in two; below), `CompareKernels.hpp` (one kind of right-hand side pe
 `CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
 integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
-`ViewRead*.cpp`). Every unit now needs at most 2.35 GB. Measured after the split (4 jobs):
+`ViewRead*.cpp`). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
 
 | change | rebuild before | after |
 |---|---|---|
@@ -100,7 +113,7 @@ A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: ke
 under ~2.5 GB; when one grows past it, split it the same way (or cut instantiations: an operator
 known at compile time instantiates only its kernels).
 
-Session 12 grew two of them past the rule with new kernels (the integer element-wise units to
+New kernels later grew two of them past the rule (the integer element-wise units to
 3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
 `CpuElementwise{Add,Subtract,Multiply}IntWide.cpp` take the 32 / 64-bit integer results
 (`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and the comparisons are three kinds of
@@ -112,8 +125,11 @@ result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / compl
 two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
 structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
 source's structure): 2.1 GB, 1.2 / 2.6 GB. `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
-products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. Every unit is now at most
-2.64 GB.
+products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
+2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
+2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
+`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB; the scalar
+kernel units take 0.42-0.64 GB.
 
 **An operator in the row function.** The comparisons were those three kinds of unit once per
 operator (18 units, each compiling every reader, tile loop and structure rule for its own
@@ -125,7 +141,7 @@ call by the runtime operator and calls it per row or tile through the pointer, a
 around it is compiled once per dtype: `ComparePair.cpp`, `CompareScalar.cpp`,
 `CompareScalarInt.cpp`, 38 / 55 / 60 CPU-seconds, 1.3 / 1.9 / 2.0 GB, 16.5 MB of object files;
 a change to `CompareKernels.hpp` rebuilds in 1.1 minutes on 4 cores, and the stripped core
-library went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` did not move.
+library (then a file of its own; see "One module" below) went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` did not move.
 Do the same where an operator or mode multiplies a whole kernel: keep it out of everything but
 the innermost loop's function.
 
@@ -176,7 +192,9 @@ Convenience scripts **remain wrappers**: `tools/build.ps1` around the pip comman
   suspends one thread of a Python process and walks its stack with dbghelp; its docstring has
   the build flags that give the engine PDBs at Release optimization).
 - `tools/build.sh` wraps the in-tree development build above (`cmake --build`, the configured
-  flags, no flags of its own) and copies the extension module into `python/pycauset/`.
+  flags, no compiler flags of its own): it removes a stale `libpycauset_core.so` of the old
+  two-library layout, strips the module (`strip --strip-unneeded`, or `strip -x`) and copies it
+  into `python/pycauset/` (the unstripped one stays in `build/cpp`).
 
 ## tools/build.ps1
 

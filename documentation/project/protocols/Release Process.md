@@ -7,9 +7,9 @@ PyPI project within its storage quota.
 
 PyPI caps the **total** size of a project at 10 GB. Every version ever uploaded counts
 toward that limit. Yanking a version does not free space; only deleting it does. One
-PyCauset release is a few hundred MB (wheels for Windows and Linux for every Python the
-package supports, `requires-python` (3.10+), plus the sdist), so the quota holds a few dozen
-real releases.
+PyCauset release is about eight wheels (64-bit Linux and Windows, one for each Python the
+package supports, `requires-python` 3.10+) plus the sdist; the last releases, with macOS wheels
+too, were about 270 MB each. `tools/check_pypi_release.py preflight` shows the actual usage.
 
 In August 2026 the quota filled up because every push to `main` uploaded a new
 `0.6.2.devN` build. To make sure that never happens again:
@@ -45,7 +45,10 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
    and by hand (**Run workflow**). "Publish to PyPI." uses the same workflow for every Python
    on Linux and Windows: **Run workflow** on it is a build-only run whose wheels can be
    downloaded from the run's artifacts.
-3. Create the release in one of these ways:
+3. Choose the version. The latest tag is v0.7.1; Release 1's number is chosen at release, and
+   `CHANGELOG.md`'s Unreleased heading takes it. `release.ps1` takes the next patch version
+   unless it is given `-Type minor` / `major` or `-SetVersion`.
+4. Create the release in one of these ways:
     - **Helper script** (Windows, from the repo root, needs a clean working tree):
       ```powershell
       .\tools\release.ps1              # next patch version, e.g. 0.7.1 -> 0.7.2
@@ -56,7 +59,7 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
       GitHub Release; otherwise it prints the link to create it yourself.
     - **By hand:** `git tag v0.7.2 && git push origin v0.7.2`, then on GitHub go to
       *Releases → Draft a new release*, pick the tag, and click **Publish release**.
-4. Watch the "Publish to PyPI." run in the Actions tab, then check
+5. Watch the "Publish to PyPI." run in the Actions tab, then check
    `pip install --upgrade pycauset` in a fresh virtual environment.
 
 Versions come from the latest git tag (`vX.Y.Z`) through `setuptools_scm` in

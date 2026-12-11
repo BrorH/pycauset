@@ -114,7 +114,7 @@ storage or a pending scale. `pc.to_numpy(M, dtype=...)` converts the copy.
 
 Converting a massive out-of-core matrix to NumPy is dangerous-it forces the entire dataset into RAM, which can crash your process. PyCauset guards against this.
 
-- **Snapshot-backed** (`.pycauset`) and **RAM-backed** (`:memory:`) objects: `np.array(obj)` is allowed and returns a copy.
+- **Snapshot-backed** (`.pycauset`) objects and objects in RAM: `np.array(obj)` is allowed and returns a copy.
 - **Size guard**: `np.array(obj)` raises when the array would not fit in free RAM, or exceeds the ceiling set with [[docs/functions/pycauset.set_export_max_bytes.md|pc.set_export_max_bytes(bytes)]]. RAM- and file-backed objects are treated alike (file backing is automatic, so it is no reason to refuse). Opt out with `pc.to_numpy(obj, allow_huge=True)`.
 
 If you see an export error, either downsize, keep the data in PyCauset ops, or opt in with `allow_huge=True` intentionally.
@@ -142,11 +142,11 @@ np.savez("bundle.npz", vector0=np.arange(4.0))
 pc.convert_file("bundle.npz", "vec.pycauset", npz_key="vector0")
 ```
 
-## Mixed Arithmetic
+## More mixed-arithmetic examples
 
 You can perform arithmetic operations directly between `pycauset` objects and NumPy arrays. `pycauset` handles the interoperability automatically.
 
-Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (promotion, underpromotion, overflow). See [[guides/Differences from NumPy|Differences from NumPy]] and [[internals/DType System|DType System]].
+Important note: when you mix a `pycauset` object with a NumPy array, the NumPy side is typically converted to a temporary `pycauset` object and the operation is executed through PyCauset's dtype rules (NumPy's promotion, with float32 kept against float64 and integers widened instead of wrapped). See [[guides/Differences from NumPy|Differences from NumPy]] and [[internals/DType System|DType System]].
 
 ### Vector + NumPy Array
 

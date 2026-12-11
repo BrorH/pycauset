@@ -12,8 +12,12 @@ negative is not an int8): writing it, or building from data holding it with
 A cast into an integer dtype (`A.astype("int8")`) that reaches that value is a `DenseMatrix` with
 NumPy's values (`astype` wraps 128 to -128 on both sides); every other integer cast keeps the
 class.
-The Pauli–Jordan operator is antisymmetric; its spectrum is computed by
-[[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]. See also
+The Pauli–Jordan matrix iΔ of a causal set
+([[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]) is a complex
+`AntiSymmetricMatrix`, and Hermitian: [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]] and
+[[docs/functions/pycauset.eigh.md|pycauset.eigh]] (with `k` for the largest few) give its spectrum.
+[[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]] is for a real antisymmetric
+matrix such as Δ. See also
 [[docs/functions/pycauset.antisymmetric.md|pycauset.antisymmetric]].
 
 ## Difference from NumPy

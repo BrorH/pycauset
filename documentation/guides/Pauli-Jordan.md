@@ -92,7 +92,8 @@ n x 10). It works from products with vectors only, so iΔ is never written out: 
 read the bits, in RAM or in a file, and a set far larger than RAM works. `pc.eigvalsh(iD, k=10)`
 returns the same values without the vectors (bit for bit; to rounding where k is so large for n
 that the dense solve is faster and taken); the vectors cost no extra pass over the bits (n =
-300,000, the bits in a 5.6 GB file: 75 s for the values, 78 s with the vectors). From 32,768
+300,000, the bits in a 5.6 GB file, measured 2026-12-11: 75 s for the values, 78 s with the
+vectors). From 32,768
 elements each pass multiplies 4 vectors at once, so the 10 largest take 15-17 passes and a final
 check of every pair with a fresh product.
 
@@ -111,6 +112,18 @@ $W_k = \sum_{\lambda > 0} \lambda\, v v^\dagger$ over the k returned. The solver
 basis in RAM, 2m vectors of length n with m = max(64, 2k + 16) (n = 10⁶, k = 10: about 1 GB),
 so k in the thousands at a million elements is beyond a 32 GB machine for now.
 
+!!! warning "Repeated eigenvalues: use the full solve for regular orders"
+    The top-k solver can return a repeated eigenvalue fewer times than it occurs, with no error:
+    every pair it returns is a true eigenpair, but a missing copy cannot be detected from them.
+    Sprinkled causal sets have no exact repeats in practice. Regular orders do: lattices, grids,
+    `synthetic.product_order`, highly symmetric posets. For those, use `pc.eigh(iD)` without `k`
+    (in RAM), or check the top of the spectrum against it at a smaller size.
+
+Keep iΔ lazy for top-k (`pc.pauli_jordan(c)`, `0.5j * (C - C.T)`): its products read the bits.
+A stored iΔ (`.astype("complex64")`, `pc.materialize`, a saved and loaded one) works too, but is
+first copied once into a real antisymmetric matrix (4n² bytes, in a file when large) and its
+products read that.
+
 The real `D` works too: `pc.eig(D, k=10)` gives its eigenvalues $\pm i\lambda$ (complex, real
 parts exactly 0, `+i` first) with the same vectors, and `pc.eigvals_arnoldi(D, k)` the values
 alone. Without `k`, `eigh` and `eigvalsh` compute every eigenpair with LAPACK, which needs the
@@ -127,9 +140,11 @@ whole dense matrix in RAM (above).
 | the k largest, iteratively | `eigvalsh(iD, k=k)`, `eigvals_arnoldi(D, k)` | the bits and 2m vectors of n doubles, m = max(64, 2k + 16) (n = 10⁶: 1 GB) | 15-17 passes for k = 10 (4 vectors a pass) and a final check |
 | the k largest eigenpairs, iteratively | `eigh(iD, k=k)`, `eig(D, k=k)` | the same, and the n x k eigenvectors (n = 10⁶, k = 10: 160 MB) | the same passes (the vectors are the check's) |
 
-Measured on a 4D diamond of n = 1,000,000 elements (a 58 GiB causal matrix, twice the RAM):
-the 10 largest eigenvalues of `0.5 * (C - C.T)` in 747 s, 31 passes over the file, with the Arnoldi solver used before the 4-vector passes; with them, and with the explicit reads of large files on Windows, 344 s (15 passes of 19 s and the final check) on a 10-core machine with an NVMe drive. The Arnoldi run used 1.6 GB of process memory; the
-block solver adds its basis (about 1 GB) and the passes' buffers (up to a quarter of the
+Measured on 2026-12-06 on a Windows machine (Intel i9-10850K, 10 cores, NVMe drive) with a 4D
+diamond of n = 1,000,000 elements (a 58 GiB causal matrix, twice the RAM): the 10 largest
+eigenvalues of `0.5 * (C - C.T)` in 344 s, 15 passes over the file of about 19 s each and the
+final check (a one-vector Arnoldi solver took 747 s, 31 passes). Besides the file's pages, the
+solver holds its Krylov basis (about 1 GB) and the passes' read buffers (up to a quarter of the
 available memory). (The links of so large a set are O(n³) bit work, hours to days.) The dense
 solvers run at NumPy's speed (the same LAPACK); building iΔ is 240-2,000x faster than the dense
 NumPy route and its products up to 11x

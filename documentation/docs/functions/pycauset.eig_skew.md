@@ -23,6 +23,8 @@ and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenva
 matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
 orthonormal. This is the diagonalisation that builds the
 Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
+For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
+values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
 
 ## Parameters
 

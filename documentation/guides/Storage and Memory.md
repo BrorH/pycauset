@@ -198,9 +198,18 @@ It names the operation (`eigenvalues`, `determinant`, `matrix product`, `sprinkl
 share comes from the loop running at the time (rows, blocks or panels done) or, for one LAPACK
 routine, from an estimate: the routine's work over this machine's speed, learned from the last
 call of its kind (the first call's estimate is rough, the next ones close). An operation of
-several steps shows the step running. Where no share can be known the bar shows a moving block
-and the time spent. `pc.set_progress(False)` turns the line off (on by default); nothing else
-changes.
+several stages names the stage running after its name, each stage with its own bar:
+
+```
+pycauset save: computing a lazy result  [#########-----------]  45%  4 s spent, ~5 s left
+pycauset save: writing                  [####----------------]  21%  9 s spent, ~31 s left
+pycauset load: checking the checksum    [################----]  80%  1 s spent, ~0 s left
+```
+
+Within a stage the share never goes back. Until an estimate exists the line says `estimating
+time left...`; where none can be made (an iterative eigensolver that cannot tell how far it is,
+a stage of several loops) the bar shows a moving block and `time left unknown`, with the time
+spent. `pc.set_progress(False)` turns the line off (on by default); nothing else changes.
 
 **Ctrl-C** stops any long call (`KeyboardInterrupt`; its temporary results are deleted). The
 engine works on a thread of its own while the Python thread watches it, so Ctrl-C is seen at
@@ -212,16 +221,14 @@ between its steps. Measured on a 20-thread machine: a dense `A @ B` (n = 11,000)
 `svd` (and `svdvals`, `pinv`, `matrix_rank`, `cond`, `norm(A, 2)`, which use it), `qr`, `lstsq`
 and `cholesky` stop when their routine ends. For them Ctrl-C prints at once
 `pycauset eigenvalues: stopping (Ctrl-C) when its current BLAS / LAPACK step ends, in about 25 s`,
-and the `KeyboardInterrupt` follows then.
-
-- A `.pycauset-tmp` file holds a 64-byte header and the **payload bytes**; the live Python object keeps its metadata.
-- It is not a `.pycauset` snapshot: to keep the data, call `save()`.
+and the `KeyboardInterrupt` follows then. Once Ctrl-C is seen the progress line is not drawn
+again, so that notice stays the last line until the call ends.
 
 ## `.pycauset-tmp` vs `.part` vs `.pycauset`
 
 You may see these extensions in your backing directory:
 
-- `.pycauset-tmp`: temporary backing files that hold **payload bytes** during a session (objects placed in a file at creation). Their names carry the process id, so several processes can share one backing directory.
+- `.pycauset-tmp`: temporary backing files that hold a 64-byte header and the **payload bytes** during a session (objects placed in a file at creation; the live Python object keeps the metadata). Not a snapshot: to keep the data, call `save()`. Their names carry the process id, so several processes can share one backing directory.
 - `.<name>.<random>.part` (hidden, next to the file being saved, not in the backing directory): the staging file of a `save()` in progress. The finished container replaces the target in one rename; a save that was killed can leave one behind, and it can be deleted.
 - `.pycauset`: a **snapshot container** you created explicitly via `save()`.
 
@@ -230,7 +237,7 @@ You may see these extensions in your backing directory:
 PyCauset protects you from accidental full materialization when converting to NumPy:
 
 - **Snapshot-backed objects** (`.pycauset`): `np.asarray(obj)` is allowed and returns a copy.
-- **RAM-backed objects** (`:memory:`): `np.asarray(obj)` is allowed and stays in-memory.
+- **Objects in RAM**: `np.asarray(obj)` is allowed and returns a copy.
 - **Size guard**: `np.asarray(obj)` raises when the array would not fit in free RAM, or exceeds the ceiling set with `pc.set_export_max_bytes(bytes)`; RAM- and file-backed objects are treated alike. `pc.to_numpy(obj, allow_huge=True)` opts out.
 
 Takeaway: only the size decides; a conversion that would not fit needs the explicit opt-in, wherever the object lives.
@@ -271,12 +278,13 @@ See [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]].
 Operations run directly on the storage: for file-backed matrices the operating system pages
 data in and out, and results that do not fit in RAM go to files
 ([[internals/Out of Core|Out of Core]]). Factorizations and eigen problems are the
-exception: they copy the matrix into RAM
+exception: they copy the matrix into RAM, except the eigen functions with `k`, which read it
+through products only
 ([[guides/Linear Algebra Operations|Linear Algebra Operations]], "Size limits").
 
 With `pc.set_io_trace(True)` (off by default: it costs about 2 µs per named call),
 `pc.last_io_trace(op)` reports what a call read and how it ran: each operand's shape, dtype
-and storage (`"memory"`, `"file"`, `"temp"`) and the kernels the engine ran
+and storage (`"memory"`, `"file"`, `"temp"`, or `"pending"` for a product not computed yet) and the kernels the engine ran
 ([[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]],
 [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]).
 
@@ -304,7 +312,9 @@ sequentially. For a file larger than RAM of which you will read only a part,
 
 `pc.determinant`, `pc.slogdet`, `pc.trace`, `pc.sum`, `pc.norm` (the matrix norms of order 1,
 `inf`, 2, -2 and `'nuc'`; the default Frobenius norm is one pass and is not kept),
-`pc.matrix_rank`, `pc.eigvals` and `pc.eigvalsh` keep their result with the matrix's storage. Asking again for the same
+`pc.matrix_rank`, `pc.eigvals` and `pc.eigvalsh` keep their result with the matrix's storage;
+`pc.inv`, `pc.eigh`, `pc.eig` and the factorizations (`cholesky`, `lu`, `qr`, `svd`) keep theirs
+while it is at most 64 MiB. Asking again for the same
 matrix (and the same view of it: `A`, `A.T` and `2 * A` are separate entries) returns the
 stored value at once. Any write to the matrix (`A[i, j] = x`, a slice assignment, `fill`,
 `set_identity`) discards every stored value before the data changes, so an answer is always
@@ -441,9 +451,7 @@ Routing rules and guardrails:
 - `.npz` imports default to the alphabetically first key; pick a named entry with `key=` (`pc.load_npz`) or `npz_key=` (`pc.convert_file`).
 - `pc.convert_file(src, dst, ...)` infers formats from suffixes and converts between `.pycauset` and `.npy`/`.npz` without you having to write load/save boilerplate.
 
-Formats we are considering (not implemented in R1): MatrixMarket `.mtx`, MATLAB `.mat`, Parquet/Arrow/CSV for tabular interop. These remain future work until documented otherwise.
-
-### Future format targets (not implemented yet)
+### Future format targets (not in this release)
 
 - **MatrixMarket `.mtx`**: common sparse/text interchange; useful for scientific benchmarks.
 - **MATLAB `.mat`**: prevalent in engineering/scientific workflows.
@@ -495,7 +503,6 @@ See [[guides/Numpy Integration.md|Numpy Integration]] for details.
 - [[internals/Storage Semantics.md|Storage Semantics]]
 - [[internals/Memory and Data.md|Memory and Data]]
 - [[internals/PyCauset Container Format|PyCauset Container Format]]
-- [[project/protocols/Documentation Protocol.md|Documentation Protocol]]
 
 ## Crash consistency
 

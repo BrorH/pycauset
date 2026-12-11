@@ -26,6 +26,9 @@ System]]. Every block runs as written.
 * **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
   `int`, and `uint` is `uint32`), widened to `int64` or `uint64` when a value needs it; NumPy
   uses `int64` (`uint64`). Typed input keeps its dtype: a NumPy `int64` array stays `int64`.
+  `pc.array` follows `pc.matrix` / `pc.vector`; a list given where an operand is expected
+  (`pc.asarray([1, 2])`, `pc.add(A, [1, 2])`, `pc.matmul([ [1, 2] ], B)`, `pc.materialize`) is
+  imported as NumPy imports it, so its Python integers are `int64`.
 * **`float32` with `float64` stays `float32`**, and `complex64` with `float64`, or `complex128`
   with `float32`, is `complex64`, with a `PyCausetDTypeWarning`; NumPy widens (`complex128`). The same for a NumPy `float32` scalar:
   `float64 M * np.float32(2)` is `float32`. A NumPy `float64` / `complex128` scalar with a
@@ -54,10 +57,14 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 ### Linear algebra
 
 * **Single-precision input is solved in single precision** (`solve`, `inv`, `eigh`, `eig`,
-  `svd`, ...): float16 / float32 in float32, complex64 in complex64. The result dtype is NumPy's,
-  but NumPy computes in double and rounds the result, so its float32 results are 20 to 1,000
+  `svd`, ...): float16 / float32 in float32, complex64 in complex64. The result dtype is NumPy's
+  (except `eig` / `eigvals`, below), but NumPy computes in double and rounds the result, so its float32 results are 20 to 1,000
   times closer to the exact ones (n = 300: `eigvalsh` 20-70x, `inv` and `solve` several
   hundred times). Convert first, `pc.solve(A.astype("float64"), b)`, for NumPy's digits.
+* **`eig` and `eigvals` always return complex values and vectors** (complex64 for
+  single-precision input, complex128 otherwise): `pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))`
+  is complex128 `[2+0j, 3+0j]`, where NumPy returns float64 when every eigenvalue is real. Take
+  `np.asarray(w).real` when you know they are; `eigh` / `eigvalsh` give real eigenvalues.
 * **`norm` of single-precision input sums in double**: `norm([3e19, 4e19])` in float32 is 5e19
   (NumPy: `inf`).
 * **Float sums add in another order than NumPy's** (`sum`, `mean`, `trace`), so they can differ
@@ -67,6 +74,8 @@ assert (x32 + pc.matrix(np.ones((2, 2)))).dtype == "float32"   # NumPy: float64
 * **`pinv` treats singular values up to `max(m, n) * eps * max(s)` as zero**: NumPy's
   `pinv(a, rtol=None)`. NumPy's own default (`rcond=1e-15`) keeps more of them, which matters
   for single-precision input.
+* **`lstsq` returns the solution `x` only**: NumPy's `lstsq(a, b)[0]`, without the residuals,
+  rank and singular values NumPy returns with it.
 * **`qr` of a complex matrix** can give a row of R (and the matching column of Q) of the
   opposite sign to NumPy's; `Q @ R` is the same.
 
@@ -160,6 +169,9 @@ assert At[1, 0] == 2.0     # NumPy's A.T would show 9.0
   it), and an `np.matrix` operand as an array: `M * np.matrix(X)` is element-wise (NumPy's
   `np.matrix` product is the matrix product). Fill a masked array first (`m.filled(0.0)`), and
   use `@` for products.
+* **`pc.zeros`, `pc.ones` and `pc.empty` take `dtype` as a keyword only**:
+  `pc.zeros(3, dtype="int32")`; `pc.zeros(3, "int32")` raises `TypeError` (NumPy takes it
+  positionally).
 * **`pc.save` creates missing directories**: `pc.save(M, "new/dir/m.pycauset")` makes
   `new/dir`; `np.save` raises `FileNotFoundError`.
 * **Import PyCauset before NumPy**: the two libraries' BLAS thread pools otherwise slow each
@@ -184,7 +196,7 @@ round it.
 | `np.arange(n)` | no `pc.arange` | `pc.vector(np.arange(n))` |
 | random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |
 | `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
-| `longdouble` (`float128`) operands or input (`M * np.longdouble(2)`, `pc.matrix(a128)`) | `TypeError` ("Unsupported NumPy dtype") | `astype(np.float64)` first; an export can still be cast to it (above) |
+| `longdouble` (`float128`) operands or input (`M * np.longdouble(2)`, `pc.matrix(a128)`), where it is wider than float64 (Linux x86; on Windows `longdouble` is float64 and is accepted) | `TypeError` ("Unsupported NumPy dtype") | `astype(np.float64)` first; an export can still be cast to it (above) |
 
 ```python
 M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])

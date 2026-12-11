@@ -1,8 +1,6 @@
 # NxM Support Status
 
-PyCauset is actively removing square-only assumptions.
-
-This page is the **discoverable status list** of which operations are currently:
+This page lists which operations are:
 
 - **NxM-enabled** (rectangular inputs supported), vs
 - **restricted / square-only** (by mathematical necessity or current implementation scope).
@@ -57,20 +55,23 @@ Rectangular dense matrices are supported for:
   `(m, 1)` matrix, or a 1-D vector (a row). Other shape pairs raise `ValueError`.
 - Comparisons (`== != < <= > >=`) broadcast as arithmetic does and give a bool matrix.
 - Bitwise `& | ^` broadcast the same way.
+- Linear algebra on an `m x n` matrix: `svd`, `svdvals`, `qr`, `lu`, `lstsq`, `pinv`,
+  `matrix_rank`, `norm`, `cond` and `trace`.
 
 ## Restricted / square-only
 
-These operations require square inputs by definition:
+These operations require square inputs by definition (a rectangular matrix raises
+`numpy.linalg.LinAlgError`):
 
-- Determinant
-- Inverse
-- Many eigen/spectral routines
+- `det`, `slogdet`, `inv`, `solve` (its `A`), `matrix_power`
+- `cholesky`
+- the eigen functions: `eig`, `eigvals`, `eigh`, `eigvalsh` (with or without `k`)
 
 These structures are square-only by definition:
 
 - Triangular matrices (including causal matrices)
 - Diagonal matrices
-- Symmetric / antisymmetric matrices
+- Symmetric / antisymmetric and Hermitian / skew-Hermitian matrices
 
 ## Notes
 
@@ -79,4 +80,4 @@ If you hit a shape-related exception:
 - Check `shape` (or `rows()` / `cols()`).
 - For matmul, verify inner dimensions match.
 
-If the status here disagrees with observed behavior, treat it as a bug and update this page along with a regression test.
+If an operation behaves otherwise than this page says, please report it.

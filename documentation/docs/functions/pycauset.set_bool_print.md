@@ -6,7 +6,7 @@ search:
 # pycauset.set_bool_print
 
 ```python
-pycauset.set_bool_print(style='digits', *, one=None, zero=None)
+pycauset.set_bool_print(style=None, *, one=None, zero=None)
 ```
 
 How bool matrices and vectors print: 1 / 0, or a grid of block characters.
@@ -22,7 +22,7 @@ need a terminal that shows Unicode (VS Code's, Windows Terminal, any Linux termi
 
 ## Parameters
 
-* **style** (*str*): `"digits"` or `"blocks"`.
+* **style** (*str or None*): `"digits"` or `"blocks"`. None: `"blocks"` when `one` or `zero` is given, else `"digits"` (so `pc.set_bool_print()` restores the default).
 * **one** (*str or None*): With `"blocks"`: the cell for a 1 (default `"██"`); any string, padded to the wider of the two cells. Ignored with `"digits"`.
 * **zero** (*str or None*): With `"blocks"`: the cell for a 0 (default `"· "`).
 
@@ -32,7 +32,7 @@ need a terminal that shows Unicode (VS Code's, Windows Terminal, any Linux termi
 
 ## Raises
 
-* **ValueError**: `style` is neither `"digits"` nor `"blocks"`.
+* **ValueError**: `style` is neither `"digits"` nor `"blocks"`, or the cells cannot be written to this console (a Windows console in the cp1252 code page cannot show `"██"`: pass `one="#", zero="."`, or set `PYTHONIOENCODING=utf-8`).
 * **TypeError**: `one` or `zero` is not a string.
 
 ## Examples

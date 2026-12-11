@@ -1,3 +1,5 @@
+# Matrix Guide
+
 Matrices are the backbone of PyCauset. The engine follows NumPy conventions, so it feels familiar.
 
 `pycauset` behaves like NumPy at small scales (storing data in RAM), but keeps large matrices in memory-mapped files on disk (automatically, above a size threshold or when RAM is short).
@@ -155,8 +157,9 @@ A block matrix offers only the operations above. Not offered (each raises):
   for any matrix;
 - element and slice assignment (`BM[i, j] = x`; replace a whole block with `set_block`);
 - the methods of the engine's matrices: `copy`, `astype`, `sum`, `max`, `min`, `trace`,
-  `fill`, `len(BM)`, iteration, `abs(BM)`, `BM ** k`, `&` / `|` / `^` / `~`, `BM[i]` and
-  `BM[i, :]` (index both axes with slices: `BM[i:i + 1, :]`);
+  `fill`, `len(BM)`, iteration, `&` / `|` / `^` / `~`, `BM[i]` and
+  `BM[i, :]` (index both axes with slices: `BM[i:i + 1, :]`); `abs(BM)` and `BM ** k` raise
+  `TypeError` as for every matrix ([[guides/Differences from NumPy|Differences from NumPy]]);
 - vector operands (`BM @ v` raises `TypeError`; use an n x 1 matrix).
 
 ### Saving and loading
@@ -202,7 +205,7 @@ Dense slices with step 1 are views (below). Every other selection is a copy:
 - vector slices.
 
 Block matrices support element access and `bm[r0:r1, c0:c1]` sub-grids (no copy); see
-"Block matrices" below.
+"Block matrices" above.
 
 ### Basic indexing → views (shared until written)
 
@@ -306,7 +309,7 @@ See also: [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]], [[
 
 ## Matrix Multiplication (`matmul`)
 
-Matrix multiplication is performed using [[docs/functions/pycauset.matmul.md|pycauset.matmul]](A, B). It follows the standard shape rule: `A.cols() == B.rows()` and returns a matrix of shape `(A.rows(), B.cols())`.
+Matrix multiplication is performed using [[docs/functions/pycauset.matmul.md|pycauset.matmul]](A, B). It follows the standard shape rule: `A.shape[1] == B.shape[0]` and returns a matrix of shape `(A.shape[0], B.shape[1])`.
 
 It supports every combination of matrix types. The result keeps the structure the product has by construction (two upper triangles give an upper triangle) and is dense otherwise.
 
@@ -320,7 +323,7 @@ It supports every combination of matrix types. The result keeps the structure th
 
 The result's dtype follows the promotion rules of the operands' dtypes, not the classes:
 float64 with complex128 is complex128, float64 with float32 is float32 (with a
-`PyCausetDTypeWarning`; [[guides/Numpy Integration.md|NumPy Integration]] lists the differences from NumPy).
+`PyCausetDTypeWarning`; [[guides/Differences from NumPy|Differences from NumPy]] lists the differences from NumPy).
 
 ## Scalar Multiplication
 
@@ -337,8 +340,8 @@ computed. The rules are in [[guides/Lazy Evaluation.md|Lazy Evaluation]].
 ## Vector-Matrix Multiplication
 
 Use the `@` operator for matrix-vector multiplication.
--   **Matrix @ Vector**: `M @ v` returns a column vector ($M \times v$).
--   **Vector @ Matrix**: `v.T @ M` returns a row vector ($v^T \times M$).
+-   **Matrix @ Vector**: `M @ v` returns a 1-D vector of shape `(n,)` ($M \times v$), as NumPy.
+-   **Vector @ Matrix**: `v @ M` returns a 1-D vector; `v.T @ M` a `(1, n)` row ($v^T \times M$).
 
 # Linear Algebra
 
@@ -355,7 +358,7 @@ Inv = pc.inv(pc.matrix([ [4.0, 7.0], [2.0, 6.0] ]))
 
 
 # Saving and Storing Matrices
-In pycauset, large matrices are automatically stored on your device's storage disk to allow for work with humongous datasets. Small matrices may live in RAM for performance until they grow too large.
+In pycauset, large matrices are automatically stored on your device's storage disk to allow for work with humongous datasets. A matrix is placed when it is made: in RAM below the memory threshold (when RAM allows), otherwise in a file ([[guides/Storage and Memory|Storage and Memory]]).
 
 ### Temporary Files & Lifecycle
 By default, `pycauset` manages backing files automatically. Files are stored in a `.pycauset` directory in the current working directory.
@@ -387,17 +390,12 @@ matrix = pc.load("my_saved_matrix.pycauset")
 
 # Check the type
 print(type(matrix).__name__, matrix.shape, matrix.dtype)
-# TriangularMatrix (50, 50) bool (or DenseMatrix (50, 50) int32, etc.)
+# TriangularMatrix (100, 100) bool (or DenseMatrix (50, 50) int32, etc.)
 ```
-
-### Temporary Files
-By default, `pycauset` manages backing files automatically. Files are stored in a `.pycauset` directory.
-- **Automatic Cleanup**: A temporary file goes with the last object using it; leftovers are deleted on import and at exit.
-- **Explicit Saving**: Use [[pycauset.save]] to keep specific matrices.
 
 # Caching and Persistence
 
-Whole-matrix results (determinant, trace, norms, eigenvalues, and, while at most 64 MiB, the
+Whole-matrix results (determinant, trace, the matrix norms other than the default Frobenius norm, eigenvalues, and, while at most 64 MiB, the
 inverse, eigenvectors and factorizations) are cached on the matrix and saved with it: a loaded
 matrix answers them without recomputing. They are restored only by the same PyCauset build and
 only for the exact bytes they were computed from; any write to the matrix drops them. A scaled,
@@ -405,30 +403,9 @@ transposed or conjugated view of the same storage is answered from them where th
 follows (`det(2 * A)` from `det(A)`, `inv(A.T)` as a view of `inv(A)`; [[guides/Storage and Memory|Storage and Memory]]).
 
 
-# Matrix Hierarchy
+# Matrix Classes
 
-All matrix types derive from a shared C++ `MatrixBase` that owns the memory-mapped backing file and lifecycle management. The hierarchy is designed to support both dense and sparse/triangular structures efficiently.
-
-```mermaid
-classDiagram
-    class MatrixBase {
-        +uint64_t rows()
-        +uint64_t cols()
-        +uint64_t size()
-        +complex scalar_
-        +get(i, j)
-    }
-    class DenseMatrix~T~ {
-        +read(i, j) T
-    }
-    class TriangularMatrix~T~ {
-        +vector~uint64_t~ row_offsets_
-        +read(i, j) T
-    }
-    
-    MatrixBase <|-- DenseMatrix
-    MatrixBase <|-- TriangularMatrix
-```
+Every matrix class derives from `MatrixBase` ([[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]]), which holds the storage (in RAM or a memory-mapped file); the class says which elements are stored.
 
 ### Common Types
 | Python Class | C++ Implementation | Description |
@@ -437,9 +414,9 @@ classDiagram
 | `DenseMatrix` (dtype `float64`) | `DenseMatrix<double>` | Dense matrix of 64-bit floats. |
 | `DenseMatrix` (dtype `bool`) | `DenseMatrix<bool>` | Dense matrix of booleans (bit-packed). |
 | `TriangularMatrix` (dtype `bool`) | `TriangularMatrix<bool>` | Strictly upper triangular boolean matrix (Causal Matrix). |
-| `TriangularMatrix` (dtype `float64`) | `TriangularMatrix<double>` | Strictly upper triangular float matrix. |
+| `TriangularMatrix` (dtype `float64`) | `TriangularMatrix<double>` | Upper triangular float matrix: strictly upper by default, with its diagonal for `has_diagonal=True`. |
 
-For working with causal matrices (a backbone of the causal set theory), `TriangularMatrix` (dtype `bool`) is the primary boolean specialization. Use `pycauset.causal_matrix(...)` to create one. `DenseMatrix` (dtype `int32`) stores 32-bit counts (e.g., from matrix multiplication). `TriangularMatrix` (dtype `float64`) and `DenseMatrix` (dtype `float64`) (dense) provide floating-point storage for analytical results.
+For working with causal matrices (a backbone of the causal set theory), `TriangularMatrix` (dtype `bool`) is the primary boolean specialization. Use `pycauset.causal_matrix(...)` to create one. Its path counts `C @ C` are a `TriangularMatrix` of `int8`, `int16` or `int32` (the smallest that holds a count of up to n); other bool products count into `int32`. `TriangularMatrix` (dtype `float64`) and `DenseMatrix` (dtype `float64`) (dense) provide floating-point storage for analytical results.
 
 # Performance & Parallelism
 
@@ -450,9 +427,9 @@ PyCauset uses multiple CPU cores for every operation large enough to gain from i
 The library automatically detects the number of available CPU cores and parallelizes computationally intensive operations. No user configuration is required, but manual control is available.
 
 *   **Inversion and solves**: a blocked LU factorization and triangular solves.
-*   **Eigenvalues**: LAPACK through OpenBLAS (`eigvals`: `geev`; `eigh` / `eigvalsh`: `heevd`).
+*   **Eigenvalues**: LAPACK through OpenBLAS (`eigvals`: `geev`; `eigh` / `eigvalsh`: `syevd` / `heevd`); with `k`, the k eigenvalues of largest magnitude by a Krylov method that reads the matrix through products only (a file-backed matrix, or the causal bits).
 *   **Matrix Multiplication**: OpenBLAS `gemm` for dense numeric matrices, parallel bit kernels for causal matrices.
-*   **Skew-symmetric spectra**: the full spectrum (`eigvals_skew`) through the dense Hermitian solver; the top k eigenvalues (`eigvals_arnoldi`) by a Krylov method whose products run on the causal bits.
+*   **Skew-symmetric spectra**: the full spectrum (`eigvals_skew`) through the dense Hermitian solver; the top k eigenvalues (`eigvals_arnoldi`, `eig(D, k=...)`) by a Krylov method whose products run on the causal bits.
 
 ### Controlling Thread Count
 
@@ -462,7 +439,7 @@ You can manually set the number of threads used by the library. This is useful f
 import pycauset
 import os
 
-# Use all available cores (default)
+# Use every logical CPU (the default is the CPUs this process may run on)
 pycauset.set_num_threads(os.cpu_count())
 
 # Limit to 4 threads

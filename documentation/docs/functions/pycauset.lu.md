@@ -13,7 +13,8 @@ The LU decomposition with partial pivoting, `a = P L U` (SciPy's `linalg.lu`; Nu
 
 A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is.
+float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+in complex64, complex128 as is.
 The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
 ## Parameters

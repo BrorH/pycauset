@@ -117,6 +117,10 @@ def compute_k(matrix: Any, a: float, *, deps: OpsDeps) -> Any:
 
     if isinstance(a, (bool, deps.np_module.bool_)) or not isinstance(a, numbers.Real):
         raise TypeError(f"compute_k: a must be a real number, not {type(a).__name__} ({a!r})")
+    import math
+
+    if not math.isfinite(float(a)):  # nan returned a matrix of nan without a word
+        raise ValueError(f"compute_k: a must be finite, got {a!r}")
     return deps.native._compute_k_matrix(_engine_matrix(matrix, deps=deps), float(a))
 
 

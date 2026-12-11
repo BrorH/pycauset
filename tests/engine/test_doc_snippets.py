@@ -22,6 +22,21 @@ def _code(page: pathlib.Path) -> list[str]:
 CHECKED = [str(p.relative_to(ROOT)) for p in _PAGES if _code(p)]
 
 
+def test_every_page_with_python_code_is_run():
+    """A page whose Python the test above cannot run is a page whose examples nobody checks: the
+    pauli_jordan page's `>>>` example failed (NumPy refuses bool subtraction) and was skipped, as
+    its blocks import nothing outside a `>>>` line. Python blocks are plain code, and a page with
+    examples (more than its signature block) imports what they use."""
+    unchecked = []
+    for page in _PAGES:
+        blocks = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
+        if any(re.search(r"^\s*>>>", b, re.M) for b in blocks):
+            unchecked.append(f"{page.relative_to(ROOT)}: a `>>>` block (write plain Python)")
+        elif len(blocks) > 1 and not _code(page):
+            unchecked.append(f"{page.relative_to(ROOT)}: Python blocks but no import (nothing runs)")
+    assert not unchecked, "\n".join(unchecked)
+
+
 def _forbid_display(monkeypatch) -> bool:
     """No snippet opens a window or a browser tab (run as written, the Visualization guide opens
     one per `.show()`). Plotly's `show` does nothing, as `fig.show()` and as `plotly.io.show(fig)`
