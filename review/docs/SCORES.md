@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 18 of 30.**
+**Subagents used: 21 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -25,6 +25,36 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 7
+
+Judges: S (API persona: six how-tos), T (API persona: API index, CausalSet class page,
+DenseMatrix class page). Re-judge U (default: API index, CausalSet page, Pauli-Jordan how-to).
+Rewritten: the CausalSet page (plain opening with a doctested example first; the 200-word
+`matrix` bullet split into a "A given matrix" list; "relabelling comes in a later release"
+removed; plain first lines for `layers` and `myrheim_meyer_dimension`), the API index (example
+as a `pycon` session without `type(...).__name__`; structure classes say why; the eigenvalue
+paragraph now says all four functions take `k`, which it had said only of the symmetric ones;
+lazy evaluation says what it means for you), the Pauli-Jordan how-to (a reason in the task
+line, simpler matrix demo, no residual check, the 4D point first, benchmark numbers from
+BENCHMARKS.md instead of the hardware story).
+
+| page | section | before (S or T) | after (U) | main complaint |
+|---|---|---|---|---|
+| API index | opening / creating / structure classes | 6 / 6 / 5 | 6 / 6 / 5 | a map, not a start page (by design) |
+| API index | eigenvalues / lazy / storage / diagnostics | 5 / 5 / 6 / 6 | 6 / 5 / 5 / 5 | developer settings listed |
+| API index | causal sets / spacetimes / synthetic / vis | 5 / 6 / 6 / 6 | 5 / 7 / 7 / 7 | causal set never defined here |
+| API index | element-wise / bitwise / products / solving / decompositions | 8 / 7 / 7 / 8 / 8 | 7 / 6 / 7 / 7 / 8 | |
+| CausalSet page | opening / parameters / properties / methods | 5 / 3 / 4 / 5 | 7 / 5 / 5 / 5 | edge cases dominate the reference |
+| CausalSet page | printing / NumPy / example / see also | 7 / 6 / 7 / 8 | 6 / 6 / (moved to the top) / 7 | |
+| DenseMatrix page | opening / parameters / methods / example | 8 / 7 / 5 / 7 | not rewritten | `random` returns bool without a reason |
+| Pauli-Jordan how-to | opening / matrix / top / eigenvectors | 5 / 6 / 8 / 5 | 4 / 6 / 8 / 5 | physics for a reader without it |
+| Pauli-Jordan how-to | 4D / checking / how far | 5 / 6 / 5 | 5 / 6 / 8 | |
+| Sprinkle how-to | opening / sprinkle / matrix / count / chains | 6 / 7 / 8 / 6 / 6 | not rewritten | Myrheim-Meyer formula unasked |
+| Eigenvalues how-to | opening / all / top few / which / skew / why | 8 / 8 / 6 / 9 / 5 / 6 | not rewritten | skew section three overlapping functions |
+| Bigger than RAM how-to | opening / nothing to switch on / at scale / what works | 8 / 6 / 7 / 8 | not rewritten | contrived 1 MiB threshold demo |
+| Save and Reload how-to | opening / causal set / matrix / immediate / options / what a save does | 8 / 7 / 6 / 8 / 8 / 6 | not rewritten | kept results claimed, not shown |
+| Convert to NumPy how-to | opening / in / out / mixing / files / why | 9 / 8 / 8 / 8 / 7 / 7 | not rewritten | |
 
 ## Round 6
 

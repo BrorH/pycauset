@@ -9,23 +9,26 @@ Two conventions run through the whole reference:
 
 - **NumPy's names and semantics.** Where NumPy has a function, PyCauset uses its name, its
   arguments and its result dtype (`pc.linalg`-style functions live at the top level:
-  `pc.eigh`, not `pc.linalg.eigh`). The few deliberate differences are listed in
+  [`pc.eigh`](functions/pycauset.eigh.md), not `pc.linalg.eigh`). The few deliberate differences are listed in
   [[guides/Differences from NumPy.md|Differences from NumPy]].
 - **The class is the structure.** A function returns the class its result's structure allows:
   the inverse of a `DiagonalMatrix` is a `DiagonalMatrix`, `C @ C` of a causal matrix is an
   integer `TriangularMatrix`. Each function page says what comes out for each class.
 
-```python
-import pycauset as pc
-
-S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])   # creation picks the structure class
-print(type(S).__name__)                          # SymmetricMatrix
-print(pc.eigvalsh(S))                            # [1. 3.]
-D = pc.inv(pc.diag([2.0, 4.0]))                  # the inverse of a diagonal matrix
-print(type(D).__name__)                          # DiagonalMatrix
-c = pc.causet(500, seed=42)                      # a causal set, sprinkled
-print(type(c.C).__name__, c.C.dtype)             # TriangularMatrix bool
-print(round(c.myrheim_meyer_dimension(), 2))     # 2.04
+```pycon
+>>> import pycauset as pc
+>>> S = pc.symmetric([ [2.0, 1.0], [1.0, 2.0] ])
+>>> S
+SymmetricMatrix([[2., 1.],
+                 [1., 2.]], dtype=float64)
+>>> pc.eigvalsh(S)
+DenseVector([1., 3.], dtype=float64)
+>>> pc.inv(pc.diag([2.0, 4.0]))
+DiagonalMatrix([[0.5 , 0.  ],
+                [0.  , 0.25]], dtype=float64)
+>>> c = pc.causet(500, seed=42)
+>>> round(c.myrheim_meyer_dimension(), 2)
+2.04
 ```
 
 ```mermaid
@@ -60,7 +63,7 @@ By shape:
 | [[docs/functions/pycauset.ones.md|ones]] | The same, filled with ones. |
 | [[docs/functions/pycauset.empty.md|empty]] | The same, elements not set. |
 | [[docs/functions/pycauset.identity.md|identity]] | An `IdentityMatrix`, square or rectangular, or shaped like a given matrix. Nothing stored. |
-| [[docs/functions/pycauset.I.md|I]] | The `IdentityMatrix` class under a short name: `pc.I(n)`. |
+| [[docs/functions/pycauset.I.md|I]] | The `IdentityMatrix` class under a short name: [`pc.I(n)`](functions/pycauset.I.md). |
 
 With a structure (the class is chosen by the constructor, never guessed from the values):
 
@@ -77,7 +80,10 @@ With a structure (the class is chosen by the constructor, never guessed from the
 
 ## Structure classes
 
-One class per storage structure; the element type is the `dtype` attribute. The
+Each class stores only what its kind of matrix needs, so a matrix of the right class takes less
+memory and its operations are faster: a diagonal matrix of order n stores n numbers, not n x n.
+The constructors under [Creating matrices and vectors](#creating-matrices-and-vectors) pick the
+class; the element type is the `dtype` attribute. The
 [[docs/classes/matrix/index.md|matrix class index]] has the table of which dtypes each class
 takes and how many bytes it stores.
 
@@ -121,7 +127,7 @@ same, and NumPy's dtypes work too (`np.float32`).
 
 | token | element |
 | :-- | :-- |
-| `pc.bool` (`pc.bool_`, `pc.bit`) | A bit: 1/8 byte in dense and triangular matrices and vectors. |
+| [`pc.bool`](functions/pycauset.bool.md) (`pc.bool_`, `pc.bit`) | A bit: 1/8 byte in dense and triangular matrices and vectors. |
 | `pc.int8`, `pc.int16`, `pc.int32`, `pc.int64` (`pc.int_`) | Signed integers. |
 | `pc.uint8`, `pc.uint16`, `pc.uint32`, `pc.uint64` | Unsigned integers. |
 | `pc.float16`, `pc.float32`, `pc.float64` | IEEE floats. |
@@ -193,22 +199,20 @@ they act bit by bit. A float operand raises `TypeError`.
 
 ## Eigenvalues
 
-The symmetric and Hermitian functions take `k=` for the `k` eigenvalues of largest magnitude:
-then a block Krylov solver reads the matrix through matrix-vector products only, never copying
-it, so the matrix can be a file larger than RAM or the lazy Pauli-Jordan operator over a causal
-set's bits. Without `k` they return the whole spectrum, as NumPy, and the matrix must fit in
-RAM. The [[guides/Linear Algebra Operations.md|Linear Algebra Operations]] guide says which
+Without `k`, `eigvalsh`, `eigh`, `eigvals` and `eig` return the whole spectrum, as NumPy, and
+the matrix must fit in RAM. With `k=` they return only the `k` eigenvalues of largest magnitude,
+much faster, and without copying the matrix, so it can be a file larger than RAM. The [[guides/Linear Algebra Operations.md|Linear Algebra Operations]] guide says which
 solver runs when.
 
 | name | what it does |
 | :-- | :-- |
 | [[docs/functions/pycauset.eigvalsh.md|eigvalsh]] | Eigenvalues of a symmetric or Hermitian matrix, ascending; `k=` for the top `k`. |
 | [[docs/functions/pycauset.eigh.md|eigh]] | The same with the eigenvectors. |
-| [[docs/functions/pycauset.eigvals.md|eigvals]] | Eigenvalues of a general square matrix (complex). |
+| [[docs/functions/pycauset.eigvals.md|eigvals]] | Eigenvalues of a general square matrix (complex); `k=` for the top `k`. |
 | [[docs/functions/pycauset.eig.md|eig]] | The same with the right eigenvectors. |
 | [[docs/functions/pycauset.eigvals_skew.md|eigvals_skew]] | The `k` largest eigenvalues of a real skew-symmetric matrix (purely imaginary pairs). |
 | [[docs/functions/pycauset.eig_skew.md|eig_skew]] | The same with the eigenvectors. |
-| [[docs/functions/pycauset.eigvals_arnoldi.md|eigvals_arnoldi]] | The `k` largest eigenvalues of a real square matrix by a restarted Krylov method, through matrix-vector products only. |
+| [[docs/functions/pycauset.eigvals_arnoldi.md|eigvals_arnoldi]] | The `k` largest eigenvalues of a real square matrix, through products with vectors only (the matrix is never copied). |
 
 ## Norms, numbers and reductions
 
@@ -225,8 +229,9 @@ solver runs when.
 ## Lazy evaluation
 
 Products, scalings, transposes, conjugates and some differences (`C - C.T`) are recipes or
-views until a value is read. [[guides/Lazy Evaluation.md|Lazy Evaluation]] explains where that
-moves the time.
+views until a value is read, so writing `A.dot(B)` is instant and the work happens when you
+first use the result; a sum or trace of a product reads only what it needs.
+[[guides/Lazy Evaluation.md|Lazy Evaluation]] explains where that moves the time.
 
 | name | what it does |
 | :-- | :-- |

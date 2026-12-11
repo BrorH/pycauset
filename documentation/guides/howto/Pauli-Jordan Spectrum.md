@@ -1,14 +1,15 @@
 # Compute the Pauli-Jordan spectrum of a large causal set
 
 **Task:** the largest eigenvalues (and eigenvectors) of the Pauli-Jordan matrix iΔ of a causal
-set with tens of thousands of elements or more.
+set with tens of thousands of elements or more. iΔ describes a free quantum field on the set,
+and its largest eigenpairs are what the field's vacuum state is built from
+([[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] explains the physics).
 
 ## The matrix
 
 [`c.pauli_jordan()`](../../docs/functions/pycauset.pauli_jordan.md) returns iΔ. For a set
-sprinkled into the 2D diamond it is `0.5j * (C - C.T)`, where `C` is the causal matrix. On a
-set of four, entry `(0, 2)` is one half of `i` where `C[0, 2]` is 1, and the transposed entry
-has the opposite sign:
+sprinkled into the 2D diamond it is `0.5j * (C - C.T)`, where `C` is the causal matrix: `0.5j`
+where one event comes before another, `-0.5j` at the mirrored entry, 0 elsewhere:
 
 ```pycon
 >>> import pycauset as pc
@@ -49,29 +50,25 @@ The eigenvalues of iΔ come in pairs ±λ (iΔ is `i` times a real antisymmetric
 The Sorkin-Johnston two-point function is built from the positive part of iΔ, the sum of
 λ v v† over the positive eigenvalues λ and their eigenvectors v.
 [`pc.eigh`](../../docs/functions/pycauset.eigh.md) with `k` returns both. The columns of `V` are
-the eigenvectors, in the order of `w`, and each satisfies iΔ v = λ v, which a product shows:
+the eigenvectors, in the order of `w`:
 
 ```pycon
->>> import numpy as np
 >>> iD3 = pc.causet(3000, seed=1).pauli_jordan()
 >>> w, V = pc.eigh(iD3, k=4)
 >>> V.shape
 (3000, 4)
->>> R = np.asarray(iD3.dot(V)) - np.asarray(V) * np.asarray(w)
->>> bool(abs(R).max() < 1e-3 * abs(np.asarray(w)).max())
-True
 ```
 
 ## In 4 dimensions
 
-In 4D the retarded propagator is built from the links
+The call is the same for a 4D sprinkle; only the matrix behind it differs. In 4D iΔ is built from
+the links
 ([`c.links()`](../../docs/classes/spacetime/pycauset.CausalSet.md#links), a matrix `L`) and the
 sprinkling density ρ
 ([`c.density`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties)):
 
 $$i\Delta = i\,a\,(L - L^T), \qquad a = \frac{\sqrt{\rho}}{2\pi\sqrt{6}}.$$
 
-The call is the same:
 
 ```pycon
 >>> c4 = pc.causet(4000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
@@ -80,8 +77,9 @@ DenseVector([ 1085.70530775, -1085.70530775,   606.51702283,
               -606.51702283], dtype=float64)
 ```
 
-A set built from a causal matrix has no density, so give it to the method:
-`pc.causet(M).pauli_jordan(d=4, density=rho)`.
+A set built from a causal matrix of your own was not sprinkled, so it has no dimension or
+density to read: pass them, as in [`pc.causet(M).pauli_jordan(d=4, density=rho)`](../../docs/functions/pycauset.causet.md), with `rho`
+the density your order stands for.
 
 ## Checking against the whole spectrum
 
@@ -112,13 +110,11 @@ The two routes differ in what they trade:
 
 ![Time and memory of the Pauli-Jordan top 10 as n grows](../../docs/assets/figures/howto_pj_scaling.png)
 
-On the left, the time to sprinkle a 2D set and to get its 10 largest eigenvalues, in RAM on a
-10-core Windows PC with 32 GB of RAM, together with the out-of-core run at n = 10^6 (a 62.5 GB
-file, 344 s) from
-[BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md). On the right,
-memory: the dense complex matrix needs 16 n² bytes and the bits need n²/16, so the bits fit in
-RAM to a much larger n, and past that they are simply a file
-([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
+The figure shows time (left) and memory (right) as n grows. On a 10-core PC with 32 GB of RAM,
+the 10 largest eigenvalues of a 2D set of 300,000 events took 75 s, and of a million events,
+whose causal matrix is a 62.5 GB file, 344 s
+([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]). The dense matrix would
+need 16 n² bytes, 16 TB at that size.
 
 ## See also
 
