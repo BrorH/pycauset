@@ -5160,3 +5160,20 @@ finds them without a change.
   machine: sprinkle 0.63 s (n = 100,000), C @ C 28 s (n = 40,000), a lazy C @ C saved at
   n = 45,000 in 45 s. A sprinkle of 10^6 elements reserves its 62 GB file at once (the
   session's watchdog stopped the check at the 10 GB rule; nothing was left on disk).
+
+## Session 25 (2026-12-11, Windows, the maintainer's PC): the repo-health code review
+
+Brief: `review/HANDOFF_CODE_REVIEW.md`; report: `review/CODE_REVIEW.md` (findings in
+`review/codereview/findings.json`, inventory in `review/codereview/`). The maintainer, before the
+start: the two clean testing rounds are dropped; the review's removals land on main as R1 work;
+the tracker question is a judgement on the way of working, a tool optional (R1.md §8).
+- Inventory by script; nine Sonnet reviewers (one per area) each followed by an independent
+  refuter: 171 findings (75 confirmed, 52 in part, 1 refuted, the rest notes). One research agent
+  on trackers and hand-over mechanisms (Part A of the report).
+- Nine fixers on disjoint files, no builds; the session applied the cross-area edits, built once
+  (MSVC 2022, clean), placed the regression tests (each fails on the old build), regenerated the
+  stub, and a docs agent fixed the pages the changes made false. 103 findings applied; the large
+  splits proposed for R2's start (R2 rewrites that layer).
+- The PC froze 18:20-18:30 with the disk at 100% while test suites ran four processes at once
+  (WINDOWS_TEST_NOTES.md, written by another session). The gates of this session ran one process
+  at a time.

@@ -1,52 +1,47 @@
-# NEXT: start here (written 2026-12-11, end of session 24, the maintainer's Windows PC)
+# NEXT: start here (written 2026-12-11, end of session 25, the maintainer's Windows PC)
 
 This file is the current state only. **Rewrite it at the end of each session (keep it under
 ~160 lines); never append history to it.** History goes in LOG.md, decisions in R1.md §8.
-Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 23's is 1dd546cd.
+Older handoffs are in git (`git show <commit>:review/NEXT.md`): session 24's is 9663f321.
 
 ## 0. Takeover in one paragraph
-Session 24 (Windows, the maintainer at home) finished R1's work queue. Top-k eigenpairs were
-pulled into R1 by the maintainer and are done and tested hard: `pc.eigh / eig / eigvalsh /
-eigvals` with `k`, out of core (VERIFY 460-463). Then came a documentation pass (465), the
-maintainer's Windows notes (464, the parts they chose; the rest is in R2.md §1b), and the last
-queue items (466-467): sizes as whole-number floats, `c.L`, an up-front MemoryError for a dense
-LAPACK call that cannot fit in RAM, NumPy's broadcast message for comparisons, and a Ctrl-C
-sweep across long operations. The sweep found `solve` / `inv` at 3.2x NumPy at n = 9,000 (fixed:
-0.8x). **The maintainer's plan from here (2026-12-11):** their own big code-base review, then
-a documentation update (they will run it with Ultracode; do not start it unasked), then they
-expect to call R1 complete.
+Session 25 ran the repo-health code review (brief: `review/HANDOFF_CODE_REVIEW.md`; report:
+**`review/CODE_REVIEW.md`**). Nine area reviewers, each checked by an independent refuter, gave
+171 findings; 103 were applied (dead code, history comments, stale CI / build wiring, contract
+fixes) and six bugs fixed with regression tests (det with an inf and a zero pivot, Ctrl-C in a
+sprinkle's serial phase, set_backing_dir onto a file, causal-matrix validation exporting the
+whole matrix, CausalSet's spacetime check, inconsistent size / index parsing). The large file
+splits are proposed for R2's start (CODE_REVIEW.md Part B). Part A answers the maintainer's
+question about how the project is run: keep R1 on the markdown system, move state to GitHub
+Issues + a Projects board and checkable rules to hooks / CI / skills at R2's start. The
+maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
 
 ## 1. Read, in this order
 1. `CLAUDE.md`. 2. **`review/R1.md`** (§8 decisions win). 3. This file.
-4. `review/VERIFY.md`, rows 458-467. 5. LOG.md, "Session 24".
+4. `review/CODE_REVIEW.md` (the review: what was done, what is proposed, what is the maintainer's).
 
 ## 2. Where R1 stands
-- **Deadline 2026-12-24.** The work queue (R1.md §6) is done. Open: the maintainer's code review
-  and what it finds, the documentation update, and the release lines.
+- **Deadline 2026-12-24.** The work queue (R1.md §6) and the code review are done. Open: the
+  maintainer's answers to CODE_REVIEW.md "For the maintainer to decide", the documentation update
+  (the maintainer runs it with Ultracode), the release lines.
 - **The rule since 2026-12-11 (R1.md §8):** no more dtype x structure x view polishing. Fix only
-  wrong results / crashes in core cells and any hang, freeze or data loss; record the rest in
-  VERIFY.md as "after R1".
-- **Definition-of-done boxes (R1.md §5):** the two clean testing rounds were 0 of 2 when the
-  maintainer set the plan above; whether their code review replaces them is their call (§5).
-- Measured today on the maintainer's PC (quiet machine): sprinkle n = 100,000 0.63 s; C @ C at
-  n = 40,000 28 s; a lazy C @ C saved at n = 45,000 45 s (4.1 GB); eigh(iD, k = 10) 1.8-19x
-  SciPy's eigsh (n = 1,000-10,000); inv / solve at n = 9,000 8.1 / 8.5 s (NumPy 10.1 / 10.9);
-  every long operation stops within about 0.6 s of Ctrl-C except inside one LAPACK routine
-  (documented, with a notice of the time left).
+  wrong results / crashes in core cells and any hang, freeze or data loss.
+- **The PC froze on 2026-12-11 18:20-18:30** with the disk at 100% while test suites ran as four
+  processes side by side (review/WINDOWS_TEST_NOTES.md, last entry). Until that is understood,
+  run the gates **one process at a time** on this machine (§7).
 
 ## 3. Next, in order
-1. **The repo-health code review**, by a new Ultracode session: its brief is
-   `review/HANDOFF_CODE_REVIEW.md` (placement, size, dead and outdated code, comments, the
-   long-untouched files; and a recommendation for a work tracker and a better handover).
+1. **The maintainer's decisions** in CODE_REVIEW.md (their untracked benchmarks and `_vals` /
+   `_vecs`, mockups/, experimental/, duplicate spellings, top-k names, `max` / `min`, review/
+   history). Act on each answer; delete nothing of theirs without it.
 2. **The documentation update** (the maintainer runs it with Ultracode): not before they say so.
 3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
    maintainer's check, upload (the maintainer decides).
-4. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
-   277, 280, 330, 331, 345, 443, 444, 445, 448 (dtype / class corners and speed leads), 447
-   (Windows frees a deleted file's space late), 455 (a flaky Windows save / load race: fix only if
-   it repeats), MEMORY_SAFETY §6's full-speed comparison, the top-k row's "passes 0" counter,
-   R2.md §1a-§1b (structure symmetry down to a repeated-eigenvalue warning, the rest of the
-   maintainer's Windows notes).
+4. **At R2's start:** the tracker move and hooks (CODE_REVIEW.md Part A), then the proposed
+   splits (Part B table).
+5. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
+   277, 280, 330, 331, 345, 443, 444, 445, 448, 447, 455, MEMORY_SAFETY §6's full-speed
+   comparison, R2.md §1a-§1b.
 
 ## 4. Notes for either machine
 - `tools/int_sweep.py [seed]`: every integer dtype pair x integer structures x `+ - * @` with
@@ -66,10 +61,8 @@ expect to call R1 complete.
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- Do the two clean testing rounds of R1.md §5 still stand before R1 is called complete, or does
-  the code review take their place?
-- The dtype questions (305, 297, 94 / 132 / 118 / 179 / 219 / 284's zero signs, 201, 58) are
-  after R1 under the 2026-12-11 rule: no answer needed now.
+- The seven items in CODE_REVIEW.md "For the maintainer to decide".
+- The work-tracker recommendation (CODE_REVIEW.md Part A): adopt at R2's start or not.
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and **push to `main` without asking** (maintainer, 2026-12-07); before a
@@ -89,6 +82,8 @@ PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
 Run them in the background, each step's output in its own file; **never build while they run**.
+On the maintainer's PC run them **one process at a time** (`python -m pytest ...` instead of
+`pytest_shards.py 4`): four at once saturated the disk and froze the machine (2026-12-11).
 After a binding change: `tools/gen_stub.py`; after a docstring change: `tools/gen_api_docs.py`.
 A test that changes a process-wide setting restores it; the write-behind's counters are shared by
 every test in a process (flush with `_write_behind_flush_now()` before resetting its stats).
