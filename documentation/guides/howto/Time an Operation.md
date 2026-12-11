@@ -48,8 +48,10 @@ False
 
 ## Three more things that distort a measurement
 
-**Some reads never compute the whole product.** The product of a lazy `P` with a vector is
-computed as `A.dot(A.dot(v))`: two matrix-vector products instead of a matrix product.
+**Some uses never compute the whole product.** Multiplying a product `P = A.dot(A)` by a vector
+gives the right answer without ever forming `P`: it is done as `A.dot(A.dot(v))`, two cheap
+matrix-vector products. So a timer around such a use measures much less than "compute `P`,
+then use it":
 
 ```pycon
 >>> v = pc.ones(1500)
@@ -59,27 +61,13 @@ computed as `A.dot(A.dot(v))`: two matrix-vector products instead of a matrix pr
 True
 ```
 
-`P` was never formed. In the same way one entry of a product is one row against one column.
-Take a causal set of 3000 elements, made by
-[`pc.causet`](../../docs/functions/pycauset.causet.md), with causal matrix `c.C`. An entry of
-`c.C.dot(c.C)` counts the elements between two others, and reading it leaves the product
-unformed:
-
-```pycon
->>> c = pc.causet(3000, seed=1)
->>> K = c.C.dot(c.C)
->>> K[0, 2999]
-2902
->>> K.is_lazy
-True
-```
-
 **Computed results are kept.** Results computed from a matrix, such as its
 [eigenvalues](../../docs/functions/pycauset.eigvalsh.md), are kept with it, and asking again
 returns them at once. Time the first call, or a fresh matrix.
 
-**The first call is slower.** Repeat a measurement and keep the best, as
-[`timeit`](https://docs.python.org/3/library/timeit.html) does.
+**The first call is slower** (the code and data are not yet in the caches). Run the measurement
+a few times and keep the best, which [`timeit`](https://docs.python.org/3/library/timeit.html)
+does for you: `timeit.repeat(lambda: pc.materialize(A.dot(A)), number=1, repeat=5)`.
 
 ## See also
 

@@ -1,12 +1,14 @@
 # Build a matrix with a structure
 
 Make a symmetric, antisymmetric, Hermitian, triangular, diagonal or identity matrix, so that
-PyCauset stores only what the structure needs and uses the algorithms made for it.
+PyCauset stores only what the structure needs and uses the algorithms made for it: at order
+2048 a dense `float64` matrix takes 32 MiB and a diagonal one 16 KiB, and solving with a
+triangular matrix costs O(n²) instead of O(n³).
 
 In PyCauset the structure is the class of the matrix. You choose it when you build the matrix:
 [`pc.matrix`](../../docs/functions/pycauset.matrix.md) always gives a
 [`DenseMatrix`](../../docs/classes/matrix/pycauset.DenseMatrix.md), even when the values happen
-to be symmetric, because PyCauset never guesses a structure from the values.
+to be symmetric, because PyCauset never guesses a structure from the values:
 
 ```pycon
 >>> import pycauset as pc
@@ -147,15 +149,9 @@ TriangularMatrix([[0, 0, 1],
 
 The [[guides/Matrix Guide|Matrix Guide]] has the result class of every pair of operands.
 
-## Why
-
-A structure class stores only what the structure needs, and the algorithms follow the class.
-The figure shows the bytes each class takes for a matrix of order 2048, a causal matrix
-needing far fewer than a dense `float64` one. [`pc.solve`](../../docs/functions/pycauset.solve.md) with a
-triangular matrix is a single triangular solve, and
-[`pc.inv`](../../docs/functions/pycauset.inv.md) of a diagonal matrix is n divisions.
-
 ![Bytes per structure class at n = 2048](../../docs/assets/figures/structure_memory.png)
+
+The memory each class takes at order 2048.
 
 ## See also
 

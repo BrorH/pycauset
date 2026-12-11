@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 27 of 30.** Bror asked for more rounds after round 9 ("some things may have been made a little too simple: the home page doesn't even mention that it does ridiculously large matrices").
+**Subagents used: 29 of 30.** Bror asked for more rounds after round 9 ("some things may have been made a little too simple: the home page doesn't even mention that it does ridiculously large matrices").
 
 ## Summary (stopping after round 9)
 
@@ -29,9 +29,8 @@ and debug log (5-6), and the physics pages when read by a non-physicist (Pauli-J
 the NumPy persona, 6-8 for the physics persona). Judges disagree by up to 2 points on unchanged
 sections, so single-point moves are noise.
 
-**What next.** Judge the nine how-tos never judged (Build a Structured Matrix, Choose a dtype,
-Intervals Chains and Layers, Invert or Factor, Norms Rank and Reductions, Progress and Ctrl-C,
-Solve a Linear System, Threads and Memory, Time an Operation), the remaining class pages and the
+**What next.** Judge the four how-tos never judged (Intervals Chains and Layers, Invert or
+Factor, Norms Rank and Reductions, Progress and Ctrl-C), the remaining class pages and the
 function pages (via docstrings and `tools/gen_api_docs.py`). Re-judge Analyzing, Visualization,
 Vector Guide and Differences from NumPy for drift. Consider whether the File Format page's
 "Four parts" and "Files you will see" belong in the internals page instead.
@@ -54,6 +53,23 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 11
+
+Judge AB (API persona) on how-tos not judged before; rewrites; re-judge AC (default).
+Rewritten: Threads and Memory (memory settings say when to change them, the pool demoted to a
+table row, the trace section says why; the threads paragraph no longer reads as contradicting
+"every core"), Build a Structured Matrix (the "why" with numbers moved to the opening, then
+trimmed after AC), Time an Operation ("three more things" rewritten; a claim that reading one
+entry of a dense product leaves it unformed was tested, found false, and removed).
+
+| page | section | AB | AC | main complaint |
+|---|---|---|---|---|
+| Build a Structured Matrix | opening / constructors / triangular / what operations keep / why | 7 / 8 / 6 / 6 / 6 | 6 / 8 / 6 / 6 / (moved up) | opening too long (trimmed after AC) |
+| Choose a dtype | opening / naming / choices / never wrap / single / linear algebra | 8 / 7 / 8 / 8 / 7 / 8 | | |
+| Solve a Linear System | opening / square / triangular / least squares / why | 9 / 9 / 7 / 8 / 7 | | |
+| Time an Operation | opening / where time goes / fairly / three more things | 8 / 7 / 9 / 5 | 8 / 8 / 9 / 6 | |
+| Threads and Memory | opening / threads / memory / files / trace | 8 / 7 / 5 / 8 / 4 | 8 / 7 / 6 / 7 / 6 | |
 
 ## Round 10
 
