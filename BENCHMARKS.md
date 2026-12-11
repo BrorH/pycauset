@@ -189,6 +189,17 @@ package). Two runs; ratios move by about 10% between runs.
 | `eig` (n = 512) | 196 ms | 194-197 ms | 1.0x |
 | `lstsq` (vector) | 238 ms | 234-240 ms | 1.0x |
 
+Element access, iteration and non-contiguous imports (the same script's later rows; Windows,
+i9-10850K, 2026-12-11; one run):
+
+| op | NumPy | PyCauset | ratio |
+|---|---|---|---|
+| `A[i, j]`, 10,000 reads | 1.0 ms | 0.9 ms | 1.1x |
+| `A[i, j] = x`, 10,000 writes | 0.9 ms | 1.0 ms | 0.9x |
+| `for x in v` (10^6 elements) | 54 ms | 53 ms | 1.0x |
+| `A[ix][:, ix]` (every third row and column) | 1.0 ms | 0.4 ms | 2.8x |
+| import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy) |
+
 Across the whole operation atlas (`review/atlas/TIMING.md`: every op x dtype x structure x
 view on the same machine; 14,356 cells timed) 2,191 cells are below 0.9x. Every fast-tier
 operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x except the 67

@@ -114,6 +114,28 @@ def main() -> None:
     run("import A.T", lambda: np.array(At_np, copy=True), lambda: pc.matrix(At_np))
     vneg_np = v_np[::-1]
     run("import v[::-1]", lambda: np.array(vneg_np, copy=True), lambda: pc.vector(vneg_np))
+    # Per-element access and iteration (people loop): 10,000 reads / writes a call.
+    idx = [(i * 7919 % N, i * 104729 % N) for i in range(10_000)]
+
+    def np_reads():
+        return [A_np[i, j] for i, j in idx]
+
+    def pc_reads():
+        return [A[i, j] for i, j in idx]
+
+    def np_writes():
+        for i, j in idx:
+            A_np[i, j] = 1.0
+
+    def pc_writes():
+        for i, j in idx:
+            A[i, j] = 1.0
+
+    run("M[i, j] x1e4", np_reads, pc_reads, 5)
+    run("M[i, j]= x1e4", np_writes, pc_writes, 5)
+    run("for x in v", lambda: [x for x in v_np], lambda: [x for x in v], 3)
+    rows_ix = np.arange(0, N, 3)
+    run("fancy A[ix][:, ix]", lambda: A_np[rows_ix][:, rows_ix], lambda: A[rows_ix][:, rows_ix], 5)
     # Saves without fsync on both sides would differ in what reaches the disk: pc.save fsyncs
     # (durable), so NumPy's side syncs too.
     def np_save():
