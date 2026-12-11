@@ -35,23 +35,16 @@ coordinates, time up, and draws the outline of the region:
 
 *3000 points in the 2D diamond. Colour is the time coordinate; the white outline is the diamond.*
 
-A set built from a matrix has no coordinates, so `plot_embedding` raises `ValueError` for it;
-draw it with [`plot_hasse`](../docs/functions/pycauset.plot_hasse.md) instead.
-
-`show_relations=True` adds a faint line for every related pair among the plotted points (the
-whole relation, not only the links):
+`show_relations=True` also draws a faint line between every two related elements, which shows
+how much of the diamond each element can reach:
 
 ```pycon
 >>> small = pc.causet(150, seed=7)
 >>> fig = small.plot_embedding(show_relations=True)
 ```
 
-A 3D diamond is drawn in three dimensions, with its rim and tips. A 4D one has no
-three-dimensional picture: the plot shows the first three axes ($t, x, y$) and warns that it
-dropped $z$. The argument `spacetime=` of [`pc.causet`](../docs/functions/pycauset.causet.md)
-chooses the region sprinkled into, here a four-dimensional
-[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) (the
-default is the 2D one):
+A 3D diamond is drawn in three dimensions. A 4D one cannot be, so the plot shows the first
+three axes, $t$, $x$ and $y$, and warns that it left out $z$:
 
 ```pycon
 >>> c4 = pc.causet(500, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
@@ -59,6 +52,9 @@ default is the 2D one):
 ```
 
 ![A 4D diamond, first three axes](../docs/assets/gallery/diamond_4d_embedding.png)
+
+A set built from a matrix has no coordinates, so it has no embedding; draw its Hasse diagram
+instead.
 
 ## The Hasse diagram
 
@@ -73,10 +69,10 @@ any causal set:
 
 ![Hasse diagram of an 80-element sprinkle](../docs/assets/gallery/diamond_hasse.png)
 
-A set without coordinates (built from a matrix, or from
-[`pc.synthetic`](../docs/functions/pycauset.synthetic.md), such as a product order, the grid
-`pc.synthetic.product_order((4, 4))`) is drawn in layers: each element at the height of the
-longest chain ending at it, the elements of a layer side by side.
+A set with no coordinates, such as one from
+[`pc.synthetic`](../docs/functions/pycauset.synthetic.md), is drawn in layers instead: the
+elements with nothing before them at the bottom, and each other element one row above the
+highest element before it.
 
 ```pycon
 >>> fig = pc.plot(pc.synthetic.product_order((4, 4)))
@@ -85,9 +81,10 @@ longest chain ending at it, the elements of a layer side by side.
 ## The causal matrix
 
 [`plot_causal_matrix`](../docs/functions/pycauset.plot_causal_matrix.md) draws `C` as a
-heatmap, a bright cell where the row's element precedes the column's. With the elements in time
-order the matrix is strictly upper triangular, and the texture of the triangle shows the
-geometry: in 2D about half of it is filled, in 4D about a tenth.
+heatmap, a bright cell where the row's element precedes the column's. The elements are in time
+order, so every bright cell is above the diagonal, and how full the triangle is shows the
+dimension: in 2D about half of all pairs are related, in 4D about a tenth
+([[guides/Analyzing a Causal Set|Analyzing a Causal Set]]).
 
 ```pycon
 >>> fig = pc.causet(120, seed=7).plot_causal_matrix()
@@ -95,69 +92,49 @@ geometry: in 2D about half of it is filled, in 4D about a tenth.
 
 ![Causal matrix heatmap](../docs/assets/gallery/causal_matrix.png)
 
-One option you may want: `color_scale`, any Plotly colour scale, such as `"Greys"`.
+`color_scale=` takes any Plotly colour scale, such as `"Greys"` for print.
 
 ### In the terminal
 
-[`pc.set_bool_print`](../docs/functions/pycauset.set_bool_print.md) prints a bool matrix or
-vector as text. Its options:
-
-- `"digits"`: the default, 0 and 1.
-- `"blocks"`: a grid, a filled cell for 1 and a dot for 0, the heatmap as text. It needs a
-  terminal that shows Unicode; otherwise `set_bool_print` raises `ValueError`.
-- `one=` and `zero=`: your own cells, for example `pc.set_bool_print(one="#", zero=".")`, plain
-  ASCII. Given alone they turn the grid on too.
-
-The setting stays until you change it, and the call returns the previous one.
+A bool matrix prints as 0 and 1. For a quick picture in a terminal,
+[`pc.set_bool_print("blocks")`](../docs/functions/pycauset.set_bool_print.md) prints it as a
+grid instead, a filled cell for 1 and a dot for 0:
 
 ```pycon
 >>> previous = pc.set_bool_print("blocks")
->>> print(pc.causet(12, seed=1).C)
-· · ████· ██████████████
-· · · ██· · ██· ████████
-· · · · · · ██· ████████
-· · · · · · ██· ████████
-· · · · · ██· ██· ██████
-· · · · · · · ██· ██████
-· · · · · · · · · ██████
-· · · · · · · · · · ████
-· · · · · · · · · · · ██
-· · · · · · · · · · ████
-· · · · · · · · · · · ██
-· · · · · · · · · · · ·
->>> previous = pc.set_bool_print("digits")
+>>> print(pc.causet(6, seed=5).C)
+· ██████████
+· · · · ████
+· · · ██████
+· · · · · ██
+· · · · · ·
+· · · · · ·
 ```
 
-A large matrix is summarised as NumPy summarises it, with its edge rows and columns.
+<!--
+```python
+pc.set_bool_print(**previous)
+```
+-->
+
+The call returns the setting it replaced, and
+[`pc.set_bool_print(**previous)`](../docs/functions/pycauset.set_bool_print.md) puts it back.
+`one="#", zero="."` draws the grid in plain ASCII.
 
 ## Large sets
 
-A browser cannot draw millions of points, so each plotter caps what it draws. Above the cap it
-draws a seeded random subset, the same one every time for the same set, and emits a
-[`PyCausetPerformanceWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) naming what it
-sampled. The caps:
-
-| function | drawn in full up to |
-|---|---|
-| `plot_embedding` | 50,000 elements (and 20,000 related pairs with `show_relations=True`, a random subset above) |
-| `plot_hasse` | 500 elements |
-| `plot_causal_matrix` | 2,000 rows |
-
-For a Hasse diagram of a sample, the lines are the links of that sub-order (two sampled elements
-with no sampled element between them), not links of the whole set; the figure's title says so.
-For a large causal matrix only the sampled sub-matrix is drawn, so a large file-backed set stays
-cheap.
-
-Two keyword arguments change this:
-
-- `max_points=`: another cap.
-- `force=True`: draw everything. Use it when you know the figure is affordable.
+A browser cannot draw millions of points, so each plotter has a limit: 50,000 elements for
+`plot_embedding`, 500 for `plot_hasse` and 2,000 rows for `plot_causal_matrix`. Above it, it
+draws a random sample, the same one every time for the same set, and warns that it did.
+`max_points=` sets another limit, and `force=True` draws everything:
 
 ```pycon
 >>> big = pc.causet(5000, seed=12345)
 >>> fig = big.plot_hasse(max_points=200)
->>> fig = small.plot_embedding(force=True)
 ```
+
+A Hasse diagram of a sample draws the links between the sampled elements, so its lines are not
+links of the whole set; the figure's title says so.
 
 ## Figures for a paper
 
@@ -167,11 +144,11 @@ PyCauset and draw them with the plotting library you use:
 - [`c.coordinates()`](../docs/classes/spacetime/pycauset.CausalSet.md#coordinates): an array of
   shape (n, d), time first.
 - [`c.links()`](../docs/classes/spacetime/pycauset.CausalSet.md#links): a bool matrix, `L[i, j]`
-  true when `j` covers `i`.
+  true when `i` precedes `j` with nothing in between.
 - [`c.longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain): an array
   of the element indices of a longest chain.
 
-For example, with matplotlib:
+For example, with matplotlib, the links of a sprinkle with a longest chain in orange:
 
 ```python
 import numpy as np
@@ -186,15 +163,12 @@ for i, j in np.argwhere(np.asarray(c.links())):
 chain = c.longest_chain()
 ax.plot(x[chain], t[chain], color="tab:orange", lw=2)
 ax.scatter(x, t, s=10, color="k")
+ax.set_xlabel("x")
+ax.set_ylabel("t")
 fig.savefig("hasse.png", dpi=150)
 ```
 
-## Your own spacetime
-
-The outline and the axis names of a plot come from the spacetime. A new spacetime class
-provides `boundary()` (the diamond in 2D, its rim circle and tip-to-tip lines in 3D, nothing
-above) and `display_axes()` (`t`, `x`, `y`, `z`), as
-[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) does.
+![A Hasse diagram drawn with matplotlib, a longest chain in orange](../docs/assets/gallery/paper_hasse.png)
 
 ## See also
 
@@ -203,4 +177,4 @@ above) and `display_axes()` (`t`, `x`, `y`, `z`), as
 - [[docs/functions/pycauset.set_bool_print.md|pycauset.set_bool_print]]
 - [[guides/Causal Sets|Causal Sets]]: sprinkling and coordinates
 - [[guides/Analyzing a Causal Set|Analyzing a Causal Set]]: links, chains and layers
-- [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]: `boundary()` and `display_axes()`
+- [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]: the outline and axis names a plot uses

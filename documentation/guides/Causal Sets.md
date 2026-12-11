@@ -27,11 +27,10 @@ which is what one expects in two dimensions. Placing events this way is called s
 
 ## Sprinkling into Minkowski space
 
-The region is a causal diamond: the set of points of flat (Minkowski) spacetime that lie in
-the future of one point and the past of another. In coordinates it is the points between
-$(t, \vec x) = (0, \vec 0)$ and $(1, \vec 0)$, so $|\vec x| < \min(t, 1 - t)$, with the speed
-of light 1. Two sprinkled events are ordered when a signal at most as fast as light could
-travel from one to the other.
+The region is a causal diamond: the points of flat (Minkowski) spacetime that lie in the future
+of one point and the past of another, here of $t = 0$ and $t = 1$ at the spatial origin, with
+the speed of light 1. In 2D it has volume 1/2. Two sprinkled events are ordered when a signal
+no faster than light could travel from one to the other.
 
 The diamond is two-dimensional (one time, one space) unless you pass another
 [`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), in any
@@ -56,7 +55,7 @@ density times the region's volume. The second is the Poisson sprinkling of causa
 463
 ```
 
-The 2D diamond has volume 1/2, so the second set has about 500 events: 463 this time.
+With volume 1/2, the second set has about 500 events: 463 this time.
 
 ### Seeds
 
@@ -83,7 +82,9 @@ array([[ 0.069,  0.062,  0.003,  0.002],
        [ 0.089, -0.024,  0.022,  0.019]])
 ```
 
-The positions are not kept in memory; they are worked out again from the seed when you ask.
+Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]) or to
+compare a quantity of the order with its continuum value at the same points. They are
+recomputed from the seed when you ask, so a saved and reloaded set has them too.
 
 ## The causal matrix
 
@@ -123,8 +124,9 @@ TriangularMatrix([[0, 0, 0, 1, 2, 3],
                   [0, 0, 0, 0, 0, 0]], dtype=int8)
 ```
 
-Events 0 and 5 have three events between them: 1, 2 and 3. A pair that is ordered with nothing
-in between is a link, the direct step from one event to the next.
+Events 0 and 5 have three events between them: 1, 2 and 3. The counts come in the smallest
+integer type that holds the largest possible count, so a larger set gets a wider type. A pair
+that is ordered with nothing in between is a link, the direct step from one event to the next.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] builds on these counts.
 
 ## Causal sets from an order
@@ -183,7 +185,15 @@ TriangularMatrix([[0, 1, 1, 1],
                   [0, 0, 0, 0]], dtype=bool)
 ```
 
-`poset` added `0 < 2`, which follows from `0 < 1` and `1 < 2`. The generators work on a dense
+`poset` added `0 < 2`, which follows from `0 < 1` and `1 < 2`. Transitive percolation, the
+simplest of the classical sequential growth models, takes a probability and a seed:
+
+```pycon
+>>> pc.synthetic.transitive_percolation(0.1, 200, seed=1)
+<CausalSet n=200 seed=1>
+```
+
+ The generators work on a dense
 array, so keep n in the thousands (`antichain` excepted).
 
 ## The causal matrix as a NumPy array
@@ -230,42 +240,14 @@ Loading is quick even for a huge set, because the matrix is read from the file a
 
 ## Large causal sets
 
-The causal matrix takes one bit per pair, about $n^2/16$ bytes: 62 KB for 1,000 events,
+The causal matrix stores one bit per pair, about $n^2/16$ bytes: 62 KB for 1,000 events,
 625 MB for 100,000 and 62.5 GB for a million.
 
 ![Memory of a causal matrix by storage](../docs/assets/figures/causal_matrix_memory.png)
 
-A matrix larger than a limit, 1 GiB unless you change it (about 130,000 events), is kept in a
-file on disk instead of in memory, and every method works on it as before. Set the limit with
-[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md); here it is
-lowered to 1 MiB, so that a set of 8,000 events goes to disk:
-
-<!-- The threshold is saved here and restored after the example. -->
-<!--
-```python
-previous = pc.get_memory_threshold()
-```
--->
-
-```python
-pc.set_memory_threshold(1024**2)
-```
-
-```pycon
->>> big = pc.causet(n=8000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
->>> len(big.longest_chain())
-18
-```
-
-<!--
-```python
-pc.set_memory_threshold(previous)
-del big
-```
--->
-
-[[guides/Storage and Memory|Storage and Memory]] says where the files go and how to choose the
-limit.
+A causal matrix larger than a memory limit (1 GiB, about 130,000 events, unless you change it)
+is kept in a file on disk, and every method works on it as before, only slower.
+[[guides/Storage and Memory|Storage and Memory]] explains the limit and where the files go.
 
 ## See also
 

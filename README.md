@@ -14,13 +14,15 @@
 
 PyCauset is a Python library for causal sets and the matrices that describe them. A
 [causal set](https://en.wikipedia.org/wiki/Causal_sets) is a set of events ordered by "x can
-influence y", and most of what one computes about it (path counts, interval sizes,
-propagators, the Pauli-Jordan spectrum) is linear algebra on its causal matrix. PyCauset gives
-you the causal sets and that linear algebra in one place.
+influence y"; causal set theory uses them as a discrete model of spacetime, made by scattering
+("sprinkling") events at random through a region of spacetime. Most of what one computes about
+a causal set, from how many events lie between two others to its quantum field propagators, is
+linear algebra on its causal matrix. PyCauset gives you the causal sets and that linear
+algebra in one place.
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(500, seed=1)       # 500 events sprinkled into a 2D Minkowski diamond
+>>> c = pc.causet(500, seed=1)       # 500 events sprinkled into 2D flat spacetime
 >>> C = c.C                          # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                          # related pairs
 64054
@@ -31,9 +33,10 @@ you the causal sets and that linear algebra in one place.
 ```
 
 The matrices underneath are general: [`pc.matrix`](https://brorh.github.io/pycauset/docs/functions/pycauset.matrix/), [`pc.solve`](https://brorh.github.io/pycauset/docs/functions/pycauset.solve/), [`pc.eigh`](https://brorh.github.io/pycauset/docs/functions/pycauset.eigh/) and the rest work as
-in NumPy. What differs is storage. A causal matrix is kept as bits in one triangle, a symmetric
-matrix as one triangle, a diagonal matrix as its diagonal; a matrix too large for memory is
-kept in a file. The same code runs on a set of ten events or of a million.
+in NumPy. What differs is storage: each matrix keeps only what its structure needs. A causal
+matrix of a million events is 62.5 GB as bits in one triangle, where NumPy would need 8 TB of
+floats, and a matrix too large for memory is kept in a file, so the same code runs on a set of
+ten events or of a million.
 
 ## Installation
 
@@ -41,14 +44,12 @@ kept in a file. The same code runs on a set of ten events or of a million.
 pip install pycauset
 ```
 
-Requires Python 3.10 or later on 64-bit Linux or Windows.
+Requires Python 3.10 or later on 64-bit Linux or Windows (there are no macOS wheels).
 
 Dependencies, installed with it:
 
 - NumPy 2 or later
 - Plotly 5 or later (the plots)
-
-Bundled in the wheel: OpenBLAS with LAPACK (from `scipy-openblas64`).
 
 From source: `git clone https://github.com/BrorH/pycauset.git`, then `pip install .` in the
 clone (a C++20 compiler and CMake; see the

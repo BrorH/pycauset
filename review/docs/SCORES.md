@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 3 of 30.**
+**Subagents used: 6 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -19,12 +19,62 @@ of the rewritten page (a different persona where noted).
 
 ## Queue
 
-Judged and rewritten, waiting for a fresh re-judge: Causal Sets, Analyzing a Causal Set (round
-1, re-judge in round 2 with the physics persona).
-Not judged yet: README, home page, Installation, Quickstart, Pauli-Jordan, Visualization,
+Rewritten after round 2, waiting for a re-judge: Pauli-Jordan, Causal Sets, Analyzing (round 3,
+default persona), README and home page (index "How it is built" still 5).
+Not judged yet: Installation, Quickstart,
 Examples, Saving and Loading Data, The PyCauset File Format, NumPy Integration, Storage and
 Memory, Vector Guide, Linear Algebra Operations, NxM Support, Lazy Evaluation, Value Bounds,
 Performance Guide, Advanced Usage, the 15 how-tos, the API index and class pages.
+
+## Round 2
+
+Judges: D (physics PhD student: Causal Sets and Analyzing as re-judges of round 1, Pauli-Jordan
+new), E (default persona: README, home page, Visualization). Re-judge F (30-second reader:
+README, home page, Visualization). Visualization lost "Your own spacetime" (extension-author
+detail) and gained the figure its "Figures for a paper" section described.
+
+| page | section | before | after | main complaint (before; after) |
+|---|---|---|---|---|
+| Causal Sets | opening | 7 (r1) | 9 | |
+| Causal Sets | Sprinkling | 5 (r1) | 7 | coordinates wall (cut to volume 1/2 after) |
+| Causal Sets | Fixed n or density | (r1 7) | 8 | |
+| Causal Sets | Seeds | 6 (r1) | 8 | |
+| Causal Sets | Coordinates | 5 (r1) | 7 | no use given (added after) |
+| Causal Sets | The causal matrix | 6 (r1) | 7 | int8 overflow question (dtype rule stated after) |
+| Causal Sets | From an order | 5 (r1) | 8 | |
+| Causal Sets | Synthetic orders | 7 (r1) | 7 | no transitive percolation example (added after) |
+| Causal Sets | As a NumPy array | 5 (r1) | 7 | |
+| Causal Sets | Saving and loading | 6 (r1) | 8 | |
+| Causal Sets | Large causal sets | 5 (r1) | 6 | threshold demo is a test trick (cut to a result and a link after) |
+| Analyzing | Relations | 7 (r1) | 7 | three identities in one paragraph (made a list after) |
+| Analyzing | Chains, layers | 7 (r1) | 7 | 2 sqrt n unexplained (normalisation and reference added after) |
+| Analyzing | Counting chains | 6 (r1) | 6 | no payoff (merged into abundances after) |
+| Analyzing | Interval abundances | 6 (r1) | 6 | action not named (Benincasa-Dowker named, figure first after) |
+| Analyzing | Estimating the dimension | 8 | 8 | |
+| Analyzing | Checking an order | 6 (r1) | 7 | |
+| Pauli-Jordan | opening | 6 | (r3) | dense, no preview |
+| Pauli-Jordan | Build it | 7 | (r3) | internals; "antisymmetric complex" confusing |
+| Pauli-Jordan | The whole spectrum | 8 | (r3) | n/(2 pi k) looked wrong against k = 1 (checked: it holds for k >= 2; said so) |
+| Pauli-Jordan | In four dimensions | 6 | (r3) | uses k before it is explained (moved after) |
+| Pauli-Jordan | Largest eigenpairs | 6 | (r3) | solver internals |
+| Pauli-Jordan | Sizes and costs | 6 | (r3) | Krylov jargon (merged into "Memory and precision") |
+| Pauli-Jordan | Precision | 7 | (r3) | |
+| Pauli-Jordan | Other solvers | 5 | (r3) | catalogue; D only valid in 2D (said so) |
+| README | lead | 6 | 7 | no why; storage internals |
+| README | Installation | 7 | 8 | macOS not said up front (fixed) |
+| README | License | 6 | 6 | contact line and AI note at the end (left: the maintainer's own words) |
+| home | What PyCauset is | 4 | 6 | duplicated README, no why |
+| home | A first look | 8 / 6 | 8 | random 500 x 500 solve (now a 2 x 2 literal) |
+| home | How it is built | 5 | 5 | internals with no number (rewritten again after) |
+| home | Where to go next | 6 | 7 | |
+| Visualization | opening | 7 | 9 | |
+| Visualization | The embedding | 6 | 8 | |
+| Visualization | The Hasse diagram | 7 | 7 | "Hasse diagram" undefined; product order unexplained |
+| Visualization | The causal matrix | 6 | 7 | |
+| Visualization | In the terminal | 5 | 6 | `previous` reused instead of restored (fixed after) |
+| Visualization | Large sets | 5 | 8 | |
+| Visualization | Figures for a paper | 8 | 8 | |
+| Visualization | Your own spacetime | 4 | (cut) | |
 
 ## Round 1
 
@@ -89,4 +139,8 @@ Guide as one table plus a paragraph, and removed.
 
 ## For the maintainer
 
-- (none yet)
+- `pc.set_bool_print` returns the previous setting as a dict that it does not take back
+  positionally (`pc.set_bool_print(previous)` raises `ValueError`); `**previous` works, and the
+  Visualization guide now says so. Accepting the dict would be friendlier.
+- README ends with the contact line and "This repository contains AI-generated code."; two
+  judges found that an odd last note. Left as written, since it is your statement.

@@ -40,10 +40,12 @@ array([1, 2, 3, 4, 5])
 array([1, 2, 3])
 ```
 
-The next examples use one 2D sprinkle of 500 events. The figure shows these methods and
-those of the next sections on a sprinkle of 120 events.
+The figure draws a past, a future, an interval, the links and a longest chain on a 2D
+sprinkle of 120 events.
 
 ![Links, past and future, an interval and a longest chain of a 2D sprinkle](../docs/assets/figures/causet_anatomy.png)
+
+The rest of this guide uses a 2D sprinkle of 500 events:
 
 ```pycon
 >>> c = pc.causet(n=500, seed=42)
@@ -66,14 +68,16 @@ that number divided by the number of pairs, $n(n-1)/2$:
 ```
 
 In a sprinkle the fraction says something about the spacetime: in a $d$-dimensional diamond
-it is about 1/2 for $d = 2$ and 1/10 for $d = 4$, whatever the number of events. The
+its expected value is 1/2 for $d = 2$ and 1/10 for $d = 4$, whatever the number of events. The
 dimension estimate below rests on this.
 
-The matrix also gives every past, future and interval size at once. Column sums of `C`
-([`pc.sum`](../docs/functions/pycauset.sum.md) with `axis=0`) are the sizes of the pasts, row
-sums (`axis=1`) the sizes of the futures, and entry $(i, j)$ of `C.dot(C)`
-([`pc.dot`](../docs/functions/pycauset.dot.md); `C @ C` is the same product) is the size of
-the interval between $i$ and $j$:
+The matrix also gives every size at once:
+
+- column sums of `C` ([`pc.sum`](../docs/functions/pycauset.sum.md) with `axis=0`) are the
+  sizes of the pasts,
+- row sums (`axis=1`) are the sizes of the futures,
+- entry $(i, j)$ of `C.dot(C)` ([`pc.dot`](../docs/functions/pycauset.dot.md); `C @ C` is the
+  same product) is the size of the interval between $i$ and $j$.
 
 ```pycon
 >>> pc.sum(C, axis=0)[400], pc.sum(C, axis=1)[10]
@@ -112,8 +116,8 @@ A chain is a set of events each before the next, an antichain a set of events no
 comes before another.
 [`longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain) returns a
 longest chain, in order.
-[`layers()`](../docs/classes/spacetime/pycauset.CausalSet.md#layers) sorts the events by how
-many steps lead up to them: layer 0 holds the events with nothing before them, and an event is
+[`layers()`](../docs/classes/spacetime/pycauset.CausalSet.md#layers) sorts the events into
+layers: layer 0 holds the events with nothing before them, and an event is
 in layer $k$ when the longest chain leading up to it has $k$ events before it. Each layer is an
 antichain.
 
@@ -133,8 +137,9 @@ check any list of indices:
 ```
 
 The number of layers is always the length of the longest chain. That length is the discrete
-counterpart of the proper time between the bottom and top of the diamond; in two dimensions it
-approaches $2\sqrt{n}$ as n grows:
+counterpart of the proper time between the bottom and top of the diamond. In a 2D region of
+volume $V$ sprinkled at density $\rho$ it approaches $2\sqrt{\rho V}$, here $2\sqrt{n}$, as n
+grows (Brightwell and Gregory, 1991):
 
 ```pycon
 >>> len(c.longest_chain()), len(c.layers())
@@ -143,34 +148,24 @@ approaches $2\sqrt{n}$ as n grows:
 
 At 500 events it is still well below $2\sqrt{500} \approx 45$: the approach is slow.
 
-### Counting chains
-
-Powers of `C` count chains: `C.sum()` is the number of 2-event chains (the relations),
-`C.dot(C).sum()` the number of 3-event chains, and `C.dot(C).dot(C).sum()` the number of
-4-event chains. Like the relation fraction, these counts depend on the dimension of a
-sprinkle, and higher-order dimension estimates are built from them.
-
-```pycon
->>> C.sum(), P.sum(), P.dot(C).sum()
-(60317, 3114191, 88341036)
-```
-
 ## Interval abundances
 
 How many ordered pairs have exactly $k$ events between them? These counts, $N_k$, are the
-interval abundances. They describe the order at small scales, differ clearly between
-dimensions, and are what discrete actions for causal sets are built from. `P == k` marks the
-pairs with $k$ events between them, and `& C` keeps the ordered ones (an unordered pair has
-nothing between it either). $N_0$ is the number of links:
+interval abundances. They differ clearly between dimensions, as the figure shows for 2D and 4D
+sprinkles, and the Benincasa-Dowker action of a causal set is a weighted sum of the first few.
+
+![Interval abundances of 2D and 4D sprinkles](../docs/assets/figures/interval_abundance.png)
+
+They come from `P = C.dot(C)`: `P == k` marks the pairs with $k$ events between them, and
+`& C` keeps those that are ordered. $N_0$ is the number of links:
 
 ```pycon
 >>> int(((P == 0) & C).sum()), int(((P == 1) & C).sum()), int(((P == 2) & C).sum())
 (2479, 1946, 1687)
 ```
 
-The figure plots $N_k$ against $k$ for 2D and 4D sprinkles.
-
-![Interval abundances of 2D and 4D sprinkles](../docs/assets/figures/interval_abundance.png)
+Powers of `C` count longer chains in the same way: `C.sum()` is the number of 2-event chains,
+`P.sum()` of 3-event chains, `P.dot(C).sum()` of 4-event chains.
 
 ## Estimating the dimension
 
@@ -191,14 +186,10 @@ fraction:
 [2.1, 3.05, 3.97]
 ```
 
-| option | effect |
-|---|---|
-| `dmin`, `dmax` | the range searched for $d$ (1 and 8 by default) |
-
 ![Myrheim-Meyer estimates against n for 2D, 3D and 4D sprinkles](../docs/assets/figures/myrheim_meyer.png)
 
 The statistical error shrinks like $1/\sqrt{n}$. When the fraction corresponds to no dimension
-between `dmin` and `dmax` (for example an antichain, or a chain), the method raises
+between `dmin` and `dmax` (1 and 8 by default) (for example an antichain, or a chain), the method raises
 `ValueError` instead of returning a bound. For an order that came from no spacetime, the
 number only restates the fraction and is not a geometry.
 
