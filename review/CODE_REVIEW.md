@@ -51,6 +51,31 @@ The evidence that it is at its limit:
   superseded since) and `review/verify_repro/` (139 reproducer scripts) are working files of single
   sessions, kept in the tracked tree.
 
+### Why it grew, and what stops it growing again
+The maintainer's objection is the right one: "short prose for judgement, enforced where
+checkable" was the intention in November too. The pile did not come from a bad format; it came
+from three habits, and moving to GitHub fixes none of them on its own:
+1. **Every failure added a rule, nothing ever removed one.** A missed step became a line in
+   CLAUDE.md, NEXT.md or a memory note; writing is cheap for an agent and no one owned deleting.
+2. **Agents record rather than check.** An agent that cannot make a rule stick writes it down
+   more emphatically. Prose rules compete for the next agent's attention, and lose as they grow.
+3. **No budget.** No file had a size limit an agent could hit, so nothing forced a trade-off.
+
+What changes that, whatever the tracker:
+- **Budgets enforced by CI**: CLAUDE.md, NEXT.md and the memory index have line caps; CI fails a
+  push that exceeds them. Adding a rule then means removing or merging one.
+- **Each rule is checked or justified**: a rule a script can test becomes the script (hook or CI
+  check) and leaves the prose; a rule that needs judgement carries one line of why.
+- **A pruning step at each milestone** (an `/end-milestone` skill): delete rules that no check
+  or recent mistake supports, close stale issues, tag the milestone.
+- **History by commits and tags only**: no log file; commit messages say what and why, a tag
+  per milestone; `git log` is the history.
+- **One screen for the maintainer**: a generated health summary (open items by focus, CI
+  state, the rule and budget counts) so drift is visible without reading anything else.
+
+This keeps the upkeep invisible to the maintainer, which is what they asked for, without making
+it unsupervised: the summary is where they would notice the pile growing back.
+
 ### What I recommend
 **1. One tracker for state: GitHub Issues + a Projects board.** Free (the repo is public), already
 where CI, commits and pushes live, and every session already has `gh`. An agent runs
@@ -186,7 +211,8 @@ deleted), 3 (CUDA kept in `experimental/cuda` as a record, unplugged: no CMake o
 in the notices, the shipped docs or the tests), 4 (one spelling: `get_backing_file()`, `get` /
 `set` and `get_diagonal` / `set_diagonal` removed from the engine classes; `backing_file` and
 indexing remain), 6 (`max` / `min` in `__all__`), 7 (the closed workstream files removed; tag
-`review-archive` holds them). **Open: 5** (the overlapping top-k functions).
+`review-archive` holds them). 5: keep them all (the maintainer: one function per problem,
+`k` picks the solver; the specific solvers stay callable).
 
 1. **Your untracked files** (tooling-1, 2, 3; tests-15). Of the 46 untracked `benchmarks/*.py`,
    38 call API that no longer exists (`pc.cuda`, `FloatMatrix`, `CausalMatrix`, `pc.inverse`,

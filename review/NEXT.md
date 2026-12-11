@@ -32,13 +32,12 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
   run the gates **one process at a time** on this machine (§7).
 
 ## 3. Next, in order
-1. **The one open decision** in CODE_REVIEW.md: the overlapping top-k functions (item 5). The
-   others were answered and done on 2026-12-11 (R1.md §8).
+1. CODE_REVIEW.md's decisions are all answered (R1.md §8, 2026-12-11).
 2. **The documentation update** (the maintainer runs it with Ultracode): not before they say so.
 3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
    maintainer's check, upload (the maintainer decides).
-4. **At R2's start:** the tracker move and hooks (CODE_REVIEW.md Part A), then the proposed
-   splits (Part B table).
+4. **At R2's start:** the move to GitHub tracking with a walkthrough for the maintainer
+   (R2.md §1c, CODE_REVIEW.md Part A), then the proposed splits (Part B table).
 5. **After R1, not worked on now**: VERIFY 424, 425, 411, 412, 422, 397, 305, 311, 284, 323, 314,
    277, 280, 330, 331, 345, 443, 444, 445, 448, 447, 455, MEMORY_SAFETY §6's full-speed
    comparison, R2.md §1a-§1b.
@@ -61,9 +60,7 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- CODE_REVIEW.md item 5: keep `eigvals_arnoldi`, `eigvals_skew` / `eig_skew` next to the `k=`
-  forms, or keep only the `k=` forms.
-- The work-tracker recommendation (CODE_REVIEW.md Part A): adopt at R2's start or not.
+- None.
 
 ## 6. Branch, pushing, the maintainer
 Work on `main`, commit and **push to `main` without asking** (maintainer, 2026-12-07); before a
