@@ -1,46 +1,54 @@
-# Installation Guide
+# Installation
 
-## Method 1: Install via pip (Recommended)
-The easiest way to install PyCauset is using `pip`. 
-
-### From PyPI
-To install the latest published version:
 ```bash
 pip install pycauset
 ```
 
-The plots (`pc.plot`, `pycauset.vis`) use plotly, which `pip install pycauset` installs too.
+## Requirements
 
-## Method 2: Building from Source
-If you want to build from source or contribute to development, you will need a C++ compiler.
+- Python 3.10 or later
+- 64-bit Linux or Windows: wheels are published for both. There are no macOS wheels, and a
+  build on macOS is untested; the [changelog](https://github.com/BrorH/pycauset/blob/main/CHANGELOG.md) records when a platform is added.
 
-### Prerequisites for Source Build
-*   Python 3.10+ and NumPy 2; CMake 3.24+. BLAS / LAPACK come from the `scipy-openblas64` package (the prebuilt OpenBLAS NumPy and SciPy are built from): pip installs it for a wheel build; for a manual CMake build run `pip install scipy-openblas64==0.3.34.481.3` first. No system OpenBLAS is needed.
-*   **Windows**: Install **Visual Studio Community 2022** (or Build Tools) with the **"Desktop development with C++"** workload.
-*   **Linux**: Install `g++` or `clang` (e.g., `sudo apt install build-essential`).
-*   **macOS**: not supported in this release (no wheels; a source build is untested).
+## Dependencies
 
-### Install from Source
-To install from the local repository (this will compile the C++ extension):
+Installed with PyCauset:
+
+| package | version | used for |
+|---|---|---|
+| NumPy | 2.0 or later | arrays in and out, the reference for dtypes and results |
+| Plotly | 5.0 or later | the plots (`pycauset.vis`) |
+
+Bundled inside the wheel, nothing to install: OpenBLAS with LAPACK, from the
+`scipy-openblas64` build that NumPy and SciPy use.
+
+## Building from source
+
+You need a C++20 compiler and CMake 3.24 or later:
+
+- **Windows**: Visual Studio 2022 or its Build Tools, with the "Desktop development with C++"
+  workload.
+- **Linux**: `g++` or `clang` (on Debian and Ubuntu, `sudo apt install build-essential cmake`).
+
+Then, in a clone of the repository:
 
 ```bash
-pip install .
+git clone https://github.com/BrorH/pycauset.git
+cd pycauset
+pip install .          # or `pip install -e .` for an editable install
 ```
 
-To install in editable mode (for development):
+pip fetches the build tools and the OpenBLAS build itself; no system BLAS is needed.
+
+## Rebuilding during development
+
+For work on the C++ engine, rebuild only the extension and run from the source tree:
 
 ```bash
-pip install -e .
-```
-
-## Method 3: Rebuilding the extension during development
-
-For C++ work, rebuild only the extension and run from the source tree:
-
-```bash
-tools/build.sh          # builds the extension on all cores and copies it into python/pycauset
+tools/build.sh                         # all cores; copies the module into python/pycauset
 PYTHONPATH=python python -m pytest
 ```
 
-On Windows, `./tools/build.ps1` wraps the pip build (`-Action editable|install|wheel`,
-`-PythonVersion 3.12`). Details: [[internals/Build System|Build System]].
+On Windows, `./tools/build.ps1` wraps the pip build (`-Action editable|install|wheel`). A
+plain CMake build needs the BLAS package first: `pip install scipy-openblas64==0.3.34.481.3`.
+The details are in [[internals/Build System|Build System]].

@@ -1,8 +1,14 @@
 """The Python code of every documentation page runs: README.md, the guides and the
 API pages. A page's blocks run top to bottom as one script, starting at the first block
-that imports something; blocks before it are signatures (an API page opens with one)."""
+that imports something; blocks before it are signatures (an API page opens with one).
+
+Two kinds of block: ```python is code (run as written), ```pycon is an interactive session
+(`>>>` and `...` lines, each followed by what Python prints): it runs as a doctest, so the
+output shown on the page is checked against the real one (`...` in an output line matches
+anything; whitespace is normalised)."""
 from __future__ import annotations
 
+import doctest
 import pathlib
 import re
 
@@ -14,9 +20,14 @@ _PAGES = [ROOT / "README.md", ROOT / "documentation" / "index.md",
           *sorted((ROOT / "documentation" / "docs").rglob("*.md"))]
 
 
-def _code(page: pathlib.Path) -> list[str]:
-    blocks = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
-    first = next((i for i, b in enumerate(blocks) if re.search(r"^\s*(import|from) ", b, re.M)), None)
+_BLOCK = re.compile(r"```(python|pycon)\n(.*?)```", re.S)
+_IMPORT = re.compile(r"^\s*(>>> )?(import|from) ", re.M)
+
+
+def _code(page: pathlib.Path) -> list[tuple[str, str]]:
+    """The page's (kind, text) blocks from the first one that imports something."""
+    blocks = _BLOCK.findall(page.read_text(encoding="utf-8"))
+    first = next((i for i, (_, b) in enumerate(blocks) if _IMPORT.search(b)), None)
     return [] if first is None else blocks[first:]
 
 
@@ -30,9 +41,9 @@ def test_every_page_with_python_code_is_run():
     examples (more than its signature block) imports what they use."""
     unchecked = []
     for page in _PAGES:
-        blocks = re.findall(r"```python\n(.*?)```", page.read_text(encoding="utf-8"), re.S)
-        if any(re.search(r"^\s*>>>", b, re.M) for b in blocks):
-            unchecked.append(f"{page.relative_to(ROOT)}: a `>>>` block (write plain Python)")
+        blocks = _BLOCK.findall(page.read_text(encoding="utf-8"))
+        if any(kind == "python" and re.search(r"^\s*>>>", b, re.M) for kind, b in blocks):
+            unchecked.append(f"{page.relative_to(ROOT)}: a `>>>` session in a python block (fence it as pycon)")
         elif len(blocks) > 1 and not _code(page):
             unchecked.append(f"{page.relative_to(ROOT)}: Python blocks but no import (nothing runs)")
     assert not unchecked, "\n".join(unchecked)
@@ -78,6 +89,22 @@ def test_snippets_cannot_open_a_browser(monkeypatch):
         plotly.io.show(go.Figure(), renderer="browser")
 
 
+def _run(blocks: list[tuple[str, str]], page: str) -> None:
+    """The page's blocks in order in one namespace: code runs, a session runs as a doctest."""
+    globs: dict = {"__name__": "__doc_snippet__"}
+    flags = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
+    for k, (kind, text) in enumerate(blocks):
+        if kind == "python":
+            exec(compile(text, f"{page} block {k}", "exec"), globs)
+            continue
+        test = doctest.DocTestParser().get_doctest(text, globs, f"{page} block {k}", page, 0)
+        out: list[str] = []
+        runner = doctest.DocTestRunner(optionflags=flags)
+        runner.run(test, out=out.append, clear_globs=False)
+        globs.update(test.globs)  # (a DocTest runs in a copy of the namespace it is given)
+        assert not runner.failures, "".join(out)
+
+
 @pytest.mark.parametrize("page", CHECKED)
 def test_guide_code_runs(page, tmp_path, monkeypatch):
     blocks = _code(ROOT / page)
@@ -93,7 +120,7 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
     pc.set_progress(progress)
     pc._native._set_lazy(True)  # the pages describe the default (PYCAUSET_LAZY=0 runs too)
     try:
-        exec(compile("\n".join(blocks), page, "exec"), {"__name__": "__doc_snippet__"})
+        _run(blocks, page)
     except ImportError as e:  # plotly is a dependency; a source checkout may lack it
         if has_plotly or "plotly" not in str(e):
             raise
@@ -107,3 +134,12 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             pc.set_backing_dir(root)
+
+
+def test_a_session_is_checked_against_its_shown_output():
+    """A ```pycon block's outputs are compared with what Python prints: a wrong one fails."""
+    good = [("pycon", ">>> import pycauset as pc\n>>> int(pc.sum(pc.matrix([ [1, 2], [3, 4] ])))\n10\n")]
+    _run(good, "good")
+    bad = [("pycon", ">>> 1 + 1\n3\n")]
+    with pytest.raises(AssertionError, match="Expected"):
+        _run(bad, "bad")

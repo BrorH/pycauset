@@ -10,74 +10,30 @@
 
 </div>
 
-## NumPy for causal sets
+## A causal set library with NumPy's interface
 
-[Causal set theory](https://en.wikipedia.org/wiki/Causal_sets) models spacetime as a discrete
-set of events ordered by causality. Most of what one computes about a causal set (path counts,
-interval sizes, propagators, the Pauli-Jordan spectrum) is linear algebra on its causal matrix.
+PyCauset is a Python library for causal sets and the matrices that describe them. A
+[causal set](https://en.wikipedia.org/wiki/Causal_sets) is a set of events ordered by "x can
+influence y", and most of what one computes about it (path counts, interval sizes,
+propagators, the Pauli-Jordan spectrum) is linear algebra on its causal matrix. PyCauset gives
+you the causal sets and that linear algebra in one place.
 
-PyCauset is a linear-algebra engine written in C++ with an interface that follows NumPy. It
-works the same on a set of ten elements or of a million; what changes with size is how the
-matrices are stored:
-
-- **Structure is the class.** A causal matrix is stored as bits, one per pair, in one triangle.
-  Symmetric, triangular, diagonal, Hermitian and identity matrices store what they need and
-  keep their structure through operations. A 1,000,000-element causal set is 62.5 GB of bits,
-  where NumPy needs 8 TB of float64.
-- **Bigger than RAM is normal.** Matrices live in RAM or in memory-mapped files, chosen
-  automatically; long operations stream through the files, show progress and stop on Ctrl-C.
-- **Lazy where it pays.** Products, scalings, transposes and closures are computed when a
-  value is needed, which saves whole passes over the data.
-- **NumPy is the reference.** Same names, dtypes and results, checked against NumPy in every
-  dtype, structure and view; the few deliberate differences are
-  [listed](https://brorh.github.io/pycauset/guides/Differences%20from%20NumPy/).
-
-## A taste
-
-```python
-import pycauset as pc
-
-c = pc.causet(500, seed=1)          # 500 events sprinkled into a 2D Minkowski diamond
-C = c.C                             # its causal matrix: C[i, j] = 1 when i precedes j
-
-print(pc.sum(C))                    # 64054 relations
-print(len(c.longest_chain()))       # 42 events in the longest chain
-print(len(c.interval(10, 450)))     # 251 events between event 10 and event 450
-
-paths = C @ C                       # paths[i, j] counts the events between i and j
-print(paths[10, 450])               # 251, the same interval, for every pair at once
+```pycon
+>>> import pycauset as pc
+>>> c = pc.causet(500, seed=1)       # 500 events sprinkled into a 2D Minkowski diamond
+>>> C = c.C                          # the causal matrix: C[i, j] = 1 when i precedes j
+>>> C.sum()                          # related pairs
+64054
+>>> len(c.interval(10, 450))         # events between event 10 and event 450
+251
+>>> C.dot(C)[10, 450]                # the same count, from a matrix product
+251
 ```
 
-It is a general linear-algebra library too, with NumPy's names:
-
-```python
-import numpy as np
-
-A = pc.matrix(np.random.default_rng(0).standard_normal((500, 500)))
-x = pc.solve(A, pc.ones(500))
-print(pc.norm(A @ x - pc.ones(500)))   # 6e-12
-```
-
-## What it does
-
-- **Linear algebra.** 15 dtypes (bool as bits, signed and unsigned integers, float16/32/64,
-  three complex types), dense and structured matrices, element-wise arithmetic, comparisons
-  and bitwise operations, products, `solve`, `inv`, `lstsq`, `pinv`, LU, QR, Cholesky, SVD,
-  determinants, norms, full eigendecompositions through LAPACK, and the top-k eigenpairs of
-  matrices larger than RAM.
-- **Causal sets.** Sprinkling into the Minkowski diamond of any dimension, causal sets from a
-  matrix, synthetic orders, links, chains, layers, intervals, the Myrheim-Meyer dimension, the
-  Pauli-Jordan matrix and its spectrum, and Plotly plots of all of it.
-- **Speed.** At 2,000 to 20,000 elements on a 10-core Windows PC, sprinkling, links, path
-  counts, longest chains and layers run 12 to 530 times faster than the best NumPy route, and
-  the 10 largest Pauli-Jordan eigenpairs 1.8 to 19 times faster than SciPy's `eigsh`. Dense
-  linear algebra uses the same OpenBLAS and LAPACK as NumPy and runs at about its speed.
-- **Scale.** On a 32 GB PC, a 1,000,000-element causal set (a 62.5 GB causal matrix) sprinkles
-  in 3 to 4 minutes, its relation count, longest chain and layers take under half a minute
-  each, and its 10 largest Pauli-Jordan eigenvalues about 6 minutes.
-
-Every number above comes from [BENCHMARKS.md](BENCHMARKS.md), with its machine, date and
-command.
+The matrices underneath are general: `pc.matrix`, `pc.solve`, `pc.eigh` and the rest work as
+in NumPy. What differs is storage. A causal matrix is kept as bits in one triangle, a symmetric
+matrix as one triangle, a diagonal matrix as its diagonal; a matrix too large for memory is
+kept in a file. The same code runs on a set of ten events or of a million.
 
 ## Installation
 
@@ -85,27 +41,30 @@ command.
 pip install pycauset
 ```
 
-Python 3.10 or later, NumPy 2 and Plotly (installed with it), on 64-bit Linux or Windows
-(macOS is not supported in this release). From source:
+Requires Python 3.10 or later on 64-bit Linux or Windows.
 
-```bash
-git clone https://github.com/BrorH/pycauset.git
-cd pycauset
-pip install .
-```
+Dependencies, installed with it:
+
+- NumPy 2 or later
+- Plotly 5 or later (the plots)
+
+Bundled in the wheel: OpenBLAS with LAPACK (from `scipy-openblas64`).
+
+From source: `git clone https://github.com/BrorH/pycauset.git`, then `pip install .` in the
+clone (a C++20 compiler and CMake; see the
+[Installation guide](https://brorh.github.io/pycauset/guides/Installation/)).
 
 ## Documentation
 
-[brorh.github.io/pycauset](https://brorh.github.io/pycauset/): the
-[Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/), the
-[User Guide](https://brorh.github.io/pycauset/guides/User%20Guide/), how-to recipes, the API
-reference and the roadmap.
+[brorh.github.io/pycauset](https://brorh.github.io/pycauset/), starting with the
+[Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/). Measurements against NumPy
+and SciPy are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Status
 
-Pre-alpha: no backwards compatibility between versions. Release 1 is the linear-algebra engine
-with the causal-set basics, CPU only. GPU support, fields and actions, and more spacetimes come
-in later releases ([Roadmap](https://brorh.github.io/pycauset/project/Roadmap/)).
+Pre-alpha: versions are not backwards compatible. Planned work is in the
+[Roadmap](https://brorh.github.io/pycauset/project/Roadmap/); what changed in each version is
+in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

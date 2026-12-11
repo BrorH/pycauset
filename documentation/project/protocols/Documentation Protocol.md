@@ -156,6 +156,32 @@ If you can’t verify something easily, rewrite it to be:
 - scoped (“GPU support is available for selected operations; see …”), or
 - explicitly marked as a plan (link to a plan doc).
 
+### Write for the reader, not from the writer's week (Grice's maxims)
+
+A page is read by someone who was not there while it was written. Before a sentence goes in, ask
+whether this reader, on this page, at this point, needs it. Four failures to look for:
+
+- **Relevance.** Nothing goes in because the writer just worked on it (a fix of last week, an
+  install detail, a stop button). A caveat belongs on the page about that topic, not in the
+  first paragraphs of an introduction.
+- **Quantity.** Say one thing well and leave room. An introduction tells a story and shows what
+  the library is for; it does not prove itself with numbers, feature lists or class names.
+  Measurements live in BENCHMARKS.md and the Performance Guide, release contents in
+  CHANGELOG.md.
+- **Manner.** Use the form the reader expects: dependencies as a list on the Installation page;
+  results as an interactive session (```pycon, `>>>` lines followed by what Python prints:
+  the doc test checks the output), not `print(...)  # value`; `A.dot(B)` for a product (`@` is
+  the same operation, said once); print the object (its repr names its class), never
+  `type(x).__name__`.
+- **Durability.** No "this release", "now", "currently", "new", "recently": they are false in
+  four months. A statement that holds for some versions names them ("from 0.8 on").
+
+Examples show a task a user does and the answer they care about, with the simplest setup that
+makes the point: a small literal matrix, `pc.ones`, a sprinkled causal set. No set-up machinery
+(random generators, helper functions, NumPy plumbing) unless it is what the example is about;
+a function a reader has not met yet is introduced in the prose first, with a link to its page.
+Every function, method or class named in running text links to its API page.
+
 ### Avoid hyper-local details
 
 Avoid including details that were only true during a single development session (temporary constraints, incidental path names, one-off benchmark numbers) unless they are truly stable.

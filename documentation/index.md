@@ -26,89 +26,63 @@ title: PyCauset
 
 PyCauset is a Python library for causal sets and the matrices that describe them. A causal set
 is a set of events ordered by "x can influence y", and most of what one computes about it (path
-counts, interval sizes, propagators, the Pauli-Jordan spectrum) is linear algebra on its n x n
-causal matrix.
+counts, interval sizes, propagators, the Pauli-Jordan spectrum) is linear algebra on its causal
+matrix. PyCauset gives you the causal sets and that linear algebra in one place, with an
+interface that follows NumPy.
 
-The library is a linear-algebra engine written in C++ with an interface that follows NumPy:
-`pc.matrix`, `C @ C`, `pc.solve(A, b)`, `pc.eigvalsh(H)`, with NumPy's dtypes and results. The
-difference is in how matrices are stored. A causal matrix is kept as bits in one triangle, a
-symmetric matrix as one triangle, a diagonal matrix as its diagonal. A matrix too large for RAM
-is kept in a file, and some results are computed only when you read them. The same code runs on
-a set of ten elements or of a million.
+## A first look
 
-Sprinkle a causal set, then ask it questions:
+Sprinkle 500 events into a two-dimensional Minkowski diamond and ask the result some questions:
 
-```python
-import pycauset as pc
+```pycon
+>>> import pycauset as pc
+>>> c = pc.causet(500, seed=1)
+>>> c
+<CausalSet n=500 spacetime=MinkowskiDiamond(dimension=2) seed=1>
+>>> C = c.C                      # the causal matrix: C[i, j] = 1 when i precedes j
+>>> C.sum()                      # related pairs
+64054
+>>> len(c.longest_chain())
+42
+>>> len(c.interval(10, 450))     # events between event 10 and event 450
+251
+```
 
-c = pc.causet(500, seed=1)          # 500 events sprinkled into a 2D Minkowski diamond
-C = c.C                             # its causal matrix: C[i, j] = 1 when i precedes j
+The same interval, and every other one, comes out of a matrix product: the entries of `C.dot(C)`
+count the events between each pair.
 
-print(pc.sum(C))                    # 64054 relations
-print(len(c.longest_chain()))       # 42 events in the longest chain
-print(len(c.interval(10, 450)))     # 251 events between event 10 and event 450
-
-paths = C @ C                       # paths[i, j] counts the events between i and j
-print(paths[10, 450])               # 251, the same interval, for every pair at once
-
-fig = c.plot_hasse()                # a Plotly figure: fig.show() draws it
+```pycon
+>>> paths = C.dot(C)
+>>> paths[10, 450]
+251
 ```
 
 ![Hasse diagram of a sprinkled causal set](docs/assets/gallery/diamond_hasse.png)
 
-It is a general linear-algebra library too, with NumPy's names:
+Nothing here is special to causal sets. The matrices are ordinary PyCauset matrices, and the
+library is a general linear-algebra library:
 
-```python
-import numpy as np
-
-A = pc.matrix(np.random.default_rng(0).standard_normal((500, 500)))
-b = pc.ones(500)
-x = pc.solve(A, b)
-print(pc.norm(A @ x - b))           # 6e-12
+```pycon
+>>> import numpy as np
+>>> A = pc.matrix(np.random.default_rng(0).standard_normal((500, 500)))
+>>> b = pc.ones(500)
+>>> x = pc.solve(A, b)
+>>> pc.norm(A.dot(x) - b)
+6.09...e-12
 ```
 
-## Four ideas
+## How it is built
 
-**Structure is the class.** A causal matrix is a bit-packed strictly upper triangular matrix,
-not a dense array of zeros and ones. Symmetric, antisymmetric, Hermitian, triangular, diagonal
-and identity matrices are classes of their own that store what they need and keep their
-structure through operations. That is why PyCauset holds a causal set of 1,000,000 elements in
-62.5 GB of bits, where NumPy would need 1 TB as `bool` and 8 TB as float64.
+A causal matrix is mostly structure: it is zero on and below the diagonal, and every entry above
+it is a single bit. PyCauset stores it that way, as bits in one triangle, and the same idea runs
+through the whole library: a symmetric matrix keeps one triangle, a diagonal matrix its
+diagonal, and an operation on them returns a matrix that keeps the structure where it can. The
+class of a matrix tells you what it is.
 
-![Memory of an n-element causal matrix: NumPy float64, NumPy bool and PyCauset's bits, against n, with the 32 GB of RAM of the benchmark PC and the 1,000,000-element run marked](docs/assets/figures/causal_matrix_memory.png)
-
-**Bigger than RAM is normal.** A matrix lives in RAM or in a memory-mapped file, chosen when it
-is made, and every operation works on either. Long passes stream through the file, show their
-progress, stop on Ctrl-C and leave the machine usable. On a 32 GB PC, a 1,000,000-element
-causal set sprinkles in 3 to 4 minutes, and its relation count, longest chain and layers take
-under half a minute each, read from the file (BENCHMARKS.md, "Bigger than RAM").
-
-**Lazy where it pays.** Products, scalings, transposes and closures such as `C + C.T` are views
-or recipes, computed when a value is needed. `(A @ B) @ v` becomes two matrix-vector products,
-and the Pauli-Jordan matrix of a causal set is read from its bits instead of being stored. Time
-moves with it: the save that "takes forever" is usually the product you asked for earlier.
-
-**NumPy is the reference.** Same names, dtypes and promotion where possible, and every
-operation is checked against NumPy in every dtype, structure and view. The few deliberate
-differences (integers widen instead of wrapping; views never share writes; a `bool` product
-counts paths) are listed in [[guides/Differences from NumPy|Differences from NumPy]].
-
-## What is in this release
-
-- **The engine.** Dense and structured matrices in 15 dtypes; element-wise arithmetic,
-  comparisons and bitwise operations; products; `solve`, `inv`, `lstsq`, `pinv`; LU, QR,
-  Cholesky and SVD; determinants, norms, rank and condition numbers; full eigendecompositions
-  through LAPACK, and the top-k eigenpairs of matrices larger than RAM through a block Krylov
-  solver. See [[guides/Linear Algebra Operations|Linear Algebra Operations]].
-- **Storage.** RAM and memory-mapped files, `.pycauset` files that keep class, dtype, view and
-  derived values, NumPy's `.npy` and `.npz`. See [[guides/Storage and Memory|Storage and Memory]].
-- **Causal sets.** Sprinkling into the Minkowski diamond of any dimension, causal sets from a
-  causal matrix, synthetic orders, the order methods (links, chains, layers, intervals, the
-  Myrheim-Meyer dimension), the Pauli-Jordan matrix and its spectrum, and plots. See
-  [[guides/Causal Sets|Causal Sets]] and [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]].
-
-CPU only, on 64-bit Windows and Linux. Fields and actions on causal sets, other spacetimes and
-GPU support come in later releases ([[project/Roadmap|Roadmap]]).
+That is what lets the same code work on a set of ten events or of a million. A matrix that does
+not fit in memory is kept in a file and read as it is needed, and work that can wait (a product,
+a transpose, a scaled copy) is done when its values are first read. The engine underneath is
+written in C++ and uses the same BLAS and LAPACK as NumPy, whose results it matches.
 
 ## Where to go next
 
@@ -119,7 +93,7 @@ GPU support come in later releases ([[project/Roadmap|Roadmap]]).
     ---
 
     - [[guides/Installation|Installation]]
-    - [[guides/Quickstart|Quickstart]]: ten minutes, all four ideas
+    - [[guides/Quickstart|Quickstart]]: a first tour
     - [[guides/User Guide|User Guide]]: how PyCauset thinks
     - [[guides/howto/index|How-to recipes]]: one task, one page
 
@@ -131,7 +105,7 @@ GPU support come in later releases ([[project/Roadmap|Roadmap]]).
     - [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]
     - [[guides/Linear Algebra Operations|Linear Algebra]]
     - [[guides/Lazy Evaluation|Lazy Evaluation]]
-    - [[guides/Storage and Memory|Bigger than RAM]]
+    - [[guides/Storage and Memory|Storage and Memory]]
 
 -   **Look up**
 
