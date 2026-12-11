@@ -6,14 +6,13 @@ want to keep are the subject of [[guides/Saving and Loading Data|Saving and Load
 
 ## RAM or file
 
-A new matrix or vector is placed once, when it is made. A matrix of at most 1 GiB (the *memory
-threshold*) goes to RAM if it fits beside the *memory reserve*, the RAM PyCauset leaves free for
-the rest of the machine. Anything else goes to a temporary file in the *backing directory*: a
-file on disk that the matrix reads and writes as if it were memory (a memory-mapped file).
+A new matrix or vector is placed once, when it is made. Up to 1 GiB it goes to RAM, as long as
+enough RAM is left for the rest of the machine. A larger one goes to a temporary file on disk,
+which it reads and writes as if it were memory. You do not have to do anything for this, and
+every operation works the same either way, only slower from disk.
 
-A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says where it was
-placed: `':memory:'` for RAM, or the path of its file. Its `is_temporary` says whether the
-storage goes away with the object, as it does for RAM and for these files:
+A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says where it is:
+`':memory:'` for RAM, or the path of its file:
 
 ```pycon
 >>> import pycauset as pc
@@ -21,26 +20,24 @@ storage goes away with the object, as it does for RAM and for these files:
 ':memory:'
 ```
 
-[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md) lowers the
-threshold, which sends a smaller matrix to a file. The temporary files go to the folder given to
-[`pc.set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md); here it is the current
-folder, so that the example leaves nothing elsewhere:
+The 1 GiB limit is the memory threshold, and
+[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md) changes it.
+Lowered to 1 MB, it sends an 8 MB matrix to a file (the files go to the folder given to
+[`pc.set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md), here the current one):
 
 ```pycon
->>> folder = pc.set_backing_dir(".")      # returns the folder
->>> pc.set_memory_threshold(1_000_000)      # bytes
+>>> folder = pc.set_backing_dir(".")
+>>> pc.set_memory_threshold(1_000_000)
 1000000
->>> big = pc.zeros((1000, 1000))            # 8,000,000 bytes of float64
->>> big.backing_file.endswith(".pycauset-tmp")
-True
->>> big.is_temporary
-True
->>> pc.set_memory_threshold(None)           # back to the default, 1 GiB
+>>> big = pc.zeros((1000, 1000))
+>>> big.backing_file == ":memory:"
+False
+>>> pc.set_memory_threshold(None)
 1073741824
 ```
 
-Nothing else changes for a file-backed matrix. Indexing, arithmetic, products, printing and
-saving work the same, and the results are the same bits as in RAM.
+`None` restores the default. The file-backed matrix gives the same results, bit for bit, as one
+in RAM.
 
 A matrix stays where it was placed: PyCauset never moves an existing matrix to disk to make room,
 so under memory pressure it is new results that go to files. A matrix opened with
@@ -59,9 +56,7 @@ so under memory pressure it is new results that go to files. A matrix opened wit
 | [`set_progress`](../docs/functions/pycauset.set_progress.md) | on | you do not want the progress line of long calls |
 | [`set_num_threads`](../docs/functions/pycauset.set_num_threads.md) | all cores | the machine is shared |
 
-`set_memory_threshold` and `set_memory_reserve` return the value now in effect;
-`set_memory_pool`, `set_progress` and `set_io_trace` return the previous one. To leave 4 GiB to
-the rest of the machine:
+To leave 4 GiB of RAM to the rest of the machine:
 
 ```pycon
 >>> pc.set_memory_reserve(4 * 1024**3)
@@ -88,8 +83,7 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
   vectors;
 - [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md).
 
-These need the whole matrix in memory, because they use the LAPACK library, which does not work
-from files: [`pc.solve`](../docs/functions/pycauset.solve.md),
+These need a copy of the whole matrix in RAM: [`pc.solve`](../docs/functions/pycauset.solve.md),
 [`pc.inv`](../docs/functions/pycauset.inv.md), [`pc.det`](../docs/functions/pycauset.det.md),
 [`pc.qr`](../docs/functions/pycauset.qr.md), [`pc.svd`](../docs/functions/pycauset.svd.md) and
 the full spectrum from [`pc.eigh`](../docs/functions/pycauset.eigh.md) or
@@ -97,34 +91,29 @@ the full spectrum from [`pc.eigh`](../docs/functions/pycauset.eigh.md) or
 larger than RAM, ask for the top `k`
 ([[guides/Linear Algebra Operations|Linear Algebra Operations]]).
 
-### A causal set of a million elements
+### The same code at any size
 
-The code does not depend on the size. [`pc.causet`](../docs/functions/pycauset.causet.md)
-sprinkles `n` events into a four-dimensional
-[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), and
-`c.C` is its causal matrix. At n = 2,000 it is in RAM:
+A causal set shows this well, since its causal matrix grows as the square of its size: one bit
+per pair of events, about n(n-1)/16 bytes, 250 KB for 2,000 events and 62.5 GB for a million.
+At 2,000 events it is in RAM:
 
 ```pycon
 >>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
 >>> c.C.backing_file
 ':memory:'
->>> round(c.myrheim_meyer_dimension(), 1)
-4.1
 >>> len(c.longest_chain())
 13
 ```
 
-The causal matrix stores one bit per pair of events, so it takes about n(n-1)/16 bytes: 250 KB
-here, 62.5 GB for n = 1,000,000. At that size the same lines make a file, and each operation
-reads the file once per pass, so the disk sets the pace. The
-[[guides/Performance Guide|Performance Guide]] has the timings.
+At a million events the same lines put the matrix in a file, and each method reads the file
+once per pass, so the disk sets the pace. The [[guides/Performance Guide|Performance Guide]]
+has the timings.
 
 ## Temporary files
 
 A temporary file is deleted when the last object using it goes (a matrix and its views share
-one), so `del` a large intermediate and its disk space comes back. The file is unlinked as soon
-as it is created, so the space is released when the process ends, even after a crash. (On FAT32
-and exFAT the file stays visible and is removed at exit or at the next import.)
+one), so `del` a large intermediate and its disk space comes back. If the process ends, even
+in a crash, the space is released too.
 
 A new file reserves its disk space when it is made. When the disk has too little room, the call
 raises `MemoryError` at once, naming the bytes it needs and the bytes free, and leaves no file
@@ -132,11 +121,9 @@ behind.
 
 ## Keeping the machine usable
 
-PyCauset watches how much memory the operating system has left. When memory gets short, new
-objects go to files, large files stop being cached in RAM, and PyCauset's kernels wait between
-chunks until memory comes back. The machine slows to the speed of the disk instead of freezing,
-and no value changes. The one setting that matters is the memory reserve above; the numbers
-behind the rest are in [[internals/Out of Core|Out of Core]].
+When the machine runs short of memory, PyCauset puts new results in files and slows down to
+the speed of the disk rather than letting the machine freeze. No value changes. The memory
+reserve above is the one setting for this.
 
 ## Long calls
 
@@ -146,13 +133,9 @@ A call that runs longer than 5 seconds prints a progress line on stderr, and Ctr
 
 ## NumPy exports need RAM
 
-NumPy needs the whole array in RAM, where PyCauset can work from the file. So `np.asarray(M)`,
-`np.array(M)` and [`pc.to_numpy(M)`](../docs/functions/pycauset.to_numpy.md) build a complete
-array, wherever `M` lives ([[guides/Numpy Integration|NumPy Integration]]). An export that would
-not fit in free RAM raises `MemoryError` instead of taking the machine down, and so does one
-above the ceiling set with
-[`pc.set_export_max_bytes`](../docs/functions/pycauset.set_export_max_bytes.md).
-`pc.to_numpy(M, allow_huge=True)` skips the check.
+NumPy needs the whole array in RAM, so `np.asarray(M)` of a matrix kept in a file builds a full
+copy in memory. An export that would not fit raises `MemoryError` instead
+([[guides/Numpy Integration|NumPy Integration]] has the details).
 
 ## Writing into a matrix that has views
 
@@ -169,10 +152,10 @@ made them ([[guides/Differences from NumPy|Differences from NumPy]],
 0.0
 ```
 
-To guarantee this, PyCauset copies `M` at the first write while a view shares its storage (in RAM,
-or into a new temporary file of the same size); later writes go to the copy. A loop that takes a
-slice and then writes each time copies the whole matrix each time, which is expensive for a large
-matrix. Drop the view first (`del V`), or take a copy (`M[i:i+1, :].copy()` shares nothing).
+To keep `V` unchanged, the first write to `M` while `V` exists copies `M`; later writes go to
+the copy. For a large matrix, avoid a loop that takes a slice and then writes into the matrix
+each time round: each write would copy the whole matrix. Drop the view first (`del V`), or
+copy the small slice instead (`M[i:i+1, :].copy()`).
 
 ## Several processes
 
@@ -185,16 +168,10 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-A pickle holds the values, so [`pc.save`](../docs/functions/pycauset.save.md) is the smaller
-form for a large structured matrix. On Linux, a process started with `fork` shares the parent's
-file-backed matrices, so there write only into matrices the worker made (`A.copy()` first), or
-start workers with `spawn`.
-
-## The memory pool
-
-Fresh memory is slow to set up for the first write, so PyCauset keeps recently freed RAM
-(256 MiB by default) for the next result, which keeps loops and parameter sweeps at a steady
-speed. `pc.set_memory_pool(0)` turns the pool off. File-backed storage is not pooled.
+For a large structured matrix, [`pc.save`](../docs/functions/pycauset.save.md) to a file and
+loading it in the worker is smaller than a pickle. On Linux, workers started with `fork` share
+the parent's file-backed matrices: in such a worker, write only into its own copies
+(`A.copy()`), or start the workers with `spawn`.
 
 ## Seeing what a call did
 
@@ -210,4 +187,4 @@ tool for finding out why a call was slow ([[guides/Performance Guide|Performance
 - [[guides/Lazy Evaluation|Lazy Evaluation]]: results that are computed when read
 - [[guides/Performance Guide|Performance Guide]]: threads and speed
 - [[guides/Causal Sets|Causal Sets]]: how a causal matrix is stored
-- [[internals/Out of Core|Out of Core]] and [[internals/Memory and Data|Memory and Data]]: how it works inside
+- [[internals/Out of Core|Out of Core]] and [[internals/Memory and Data|Memory and Data]]: how it works inside, for developers

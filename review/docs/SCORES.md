@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 9 of 30.**
+**Subagents used: 12 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -19,12 +19,50 @@ of the rewritten page (a different persona where noted).
 
 ## Queue
 
-Waiting for a re-judge after round 3 rewrites: Pauli-Jordan (physics persona), Causal Sets,
-Analyzing, home page ("How it is built"), Linear Algebra (opening, what a product returns).
-Not judged yet: Installation, Quickstart,
-Examples, Saving and Loading Data, The PyCauset File Format, NumPy Integration, Storage and
-Memory, NxM Support (judged r3, 7-8, not rewritten), Lazy Evaluation, Value Bounds,
+Waiting for a re-judge: Pauli-Jordan (physics persona), Causal Sets, Analyzing, home page
+("How it is built"), Linear Algebra (opening, what a product returns), Lazy Evaluation, Saving
+and Loading Data, Quickstart (two sentences added).
+Not judged yet: Installation,
+Examples, The PyCauset File Format, NxM Support (judged r3, 7-8, not rewritten),
 Performance Guide, Advanced Usage, the 15 how-tos, the API index and class pages.
+
+## Round 4
+
+Judges: J (default: Lazy Evaluation, Storage and Memory, Saving and Loading Data), K (default:
+Quickstart as a drift check, NumPy Integration, Value Bounds). Re-judge L (30-second reader:
+NumPy Integration, Storage and Memory, Value Bounds). The Quickstart, a hand-written reference
+page, got only one sentence defining a causal set and one saying what the spectrum is for
+(judge K: opening 6, a causal set 5, spectrum 4; the rest 6-8).
+
+| page | section | before | after | main complaint (before; after) |
+|---|---|---|---|---|
+| Value Bounds | opening | 8 | 9 | |
+| Value Bounds | How the type is chosen | 5 | 7 / 8 | seven rules in one wall (split, internals cut) |
+| Value Bounds | Counting with a causal matrix | 5 | 6 | causal matrix undefined |
+| Value Bounds | Past 64 bits / When 64 bits are not enough | 4 | 7 | |
+| NumPy Integration | opening | 6 | 7 | no reason to use PyCauset |
+| NumPy Integration | From NumPy to PyCauset | 6 | 6 | dtype rules wall |
+| NumPy Integration | Structure from an array | 6 | 6 | causal matrix unexplained (a plain clause added after) |
+| NumPy Integration | From PyCauset to NumPy | 6 | 7 | |
+| NumPy Integration | The size guard | 6 | 6 | demo tripped nothing (now it does; advice moved first after) |
+| NumPy Integration | NumPy files | 5 | 7 | duplicated Saving and Loading (cut to one example and a link) |
+| Storage and Memory | RAM or file | 6 | 7 | three terms at once |
+| Storage and Memory | Settings | 6 | 5 | reference table in a guide |
+| Storage and Memory | Matrices larger than RAM | 6 | 6 | LAPACK internals (cut after) |
+| Storage and Memory | A causal set of a million / The same code at any size | 5 | 7 | |
+| Storage and Memory | Temporary files | 6 | 7 | |
+| Storage and Memory | Keeping the machine usable | 6 | 6 | |
+| Storage and Memory | NumPy exports need RAM | 7 | 6 | duplicate of NumPy Integration (cut to two lines after) |
+| Storage and Memory | Several processes | 5 | 6 | |
+| Storage and Memory | The memory pool | 5 | (cut) | already in the settings table |
+| Storage and Memory | Seeing what a call did | 6 | 6 | no example |
+| Lazy Evaluation | Why it pays | 6 | (r5) | no numbers; causal matrix undefined |
+| Lazy Evaluation | Views of a causal matrix | 5 | (r5) | jargon, weak demo |
+| Lazy Evaluation | Products | 5 | (r5) | 65,536 threshold, clever sums |
+| Lazy Evaluation | What is not lazy | 6 | (r5) | |
+| Saving and Loading | What a file keeps | 7 | (r5) | causal example (cut) |
+| Saving and Loading | Causal sets | 6 | (r5) | hard sentence about edited sets |
+| Saving and Loading | Block matrices | 5 | (r5) | internals (cut to a paragraph) |
 
 ## Round 3
 

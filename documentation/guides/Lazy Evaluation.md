@@ -43,14 +43,16 @@ the time each line takes would.
 
 ## Why it pays
 
-* **Whole passes saved.** `P.dot(x)` is answered as two matrix-vector products, `B.dot(B.dot(x))`,
-  which costs n^2 operations where the product costs n^3. [`pc.sum`](../docs/functions/pycauset.sum.md)
-  and [`pc.trace`](../docs/functions/pycauset.trace.md) of a product are n^2 as well.
-* **Nothing written that is only read once.** A matrix scaled by 2, its transpose or its
-  negative is a view: it reads the original's data and applies the factor or the transposition
-  as it is read. Creating it takes no time and no memory.
-* **Causal matrices.** A causal matrix stores one bit per pair of events, and `C - C.T` is read
-  from those bits. Written out as float64 it would take 8 bytes per element, 64 times as much.
+* **Work skipped.** `P.dot(x)` for a vector `x` is answered as `B.dot(B.dot(x))`, two
+  matrix-vector products costing $n^2$ operations each, where the product itself costs $n^3$.
+  For n = 10,000 that is a few hundred million operations instead of a trillion.
+  [`pc.sum`](../docs/functions/pycauset.sum.md) and [`pc.trace`](../docs/functions/pycauset.trace.md)
+  of a product are $n^2$ as well.
+* **Memory saved.** A matrix scaled by 2, its transpose or its negative is a view (below): it
+  reads the original's data as it goes, so making it takes no time and no memory.
+* **Bits kept as bits.** A causal matrix (the 0/1 order matrix of a causal set,
+  [[guides/Causal Sets|Causal Sets]]) stores one bit per pair, and `C - C.T` is read from those
+  bits. Written out as float64 it would take 64 times as much memory.
 
 ## Where the time goes
 
@@ -81,9 +83,6 @@ What computes a pending product, and what does not:
 | element-wise operations (`P + P`, `P > 0`) | `2 * P`, `-P`, `P.T` |
 | [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.det`](../docs/functions/pycauset.det.md), [`pc.eigh`](../docs/functions/pycauset.eigh.md) and the other solvers | `P.shape`, `P.dtype`, `P.is_lazy` |
 
-An element of a product of integer matrices, such as the path counts of a causal matrix below,
-is cheap to read on its own and leaves the product pending.
-
 ## Views
 
 A view stores a factor or a flag and reads the data of the matrix it came from:
@@ -108,14 +107,12 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 8.0
 ```
 
-Views fold: `2 * (3 * A)` stores one factor, 6. A factor that would overflow the dtype gives a
-wider result instead of wrapping around ([[guides/Value Bounds|Value Bounds]]), and that result is
-computed rather than lazy.
-
 ## Views of a causal matrix
 
-On a causal matrix `C` the views `C + C.T` (the comparability matrix), `C - C.T` and their
-multiples are read from the bits of `C`:
+For a causal set, the matrices physics asks about are built from the causal matrix `C`:
+`C - C.T` (the Pauli-Jordan matrix of [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] is a
+multiple of it in 2D) and `C + C.T`, which marks every related pair. These and their multiples
+are views read from the bits of `C`:
 
 ```pycon
 >>> C = pc.causet(5, seed=1).C
@@ -138,13 +135,11 @@ True
 True
 ```
 
-The products of such a view with a vector read the bits directly, so the eigensolvers that ask
-only for the top few eigenvalues never build the matrix. These are
-[`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md) and
-[`pc.eigh`](../docs/functions/pycauset.eigh.md),
-[`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md),
-[`pc.eig`](../docs/functions/pycauset.eig.md) and
-[`pc.eigvals`](../docs/functions/pycauset.eigvals.md) called with `k`:
+The payoff is in eigenvalues. The eigenvalue functions called with `k`
+([`pc.eigvals`](../docs/functions/pycauset.eigvals.md),
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) and the others) need only products with
+vectors, which read the bits directly, so they never build the matrix: for a million events,
+`C - C.T` written out as float64 would take 8 TB.
 
 ```pycon
 >>> c = pc.causet(300, seed=1)
@@ -153,17 +148,14 @@ only for the top few eigenvalues never build the matrix. These are
 3
 ```
 
-Without `k` the same solvers need the whole matrix for LAPACK, so they write it out first.
-[`pc.eigvals_skew`](../docs/functions/pycauset.eigvals_skew.md) and
-[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) always do. The
+Without `k` the solvers need the whole matrix in memory, so they write it out first. The
 [[guides/Performance Guide|Performance Guide]] has timings.
 
 ## Products
 
-`A.dot(B)` of float32, float64, complex64 or complex128 dense matrices, and `C.dot(C)` of a causal
-matrix (its entries count the events between two events), return a pending result when the
-result has at least 65,536 elements. Smaller products are computed at once, because the
-bookkeeping would cost more.
+A large product of float or complex dense matrices is pending until it is read, and so is
+`C.dot(C)` of a causal matrix, whose entries count the events between each pair. Small products
+(under 65,536 elements) are computed at once.
 
 ```pycon
 >>> C = c.C
@@ -178,9 +170,9 @@ True
 True
 ```
 
-`K[x, y]` is one row of `C` against one column, so reading it leaves `K` pending. `pc.sum(K)` is
-the number of chains of three events, `x < z < y`, and is computed from the row and column sums
-of `C` without forming `C.dot(C)`.
+Reading one element `K[x, y]` takes one row of `C` against one column and leaves `K` pending.
+[`pc.sum(K)`](../docs/functions/pycauset.sum.md), the number of chains of three events, comes from the row and column sums of `C`
+without the product.
 
 What else a pending product saves:
 
@@ -203,8 +195,7 @@ A shape mismatch is raised by `A.dot(B)` itself, not by the line that reads it l
 
 ## What is not lazy
 
-* Element-wise arithmetic between matrices (`A + B`), comparisons, and element-wise functions:
-  one pass that writes the result is cheaper than recomputing on every read.
+* Element-wise arithmetic between matrices (`A + B`) and comparisons.
 * Products of integer dense matrices, of the structured classes, and small products.
 * Solves, inverses, determinants, decompositions and eigenproblems. They return stored results
   and remember them (see [Remembered results](#remembered-results)).
@@ -235,14 +226,14 @@ factor again, and a stored matrix does not.
 
 Because the work moves, a stopwatch around one line can measure the wrong thing. Timing
 `A.dot(B)` of two large matrices measures only the bookkeeping, so time
-`pc.materialize(A.dot(B))` to measure the product. Time a whole pipeline when that is what you
-care about. A second `pc.det(A)` is a lookup, so time a cold one on `A.copy()`. [[guides/howto/Time an Operation|Time an Operation]]
+[`pc.materialize(A.dot(B))`](../docs/functions/pycauset.materialize.md) to measure the product. Time a whole pipeline when that is what you
+care about. A second [`pc.det(A)`](../docs/functions/pycauset.det.md) is a lookup, so time a cold one on `A.copy()`. [[guides/howto/Time an Operation|Time an Operation]]
 shows it.
 
 ## Remembered results
 
 A determinant of a large matrix takes a long time. PyCauset remembers the answer with the matrix
-and answers the next `pc.det` of that matrix from memory, until the matrix changes:
+and answers the next [`pc.det`](../docs/functions/pycauset.det.md) of that matrix from memory, until the matrix changes:
 
 ```pycon
 >>> A = pc.ones((300, 300)) + pc.identity(300)
@@ -284,7 +275,7 @@ them off.
 * **A saved file never depends on another.** A view or a pending product is saved as its values
   ([[guides/The PyCauset File Format|The PyCauset File Format]]).
 
-Laziness has no switch: it never changes a result, and `pc.materialize` puts the work on a
+Laziness has no switch: it never changes a result, and [`pc.materialize`](../docs/functions/pycauset.materialize.md) puts the work on a
 particular line when you want that.
 
 ## See also

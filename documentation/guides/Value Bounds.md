@@ -19,25 +19,12 @@ When the values fit, the result keeps the operands' type, as in NumPy:
 DenseVector([2, 4], dtype=int8)
 ```
 
-This matters most for counting. For a causal set `c`, the product of its causal matrix `C` with
-itself counts the events between each pair of events ([[guides/Causal Sets|Causal Sets]]).
-Those counts have to be exact, and a count that fits in `int8` takes a quarter of the memory of
-`int32`, so PyCauset picks the smallest type that holds them:
-
-```pycon
->>> c = pc.causet(100, seed=1)
->>> C = c.C
->>> paths = C.dot(C)
->>> paths.dtype
-'int8'
-```
-
-`C @ C` is the same product as `C.dot(C)`.
+So you can keep integer data in small types, which take a fraction of the memory, without
+checking every operation for overflow.
 
 ## How the type is chosen
 
-Every integer matrix and vector knows its smallest and largest element, its `value_bounds`,
-which is found by one pass over its data the first time it is needed:
+Every integer matrix and vector knows its smallest and largest element, its `value_bounds`:
 
 ```pycon
 >>> a.value_bounds
@@ -64,6 +51,8 @@ DenseVector([101, 101], dtype=int16)
 ```
 
 Both sums are 101, but the bounds of `p` and `q` allow 100 + 100 = 200, so the result is `int16`.
+
+### Examples
 
 A product of two 200 x 200 matrices of 100s sums 200 terms of 100 x 100, up to
 200 x 10,000 = 2,000,000, which needs `int32`:
@@ -92,27 +81,15 @@ A Python integer that does not fit the matrix's type widens the result too (NumP
 DenseVector([400, 302], dtype=int16)
 ```
 
-The bounds are kept with the object until it is written to, so they are never stale, and
-[`pc.save`](../docs/functions/pycauset.save.md) stores them. They are also defined for float
-matrices; they are `None` for complex ones, for an empty one and when an element is `nan`:
-
-```pycon
->>> v = pc.vector([1, 2], dtype="int8")
->>> v[0] = 5
->>> v.value_bounds
-(2, 5)
->>> pc.vector([1.0, float("nan")]).value_bounds is None
-True
-```
-
-The first integer operation on a matrix scans it once. After that the bounds are known, and the
-result of an element-wise operation carries its own.
+The bounds follow every write, so they always describe the current values. Finding them takes
+one pass over a matrix, the first time an integer operation needs them.
 
 ## Counting with a causal matrix
 
-The product of a causal matrix with itself counts paths, at most n - 2 of them for n elements.
-That fits in `int8` up to n = 129, in `int16` up to n = 32,769 and in `int32` beyond. The type
-depends on n only:
+A causal matrix, the order of a causal set ([[guides/Causal Sets|Causal Sets]]), holds 0 and 1
+above the diagonal, and its square counts the events between each pair, at most n - 2 for n
+events. Since the bounds of a causal matrix are always 0 and 1, the type of the counts depends
+on n alone: `int8` up to n = 129, `int16` up to n = 32,769 and `int32` beyond.
 
 ```pycon
 >>> C = pc.causal_matrix(129, seed=1)
@@ -123,16 +100,15 @@ depends on n only:
 'int16'
 ```
 
-[`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) fills a matrix of `n`
-elements at random, enough to show the type. A product of other boolean matrices counts into
-`int32`, and `bool + bool` is `int8`
-([[guides/Differences from NumPy|Differences from NumPy]]).
+Given a size and a seed, [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md)
+makes a random causal matrix. The counts are exact and as small as they can be: a 10,000-event
+set's counts take 2 bytes each, where NumPy's default `int64` would take 8.
 
-## Past 64 bits
+## When 64 bits are not enough
 
-Results are computed exactly in `int64` or `uint64`. A result element that does not fit either
-raises `OverflowError`, and only an actual element does: a range that merely might pass 64 bits
-is accepted.
+There is no integer type wider than 64 bits, so a result element that does not fit `int64` or
+`uint64` raises `OverflowError`. Only an actual element does: a range that merely might pass
+64 bits is computed, and checked as it goes.
 
 ```pycon
 >>> big = pc.vector([2**62, 1], dtype="int64")
@@ -142,12 +118,9 @@ Traceback (most recent call last):
 OverflowError: integer result does not fit int64 / uint64 (PyCauset does not wrap)
 ```
 
-In a product, `uint64` values of 2^63 or more against a negative signed value raise as well,
-since no integer type holds both; convert one operand to `float64` first. NumPy gives `float64`
-for `uint64` with a signed integer, which rounds above 2^53. The precise rules are in
-[[internals/DType System|DType System]] (section 5.1).
-
-If you need NumPy's wrapping, compute in NumPy, or reduce the values first.
+Mixing `uint64` values of 2^63 or more with negative signed values raises too, since no
+integer type holds both; convert one operand to `float64` first. If you want NumPy's
+wrap-around, compute in NumPy.
 
 ## See also
 

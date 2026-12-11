@@ -1,9 +1,8 @@
 # Saving and Loading Data
 
-[`pc.save`](../docs/functions/pycauset.save.md) writes a matrix, a vector, a block matrix or a
-causal set to one `.pycauset` file, and [`pc.load`](../docs/functions/pycauset.load.md) reads it
-back exactly as it was. The file is self-contained: copy it, move it, rename it or send it as it
-is. (A block matrix is a file plus a folder, see [below](#block-matrices).)
+[`pc.save`](../docs/functions/pycauset.save.md) writes a matrix, a vector or a causal set to
+one `.pycauset` file, and [`pc.load`](../docs/functions/pycauset.load.md) reads it back exactly
+as it was. The file is self-contained: copy it, move it, rename it or send it as it is.
 
 ## Save and load
 
@@ -16,7 +15,7 @@ DenseMatrix([[1., 2.],
              [3., 4.]], dtype=float64)
 ```
 
-`A.save("A.pycauset")` does the same as `pc.save(A, "A.pycauset")`. Missing folders on the way to
+`A.save("A.pycauset")` does the same as [`pc.save(A, "A.pycauset")`](../docs/functions/pycauset.save.md). Missing folders on the way to
 the path are created.
 
 ## What a file keeps
@@ -28,7 +27,7 @@ A load returns the object you saved, not a plain array of numbers:
 | the class ([`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md), [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md), [`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md), ...) | the same class, with the same packed storage |
 | the dtype | the same dtype |
 | a transposed, scaled or conjugated matrix (`2.5 * A.T`) | the same, without a copy of the data |
-| a result not yet computed (`C - C.T`, `A.dot(B)`) | its values: the save computes them |
+| a result not yet computed (`A.dot(B)`) | its values: the save computes them |
 | results already computed from the matrix (determinant, inverse, eigenvalues, ...) | the same results, not computed again |
 | a causal set | a [`CausalSet`](../docs/classes/spacetime/pycauset.CausalSet.md), with coordinates if it was sprinkled |
 
@@ -52,23 +51,11 @@ DenseMatrix([[ 2.5,  7.5],
              [ 5. , 10. ]], dtype=float64)
 ```
 
-A lazy result, such as the antisymmetric `C - C.T` of a causal matrix, is stored as its values:
-
-```pycon
->>> C = pc.causal_matrix(4, seed=3)
->>> pc.save(C - C.T, "D.pycauset")
->>> pc.load("D.pycauset")
-AntiSymmetricMatrix([[ 0,  1,  1,  0],
-                     [-1,  0,  1,  1],
-                     [-1, -1,  0,  1],
-                     [ 0, -1, -1,  0]], dtype=int8)
-```
-
 ## Saving computes lazy results
 
 A product such as `A.dot(B)` is not computed until its values are needed
-([[guides/Lazy Evaluation|Lazy Evaluation]]). `A @ B` means the same as `A.dot(B)`. A save needs
-every value, so it computes the product and then writes it:
+([[guides/Lazy Evaluation|Lazy Evaluation]]). A save needs every value, so it computes the
+product and then writes it:
 
 ```pycon
 >>> ones = pc.ones((3, 3))
@@ -87,10 +74,10 @@ see [[guides/howto/Time an Operation|Time an Operation]].
 
 ## Causal sets
 
-A causal set is saved with its causal matrix, its spacetime and its seed
-([[guides/Causal Sets|Causal Sets]]). [`c.save(path)`](../docs/classes/spacetime/pycauset.CausalSet.md)
-is the same as `pc.save(c, path)`. A sprinkled set comes back with its coordinates, made again
-from the seed. `c.coordinates([0])` gives those of element 0:
+A causal set ([[guides/Causal Sets|Causal Sets]]) is saved with its causal matrix, the region
+it was sprinkled into and its seed, so it comes back with the coordinates of its events too.
+[`c.save(path)`](../docs/classes/spacetime/pycauset.CausalSet.md) is the same as
+[`pc.save(c, path)`](../docs/functions/pycauset.save.md):
 
 ```pycon
 >>> c = pc.causet(200, seed=7)
@@ -104,15 +91,14 @@ array([[0.03721181, 0.02690298]])
 
 The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.
 
-The seed describes the order the set was sprinkled with. If you edit the causal matrix by hand
-(`c.C[i, j] = ...`), the order is no longer that sprinkle, so the file keeps the order alone and
-the loaded set has no seed and no coordinates.
+A set whose causal matrix you edited by hand is no longer the sprinkle its seed describes, so
+it is saved, and comes back, without a seed or coordinates.
 
 ## Computed results come back
 
 PyCauset remembers results such as the determinant, trace, norms and eigenvalues of a matrix, and
 inverses, eigenvectors and factorizations up to 64 MiB each, until the matrix changes
-([[guides/Lazy Evaluation|Lazy Evaluation]]). `pc.save` writes them into the file and `pc.load`
+([[guides/Lazy Evaluation|Lazy Evaluation]]). [`pc.save`](../docs/functions/pycauset.save.md) writes them into the file and [`pc.load`](../docs/functions/pycauset.load.md)
 brings them back, so they are not computed again:
 
 ```pycon
@@ -130,11 +116,11 @@ as it does for any matrix ([[guides/The PyCauset File Format|The PyCauset File F
 
 ## Opening files larger than RAM
 
-`pc.load` does not read the data up front, so opening a very large file is fast and only the
+[`pc.load`](../docs/functions/pycauset.load.md) does not read the data up front, so opening a very large file is fast and only the
 parts you use are read from disk.
 
-By default the values are not checked at load. `pc.load(path, verify=True)` reads them all once
-and compares them with the checksum that `pc.save` wrote, and raises `ValueError` if the file was
+By default the values are not checked at load. [`pc.load(path, verify=True)`](../docs/functions/pycauset.load.md) reads them all once
+and compares them with the checksum that [`pc.save`](../docs/functions/pycauset.save.md) wrote, and raises `ValueError` if the file was
 damaged since it was saved. Use it for files that came over a network or from a backup; skip it
 for very large files you only partly read
 ([[guides/The PyCauset File Format|The PyCauset File Format]] shows it catching a damaged file).
@@ -154,7 +140,7 @@ You can edit a loaded matrix; the file stays as it was until you save:
 ```
 
 Editing a very large loaded matrix uses RAM; for heavy edits take a
-[`copy()`](../docs/classes/matrix/pycauset.MatrixBase.md) first (`pc.load(path).copy()`), which
+[`copy()`](../docs/classes/matrix/pycauset.MatrixBase.md) first ([`pc.load(path).copy()`](../docs/functions/pycauset.load.md)), which
 is placed like any new matrix, in a temporary file if need be
 ([[guides/Storage and Memory|Storage and Memory]]).
 
@@ -211,24 +197,10 @@ past it; [[guides/Storage and Memory|Storage and Memory]]).
 
 ## Block matrices
 
-A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is a matrix whose entries are
-matrices ([[internals/Block Matrices|Block Matrices]]). It is saved as a small file plus a folder
-of its blocks next to it, `<name>.blocks.<token>/`:
-
-```pycon
->>> I = pc.identity(2)
->>> BM = pc.matrix([ [I, I], [I, I] ])       # a 4 x 4 matrix of 2 x 2 blocks
->>> pc.save(BM, "bm.pycauset")
->>> pc.load("bm.pycauset")
-BlockMatrix(shape=(4, 4), grid=2x2, dtype=float64)
-row_partitions=[0, 2, 4]
-col_partitions=[0, 2, 4]
-[0] 2x2:float64:leaf | 2x2:float64:leaf
-[1] 2x2:float64:leaf | 2x2:float64:leaf
-```
-
-Each save makes a new blocks folder and deletes the previous one. To copy or move a saved block
-matrix, copy the file and its `.blocks.<token>` folder together, unchanged, into the same folder.
+A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is saved as a file plus a
+folder of its blocks beside it, named `<name>.blocks.<token>`. To copy or move a saved block
+matrix, copy the file and its folder together into the same place. Each save replaces the
+folder.
 
 ## See also
 

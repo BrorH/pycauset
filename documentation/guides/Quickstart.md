@@ -47,8 +47,11 @@ DenseVector([200,   2], dtype=int16)
 
 ## A causal set
 
-[`pc.causet`](../docs/functions/pycauset.causet.md) sprinkles events at random into a region
-of spacetime, here a four-dimensional Minkowski diamond, and orders them by causality:
+A causal set is a set of events in which some pairs are ordered, one before the other, the way
+events in spacetime are ordered by which can influence which. Causal set theory uses them as a
+discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
+scattering ("sprinkling") events at random through a region of spacetime, here a
+four-dimensional Minkowski diamond, and ordering them by causality:
 
 ```pycon
 >>> c = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
@@ -153,7 +156,7 @@ and matrices that do not fit in RAM.
 ## The spectrum
 
 The Pauli-Jordan matrix of a causal set, `iΔ`, is built from its causal matrix, and its
-spectrum is a standard object of causal set theory.
+eigenvalues and eigenvectors describe a quantum field living on the set.
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md) returns it, and
 [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds its largest
 eigenvalues:
