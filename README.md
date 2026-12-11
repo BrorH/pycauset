@@ -35,25 +35,28 @@ matrices are stored:
 ## A taste
 
 ```python
-import pycauset as pc   # import PyCauset before NumPy
-import numpy as np
+import pycauset as pc
 
-c = pc.causet(n=20_000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
-C = c.C                                   # 20,000 x 20,000 bits: 25 MB (NumPy bool: 400 MB)
-print(type(C).__name__, C.dtype)          # TriangularMatrix bool
-print(round(c.myrheim_meyer_dimension(), 2))   # 3.99: the dimension, from the order alone
-print(len(c.longest_chain()))             # 24: the longest causal chain
+c = pc.causet(500, seed=1)          # 500 events sprinkled into a 2D Minkowski diamond
+C = c.C                             # its causal matrix: C[i, j] = 1 when i precedes j
 
-sizes = C @ C                             # interval sizes, counted on the packed bits
-print(sizes.dtype, sizes[0, 19_999])      # int16 14868
-iD = c.pauli_jordan()                     # a view over the bits, never a dense matrix
-print(np.round(np.asarray(pc.eigvalsh(iD, k=4)), 1))   # [ 5826.7 -5826.7  3264.8 -3264.8]
+print(pc.sum(C))                    # 64054 relations
+print(len(c.longest_chain()))       # 42 events in the longest chain
+print(len(c.interval(10, 450)))     # 251 events between event 10 and event 450
 
-A = pc.matrix(np.random.default_rng(0).standard_normal((2000, 2000)))
-x = pc.solve(A, pc.ones(2000))            # LAPACK, as np.linalg.solve
+paths = C @ C                       # paths[i, j] counts the events between i and j
+print(paths[10, 450])               # 251, the same interval, for every pair at once
 ```
 
-About a second on a 10-core Windows PC.
+It is a general linear-algebra library too, with NumPy's names:
+
+```python
+import numpy as np
+
+A = pc.matrix(np.random.default_rng(0).standard_normal((500, 500)))
+x = pc.solve(A, pc.ones(500))
+print(pc.norm(A @ x - pc.ones(500)))   # 6e-12
+```
 
 ## What it does
 
