@@ -9,8 +9,8 @@ order you write down, and how to save it.
 one.
 
 [`pc.causet`](../docs/functions/pycauset.causet.md) makes a causal set. Given a number of
-events, it scatters them at random through a region of spacetime and orders them by which can
-reach which:
+events, it scatters them at random through a region of spacetime, which is called sprinkling,
+and orders each pair by whether a signal could travel from one to the other:
 
 ```pycon
 >>> import pycauset as pc
@@ -23,7 +23,9 @@ reach which:
 
 About half of all pairs of events are ordered
 ([`relation_fraction`](../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction)),
-which is what one expects in two dimensions. Placing events this way is called sprinkling.
+as expected for a sprinkle into two dimensions
+([[guides/Analyzing a Causal Set|Analyzing a Causal Set]] shows how the fraction reveals the
+dimension).
 
 ## Sprinkling into Minkowski space
 
@@ -193,8 +195,7 @@ simplest of the classical sequential growth models, takes a probability and a se
 <CausalSet n=200 seed=1>
 ```
 
- The generators work on a dense
-array, so keep n in the thousands (`antichain` excepted).
+The generators work on a dense array, so keep n in the thousands (`antichain` excepted).
 
 ## The causal matrix as a NumPy array
 
@@ -240,8 +241,8 @@ Loading is quick even for a huge set, because the matrix is read from the file a
 
 ## Large causal sets
 
-The causal matrix stores one bit per pair, about $n^2/16$ bytes: 62 KB for 1,000 events,
-625 MB for 100,000 and 62.5 GB for a million.
+The causal matrix stores one bit for each of the $n(n-1)/2$ pairs, about $n^2/16$ bytes: 62 KB
+for 1,000 events, 625 MB for 100,000 and 62.5 GB for a million.
 
 ![Memory of a causal matrix by storage](../docs/assets/figures/causal_matrix_memory.png)
 

@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 6 of 30.**
+**Subagents used: 9 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -19,12 +19,51 @@ of the rewritten page (a different persona where noted).
 
 ## Queue
 
-Rewritten after round 2, waiting for a re-judge: Pauli-Jordan, Causal Sets, Analyzing (round 3,
-default persona), README and home page (index "How it is built" still 5).
+Waiting for a re-judge after round 3 rewrites: Pauli-Jordan (physics persona), Causal Sets,
+Analyzing, home page ("How it is built"), Linear Algebra (opening, what a product returns).
 Not judged yet: Installation, Quickstart,
 Examples, Saving and Loading Data, The PyCauset File Format, NumPy Integration, Storage and
-Memory, Vector Guide, Linear Algebra Operations, NxM Support, Lazy Evaluation, Value Bounds,
+Memory, NxM Support (judged r3, 7-8, not rewritten), Lazy Evaluation, Value Bounds,
 Performance Guide, Advanced Usage, the 15 how-tos, the API index and class pages.
+
+## Round 3
+
+Judges: G (default persona: Causal Sets, Analyzing, Pauli-Jordan, as re-judges of round 2), H
+(NumPy power user: Linear Algebra Operations, Vector Guide, NxM Support). Re-judge I (default
+persona: Linear Algebra, Vector Guide). Note on noise: sections that were not changed moved by
+up to 2 points between judges (Linear Algebra "Size" 8 to 6), so a 1-point move means little.
+
+| page | section | before | after | main complaint (before; after) |
+|---|---|---|---|---|
+| Causal Sets | opening | 9 (r2 physics) | 7 | thin "why"; sprinkling named late (moved up after) |
+| Causal Sets | Sprinkling, density, seeds, coordinates | 7-8 | 6 | physics-heavy for this persona |
+| Causal Sets | The causal matrix | 7 | 8 | |
+| Causal Sets | Large causal sets | 6 | 6 | n^2/16 vs one bit per pair (explained after) |
+| Analyzing | Interval abundances | 6 | 6 | name-dropping (action explained in a clause after) |
+| Analyzing | Estimating the dimension | 8 | 8 | doubled parentheses (fixed) |
+| Analyzing | Checking an order | 7 | 6 | |
+| Pauli-Jordan | opening | 6 (r2 physics) | 4 | five physics terms, nothing for a non-physicist (plain first sentence added) |
+| Pauli-Jordan | Build it | 7 | 4 | formulas before code (kept: the physics reader needs them) |
+| Pauli-Jordan | The whole spectrum | 8 | 6 | "45.65 = 600/4 pi" is off by 5% (claim restated as "within a few percent", checked for k = 2..10 at n = 600 and 2000) |
+| Pauli-Jordan | Largest eigenpairs | 6 | 6 | |
+| Pauli-Jordan | Antisymmetric / other solvers | 5 | 4 | "rarely needed" (cut to a paragraph and a link) |
+| Linear Algebra | opening | 6 | 6 | no payoff for keeping structure (added after) |
+| Linear Algebra | What a product returns | 6 | 6 | no "so what" (rewritten after) |
+| Linear Algebra | Exact integer products | 8 | 9 | |
+| Linear Algebra | Products are lazy | 5 | 6 | |
+| Linear Algebra | Element-wise | 6 | 7 | |
+| Linear Algebra | Bitwise logic | 5 | 6 | no motivation |
+| Linear Algebra | Inverse and determinant | 6 | 7 | scaled IdentityMatrix looked wrong (explained after) |
+| Linear Algebra | Eigenvalues | 6 | 7 | |
+| Linear Algebra | Top k | 6 | 7 | causal-set setup for a generic point |
+| Linear Algebra | Skew-symmetric | 4 | 6 | |
+| Linear Algebra | Dtypes and precision | 6 | 7 | run-on (now a table) |
+| Linear Algebra | Where NumPy's functions are | 7 | 9 | |
+| Vector Guide | opening | 7 | 9 | |
+| Vector Guide | Unit vectors | 6 | 6 | no use shown (M.dot(u) picks a column, added after) |
+| Vector Guide | Rows: v.T | 5 | 8 | |
+| Vector Guide | See also | 5 | 7 | |
+| NxM Support | all sections | 7-8 | | not rewritten |
 
 ## Round 2
 

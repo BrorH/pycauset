@@ -1,9 +1,10 @@
 # The Pauli-Jordan Matrix
 
-On a causal set the Pauli-Jordan function $i\Delta$, the commutator of a free scalar field, is
-a matrix built from the causal order, and its eigendecomposition gives the Sorkin-Johnston (SJ)
-vacuum. This guide builds $i\Delta$ for a sprinkled set, computes its spectrum, and then finds
-the largest eigenpairs of sets too big for a full solve.
+Every causal set has a Pauli-Jordan matrix, built from its causal matrix in one line, whose
+eigenvalues and eigenvectors describe a free quantum field living on the set. In physics terms,
+$i\Delta$ is the commutator of a free scalar field, and its eigendecomposition gives the
+Sorkin-Johnston (SJ) vacuum. This guide builds $i\Delta$ for a sprinkled set, computes its
+spectrum, and then finds the largest eigenpairs of sets too big for a full solve.
 
 ## Build it
 
@@ -50,9 +51,8 @@ $W = \sum_{\lambda > 0} \lambda\, v v^\dagger$, and $W - W^T$ gives back $i\Delt
 
 The figure shows the positive eigenvalues of three 2D sprinkles divided by n. They fall on one
 curve: the spectrum grows in proportion to n, so sets of different size compare after dividing
-by n. Apart from the largest, the k-th eigenvalue is close to $n / (2\pi k)$ (here
-$45.65 \approx 600 / 4\pi$ for k = 2), until the last ones bend away towards zero at the
-discreteness scale.
+by n. Apart from the largest, the k-th eigenvalue is within a few percent of $n / (2\pi k)$,
+until the smallest ones bend away towards zero, where the spacing of the events matters.
 
 ![Positive Pauli-Jordan eigenvalues over n against their rank, for n = 500, 1000 and 2000](../docs/assets/figures/pauli_jordan_spectrum.png)
 
@@ -125,18 +125,9 @@ The [[guides/Performance Guide|Performance Guide]] has timings against NumPy and
 ## Working with the real antisymmetric matrix
 
 In 2D, $i\Delta = iD$ with the real antisymmetric $D = \tfrac12 (C - C^T)$, whose eigenvalues
-are $\pm i\lambda$. You rarely need this form, since `eigh` on $i\Delta$ gives the same
-numbers as reals, but solvers for real antisymmetric matrices accept it:
-[`pc.eigvals_skew`](../docs/functions/pycauset.eigvals_skew.md) and
-[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) (dense), and
-[`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md) (iterative, the `k`
-largest):
-
-```pycon
->>> D = 0.5 * (c.C - c.C.T)
->>> pc.eigvals_arnoldi(D, 2)
-DenseVector([0.+131.97028064j, 0.-131.97028064j], dtype=complex_float64)
-```
+are $\pm i\lambda$. `eigh` on $i\Delta$ gives the same numbers as reals, so this form is
+rarely needed; the solvers for real antisymmetric matrices are in
+[[guides/Linear Algebra Operations|Linear Algebra Operations]].
 
 ## See also
 

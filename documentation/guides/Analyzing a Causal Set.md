@@ -152,7 +152,8 @@ At 500 events it is still well below $2\sqrt{500} \approx 45$: the approach is s
 
 How many ordered pairs have exactly $k$ events between them? These counts, $N_k$, are the
 interval abundances. They differ clearly between dimensions, as the figure shows for 2D and 4D
-sprinkles, and the Benincasa-Dowker action of a causal set is a weighted sum of the first few.
+sprinkles, and the Benincasa-Dowker action, the causal set version of the action of general relativity, is
+a weighted sum of the first few.
 
 ![Interval abundances of 2D and 4D sprinkles](../docs/assets/figures/interval_abundance.png)
 
@@ -189,7 +190,7 @@ fraction:
 ![Myrheim-Meyer estimates against n for 2D, 3D and 4D sprinkles](../docs/assets/figures/myrheim_meyer.png)
 
 The statistical error shrinks like $1/\sqrt{n}$. When the fraction corresponds to no dimension
-between `dmin` and `dmax` (1 and 8 by default) (for example an antichain, or a chain), the method raises
+between `dmin` and `dmax`, 1 and 8 by default, as for a chain or an antichain, the method raises
 `ValueError` instead of returning a bound. For an order that came from no spacetime, the
 number only restates the fraction and is not a geometry.
 

@@ -1,7 +1,7 @@
 # Vector Guide
 
-A vector is a list of numbers you can do arithmetic with: add two, scale one, take a dot
-product. A PyCauset vector is what NumPy calls a 1-D array.
+A PyCauset vector is what NumPy calls a 1-D array: you add them, scale them and take dot
+products, with NumPy's names.
 
 ```pycon
 >>> import pycauset as pc
@@ -15,9 +15,9 @@ DenseVector([5, 7, 9], dtype=int32)
 (3,)
 ```
 
-`v @ w` is the same product as `v.dot(w)`. The `dtype` in the output is the type of the
-elements; [[guides/Matrix Guide|Matrix Guide]] explains the dtypes (Python integers are
-`int32`).
+`v @ w` is the same product as `v.dot(w)`. A list of Python integers gives `int32`, where
+NumPy gives `int64`, to keep integer data small; [[guides/Matrix Guide|Matrix Guide]] explains
+the dtypes.
 
 ## Making a vector
 
@@ -35,26 +35,27 @@ DenseVector([1., 1., 1.], dtype=float64)
 DenseVector([1.5, 2.5], dtype=float32)
 ```
 
-A vector larger than the memory threshold lives in a file instead of RAM, with no change to
-your code ([[guides/Storage and Memory|Storage and Memory]]).
+A vector larger than the memory limit (1 GiB unless you change it) lives in a file instead of
+RAM, with no change to your code ([[guides/Storage and Memory|Storage and Memory]]).
 
 ### Unit vectors
 
 A [`UnitVector`](../docs/classes/vector/pycauset.UnitVector.md) is a basis vector: a 1 at one
-index and zeros elsewhere. `pc.UnitVector(length, index)` stores only those two numbers, so a
-unit vector of any length costs nothing.
+index and zeros elsewhere, the vector you multiply by to pick one column of a matrix.
+[`pc.UnitVector(length, index)`](../docs/classes/vector/pycauset.UnitVector.md) stores only those two numbers, so a unit vector of any length
+costs nothing.
 
 ```pycon
 >>> u = pc.UnitVector(5, 2)
 >>> u
 UnitVector([0., 0., 1., 0., 0.], dtype=float64)
->>> u * 2
-DenseVector([0., 0., 2., 0., 0.], dtype=float64)
+>>> M = pc.matrix([ [1.0, 2.0, 3.0, 4.0, 5.0], [6.0, 7.0, 8.0, 9.0, 10.0] ])
+>>> M.dot(u)
+DenseVector([3., 8.], dtype=float64)
 ```
 
-A third argument sets the dtype, `pc.UnitVector(3, 0, "int8")`. Arithmetic with a unit vector
-gives a [`DenseVector`](../docs/classes/vector/pycauset.DenseVector.md) of the dtype a dense
-vector of that dtype would give.
+A third argument sets the dtype, as in `UnitVector(3, 0, "int8")`. Arithmetic with a unit vector
+gives an ordinary [`DenseVector`](../docs/classes/vector/pycauset.DenseVector.md).
 
 ## Arithmetic
 
@@ -71,7 +72,7 @@ DenseVector([9, 8, 7], dtype=int32)
 DenseVector([0.5, 1. , 1.5], dtype=float64)
 ```
 
-A Python list is not an operand: wrap it with `pc.vector` (or `np.array`) first.
+A Python list is not an operand: wrap it with [`pc.vector`](../docs/functions/pycauset.vector.md) (or `np.array`) first.
 
 Integers never wrap ([[guides/Value Bounds|Value Bounds]]). Where NumPy's `int8` sum of 100 and
 100 wraps to -56, PyCauset widens:
@@ -120,7 +121,7 @@ DenseVector([4., 6.], dtype=float64)
 | `M.dot(x)` | a vector of length `M.shape[0]` |
 | `x.dot(M)` | a vector of length `M.shape[1]` |
 
-`M @ x` is the same as `M.dot(x)`. `pc.vecdot` conjugates its first argument, so a complex
+`M @ x` is the same as `M.dot(x)`. [`pc.vecdot`](../docs/functions/pycauset.vecdot.md) conjugates its first argument, so a complex
 vector with itself gives its squared length:
 
 ```pycon
@@ -134,10 +135,10 @@ Bounds]]).
 
 ## Rows: `v.T`
 
-`v.T` is a row, a `(1, n)` matrix-shaped vector that shares the storage of `v`. This differs
-from NumPy, where `v.T` of a 1-D array is the same array
-([[guides/Differences from NumPy|Differences from NumPy]]). The double brackets in the output
-mark the second dimension. `v.T.T` is the plain vector again.
+In NumPy, `v.T` of a 1-D array is the same array, so an outer product needs `np.outer` or a
+reshape. In PyCauset `v.T` is a row vector, of shape `(1, n)`, so products read as they do on
+paper: a row times a column is a number, a column times a row a matrix. The double brackets in
+the output mark the row; `v.T.T` is the plain vector again.
 
 ```pycon
 >>> v.T
@@ -150,9 +151,8 @@ DenseVector([[1, 2, 3]], dtype=int32)
 DenseVector([[6., 6.]], dtype=float64)
 ```
 
-A row times a matrix gives a row. `v.T.dot(w)` is the dot product and `v.dot(w.T)` the outer
-product. An element-wise operation where either vector is a row has the shape `(1, n)`; two
-plain vectors give `(n,)`.
+A row times a matrix gives a row, and `v.dot(w.T)` is the outer product. An element-wise
+operation with a row in it gives a row.
 
 ## Indexing
 
@@ -210,5 +210,4 @@ DenseVector([1, 2, 3], dtype=int32)
 - [[docs/classes/vector/pycauset.UnitVector.md|pycauset.UnitVector]]
 - [[docs/functions/pycauset.dot.md|pycauset.dot]], [[docs/functions/pycauset.outer.md|pycauset.outer]], [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]
 - [[guides/Matrix Guide|Matrix Guide]]
-- [[guides/Value Bounds|Value Bounds]]
-- [[internals/DType System|DType System]]
+- [[guides/Value Bounds|Value Bounds]]: how integer results are sized

@@ -4,10 +4,11 @@ This page covers the linear algebra in PyCauset: products, solving a system, inv
 factorizations and eigenvalues. The functions have NumPy's names and give NumPy's answers, so if
 you know `np.linalg.solve`, you know [`pc.solve`](../docs/functions/pycauset.solve.md). Two
 things are added. Where the mathematics allows it, a result keeps the structure of the matrices
-that went in: a triangular matrix has a triangular inverse, and PyCauset returns it as a
-triangular matrix (the [[guides/Matrix Guide.md|Matrix Guide]] describes the structured
-classes). And with `k`, the eigenvalue functions find only the largest eigenvalues, which works
-for matrices too big to copy.
+that went in: the inverse of a diagonal matrix is a diagonal matrix, computed and stored as
+its n diagonal entries instead of n x n numbers, and every later operation on it is as cheap
+([[guides/Matrix Guide.md|Matrix Guide]]). And given `k`, the eigenvalue functions find only
+the `k` largest eigenvalues, without copying the matrix, so they work on matrices larger than
+memory.
 
 ```pycon
 >>> import numpy as np
@@ -23,8 +24,8 @@ DenseVector([1., 2., 3.], dtype=float64)
 18.0
 ```
 
-A table at the end, [Where NumPy's functions are](#where-numpys-functions-are), lists each
-NumPy name next to its PyCauset one.
+Coming from NumPy, [Where NumPy's functions are](#where-numpys-functions-are) at the end maps
+each name.
 
 ## Products
 
@@ -70,10 +71,10 @@ DenseMatrix([[-2. ,  1. ],
 
 ### What a product returns
 
-A product returns the most specific kind of matrix that its result is certain to be. A
-[`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md) holds only its diagonal,
-and a [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) only the half
-above it. The product of two diagonal matrices is diagonal:
+A product of structured matrices keeps the structure when the result is sure to have it, so
+the result is as small and as cheap to work with as its operands. The product of two diagonal
+matrices is a [`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md), computed
+from the two diagonals alone:
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])
@@ -83,9 +84,11 @@ DiagonalMatrix([[1., 0., 0.],
                 [0., 0., 9.]], dtype=float64)
 ```
 
-A causal matrix ([`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md)) holds a 1
-where one element precedes another, so it is zero on and below the diagonal. Its product with
-itself counts the paths of length two between each pair of elements, and is triangular too:
+A [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md) keeps only the
+half above its diagonal, and so does the product of two of them. Here the triangle is a matrix
+of zeros and ones made by [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md),
+the adjacency matrix of a graph whose edges all point forward; its square counts the two-step
+paths between each pair of nodes, in a small integer type:
 
 ```pycon
 >>> C = pc.causal_matrix([ [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], [0, 0, 0, 0] ])
@@ -111,7 +114,6 @@ DenseMatrix([[ 5., 12.],
 | diagonal times diagonal | diagonal |
 | diagonal times triangular, triangular times diagonal | triangular |
 | upper triangular times upper triangular | triangular |
-| causal times causal | triangular, holding path counts |
 | anything else, including two symmetric matrices | dense |
 
 ### Exact integer products
@@ -131,26 +133,22 @@ The rules are in [[guides/Value Bounds.md|Value Bounds]].
 
 ### Products are lazy
 
-A large product is not computed when you write it. It is computed the first time a value is
-read, and until then it is marked `is_lazy`. Asking for the trace of the product does not
-compute it: the trace is read from the two factors.
+A large product is not computed when you write it, but the first time one of its values is
+read. Some questions about it never need the product at all: the trace of `B.dot(B)` is read
+from the two factors with $n^2$ multiplications instead of the $n^3$ of the product:
 
 ```pycon
 >>> B = pc.ones((300, 300))
 >>> P = B.dot(B)
->>> P.is_lazy
-True
 >>> pc.trace(P)
 90000.0
 >>> P.is_lazy
 True
->>> P[0, 0]
-300.0
->>> P.is_lazy
-False
 ```
 
-[[guides/Lazy Evaluation.md|Lazy Evaluation]] has the details, including how to time an
+`P.is_lazy` says the product has still not been computed. A consequence: a timer around
+`B.dot(B)` alone measures almost nothing, and the time shows up where the values are first
+used. [[guides/Lazy Evaluation.md|Lazy Evaluation]] says what is deferred and how to time an
 operation fairly.
 
 ## Element-wise arithmetic and comparisons
@@ -168,8 +166,7 @@ DenseMatrix([[1.  , 0.25]], dtype=float64)
 ```
 
 The result keeps structure where the operation does: the sum of two symmetric matrices is
-symmetric, and `C - C.T` of a causal matrix is antisymmetric (the Pauli-Jordan matrix is built
-from it):
+symmetric, and a triangular matrix minus its transpose is antisymmetric:
 
 ```pycon
 >>> S + S
@@ -184,10 +181,12 @@ AntiSymmetricMatrix([[ 0,  1,  1,  1],
 
 Dtypes follow NumPy's rules, with three deliberate differences described in
 [[guides/Differences from NumPy.md|Differences from NumPy]]: integers widen instead of wrapping,
-float32 combined with float64 stays float32, and `bool + bool` counts in int8.
+float32 combined with float64 stays float32 (so a large float32 matrix does not double in
+size), and `bool + bool` counts in int8.
 
-NumPy's element-wise math functions (`abs`, `sqrt`, `exp`, `**`) are not offered on PyCauset
-matrices; convert to a NumPy array first ([[guides/Numpy Integration.md|NumPy Integration]]).
+PyCauset has no `abs`, `sqrt`, `exp` or `**` on matrices. Apply NumPy's to `np.asarray(A)` and
+make a matrix of the result with [`pc.matrix`](../docs/functions/pycauset.matrix.md)
+([[guides/Numpy Integration.md|NumPy Integration]]).
 
 Comparisons give bool matrices, which print as 0 and 1. As in NumPy, a matrix has no truth
 value; reduce it with `.all()` or `.any()`:
@@ -210,10 +209,9 @@ For bool and integer matrices, `&`, `|`, `^` and `~` are element-wise AND, OR, X
 in NumPy. The functions [`pc.bitwise_nand`](../docs/functions/pycauset.bitwise_nand.md),
 [`pc.bitwise_nor`](../docs/functions/pycauset.bitwise_nor.md) and
 [`pc.bitwise_xnor`](../docs/functions/pycauset.bitwise_xnor.md) are extra. Float and complex
-matrices raise `TypeError`. The negation `~` of a causal matrix is dense, because the zeros
-below the diagonal become ones. Results keep structure the way arithmetic does: two causal
-matrices AND to a triangle, and a causal matrix OR its transpose is symmetric (it marks every
-pair of elements that are related either way).
+matrices raise `TypeError`. Results keep structure the way arithmetic does: two triangles AND
+to a triangle, and a matrix OR its transpose is symmetric. The negation `~` of a triangle is
+dense, because the zeros below the diagonal become ones.
 
 ```pycon
 >>> C1 = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
@@ -315,6 +313,9 @@ IdentityMatrix([[0.5, 0. , 0. ],
                 [0. , 0. , 0.5]], dtype=float64)
 ```
 
+An [`IdentityMatrix`](../docs/classes/matrix/pycauset.IdentityMatrix.md) carries a scale
+factor, so `2 * pc.identity(3)` is still one, and so is its inverse.
+
 The determinant of a triangular or diagonal matrix is the product of its diagonal. When the
 determinant is too large for a float, [`pc.slogdet`](../docs/functions/pycauset.slogdet.md)
 returns its sign and the natural logarithm of its absolute value:
@@ -329,9 +330,7 @@ inf
 (1.0, 1381.55...)
 ```
 
-A causal matrix is zero on its diagonal and below, so it has no inverse, and `inv` raises
-`LinAlgError` for it. The kernel `C (aI + C)^-1` of a causal set is computed by
-[`pc.compute_k`](../docs/functions/pycauset.compute_k.md) without forming an inverse.
+A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgError` for it.
 
 ## Decompositions
 
@@ -400,7 +399,7 @@ Pick the function by what you know about the matrix and what you need from it:
 |---|---|---|
 | real symmetric or complex Hermitian | [`eigvalsh(A)`](../docs/functions/pycauset.eigvalsh.md) | [`eigh(A)`](../docs/functions/pycauset.eigh.md) |
 | general square | [`eigvals(A)`](../docs/functions/pycauset.eigvals.md) | [`eig(A)`](../docs/functions/pycauset.eig.md) |
-| real skew-symmetric (`A = -A.T`), eigenvalues in pairs of plus and minus a multiple of i | [`eigvals_skew(A)`](../docs/functions/pycauset.eigvals_skew.md) | [`eig_skew(A)`](../docs/functions/pycauset.eig_skew.md) |
+| real antisymmetric (`A = -A.T`) | [`eigvals_skew(A)`](../docs/functions/pycauset.eigvals_skew.md) | [`eig_skew(A)`](../docs/functions/pycauset.eig_skew.md) |
 
 [`pc.eigh`](../docs/functions/pycauset.eigh.md) assumes the matrix is Hermitian and returns real
 eigenvalues in ascending order with orthonormal eigenvectors:
@@ -414,8 +413,9 @@ DenseMatrix([[-0.70710678,  0.70710678],
              [ 0.70710678,  0.70710678]], dtype=float64)
 ```
 
-`eig` and `eigvals` return complex values, also when every eigenvalue is real. The eigenvalues
-of a triangular, diagonal or identity matrix are its diagonal.
+A real matrix can have complex eigenvalues, so `eig` and `eigvals` always return a complex
+dtype, also when every eigenvalue happens to be real; the dtype then does not depend on the
+values. The eigenvalues of a triangular, diagonal or identity matrix are its diagonal.
 
 ```pycon
 >>> pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
@@ -426,10 +426,11 @@ DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex_float64)
 
 ### The whole spectrum, or the top k
 
-Passing `k` to `eigh`, `eigvalsh`, `eig` or `eigvals` returns only the `k` eigenvalues of
-largest magnitude (and their eigenvectors). Without `k` you get all of them, which needs the
-whole matrix in memory, and a call that would not fit is refused with a `MemoryError` that
-points to `k`. With `k` the matrix is never copied, so it can be larger than RAM.
+Given `k`, `eigh`, `eigvalsh`, `eig` and `eigvals` return only the `k` eigenvalues of largest
+magnitude (and their eigenvectors). The matrix is never copied, so it can be larger than RAM,
+and the time grows far more slowly with the size than for the whole spectrum. Without `k` you
+get all of them, which needs a copy of the whole matrix in memory; a call that would not fit
+is refused with a `MemoryError` that points to `k`.
 
 | Option | Meaning |
 |---|---|
@@ -444,11 +445,10 @@ The figure shows why `k` is worth having: on the left the eigenvalues of a Pauli
 a few large ones in pairs of plus and minus and many near zero; on the right the time for the
 whole spectrum against the time for the top 10, as the matrix grows.
 
-A causal set is a set of events with a partial order ([[guides/Causal Sets.md|Causal Sets]]).
-[`pc.causet`](../docs/functions/pycauset.causet.md) sprinkles one at random, and
-[`pc.pauli_jordan`](../docs/functions/pycauset.pauli_jordan.md) gives its Pauli-Jordan matrix
-`iD`, a Hermitian matrix described in [[guides/Pauli-Jordan.md|Pauli-Jordan]]. Its eigenvalues
-come in pairs of plus and minus:
+The example matrix is a Hermitian matrix of order 2000 that PyCauset builds from a random causal
+set ([`pc.pauli_jordan`](../docs/functions/pycauset.pauli_jordan.md) of a
+[`pc.causet`](../docs/functions/pycauset.causet.md); [[guides/Pauli-Jordan.md|Pauli-Jordan]]
+explains it). Its eigenvalues come in pairs of plus and minus:
 
 ```pycon
 >>> c = pc.causet(2000, seed=1)
@@ -461,7 +461,10 @@ DenseVector([ 421.50..., -421.50...,  162.60..., -162.60...], dtype=float64)
 ```
 
 The same call works for a matrix stored in a file; the timings are in the
-[[guides/Performance Guide.md|Performance Guide]].
+[[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
+[`pc.eig`](../docs/functions/pycauset.eig.md) with `k`, or
+[`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md)`(A, k)` for the
+eigenvalues alone, does the same.
 
 ### A limit of `k`: repeated eigenvalues
 
@@ -473,27 +476,28 @@ measured example.
 
 ### Skew-symmetric matrices
 
+A real antisymmetric matrix has purely imaginary eigenvalues, in pairs $\pm i\lambda$.
 [`pc.eigvals_skew`](../docs/functions/pycauset.eigvals_skew.md) and
-[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) diagonalize a real skew-symmetric
-matrix. Its eigenvalues are purely imaginary, in pairs of plus and minus the same multiple of
-i. Both compute the whole spectrum, whatever `k` is.
-
-[`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md)`(A, k)` is the top-k
-function for a general matrix. Here `c.C` is the causal matrix of the causal set `c`:
+[`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) use that structure. Their second
+argument `k` picks the `k` largest from the whole spectrum, which they always compute:
 
 ```pycon
->>> skew = 0.5 * (c.C - c.C.T)
->>> pc.eigvals_skew(skew, 2)
-DenseVector([0.+421.50...j, 0.-421.50...j], dtype=complex_float64)
->>> pc.eigvals_arnoldi(skew, 2)
-DenseVector([0.+421.50...j, 0.-421.50...j], dtype=complex_float64)
+>>> pc.eigvals_skew(pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
+DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
 ```
 
 ## Dtypes and precision
 
-Integers and bool are computed in float64, float16 and float32 in float32, and float64 stays
-float64 (complex types likewise). The
-[[guides/howto/Choose a dtype.md|Choose a dtype]] page helps you pick one.
+Solving, inverting, factorising and eigenvalues compute in floating point:
+
+| input | computed in |
+|---|---|
+| bool and integers | float64 |
+| float16, float32 | float32 |
+| float64 | float64 |
+| complex64, complex128 | the same |
+
+[[guides/howto/Choose a dtype.md|Choose a dtype]] helps you pick one.
 
 ```pycon
 >>> Z = pc.matrix([ [1, 2], [3, 4] ])
