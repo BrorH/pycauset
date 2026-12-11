@@ -35,7 +35,9 @@ expect to call R1 complete.
   (documented, with a notice of the time left).
 
 ## 3. Next, in order
-1. **The maintainer's code-base review.** Answer their findings; fix under the rule above.
+1. **The repo-health code review**, by a new Ultracode session: its brief is
+   `review/HANDOFF_CODE_REVIEW.md` (placement, size, dead and outdated code, comments, the
+   long-untouched files; and a recommendation for a work tracker and a better handover).
 2. **The documentation update** (the maintainer runs it with Ultracode): not before they say so.
 3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
    maintainer's check, upload (the maintainer decides).
