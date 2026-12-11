@@ -24,15 +24,13 @@ title: PyCauset
 
 ## What PyCauset is
 
-PyCauset is a Python library for causal sets and the matrices that describe them. A causal set
-is a set of events ordered by "x can influence y". Causal set theory takes such sets as a
-discrete model of spacetime, and studies them by making them, usually by scattering events at
-random through a region of spacetime, and measuring them: how many events lie between two
-others, how long the longest chain of events is, what dimension the order looks like, how a
-quantum field propagates on it.
+PyCauset is a Python library for causal sets and the matrices that describe them, with an
+interface that follows NumPy. A causal set is a set of events and, for each pair, whether one
+can influence the other; physicists use them as a discrete model of spacetime.
 
-Most of these measurements are linear algebra on the set's causal matrix. PyCauset gives you
-the causal sets and that linear algebra in one place, with an interface that follows NumPy.
+Most questions about a causal set, such as how many events lie between two others, are linear
+algebra on one large 0/1 matrix. PyCauset stores that matrix as bits and computes with it
+directly, which is what lets it work with sets of millions of events.
 
 ## A first look
 

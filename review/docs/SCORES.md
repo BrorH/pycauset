@@ -5,7 +5,36 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 23 of 30.**
+**Subagents used: 25 of 30.** Stopped after round 9 at a clean point, with 5 judges left.
+
+## Summary (stopping after round 9)
+
+**What improved.** Every guide, the README, the home page, the API index, the CausalSet and
+DenseMatrix class pages and seven how-tos were judged at least once and rewritten from the
+judges' quotes. The pattern of the rewrites: a sentence saying why first, terms defined where
+they appear, NumPy differences stated plainly, examples as doctested sessions with real output,
+developer detail cut or collapsed. Typical moves of re-judged sections: User Guide, Matrix
+Guide, Value Bounds and NumPy Integration openings from 5-6 to 7-9; Linear Algebra opening 6 to
+8; home "How it is built" 5 to 8; CausalSet page opening 5 to 7; Pauli-Jordan how-to "How far it
+goes" 5 to 8; Save and Reload "A matrix" 6 to 8; Eigenvalues "Only the largest few" 5 to 7.
+Wrong statements found and fixed along the way: `pc.lu` factors called triangular (they are
+dense), an off-by-5% eigenvalue law, a wrong interval, the Pauli-Jordan matrix called
+antisymmetric (it is Hermitian), the API index saying only the symmetric eigensolvers take `k`,
+an Advanced Usage table listing a memory-pool section that does not exist.
+
+**What scores lowest.** The File Format page (5-6 in most sections: it is half contributor
+material by nature), the API index's settings and diagnostics sections (5-6), the CausalSet
+class page's parameter and method entries (5: edge cases dominate), Advanced Usage's IO traces
+and debug log (5-6), and the physics pages when read by a non-physicist (Pauli-Jordan 3-4 for
+the NumPy persona, 6-8 for the physics persona). Judges disagree by up to 2 points on unchanged
+sections, so single-point moves are noise.
+
+**What next.** Judge the nine how-tos never judged (Build a Structured Matrix, Choose a dtype,
+Intervals Chains and Layers, Invert or Factor, Norms Rank and Reductions, Progress and Ctrl-C,
+Solve a Linear System, Threads and Memory, Time an Operation), the remaining class pages and the
+function pages (via docstrings and `tools/gen_api_docs.py`). Re-judge Analyzing, Visualization,
+Vector Guide and Differences from NumPy for drift. Consider whether the File Format page's
+"Four parts" and "Files you will see" belong in the internals page instead.
 
 ## Resume note (for a restarted session)
 
@@ -25,6 +54,22 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 9
+
+Judge X (30-second reader: README, home, Installation, File Format). Rewritten: home "What
+PyCauset is" (shorter, says why), File Format (opening as three bullets, the "what travels
+where" table collapsed behind a summary line, computed results and checksum sections lead with
+what you do). Re-judge Y (default: home, File Format, Eigenvalues how-to).
+
+| page | section | before (X) | after (Y) | main complaint |
+|---|---|---|---|---|
+| README | lead / installation / docs / status / license | 7 / 8 / 8 / 8 / 6 | | the AI-code note is Bror's (left) |
+| home | hero / what it is / first look / how built / where next | 8 / 6 / 8 / 7 / 7 | 8 / 7 / 8 / 8 / 6 | "Look inside" cards are for developers |
+| Installation | opening / requirements / dependencies / source / rebuilding | 9 / 8 / 7 / 8 / 7 | | |
+| File Format | opening / parts / travels / results / checksum | 6 / 5 / 4 / 5 / 6 | 6 / 5 / 5 / 6 / 6 | contributor material |
+| File Format | lazily / files / versions | 7 / 5 / 8 | 6 / 5 / 7 | |
+| Eigenvalues how-to | top few / skew / which | 5 (V) / 5 / 7 | 7 / 6 / 8 | |
 
 ## Round 8
 
