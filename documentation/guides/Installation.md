@@ -42,13 +42,6 @@ pip fetches the build tools and the OpenBLAS build itself; no system BLAS is nee
 
 ## Rebuilding during development
 
-For work on the C++ engine, rebuild only the extension and run from the source tree:
-
-```bash
-tools/build.sh                         # all cores; copies the module into python/pycauset
-PYTHONPATH=python python -m pytest
-```
-
-On Windows, `./tools/build.ps1` wraps the pip build (`-Action editable|install|wheel`). A
-plain CMake build needs the BLAS package first: `pip install scipy-openblas64==0.3.34.481.3`.
-The details are in [[internals/Build System|Build System]].
+If you change the C++ engine, you do not need to reinstall after each change:
+[[internals/Build System|Build System]] shows how to rebuild only the extension and run from the
+source tree.

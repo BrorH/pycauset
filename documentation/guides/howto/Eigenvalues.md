@@ -53,20 +53,19 @@ DenseVector([3.41421356], dtype=float64)
 ```
 
 With `k` the solver reads the matrix only through products with vectors, so the matrix is never
-copied and may be larger than RAM. The figure below compares the time of the top few
-eigenvalues with the time of the whole spectrum.
+copied and may be larger than RAM, and it is much faster: for the 2000 x 2000 matrix below the
+4 largest take a few hundredths of a second, the whole spectrum most of a second. The figure
+compares the two as the matrix grows. Without `k` the matrix is copied whole into RAM, and a
+call that would not fit is refused with a `MemoryError` that points to `k`.
 
 ![Top-k against the whole spectrum](../../docs/assets/figures/linalg_topk.png)
 
-A typical use is the Pauli-Jordan matrix of a causal set, an antisymmetric matrix that
-physicists diagonalize to define the quantum field on the set
-([[guides/Pauli-Jordan|Pauli-Jordan]]). It comes from
-[`pc.causet`](../../docs/functions/pycauset.causet.md) and
-[`c.pauli_jordan()`](../../docs/functions/pycauset.pauli_jordan.md):
+Here the matrix is a 2000 x 2000 Hermitian matrix that PyCauset builds from a causal set, the
+Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any symmetric or Hermitian matrix
+works the same way:
 
 ```pycon
->>> c = pc.causet(2000, seed=1)
->>> P = c.pauli_jordan()
+>>> P = pc.causet(2000, seed=1).pauli_jordan()
 >>> w, V = pc.eigh(P, k=4)
 >>> w
 DenseVector([ 421.50414755, -421.50414755,  162.60099343, -162.60099343], dtype=float64)
@@ -97,25 +96,26 @@ The names link to the API pages above, except
 
 ## Antisymmetric matrices
 
-A real antisymmetric matrix (`A == -A.T`), such as `C - C.T` for a causal matrix `C`, has
-eigenvalues that are purely imaginary and come in pairs `+i x` and `-i x`.
-[`pc.eigvals_skew(A, k)`](../../docs/functions/pycauset.eigvals_skew.md) and
-[`pc.eig_skew(A, k)`](../../docs/functions/pycauset.eig_skew.md) return the `k` of largest
-magnitude, `k = n` for all of them. They solve the whole matrix whatever `k` is, so the matrix
-must fit in RAM; for a few eigenvalues of a larger matrix use
-[`pc.eigvals_arnoldi(A, k)`](../../docs/functions/pycauset.eigvals_arnoldi.md):
+A real antisymmetric matrix (`A == -A.T`) has purely imaginary eigenvalues in pairs `+ix` and
+`-ix`. The simplest route is to multiply it by `1j`: the result is Hermitian, with the real
+eigenvalues `+x` and `-x`, so [`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md) works
+on it, with `k` at any size:
 
 ```pycon
 >>> K = pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ])
+>>> pc.eigvalsh(1j * K, k=2)
+DenseVector([ 2., -2.], dtype=float64)
+```
+
+For a matrix that fits in RAM,
+[`pc.eigvals_skew(A, k)`](../../docs/functions/pycauset.eigvals_skew.md) and
+[`pc.eig_skew(A, k)`](../../docs/functions/pycauset.eig_skew.md) return the imaginary
+eigenvalues themselves, the `k` of largest magnitude:
+
+```pycon
 >>> pc.eigvals_skew(K, 2)
 DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
 ```
-
-## Why
-
-Without `k` the whole matrix is copied to dense form and must fit in RAM; a call that cannot
-fit is refused with a `MemoryError` that points to `k`. With `k` the matrix is only multiplied
-by vectors, which is what makes the top eigenvalues of a matrix stored in a file possible.
 
 ## See also
 

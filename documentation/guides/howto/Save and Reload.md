@@ -32,8 +32,9 @@ array([ 0.08219842, -0.08174207])
 
 ## A matrix
 
-Saving a matrix keeps its class and dtype. Results computed from it, such as its eigenvalues,
-are saved with it and come back with it:
+Saving a matrix keeps its class and dtype. Results already computed from it, such as its
+eigenvalues, are saved in the file too, so after loading they come back without being computed
+again:
 
 ```pycon
 >>> S = pc.symmetric([ [2.0, 1.0], [1.0, 3.0] ])
@@ -44,13 +45,15 @@ DenseVector([1.38196601, 3.61803399], dtype=float64)
 >>> S2
 SymmetricMatrix([[2., 1.],
                  [1., 3.]], dtype=float64)
+>>> pc.eigvalsh(S2)
+DenseVector([1.38196601, 3.61803399], dtype=float64)
 ```
 
-A kept result is dropped as soon as the matrix is written to.
+Writing to the matrix drops such saved results, since they would no longer be true.
 
 ## Loading is immediate
 
-`pc.load` returns at once and reads values only when you use them, so a file larger than RAM
+[`pc.load`](../../docs/functions/pycauset.load.md) returns at once and reads values only when you use them, so a file larger than RAM
 opens just as quickly ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
 
 Writing into a loaded object changes the object, never the file. Save it again to keep the
@@ -70,14 +73,14 @@ file if it is too big for RAM.
 
 | call | what it does |
 |---|---|
-| `pc.load(path)` | opens the file; values are read when used |
-| `pc.load(path, verify=True)` | reads the whole file once and checks it against the checksum saved with it; a file changed or damaged since it was saved raises `ValueError` |
+| [`pc.load(path)`](../../docs/functions/pycauset.load.md) | opens the file; values are read when used |
+| [`pc.load(path, verify=True)`](../../docs/functions/pycauset.load.md) | reads the whole file once and checks it against the checksum saved with it; a file changed or damaged since it was saved raises `ValueError` |
 
 ## What a save does
 
-- A result that is not computed yet (see [[guides/Lazy Evaluation|Lazy Evaluation]]), such as a
-  product of two large matrices, is computed for the save, so a save can take as long as that
-  computation. [[guides/howto/Time an Operation|Time an operation under lazy evaluation]]
+- Saving a large product such as `A.dot(B)`, which PyCauset computes only when it is first used
+  ([[guides/Lazy Evaluation|Lazy Evaluation]]), computes it, so the save takes as long as the
+  product. [[guides/howto/Time an Operation|Time an operation under lazy evaluation]]
   explains where the time goes.
 - The write is atomic: the old file is replaced only once the new one is complete, so a crash
   during a save leaves the previous version intact.

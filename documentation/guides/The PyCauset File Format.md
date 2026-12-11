@@ -1,7 +1,10 @@
 # The PyCauset File Format
 
-This page describes what is inside a `.pycauset` file, what survives a save and a load, and how
-to check that a file has not been damaged. If you only want to save and load, see
+A `.pycauset` file keeps a matrix as PyCauset holds it: in its compact form (a causal set of
+1,000 elements takes about 66 KB, against 8 MB as a dense float64 NumPy array), with its class
+and the results already computed from it, and it opens in milliseconds whatever its size. This
+page describes what is inside, what survives a save and a load, and how to check that a file
+has not been damaged. If you only want to save and load, see
 [[guides/Saving and Loading Data|Saving and Loading Data]]. The byte layout, for writers of other
 tools, is in [[internals/PyCauset Container Format|PyCauset Container Format]].
 
@@ -19,48 +22,32 @@ tools, is in [[internals/PyCauset Container Format|PyCauset Container Format]].
 4. **The metadata.** A small record of what the payload means: its class, dtype, view, seed and
    the numbers computed from it.
 
-The figure shows a saved 256 x 256 float64 matrix together with its inverse.
-
-A causal matrix stores one bit per pair of elements, so a causal set of 1,000 elements takes
-about 66 KB, against 8 MB for the same matrix as a dense float64 NumPy array.
+The figure shows the parts of a saved 256 x 256 float64 matrix whose inverse was computed before
+the save.
 
 ## What travels where
 
-A PyCauset matrix carries more than its values: its class, its dtype, a view (a factor, a
-transpose or a conjugation), sometimes a seed, and results computed from it. This table shows
-what is kept when you compute with a matrix, copy it, or save and load it. `S` is a symmetric
-matrix and `C` a causal matrix.
+A PyCauset matrix carries more than its values: its class, its dtype, a view (`2 * A` or `A.T`
+is the same storage with a factor or a transpose), for a sprinkled causal matrix the seed it was
+sprinkled with, and results computed from it. In short, a save and load keeps all of them, and
+a `.copy()` keeps the values, class and dtype only. The table has the detail:
 
 | What | Through an operation | Through `.copy()` | Through save and load |
 |---|---|---|---|
-| class | follows the operation's rule: `S + S` is symmetric, `S.dot(S)` dense | kept | kept |
-| dtype | follows NumPy's promotion, with the smallest integer that holds the result | kept | kept |
+| class | follows the operation ([[guides/Matrix Guide|Matrix Guide]]) | kept | kept |
+| dtype | follows the operation | kept | kept |
 | view (factor, `.T`, `.conj()`) | a view of a view folds into one (`2 * (3 * A)` has factor 6) | written into the values | kept as a view |
 | lazy result (`C - C.T`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
 | seed | kept by views of the same storage (`C.T`); a computed result has none | dropped | kept |
 | computed results (determinant, inverse, ...) | answered for scaled and transposed views where the math allows (`det(2.5 * A)` from `det(A)`) | not carried | kept, for the same version and the same values |
 | a write into the matrix | discards its computed results (and a causal set's seed and coordinates) | | the file is never changed by it |
 
-The seed is the number a causal matrix was sprinkled with. A copy is a new matrix that has not
-been sprinkled, so it has none. [[guides/Matrix Guide|The Matrix Guide]] lists what each
-operation returns for each class, and [[guides/Lazy Evaluation|Lazy Evaluation]] which results
-are views.
-
-```pycon
->>> import pycauset as pc
->>> S = pc.symmetric([ [2.0, 1.0], [1.0, 3.0] ])
->>> S + S
-SymmetricMatrix([[4., 2.],
-                 [2., 6.]], dtype=float64)
->>> S.dot(S)
-DenseMatrix([[ 5.,  5.],
-             [ 5., 10.]], dtype=float64)
-```
-
-A causal matrix made by [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) keeps
+A copy is a new matrix that was never sprinkled, so it has no seed (shown as 0, as for a computed
+result). A causal matrix made by [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) keeps
 its seed in a transposed view, and a save keeps the view and the seed:
 
 ```pycon
+>>> import pycauset as pc
 >>> C = pc.causal_matrix(6, seed=1)
 >>> C.seed, C.T.seed, C.dot(C).seed
 (1, 1, 0)
@@ -110,9 +97,9 @@ values.
 
 ## Reading a file lazily
 
-`pc.load` does not read the payload. It checks the header and metadata and maps the payload into
+[`pc.load`](../docs/functions/pycauset.load.md) does not read the payload. It checks the header and metadata and maps the payload into
 memory: the operating system reads from disk only the parts an operation touches, and keeps the
-recently used ones in memory. So opening a very large file is fast, it can be larger than RAM,
+ones used last in memory. So opening a very large file is fast, it can be larger than RAM,
 and a scan over it runs at the disk's speed the first time and can be faster after that
 ([[guides/Storage and Memory|Storage and Memory]]).
 
@@ -123,7 +110,7 @@ it, and that replaces it whole.
 
 | File | What it is |
 |---|---|
-| `name.pycauset` | a saved snapshot, written only by `pc.save` |
+| `name.pycauset` | a saved snapshot, written only by [`pc.save`](../docs/functions/pycauset.save.md) |
 | `name.pycauset.blocks.<token>/` | the blocks of a saved block matrix; copy it with the file |
 | a hidden `.name.pycauset.<random>.part` | a save in progress; if a save was killed, it can be deleted |
 
@@ -133,8 +120,9 @@ matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]
 
 ## Versions and NumPy files
 
-Files written by one PyCauset version may not load in another. To exchange data with other
-tools, NumPy's `.npy` and `.npz` carry the values alone
+PyCauset is in an early stage, and a file written by one version may not load in another. For
+data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
+`.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).
 
 ## See also

@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 21 of 30.**
+**Subagents used: 23 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -25,6 +25,33 @@ round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy
 it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 8
+
+Rewritten from round 7's judge S: Eigenvalues how-to (top-k with a timing, the Pauli-Jordan
+matrix no longer called antisymmetric, which was wrong: it is Hermitian; antisymmetric matrices
+via `1j * A` and `eigvalsh`; the "Why" section folded into "Only the largest few"), Save and
+Reload (saved results shown coming back; lazy save explained), Sprinkle how-to, Bigger than RAM
+(the 4 MB worked out), DenseMatrix page (`random` explained, example as a session). Re-judge V
+(default persona). Judge W (API persona) on pages not judged before: Installation, The PyCauset
+File Format, DenseMatrix.
+
+Following the rule, the Sprinkle how-to's opening (6 -> 4) and Count (6 -> 5) were reverted to
+round 7's text; the Eigenvalues "top few" change (6 -> 5) was kept because it fixed a wrong
+statement. After W: Installation's contributor rebuild section cut to a link to Build System;
+the File Format page opens with why (66 KB against 8 MB, opens in milliseconds), the "what
+travels where" section starts with a one-line summary and lost its off-topic class example, and
+the versions section says to keep `.npy` copies of data you want to keep.
+
+| page | section | before | after | main complaint |
+|---|---|---|---|---|
+| Eigenvalues how-to | opening / all / top few / which / skew | 8 / 8 / 6 / 9 / 5 | 7 / 7 / 5 / 7 / 5 | two antisymmetric routes, no pick |
+| Save and Reload how-to | causal set / matrix / immediate / what a save does | 7 / 6 / 8 / 6 | 6 / 8 / 7 / 6 | "sprinkled" cold |
+| Sprinkle how-to | opening / sprinkle / count / chains | 6 / 7 / 6 / 6 | 4 / 5 / 5 / 6 | opening and count reverted |
+| Bigger than RAM how-to | opening / nothing to switch on / at scale / what works | 8 / 6 / 7 / 8 | 8 / 6 / 7 / 6 | demo changes a global setting |
+| Installation | opening / requirements / dependencies / source / rebuilding | 9 / 8 / 6 / 6 / 3 (W) | | rebuilding cut to a link after W |
+| File Format | opening / parts / travels / results / checksum / lazily / files / versions | 7 / 5 / 4 / 6 / 7 / 7 / 6 / 5 (W) | | rewritten after W |
+| DenseMatrix page | opening / parameters / methods / example | 8 / 7 / 5 / 7 (T) | 8 / 8 / 6 / 8 (W) | |
 
 ## Round 7
 

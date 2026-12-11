@@ -24,7 +24,8 @@ RAM and the path of its file otherwise:
 '...pycauset-tmp'
 ```
 
-The causal matrix of 8000 elements is 4 MB of bits, so it went to a file. Nothing else changes:
+The causal matrix of 8000 elements takes one bit per pair, 8000²/16 bytes or 4 MB, more than
+the 1 MiB threshold, so it went to a file. Nothing else changes:
 the set answers the same questions as one in RAM. Here are the dimension estimated from the
 order ([`myrheim_meyer_dimension`](../../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension))
 and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain)):

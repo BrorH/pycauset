@@ -96,7 +96,7 @@ $$f(d) = \frac{\Gamma(d+1)\,\Gamma(d/2)}{2\,\Gamma(3d/2)},$$
 so a set sprinkled into four dimensions gives a dimension near 4.
 
 [`c.links()`](../../docs/classes/spacetime/pycauset.CausalSet.md#links) gives the links, the
-relations with nothing in between, as a matrix of the same kind:
+ordered pairs with nothing in between, as a bool matrix like `C`:
 
 ```pycon
 >>> c.links().sum()
