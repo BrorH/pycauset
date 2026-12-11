@@ -72,7 +72,7 @@ def _check_causet(causet, kind: str) -> None:
 
 def _check_plotly():
     if go is None:
-        raise ImportError("pycauset.vis needs plotly: pip install \"pycauset[plot]\" (or pip install plotly)")
+        raise ImportError("pycauset.vis needs plotly, a dependency of PyCauset that is missing: pip install plotly")
 
 
 def _spacetime_of(causet: CausalSet):
@@ -293,6 +293,17 @@ def plot_embedding(
     return fig
 
 
+def _layered(causet: CausalSet) -> np.ndarray:
+    """Positions for a set without coordinates, as (height, across) rows: the height is the
+    element's layer (the longest chain ending at it), the across position spreads a layer's
+    elements evenly about 0, in label order."""
+    pos = np.zeros((causet.n, 2))
+    for k, layer in enumerate(causet.layers()):
+        pos[layer, 0] = k
+        pos[layer, 1] = np.arange(len(layer)) - (len(layer) - 1) / 2
+    return pos
+
+
 def plot_hasse(
     causet: CausalSet,
     max_points: int = 500,
@@ -304,33 +315,35 @@ def plot_hasse(
 ):
     """Generate a Hasse diagram of the Causal Set.
 
-    A Hasse diagram displays the transitive reduction of the partial order.
-    Elements are placed at their spacetime coordinates, and lines are drawn only
-    between immediate causal neighbors (links, from the engine's transitive reduction).
-    Dimensions beyond 3 are shown as the first three axes with a warning.
+    A Hasse diagram displays the transitive reduction of the partial order: lines are drawn
+    only between immediate causal neighbors (links, from the engine's transitive reduction).
+    A sprinkled set's elements are placed at their spacetime coordinates (dimensions beyond 3
+    are shown as the first three axes with a warning). A set built from a causal matrix has no
+    coordinates: its elements are drawn in layers, each element at the height of the longest
+    chain ending at it, the elements of a layer spread side by side.
     """
     _check_plotly()
     _check_causet(causet, "plot_hasse")
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
+    embedded = causet._embedded
 
     if indices is not None:  # the Hasse diagram of the induced sub-order (the docs say so)
         from . import causal_matrix
 
-        coords = causet.coordinates(indices=indices)
-        sub = _engine_subset(causet, indices)
-        L = CausalSet(n=len(indices), matrix=causal_matrix(sub), validate=False).links()
+        sub_set = CausalSet(n=len(indices), matrix=causal_matrix(_engine_subset(causet, indices)), validate=False)
+        coords = causet.coordinates(indices=indices) if embedded else _layered(sub_set)
+        L = sub_set.links()
         node_ids = indices
         note = f" of a {len(indices)}-element sub-order{note}"
     else:
-        coords = causet.coordinates(force=True)
+        coords = causet.coordinates(force=True) if embedded else _layered(causet)
         L = causet.links()  # the engine's transitive reduction
         node_ids = list(range(causet.n))
 
-    st = _spacetime_of(causet)
     coords = np.asarray(coords, dtype=float)
     dim = coords.shape[1]
-    labels = _axis_labels(st, dim)
+    labels = _axis_labels(_spacetime_of(causet), dim) if embedded else ["layer", ""]
 
     if dim > 3:
         _warn(

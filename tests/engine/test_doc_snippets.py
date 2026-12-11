@@ -76,7 +76,7 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
     pc._native._set_lazy(True)  # the pages describe the default (PYCAUSET_LAZY=0 runs too)
     try:
         exec(compile("\n".join(blocks), page, "exec"), {"__name__": "__doc_snippet__"})
-    except ImportError as e:  # plotting is an optional extra (pycauset[plot])
+    except ImportError as e:  # plotly is a dependency; a source checkout may lack it
         if has_plotly or "plotly" not in str(e):
             raise
         pytest.skip(f"{page} plots: plotly is not installed")

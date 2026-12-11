@@ -44,10 +44,7 @@ VERIFY.md as "after R1". Finish R1 fast.
 0. CI is green on 9c27bac (the long-call commit: Linux, Windows VS 18, sanitizers, wheels) and
    on 29b0cf1. Rerun the 424 / 425 reproduction with `python -u` under a timeout once, only to
    rule out a hang (it sat with no output; probably buffered output).
-1. **Queue item 13** (R1.md §6, by 12-13): bit matrices print 1 / 0; `pc.causet(C)`; `pc.plot(c)`;
-   plotly required; the Causal Sets guide (spacetime wording; examples with results and a
-   picture; note: the guide uses `x, y = 0, c.n - 1`, not x = y, but the pair may be unrelated
-   for the seed: pick a related pair and show the output).
+1. ~~Queue item 13~~ (done 2026-12-11, VERIFY 458).
 2. **Left of item 12**: a memory refusal before a LAPACK call that would not fit (an eigh at
    n = 40,000 must refuse up front, not swap the machine); the comparison message (446).
 3. **Two testing rounds, aimed at a physicist's use** (TESTERS.md briefs, rewritten to this):
@@ -81,9 +78,6 @@ VERIFY.md as "after R1". Finish R1 fast.
 - CI runs `-m "not timed"`; the sanitizer job skips every timed test; wheel tests too.
 
 ## 5. Questions for the maintainer (open)
-- Item 13's choices (the session's proposals, 2026-12-11): 1 / 0 for every bool-dtype object,
-  not only causal matrices; `pc.causet(C)` reads a fully set diagonal as reflexive (dropped) and
-  refuses a matrix that is not upper triangular (natural labelling is R2); plotly required.
 - The dtype questions (305, 297, 94 / 132 / 118 / 179 / 219 / 284's zero signs, 201, 58) are
   after R1 under the 2026-12-11 rule: no answer needed now.
 

@@ -3,7 +3,7 @@
     python tools/make_gallery.py        # needs plotly and kaleido (kaleido needs a Chrome)
 
 Public API only: when this script stops running, the images in the guides are out of date.
-Analyzing a Causal Set.md and Visualization.md use the four images written here.
+Analyzing a Causal Set.md, Visualization.md and Causal Sets.md use the images written here.
 """
 
 from __future__ import annotations
@@ -41,6 +41,14 @@ def main() -> None:
     fig = pc.plot_causal_matrix(c_heat, title="Causal matrix of a 120-point diamond")
     fig.update_layout(width=720, height=720)
     fig.write_image(OUT / "causal_matrix.png", scale=2)
+
+    # Causal Sets.md, "Analyzing the causal structure": the 12-point example, elements labelled.
+    c12 = pc.causet(12, seed=1)
+    fig = pc.plot_hasse(c12, title="pc.causet(12, seed=1): Hasse diagram", marker_size=14, line_width=2)
+    fig.update_traces(selector=dict(mode="markers"), mode="markers+text", text=[str(i) for i in range(12)],
+                      textposition="middle right", textfont=dict(size=16))
+    fig.update_layout(width=640, height=640)
+    fig.write_image(OUT / "causet12_hasse.png", scale=2)
 
     print("wrote:", sorted(p.name for p in OUT.glob("*.png")))
 

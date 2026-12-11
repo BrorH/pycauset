@@ -5116,3 +5116,9 @@ finds them without a change.
   (R1.md §8). The notes placed: five small user-facing items into R1 (queue item 13), the rest
   into R2.md §1a. NEXT.md rewritten to the new order; about twenty open VERIFY rows moved to
   "after R1".
+- **Queue item 13 done** (VERIFY 458): bools print 1 / 0; `pc.causet(C)` from a causal matrix,
+  array or list (the maintainer: the strict relation is the convention, set diagonal entries
+  dropped with a warning; non-natural labellings refused); `pc.plot(c)`, a set without
+  coordinates drawn in layers; plotly required; the Causal Sets guide (the convention, a set
+  without a spacetime, a 12-point worked example with results and a Hasse picture,
+  tools/make_gallery.py). Gates: engine, lazy 0, atlas, ruff, stub, mkdocs.

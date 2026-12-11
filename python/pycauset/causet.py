@@ -74,8 +74,58 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
         i, j = _np.argwhere(_np.asarray(bad))[0]
         raise ValueError(
             f"{context}: causal matrix is not transitive "
-            f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation)"
+            f"(a length-2 path {int(i)} -> ... -> {int(j)} has no direct relation): list every relation "
+            f"the order implies (its transitive closure)"
         )
+
+
+def _order_matrix(data, context: str):
+    """The causal matrix of `data` as given to `pc.causet(C)` / `CausalSet(matrix=...)`: a square
+    matrix or 2-D array of 0 / 1 (1: related), naturally labelled (relations above the
+    diagonal only).
+
+    PyCauset uses the strict relation (x < y; the computational standard: `C @ C` counts the
+    elements strictly between two). A set diagonal entry (the reflexive x <= x of the
+    definition of a causal set, or any other) is dropped with a warning that says so. Relations
+    below the diagonal are refused: relabelling to a natural order is R2. A strictly upper
+    triangular bool matrix is used as it is (no copy)."""
+    import warnings
+
+    import pycauset as _pc
+
+    if isinstance(data, _native.MatrixBase):
+        M = data
+    else:
+        try:
+            M = _pc.matrix(data)
+        except (TypeError, ValueError) as e:
+            raise TypeError(f"{context}: the causal matrix must be a square 2-D matrix or array of 0 / 1, "
+                            f"not {type(data).__name__} ({e})") from None
+    if len(M.shape) != 2 or M.shape[0] != M.shape[1]:
+        raise ValueError(f"{context}: a causal matrix must be square, got shape {tuple(M.shape)}")
+    n = int(M.shape[0])
+    if _native._causal_input_check(M)[0]:
+        raise ValueError(f"{context}: a causal matrix holds 0 and 1 only (1: related), this one other values "
+                         f"(pc.causal_matrix(data) takes the non-zeros as relations)")
+    B = M if M.dtype == "bool" else (M != 0)
+    diagonal = int(_pc.trace(B))
+    if diagonal:
+        from ._internal.warnings import PyCausetWarning, warn
+
+        warn(f"{context}: PyCauset uses the strict causal relation (x < y, a zero diagonal); the "
+             f"{diagonal} diagonal entr{'y' if diagonal == 1 else 'ies'} set in this matrix "
+             f"{'is' if diagonal == 1 else 'are'} dropped", PyCausetWarning)
+        B = B ^ (B & _pc.identity(n, dtype=bool))  # the set diagonal entries cleared
+    if _native._causal_input_check(B)[1]:
+        raise ValueError(
+            f"{context}: the matrix has relations below the diagonal, so its labelling is not natural "
+            f"(i < j in the order only when i < j as labels); relabelling a causal set to a natural "
+            f"order comes in a later release: reorder the elements (for example by time) first")
+    if B is data and isinstance(data, _pc.TriangularMatrix):
+        return data
+    with warnings.catch_warnings():  # the diagonal and the lower triangle are checked above
+        warnings.simplefilter("ignore", _pc.PyCausetWarning)
+        return _pc.causal_matrix(B)
 
 
 def _check_seed(seed):
@@ -122,7 +172,7 @@ class CausalSet:
 
         Two ways:
         1. Sprinkling: provide 'n' (or 'density') and optionally 'spacetime' and 'seed'.
-        2. From an order: provide 'matrix' (a causal matrix) with 'n' (load() does this).
+        2. From an order: a causal matrix, as the first argument or as `matrix`.
 
         Natural ordering (core invariant): elements are labelled by time (ascending
         coordinate 0), so the causal matrix is strictly upper-triangular — ``i ≺ j``
@@ -137,9 +187,11 @@ class CausalSet:
                 sprinkle into. Defaults to the 2D diamond.
             seed (int | str, optional): Random seed (an integer in [0, 2**64), NumPy integers
                 included, or a string). Defaults to random.
-            matrix (PyCauset matrix of dtype "bool", optional): Pre-existing order (non-zero is
-                related). If provided, sprinkling is skipped; `density` does not apply, and a
-                `seed` needs the `spacetime` it was sprinkled into.
+            matrix (square matrix or 2-D array of 0 / 1, optional): Pre-existing order (1 is
+                related), naturally labelled (relations above the diagonal); the strict relation
+                (a set diagonal entry is dropped with a warning). If provided, sprinkling is
+                skipped; `density` does not apply, and a `seed` needs the `spacetime` it was
+                sprinkled into.
             validate (bool): When True (default), a supplied `matrix` is validated as a
                 strict partial order (reflexive-free, antisymmetric, transitive); given with a
                 `spacetime` and `seed`, it must be their sprinkle instead (one O(n^2) compare).
@@ -158,20 +210,14 @@ class CausalSet:
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
+        if (matrix is None and n is not None and not isinstance(n, (str, bytes))
+                and (isinstance(n, _native.MatrixBase) or hasattr(n, "__len__"))):
+            matrix, n = n, None  # pc.causet(C): a causal matrix as the first argument
+            self._embedded = self._seed_kept = spacetime is not None and seed is not None
         if matrix is not None:
             # Checked first: an array said "Must provide either 'n' or 'density'". A matrix of
-            # another dtype was accepted when its non-zeros formed an order, and the methods
-            # computed on its values (relation_fraction 3.0 for 3 * C, -1.0 for -C).
-            if not isinstance(matrix, _native.MatrixBase):
-                raise TypeError(
-                    f"matrix must be a PyCauset matrix (a strictly upper triangular bool matrix, "
-                    f"e.g. pc.TriangularMatrix), not {type(matrix).__name__}; convert an array with "
-                    f"pc.causal_matrix first")
-            if matrix.dtype != "bool":
-                raise TypeError(
-                    f"matrix must be of dtype bool (the relation), not {matrix.dtype}: its values would "
-                    f"be counted as relations; pc.causal_matrix(matrix) makes the causal matrix of its "
-                    f"non-zeros")
+            # other values (3 * C, -C) is refused: the methods computed on its values.
+            matrix = _order_matrix(matrix, "CausalSet(matrix)")
             if density is not None:
                 raise ValueError(
                     "density applies to sprinkling, not to a set built from a matrix (its size is the matrix's)"
@@ -549,7 +595,9 @@ class CausalSet:
 
     def __repr__(self):
         seed = f" seed={self._seed}" if self._seed_kept and self._unchanged() else ""
-        return f"<CausalSet n={self._n} spacetime={self._spacetime}{seed}>"
+        # A set built from a causal matrix alone came from no spacetime: none is named.
+        where = f" spacetime={self._spacetime}" if self._embedded else ""
+        return f"<CausalSet n={self._n}{where}{seed}>"
 
     def __len__(self):
         return self._n

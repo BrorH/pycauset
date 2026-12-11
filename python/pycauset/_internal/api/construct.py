@@ -653,7 +653,7 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
 
 
 def causet(
-    n: int | None = None,
+    n: Any = None,
     *,
     density: float | None = None,
     spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
@@ -664,12 +664,13 @@ def causet(
     """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
 
     The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisson number at
-    `density`) uniformly in the region and relates them by the causal order.
+    `density`) uniformly in the region and relates them by the causal order. `pc.causet(C)` builds
+    the set from a causal matrix `C` instead (the same as `matrix=C`).
 
     Parameters
     ----------
-    n : int or None
-        The number of elements (exactly n).
+    n : int, causal matrix or None
+        The number of elements (exactly n), or a causal matrix (see `matrix`).
     density : float or None
         The mean number of elements per unit volume (a Poisson number), instead of `n`.
     spacetime : MinkowskiDiamond or None
@@ -678,9 +679,12 @@ def causet(
         The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
         With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
     matrix : causal matrix or None
-        Build the set from this causal matrix instead (no coordinates): a PyCauset matrix of
-        dtype bool, `pc.causal_matrix(data)` makes one. Its size is the set's; `density` does
-        not apply.
+        Build the set from this causal matrix instead (no coordinates): a square PyCauset matrix
+        or 2-D array (NumPy, nested lists) of 0 and 1, 1 where element i precedes element j.
+        It must be naturally labelled: relations above the diagonal only (relabelling comes in a
+        later release). PyCauset uses the strict relation (x < y): set diagonal entries (the
+        reflexive x <= x) are dropped with a `PyCausetWarning`. Its size is the set's; `density`
+        does not apply.
     validate : bool
         With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
         transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their
@@ -697,13 +701,13 @@ def causet(
     Raises
     ------
     TypeError
-        `n`, `density`, `seed` or `spacetime` of another type; `matrix` not a PyCauset matrix of
-        dtype bool.
+        `n`, `density`, `seed` or `spacetime` of another type; `matrix` not 2-D data.
     ValueError
         A negative `n`, `n` and `density` together, a density not positive and finite, a seed
-        out of range, `density` or a lone `seed` with `matrix`, a `matrix` that is not a
-        strict partial order, or one given with a `spacetime` and `seed` it is not the
-        sprinkle of.
+        out of range, `density` or a lone `seed` with `matrix`, a `matrix` with values other
+        than 0 / 1, relations below the diagonal, or one that is not a partial order
+        (transitive: every relation of a relation's relation), or one given with a `spacetime`
+        and `seed` it is not the sprinkle of.
     MemoryError
         A sprinkle too large for the machine (the message gives the bytes it needs).
 
@@ -713,6 +717,13 @@ def causet(
 
     c = pc.causet(n=1000, seed=42)
     assert len(c) == 1000
+
+    # From a causal matrix: 0 < 1 < 2 and 0 < 3 (the strict relation: a zero diagonal)
+    d = pc.causet([ [0, 1, 1, 1],
+                    [0, 0, 1, 0],
+                    [0, 0, 0, 0],
+                    [0, 0, 0, 0] ])
+    assert pc.sum(d.C) == 4
 
     See Also
     --------

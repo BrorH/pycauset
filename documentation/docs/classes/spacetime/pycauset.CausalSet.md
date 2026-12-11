@@ -214,8 +214,7 @@ def plot_hasse(self, **kwargs)
 def plot_causal_matrix(self, **kwargs)
 ```
 
-The plots of [[docs/pycauset.vis/index.md|pycauset.vis]] for this causal set (Plotly figures;
-`pip install "pycauset[plot]"`).
+The plots of [[docs/pycauset.vis/index.md|pycauset.vis]] for this causal set (Plotly figures; plotly is installed with PyCauset).
 
 ## NumPy
 

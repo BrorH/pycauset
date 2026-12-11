@@ -8,6 +8,9 @@ a file-backed matrix of any size reads a few dozen elements. A lazy float or com
 computed yet (`A @ B`) is never computed by printing: its shown columns come from one product
 with a thin selector matrix (two thin products, Lazy Evaluation), as reading an element of it
 would compute the whole product.
+
+One deliberate difference: bool values print as 1 and 0, not True and False (the maintainer's
+choice: causal matrices read as 0 / 1 matrices; Differences from NumPy).
 """
 from __future__ import annotations
 
@@ -70,6 +73,8 @@ def _shown_values(x: Any) -> tuple[Any, bool]:
 def _formatted(x: Any, separator: str, prefix: str) -> str:
     np = _np
     values, summarised = _shown_values(x)
+    if values.dtype == bool:
+        values = values.astype(np.uint8)
     opts = {"threshold": values.size - 1} if summarised else {}
     with np.printoptions(**opts):
         return np.array2string(values, separator=separator, prefix=prefix)

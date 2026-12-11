@@ -9,6 +9,12 @@ milestone corresponds to **v0.6.1**.
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.plot(c)`: a causal set's Hasse diagram. A set built from a causal matrix (no coordinates)
+  is drawn in layers.
+- `pc.causet(C)`: a causal set from a causal matrix or a 2-D array of 0 / 1 (as `matrix=`). PyCauset uses the
+  strict relation (x < y): set diagonal entries (x <= x) are dropped with a warning.
+- plotly is a dependency (it was the `plot` extra).
+- Booleans print as 1 / 0 (`print(c.C)`), a deliberate difference from NumPy.
 - Long calls stop on Ctrl-C (`KeyboardInterrupt`; only sprinkling did before), and calls running
   longer than 5 seconds show their progress and the time left on stderr (`pc.set_progress`).
 - `pc.set_memory_reserve` / `pc.get_memory_reserve`: RAM PyCauset leaves free for the rest of the

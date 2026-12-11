@@ -22,8 +22,9 @@ fig.show()                    # opens it in a browser tab (in a notebook: below 
 views are `plot_hasse` and `plot_causal_matrix`, also available both ways. The examples below
 build figures and leave `.show()` to you: each call opens another browser tab.
 
-Plotting needs `plotly`, an optional extra: `pip install "pycauset[plot]"`. Without it the
-plotters raise an `ImportError` that says so.
+Plotting uses `plotly`, which is installed with PyCauset. `pc.plot(c)` is the quickest plot:
+the Hasse diagram (`pc.plot_hasse`). A set built from a causal matrix has no coordinates, so its
+diagram is drawn in layers (each element at the height of the longest chain ending at it).
 
 Here is what the embedding plot of a 2D Minkowski diamond looks like:
 

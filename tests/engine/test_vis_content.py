@@ -39,9 +39,9 @@ def test_embedding_coordinates_and_relations(c):
 def test_matrix_built_causets_have_no_embedding(tmp_path):
     """C-1: plotted at coordinates from a random seed and the default diamond."""
     m = CausalSet(n=30, matrix=pc.causal_matrix(np.triu(np.ones((30, 30), bool), 1)))
-    for plot in (pc.plot_embedding, pc.plot_hasse):
-        with pytest.raises(ValueError, match="no coordinates"):
-            plot(m)
+    with pytest.raises(ValueError, match="no coordinates"):
+        pc.plot_embedding(m)
+    pc.plot_hasse(m)  # drawn in layers (no coordinates)
     pc.plot_causal_matrix(m)  # the matrix itself plots
     p = tmp_path / "m.pycauset"
     m.save(p)

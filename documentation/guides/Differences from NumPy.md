@@ -19,6 +19,8 @@ System]]. Every block runs as written.
   for `uint8 - uint8` that can go negative (`int16`; NumPy wraps), and for `uint64` with a
   signed operand (exact, or `OverflowError`; NumPy gives `float64`). See
   [[guides/Value Bounds|Value Bounds]].
+* **Booleans print as 1 and 0**, not `True` and `False` (`print(c.C)` of a causal matrix shows a
+  0 / 1 matrix); the dtype is still bool, and `np.asarray` gives NumPy's bool array.
 * **bool `+`, `-` and `@` count** (`True + True` is 2), in `int8` for `+` / `-`, without a
   warning (NumPy's `bool - bool` raises). `bool * bool` stays bool, as in NumPy.
 * **Python integers default to `int32`** (`pc.matrix([ [1, 2] ])`, `pc.vector([1, 2])`, the dtype
@@ -183,7 +185,6 @@ round it.
 | random matrices | no `pc.random` | `pc.matrix(np.random.default_rng(0).standard_normal((n, n)))` |
 | `np.where`, `np.concatenate`, `np.hstack`, `np.kron`, `np.sqrt`, `np.exp`, ... | absent | NumPy, then `pc.matrix(...)` |
 | `longdouble` (`float128`) operands or input (`M * np.longdouble(2)`, `pc.matrix(a128)`) | `TypeError` ("Unsupported NumPy dtype") | `astype(np.float64)` first; an export can still be cast to it (above) |
-| `print(v)` of a vector | shows its shape and dtype, not its values (a matrix prints them) | `print(np.asarray(v))` |
 
 ```python
 M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])
@@ -196,19 +197,25 @@ v = pc.vector(np.arange(5))
 
 ### A causal set from a matrix
 
-`pc.causet(matrix=M)` (and `pc.CausalSet(n, matrix=M)`) takes a PyCauset matrix that is a strict
-partial order: square, zero diagonal, antisymmetric and transitive (the closure, not only the
-links). `pc.causal_matrix(array)` makes one from a bool array. A NumPy array or a list is
-refused: convert it with `pc.causal_matrix` first. The matrix must be **bool**: another dtype
-raises TypeError (its values, not only its non-zero pattern, would enter the counts;
-`pc.causal_matrix(M)` makes the causal matrix of its non-zeros). Such a set was not sprinkled: it has no coordinates
-(`plot_embedding` and `plot_hasse` raise; `plot_causal_matrix` works), its `seed` is `None`, and
-its `spacetime` and `density` are placeholders.
+`pc.causet(C)` (or `pc.causet(matrix=C)`, `pc.CausalSet(C)`) takes a square PyCauset matrix, NumPy
+array or nested list of 0 and 1, 1 where element i precedes element j. It must be a partial
+order: antisymmetric and transitive (the closure, not only the links), and **naturally
+labelled**: relations above the diagonal only (relabelling comes in a later release). PyCauset
+uses the **strict** relation (x < y, a zero diagonal; see [[guides/Causal Sets|Causal Sets]]):
+set diagonal entries (the reflexive x <= x) are dropped with a `PyCausetWarning`. Values other
+than 0 / 1 are refused (`pc.causal_matrix(M)` makes the causal matrix of
+any matrix's non-zeros). Such a set was not sprinkled: it has no coordinates (`plot_embedding`
+raises; `pc.plot` and `plot_hasse` draw it in layers), its `seed` is `None`, and its `spacetime`
+and `density` are placeholders.
 
 ```python
 C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))   # a 4-element chain
-c = pc.causet(matrix=C)
+c = pc.causet(C)
 assert len(c) == 4 and c.relation_fraction() == 1.0 and c.seed is None
+import warnings
+with warnings.catch_warnings(record=True):            # "the 3 diagonal entries ... are dropped"
+    d = pc.causet([ [1, 1, 1], [0, 1, 1], [0, 0, 1] ])   # a chain of 3, written reflexively
+assert len(d) == 3 and d.relation_fraction() == 1.0
 ```
 
 ### Block matrices

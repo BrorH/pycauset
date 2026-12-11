@@ -1,6 +1,39 @@
 """Plots (pycauset.vis): lightweight, lazy Plotly import."""
 
 
+def plot(causet, **kwargs):
+    """Plot a causal set: its Hasse diagram (the same as `plot_hasse`).
+
+    A sprinkled set is drawn at its spacetime coordinates; a set built from a causal matrix in
+    layers (each element at the height of the longest chain ending at it).
+
+    Parameters
+    ----------
+    causet : CausalSet
+        The causal set; further keyword arguments go to `plot_hasse`.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        The figure (`fig.show()` opens it, `fig.write_html(path)` saves it).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    fig = pc.plot(pc.causet(n=200, seed=1))
+    fig = pc.plot(pc.causet([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ]))  # a chain of three, in layers
+
+    See Also
+    --------
+    plot_hasse : the same plot, by its name
+    plot_causal_matrix : the causal matrix as a heatmap
+    [[guides/Visualization.md|Visualization]]
+    """
+    from ...vis import plot_hasse as _f
+    return _f(causet, **kwargs)
+
+
 def plot_embedding(causet, **kwargs):
     """Plot a causal set's elements at their spacetime coordinates (Plotly).
 

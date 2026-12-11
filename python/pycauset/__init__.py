@@ -109,7 +109,7 @@ from ._internal.api.io import (
     set_export_max_bytes,
     to_numpy,
 )
-from ._internal.api.plots import plot_causal_matrix, plot_embedding, plot_hasse, show
+from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.settings import (
     clear_io_traces,
     get_memory_pool,
@@ -246,6 +246,7 @@ __all__ = [
 # `from pycauset import *` can fail if a symbol is not exported by the native module.
 _extra_exports = [
     "plot_embedding",
+    "plot",
     "plot_hasse",
     "plot_causal_matrix",
     "show",

@@ -5,7 +5,7 @@ import warnings
 
 import pytest
 
-pytest.importorskip("plotly")  # optional dependency: no mocks (review 3.12 C-7)
+pytest.importorskip("plotly")  # a dependency; a source checkout may lack it (no mocks)
 
 import pycauset as pc
 from pycauset._internal.warnings import PyCausetPerformanceWarning

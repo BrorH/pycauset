@@ -200,36 +200,21 @@ def test_chain_ranks_and_layers_of_a_sprinkle_are_the_definitions(d, n):
     assert list(c.longest_chain()) == _old_longest_chain(C)
 
 
-def test_order_methods_do_not_assume_time_labels():
-    """A valid order given by the user in another labelling: longest_chain and layers assumed
-    every predecessor has a smaller index (the chain 2 < 1 < 0 gave [0] and one layer), and
-    is_chain / is_antichain read only C[i, j] with i < j (session 11)."""
+def test_an_order_in_another_labelling_is_refused():
+    """A causal set is naturally labelled (the maintainer, 2026-12-11: relabelling is R2): an
+    order with relations below the diagonal (the chain 2 < 1 < 0, a relabelled sprinkle, a
+    cycle) is refused when it is made, with validate=False too."""
     M = np.zeros((3, 3), bool)
     M[2, 1] = M[2, 0] = M[1, 0] = True
-    c = pc.causet(matrix=pc.matrix(M))
-    assert list(c.longest_chain()) == [2, 1, 0]
-    assert [list(x) for x in c.layers()] == [[2], [1], [0]]
-    assert c.is_chain([0, 1, 2]) and not c.is_antichain([0, 2])
-
     s = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=9)
     C = np.asarray(s.C).astype(bool)
     p = np.random.default_rng(0).permutation(400)
-    P = C[np.ix_(p, p)]  # element p[a] is relabelled a
-    q = pc.causet(matrix=pc.matrix(P))
-    rank = _ranks_reference(P)
-    for k, layer in enumerate(q.layers()):
-        np.testing.assert_array_equal(layer, np.flatnonzero(rank == k + 1))
-    chain = q.longest_chain()
-    assert len(chain) == rank.max() and all(P[a, b] for a, b in zip(chain, chain[1:]))
-    assert q.is_chain(chain)
-
-
-def test_chain_ranks_reject_a_cycle():
-    M = np.zeros((3, 3), bool)
-    M[0, 1] = M[1, 2] = M[2, 0] = True
-    c = pc.CausalSet(matrix=pc.matrix(M), validate=False)
-    with pytest.raises(ValueError, match="cycle"):
-        c.layers()
+    cycle = np.zeros((3, 3), bool)
+    cycle[0, 1] = cycle[1, 2] = cycle[2, 0] = True
+    for order in (M, C[np.ix_(p, p)], cycle):
+        for validate in (True, False):
+            with pytest.raises(ValueError, match="below the diagonal"):
+                pc.causet(matrix=pc.matrix(order), validate=validate)
 
 
 def test_synthetic_orders_are_valid():
@@ -238,8 +223,8 @@ def test_synthetic_orders_are_valid():
 
 
 def test_validation_rejects_bad_orders():
-    with pytest.raises(ValueError, match="reflexive-free"):
-        pc.causet(n=2, matrix=pc.matrix(np.eye(2, dtype=bool)))
+    with pytest.warns(pc.PyCausetWarning, match="strict causal relation"):  # the diagonal is dropped
+        assert pc.causet(n=2, matrix=pc.matrix(np.eye(2, dtype=bool))).relation_fraction() == 0.0
     with pytest.raises(ValueError, match="transitive"):
         bad = np.zeros((3, 3), dtype=bool)
         bad[0, 1] = bad[1, 2] = True  # 0 < 1 < 2 without 0 < 2

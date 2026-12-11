@@ -29,13 +29,11 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.0",
+    # The plots (pc.plot, pycauset.vis): installed with PyCauset (maintainer, 2026-12-11).
+    "plotly>=5.0.0",
 ]
 
 [project.optional-dependencies]
-# pycauset.vis (plotly figures); the engine does not need it.
-plot = [
-    "plotly>=5.0.0",
-]
 test = [
     "pytest",
     "psutil",

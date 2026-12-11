@@ -7951,8 +7951,8 @@ def test_causal_set_arguments_are_checked_in_words():
             pc.causet(n=10, seed=bad)
     with pytest.raises(TypeError, match="spacetime"):
         pc.causet(n=10, spacetime=4, seed=1)
-    with pytest.raises(TypeError, match="PyCauset matrix"):
-        pc.CausalSet(4, matrix=np.zeros((4, 4), bool))
+    with pytest.raises(ValueError, match="does not match n"):
+        pc.CausalSet(5, matrix=np.zeros((4, 4), bool))
     cs = pc.causet(n=np.int64(100), seed=1)
     assert cs.n == 100
     assert np.array_equal(cs.past(-1), cs.past(99))
@@ -8595,23 +8595,22 @@ def test_a_causal_set_takes_a_bool_matrix_only():
                   pc.matrix(0.5 * np.triu(np.ones((3, 3)), 1))]
     for M in valued:
         for validate in (True, False):
-            with pytest.raises(TypeError, match="dtype bool"):
+            with pytest.raises(ValueError, match="0 and 1 only"):
                 pc.CausalSet(matrix=M, validate=validate)
     c = pc.CausalSet(matrix=C3)
     assert c.relation_fraction() == 1.0 and int(c.links().sum()) == 2
+    # A dense bool order is packed into a causal matrix (its links() said "time order").
     dense = pc.CausalSet(matrix=pc.matrix(np.triu(np.ones((3, 3), bool), 1)))
-    assert dense.relation_fraction() == 1.0
-    with pytest.raises(TypeError, match="time order"):
-        dense.links()
+    assert dense.relation_fraction() == 1.0 and int(dense.links().sum()) == 2
 
 
 
 
-def test_a_causal_set_from_an_array_says_what_it_needs():
-    # pc.causet(matrix=ndarray) and a list of lists said "Must provide either 'n' or 'density'".
-    for bad in (np.triu(np.ones((3, 3), bool), 1), [[0, 1], [0, 0]]):
-        with pytest.raises(TypeError, match="PyCauset matrix"):
-            pc.causet(matrix=bad)
+def test_a_causal_set_from_an_array():
+    # pc.causet(matrix=ndarray) and a list of lists said "Must provide either 'n' or 'density'";
+    # then a TypeError asked for a PyCauset matrix; now they are read as 0 / 1 data.
+    for data in (np.triu(np.ones((3, 3), bool), 1), [[0, 1], [0, 0]]):
+        assert pc.causet(matrix=data).relation_fraction() == 1.0
 
 
 
@@ -8945,7 +8944,7 @@ def test_order_errors_print_on_a_cp1252_console():
     str(info.value).encode("cp1252")
     sym = np.zeros((2, 2), bool)
     sym[0, 1] = sym[1, 0] = True
-    with pytest.raises(ValueError, match="antisymmetric") as info:
+    with pytest.raises(ValueError, match="below the diagonal") as info:
         pc.causet(matrix=pc.matrix(sym))
     str(info.value).encode("cp1252")
 
@@ -15004,7 +15003,7 @@ def test_printing_shows_numpys_values_and_reads_only_what_it_shows():
     for x in (np.arange(5000.0), np.arange(40000.0).reshape(200, 200), np.arange(3000).reshape(1, 3000) % 7,
               np.eye(50, dtype=bool), (np.arange(2000) * (1 + 1j)).astype(np.complex64)):
         p = pc.vector(x) if x.ndim == 1 else pc.matrix(x)
-        assert str(p) == str(x), x.shape
+        assert str(p) == str(x.astype(np.uint8) if x.dtype == bool else x), x.shape  # bools: 1 / 0
     with np.printoptions(precision=3, threshold=10, edgeitems=2):
         x = np.linspace(0, 1, 100).reshape(10, 10)
         assert str(pc.matrix(x)) == str(x)
@@ -15020,7 +15019,7 @@ def test_printing_shows_numpys_values_and_reads_only_what_it_shows():
         assert str(pc.matrix(want)).split()[:3] == str(want).split()[:3]
     assert s.split()[0] == str(want).split()[0]
     C = pc.causet(n=3000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4).C
-    assert repr(C).startswith("TriangularMatrix([[False,") and repr(C).endswith("dtype=bool)")
+    assert repr(C).startswith("TriangularMatrix([[0, 0,") and repr(C).endswith("dtype=bool)")
 
 
 def test_a_long_eigensolver_call_reports_ctrl_c_at_once(capsys):
@@ -15136,7 +15135,71 @@ def test_a_causal_set_and_a_block_matrix_print_their_values():
     from pycauset._internal.blockmatrix import BlockMatrix
 
     c = pc.causet(n=100, seed=1)
-    assert str(c) == repr(c) + "\n" + str(np.asarray(c.C))
+    assert str(c) == repr(c) + "\n" + str(np.asarray(c.C).astype(np.uint8))  # 1 / 0
     B = BlockMatrix([[pc.matrix(np.eye(2)), pc.matrix(np.ones((2, 2)))],
                      [pc.matrix(np.zeros((2, 2))), pc.matrix(np.eye(2))]])
     assert str(B) == str(np.asarray(B)) and repr(B).startswith("BlockMatrix(shape=(4, 4)")
+
+
+def test_booleans_print_as_one_and_zero():
+    """The maintainer's choice (2026-12-11): a bool matrix or vector prints 1 / 0, not True / False
+    (a causal matrix reads as a 0 / 1 matrix); the dtype stays bool."""
+    import pycauset as pc
+
+    import numpy as np
+
+    C = pc.causal_matrix(np.triu(np.ones((3, 3), dtype=bool), 1))
+    assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]"
+    assert repr(C).endswith("dtype=bool)") and "True" not in repr(C)
+    assert str(pc.vector(np.array([True, False]))) == "[1 0]"
+    big = str(pc.matrix(np.eye(2000, dtype=bool)))  # summarised
+    assert "..." in big and "True" not in big and "False" not in big
+
+
+def test_a_causal_set_from_a_causal_matrix():
+    """pc.causet(C) takes a causal matrix as its first argument (it said "n must be an integer" and
+    printed the whole matrix); 0 / 1 arrays and lists too; the strict relation is kept, set
+    diagonal entries are dropped with a warning; relations below the diagonal are refused."""
+    import warnings
+
+    import pycauset as pc
+
+    import numpy as np
+    import pytest
+
+    c = pc.causet(8, seed=3)
+    assert pc.causet(c.C).C is c.C and repr(pc.causet(c.C)) == "<CausalSet n=8>"
+    assert pc.causet(np.asarray(c.C).astype(np.int64)).n == 8
+    chain = [[0, 1, 1], [0, 0, 1], [0, 0, 0]]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        d = pc.causet(chain)
+    assert d.relation_fraction() == 1.0 and d.seed is None
+    for diag in ([[1, 1, 1], [0, 1, 1], [0, 0, 1]], [[1, 1, 1], [0, 0, 1], [0, 0, 0]]):
+        with pytest.warns(pc.PyCausetWarning, match="strict causal relation") as w:
+            e = pc.causet(diag)
+        assert w[0].filename == __file__
+        assert np.array_equal(np.asarray(e.C), np.asarray(d.C))
+    with pytest.raises(ValueError, match="below the diagonal"):
+        pc.causet([[0, 0], [1, 0]])
+    with pytest.raises(ValueError, match="0 and 1 only"):
+        pc.causet([[0, 2], [0, 0]])
+    with pytest.raises(ValueError, match="transitive"):
+        pc.causet([[0, 1, 0], [0, 0, 1], [0, 0, 0]])
+    with pytest.raises(TypeError, match="n must be an integer, not str"):
+        pc.causet("10")
+
+
+def test_pc_plot_draws_a_set_without_coordinates_in_layers():
+    """pc.plot(c) is the Hasse diagram; a set built from a matrix (no coordinates) is drawn in
+    layers instead of raising."""
+    import pytest
+
+    pytest.importorskip("plotly")
+    import pycauset as pc
+
+    d = pc.causet([[0, 1, 1, 1], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
+    fig = pc.plot(d)
+    nodes = fig.data[1]
+    assert list(nodes.y) == [0, 1, 2, 1] and list(nodes.x) == [0, -0.5, 0, 0.5]
+    assert pc.plot(pc.causet(30, seed=1)).layout.yaxis.title.text == "t"

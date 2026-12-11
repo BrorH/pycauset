@@ -221,7 +221,7 @@ def test_str_and_repr_print_values_as_numpy_does():
     a = np.arange(400).reshape(20, 20)
     assert str(pc.matrix(a)) == str(a)
     t = np.triu(np.ones((3, 3), dtype=bool), 1)
-    assert str(pc.causal_matrix(t)) == str(t)
+    assert str(pc.causal_matrix(t)) == str(t.astype(np.uint8))  # booleans print 1 / 0
     assert repr(pc.matrix(np.eye(2))) == "DenseMatrix([[1., 0.],\n             [0., 1.]], dtype=float64)"
 
 

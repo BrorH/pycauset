@@ -35,7 +35,7 @@ Generates a Hasse diagram of the Causal Set.
 ## Raises
 
 *   **ValueError**: the causal set has no coordinates (it was built from a matrix).
-*   **ImportError**: Plotly is not installed (`pip install "pycauset[plot]"`).
+*   **ImportError**: Plotly is not installed (it is a dependency of PyCauset: `pip install plotly`).
 
 ## Description
 
