@@ -86,54 +86,64 @@ and API pages out of scope; it assumed rendering instead of looking at it.
    tools: `pip install -r requirements-docs.txt` (and `pip install ruff`).
 2. A browser for rendering checks: `pip install playwright && playwright install --with-deps
    chromium`.
-3. Check the baseline passes (section 7), and keep the scoreboard
+3. `review/docs/judge_workflow.js` and `rewrite_workflow.js` are from the earlier, expensive
+   session: do not run them tonight.
+4. Check the baseline passes (section 7), and keep the scoreboard
    `review/docs/SCORES.md`: one table per round (page, section, score, judge's main complaint),
    newest round on top, so the maintainer sees the trajectory in the morning.
 
-## 5. The night: rounds
+## 5. The night: rounds, on a small budget
 
-Each round is one pass of judge, rewrite and re-judge over a set of pages, followed by your own
-review and a commit. Run rounds until the stopping rule (section 6). A round:
+**Budget (hard).** At most **3 subagents per round** and **30 in the whole night**. Count them in
+`review/docs/SCORES.md`. No Workflow tool, no fan-outs: single subagents only (the Agent tool,
+one call each), on a cheaper model than yours where your tools allow choosing it.
 
-1. **Pick the pages** (batches of 3-4 related pages). Round 1: every guide, every how-to,
-   README and the home page. Later rounds: the pages with the lowest scores so far, plus a
-   rotating sample of the rest (good pages drift when neighbours change). From round 3 on, also
-   the API reference: `docs/index.md`, `docs/classes/`, then the function pages through their
-   docstrings (section 8).
-2. **Judge** with `review/docs/judge_workflow.js` (it needs Ultracode on or the maintainer's
-   "use a workflow"; copy it to your scratchpad and give `scriptPath`):
-   `args: {batches: [[...], ...], threshold: 7, persona: ...}` (threshold 7 in the first rounds,
-   8 once nothing scores below 7). Each judge reads its pages
-   whole and grades every section 1-10 with quotes; sections below the threshold go to a
-   writer with the judges' exact quotes; fresh judges grade the rewritten pages.
-3. **Rotate the persona.** Default (omit `persona`): knows Python and NumPy, never heard of
-   causal sets or PyCauset. Every third round use one of: a physics PhD student who knows causal
-   set theory but not PyCauset, and wants to get a sprinkle and its Pauli-Jordan spectrum
-   working; a NumPy power user evaluating whether PyCauset can replace NumPy for big
-   structured matrices; an impatient reader who gives each page 30 seconds. Write the persona as
-   a paragraph like the default one in the script.
-4. **Read the result yourself.** Read every page the round changed, top to bottom, in the
-   rendered site, not the diff. The agents check each other; only you can see whether it reads
-   as one voice and one story. Fix by hand what you can fix quickly. Reject a rewrite that is
-   worse (git checkout the page) and say so in the scoreboard.
-5. **Mechanical and rendering checks** (section 7); fix what fails.
-6. **Record** the round's scores in `review/docs/SCORES.md`.
-7. **Commit** the round (message: the round number, the pages, the score change), `git fetch`,
-   fast-forward push to `main`, and look at CI when it finishes (about 16 minutes).
+**Who does what.** You write. Subagents only judge. The point of a judge is a mind that is
+independent of yours, so your habits do not grade themselves:
+- every judge is a **new** subagent (never continue an earlier one), given the persona, the
+  pages to read and the grading instructions below, and nothing else: not your reasoning, not
+  what you changed, not what the last judge said;
+- a judge never edits files;
+- you never grade your own work; a page you rewrote is scored only by a later, fresh judge.
 
-Without a workflow, do the same loop by hand with the Agent tool: a judge agent (the persona
-and grading instructions from `judge_workflow.js`, structured grades, no edits), then a writer
-agent per low page with the exact quotes, then a fresh judge.
+**A round:**
+1. **Pick 4-6 pages.** First the pages that score lowest or have not been judged yet (start
+   with the guides; README and the home page early; the how-tos and the API index and class
+   pages later). Every few rounds, include one page that scored well before, to catch drift.
+2. **Judge** with 1-2 fresh subagents (3 pages or so each). The grading instructions, as the
+   prompt: *"[persona]. Read these pages whole, in order, as that reader: [paths] (repo root:
+   [path]; [[...]] are links, ```pycon blocks are Python sessions). Grade every section (each ##
+   heading, and the opening before the first) from 1 to 10: 7 = fine, I'd keep reading; 9 = a
+   pleasure. For every section below 9 quote the exact words that lost you and say why: jargon
+   before it is explained, a setup more complicated than the point, internals instead of a result
+   I care about, detail there for the developers, showing off, no 'why would I want this',
+   walls of text, anything that seems wrong. Do not edit files. Reply as a table: page, section,
+   score, quotes and reasons."*
+3. **Rewrite yourself** every section below 8, working from the judges' exact quotes, against
+   `review/docs/WRITER_BRIEF.md` and Documentation Protocol section 4. Run each example you
+   touch. Read each changed page in the rendered site when you are done.
+4. **Re-judge** the rewritten pages with one more fresh subagent (a different persona than the
+   one that marked them down, if the budget allows; otherwise the same persona in a new agent).
+   If it scores a section lower than before, revert that section.
+5. **Checks** (section 7), the **scoreboard** (`review/docs/SCORES.md`: round, persona, page,
+   section, score before and after, subagents used so far), **commit**, `git fetch`,
+   fast-forward push to `main`, and look at CI when it finishes.
 
-Rules for the agents, every round: writers and judges are always different agents; a judge
-never edits; a writer gets `review/docs/WRITER_BRIEF.md`, Documentation Protocol section 4 and
-the judges' quotes; two writers never edit the same file at once; nobody creates a page.
+**Personas.** Default: knows Python and NumPy, has never heard of causal sets or PyCauset,
+curious but impatient. Every third round one of: a physics PhD student who knows causal set
+theory but not PyCauset and wants a sprinkle and its Pauli-Jordan spectrum working; a NumPy
+power user deciding whether PyCauset can replace NumPy for big structured matrices; a reader who
+gives each page 30 seconds. For the API pages: someone who knows what they want to do and wants
+the page to tell them how, fast.
+
+Work slowly. Between rounds, re-read the four reference pages (section 3) so your own voice
+stays theirs.
 
 ## 6. When to stop
 
-Stop when two consecutive rounds over the whole set (guides, how-tos, README, home, API index
-and class pages) leave no section below 8 and change nothing a judge flags as wrong, and the
-checks of section 7 are clean everywhere. If that has not happened by morning, stop at a round
+Stop when the 30 subagents are used, or when every page of the set (guides, how-tos, README,
+home, API index and class pages) has been judged at least once since its last rewrite with no
+section below 8 and the checks of section 7 are clean, or in the morning; always at a round
 boundary with everything committed. Either way, finish with a short summary at the top of
 `review/docs/SCORES.md`: what improved, what still scores lowest, and what you would do next.
 
