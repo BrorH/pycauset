@@ -215,11 +215,17 @@ def __getattr__(name):
         raise AttributeError(f"module 'pycauset' has no attribute {name!r}") from None
 
 
+# Public (they have API pages) but left out of __all__, so `from pycauset import *` keeps the
+# builtins max and min.
+_PUBLIC_OUTSIDE_ALL = (max, min)
+
+
 def __dir__():
     # dir() lists a module's globals plus __all__: the native names reached through __getattr__
     # above (set_num_threads, get_num_threads, MatrixBase, VectorBase, ...) are in __all__, so
     # they show in tab completion. `annotations` (the __future__ feature) is not public.
-    return sorted((set(globals()) | set(__all__)) - {"annotations"})
+    public = set(globals()) | set(__all__) | {f.__name__ for f in _PUBLIC_OUTSIDE_ALL}
+    return sorted(public - {"annotations", "_PUBLIC_OUTSIDE_ALL"})
 
 
 # The public names, one list: `from pycauset import *` takes these. The dtype tokens and the
