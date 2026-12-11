@@ -5,93 +5,110 @@ million-element causal set (62.5 GB of bits).
 
 ## Nothing to switch on
 
-Every new matrix is placed when it is made: in RAM if it is below the memory threshold (1 GiB by
-default) and fits in the free RAM, otherwise in a memory-mapped temporary file. The code is the
-same either way. To see it on a small example, lower the threshold:
+There is nothing to do: a matrix too big for RAM is kept in a temporary file on disk, and your
+code is the same as for one in RAM. The size above which a new matrix goes to a file is a
+setting, described in [[guides/howto/Threads and Memory|Control threads and memory]].
 
-```python
-import numpy as np
-import pycauset as pc
+To see it on a small example, lower that setting with
+[`pc.set_memory_threshold`](../../docs/functions/pycauset.set_memory_threshold.md) to 1 MiB, so
+that anything larger goes to a file. The function returns the new value. A matrix's
+[`backing_file`](../../docs/classes/matrix/pycauset.MatrixBase.md) is `":memory:"` when it is in
+RAM and the path of its file otherwise:
 
-default = pc.get_memory_threshold()
-print(default)                          # 1073741824
-pc.set_memory_threshold(1024 * 1024)    # anything above 1 MiB goes to a file
-
-c = pc.causet(n=8000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
-C = c.C                                 # 8000^2 / 16 bytes = 4 MB of bits
-print(C.backing_file.endswith(".pycauset-tmp"), C.is_temporary)   # True True
-
-print(round(c.myrheim_meyer_dimension(), 2))   # 3.98
-print(len(c.longest_chain()))                  # 18
-w = pc.eigvalsh(pc.pauli_jordan(c), k=4)       # top 4, through products only
-print(np.round(pc.to_numpy(w), 2))   # [ 2273.08 -2273.08  1268.17 -1268.17]
-
-pc.set_memory_threshold(default)
+```pycon
+>>> import pycauset as pc
+>>> pc.set_memory_threshold(1024 * 1024)
+1048576
+>>> c = pc.causet(8000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c.C.backing_file
+'...pycauset-tmp'
 ```
 
-`backing_file` is `":memory:"` for an object in RAM and the file's path otherwise. A temporary file
-lives in the backing directory (`.pycauset` in the working directory at import, unless you call
-`pc.set_backing_dir`) and is deleted with the last object that uses it. Its name leaves the
-directory as soon as it is made, so it never shows in a listing and a killed run leaves nothing
-behind.
+The causal matrix of 8000 elements is 4 MB of bits, so it went to a file. Nothing else changes:
+the set answers the same questions as one in RAM. Here are the dimension estimated from the
+order ([`myrheim_meyer_dimension`](../../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension))
+and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain)):
+
+```pycon
+>>> round(c.myrheim_meyer_dimension(), 2)
+3.98
+>>> len(c.longest_chain())
+18
+```
+
+Passing `None` puts the threshold back to its default, and the function returns it:
+
+```pycon
+>>> pc.set_memory_threshold(None)
+1073741824
+```
+
+The file is deleted when the object is gone, and a killed run leaves nothing behind.
 
 ## At scale
 
-The same program at n = 10^6 is a 62.5 GB file. Point the backing directory at a fast disk with
-room, once, right after the import:
+The same program at n = 10^6 writes a 62.5 GB file. Where the files go is a setting,
+[`pc.set_backing_dir`](../../docs/functions/pycauset.set_backing_dir.md): point it at a fast
+disk with room for them, before the first set is made. This script is too large to run here:
 
 ```py
 import pycauset as pc
 
-pc.set_backing_dir("D:/scratch")                       # an NVMe drive with 70 GB free
-c = pc.causet(n=1_000_000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
-print(c.myrheim_meyer_dimension())
-w = pc.eigvals_arnoldi(0.5 * (c.C - c.C.T), 10)        # 15 passes over the file
-pc.save(c, "D:/runs/diamond_1e6.pycauset")            # keep it
+pc.set_backing_dir("scratch")
+c = pc.causet(1_000_000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+c.myrheim_meyer_dimension()
+c.longest_chain()
+c.layers()
+pc.eigvalsh(0.5j * (c.C - c.C.T), k=10)
+pc.save(c, "diamond_1e6.pycauset")
 ```
 
-(This block is not run by the documentation tests.) Measured on a 10-core Windows PC with 32 GB
-of RAM and an NVMe drive (BENCHMARKS.md, "Bigger than RAM" and "With the block eigensolver"):
+The last two lines before the save are the Pauli-Jordan matrix and its 10 largest eigenvalues
+([[guides/howto/Pauli-Jordan Spectrum|Compute the Pauli-Jordan spectrum]]). The times in the
+table are from a 10-core Windows PC with 32 GB of RAM and an NVMe drive
+([BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md), "Bigger than RAM"):
 
 | step at n = 10^6 (4D diamond) | seconds | process memory |
 |---|---|---|
-| sprinkle (writes the 58.2 GiB causal matrix) | 198 | 0.85 GB |
-| relation count (Myrheim-Meyer dimension 4.001) | 26 | 0.83 GB |
-| longest chain (height 69) | 29 | 0.83 GB |
+| sprinkle (writes the 62.5 GB causal matrix) | 198 | 0.85 GB |
+| Myrheim-Meyer dimension | 26 | 0.83 GB |
+| longest chain | 29 | 0.83 GB |
 | layers | 29 | 0.85 GB |
-| top 10 eigenvalues of `0.5 * (C - C.T)` | 344 | the solver's basis, about 1 GB, plus read buffers |
-
-The same matrix as a NumPy bool array would be 1 TB, as float64 8 TB.
-
-## What works out of core, and what does not
-
-Operations that stream over the data work at any size: element-wise arithmetic and comparisons,
-sums and other reductions, matrix-vector products, the causal-set methods (`links`, `layers`,
-`longest_chain`, `relation_fraction`), `save` and `load`, and the top-k eigensolvers
-(`eigvalsh(A, k=...)`, `eigh(A, k=...)`, `eigvals_arnoldi`). Each pass reads the file once; the
-disk's read speed sets the pace.
-
-The full eigendecompositions (`eigh`, `eigvalsh`, `eig`, `eigvals` without `k`) and the SVD hand
-a dense copy to LAPACK, so the matrix and LAPACK's workspace must fit in RAM; an eigensolve that
-cannot fit is refused before it starts, with a `MemoryError` that points to `k`. Factorizations
-(`solve`, `inv`, `det`, `qr`) cost O(n^3) operations and are meant for matrices that fit in RAM:
-at n = 10^6 that is 10^18 operations, out of reach for any library. Exports to NumPy are guarded
-too: `np.asarray(C)` of a matrix that does not fit in free RAM raises `MemoryError` instead of
-swapping the machine to a halt.
-
-## Why
-
-PyCauset is built for the worst case first: every algorithm assumes the matrix might be on disk.
-The operating system pages a mapped file in and out, and PyCauset adds what a mapping alone
-lacks: long scans use direct reads with many requests in flight, new results go to files when
-RAM runs short, and a memory reserve (10% of RAM, at most 2 GiB) stays free so the machine stays
-usable while a run is going. Ctrl-C stops these calls (one LAPACK routine runs to its end first), and a progress line
-appears after 5 seconds.
+| 10 largest eigenvalues | 344 | about 1 GB more, for the solver's basis |
 
 !!! tip "Disk space"
     A new file reserves its full size when it is made. If the disk has too little room, the call
     raises `MemoryError` at once, naming the bytes it needs and the bytes free, and leaves no
     file behind.
+
+## What works for a matrix on disk
+
+These read the data in passes, so a file of any size works and the disk's read speed sets the
+pace:
+
+- element-wise arithmetic and comparisons, sums and other reductions, matrix-vector products;
+- the causal-set methods [`links`](../../docs/classes/spacetime/pycauset.CausalSet.md#links),
+  [`layers`](../../docs/classes/spacetime/pycauset.CausalSet.md#layers),
+  [`longest_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain) and
+  [`relation_fraction`](../../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction);
+- [`pc.save`](../../docs/functions/pycauset.save.md) and
+  [`pc.load`](../../docs/functions/pycauset.load.md);
+- the few largest eigenvalues, with `k=`: [`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md),
+  [`pc.eigh`](../../docs/functions/pycauset.eigh.md) and
+  [`pc.eigvals_arnoldi`](../../docs/functions/pycauset.eigvals_arnoldi.md).
+
+These need the matrix in RAM:
+
+- All the eigenvalues or the SVD ([`pc.eig`](../../docs/functions/pycauset.eig.md),
+  [`pc.eigvals`](../../docs/functions/pycauset.eigvals.md), [`pc.svd`](../../docs/functions/pycauset.svd.md),
+  and `eigh` or `eigvalsh` without `k`): they need a dense copy and working space. One that
+  does not fit is refused before it starts, with a `MemoryError` that points to `k`.
+- Solving, inverting and factoring ([`pc.solve`](../../docs/functions/pycauset.solve.md),
+  [`pc.inv`](../../docs/functions/pycauset.inv.md), [`pc.det`](../../docs/functions/pycauset.det.md),
+  [`pc.qr`](../../docs/functions/pycauset.qr.md)): the cost grows as n^3, so they are for matrices
+  that fit in RAM.
+- Exports to NumPy: `np.asarray(C)` of a matrix that does not fit in the free RAM raises
+  `MemoryError` instead of swapping the machine to a halt.
 
 ## See also
 

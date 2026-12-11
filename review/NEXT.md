@@ -33,9 +33,10 @@ maintainer dropped the two clean testing rounds (R1.md §8, 2026-12-11 night).
 
 ## 3. Next, in order
 1. CODE_REVIEW.md's decisions are all answered (R1.md §8, 2026-12-11).
-2. **The documentation update: done 2026-12-11** (home page and story, guides rewritten, 15
+2. **The documentation: in progress. Read `review/HANDOFF_DOCS.md` first**: the maintainer's
+   feedback of 2026-12-11, the rules, and the work left. (Earlier note: the documentation update: done 2026-12-11 (home page and story, guides rewritten, 15
    how-to recipes, the file-format page, a routines tree, figures; every example runs in the
-   doc-snippet test). The maintainer reads it next; their corrections are the work list.
+   doc-snippet test); the maintainer rejected its voice, see the handoff.)
 3. Release lines (R1.md §5 honest docs (f)), reinstall on the maintainer's laptop from main, the
    maintainer's check, upload (the maintainer decides).
 4. **At R2's start:** the move to GitHub tracking with a walkthrough for the maintainer

@@ -1,249 +1,239 @@
 # NumPy Integration
 
-NumPy is PyCauset's reference: the same function names, the same dtypes and promotion rules
-where possible, and every result checked against NumPy's. It is never PyCauset's backend. The
-two meet at well-defined points: you import an array into PyCauset, you export a matrix to
-NumPy, or you hand a NumPy array to a PyCauset operation. This page covers each, with what it
-copies and what it costs.
+This page shows how to move data between NumPy and PyCauset, and what each move costs. There
+are three: you bring an array into PyCauset, you take a matrix out to NumPy, or you combine a
+NumPy array with a PyCauset matrix in one expression. Each one copies the data, and the copy is
+the only cost.
 
-```python
-import os
-import tempfile
-
-import numpy as np
-import pycauset as pc
-
-a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
-A = pc.matrix(a)                         # NumPy -> PyCauset: one copy
-print(type(A).__name__, A.dtype)         # DenseMatrix float64
-
-B = A @ A                                # computed by the engine
-b = np.asarray(B)                        # PyCauset -> NumPy: one copy
-print(np.array_equal(b, a @ a))          # True
+```pycon
+>>> import numpy as np
+>>> import pycauset as pc
+>>> a = np.array([ [1.0, 2.0], [3.0, 4.0] ])
+>>> A = pc.matrix(a)
+>>> A
+DenseMatrix([[1., 2.],
+             [3., 4.]], dtype=float64)
+>>> np.asarray(A.dot(A))
+array([[ 7., 10.],
+       [15., 22.]])
 ```
+
+`pc.matrix(a)` copies the array into a PyCauset matrix. `A.dot(A)` is the matrix product, and
+`np.asarray` copies a PyCauset matrix back out as an array.
 
 ## From NumPy to PyCauset
 
-| Function | Takes | Gives |
-|---|---|---|
-| [pycauset.matrix](../docs/functions/pycauset.matrix.md) | 2-D data | a matrix |
-| [pycauset.vector](../docs/functions/pycauset.vector.md) | 1-D data | a vector |
-| [pycauset.array](../docs/functions/pycauset.array.md) | 1-D or 2-D data (NumPy's `np.array`) | a vector or a matrix |
-| [pycauset.asarray](../docs/functions/pycauset.asarray.md) | anything; a PyCauset object passes through unchanged | a vector or a matrix |
+Use [`pc.matrix`](../docs/functions/pycauset.matrix.md) for 2-D data and
+[`pc.vector`](../docs/functions/pycauset.vector.md) for 1-D data (see the
+[[guides/Vector Guide.md|Vector Guide]]). The data can be a NumPy array, nested lists, or
+anything NumPy can turn into an array. [`pc.array`](../docs/functions/pycauset.array.md) and
+[`pc.asarray`](../docs/functions/pycauset.asarray.md) do the same for either shape, and exist
+for code written against NumPy; `pc.asarray` returns a PyCauset object unchanged.
 
-Data can be a NumPy array, nested lists or tuples, or anything NumPy can turn into an array.
-The dtype is the array's, mapped to PyCauset's names:
+Dtypes keep NumPy's names, except that `complex64` and `complex128` are `complex_float32` and
+`complex_float64`:
 
-| NumPy | PyCauset |
-|---|---|
-| `bool` | `bool` (bit-packed: one bit per element) |
-| `int8` ... `int64`, `uint8` ... `uint64` | the same |
-| `float16`, `float32`, `float64` | the same |
-| `complex64`, `complex128` | `complex_float32`, `complex_float64` |
-
-```python
-print(pc.matrix(np.array([ [1, 2] ], dtype=np.uint16)).dtype)        # uint16
-print(pc.matrix(np.array([ [1 + 2j, 0] ], dtype=np.complex64)).dtype) # complex_float32
-print(pc.matrix(np.array([ [True, False] ])).dtype)                   # bool
-print(pc.matrix([ [1, 2] ]).dtype)        # int32: Python ints, not NumPy's int64
-print(pc.asarray([ [1, 2] ]).dtype)       # int64: asarray keeps NumPy's default
-print(pc.matrix([ [1, 2] ], dtype="int8").dtype)                      # int8
+```pycon
+>>> pc.matrix(np.array([ [1 + 2j, 0] ], dtype=np.complex64)).dtype
+'complex_float32'
 ```
 
-The first `pc.matrix([ [1, 2] ])` is one of the deliberate differences: plain Python integers
-become int32 (widened when a value needs more), because a matrix of a billion small counts in
-int64 would be twice the size it needs to be. Pass `dtype=` when you want another.
+Python integers in `pc.matrix` become int32 (wider if a value needs it), where NumPy would
+use int64, to keep large matrices small. `pc.asarray` keeps NumPy's int64, and `dtype=` picks
+any other. The [[guides/howto/Choose a dtype.md|Choose a dtype]] page covers the rest.
+
+```pycon
+>>> pc.matrix([ [1, 2] ]).dtype
+'int32'
+>>> pc.asarray([ [1, 2] ]).dtype
+'int64'
+```
 
 ### Structure from an array
 
-An array carries values, not structure. To get a structured class, say which one; the
-constructor checks the values against it:
+An array holds values only. To get a structured matrix, say which kind you want:
+[`pc.symmetric`](../docs/functions/pycauset.symmetric.md) for a symmetric matrix,
+[`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) for the relation of a causal
+set (a 1 where one element precedes another), and [`pc.diag`](../docs/functions/pycauset.diag.md)
+for a diagonal matrix. The constructor checks that the values fit: `pc.symmetric` raises
+`ValueError` for an array that is not symmetric.
 
-```python
-S = pc.symmetric(np.array([ [1.0, 2.0], [2.0, 4.0] ]))
-print(type(S).__name__)                  # SymmetricMatrix: stores one triangle
-
-C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))
-print(type(C).__name__, C.dtype)         # TriangularMatrix bool: a chain of 4 elements
-
-D = pc.diag(np.array([1.0, 2.0, 3.0]))
-print(type(D).__name__)                  # DiagonalMatrix: stores 3 numbers
-
-try:
-    pc.symmetric(np.array([ [1.0, 2.0], [3.0, 4.0] ]))
-except ValueError as e:
-    print(e)                             # symmetric() input is not symmetric: A != A.T (within tolerance)
+```pycon
+>>> pc.symmetric(np.array([ [1.0, 2.0], [2.0, 4.0] ]))
+SymmetricMatrix([[1., 2.],
+                 [2., 4.]], dtype=float64)
+>>> pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+TriangularMatrix([[0, 1, 1],
+                  [0, 0, 1],
+                  [0, 0, 0]], dtype=bool)
+>>> pc.diag(np.array([1.0, 2.0, 3.0]))
+DiagonalMatrix([[1., 0., 0.],
+                [0., 2., 0.],
+                [0., 0., 3.]], dtype=float64)
 ```
 
-The [[guides/Matrix Guide.md|Matrix Guide]] lists every class and its constructor.
+A causal matrix is zero on and below the diagonal, so PyCauset stores and returns it as a
+triangular matrix. The [[guides/Matrix Guide.md|Matrix Guide]] lists every kind and its
+constructor.
 
-### What an import costs
-
-An import is one copy into the engine's storage, in parallel above 1 MB. Rows that are
-contiguous in memory are copied whole; a transposed (column-contiguous) array is copied in
-32 x 32 tiles; any other strides element by element, and bools are packed into bits. An array
-that is byte-swapped, unaligned or has odd strides (a struct field, `'>f8'`) is first
-normalised by one NumPy copy. Whether the copy lives in RAM or in a file follows the memory
-threshold ([[guides/Storage and Memory.md|Storage and Memory]]).
-
-On a 4-vCPU Linux machine, importing a 1024 x 1024 float64 array takes 0.2 to 0.3 ms, against
-0.6 ms for NumPy's own copy of it (BENCHMARKS.md, "Current numbers"). A transposed array is
-the slow case: a strided copy, 3.7 ms against NumPy's 1.2 ms on a 10-core Windows PC (the
-element-access table of the same file).
+An import is one copy into PyCauset's own storage; a transposed array is the slowest case.
+Whether the copy lives in RAM or in a file follows the memory threshold
+([[guides/Storage and Memory.md|Storage and Memory]]).
 
 ## From PyCauset to NumPy
 
-Every matrix and vector implements NumPy's array protocol, so `np.asarray(M)`, `np.array(M)`
-and any NumPy function that accepts an array work on it.
-[[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]] does the same with two options:
-`dtype=` and `allow_huge=`.
+Call `np.asarray(M)` or `np.array(M)` on any PyCauset matrix or vector `M`.
+[`pc.to_numpy`](../docs/functions/pycauset.to_numpy.md) does the same and takes two options:
 
-```python
-C = pc.causal_matrix(4, seed=1)
-c = np.asarray(C)
-print(c.dtype, c.shape)                  # bool (4, 4): the bits unpacked
-print(pc.to_numpy(A, dtype="float32").dtype)   # float32
-print(np.linalg.det(A))                  # -2.0000000000000004: NumPy, on a copy
-print(A.tolist())                        # [ [1.0, 2.0], [3.0, 4.0] ]
+| Option | Meaning |
+|---|---|
+| `dtype=` | the dtype of the array |
+| `allow_huge=True` | export even when the array would not fit in free RAM (see below) |
+
+```pycon
+>>> C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+>>> np.asarray(C)
+array([[False,  True,  True],
+       [False, False,  True],
+       [False, False, False]])
+>>> pc.to_numpy(A, dtype="float32")
+array([[1., 2.],
+       [3., 4.]], dtype=float32)
 ```
 
-The export is always a new array, made by the engine for every class, dtype and view: a bit
-matrix becomes a `bool` array, a transposed view its transpose, a symmetric matrix both
-triangles. There are no NumPy views of PyCauset storage, because NumPy cannot read bit packing,
-packed triangles or a pending scale factor. Asking for one fails loudly:
+NumPy functions that accept an array also accept a PyCauset matrix, by exporting a copy each
+time:
 
-```python
-try:
-    np.array(A, copy=False)
-except ValueError as e:
-    print(e)                             # a pycauset matrix can't be exported to NumPy without a copy
+```pycon
+>>> np.linalg.inv(A)
+array([[-2. ,  1. ],
+       [ 1.5, -0.5]])
 ```
 
-### An export computes what was lazy
+For a result that PyCauset computes itself, such as [`pc.trace`](../docs/functions/pycauset.trace.md)
+or [`pc.sum`](../docs/functions/pycauset.sum.md), call the PyCauset function: it needs no copy.
 
-A lazy product is a recipe until something reads it, and an export reads every element. The
-time of the product is spent there:
+An export is always a copy, whatever the kind of matrix: a bit matrix becomes a `bool` array, a
+transposed matrix becomes its transpose, and a symmetric matrix becomes both triangles. NumPy
+cannot read PyCauset's packed storage, so an export without a copy is refused. In NumPy 2:
 
-```python
-rng = np.random.default_rng(0)
-M = pc.matrix(rng.random((300, 300)))
-P = M @ M
-print(P.is_lazy)                         # True: nothing computed
-p = np.asarray(P)                        # the product runs now
-print(P.is_lazy)                         # False: computed once, kept
+```pycon
+>>> np.array(A, copy=False)
+Traceback (most recent call last):
+  ...
+ValueError: a pycauset matrix can't be exported to NumPy without a copy
 ```
 
-[[guides/Lazy Evaluation.md|Lazy Evaluation]] explains where this matters when you time code.
+A large product is computed when it is first read, and an export reads every element, so the
+time of the product is spent in the export ([[guides/Lazy Evaluation.md|Lazy Evaluation]]).
 
 ### The size guard
 
-Exporting a 200 GB file-backed matrix would try to put 200 GB in RAM. An export that would not
-fit in the free RAM raises `MemoryError` instead, and you can set a lower ceiling with
-[[docs/functions/pycauset.set_export_max_bytes.md|set_export_max_bytes]].
-`pc.to_numpy(M, allow_huge=True)` skips the guard on purpose.
+An export of a matrix that would not fit in the free RAM raises `MemoryError`, so that a matrix
+stored in a file is not pulled into memory by accident.
+[`pc.set_export_max_bytes`](../docs/functions/pycauset.set_export_max_bytes.md) sets a lower
+limit. To export anyway, pass `allow_huge=True`:
 
-```python
-Z = pc.matrix(np.zeros((20, 20)))
-previous = pc.set_export_max_bytes(1000)
-try:
-    np.asarray(Z)                        # 3200 bytes
-except MemoryError as e:
-    print("refused")                     # refused
-print(pc.to_numpy(Z, allow_huge=True).shape)   # (20, 20)
-pc.set_export_max_bytes(previous)
+```pycon
+>>> Z = pc.zeros((20, 20))
+>>> pc.to_numpy(Z, allow_huge=True).shape
+(20, 20)
 ```
 
-Keep large data in PyCauset operations and export small results: a spectrum, a row of sums, a
-window `M[:100, :100]`.
+Keep large data in PyCauset and export a small result, such as the eigenvalues or one slice.
 
-## Mixing NumPy arrays and PyCauset objects
+## Mixing NumPy arrays and PyCauset matrices
 
-The operators `+ - * / @` and comparisons accept a NumPy array on either side. The array is
-imported for the operation, the engine computes, and the result is a PyCauset object under
-PyCauset's dtype rules:
+The operators `+ - * /`, `.dot()` and the comparisons accept a NumPy array on either side. `A @ B`
+is the same as `A.dot(B)`. The array is copied in for the operation, and the result is a PyCauset
+matrix. Adding a vector to a matrix adds it to every row, as in NumPy:
 
-```python
-E = pc.matrix(np.arange(6.0).reshape(2, 3))
-print(type(E + np.ones(3)).__name__)     # DenseMatrix: the row broadcast over both rows
-print(type(np.ones(3) + E).__name__)     # DenseMatrix: from either side
-print(A @ np.array([1.0, 1.0]))          # [3. 7.]: a PyCauset vector
+```pycon
+>>> A + np.array([10.0, 20.0])
+DenseMatrix([[11., 22.],
+             [13., 24.]], dtype=float64)
+>>> np.array([10.0, 20.0]) + A
+DenseMatrix([[11., 22.],
+             [13., 24.]], dtype=float64)
+>>> A.dot(np.array([1.0, 1.0]))
+DenseVector([3., 7.], dtype=float64)
 ```
 
-NumPy's universal functions (`np.sin`, `np.exp`, `np.add(...)`, `np.abs`) are refused with a
-`TypeError`. A ufunc would pull the whole matrix into RAM behind your back, and on a file-backed
-matrix that is the wrong default. Convert explicitly when you want NumPy to compute:
+NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
+functions). They are refused for a PyCauset matrix with a `TypeError`, because a ufunc would
+copy the whole matrix into RAM without saying so. To use one, export, compute and import:
 
-```python
-try:
-    np.sin(A)
-except TypeError as e:
-    print(e)                             # operand 'pycauset._pycauset.DenseMatrix' does not support ufuncs (__array_ufunc__=None)
-
-sinA = pc.matrix(np.sin(pc.to_numpy(A)))   # explicit: export, compute, import
+```pycon
+>>> np.sin(A)
+Traceback (most recent call last):
+  ...
+TypeError: operand ... does not support ufuncs ...
+>>> pc.matrix(np.sin(np.asarray(A)))
+DenseMatrix([[ 0.84147098,  0.90929743],
+             [ 0.14112001, -0.7568025 ]], dtype=float64)
 ```
-
-For the same reason NumPy's in-place operators on an ndarray (`x += A`, `-=`, `*=`, `@=`)
-raise: NumPy runs them as ufuncs writing into `x`. Write `x = x + A` to get a PyCauset result,
-or `x += np.asarray(A)` to keep the ndarray.
-
-NumPy functions that are not ufuncs (`np.linalg.det`, `np.mean`, `np.trace`) accept PyCauset
-objects through the array protocol, which means an export copy each time. `np.mean(v)` and
-`np.sum(v)` call the object's own method, so they run in the engine.
 
 ## Checking a result against NumPy
 
-PyCauset's own tests compare every operation with NumPy, and your code can do the same on a
-small case before you scale it up:
+When you want confidence in a result, compare it with NumPy's on a small case:
 
-```python
-rng = np.random.default_rng(1)
-x = rng.standard_normal((50, 50))
-y = x + x.T
-w_pc = pc.eigvalsh(pc.matrix(y))
-w_np = np.linalg.eigvalsh(y)
-np.testing.assert_allclose(np.asarray(w_pc), w_np, rtol=1e-10, atol=1e-10)
-print("eigvalsh agrees with NumPy")      # eigvalsh agrees with NumPy
+```pycon
+>>> h = np.array([ [2.0, 1.0], [1.0, 3.0] ])
+>>> np.allclose(np.asarray(pc.eigvalsh(pc.matrix(h))), np.linalg.eigvalsh(h))
+True
 ```
 
-The function names line up with NumPy's: the table in
-[[guides/Linear Algebra Operations.md|Linear Algebra Operations]] maps `numpy.linalg` to
-PyCauset, and [[guides/Differences from NumPy.md|Differences from NumPy]] lists the places where
-the answers differ on purpose (integers widen instead of wrapping, float32 is kept against
-float64, `eig` is always complex).
+The table in [[guides/Linear Algebra Operations.md|Linear Algebra Operations]] maps
+`numpy.linalg` to PyCauset, and [[guides/Differences from NumPy.md|Differences from NumPy]] lists
+the places where the answers differ on purpose.
 
 ## NumPy files: .npy and .npz
 
+A `.npy` file holds one NumPy array, and a `.npz` file is an archive of several, each under a
+name (its `key`). PyCauset's own format, `.pycauset`, also keeps the kind of matrix and its
+dtype ([[guides/The PyCauset File Format.md|The PyCauset File Format]]).
+
 | Function | Does |
 |---|---|
-| [save_npy](../docs/functions/pycauset.save_npy.md) / [load_npy](../docs/functions/pycauset.load_npy.md) | write or read one `.npy` array |
-| [save_npz](../docs/functions/pycauset.save_npz.md) / [load_npz](../docs/functions/pycauset.load_npz.md) | write or read one array of a `.npz` archive, by `key` |
-| [convert_file](../docs/functions/pycauset.convert_file.md) | convert between `.pycauset`, `.npy` and `.npz`, in any direction |
+| [`pc.save_npy`](../docs/functions/pycauset.save_npy.md) / [`pc.load_npy`](../docs/functions/pycauset.load_npy.md) | write or read one `.npy` array |
+| [`pc.save_npz`](../docs/functions/pycauset.save_npz.md) / [`pc.load_npz`](../docs/functions/pycauset.load_npz.md) | write or read one array of a `.npz` archive, by `key` |
+| [`pc.convert_file`](../docs/functions/pycauset.convert_file.md) | convert between `.pycauset`, `.npy` and `.npz`, in any direction |
+
+The examples write into a temporary directory, named `d`:
 
 ```python
-with tempfile.TemporaryDirectory() as d:
-    pc.save_npy(A, os.path.join(d, "A.npy"))
-    print(np.load(os.path.join(d, "A.npy")).tolist())   # [ [1.0, 2.0], [3.0, 4.0] ]
+import tempfile
 
-    np.savez(os.path.join(d, "bundle.npz"), vec=np.arange(4.0), other=np.zeros(2))
-    v = pc.load_npz(os.path.join(d, "bundle.npz"), key="vec")
-    print(type(v).__name__, v)           # DenseVector [0. 1. 2. 3.]
-
-    pc.save(pc.identity(3), os.path.join(d, "I.pycauset"))
-    pc.convert_file(os.path.join(d, "I.pycauset"), os.path.join(d, "I.npy"))
-    print(np.load(os.path.join(d, "I.npy")).trace())    # 3.0
+d = tempfile.mkdtemp() + "/"
 ```
 
-A `.npy` file holds a dense array, so writing one is an export: the same size guard applies,
-and a structured matrix is written out in full (the identity above becomes nine numbers). The
-`.pycauset` format keeps the class, the dtype and the metadata;
-[[guides/Saving and Loading Data.md|Saving and Loading Data]] covers it.
+`pc.save_npy` returns the path it wrote:
+
+```pycon
+>>> path = pc.save_npy(A, d + "A.npy")
+>>> np.load(path)
+array([[1., 2.],
+       [3., 4.]])
+```
+
+To convert a file, save a matrix with [`pc.save`](../docs/functions/pycauset.save.md) and
+convert it:
+
+```pycon
+>>> pc.save(pc.identity(3), d + "I.pycauset")
+>>> path = pc.convert_file(d + "I.pycauset", d + "I.npy")
+>>> np.load(path)
+array([[1., 0., 0.],
+       [0., 1., 0.],
+       [0., 0., 1.]])
+```
+
+A `.npy` file holds a dense array, so writing one is an export: the size guard applies, and a
+diagonal or identity matrix is written with all its zeros. For those, use `.pycauset`
+([[guides/Saving and Loading Data.md|Saving and Loading Data]]).
 
 ## See also
 
-- [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]]
-- [[docs/functions/pycauset.asarray.md|pycauset.asarray]]
-- [[docs/functions/pycauset.set_export_max_bytes.md|pycauset.set_export_max_bytes]]
-- [[docs/functions/pycauset.convert_file.md|pycauset.convert_file]]
 - [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
 - [[guides/Differences from NumPy.md|Differences from NumPy]]
 - [[guides/Storage and Memory.md|Storage and Memory]]

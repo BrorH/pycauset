@@ -1,67 +1,119 @@
 # Sprinkle a causal set and count its relations
 
 **Task:** place points at random in a region of Minkowski spacetime, read off their causal order,
-and count relations, links and paths, up to the Myrheim-Meyer estimate of the dimension.
+and count relations, links and chains, up to the Myrheim-Meyer estimate of the dimension.
 
 ## Sprinkle
 
-```python
-import numpy as np
-import pycauset as pc
+[`pc.causet`](../../docs/functions/pycauset.causet.md) sprinkles `n` points into a region of
+spacetime and orders them by causality. The region is chosen with `spacetime=`, here a
+four-dimensional
+[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md);
+without it the region is the two-dimensional diamond.
 
-c = pc.causet(n=2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=42)
-print(repr(c))   # <CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=42>
-print(len(c), round(c.density, 1))   # 2000 15278.9
+```pycon
+>>> import pycauset as pc
+>>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=42)
+>>> c
+<CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=42>
 ```
 
-`n=` places exactly n points; `density=` draws a Poisson number with that mean per unit volume
-instead, as the physics asks for:
+The seed makes the set reproducible: the same `n`, `spacetime` and `seed` give the same set
+again. Leave `seed` out and a random one is drawn and kept in
+[`c.seed`](../../docs/classes/spacetime/pycauset.CausalSet.md#seed). The number of points is
+[`c.n`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties) and their
+[`c.density`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties) is `n` divided by
+the volume of the diamond:
 
-```python
-d = pc.causet(density=500.0, seed=1)   # the 2D diamond has volume 1/2
-print(d.n)                             # 250 (a Poisson draw: other seeds give 238, 224, ...)
+```pycon
+>>> c.n
+2000
+>>> c.density
+15278.87...
 ```
 
-The seed makes the set reproducible: the same `(n, spacetime, seed)` gives the same set again
-(a saved set regenerates its coordinates this way). Leave it out and a random one is drawn and recorded in `c.seed`.
+Giving `n` fixes the number of points. Giving `density=` instead draws the number from a
+Poisson distribution whose mean is the density times the volume. The two-dimensional diamond has
+volume 1/2, so a density of 500 gives about 250 points:
+
+```pycon
+>>> d = pc.causet(density=500.0, seed=1)
+>>> d.n
+250
+```
+
+Another seed gives another count near 250.
+
+## The causal matrix
+
+The causal matrix [`c.C`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties)
+(see also [`pc.causal_matrix`](../../docs/functions/pycauset.causal_matrix.md)) has a 1 at
+`(i, j)` when element `i` precedes element `j`. Elements are numbered by time, so the matrix is
+strictly upper triangular. Its entries are `bool`, stored one bit each. On a set of five:
+
+```pycon
+>>> c5 = pc.causet(5, seed=3)
+>>> c5.C
+TriangularMatrix([[0, 0, 1, 1, 1],
+                  [0, 0, 0, 1, 1],
+                  [0, 0, 0, 0, 0],
+                  [0, 0, 0, 0, 1],
+                  [0, 0, 0, 0, 0]], dtype=bool)
+```
+
+The row sums, taken with [`sum`](../../docs/functions/pycauset.sum.md), count each element's
+future, and the column sums its past:
+
+```pycon
+>>> c5.C.sum(axis=1)
+DenseVector([3, 2, 0, 1, 0], dtype=int64)
+>>> c5.C.sum(axis=0)
+DenseVector([0, 0, 1, 2, 3], dtype=int64)
+```
 
 ## Count
 
-The causal matrix `c.C` has a 1 at `(i, j)` when element i precedes element j. Elements are
-numbered by time, so it is strictly upper triangular, and it is stored as bits:
+The number of relations is the sum of the causal matrix. The
+[`relation_fraction`](../../docs/classes/spacetime/pycauset.CausalSet.md#relation_fraction) is
+that number over the `n(n-1)/2` pairs, and the
+[`myrheim_meyer_dimension`](../../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension)
+turns it into a dimension:
 
-```python
-C = c.C
-print(type(C).__name__, C.dtype)   # TriangularMatrix bool
-
-print(pc.sum(C))                   # 205314   relations (related pairs)
-print(round(c.relation_fraction(), 4))        # 0.1027   of the n(n-1)/2 pairs
-print(round(c.myrheim_meyer_dimension(), 2))  # 3.97     a 4D sprinkle
-
-L = c.links()                      # the links: relations with nothing in between
-print(L.sum())                     # 55068
-
-print(C.sum(axis=1)[:5])           # [1407 1339 1245 1192 1210]   size of each element's future
-print(C.sum(axis=0)[-3:])          # [1230 1279 1354]             size of each element's past
-print(pc.sum(C @ C))               # 4286832  chains of three elements
+```pycon
+>>> C = c.C
+>>> C.sum()
+205314
+>>> round(c.relation_fraction(), 4)
+0.1027
+>>> round(c.myrheim_meyer_dimension(), 2)
+3.97
 ```
 
-`C @ C` counts paths of length two (its `(i, j)` entry is the number of elements between i and
-j), so its sum counts the 3-element chains. It is computed on the packed bits into the smallest
-integer type that holds the counts.
+The estimate inverts the expected relation fraction of a sprinkle into a d-dimensional diamond,
 
-## Why
+$$f(d) = \frac{\Gamma(d+1)\,\Gamma(d/2)}{2\,\Gamma(3d/2)},$$
 
-The sprinkle, the relation count, the links and the path counts all run on the bit-packed matrix
-in C++, on every core. Against the best NumPy route on a 10-core Windows PC (BENCHMARKS.md,
-"Causal-set workloads", n = 20,000): sprinkling is 341x faster, links 528x, `C @ C` 37x, the
-relation count 24x. In this page's terms: the 4D sprinkle of 50,000 elements (156 MB of bits,
-where NumPy's bool array would be 2.5 GB) took 0.25 s (a run on a 10-core Windows PC) and its Myrheim-Meyer
-dimension (4.002) 0.01 s.
+so a set sprinkled into four dimensions gives a dimension near 4.
 
-The Myrheim-Meyer estimate inverts the expected relation fraction of a sprinkle into a d-dimensional
-diamond, `f(d) = Gamma(d+1) Gamma(d/2) / (2 Gamma(3d/2))`. Its statistical error falls like
-1/sqrt(n) (a standard deviation of 0.24 at n = 100 in 4D), with a small positive bias at small n.
+[`c.links()`](../../docs/classes/spacetime/pycauset.CausalSet.md#links) gives the links, the
+relations with nothing in between, as a matrix of the same kind:
+
+```pycon
+>>> c.links().sum()
+55068
+```
+
+## Count chains
+
+The product of the causal matrix with itself counts chains of three elements: entry `(i, j)` of
+[`C.dot(C)`](../../docs/functions/pycauset.dot.md) is the number of elements between `i` and
+`j` (`C @ C` is the same product), so the sum of the product counts all chains of three
+elements:
+
+```pycon
+>>> C.dot(C).sum()
+4286832
+```
 
 ## See also
 

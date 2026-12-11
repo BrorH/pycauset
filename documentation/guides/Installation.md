@@ -17,7 +17,7 @@ Installed with PyCauset:
 | package | version | used for |
 |---|---|---|
 | NumPy | 2.0 or later | arrays in and out, the reference for dtypes and results |
-| Plotly | 5.0 or later | the plots (`pycauset.vis`) |
+| Plotly | 5.0 or later | the plots ([`pycauset.vis`](../docs/pycauset.vis/index.md)) |
 
 Bundled inside the wheel, nothing to install: OpenBLAS with LAPACK, from the
 `scipy-openblas64` build that NumPy and SciPy use.

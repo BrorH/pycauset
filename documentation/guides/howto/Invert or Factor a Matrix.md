@@ -1,97 +1,132 @@
 # Invert or factor a matrix
 
-**Task:** the inverse of a matrix, its determinant, or one of the standard factorizations (LU, QR,
-Cholesky, SVD).
+The inverse of a matrix, its determinant, or one of the standard factorizations: LU, QR,
+Cholesky, SVD.
 
 ## The inverse and the determinant
 
-```python
-import numpy as np
-import pycauset as pc
+[`pc.inv`](../../docs/functions/pycauset.inv.md) and
+[`pc.det`](../../docs/functions/pycauset.det.md) work as in NumPy:
 
-A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
-print(pc.inv(A))
-# [[ 0.6 -0.7]
-#  [-0.2  0.4]]
-print(pc.det(A))        # 10.0
-print(pc.slogdet(A))    # (1.0, 2.302585092994046)
+```pycon
+>>> import pycauset as pc
+>>> A = pc.matrix([ [4.0, 7.0], [2.0, 6.0] ])
+>>> pc.inv(A)
+DenseMatrix([[ 0.6, -0.7],
+             [-0.2,  0.4]], dtype=float64)
+>>> pc.det(A)
+10.0
 ```
 
-`slogdet` returns the sign and the log of the absolute determinant, which stays finite where the
-determinant itself overflows to `inf` or underflows to 0 (`pc.det(pc.identity(400) * 10.0)` is
-`inf`, its true value 10^400 being past float64's 10^308; its `slogdet` is `(1.0, 921.03...)`).
+A large determinant overflows to `inf` and a small one underflows to 0. The matrix below has
+determinant 10^400, more than a `float64` can hold.
+[`pc.slogdet`](../../docs/functions/pycauset.slogdet.md) gives the sign and the logarithm of the
+absolute value instead, which stay finite:
 
-The inverse keeps structure where it is exact. A diagonal matrix inverts to a `DiagonalMatrix`, an
-upper triangular one to a `TriangularMatrix`:
-
-```python
-T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
-T[:, :] = np.array([ [1.0, 2.0, 3.0],
-                     [0.0, 1.0, 4.0],
-                     [0.0, 0.0, 1.0] ])
-Ti = pc.inv(T)
-print(type(Ti).__name__)    # TriangularMatrix
-print(Ti)
-# [[ 1. -2.  5.]
-#  [ 0.  1. -4.]
-#  [ 0.  0.  1.]]
-print(type(pc.inv(pc.diag([2.0, 4.0]))).__name__)   # DiagonalMatrix
+```pycon
+>>> big = pc.diag([1e200, 1e200])
+>>> pc.det(big)
+inf
+>>> pc.slogdet(big)
+(1.0, 921.03...)
 ```
 
-A singular matrix raises `numpy.linalg.LinAlgError`. For a singular or rectangular matrix use the
-pseudoinverse:
+The inverse of a [`DiagonalMatrix`](../../docs/classes/matrix/pycauset.DiagonalMatrix.md) is
+diagonal, and that of a [`TriangularMatrix`](../../docs/classes/matrix/pycauset.TriangularMatrix.md)
+is triangular, and PyCauset returns them as such
+([[guides/howto/Build a Structured Matrix|Build a matrix with a structure]]):
 
-```python
-print(pc.pinv(pc.matrix([ [1.0, 2.0], [2.0, 4.0] ])))
-# [[0.04 0.08]
-#  [0.08 0.16]]
+```pycon
+>>> pc.inv(pc.diag([2.0, 4.0]))
+DiagonalMatrix([[0.5 , 0.  ],
+                [0.  , 0.25]], dtype=float64)
+>>> T = pc.TriangularMatrix(3, has_diagonal=True)
+>>> T[:, :] = [ [1.0, 2.0, 3.0], [0.0, 1.0, 4.0], [0.0, 0.0, 1.0] ]
+>>> pc.inv(T)
+TriangularMatrix([[ 1., -2.,  5.],
+                  [ 0.,  1., -4.],
+                  [ 0.,  0.,  1.]], dtype=float64)
 ```
+
+A singular matrix has no inverse, and `inv` raises `numpy.linalg.LinAlgError`, as NumPy does.
+For a singular or rectangular matrix, [`pc.pinv`](../../docs/functions/pycauset.pinv.md) gives
+the pseudoinverse:
+
+```pycon
+>>> pc.pinv(pc.matrix([ [1.0, 2.0], [2.0, 4.0] ]))
+DenseMatrix([[0.04, 0.08],
+             [0.08, 0.16]], dtype=float64)
+```
+
+To solve `A.dot(x) == b`, use [`pc.solve`](../../docs/functions/pycauset.solve.md) rather than
+the inverse: it is cheaper and more accurate
+([[guides/howto/Solve a Linear System|Solve a linear system]]).
 
 ## Factorizations
 
-```python
-P, L, U = pc.lu(A)            # A = P @ L @ U
-print(L)
-# [[1.  0. ]
-#  [0.5 1. ]]
-print(U)
-# [[4.  7. ]
-#  [0.  2.5]]
+Each factorization returns its factors, and multiplying them back gives the matrix. (`P @ L` is
+the same product as `P.dot(L)`.) [`pc.lu`](../../docs/functions/pycauset.lu.md) gives `A = P L U`:
 
-Q, R = pc.qr(A)               # A = Q @ R, Q orthonormal
-print(np.allclose(pc.to_numpy(Q @ R), pc.to_numpy(A)))   # True
-
-S = pc.symmetric(np.array([ [4.0, 2.0], [2.0, 3.0] ]))
-Lc = pc.cholesky(S)           # S = Lc @ Lc.T, S positive definite
-print(Lc)
-# [[2.         0.        ]
-#  [1.         1.41421356]]
-
-U_, s, Vh = pc.svd(A)         # A = U_ @ diag(s) @ Vh
-print(s)                      # [10.19994217  0.98039772]
+```pycon
+>>> P, L, U = pc.lu(A)
+>>> L
+DenseMatrix([[1. , 0. ],
+             [0.5, 1. ]], dtype=float64)
+>>> U
+DenseMatrix([[4. , 7. ],
+             [0. , 2.5]], dtype=float64)
+>>> P.dot(L).dot(U)
+DenseMatrix([[4., 7.],
+             [2., 6.]], dtype=float64)
 ```
 
-| function | gives | NumPy / SciPy equivalent |
-|---|---|---|
-| `lu(A)` | `(P, L, U)` | `scipy.linalg.lu` (NumPy has none) |
-| `qr(A, mode=...)` | `(Q, R)` or `R` | `np.linalg.qr` |
-| `cholesky(A)` | lower `L` | `np.linalg.cholesky` |
-| `svd(A)`, `svdvals(A)` | `(U, s, Vh)`, `s` | `np.linalg.svd` |
-| `eigh(A)`, `eig(A)` | eigenpairs | `np.linalg.eigh`, `np.linalg.eig` |
+[`pc.qr`](../../docs/functions/pycauset.qr.md) gives `A = Q R`, with `Q` orthonormal:
+
+```pycon
+>>> Q, R = pc.qr(A)
+>>> R
+DenseMatrix([[-4.47213595, -8.94427191],
+             [ 0.        ,  2.23606798]], dtype=float64)
+>>> Q.dot(R)
+DenseMatrix([[4., 7.],
+             [2., 6.]], dtype=float64)
+```
+
+[`pc.cholesky`](../../docs/functions/pycauset.cholesky.md) factors a symmetric positive definite
+matrix, made here with [`pc.symmetric`](../../docs/functions/pycauset.symmetric.md), as
+`L L^T`:
+
+```pycon
+>>> S = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
+>>> L = pc.cholesky(S)
+>>> L
+DenseMatrix([[2.        , 0.        ],
+             [1.        , 1.41421356]], dtype=float64)
+>>> L.dot(L.T)
+DenseMatrix([[4., 2.],
+             [2., 3.]], dtype=float64)
+```
+
+[`pc.svd`](../../docs/functions/pycauset.svd.md) gives `A = U diag(s) Vh`, where `Vh` is the
+conjugate transpose of `V`, and
+[`pc.svdvals`](../../docs/functions/pycauset.svdvals.md) only the singular values `s`:
+
+```pycon
+>>> pc.svdvals(A)
+DenseVector([10.19994217,  0.98039772], dtype=float64)
+>>> U, s, Vh = pc.svd(A)
+>>> U.dot(pc.diag(s)).dot(Vh)
+DenseMatrix([[4., 7.],
+             [2., 6.]], dtype=float64)
+```
+
+NumPy has no LU factorization; `pc.lu` matches `scipy.linalg.lu`. Eigenvalues have a page of
+their own: [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]].
 
 ## Why
 
-These are LAPACK's routines (`?getrf`, `?geqrf`, `?potrf`, `?gesdd`) called the way NumPy calls
-them, so Q, R and the signs of the singular vectors match NumPy's. Every dtype is accepted:
-integers and bool are factored in float64, float16 and float32 in float32. The factors of `lu`,
-`qr` and `cholesky` come back as `DenseMatrix` objects (as in NumPy, they are dense arrays that
-happen to be triangular). Prefer `solve` over `inv(A) @ b` when you only need one product with the
-inverse.
-
-The inverse is kept with the matrix as a derived value (while the matrix is in RAM and the
-inverse is at most 64 MB), so `pc.inv(A)` a second time is free until `A` changes. For causal
-sets, `pc.compute_k(C, a)` gives `C (aI + C)^-1` for a causal matrix as a `TriangularMatrix`, with no
-inverse for you to form.
+These match NumPy's results, including the signs of `Q`, `R` and the singular vectors. The
+factors are dense matrices, as in NumPy, even where they are triangular.
 
 ## See also
 
@@ -103,6 +138,5 @@ inverse for you to form.
   [[docs/functions/pycauset.qr.md|pycauset.qr]],
   [[docs/functions/pycauset.cholesky.md|pycauset.cholesky]],
   [[docs/functions/pycauset.svd.md|pycauset.svd]]
-- [[docs/functions/pycauset.compute_k.md|pycauset.compute_k]]
 - [[guides/howto/Solve a Linear System|Solve a linear system]]
 - [[guides/Linear Algebra Operations|Linear Algebra Operations]]

@@ -1,94 +1,124 @@
 # Compute the Pauli-Jordan spectrum of a large causal set
 
 **Task:** the largest eigenvalues (and eigenvectors) of the Pauli-Jordan matrix iΔ of a causal
-set with tens of thousands of elements or more, the input to the Sorkin-Johnston vacuum.
+set with tens of thousands of elements or more.
+
+## The matrix
+
+[`c.pauli_jordan()`](../../docs/functions/pycauset.pauli_jordan.md) returns iΔ. For a set
+sprinkled into the 2D diamond it is `0.5j * (C - C.T)`, where `C` is the causal matrix. On a
+set of four, entry `(0, 2)` is one half of `i` where `C[0, 2]` is 1, and the transposed entry
+has the opposite sign:
+
+```pycon
+>>> import pycauset as pc
+>>> c4 = pc.causet(4, seed=3)
+>>> c4.C[0, 2]
+True
+>>> iD4 = c4.pauli_jordan()
+>>> iD4[0, 2].imag
+0.5
+>>> iD4[2, 0].imag
+-0.5
+```
+
+iΔ is not stored as a dense matrix: its entries are computed from the causal matrix when they
+are read.
 
 ## The top of the spectrum
 
-```python
-import time
+[`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md) with `k` returns the `k` eigenvalues
+of largest magnitude. It reads iΔ only through products with vectors, so the dense matrix is
+never formed:
 
-import numpy as np
-import pycauset as pc
-
-c = pc.causet(n=20000, seed=1)       # 2D diamond
-iD = pc.pauli_jordan(c)              # i (K_R - K_A) = 0.5j * (C - C.T)
-print(type(iD).__name__, iD.dtype, iD.is_lazy)   # AntiSymmetricMatrix complex_float64 True
-
-t0 = time.perf_counter()
-w = pc.eigvalsh(iD, k=10)            # the 10 of largest magnitude
-elapsed = time.perf_counter() - t0   # about 0.6 s on a 10-core Windows PC
-print(np.round(pc.to_numpy(w), 1))
-# [ 4254.9 -4254.9  1597.9 -1597.9  1088.3 -1088.3   796.9  -796.9   645.4
-#   -645.4]
+```pycon
+>>> c = pc.causet(20000, seed=1)
+>>> iD = c.pauli_jordan()
+>>> pc.eigvalsh(iD, k=10)
+DenseVector([ 4254.92237263, -4254.92237263,  1597.91248851,
+             -1597.91248851,  1088.27235126, -1088.27235126,
+               796.940088  ,  -796.940088  ,   645.39268088,
+              -645.39268088], dtype=float64)
 ```
 
-The eigenvalues of iΔ come in pairs ±λ (iΔ is i times a real antisymmetric matrix), so `k=10`
-gives five pairs, the positive one of each pair first.
-
-`iD` costs nothing to build: it is a lazy view over the 25 MB of causal bits, where the dense
-complex128 matrix would take 6.4 GB. The solver reads it only through products with vectors.
+The eigenvalues of iΔ come in pairs ±λ (iΔ is `i` times a real antisymmetric matrix), so
+`k=10` gives five pairs, the positive one of each pair first.
 
 ## With eigenvectors
 
-The Sorkin-Johnston two-point function is the positive part of iΔ, the sum of λ v v† over the
-positive eigenvalues λ and their eigenvectors v:
+The Sorkin-Johnston two-point function is built from the positive part of iΔ, the sum of
+λ v v† over the positive eigenvalues λ and their eigenvectors v.
+[`pc.eigh`](../../docs/functions/pycauset.eigh.md) with `k` returns both. The columns of `V` are
+the eigenvectors, in the order of `w`, and each satisfies iΔ v = λ v, which a product shows:
 
-```python
-w4, V = pc.eigh(iD, k=4)
-print(V.shape, V.dtype)              # (20000, 4) complex_float64
+```pycon
+>>> import numpy as np
+>>> iD3 = pc.causet(3000, seed=1).pauli_jordan()
+>>> w, V = pc.eigh(iD3, k=4)
+>>> V.shape
+(3000, 4)
+>>> R = np.asarray(iD3.dot(V)) - np.asarray(V) * np.asarray(w)
+>>> bool(abs(R).max() < 1e-3 * abs(np.asarray(w)).max())
+True
 ```
 
 ## In 4 dimensions
 
-In 4D the retarded propagator is built from the links, scaled by the sprinkling density, which a
-sprinkled set knows:
+In 4D the retarded propagator is built from the links
+([`c.links()`](../../docs/classes/spacetime/pycauset.CausalSet.md#links), a matrix `L`) and the
+sprinkling density ρ
+([`c.density`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties)):
 
-```python
-c4 = pc.causet(n=4000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
-iD4 = pc.pauli_jordan(c4)            # 1j * a * (L - L.T), a = sqrt(density) / (2 pi sqrt(6))
-print(np.round(pc.to_numpy(pc.eigvalsh(iD4, k=4)), 3))
-# [ 1085.705 -1085.705   606.517  -606.517]
+$$i\Delta = i\,a\,(L - L^T), \qquad a = \frac{\sqrt{\rho}}{2\pi\sqrt{6}}.$$
+
+The call is the same:
+
+```pycon
+>>> c4 = pc.causet(4000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
+>>> pc.eigvalsh(c4.pauli_jordan(), k=4)
+DenseVector([ 1085.70530775, -1085.70530775,   606.51702283,
+              -606.51702283], dtype=float64)
 ```
 
-A set built from a matrix alone has no density: pass `density=` yourself.
+A set built from a causal matrix has no density, so give it to the method:
+`pc.causet(M).pauli_jordan(d=4, density=rho)`.
 
 ## Checking against the whole spectrum
 
-For a set small enough for a dense solve, the top-k values are the largest of the full spectrum:
+Without `k`, [`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md) computes every eigenvalue, in ascending order. For a set small
+enough for that, the top `k` are the ends of the full spectrum:
 
-```python
-s = pc.causet(n=1000, seed=1)
-iDs = pc.pauli_jordan(s)
-full = pc.to_numpy(pc.eigvalsh(iDs))          # every eigenvalue, ascending (LAPACK)
-top = pc.to_numpy(pc.eigvalsh(iDs, k=6))
-print(np.round(top, 3))   # [ 213.977 -213.977   79.979  -79.979   54.065  -54.065]
-print(np.allclose(np.sort(np.abs(top)), np.sort(np.abs(full))[-6:]))   # True
+```pycon
+>>> iDs = pc.causet(1000, seed=1).pauli_jordan()
+>>> pc.eigvalsh(iDs)[-3:]
+DenseVector([ 54.06545569,  79.97894038, 213.97683147], dtype=float64)
+>>> pc.eigvalsh(iDs, k=6)
+DenseVector([ 213.97683147, -213.97683147,   79.97894038,  -79.97894038,
+               54.06545569,  -54.06545569], dtype=float64)
 ```
+
+The two routes differ in what they trade:
+
+- Without `k`, iΔ is written out densely, which takes about 16 n² bytes plus working space.
+- With `k`, only the causal bits are read, and `tol` sets the accuracy of every returned pair
+  (1e-6 relative by default).
+
+!!! warning "Regular orders"
+    With `k`, an eigenvalue that is repeated exactly can come back fewer times than it occurs,
+    with no error. A regular order such as a lattice has such eigenvalues, so use the full
+    spectrum for one ([[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]] explains).
 
 ## How far it goes
 
 ![Time and memory of the Pauli-Jordan top 10 as n grows](../../docs/assets/figures/howto_pj_scaling.png)
 
 On the left, the time to sprinkle a 2D set and to get its 10 largest eigenvalues, in RAM on a
-10-core Windows PC, with BENCHMARKS.md's out-of-core run at n = 10^6 (a 62.5 GB file, 344 s). On
-the right, why the dense route stops early: the dense complex128 matrix passes 32 GB of RAM near
-n = 45,000, while the bits reach that size only at n = 700,000, and past it they are simply a file.
-
-## Why
-
-The full spectrum, `pc.eigvalsh(iD)` without `k`, writes iΔ out densely and calls LAPACK's
-`?heevd`, at NumPy's speed and with NumPy's memory: about 16 n^2 bytes, plus LAPACK's workspace.
-Physics usually needs the top of the spectrum. With `k`, a block Krylov-Schur solver reads iΔ
-only through products over the causal bits. From 32,768 elements it multiplies four vectors per
-pass, at about the cost of one product, and 15 to 17 passes find the ten largest eigenvalues of
-a 4D set. Every returned pair is checked with a
-fresh product against the tolerance (`tol`, 1e-6 relative by default).
-
-!!! warning "Regular orders"
-    A highly regular order (a lattice, a product order) has eigenvalues repeated exactly, and a
-    Krylov solver can return fewer copies than there are, with no error. Sprinkled sets in
-    practice do not. For a regular order use the full spectrum.
+10-core Windows PC with 32 GB of RAM, together with the out-of-core run at n = 10^6 (a 62.5 GB
+file, 344 s) from
+[BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md). On the right,
+memory: the dense complex matrix needs 16 n² bytes and the bits need n²/16, so the bits fit in
+RAM to a much larger n, and past that they are simply a file
+([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
 
 ## See also
 

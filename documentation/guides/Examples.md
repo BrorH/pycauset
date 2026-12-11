@@ -1,146 +1,148 @@
 # Examples
 
-Worked studies, each from a question to an answer, using several parts of the library
-together. They are small enough to run in a second or two each; change `n` to scale them up,
-which is what the engine is for. For one-task recipes ("how do I solve a linear system"), see
-the [[guides/howto/index|how-to recipes]].
+Five worked examples of questions about a causal set, each with its answer. For one-task
+recipes ("how do I solve a linear system"), see the [[guides/howto/index|how-to recipes]].
 
-```python
-import os
-import tempfile
+## 1. Counting elements in an interval
 
-import numpy as np
-import pycauset as pc
-from pycauset.spacetime import MinkowskiDiamond
+A sprinkle at density $\rho$ puts about $\rho V$ elements in a region of spacetime volume $V$.
+Check this for one interval of a 2D sprinkle. Between two related events $x \prec y$ lies, in the
+continuum, a diamond of volume $\tau^2/2$, with $\tau^2 = \Delta t^2 - \Delta x^2$ the squared
+proper time between them, so the count should be about $\rho\tau^2/2$.
+
+[`c.interval(x, y)`](../docs/classes/spacetime/pycauset.CausalSet.md#interval) gives the
+elements between two events, and
+[`c.coordinates()`](../docs/classes/spacetime/pycauset.CausalSet.md#coordinates) the position
+of every element, time first. Events 511 and 2876 are one such pair (any related pair would
+do):
+
+```pycon
+>>> import pycauset as pc
+>>> c = pc.causet(4000, seed=3)
+>>> x, y = 511, 2876
+>>> len(c.interval(x, y))
+510
+>>> pos = c.coordinates()
+>>> dt, dx = pos[y] - pos[x]
+>>> round(c.density * (dt**2 - dx**2) / 2)
+501
 ```
 
-## 1. Order plus number is geometry
-
-The central claim of causal set theory is that the order and the number of elements determine
-the geometry: volume is counting, and the causal structure is the order. A 2D sprinkle tests
-it directly. The open interval between two related events $x \prec y$ is, in the continuum, a
-diamond of volume $\tau^2/2$, where $\tau$ is the proper time between them; a sprinkle at
-density $\rho$ should put about $\rho\tau^2/2$ elements inside it.
-
-```python
-c = pc.causet(n=4000, seed=3)
-xy = c.coordinates()                 # (t, x) of every element, regenerated from the seed
-rng = np.random.default_rng(0)
-
-for _ in range(4):
-    x = int(rng.integers(0, 1000))
-    future = c.future(x)
-    y = int(future[len(future) // 2])                 # some event in the future of x
-    dt, dx = xy[y] - xy[x]
-    expected = c.density * (dt**2 - dx**2) / 2        # rho * tau^2 / 2
-    print(x, y, len(c.interval(x, y)), round(expected))
-# 850 3104 342 354
-# 636 2975 299 342
-# 511 2876 510 501
-# 269 2663 665 676
-```
-
-The counts match the continuum volumes to within the Poisson fluctuation $\sqrt{\rho V}$
-(about 20 here). Nothing in `interval` knows about coordinates: it intersects a row and a
-column of the causal matrix.
+The count matches the continuum volume to within the Poisson fluctuation $\sqrt{\rho V}$, about
+22 here.
 
 ## 2. Two estimates of the dimension
 
-The Myrheim-Meyer estimator reads the dimension from the fraction of related pairs. A second,
-independent estimate comes from the height: in $d$ dimensions the longest chain through a
-fixed region grows like $n^{1/d}$. Each is one call per sprinkle:
+A sprinkle's dimension is set by the region it is sprinkled into: `spacetime=` of
+[`pc.causet`](../docs/functions/pycauset.causet.md) takes a
+[`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of the
+dimension you want. The Myrheim-Meyer estimator,
+[`c.myrheim_meyer_dimension()`](../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension),
+reads the dimension back from the fraction of related pairs:
 
-```python
-for d in (2, 4):
-    st = MinkowskiDiamond(d)
-    sets = {n: pc.causet(n=n, spacetime=st, seed=1) for n in (1000, 4000, 16000)}
-    heights = [len(s.longest_chain()) for s in sets.values()]
-    slope = np.polyfit(np.log(list(sets)), np.log(heights), 1)[0]
-    mm = sets[16000].myrheim_meyer_dimension()
-    print(d, heights, round(1 / slope, 2), round(mm, 2))
-# 2 [57, 121, 251] 1.87 2.02
-# 4 [10, 15, 22] 3.52 3.99
+```pycon
+>>> from pycauset.spacetime import MinkowskiDiamond
+>>> c2 = pc.causet(4000, spacetime=MinkowskiDiamond(2), seed=1)
+>>> c4 = pc.causet(4000, spacetime=MinkowskiDiamond(4), seed=1)
+>>> round(c2.myrheim_meyer_dimension(), 2)
+2.03
+>>> round(c4.myrheim_meyer_dimension(), 2)
+3.99
 ```
 
-Myrheim-Meyer is accurate already at these sizes. The height estimate is rough (three sizes,
-one seed each, and corrections to $n^{1/d}$ that decay slowly in $n$), but it tells the
-dimensions apart from a completely different statistic. [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] has the error
-bars of the first.
+A second estimate comes from the height, the number of elements in the longest chain of the
+set, [`c.longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain). In
+$d$ dimensions the longest chain grows like $n^{1/d}$, so each fourfold increase of $n$ should
+double it in 2D and multiply it by $\sqrt2$ in 4D:
+
+```pycon
+>>> for d in (2, 4):
+...     heights = []
+...     for n in (1000, 4000, 16000):
+...         s = pc.causet(n, spacetime=MinkowskiDiamond(d), seed=1)
+...         heights.append(len(s.longest_chain()))
+...     print(d, heights)
+2 [57, 121, 251]
+4 [10, 15, 22]
+```
+
+The heights grow by about 2.1 and 1.5 per step. This estimate is rough (one seed per size, and
+corrections to $n^{1/d}$ that decay slowly in $n$), but it tells 2D from 4D.
+[[guides/Analyzing a Causal Set|Analyzing a Causal Set]] has the error bars of the first.
 
 ## 3. The Sorkin-Johnston spectrum of a large set
 
-The Pauli-Jordan matrix $i\Delta = \tfrac{i}{2}(C - C^T)$ of a 2D sprinkle is a view over the
-bits of `C`, and its largest eigenpairs come from a Krylov solver that only multiplies it with
-vectors. At n = 20,000 a dense complex $i\Delta$ would be 6.4 GB; here nothing $n \times n$
-besides the 25 MB of bits exists:
+The largest eigenvalues of the Pauli-Jordan matrix $i\Delta$ of a 2D sprinkle of 20,000
+elements ([[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] explains it).
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) with `k` returns the `k` largest eigenpairs of
+[`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md), positive and negative of each
+pair, so `w[::2]` takes the positive ones:
 
-```python
-c = pc.causet(n=20_000, seed=1)
-iD = pc.pauli_jordan(c)                      # lazy: AntiSymmetricMatrix over C's bits
-w, V = pc.eigh(iD, k=10)                     # the 10 eigenpairs of largest magnitude
-w, V = np.asarray(w), np.asarray(V)
-print(V.shape)                               # (20000, 10)
-k = np.arange(1, 6)
-print((w[::2] * 2 * np.pi * k / c.n).round(2))   # [1.34 1.   1.03 1.   1.01]
+```pycon
+>>> c = pc.causet(20_000, seed=1)
+>>> w, V = pc.eigh(c.pauli_jordan(), k=10)
+>>> w[::2]
+DenseVector([4254.92237263, 1597.91248851, 1088.27235126,  796.940088  ,
+              645.39268088], dtype=float64)
+>>> V.shape
+(20000, 10)
 ```
 
-The positive eigenvalues come out as $\lambda_k \approx n / (2\pi k)$ beyond the first, the
-same law the full spectrum of a small set shows (the figure in
-[[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]). On a 10-core Windows PC (i9-10850K) the
-sprinkle and the ten eigenpairs take about a second; at a million elements, from a file twice
-the size of RAM, the same call took minutes (BENCHMARKS.md, "Bigger than RAM").
+Beyond the first, the positive eigenvalues follow $\lambda_k \approx n / (2\pi k)$: for
+$k = 2, 3, 4, 5$ that is 1592, 1061, 796 and 637. The first eigenvalue is larger than
+$n / 2\pi = 3183$. The full spectrum of a small set shows the same law (the figure in
+[[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]).
 
-## 4. Structure through a computation: the link graph's Laplacian
+## 4. The Laplacian of the link graph
 
-The links of a causal set form an undirected graph once direction is forgotten. Its Laplacian
-$\Lambda = D - A$, with $A = L + L^T$ and $D$ the diagonal of degrees, is symmetric, and
-PyCauset keeps it symmetric at every step, storing one triangle:
+The links of a causal set, [`c.links()`](../docs/classes/spacetime/pycauset.CausalSet.md#links),
+form an undirected graph once direction is forgotten. Its adjacency matrix is $A = L + L^T$,
+and its Laplacian is $\Lambda = D - A$, with $D$ the diagonal matrix of the degrees, the number
+of links at each element. [`pc.sum`](../docs/functions/pycauset.sum.md) with `axis=1` gives the
+row sums of $A$, which are the degrees, and [`pc.diag`](../docs/functions/pycauset.diag.md)
+makes a diagonal matrix of them:
 
-```python
-s = pc.causet(n=300, seed=5)
-L = s.links()                          # TriangularMatrix, bool
-A = L + L.T                            # SymmetricMatrix: bool + bool counts, in int8
-degree = pc.sum(A, axis=1)             # DenseVector, int64
-lap = pc.diag(degree) - A              # SymmetricMatrix, int64
-print(type(A).__name__, type(lap).__name__, lap.dtype)   # SymmetricMatrix SymmetricMatrix int64
-
-w = np.asarray(pc.eigvalsh(lap))       # symmetric: the symmetric eigensolver, no check needed
-print(int((abs(w) < 1e-9).sum()))      # 1: one zero eigenvalue, so the link graph is connected
-print(round(w[1], 3))                  # 1.19: the spectral gap
+```pycon
+>>> s = pc.causet(300, seed=5)
+>>> L = s.links()
+>>> A = L + L.T
+>>> degree = pc.sum(A, axis=1)
+>>> lap = pc.diag(degree) - A
 ```
 
-`L + L.T` of a bool matrix counts (`True + True` is 2), one of the few deliberate departures
-from NumPy ([[guides/Differences from NumPy|Differences from NumPy]]); here no pair is both a
-link and its reverse, so the counts are 0 and 1.
+The Laplacian is symmetric, so it goes to the symmetric eigensolver,
+[`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md). A connected graph has exactly one zero
+eigenvalue, and the next one, the spectral gap, measures how well connected it is:
 
-## 5. A set bigger than RAM, in miniature
-
-The route a million-element study takes, at a size that runs in a moment: matrices above the
-memory threshold live in memory-mapped files, a saved set is one file, and loading it maps the
-file instead of reading it. Lowering the threshold to 1 MB sends this small set down that
-route:
-
-```python
-previous = pc.get_memory_threshold()
-pc.set_memory_threshold(1024**2)               # objects above 1 MB go to files
-
-with tempfile.TemporaryDirectory() as folder:
-    c = pc.causet(n=8000, spacetime=MinkowskiDiamond(4), seed=1)   # 4 MB of bits: a file
-    path = os.path.join(folder, "run1.pycauset")
-    c.save(path)
-
-    later = pc.load(path)                       # maps the file: milliseconds at any size
-    print(repr(later))     # <CausalSet n=8000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
-    print(round(later.myrheim_meyer_dimension(), 2))            # 3.98
-    print(np.asarray(pc.eigvalsh(pc.pauli_jordan(later), k=2)).round(1))   # [ 2273.1 -2273.1]
-    del c, later                                # release the files before the folder goes
-
-pc.set_memory_threshold(previous)
+```pycon
+>>> w = pc.eigvalsh(lap)
+>>> round(abs(w[0]), 9)
+0.0
+>>> round(w[1], 3)
+1.19
 ```
 
-At n = 1,000,000 the same code writes a 62.5 GB file and each analysis streams through it
-once; the times on a 32 GB machine are in [[guides/Causal Sets|Causal Sets]], "Large causal
-sets", and [[guides/Storage and Memory|Storage and Memory]] explains where the files go.
+## 5. Save a set and load it again
+
+[`pc.save`](../docs/functions/pycauset.save.md) writes a causal set to one file, and
+[`pc.load`](../docs/functions/pycauset.load.md) opens it again, in a later session or another
+script. The loaded set has the same coordinates and the same results:
+
+```pycon
+>>> d4 = pc.causet(4000, spacetime=MinkowskiDiamond(4), seed=1)
+>>> pc.save(d4, "run1.pycauset")
+>>> later = pc.load("run1.pycauset")
+>>> later
+<CausalSet n=4000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+>>> round(later.myrheim_meyer_dimension(), 2)
+3.99
+>>> pc.eigvalsh(later.pauli_jordan(), k=2)
+DenseVector([ 1094.9435328, -1094.9435328], dtype=float64)
+```
+
+Opening a file does not read it, so the same two calls work on a set far larger than memory:
+[[guides/Storage and Memory|Storage and Memory]] explains where the files go, and
+[[guides/howto/Bigger than RAM|Bigger than RAM]] works a large case.
 
 ## See also
 

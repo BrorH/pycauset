@@ -117,7 +117,9 @@ Reserved namespaces:
   lanes; `_payload_checksum` in `bind_core.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
-- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`
+- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
+  has coordinates) and `seed_kept` (the seed still describes the stored order; false after a
+  write into the causal matrix)
 - block matrices: `block_manifest` (partitions and child files with their `payload_uuid`)
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),
   a list of `[key, kind, values...]` entries; the key names the quantity, its parameters, the

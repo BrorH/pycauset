@@ -3,70 +3,120 @@
 **Task:** the order-theoretic quantities of a causal set: an element's past and future, the
 interval (causal diamond) between two elements, a longest chain, and the layering by rank.
 
-```python
-import numpy as np
-import pycauset as pc
+## A small set to look at
 
-c = pc.causet(n=1000, seed=7)        # 2D diamond
+Six elements sprinkled into the 2D diamond are few enough to check every answer by eye. Element
+`i` precedes element `j` when `C[i, j]` is 1:
+
+```pycon
+>>> import pycauset as pc
+>>> s = pc.causet(6, seed=3)
+>>> s.C
+TriangularMatrix([[0, 0, 1, 0, 1, 1],
+                  [0, 0, 0, 0, 1, 1],
+                  [0, 0, 0, 0, 0, 0],
+                  [0, 0, 0, 0, 0, 0],
+                  [0, 0, 0, 0, 0, 1],
+                  [0, 0, 0, 0, 0, 0]], dtype=bool)
 ```
 
 ## Past, future and intervals
 
-```python
-print(c.C[10, 900])                  # True: element 10 precedes element 900
-print(len(c.past(500)), len(c.future(500)))   # 234 260
+[`past`](../../docs/classes/spacetime/pycauset.CausalSet.md#past-future) and
+[`future`](../../docs/classes/spacetime/pycauset.CausalSet.md#past-future) return the elements
+before and after one element, a column and a row of `C`.
+[`interval`](../../docs/classes/spacetime/pycauset.CausalSet.md#interval) returns the elements
+strictly between two:
 
-I = c.interval(0, 999)               # the elements strictly between 0 and 999
-print(len(I), I[:5])                 # 952 [1 2 3 4 5]
-print((c.C @ c.C)[0, 999])           # 952: the same count, as a path count
+```pycon
+>>> s.past(4)
+array([0, 1])
+>>> s.future(0)
+array([2, 4, 5])
+>>> s.interval(0, 5)
+array([4])
 ```
 
-An interval is a causal set of its own. Index the causal matrix with it and build a set from the
-result:
+They are NumPy arrays of indices.
 
-```python
-sub = pc.causet(c.C[I][:, I])
-print(repr(sub))                                 # <CausalSet n=952>
-print(round(sub.myrheim_meyer_dimension(), 3))   # 1.989
+## An interval is a causal set
+
+On a larger set, the interval between the first and the last element holds almost all of it.
+Its size is also an entry of [`C.dot(C)`](../../docs/functions/pycauset.dot.md), which counts
+the elements between each pair (`C @ C` is the same product):
+
+```pycon
+>>> c = pc.causet(1000, seed=7)
+>>> I = c.interval(0, 999)
+>>> len(I)
+952
+>>> c.C.dot(c.C)[0, 999]
+952
 ```
 
-`I` is sorted, so the sub-order keeps the time labelling that `causet` requires.
+An interval is a causal set of its own. [`pc.causet`](../../docs/functions/pycauset.causet.md)
+also accepts a causal matrix instead of a number of points, and builds the set from it. The
+matrix must be numbered by time, that is strictly upper triangular, and `I` is sorted, so
+indexing `C` with it keeps that. First the sub-matrix of the interval:
 
-## Chains and antichains
-
-```python
-chain = c.longest_chain()
-print(len(chain), chain[:6])         # 57 [ 0  2  3  5 10 19]
-print(c.is_chain(chain))             # True
+```pycon
+>>> M = c.C[I][:, I]
+>>> M.shape
+(952, 952)
 ```
 
-The length of a longest chain is the height of the order. In a sprinkle into a d-dimensional
-diamond it grows like n^(1/d) and gives a second estimate of the dimension and a measure of
-proper time between the endpoints.
+Then the set built from it. The interval of a sprinkle into the 2D diamond is again a 2D
+diamond, so the estimated dimension should be near 2:
+
+```pycon
+>>> sub = pc.causet(M)
+>>> sub
+<CausalSet n=952>
+>>> round(sub.myrheim_meyer_dimension(), 2)
+1.99
+```
+
+## Chains
+
+[`longest_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain) returns a
+longest chain of related elements, and
+[`is_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#is_chain-is_antichain) checks
+one:
+
+```pycon
+>>> s.longest_chain()
+array([0, 4, 5])
+>>> chain = c.longest_chain()
+>>> len(chain)
+57
+>>> c.is_chain(chain)
+True
+```
+
+The length of a longest chain is the height of the order.
 
 ## Layers
 
-`layers()[k]` holds the elements whose longest chain from the past ends at them with k + 1
-elements. Each layer is an antichain, and there are as many layers as the height:
+[`layers()`](../../docs/classes/spacetime/pycauset.CausalSet.md#layers) groups the elements by
+rank, the levels of longest past chain: layer `k` holds the elements whose longest chain
+from the past ends at them with `k + 1` elements. The first layer is the minimal elements:
 
-```python
-layers = c.layers()
-print(len(layers), [len(l) for l in layers[:5]])   # 57 [5, 9, 12, 20, 9]
-print(c.is_antichain(layers[0]))                    # True: the minimal elements
-
-small = pc.causet(n=12, seed=1)
-print(small.layers())
-# [array([0, 1, 4]), array([2, 3, 5]), array([6, 7, 8]), array([9]), array([10]), array([11])]
+```pycon
+>>> s.layers()
+[array([0, 1, 3]), array([2, 4]), array([5])]
 ```
 
-## Why
+Each layer is an antichain, and there are as many layers as the height of the order:
 
-Every one of these reads the bit-packed causal matrix directly: `past` and `future` read one
-column or row, the interval intersects them, and `longest_chain` and `layers` walk the matrix once
-by blocks of rows, on every core. They work unchanged on a matrix in a file (BENCHMARKS.md, "Bigger
-than RAM": the longest chain of a 10^6-element 4D sprinkle, height 69, in 29 s from a 58.2 GiB
-file on a 10-core Windows PC). Their results are index arrays of O(n) size, NumPy arrays, ready for
-plotting or for indexing back into `c.C`.
+```pycon
+>>> layers = c.layers()
+>>> len(layers)
+57
+>>> c.is_antichain(layers[0])
+True
+```
+
+All of these work unchanged on a set whose matrix is in a file ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
 
 ## See also
 

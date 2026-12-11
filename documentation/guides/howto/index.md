@@ -1,10 +1,10 @@
 # How-to recipes
 
-Short answers to specific questions. Each recipe states the task, gives code you can paste and
-run (the output is shown in comments, from a real run), explains in one paragraph why it works the
-way it does, and links onward. Every page starts from `import pycauset as pc` and stands alone.
+Short answers to "how do I ...?". Each recipe shows the task done in a session you can paste
+into Python, with what it prints, says briefly why it works that way, and links onward. The
+first block of every page imports what it needs.
 
-For the ideas behind the recipes, read the [[guides/User Guide|User Guide]] first; for every
+For the ideas behind the recipes, read the [[guides/User Guide|User Guide]]; for every
 function's full signature, the [[docs/index|API Reference]].
 
 ```mermaid
@@ -26,17 +26,17 @@ flowchart LR
 ## Matrices and linear algebra
 
 - [[guides/howto/Build a Structured Matrix|Build a matrix with a structure]]: symmetric,
-  triangular, diagonal, identity, causal; what operations keep.
-- [[guides/howto/Choose a dtype|Choose a dtype]]: the dtypes, the two tiers, integers that never
-  wrap, single precision that stays single.
-- [[guides/howto/Solve a Linear System|Solve a linear system]]: `solve`, triangular systems,
-  least squares; counting chains with `I - C`.
-- [[guides/howto/Invert or Factor a Matrix|Invert or factor a matrix]]: `inv`, `det`, `slogdet`,
-  `pinv`, LU, QR, Cholesky, SVD.
-- [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]]: the whole spectrum, or the top
-  k of a matrix of any size.
-- [[guides/howto/Norms Rank and Reductions|Compute norms, rank and reductions]]: `norm`,
-  `matrix_rank`, `cond`, `sum`, `trace`, `max`, `min`.
+  triangular, diagonal, identity, causal.
+- [[guides/howto/Choose a dtype|Choose a dtype]]: which element type to use, and how results are
+  widened.
+- [[guides/howto/Solve a Linear System|Solve a linear system]]: one or many right-hand sides,
+  triangular systems, least squares.
+- [[guides/howto/Invert or Factor a Matrix|Invert or factor a matrix]]: the inverse, the
+  determinant, and the standard factorizations.
+- [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]]: the whole spectrum, or only the
+  largest few.
+- [[guides/howto/Norms Rank and Reductions|Compute norms, rank and reductions]]: summarize a
+  matrix by a number or a vector.
 
 ## Causal sets
 
@@ -45,25 +45,24 @@ flowchart LR
 - [[guides/howto/Intervals Chains and Layers|Compute intervals, chains and layers]]: past,
   future, intervals as causal sets, longest chains, layers.
 - [[guides/howto/Pauli-Jordan Spectrum|Compute the Pauli-Jordan spectrum of a large set]]: the
-  top eigenvalues and eigenvectors of iΔ, in 2D and 4D.
+  largest eigenvalues and eigenvectors of the Pauli-Jordan matrix, in 2D and 4D.
 
 ## Data in and out
 
-- [[guides/howto/Convert to and from NumPy|Convert to and from NumPy]]: import, export, mixing
-  the two, `.npy` and `.npz` files.
+- [[guides/howto/Convert to and from NumPy|Convert to and from NumPy]]: arrays in and out, mixing the two in one
+  expression, NumPy files.
 - [[guides/howto/Save and Reload|Save and reload, with everything attached]]: causal sets with
-  their seed, matrices with their derived values, checksums.
+  their seed, and matrices with the values computed from them.
 
 ## Large and long runs
 
-- [[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]: file-backed matrices, the
-  10^6-element causal set.
-- [[guides/howto/Time an Operation|Time an operation under lazy evaluation]]: where the time
-  goes, and how to measure it fairly.
-- [[guides/howto/Progress and Ctrl-C|Stop a long computation and see its progress]]: the
-  progress line, `KeyboardInterrupt`, what cannot be stopped mid-routine.
-- [[guides/howto/Threads and Memory|Control threads and memory]]: the thread budget, the memory
-  threshold, reserve and pool, the backing directory, IO traces.
+- [[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]: matrices stored in a file, and
+  very large causal sets.
+- [[guides/howto/Time an Operation|Time an operation]]: where the time goes, and how to
+  measure it fairly.
+- [[guides/howto/Progress and Ctrl-C|Stop a long run]]: watch its progress and interrupt it.
+- [[guides/howto/Threads and Memory|Limit memory and threads]]: how much of the machine a
+  run may use.
 
 ## See also
 

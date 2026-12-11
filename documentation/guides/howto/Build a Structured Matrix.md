@@ -1,93 +1,159 @@
 # Build a matrix with a structure
 
-**Task:** make a symmetric, antisymmetric, Hermitian, triangular, diagonal or identity matrix, so
-that PyCauset stores only what the structure needs and picks the right algorithms for it.
+Make a symmetric, antisymmetric, Hermitian, triangular, diagonal or identity matrix, so that
+PyCauset stores only what the structure needs and uses the algorithms made for it.
 
-In PyCauset the structure is the class. `pc.matrix(data)` always gives a `DenseMatrix`, even for
-data that happens to be symmetric: PyCauset never guesses a structure from the values. You say
-which one you mean, and it is checked once when the matrix is built.
+In PyCauset the structure is the class of the matrix. You choose it when you build the matrix:
+[`pc.matrix`](../../docs/functions/pycauset.matrix.md) always gives a
+[`DenseMatrix`](../../docs/classes/matrix/pycauset.DenseMatrix.md), even when the values happen
+to be symmetric, because PyCauset never guesses a structure from the values.
+
+```pycon
+>>> import pycauset as pc
+>>> pc.matrix([ [1.0, 2.0], [2.0, 1.0] ])
+DenseMatrix([[1., 2.],
+             [2., 1.]], dtype=float64)
+```
 
 ## The constructors
 
-```python
-import numpy as np
-import pycauset as pc
+Each structure has a function that takes the values (a nested list or a NumPy array) and checks
+them once:
 
-S = pc.symmetric(np.array([ [2.0, 1.0], [1.0, 3.0] ]))       # stores one triangle
-A = pc.antisymmetric(np.array([ [0.0, 1.0], [-1.0, 0.0] ]))  # one triangle, zero diagonal
-H = pc.hermitian(np.array([ [2.0, 1j], [-1j, 3.0] ]))         # complex, H = H.conj().T
-D = pc.diag([1.0, 2.0, 3.0])                                   # n values
-I = pc.identity(3)                                             # nothing but a size and a scale
-C = pc.causal_matrix(np.triu(np.ones((4, 4)), 1))             # bits of the strict upper triangle
-
-for M in (S, A, H, D, I, C):
-    print(type(M).__name__, M.dtype, M.shape)
-# SymmetricMatrix float64 (2, 2)
-# AntiSymmetricMatrix float64 (2, 2)
-# HermitianMatrix complex_float64 (2, 2)
-# DiagonalMatrix float64 (3, 3)
-# IdentityMatrix float64 (3, 3)
-# TriangularMatrix bool (4, 4)
+```pycon
+>>> pc.symmetric([ [2.0, 1.0], [1.0, 3.0] ])
+SymmetricMatrix([[2., 1.],
+                 [1., 3.]], dtype=float64)
+>>> pc.antisymmetric([ [0.0, 1.0], [-1.0, 0.0] ])
+AntiSymmetricMatrix([[ 0.,  1.],
+                     [-1.,  0.]], dtype=float64)
+>>> pc.hermitian([ [2.0, 1j], [-1j, 3.0] ])
+HermitianMatrix([[2.+0.j, 0.+1.j],
+                 [0.-1.j, 3.+0.j]], dtype=complex_float64)
+>>> pc.diag([1.0, 2.0, 3.0])
+DiagonalMatrix([[1., 0., 0.],
+                [0., 2., 0.],
+                [0., 0., 3.]], dtype=float64)
+>>> pc.identity(3)
+IdentityMatrix([[1., 0., 0.],
+                [0., 1., 0.],
+                [0., 0., 1.]], dtype=float64)
+>>> pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+TriangularMatrix([[0, 1, 1],
+                  [0, 0, 1],
+                  [0, 0, 0]], dtype=bool)
 ```
 
-Data that does not have the structure is refused (floats are compared with NumPy's `isclose`, so
-rounding noise passes; `rtol=` and `atol=` set the tolerance):
+| function | class | stores |
+|---|---|---|
+| [`pc.symmetric`](../../docs/functions/pycauset.symmetric.md) | [`SymmetricMatrix`](../../docs/classes/matrix/pycauset.SymmetricMatrix.md) | one triangle, n(n+1)/2 values |
+| [`pc.antisymmetric`](../../docs/functions/pycauset.antisymmetric.md) | [`AntiSymmetricMatrix`](../../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md) | the strict upper triangle (the diagonal is zero) |
+| [`pc.hermitian`](../../docs/functions/pycauset.hermitian.md) | [`HermitianMatrix`](../../docs/classes/matrix/pycauset.HermitianMatrix.md) | one triangle (`H` equals `H.conj().T`) |
+| [`pc.diag`](../../docs/functions/pycauset.diag.md) | [`DiagonalMatrix`](../../docs/classes/matrix/pycauset.DiagonalMatrix.md) | n values |
+| [`pc.identity`](../../docs/functions/pycauset.identity.md) | [`IdentityMatrix`](../../docs/classes/matrix/pycauset.IdentityMatrix.md) | a size, no values; `pc.identity(3) * 5.0` is still an identity matrix |
+| [`pc.causal_matrix`](../../docs/functions/pycauset.causal_matrix.md) | [`TriangularMatrix`](../../docs/classes/matrix/pycauset.TriangularMatrix.md) of `bool` | one bit per pair above the diagonal |
 
-```python
-try:
-    pc.symmetric(np.array([ [1.0, 2.0], [2.1, 1.0] ]))
-except ValueError as e:
-    print(e)   # symmetric() input is not symmetric: A != A.T (within tolerance)
+Values that do not have the structure are refused. Floats are compared with a tolerance, as
+NumPy's `isclose` does, so rounding noise passes; `rtol=` and `atol=` change it.
+
+```pycon
+>>> pc.symmetric([ [1.0, 2.0], [2.1, 1.0] ])
+Traceback (most recent call last):
+    ...
+ValueError: symmetric() input is not symmetric: A != A.T (within tolerance)
 ```
 
 ## A triangular matrix
 
-A `TriangularMatrix` stores the upper triangle, with or without its diagonal. Allocate it, then
-fill it from an array or element by element; a non-zero below the diagonal is refused:
+A [`TriangularMatrix`](../../docs/classes/matrix/pycauset.TriangularMatrix.md) holds an upper
+triangle, with or without its diagonal (`has_diagonal=True` keeps it, `False` stores only the
+entries above it). Make one of the size you need, then fill it from a nested list, a NumPy
+array or element by element:
 
-```python
-T = pc.TriangularMatrix(3, dtype="float64", has_diagonal=True)
-T[:, :] = np.array([ [1.0, 2.0, 3.0],
-                     [0.0, 4.0, 5.0],
-                     [0.0, 0.0, 6.0] ])
-try:
-    T[2, 0] = 1.0
-except ValueError as e:
-    print("refused:", e)    # refused: Upper triangular
-print(type(T.T).__name__, T.T.is_transposed())   # TriangularMatrix True
+```pycon
+>>> T = pc.TriangularMatrix(3, has_diagonal=True)
+>>> T[:, :] = [ [1.0, 2.0, 3.0], [0.0, 4.0, 5.0], [0.0, 0.0, 6.0] ]
+>>> T[0, 1] = 2.0
+>>> T[0, 1]
+2.0
 ```
 
-A lower triangle is the transpose of an upper one (`T.T`), a view with no copy.
+Only the upper triangle exists, so assigning below the diagonal, as in `T[2, 0] = 1.0`, raises a
+`ValueError`.
+
+A lower triangle is the transpose of an upper one. `T.T` is a new matrix with the same values;
+take it again after you change `T`:
+
+```pycon
+>>> T.T
+TriangularMatrix([[1., 0., 0.],
+                  [2., 4., 0.],
+                  [3., 5., 6.]], dtype=float64)
+```
 
 ## What operations keep
 
-Structure travels through operations whenever the result is guaranteed to have it:
+An operation keeps a structure when its result is sure to have it, whatever the values. A sum
+of two symmetric matrices is symmetric, and so is `M + M.T` for any square `M`:
 
-```python
-M = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-print(type(S + S).__name__, type(2 * S).__name__, type(S @ S).__name__)
-# SymmetricMatrix SymmetricMatrix DenseMatrix
-print(type(M + M.T).__name__)               # SymmetricMatrix
-print(type(T @ T).__name__, type(T + pc.diag([1.0, 2.0, 3.0])).__name__)
-# TriangularMatrix TriangularMatrix
-print(type(D * pc.matrix(np.ones((3, 3)))).__name__)   # DiagonalMatrix
-print(type(C @ C).__name__, (C @ C).dtype)  # TriangularMatrix int8
-print(type(C + C.T).__name__)               # SymmetricMatrix
+```pycon
+>>> S = pc.symmetric([ [2.0, 1.0], [1.0, 3.0] ])
+>>> S + S
+SymmetricMatrix([[4., 2.],
+                 [2., 6.]], dtype=float64)
+>>> M = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+>>> M + M.T
+SymmetricMatrix([[2., 5.],
+                 [5., 8.]], dtype=float64)
 ```
 
-`S @ S` is dense because the product of two symmetric matrices is not symmetric in general. `M + M.T`
-of any square matrix is symmetric by construction, so PyCauset stores it packed. `C @ C` of a
-causal matrix counts paths of length two; it stays upper triangular and gets the smallest integer
-type that holds the largest possible count.
+A product of two symmetric matrices is in general not symmetric, so it is dense (`S.dot(R)` is
+the same product as `S @ R`):
+
+```pycon
+>>> R = pc.symmetric([ [0.0, 1.0], [1.0, 0.0] ])
+>>> S.dot(R)
+DenseMatrix([[1., 2.],
+             [3., 1.]], dtype=float64)
+```
+
+Products and sums of upper triangular matrices stay upper triangular, and so do those of
+diagonal matrices:
+
+```pycon
+>>> T.dot(T)
+TriangularMatrix([[ 1., 10., 31.],
+                  [ 0., 16., 50.],
+                  [ 0.,  0., 36.]], dtype=float64)
+>>> D = pc.diag([1.0, 2.0, 3.0])
+>>> D.dot(D)
+DiagonalMatrix([[1., 0., 0.],
+                [0., 4., 0.],
+                [0., 0., 9.]], dtype=float64)
+```
+
+For a causal matrix `C`, entry `(i, k)` of `C.dot(C)` is the number of elements `j` with
+`i < j < k`: the paths of length two from `i` to `k`. The product stays upper triangular, in
+the smallest integer type that holds the largest possible count
+([[guides/howto/Choose a dtype|Choose a dtype]]):
+
+```pycon
+>>> C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+>>> C.dot(C)
+TriangularMatrix([[0, 0, 1],
+                  [0, 0, 0],
+                  [0, 0, 0]], dtype=int8)
+```
+
+The [[guides/Matrix Guide|Matrix Guide]] has the result class of every pair of operands.
 
 ## Why
 
-A structure class saves memory and time at once. A symmetric matrix stores n(n+1)/2 values, a
-diagonal one n, an identity none, a causal matrix one bit per pair above the diagonal (n^2/16
-bytes in all, against NumPy's n^2 bytes for a bool array or 8n^2 for float64). The algorithms
-follow the class: `solve` of a triangular matrix is a single triangular solve, `inv` of a
-diagonal is n divisions, `eigvals` of a triangular matrix reads its diagonal. The table of result
-classes for every pair of operands is in the [[guides/Matrix Guide|Matrix Guide]].
+A structure class stores only what the structure needs, and the algorithms follow the class.
+The figure shows the bytes each class takes for a matrix of order 2048, a causal matrix
+needing far fewer than a dense `float64` one. [`pc.solve`](../../docs/functions/pycauset.solve.md) with a
+triangular matrix is a single triangular solve, and
+[`pc.inv`](../../docs/functions/pycauset.inv.md) of a diagonal matrix is n divisions.
 
 ![Bytes per structure class at n = 2048](../../docs/assets/figures/structure_memory.png)
 

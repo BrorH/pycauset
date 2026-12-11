@@ -30,7 +30,7 @@ you the causal sets and that linear algebra in one place.
 251
 ```
 
-The matrices underneath are general: `pc.matrix`, `pc.solve`, `pc.eigh` and the rest work as
+The matrices underneath are general: [`pc.matrix`](https://brorh.github.io/pycauset/docs/functions/pycauset.matrix/), [`pc.solve`](https://brorh.github.io/pycauset/docs/functions/pycauset.solve/), [`pc.eigh`](https://brorh.github.io/pycauset/docs/functions/pycauset.eigh/) and the rest work as
 in NumPy. What differs is storage. A causal matrix is kept as bits in one triangle, a symmetric
 matrix as one triangle, a diagonal matrix as its diagonal; a matrix too large for memory is
 kept in a file. The same code runs on a set of ten events or of a million.
