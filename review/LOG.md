@@ -5134,3 +5134,11 @@ finds them without a change.
   knee); at large n the field truncates to the largest eigenmodes (Sorkin-Yazdi entanglement
   entropy), whose count grows like sqrt(N) in 2D: k in the thousands at N = 10^6 needs the
   basis out of RAM (R2). Gates, VS 18 compile.
+- **Top-k eigenpairs tested hard** (the maintainer: "Are you sure? Please do more tests"; then
+  dtypes and speed): a sweep against NumPy (about 3,600 checks over 15 dtypes, every kind, views,
+  n 1-400, k 1-n), edge cases (scales 1e-300..1e300, zero and rank-deficient, k = n, tol / m
+  extremes, windows, file-backed), threads (bit-identical at 1 / 4 / 20), Ctrl-C, n = 380,000 (9 GB
+  of bits in a file, k = 20: residuals <= 4.4e-7, the values equal to an 8x larger subspace's to
+  1.2e-14), and an independent docs-only tester. Found and fixed: VERIFY 461, 462. Measured
+  against SciPy / NumPy: 462. The temperature guard is a session script for unattended runs
+  only, not part of the module (the maintainer, at home: off).

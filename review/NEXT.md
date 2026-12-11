@@ -45,7 +45,7 @@ VERIFY.md as "after R1". Finish R1 fast.
    on 29b0cf1. Rerun the 424 / 425 reproduction with `python -u` under a timeout once, only to
    rule out a hang (it sat with no output; probably buffered output).
 1. ~~Queue item 13~~ (done 2026-12-11, VERIFY 458).
-   Top-k eigenvectors done too (VERIFY 460: `pc.eigh(M, k=...)` etc.); bool block printing
+   Top-k eigenvectors done and tested hard (VERIFY 460-462: `pc.eigh(M, k=...)` etc.); bool block printing
    (459). Round 40 should include eigh / eig with k on iD, file-backed, against NumPy at n of a
    few thousand, and Ctrl-C during one.
 2. **Left of item 12**: a memory refusal before a LAPACK call that would not fit (an eigh at

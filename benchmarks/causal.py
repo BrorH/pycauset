@@ -158,6 +158,12 @@ def pauli_jordan_rows(n, repeat, only, k):
     if want("topk"):
         row("PJ", f"top {k} eigenvalues (Krylov)", n, lambda: pc.eigvals_arnoldi(A, k),
             lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")
+        row("PJ", f"eigvalsh(iD, k={k})", n, lambda: pc.eigvalsh(iD, k=k),
+            lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")
+        row("PJ", f"eigh(iD, k={k}): top {k} eigenpairs", n, lambda: pc.eigh(iD, k=k),
+            lambda: spla.eigsh(iD_np, k=k, which="LM"), 1, "np: scipy eigsh, dense iD")
+        row("PJ", f"eigh(iD, k={k}) vs the full eigh", n, lambda: pc.eigh(iD, k=k),
+            lambda: np.linalg.eigh(iD_np), 1, "np: np.linalg.eigh, all pairs")
 
 
 def main():

@@ -28,14 +28,25 @@ input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any 
 matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
 part, then the larger imaginary part; values and vectors complex128. For a non-normal
 matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
-its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`).
+its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
+where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
+Arnoldi can return a slightly smaller one in place of a larger.
+
+Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
+one product per pass (every matrix but the large causal closures, which take 4) an
+eigenvalue repeated exactly among the k largest comes back once and the next distinct value
+follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
+in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
+a value that was never found: for such spectra use the full decomposition (no `k`).
+The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
+rounding level of the largest one instead.
 
 ## Parameters
 
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
 ## Returns
 
@@ -44,6 +55,9 @@ its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with 
 ## Raises
 
 * **numpy.linalg.LinAlgError**: Not square.
+* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh, eigvalsh), or the eigenvectors of a triangular matrix (eig).
+* **TypeError**: With `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
+* **RuntimeError**: With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
 ## Examples
 

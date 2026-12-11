@@ -87,6 +87,7 @@ public:
     Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
     Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
     void perform_op(const double* x_in, double* y_out) const {
+        core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
         std::memcpy(x_.data(), x_in, n_ * sizeof(double));
         auto y = pycauset::matrix_vector_multiply(a_, x_);
         if (auto* d = dynamic_cast<const DenseVector<double>*>(y.get()); d && d->get_scalar() == 1.0) {
@@ -183,17 +184,26 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
 
 namespace {
 
-// The order of top-k results: |value| descending; ties by the larger real part, then the larger
-// imaginary part (deterministic). The indices of `vals` in that order.
+// The order of top-k results: |value| descending; values whose magnitudes agree to 1e-12 of the
+// largest are ties (a +- pair of a symmetric matrix agrees only to rounding: -5.0000000000002
+// came before +5), ordered by the larger real part, then the larger imaginary part. The indices
+// of `vals` in that order (as skew_order: sorted by magnitude, then each run of ties re-sorted).
 std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals) {
-    std::vector<size_t> idx(vals.size());
-    for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
-    std::stable_sort(idx.begin(), idx.end(), [&](size_t p, size_t q) {
-        const std::complex<double> x = vals[p], y = vals[q];
-        if (std::abs(x) != std::abs(y)) return std::abs(x) > std::abs(y);
-        if (x.real() != y.real()) return x.real() > y.real();
-        return x.imag() > y.imag();
-    });
+    const size_t n = vals.size();
+    std::vector<size_t> idx(n);
+    for (size_t i = 0; i < n; ++i) idx[i] = i;
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t p, size_t q) { return std::abs(vals[p]) > std::abs(vals[q]); });
+    const double tie = n ? 1e-12 * std::abs(vals[idx[0]]) : 0.0;
+    for (size_t i = 0; i < n;) {
+        size_t j = i + 1;
+        while (j < n && std::abs(vals[idx[i]]) - std::abs(vals[idx[j]]) <= tie) ++j;
+        std::stable_sort(idx.begin() + static_cast<std::ptrdiff_t>(i), idx.begin() + static_cast<std::ptrdiff_t>(j),
+                         [&](size_t p, size_t q) {
+                             if (vals[p].real() != vals[q].real()) return vals[p].real() > vals[q].real();
+                             return vals[p].imag() > vals[q].imag();
+                         });
+        i = j;
+    }
     return idx;
 }
 
@@ -341,14 +351,26 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
 
     // Krylov constraints (the sizes from which the iteration runs; below them a dense solver):
     // k < m <= n for symmetric input, k + 2 <= m <= n otherwise (Arnoldi's; the antisymmetric
-    // solver keeps it). m = 0: the default (max(2k + 1, 30); the block solver's its own).
-    const int64_t m_given = m > 0 ? m : std::max<int64_t>(2 * static_cast<int64_t>(k) + 1, 30);
+    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(2k + 1, 60):
+    // with 30 a random n = 6000 matrix did not converge in 1000 restarts, n = 3000 took 16.8 s
+    // against 3.6 s with 60).
+    const int64_t m_given = m > 0 ? m : std::max<int64_t>(2 * static_cast<int64_t>(k) + 1, kind == TopkKind::General ? 60 : 30);
     const int64_t min_ncv = symmetric ? k + 1 : k + 2;
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m_given, std::max<int64_t>(min_ncv, 2 * k + 1)));
     // The block solver's basis reaching n (k about n / 2 or more, or n below its default
     // subspace) spans the whole space: the dense solver is exact there and needs less memory than
     // the basis and its products (n = 600, k = 300: 67 s against 0.2).
-    if (ncv < min_ncv || n <= 2 ||
+    // And where the dense solve is measured faster (an n of at most 8192: its copy about 1 GB;
+    // a fixed rule, so the route and the values do not depend on the machine): an iterative solve
+    // pays per expansion for its projected problem and residuals, a cost that grows with k. In
+    // RAM, k from max(20, n / 90) for a stored matrix (n = 2000, k = 100: 7.8 s against 0.53 for
+    // every eigenpair; k = 20 1.0x), k from n^2 / 12,500 for a causal closure, whose products
+    // are bit operations (n = 2000: k = 200 0.56x, k = 400 1.18x; n = 4000: k = 400 0.51x).
+    const bool closure = dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
+    const double nd = static_cast<double>(n);
+    const double dense_from = closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0);
+    const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
+    if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader in one call (it read each element virtually).
@@ -361,7 +383,9 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
         std::vector<std::complex<double>> vals;
         // Symmetric and antisymmetric: LAPACK, as eigvalsh and eigvals_skew (Eigen's solvers here
         // took 6-15x their time once the basis reached n: n = 2000, k = 1000 19-23 s against
-        // 1.3-3.4; round 21).
+        // 1.3-3.4; round 21). The vectors only when asked for: LAPACK's values-only mode is 2-5x
+        // faster and rounds differently, so here eigvalsh(a, k) and eigh(a, k) agree to rounding
+        // (documented), not bit for bit as on the iterative routes.
         if (symmetric) {
             DenseVector<double> w(static_cast<uint64_t>(n), std::string());
             std::unique_ptr<DenseMatrix<double>> V;
@@ -380,17 +404,22 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
             // mu_i and mu_(n-1-i) give the pair +-(mu_(n-1-i) - mu_i) / 2, so the order is +i mu
             // before -i mu as from the block solver (-4.358898943540673 sorted before +...672).
             // The vector of +i mu is u_(n-1-i), that of -i mu its conjugate (A is real): an exact
-            // conjugate pair, as from the block solver.
+            // conjugate pair, as from the block solver. Not for mu at rounding level (a zero
+            // eigenvalue): there u's conjugate can be u itself (a real null vector), and the k
+            // vectors were not orthonormal; those take LAPACK's own u_i and u_(n-1-i).
             std::vector<std::complex<double>> h;
             const std::vector<double> mu = skew_hermitian_solve(*plain, h, want, op);  // ascending
+            const double top = n ? std::max(std::abs(mu.front()), std::abs(mu.back())) : 0.0;
+            const double tiny = 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(n) * top;
             std::vector<std::pair<size_t, int>> src;  // (column of h, +1 as is / -1 conjugated)
             for (int64_t i = 0; i < n / 2; ++i) {
-                const size_t hi = static_cast<size_t>(n - 1 - i);
-                const double p = 0.5 * (mu[hi] - mu[static_cast<size_t>(i)]);
+                const size_t hi = static_cast<size_t>(n - 1 - i), lo = static_cast<size_t>(i);
+                const double p = 0.5 * (mu[hi] - mu[lo]);
+                const bool zero = p <= tiny;
                 vals.emplace_back(0.0, p);
                 src.emplace_back(hi, 1);
                 vals.emplace_back(0.0, -p);
-                src.emplace_back(hi, -1);
+                src.emplace_back(zero ? lo : hi, zero ? 1 : -1);
             }
             if (n % 2) {
                 vals.emplace_back(0.0, 0.0);
@@ -401,13 +430,19 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
                 return src[j].second > 0 ? z : std::conj(z);
             });
         } else {
-            Eigen::EigenSolver<Eigen::MatrixXd> es(dense, want);
-            for (int64_t i = 0; i < n; ++i) vals.push_back(es.eigenvalues()(i));
-            Eigen::MatrixXcd ev;
-            if (want) ev = es.eigenvectors();  // unit columns
-            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
-                return ev(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
-            });
+            // LAPACK's ?geev, as eig / eigvals (Eigen's solver ran on one thread).
+            DenseVector<std::complex<double>> w(static_cast<uint64_t>(n), std::string());
+            std::unique_ptr<DenseMatrix<std::complex<double>>> V;
+            if (want) {
+                V = std::make_unique<DenseMatrix<std::complex<double>>>(static_cast<uint64_t>(n), static_cast<uint64_t>(n),
+                                                                        std::string());
+                eig(*plain, w, *V);  // unit columns, row-major
+            } else {
+                eigvals(*plain, w);
+            }
+            for (int64_t i = 0; i < n; ++i) vals.push_back(w.data()[i]);
+            const std::complex<double>* v = want ? V->data() : nullptr;
+            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         }
         return;
     }

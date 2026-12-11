@@ -1230,15 +1230,30 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     **Top-k (`k`).** `pc.eigh(a, k=10)` returns only the 10 eigenpairs of largest magnitude, by
     a block Krylov solver that reads `a` through matrix-vector products only: `a` is never
     copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
-    operator `pc.pauli_jordan(c)` over the causal bits). Its memory is about 2k vectors of
-    length n plus the n x k result (n = 10^6, k = 10: about 0.5 GB). Order: descending
-    magnitude, ties positive first. Accepted: a real matrix that is exactly symmetric, and the
-    Pauli-Jordan matrix iD = i times a real antisymmetric one (complex eigenvectors). The
+    operator `pc.pauli_jordan(c)` over the causal bits). Its memory, besides the matrix's own storage, is the
+    Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures, max(30,
+    2k + 1) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
+    passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
+    buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
+    Accepted: a real matrix that is exactly symmetric, the Pauli-Jordan matrix iD = i times a
+    real antisymmetric one (complex eigenvectors), and complex matrices whose values are all
+    real or all imaginary with that structure (read once into a real copy). The
     values are float64, the vectors float64 (real input) or complex128 (iD). An eigenvector's
     error is about its residual divided by the gap to the nearest other eigenvalue; within a
     repeated eigenvalue any orthonormal basis of its eigenspace is returned. Without `k` the
     whole matrix must fit in RAM (n = 40,000 complex: about 13 GB for the values, two to three
-    times that with vectors).
+    times that with vectors). Where k is large for n (from about max(20, n / 90) for a stored
+    matrix, n^2 / 12,500 for a causal closure, up to n = 8192) the dense solve is faster and is
+    taken; its values agree with `eigvalsh(a, k=k)`'s to rounding (bit for bit otherwise).
+
+    Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
+    one product per pass (every matrix but the large causal closures, which take 4) an
+    eigenvalue repeated exactly among the k largest comes back once and the next distinct value
+    follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
+    in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
+    a value that was never found: for such spectra use the full decomposition (no `k`).
+    The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
+    rounding level of the largest one instead.
 
     Parameters
     ----------
@@ -1251,8 +1266,9 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance (None: 1e-6): every returned pair has
-        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
+        rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
     Returns
     -------
@@ -1265,6 +1281,15 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     ------
     numpy.linalg.LinAlgError
         Not square.
+    ValueError
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
+        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+    TypeError
+        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
+        nor all imaginary.
+    RuntimeError
+        With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
+        `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
     Examples
     --------
@@ -1305,8 +1330,9 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance (None: 1e-6): every returned pair has
-        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
+        rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
     Returns
     -------
@@ -1316,8 +1342,17 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     Raises
     ------
     numpy.linalg.LinAlgError
-        Not square. (An inf or nan element does not raise, as in NumPy: the values are LAPACK's,
-        nan for an inf, and a nan may give finite values.)
+        Not square. (An inf or nan element does not raise without `k`, as in NumPy: the values
+        are LAPACK's, nan for an inf, and a nan may give finite values.)
+    ValueError
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
+        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+    TypeError
+        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
+        nor all imaginary.
+    RuntimeError
+        With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
+        `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
     Examples
     --------
@@ -1398,7 +1433,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30)
         for one product per pass (from product counts on 4D Pauli-Jordan matrices:
         benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes
-        (benchmarks/block_krylov_prototype.py). A given m, and the default, is raised to at least
+        (benchmarks/block_krylov_prototype.py), max(2k + 1, 60) for Arnoldi (non-symmetric
+        input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least
         2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by
         default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float
@@ -1431,7 +1467,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         Non-square `a`, k / m below 1, k above n, `tol` not positive and finite, or below
         float32's precision for float32 `a`.
     TypeError
-        A complex matrix, or k / m not an integer.
+        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
+        k / m not an integer.
 
     Examples
     --------
@@ -1560,7 +1597,18 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
     part, then the larger imaginary part; values and vectors complex128. For a non-normal
     matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
-    its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`).
+    its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
+    where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
+    Arnoldi can return a slightly smaller one in place of a larger.
+
+    Limits of the top-k solver (as `eigvals_arnoldi`'s, whose page has the measurements): with
+    one product per pass (every matrix but the large causal closures, which take 4) an
+    eigenvalue repeated exactly among the k largest comes back once and the next distinct value
+    follows (a lattice such as `synthetic.product_order([4, 4, 4])` has such repeats; a sprinkle
+    in practice none); eigenvalues closer than `tol` resolves likewise. No residual test detects
+    a value that was never found: for such spectra use the full decomposition (no `k`).
+    The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
+    rounding level of the largest one instead.
 
     Parameters
     ----------
@@ -1573,8 +1621,9 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance (None: 1e-6): every returned pair has
-        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
+        rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
     Returns
     -------
@@ -1587,6 +1636,15 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     ------
     numpy.linalg.LinAlgError
         Not square.
+    ValueError
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
+        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+    TypeError
+        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
+        nor all imaginary.
+    RuntimeError
+        With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
+        `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
     Examples
     --------
@@ -1630,8 +1688,9 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance (None: 1e-6): every returned pair has
-        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
+        rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
     Returns
     -------
@@ -1643,7 +1702,16 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     Raises
     ------
     numpy.linalg.LinAlgError
-        Not square, or an element is inf or nan.
+        Not square, or an element is inf or nan (without `k`).
+    ValueError
+        With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh,
+        eigvalsh), or the eigenvectors of a triangular matrix (eig).
+    TypeError
+        With `k`: k or m not an integer, or a complex matrix whose values are neither all real
+        nor all imaginary.
+    RuntimeError
+        With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to
+        `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
     Examples
     --------
@@ -1689,7 +1757,7 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Raises
     ------
     TypeError
-        A complex matrix.
+        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
@@ -1745,7 +1813,7 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     Raises
     ------
     TypeError
-        A complex matrix.
+        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that

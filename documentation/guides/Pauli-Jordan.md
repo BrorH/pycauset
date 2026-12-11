@@ -90,7 +90,8 @@ assert np.allclose(W - W.T, np.asarray(iD))      # W - W^T is iD
 by descending magnitude, a $\pm\lambda$ pair positive first) and unit eigenvectors (complex128,
 n x 10). It works from products with vectors only, so iΔ is never written out: the products
 read the bits, in RAM or in a file, and a set far larger than RAM works. `pc.eigvalsh(iD, k=10)`
-returns the same values without the vectors; the vectors cost no extra pass over the bits (n =
+returns the same values without the vectors (bit for bit; to rounding where k is so large for n
+that the dense solve is faster and taken); the vectors cost no extra pass over the bits (n =
 300,000, the bits in a 5.6 GB file: 75 s for the values, 78 s with the vectors). From 32,768
 elements each pass multiplies 4 vectors at once, so the 10 largest take 15-17 passes and a final
 check of every pair with a fresh product.
@@ -106,9 +107,9 @@ assert np.allclose(np.asarray(iD) @ v, np.asarray(w)[0] * v, atol=1e-5 * top[0])
 The tolerance `tol` (default 1e-6) bounds each pair's residual, $\|i\Delta v - \lambda v\| \le$
 `tol` $|\lambda|$; an eigenvector's error is about that over the gap to the nearest other
 eigenvalue. A truncated Sorkin-Johnston state keeps the largest eigenpairs:
-$W_k = \sum_{\lambda > 0} \lambda\, v v^\dagger$ over the k returned. The solver keeps about 2k
-vectors of length n in RAM (n = 10⁶, k = 10: about 1 GB), so k in the thousands at a million
-elements is beyond a 32 GB machine for now.
+$W_k = \sum_{\lambda > 0} \lambda\, v v^\dagger$ over the k returned. The solver keeps its Krylov
+basis in RAM, 2m vectors of length n with m = max(64, 2k + 16) (n = 10⁶, k = 10: about 1 GB),
+so k in the thousands at a million elements is beyond a 32 GB machine for now.
 
 The real `D` works too: `pc.eig(D, k=10)` gives its eigenvalues $\pm i\lambda$ (complex, real
 parts exactly 0, `+i` first) with the same vectors, and `pc.eigvals_arnoldi(D, k)` the values

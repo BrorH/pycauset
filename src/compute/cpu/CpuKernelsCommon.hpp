@@ -30,7 +30,7 @@ namespace pycauset::cpu_detail {
 
     // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
     // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
-    // CpuSolver::eigvals_arnoldi's path for that input).
+    // CpuSolver::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
     // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
     // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
     // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are

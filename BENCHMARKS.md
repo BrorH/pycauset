@@ -45,6 +45,8 @@ of a 2D sprinkle. Ratio = NumPy time / PyCauset time; best of 3 (eigensolvers: o
 | eigh, complex128 / complex64 | 1.25x / 1.65x | 1.06x / 2.33x | `np.linalg.eigh` |
 | eigvals_skew (all) | 1.40x | 1.16x | `np.linalg.eigvalsh(iD)` |
 | top 20 eigenvalues (Krylov on the bits) | 2.8x | 17x | `scipy.sparse.linalg.eigsh`, dense iD |
+| top 10 eigenpairs, `eigh(iD, k=10)` (2026-12-11) | 1.8x | 11x | `scipy.sparse.linalg.eigsh`, dense iD (n = 6,000: 16x, 10,000: 19x) |
+| the same against every eigenpair | 39x | 925x | `np.linalg.eigh` |
 
 Where the ratios are near 1, both sides run the same LAPACK routine (`?heevd`): PyCauset's
 full Pauli-Jordan spectrum is at NumPy's speed, not beyond it. (On this machine NumPy's

@@ -59,7 +59,7 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two. Where
   its basis would reach n, `eigvals_arnoldi` takes the dense solver instead.
-  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 30) by default
+  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default
   (from product counts on 4D Pauli-Jordan matrices, `benchmarks/arnoldi_subspace.py`: a cluster
   of four eigenvalue pairs below the largest needs about 30 Krylov vectors to separate).
   Non-convergence raises (no partial answers); problems too small for the Krylov parameters use

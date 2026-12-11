@@ -15345,3 +15345,89 @@ def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
         native._set_watch_from_elements(262144.0)
     shares = [int(p) for p in re.findall(r"pycauset eigenvalues and vectors \[[#-]+\]\s+(\d+)%", err)]
     assert shares == sorted(shares), shares
+
+
+def test_top_k_findings_of_the_first_sweep():
+    """The first sweep of the top-k eigen functions (2026-12-11) found: (a) iD = 0 (a set with no
+    relation) refused as "not Hermitian" (the zero matrix is symmetric too); (b) on the dense
+    route of small matrices, the eigenvectors of zero eigenvalues of an antisymmetric matrix were
+    a vector and its conjugate, the same real vector (not orthonormal); (c) there eigvalsh(k)
+    differed from eigh(k) in the last digits (LAPACK's values-only mode, 2-5x faster: kept and
+    documented, the values agree to rounding there); (d) a +- pair cut by k
+    kept -l for iD (the documented order is ties positive first), and pairs equal only to
+    rounding came negative first."""
+    empty = pc.causet(matrix=pc.causal_matrix(np.zeros((6, 6), bool)))
+    w, V = pc.eigh(pc.pauli_jordan(empty), k=3)
+    np.testing.assert_array_equal(np.asarray(w), [0, 0, 0])
+    for n, k in ((8, 8), (13, 10), (100, 100)):
+        c = pc.causet(n, seed=4)
+        A = np.asarray(pc.pauli_jordan(c))
+        w, V = pc.eigh(pc.pauli_jordan(c).T, k=k)
+        Vn = np.asarray(V)
+        np.testing.assert_allclose(Vn.conj().T @ Vn, np.eye(k), atol=1e-10)
+        wn = np.asarray(w)
+        scale = np.abs(wn).max()
+        for j in range(k):
+            assert np.linalg.norm(A.T @ Vn[:, j] - wn[j] * Vn[:, j]) <= 1e-6 * abs(wn[j]) + 1e-12 * scale
+        np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.pauli_jordan(c).T, k=k)), wn, rtol=0, atol=1e-12 * scale)
+    c = pc.causet(200, seed=1)
+    w3 = np.asarray(pc.eigvalsh(pc.pauli_jordan(c), k=3))
+    assert w3[0] > 0 and w3[1] == -w3[0] and w3[2] > 0
+    assert np.asarray(pc.eigvals(0.5 * (c.C - c.C.T), k=3))[2].imag > 0
+    rng = np.random.default_rng(1)
+    q, _ = np.linalg.qr(rng.standard_normal((300, 300)))
+    d = np.concatenate([[5, -5, 5, -5], rng.uniform(-1, 1, 296)])
+    S = (q * d) @ q.T
+    w = np.asarray(pc.eigh(pc.matrix((S + S.T) / 2), k=4)[0])
+    np.testing.assert_allclose(w, [5, 5, -5, -5])
+    assert list(np.sign(w)) == [1, 1, -1, -1]
+
+
+def test_top_k_findings_of_the_independent_tester():
+    """The independent tester of the top-k eigen functions (2026-12-11): a dense iD = 1j * K (not a
+    closure) refused although the message described it as accepted; k = 1 on a symmetric +-l pair
+    returned -l (the solver cut the near-tie before the documented order applied); tol >= 1
+    accepted, returning values that were not eigenvalues."""
+    rng = np.random.default_rng(3)
+    K = rng.standard_normal((80, 80))
+    K = K - K.T
+    ref = np.asarray(pc.eigvalsh(1j * pc.antisymmetric(K), k=4))
+    for M in (pc.matrix(1j * K), 1j * pc.matrix(K), pc.hermitian(1j * K)):
+        np.testing.assert_allclose(np.asarray(pc.eigvalsh(M, k=4)), ref, rtol=1e-9)
+    S = K @ K.T
+    np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.matrix(S.astype(complex)), k=3)),
+                               np.asarray(pc.eigvalsh(pc.matrix(S), k=3)), rtol=1e-9)
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvalsh(pc.matrix(S + 1j * K), k=3)
+    B = rng.standard_normal((20, 20))
+    A = np.block([[0 * B, B], [B.T, 0 * B]])  # eigenvalues in exact +-l pairs, equal to rounding
+    assert np.asarray(pc.eigvalsh(pc.matrix(A), k=1))[0] > 0
+    for tol in (1.0, 10.0, 0.0):
+        with pytest.raises(ValueError, match="tol"):
+            pc.eigvalsh(pc.matrix(S), k=3, tol=tol)
+
+
+@pytest.mark.timed
+def test_top_k_of_an_in_ram_matrix_is_never_much_slower_than_every_eigenpair():
+    """k of about n / 20 or more on a stored matrix was 10-90x slower than the full solve (n = 1500,
+    k = 400: 7.1 s against 0.56) and ignored Ctrl-C until it ended. Such k now take the dense
+    solve; an iterative solve stops at Ctrl-C between its steps."""
+    import _thread
+    import threading
+
+    X = np.random.default_rng(0).standard_normal((1500, 1500))
+    S = pc.matrix(X + X.T)
+    t = time.perf_counter()
+    pc.eigvalsh(S)
+    full = time.perf_counter() - t
+    t = time.perf_counter()
+    pc.eigvalsh(S, k=400)
+    assert time.perf_counter() - t < 3 * full + 0.5
+    Y = np.random.default_rng(1).standard_normal((3000, 3000))
+    T = pc.matrix(Y + Y.T)
+    threading.Timer(0.3, _thread.interrupt_main).start()
+    t = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt):
+        for _ in range(20):
+            pc.eigvalsh(T, k=15, tol=1e-12)
+    assert time.perf_counter() - t < 2.5

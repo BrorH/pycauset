@@ -16,8 +16,10 @@ Sorkin-Johnston vacuum. The retarded propagator K_R is (1/2) C in 2 dimensions a
 √ρ / (2π√6) L in 4 (S. Johnston, 2008 and 2009; C the causal matrix, L the link matrix, ρ the
 sprinkling density), K_A = K_R^T. The result is a lazy complex128 view over the bits of C (2D)
 or L (4D): building it costs nothing, its products with vectors run on the bits, and the
-eigensolvers take it as it is (`eigvalsh`, `eigh`; the k largest with `eigvals_arnoldi`,
-`eigvals_skew`, `eig_skew`).
+eigensolvers take it as it is: `eigvalsh(iD)` / `eigh(iD)` for every eigenpair (in RAM), and
+`eigvalsh(iD, k=10)` / `eigh(iD, k=10)` for the 10 of largest magnitude, out of core (the
+bits are read through products only). (`eigvals_arnoldi`, `eigvals_skew` and `eig_skew` take
+it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 
 ## Parameters
 
@@ -41,5 +43,5 @@ eigensolvers take it as it is (`eigvalsh`, `eigh`; the k largest with `eigvals_a
 >>> iD = pc.pauli_jordan(c)
 >>> np.allclose(np.asarray(iD), 0.5j * (np.asarray(c.C) - np.asarray(c.C).T))
 True
->>> top = pc.eigvals_skew(iD, 4)     # the 4 eigenvalues of largest magnitude (real, as complex)
+>>> w, V = pc.eigh(iD, k=4)          # the 4 eigenpairs of largest magnitude: l1, -l1, l2, -l2
 ```

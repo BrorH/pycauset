@@ -23,7 +23,7 @@ vectors.
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 
 ## Returns
 
@@ -31,7 +31,10 @@ vectors.
 
 ## Raises
 
-* **numpy.linalg.LinAlgError**: Not square. (An inf or nan element does not raise, as in NumPy: the values are LAPACK's, nan for an inf, and a nan may give finite values.)
+* **numpy.linalg.LinAlgError**: Not square. (An inf or nan element does not raise without `k`, as in NumPy: the values are LAPACK's, nan for an inf, and a nan may give finite values.)
+* **ValueError**: With `k`: k not in 1..n, m < 1, tol not in (0, 1), a matrix that is not symmetric (eigh, eigvalsh), or the eigenvectors of a triangular matrix (eig).
+* **TypeError**: With `k`: k or m not an integer, or a complex matrix whose values are neither all real nor all imaginary.
+* **RuntimeError**: With `k`: an inf or nan in the matrix (a product is not finite), or no convergence to `tol` (the message says which remedy: a larger m or tol, or a scaled matrix).
 
 ## Examples
 

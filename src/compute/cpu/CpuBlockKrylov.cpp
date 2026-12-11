@@ -314,7 +314,8 @@ public:
 namespace cpu_detail {
 
 // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
-// |value| descending, each checked by a fresh product (see CpuSolver::eigvals_arnoldi).
+// |value| descending, each checked by a fresh product (see CpuSolver::eig_topk); k + 1 when a
+// pair +-i mu is cut by k.
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
@@ -403,6 +404,9 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     int restarts = 0;
     double first_worst = 0.0, progress = 0.0;
     for (;;) {
+        // Ctrl-C between steps: the projected problems and the basis updates are no parallel loop
+        // (an in-RAM matrix with a large k ran 45 s past Ctrl-C).
+        core::long_run_check_interrupt();
         {
             const double c3 = std::pow(static_cast<double>(bk.cols_), 3.0), n2 = static_cast<double>(n) * static_cast<double>(n);
             const uint64_t stride = c3 > n2 ? static_cast<uint64_t>(c3 / n2) : 1;
@@ -419,6 +423,17 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         size_t nitems = 0;
         int64_t values = 0;
         while (nitems < r.items.size() && values < kk) values += r.items[nitems++].pair ? 2 : 1;
+        // Values tied with the last one at the cut (equal magnitudes to rounding: +-l of a symmetric
+        // matrix) are wanted too, so the caller's order (ties positive first) picks which are kept;
+        // k = 1 returned -l for a symmetric +-l pair. Not near 0 (a null space ties in bulk).
+        if (nitems > 0 && nitems < r.items.size()) {
+            const double last = std::abs(r.items[nitems - 1].mu);
+            const double tie = 1e-12 * bk.scale_;
+            const double tiny = 64.0 * eps * static_cast<double>(n) * bk.scale_;
+            if (last > tiny)
+                while (nitems < r.items.size() && last - std::abs(r.items[nitems].mu) <= tie)
+                    values += r.items[nitems++].pair ? 2 : 1;
+        }
         // Converged: every wanted value's residual within half the threshold (the fresh check
         // below then passes it despite rounding in the products).
         const double rho = 64.0 * eps * std::sqrt(static_cast<double>(n)) * bk.scale_;
@@ -482,7 +497,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                         vectors->sign.push_back(sign);
                     }
                 };
-                for (size_t t = 0; t < nitems && static_cast<int64_t>(vals.size()) < kk; ++t) {
+                for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
                     const RitzItem& it = r.items[t];
                     if (!skew) {
                         vals.emplace_back(it.mu, 0.0);
@@ -490,7 +505,10 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     } else {
                         vals.emplace_back(0.0, it.mu);
                         vec(it.col, 1);
-                        if (it.pair && static_cast<int64_t>(vals.size()) < kk) {
+                        // Both members of a pair, also past k (k + 1 values): the caller orders
+                        // the values times its factor and keeps k, so which member of a pair cut
+                        // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
+                        if (it.pair) {
                             vals.emplace_back(0.0, -it.mu);
                             vec(it.col, -1);
                         }
@@ -504,19 +522,25 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             }
         }
         const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
+        // Near the ends of float64 (values about 1e-300) the products lose their digits: m and tol
+        // are not the remedy there ("increase m or tol" was the advice).
+        const std::string advice = bk.scale_ > 0.0 && (bk.scale_ < 1e-250 || bk.scale_ > 1e250)
+                                       ? "; the matrix's values are near the limits of float64 (largest |eigenvalue| about " +
+                                             tol_str(bk.scale_) + "): scale it first"
+                                       : "; increase m or tol";
         if (bk.cols_ >= n) {
             // The basis spans everything: the Ritz values are the eigenvalues, and their residuals
             // the rounding of the products. Not within the threshold: the products are not this
             // operator's (or too large to resolve).
             throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
-                                     " (the Krylov basis spans the whole space)");
+                                     " (the Krylov basis spans the whole space)" + advice);
         }
         Mat Z;
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
                 throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
                                          " (block Krylov-Schur, k=" + std::to_string(k) + ", m=" + std::to_string(mcap) +
-                                         "); increase m or tol");
+                                         ")" + advice);
             }
             bk.restart(r, need);
             const Eigen::Index p = static_cast<Eigen::Index>(bk.cols_);

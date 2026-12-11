@@ -65,7 +65,7 @@ eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `ei
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30) for one product per pass (from product counts on 4D Pauli-Jordan matrices: benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes (benchmarks/block_krylov_prototype.py). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
+* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30) for one product per pass (from product counts on 4D Pauli-Jordan matrices: benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes (benchmarks/block_krylov_prototype.py), max(2k + 1, 60) for Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
 * **tol** (*float*): The relative residual each eigenvalue w must reach for its unit Ritz vector x: symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1 the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`, an absolute floor (a matrix of norm below about 1e-5 is better scaled up first). Positive and finite. For symmetric and other normal `a`, the relative accuracy of each eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are rescaled by powers of two, exactly); below that the products themselves lose digits (subnormal numbers), and the solver raises rather than return them.
 
 ## Returns
@@ -76,7 +76,7 @@ eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `ei
 
 * **RuntimeError**: No convergence to `tol` (increase m or tol), a value that failed its residual check (unconverged values are never returned), or an inf or nan in `a`.
 * **ValueError**: Non-square `a`, k / m below 1, k above n, `tol` not positive and finite, or below float32's precision for float32 `a`.
-* **TypeError**: A complex matrix, or k / m not an integer.
+* **TypeError**: A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or k / m not an integer.
 
 ## Examples
 

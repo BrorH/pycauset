@@ -135,7 +135,8 @@ matrices, and `svd` gives exact zeros where LAPACK's dense route leaves ~1e-16).
 element-wise operations stream through larger-than-RAM matrices, and the eigen functions with
 `k` (`pc.eigh(M, k=10)`, `pc.eig`, `pc.eigvalsh`, `pc.eigvals`) find the `k` eigenpairs of
 largest magnitude of a file-backed matrix through matrix-vector products only: the matrix is
-never copied, only about 2k vectors of length n are kept. Every eigenpair (no `k`) needs the
+never copied; the solver keeps its Krylov basis (2m vectors of length n, m about 2k and at least
+30-64) and the n x k result. Every eigenpair (no `k`) needs the
 dense matrix in RAM; past it, use `k`.
 
 ## Troubleshooting & warnings
