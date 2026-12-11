@@ -24,17 +24,17 @@ title: PyCauset
 
 ## What PyCauset is
 
-A causal set is a discrete model of spacetime: a set of events and the order "x can influence
-y". Its physics is linear algebra on the causal matrix, the n x n matrix of that order: path
-counts are its powers, the propagators are its inverses and closures, the field theory lives in
-the spectrum of the Pauli-Jordan matrix built from it. The sets worth studying have hundreds of
-thousands to millions of elements, and at that size a dense matrix no longer fits in any
-computer's memory.
+PyCauset is a Python library for causal sets and the matrices that describe them. A causal set
+is a set of events ordered by "x can influence y", and most of what one computes about it (path
+counts, interval sizes, propagators, the Pauli-Jordan spectrum) is linear algebra on its n x n
+causal matrix.
 
-PyCauset is a general linear-algebra engine, written in C++ with NumPy's interface, built so
-those matrices do fit. You write `C @ C`, `pc.solve(A, b)` or `pc.eigvalsh(H)` as you would in
-NumPy, with NumPy's dtypes and results. Underneath, each matrix stores only what its structure
-needs, lives in RAM or in a file as its size requires, and computes only what is read.
+The library is a linear-algebra engine written in C++ with an interface that follows NumPy:
+`pc.matrix`, `C @ C`, `pc.solve(A, b)`, `pc.eigvalsh(H)`, with NumPy's dtypes and results. The
+difference is in how matrices are stored. A causal matrix is kept as bits in one triangle, a
+symmetric matrix as one triangle, a diagonal matrix as its diagonal. A matrix too large for RAM
+is kept in a file, and some results are computed only when you read them. The same code runs on
+a set of ten elements or of a million.
 
 ```python
 import pycauset as pc

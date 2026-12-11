@@ -2,9 +2,8 @@
 
 A causal set is a finite set of events with a partial order, "x precedes y", read as causality.
 Causal set theory proposes that spacetime is such a set at the smallest scales: the order gives
-the light cones, and counting gives volume. PyCauset was written to work with causal sets large
-enough to say something about the continuum, which means large matrices, and this guide shows
-how a causal set is made, stored and read.
+the light cones, and counting gives volume. This guide shows
+how PyCauset makes a causal set, stores it and reads it, at any size.
 
 ```python
 import pycauset as pc

@@ -13,12 +13,12 @@
 ## NumPy for causal sets
 
 [Causal set theory](https://en.wikipedia.org/wiki/Causal_sets) models spacetime as a discrete
-set of events ordered by causality. Its physics is linear algebra on the causal matrix of that
-order, and the sets worth studying have hundreds of thousands to millions of elements: far too
-many for a dense matrix in RAM.
+set of events ordered by causality. Most of what one computes about a causal set (path counts,
+interval sizes, propagators, the Pauli-Jordan spectrum) is linear algebra on its causal matrix.
 
-PyCauset is a general linear-algebra engine, written in C++ with NumPy's interface, built for
-those matrices. Four ideas carry it:
+PyCauset is a linear-algebra engine written in C++ with an interface that follows NumPy. It
+works the same on a set of ten elements or of a million; what changes with size is how the
+matrices are stored:
 
 - **Structure is the class.** A causal matrix is stored as bits, one per pair, in one triangle.
   Symmetric, triangular, diagonal, Hermitian and identity matrices store what they need and

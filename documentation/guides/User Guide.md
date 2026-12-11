@@ -6,8 +6,8 @@ is short and links to the guide that goes deeper. The code blocks run as one scr
 bottom.
 
 PyCauset is a linear-algebra engine written in C++ with NumPy's interface. It was built for
-causal set theory, where the central object is an n x n matrix with n in the hundreds of
-thousands or millions, and four design choices follow from that:
+causal set theory, where the central object is the n x n causal matrix and n ranges from a few
+elements to millions. Four design choices let the same code work across that range:
 
 1. **Structure is the class.** A matrix's Python class says what is stored. A causal matrix
    is a bit-packed strictly upper triangular matrix, not a dense array of zeros and ones.
