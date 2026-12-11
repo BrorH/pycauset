@@ -112,11 +112,13 @@ from ._internal.api.io import (
 from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.settings import (
     clear_io_traces,
+    get_bool_print,
     get_memory_pool,
     get_memory_reserve,
     get_memory_threshold,
     last_io_trace,
     set_backing_dir,
+    set_bool_print,
     set_io_trace,
     set_memory_pool,
     set_memory_reserve,
@@ -269,6 +271,8 @@ _extra_exports = [
     "get_memory_pool",
     "set_memory_reserve",
     "set_progress",
+    "set_bool_print",
+    "get_bool_print",
     "get_memory_reserve",
     "matrix",
     "vector",

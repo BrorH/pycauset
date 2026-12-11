@@ -14,7 +14,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - `pc.causet(C)`: a causal set from a causal matrix or a 2-D array of 0 / 1 (as `matrix=`). PyCauset uses the
   strict relation (x < y): set diagonal entries (x <= x) are dropped with a warning.
 - plotly is a dependency (it was the `plot` extra).
-- Booleans print as 1 / 0 (`print(c.C)`), a deliberate difference from NumPy.
+- Booleans print as 1 / 0 (`print(c.C)`), a deliberate difference from NumPy;
+  `pc.set_bool_print("blocks")` prints them as a grid of block characters (a heatmap in the
+  terminal), `pc.get_bool_print()` reads the setting.
 - Long calls stop on Ctrl-C (`KeyboardInterrupt`; only sprinkling did before), and calls running
   longer than 5 seconds show their progress and the time left on stderr (`pc.set_progress`).
 - `pc.set_memory_reserve` / `pc.get_memory_reserve`: RAM PyCauset leaves free for the rest of the

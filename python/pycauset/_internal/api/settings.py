@@ -323,6 +323,90 @@ def set_progress(enabled: bool) -> bool:
     return bool(native._set_progress(enabled))
 
 
+def set_bool_print(style: str = "digits", *, one: str | None = None, zero: str | None = None) -> dict:
+    """How bool matrices and vectors print: 1 / 0, or a grid of block characters.
+
+    `"digits"` (the default) prints 1 and 0 in NumPy's layout. `"blocks"` prints a grid with one
+    cell per element, a filled cell for 1 and a dot for 0, like a heat map in the terminal:
+    `print(c.C)` of a causal set shows the shape of its order at a glance. Each cell is two
+    characters wide by default, so cells come out about square in a terminal. Large objects are
+    summarised as usual (`np.set_printoptions`: the edge rows and columns, an ellipsis cell for
+    the hidden middle). The setting applies to `print` / `str` and `repr` of every bool object
+    (a causal set prints its matrix with it) until it is changed again. The block characters
+    need a terminal that shows Unicode (VS Code's, Windows Terminal, any Linux terminal).
+
+    Parameters
+    ----------
+    style : str
+        `"digits"` or `"blocks"`.
+    one : str or None
+        With `"blocks"`: the cell for a 1 (default `"██"`); any string, padded to the wider of
+        the two cells. Ignored with `"digits"`.
+    zero : str or None
+        With `"blocks"`: the cell for a 0 (default `"· "`).
+
+    Returns
+    -------
+    dict
+        The previous setting (`style`, `one`, `zero`): `pc.set_bool_print(**previous)` restores
+        it.
+
+    Raises
+    ------
+    ValueError
+        `style` is neither `"digits"` nor `"blocks"`.
+    TypeError
+        `one` or `zero` is not a string.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    previous = pc.set_bool_print("blocks")
+    print(pc.causet(12, seed=1).C)        # a grid of blocks and dots
+    pc.set_bool_print("blocks", one="#", zero=".")
+    pc.set_bool_print(**previous)          # back to 1 / 0
+
+    See Also
+    --------
+    get_bool_print : the current setting
+    plot_causal_matrix : the causal matrix as a heat map figure
+    """
+    from .. import formatting as _fmt
+
+    if style not in ("digits", "blocks"):
+        raise ValueError(f"set_bool_print: style must be 'digits' or 'blocks', got {style!r}")
+    for name, value in (("one", one), ("zero", zero)):
+        if value is not None and not isinstance(value, str):
+            raise TypeError(f"set_bool_print: {name} must be a string, got {type(value).__name__}")
+    previous = _fmt.bool_print()
+    default_one, default_zero = _fmt.BOOL_BLOCKS
+    _fmt.set_bool_print(style, default_one if one is None else one, default_zero if zero is None else zero)
+    return previous
+
+
+def get_bool_print() -> dict:
+    """The current print setting of bool objects (`set_bool_print`).
+
+    Returns
+    -------
+    dict
+        `{"style": "digits" or "blocks", "one": ..., "zero": ...}`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    assert pc.get_bool_print()["style"] in ("digits", "blocks")
+
+    See Also
+    --------
+    set_bool_print : change it
+    """
+    from .. import formatting as _fmt
+
+    return _fmt.bool_print()
+
 def set_memory_reserve(limit: int | None) -> int:
     """Set the memory reserve: RAM that PyCauset leaves free for the rest of the machine.
 

@@ -15203,3 +15203,34 @@ def test_pc_plot_draws_a_set_without_coordinates_in_layers():
     nodes = fig.data[1]
     assert list(nodes.y) == [0, 1, 2, 1] and list(nodes.x) == [0, -0.5, 0, 0.5]
     assert pc.plot(pc.causet(30, seed=1)).layout.yaxis.title.text == "t"
+
+
+def test_bool_objects_print_as_blocks_when_asked():
+    """pc.set_bool_print("blocks") (the maintainer, 2026-12-11): bool objects print as a grid of
+    cells, a filled cell for 1 and a dot for 0, like a heat map in the terminal; custom cells;
+    summarised with ellipsis cells; the previous setting returned and restorable."""
+    import pycauset as pc
+
+    import numpy as np
+    import pytest
+
+    C = pc.causal_matrix(np.triu(np.ones((3, 3), dtype=bool), 1))
+    previous = pc.set_bool_print("blocks")
+    try:
+        assert previous == {"style": "digits", "one": "██", "zero": "· "}
+        assert str(C) == "· ████\n· · ██\n· · ·"
+        assert repr(C).startswith("TriangularMatrix(shape=(3, 3), dtype=bool)\n")
+        c = pc.causet(C)
+        assert str(c) == repr(c) + "\n" + str(C)
+        pc.set_bool_print("blocks", one="#", zero=".")
+        assert str(C) == ".##\n..#\n..." and str(pc.vector(np.array([True, False]))) == "#."
+        big = str(pc.matrix(np.eye(3000, dtype=bool))).split("\n")
+        assert len(big) == 7 and big[3] == "⋮⋮⋮⋱⋮⋮⋮" and big[0] == "#..…..."
+        assert str(pc.matrix(np.eye(2))) == str(np.eye(2))  # other dtypes as before
+        with pytest.raises(ValueError, match="digits"):
+            pc.set_bool_print("heat")
+        with pytest.raises(TypeError, match="string"):
+            pc.set_bool_print("blocks", one=1)
+    finally:
+        pc.set_bool_print(**previous)
+    assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]" and pc.get_bool_print() == previous

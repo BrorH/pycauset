@@ -5122,3 +5122,6 @@ finds them without a change.
   coordinates drawn in layers; plotly required; the Causal Sets guide (the convention, a set
   without a spacetime, a 12-point worked example with results and a Hasse picture,
   tools/make_gallery.py). Gates: engine, lazy 0, atlas, ruff, stub, mkdocs.
+- `pc.set_bool_print("blocks")` (VERIFY 459): bool objects print as a grid of block cells, a
+  heat map in the terminal (the maintainer's request); a `.venv` made for the maintainer's own
+  use in VS Code (the repo's python/ on its path, numpy 2.5.5; the engine suite passes in it).

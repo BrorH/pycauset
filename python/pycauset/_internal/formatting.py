@@ -10,7 +10,9 @@ with a thin selector matrix (two thin products, Lazy Evaluation), as reading an 
 would compute the whole product.
 
 One deliberate difference: bool values print as 1 and 0, not True and False (the maintainer's
-choice: causal matrices read as 0 / 1 matrices; Differences from NumPy).
+choice: causal matrices read as 0 / 1 matrices; Differences from NumPy). `pc.set_bool_print`
+switches bool objects to a grid of block characters instead (`blocks`: one cell per element,
+like a heat map in the terminal).
 """
 from __future__ import annotations
 
@@ -19,6 +21,11 @@ from typing import Any
 _np: Any | None = None
 
 # NumPy dtypes that show PyCauset's half-precision complex values.
+# How bool objects print (pycauset.set_bool_print): "digits" (1 / 0 in NumPy's layout) or
+# "blocks" (a grid of the two cell strings).
+_BOOL_PRINT = {"style": "digits", "one": "\u2588\u2588", "zero": "\u00b7 "}
+BOOL_BLOCKS = ("\u2588\u2588", "\u00b7 ")  # the default cells: a full block, a middle dot
+
 _DISPLAY_DTYPE = {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}
 
 
@@ -70,9 +77,45 @@ def _shown_values(x: Any) -> tuple[Any, bool]:
     return np.array([[x[i, j] for j in cols] for i in rows], dtype=dt), True
 
 
+def bool_print() -> dict:
+    return dict(_BOOL_PRINT)
+
+
+def set_bool_print(style: str, one: str, zero: str) -> None:
+    _BOOL_PRINT.update(style=style, one=one, zero=zero)
+
+
+def _blocks(values: Any, shape: tuple, summarised: bool) -> str:
+    """The bool values as a grid: `one` / `zero` per element, a row per line, no brackets. A
+    summarised axis has a stand-in for its hidden middle (`_picks`): an ellipsis cell."""
+    np = _np
+    edge = int(np.get_printoptions()["edgeitems"])
+    one, zero = _BOOL_PRINT["one"], _BOOL_PRINT["zero"]
+    width = max(len(one), len(zero), 1)
+    rows = values.reshape(1, -1) if values.ndim == 1 else values
+    shape2 = (1, shape[0]) if len(shape) == 1 else shape
+    mid_row = edge if summarised and shape2[0] > 2 * edge else -1
+    mid_col = edge if summarised and shape2[1] > 2 * edge else -1
+    lines = []
+    for i, row in enumerate(rows):
+        cells = []
+        for j, v in enumerate(row):
+            if i == mid_row:
+                cell = "\u22f1" if j == mid_col else "\u22ee"
+            elif j == mid_col:
+                cell = "\u2026"
+            else:
+                cell = one if v else zero
+            cells.append(cell.ljust(width))
+        lines.append("".join(cells).rstrip())
+    return "\n".join(lines)
+
+
 def _formatted(x: Any, separator: str, prefix: str) -> str:
     np = _np
     values, summarised = _shown_values(x)
+    if values.dtype == bool and _BOOL_PRINT["style"] == "blocks":
+        return _blocks(values, tuple(int(s) for s in x.shape), summarised)
     if values.dtype == bool:
         values = values.astype(np.uint8)
     opts = {"threshold": values.size - 1} if summarised else {}
@@ -89,6 +132,9 @@ def array_repr(x: Any) -> str:
     """NumPy's array repr with the class: DenseVector([1., 2.], dtype=float32)."""
     name = type(x).__name__
     body = _formatted(x, ", ", name + "(")
+    if str(x.dtype) == "bool" and _BOOL_PRINT["style"] == "blocks":
+        shape = tuple(int(s) for s in x.shape)
+        return f"{name}(shape={shape}, dtype=bool)\n{body}"
     return f"{name}({body}, dtype={x.dtype})"
 
 

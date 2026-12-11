@@ -133,4 +133,36 @@ elements below the diagonal are never in the past of anything above it.*
 
 The default cap is 2,000 points; above that it subsets with a warning.
 
+### In the terminal
+
+`pc.set_bool_print("blocks")` makes every bool matrix and vector print as a grid, a filled
+cell for 1 and a dot for 0: the same picture as the heatmap, as text, in `print` and in an
+interactive session. It stays on until you change it; `pc.set_bool_print("digits")` (the
+default) goes back to 1 / 0, and `one=` / `zero=` choose your own cells.
+
+```python
+previous = pc.set_bool_print("blocks")
+print(pc.causet(12, seed=1).C)
+pc.set_bool_print(**previous)
+```
+
+```
+· · ████· ██████████████
+· · · ██· · ██· ████████
+· · · · · · ██· ████████
+· · · · · · ██· ████████
+· · · · · ██· ██· ██████
+· · · · · · · ██· ██████
+· · · · · · · · · ██████
+· · · · · · · · · · ████
+· · · · · · · · · · · ██
+· · · · · · · · · · ████
+· · · · · · · · · · · ██
+· · · · · · · · · · · ·
+```
+
+A large matrix is summarised as NumPy summarises (`np.set_printoptions`): its edge rows and
+columns, with ellipsis cells for the middle. The block characters need a terminal that shows
+Unicode (VS Code's, Windows Terminal, any Linux terminal); `one="#", zero="."` is plain ASCII.
+
 See [[docs/pycauset.vis/index.md|pycauset.vis]] for the exact signatures.
