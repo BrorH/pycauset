@@ -975,6 +975,18 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("m"),
         py::arg("tol") = 1e-6);
 
+    // eigh / eigvalsh / eig / eigvals with k (the Python layer): (values, vectors or None).
+    m.def(
+        "_eig_topk",
+        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol, bool vectors, bool hermitian) {
+            auto wv = without_gil({a.get()}, [&] { return pycauset::eig_topk(*a, k, m, tol, vectors, hermitian); });
+            py::object v = py::none();
+            if (wv.second) v = py::cast(std::shared_ptr<MatrixBase>(wv.second.release()));
+            return py::make_tuple(std::shared_ptr<VectorBase>(wv.first.release()), v);
+        },
+        py::arg("a").none(false), py::arg("k"), py::arg("m"), py::arg("tol"), py::arg("vectors"), py::arg("hermitian"),
+        "Internal: the k eigenpairs of largest magnitude (eigh / eig with k).");
+
     m.def(
         "eigvals_skew",
         [](std::shared_ptr<MatrixBase> a, int k) {

@@ -38,7 +38,7 @@ void format_seconds(double s, char* out, size_t n) {
 //   pycauset eigenvalues          [########------------]  41%  12 s spent, ~17 s left
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
 constexpr int kBarWidth = 20;
-constexpr int kLineWidth = 86;
+constexpr int kLineWidth = 100;
 std::atomic<int64_t> g_last_draw_ns{0};
 
 void python_progress(const char* name, double fraction, double elapsed, double remaining, bool done) {
@@ -67,7 +67,7 @@ void python_progress(const char* name, double fraction, double elapsed, double r
             format_seconds(remaining, r, sizeof r);
             std::snprintf(left, sizeof left, ", ~%s left", r);
         }
-        std::snprintf(line, sizeof line, "\rpycauset %-22.22s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
+        std::snprintf(line, sizeof line, "\rpycauset %-24.24s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;

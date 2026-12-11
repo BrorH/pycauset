@@ -4,6 +4,7 @@
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <Eigen/Dense>
@@ -121,8 +122,8 @@ struct Ritz {
 
 class BlockKrylov {
 public:
-    BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap)
-        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap) {}
+    BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
+        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width).
     Mat apply(const Mat& Q, uint64_t width) {
@@ -137,7 +138,7 @@ public:
             for (Eigen::Index j = 0; j < c; ++j) {
                 const double v = y[i * width + j];
                 if (!std::isfinite(v))
-                    throw std::runtime_error("eigvals_arnoldi: a matrix-vector product is not finite (inf or nan in the matrix)");
+                    throw std::runtime_error(op_ + ": a matrix-vector product is not finite (inf or nan in the matrix)");
                 Y(static_cast<Eigen::Index>(i), j) = v;
             }
         return Y;
@@ -200,7 +201,7 @@ public:
         if (!skew_) {
             const Mat Hs = 0.5 * (H_.topLeftCorner(c, c) + H_.topLeftCorner(c, c).transpose());
             Eigen::SelfAdjointEigenSolver<Mat> es(Hs);
-            if (es.info() != Eigen::Success) throw std::runtime_error("eigvals_arnoldi: the projected eigenproblem failed");
+            if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
             std::vector<Eigen::Index> idx(static_cast<size_t>(c));
             for (Eigen::Index j = 0; j < c; ++j) idx[static_cast<size_t>(j)] = j;
             const Eigen::VectorXd th = es.eigenvalues();
@@ -219,7 +220,7 @@ public:
         const Mat Hk = 0.5 * (H_.topLeftCorner(c, c) - H_.topLeftCorner(c, c).transpose());
         const Eigen::MatrixXcd G = std::complex<double>(0.0, -1.0) * Hk.cast<std::complex<double>>();
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> es(G);
-        if (es.info() != Eigen::Success) throw std::runtime_error("eigvals_arnoldi: the projected eigenproblem failed");
+        if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
         const Eigen::VectorXd mu = es.eigenvalues();
         const double top = c ? std::max(std::abs(mu(0)), std::abs(mu(c - 1))) : 0.0;
         const double tiny = 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(c) * top;
@@ -305,6 +306,7 @@ public:
     uint64_t last_ = 0;  // the first column of the newest block (its residual is the next block)
     uint64_t passes_ = 0;
     double scale_ = 0.0;  // |largest Ritz value| so far (the norm of A, for a normal A)
+    std::string op_;      // the caller's name, for messages (eigvals_arnoldi, eigh, ...)
 };
 
 }  // namespace
@@ -320,13 +322,15 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
-std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol) {
+std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+                                                     BlockVectors* vectors, const char* op_name) {
+    const std::string op(op_name);
     constexpr int kMaxRestarts = 1000;
     const uint64_t n = a.rows();
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
     const uint64_t mcap = block_krylov_subspace(a, k, m);
-    BlockKrylov bk(a, skew, w, mcap);
+    BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const double eps23 = std::pow(eps, 2.0 / 3.0);
 
@@ -346,12 +350,24 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             for (uint64_t j = 0; j < n; ++j)
                 if (row[j] != 0.0) { col = j; break; }
         }
-        if (col == n) return std::vector<std::complex<double>>(static_cast<size_t>(k));
+        if (col == n) {
+            // The zero matrix: every vector is an eigenvector (of 0); the first k unit vectors.
+            if (vectors) {
+                vectors->n = n;
+                vectors->X.assign(n * static_cast<uint64_t>(k), 0.0);
+                for (int t = 0; t < k; ++t) {
+                    vectors->X[static_cast<uint64_t>(t) * n + static_cast<uint64_t>(t)] = 1.0;
+                    vectors->col.push_back(t);
+                    vectors->sign.push_back(0);
+                }
+            }
+            return std::vector<std::complex<double>>(static_cast<size_t>(k));
+        }
         S(static_cast<Eigen::Index>(col), 0) += 1.0;
         Q = bk.orth(S, S.cols());
         AQ = bk.apply(Q, w);
         if ((AQ.array() == 0.0).all())
-            throw std::runtime_error("eigvals_arnoldi: the starting block's product is zero for a nonzero matrix");
+            throw std::runtime_error(op + ": the starting block's product is zero for a nonzero matrix");
     }
     bk.append(Q, AQ);
 
@@ -369,9 +385,9 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                                       static_cast<Eigen::Index>(n));
             Qn = bk.orth(std::move(R), room);
         }
-        if (Qn.cols() == 0) throw std::runtime_error("eigvals_arnoldi: no direction left to expand the basis");
+        if (Qn.cols() == 0) throw std::runtime_error(op + ": no direction left to expand the basis");
         if (bk.cols_ + static_cast<uint64_t>(Qn.cols()) > mcap && values < kk)
-            throw std::runtime_error("eigvals_arnoldi: m is too small for k (increase m)");
+            throw std::runtime_error(op + ": m is too small for k (increase m)");
         bk.last_ = bk.cols_;
         const Mat AQn = bk.apply(Qn, w);
         bk.append(Qn, AQn);
@@ -385,6 +401,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // convergence.
     uint64_t since_ritz = 0;
     int restarts = 0;
+    double first_worst = 0.0, progress = 0.0;
     for (;;) {
         {
             const double c3 = std::pow(static_cast<double>(bk.cols_), 3.0), n2 = static_cast<double>(n) * static_cast<double>(n);
@@ -418,7 +435,21 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             const Mat AX = par_mul(bk.W_.leftCols(c), r.Yr.leftCols(need));
             const std::vector<double> res = bk.residuals(r, nitems, X, AX);
             done = true;
-            for (size_t t = 0; t < nitems; ++t) done = done && res[t] <= 0.5 * threshold(r.items[t].mu);
+            double worst = 0.0;  // the slowest wanted value's residual over its target (<= 1: converged)
+            for (size_t t = 0; t < nitems; ++t) {
+                const double target = 0.5 * threshold(r.items[t].mu);
+                done = done && res[t] <= target;
+                worst = std::max(worst, res[t] / target);
+            }
+            // The progress line: residuals fall about geometrically with the passes, so the share
+            // of the way (in log) from the first worst ratio to 1 (never backwards).
+            if (worst > 0.0 && std::isfinite(worst)) {
+                if (first_worst == 0.0) first_worst = std::max(worst, 1.0 + 1e-9);
+                if (first_worst > 1.0 && worst < first_worst) {
+                    progress = std::max(progress, std::log(first_worst / worst) / std::log(first_worst));
+                    core::report_progress(progress);
+                }
+            }
             if (done) {
                 // The independent check: the Ritz vectors multiplied afresh (up to 16 a pass where
                 // the block product takes one pass), each value's residual within the threshold.
@@ -434,9 +465,9 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     if (!(chk[t] <= threshold(r.items[t].mu))) {
                         char msg[480];
                         std::snprintf(msg, sizeof msg,
-                                      "eigvals_arnoldi: the eigenvalue %s%.17g failed its residual check "
+                                      "%s: the eigenvalue %s%.17g failed its residual check "
                                       "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
-                                      skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
+                                      op.c_str(), skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
                                       a.get_data_type() == DataType::FLOAT32
                                           ? "; float32 input is multiplied in single precision (its residuals stop "
                                             "near 1e-7 of the largest value): a larger tol, or the input as float64"
@@ -445,13 +476,29 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     }
                 }
                 std::vector<std::complex<double>> vals;
+                auto vec = [&](Eigen::Index c, int sign) {
+                    if (vectors) {
+                        vectors->col.push_back(c);
+                        vectors->sign.push_back(sign);
+                    }
+                };
                 for (size_t t = 0; t < nitems && static_cast<int64_t>(vals.size()) < kk; ++t) {
                     const RitzItem& it = r.items[t];
-                    if (!skew) vals.emplace_back(it.mu, 0.0);
-                    else {
+                    if (!skew) {
+                        vals.emplace_back(it.mu, 0.0);
+                        vec(it.col, 0);
+                    } else {
                         vals.emplace_back(0.0, it.mu);
-                        if (it.pair && static_cast<int64_t>(vals.size()) < kk) vals.emplace_back(0.0, -it.mu);
+                        vec(it.col, 1);
+                        if (it.pair && static_cast<int64_t>(vals.size()) < kk) {
+                            vals.emplace_back(0.0, -it.mu);
+                            vec(it.col, -1);
+                        }
                     }
+                }
+                if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
+                    vectors->n = n;
+                    vectors->X.assign(X.data(), X.data() + X.size());
                 }
                 return vals;
             }
@@ -461,13 +508,13 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             // The basis spans everything: the Ritz values are the eigenvalues, and their residuals
             // the rounding of the products. Not within the threshold: the products are not this
             // operator's (or too large to resolve).
-            throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
+            throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
                                      " (the Krylov basis spans the whole space)");
         }
         Mat Z;
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
-                throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
+                throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
                                          " (block Krylov-Schur, k=" + std::to_string(k) + ", m=" + std::to_string(mcap) +
                                          "); increase m or tol");
             }

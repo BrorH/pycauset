@@ -15234,3 +15234,114 @@ def test_bool_objects_print_as_blocks_when_asked():
     finally:
         pc.set_bool_print(**previous)
     assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]" and pc.get_bool_print() == previous
+
+
+def _topk_reference(A, k, hermitian):
+    w = np.linalg.eigvalsh(A) if hermitian else np.linalg.eigvals(A)
+    return w[np.lexsort((-w.real, -np.abs(w)))][:k]  # |w| descending, ties the larger first
+
+
+def _assert_eigenpairs(A, w, V, k, tol=1e-6):
+    w, V = np.asarray(w), np.asarray(V)
+    assert w.shape == (k,) and V.shape == (A.shape[0], k)
+    np.testing.assert_allclose(np.linalg.norm(V, axis=0), 1.0, atol=1e-12)
+    for j in range(k):
+        r = np.linalg.norm(A @ V[:, j] - w[j] * V[:, j])
+        assert r <= 2 * tol * max(abs(w[j]), 1e-12), (j, r, w[j])
+
+
+def test_top_k_eigenvectors_with_k():
+    """The maintainer (2026-12-11): the top-k eigenvectors in R1, out of core as the top-k
+    eigenvalues. pc.eigh / pc.eig with k return the k eigenpairs of largest magnitude from the
+    block solver (symmetric, antisymmetric, the Pauli-Jordan iD) or Arnoldi (general real); the
+    small-matrix dense route and the diagonal rule give vectors too; eigvalsh / eigvals with k the
+    values (the same ones)."""
+    rng = np.random.default_rng(11)
+    n = 400
+    S = rng.standard_normal((n, n))
+    S = S + S.T
+    w, V = pc.eigh(pc.matrix(S), k=6)
+    assert w.dtype == "float64" and V.dtype == "float64"
+    np.testing.assert_allclose(np.asarray(w), _topk_reference(S, 6, True), rtol=1e-6)
+    _assert_eigenpairs(S, w, V, 6)
+    np.testing.assert_array_equal(np.asarray(pc.eigvalsh(pc.matrix(S), k=6)), np.asarray(w))
+    K = rng.standard_normal((n, n))
+    K = K - K.T
+    w, V = pc.eig(pc.matrix(K), k=6)
+    assert w.dtype == "complex_float64" and V.dtype == "complex_float64"
+    _assert_eigenpairs(K, w, V, 6)
+    Vn = np.asarray(V)
+    np.testing.assert_allclose(Vn[:, 1], Vn[:, 0].conj())  # +i mu, then -i mu: conjugate vectors
+    G = rng.standard_normal((n, n))
+    w, V = pc.eig(pc.matrix(G), k=5)
+    np.testing.assert_allclose(np.sort(np.abs(np.asarray(w))), np.sort(np.abs(_topk_reference(G, 5, False))), rtol=1e-5)
+    _assert_eigenpairs(G, w, V, 5)
+    for M, f in ((S[:12, :12], pc.eigh), (K[:13, :13], pc.eig), (G[:9, :9], pc.eig)):  # the dense route
+        w, V = f(pc.matrix(M), k=4)
+        _assert_eigenpairs(M, w, V, 4, tol=1e-12)
+    w, V = pc.eig(pc.diag(pc.vector(np.array([3.0, -5.0, 1.0, 4.0]))), k=2)
+    np.testing.assert_array_equal(np.asarray(w), [-5, 4])
+    np.testing.assert_array_equal(np.asarray(V).real, [[0, 0], [1, 0], [0, 0], [0, 1]])
+
+
+def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
+    """eigh(iD, k): real values, complex unit eigenvectors, the same values as eigvalsh(iD, k), the
+    causal matrix in a file (it is read through products only)."""
+    previous = pc.get_memory_threshold()
+    pc.set_memory_threshold(1 << 16)
+    try:
+        c = pc.causet(2000, seed=5)
+        assert c.C.is_file_backed() if hasattr(c.C, "is_file_backed") else True
+        iD = pc.pauli_jordan(c)
+        w, V = pc.eigh(iD, k=8)
+    finally:
+        pc.set_memory_threshold(previous)
+    A = np.asarray(iD)
+    assert w.dtype == "float64" and V.dtype == "complex_float64"
+    # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)
+    np.testing.assert_allclose(np.sort(np.asarray(w)), np.sort(_topk_reference(A, 8, True)), rtol=1e-6)
+    _assert_eigenpairs(A, w, V, 8)
+    np.testing.assert_array_equal(np.asarray(pc.eigvalsh(iD, k=8)), np.asarray(w))
+    Vn = np.asarray(V)
+    np.testing.assert_allclose(Vn.conj().T @ Vn, np.eye(8), atol=1e-10)
+    assert np.asarray(w)[0] > 0 and np.asarray(w)[1] == -np.asarray(w)[0]  # ties: positive first
+
+
+def test_top_k_eigen_arguments_are_checked():
+    rng = np.random.default_rng(3)
+    G = pc.matrix(rng.standard_normal((50, 50)))
+    S = pc.matrix(np.eye(50) + 0.0)
+    with pytest.raises(ValueError, match="not exactly symmetric"):
+        pc.eigh(G, k=3)
+    with pytest.raises(ValueError, match="triangular"):
+        pc.eig(pc.causet(60, seed=1).C, k=3)
+    with pytest.raises(TypeError, match="complex"):
+        pc.eigh(pc.matrix(np.eye(50) * (1 + 1j)), k=3)
+    with pytest.raises(TypeError, match="pass k"):
+        pc.eigh(S, tol=1e-8)
+    with pytest.raises(ValueError, match="exceeds"):
+        pc.eigvalsh(S, k=51)
+    with pytest.raises(ValueError, match="positive"):
+        pc.eig(G, k=0)
+    with pytest.raises(TypeError, match="integer"):
+        pc.eig(G, k=2.0)
+
+
+def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
+    """The block solver's passes are many loops: each drew the bar from 0 to 100% (64%, 99%, 19%,
+    ...). Its convergence now draws it (core::OwnProgress): the fraction never decreases."""
+    import re
+
+    native = pc._native
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        iD = pc.pauli_jordan(pc.causet(40000, seed=2))
+        capsys.readouterr()
+        pc.eigh(iD, k=10)
+        err = capsys.readouterr().err
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+    shares = [int(p) for p in re.findall(r"pycauset eigenvalues and vectors \[[#-]+\]\s+(\d+)%", err)]
+    assert shares == sorted(shares), shares

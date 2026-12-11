@@ -67,6 +67,24 @@ bool in_watched_operation();
 // notice then says only that the operation stops.
 void begin_blocking_step(double seconds, bool checks_ctrl_c = false);
 
+// An operation whose overall progress its own algorithm knows (an iterative solver: its passes
+// are many loops, each of which would draw the bar from 0 to 100%). While one lives on the
+// operation's thread, the loops inside no longer set the line's fraction; report_progress does
+// (< 0, the start: unknown, the line shows the time spent alone). No effect outside an
+// operation, or inside another OwnProgress.
+class OwnProgress {
+public:
+    OwnProgress() noexcept;
+    ~OwnProgress();
+    OwnProgress(const OwnProgress&) = delete;
+    OwnProgress& operator=(const OwnProgress&) = delete;
+
+private:
+    bool active_ = false;
+};
+// The overall fraction done, in [0, 1), of the operation an OwnProgress on this thread holds.
+void report_progress(double fraction);
+
 // ParallelFor's calling thread, after one of its chunks, at time `now`: `done` of `total` items
 // finished, the loop started at `started`. Throws pycauset::interrupted after Ctrl-C. Outside an
 // operation: rate-limited, polls and reports itself; `reported` is the loop's own flag.

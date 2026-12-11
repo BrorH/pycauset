@@ -5125,3 +5125,12 @@ finds them without a change.
 - `pc.set_bool_print("blocks")` (VERIFY 459): bool objects print as a grid of block cells, a
   heat map in the terminal (the maintainer's request); a `.venv` made for the maintainer's own
   use in VS Code (the repo's python/ on its path, numpy 2.5.5; the engine suite passes in it).
+- **Top-k eigenvectors** (the maintainer pulled them into R1, VERIFY 460; the session flagged the
+  scope addition): `pc.eigh / eig / eigvalsh / eigvals` with `k`, out of core, one engine path
+  with eigvals_arnoldi (CpuSolver::eig_topk). The block solver already had the vectors (its
+  fresh residual check multiplies them); returning them costs nothing (n = 300,000, k = 10: 75 s
+  -> 78 s). The progress bar of iterative solves fixed (core::OwnProgress). Literature check
+  for the maintainer: full spectra are used at small n (spectral geometry, the iD spectrum's
+  knee); at large n the field truncates to the largest eigenmodes (Sorkin-Yazdi entanglement
+  entropy), whose count grows like sqrt(N) in 2D: k in the thousands at N = 10^6 needs the
+  basis out of RAM (R2). Gates, VS 18 compile.

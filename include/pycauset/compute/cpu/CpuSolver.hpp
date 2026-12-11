@@ -80,6 +80,13 @@ public:
 
     // skew: `a` is exactly antisymmetric (out complex128); out float64: exactly symmetric.
     void eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew = false);
+    // Which solver a top-k problem takes (decided exactly by the caller): the block solver for
+    // symmetric and antisymmetric input, Arnoldi for the rest.
+    enum class TopkKind { General, Symmetric, Antisymmetric };
+    // The k eigenvalues of largest magnitude (times `factor`) and, with `vectors` (a new n x k
+    // float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).
+    void eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
+                  TopkKind kind, std::complex<double> factor, const char* op);
     void eigvals_skew(const MatrixBase& a, VectorBase& out, int k);
     void eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k);
 };

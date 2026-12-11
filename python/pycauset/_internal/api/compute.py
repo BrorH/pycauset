@@ -1219,7 +1219,7 @@ def cond(a: Any, p: Any = None) -> float:
     return _ops.cond(a, deps=_OPS_DEPS, p=p)
 
 
-def eigh(a: Any) -> tuple[Any, Any]:
+def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
     """The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
@@ -1227,16 +1227,39 @@ def eigh(a: Any) -> tuple[Any, Any]:
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes.
 
+    **Top-k (`k`).** `pc.eigh(a, k=10)` returns only the 10 eigenpairs of largest magnitude, by
+    a block Krylov solver that reads `a` through matrix-vector products only: `a` is never
+    copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
+    operator `pc.pauli_jordan(c)` over the causal bits). Its memory is about 2k vectors of
+    length n plus the n x k result (n = 10^6, k = 10: about 0.5 GB). Order: descending
+    magnitude, ties positive first. Accepted: a real matrix that is exactly symmetric, and the
+    Pauli-Jordan matrix iD = i times a real antisymmetric one (complex eigenvectors). The
+    values are float64, the vectors float64 (real input) or complex128 (iD). An eigenvector's
+    error is about its residual divided by the gap to the nearest other eigenvalue; within a
+    repeated eigenvalue any orthonormal basis of its eigenspace is returned. Without `k` the
+    whole matrix must fit in RAM (n = 40,000 complex: about 13 GB for the values, two to three
+    times that with vectors).
+
     Parameters
     ----------
     a : matrix or array-like
         Square.
+    k : int or None
+        None (the default): every eigenvalue, by the dense solver above. An integer: only the
+        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+    m : int or None
+        With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
+        `m` can converge in fewer passes and needs more memory.
+    tol : float or None
+        With `k`: the residual tolerance (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
     Returns
     -------
     tuple
         `(w, v)`: `w` the real eigenvalues, ascending (float32 or float64); `v` a matrix whose
-        columns are the orthonormal eigenvectors, in the LAPACK dtype.
+        columns are the orthonormal eigenvectors, in the LAPACK dtype. With `k`: `w` the k
+        values by descending magnitude, `v` n x k.
 
     Raises
     ------
@@ -1250,31 +1273,45 @@ def eigh(a: Any) -> tuple[Any, Any]:
     w, v = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))
     assert list(w) == [1.0, 3.0]
 
+    iD = pc.pauli_jordan(pc.causet(2000, seed=1))
+    w, v = pc.eigh(iD, k=4)            # the 4 largest |eigenvalues| and their eigenvectors
+
     See Also
     --------
     eigvalsh : the eigenvalues only
     eig : general matrices
     """
-    return _ops.eigh(a, deps=_OPS_DEPS)
+    return _ops.eigh(a, k, m, tol, deps=_OPS_DEPS)
 
 
-def eigvalsh(a: Any) -> Any:
+def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
     """The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
-    `?heevd`. The result is kept with the matrix (a derived value) until it changes.
+    `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
+    the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
+    vectors.
 
     Parameters
     ----------
     a : matrix or array-like
         Square.
+    k : int or None
+        None (the default): every eigenvalue, by the dense solver above. An integer: only the
+        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+    m : int or None
+        With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
+        `m` can converge in fewer passes and needs more memory.
+    tol : float or None
+        With `k`: the residual tolerance (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
     Returns
     -------
     DenseVector
-        Real, ascending (float32 or float64).
+        Real, ascending (float32 or float64). With `k`: float64, by descending magnitude.
 
     Raises
     ------
@@ -1287,13 +1324,14 @@ def eigvalsh(a: Any) -> Any:
     import pycauset as pc
 
     assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))) == [1.0, 3.0]
+    assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]), k=1)) == [3.0]
 
     See Also
     --------
     eigh : with the eigenvectors
     eig : general matrices
     """
-    return _ops.eigvalsh(a, deps=_OPS_DEPS)
+    return _ops.eigvalsh(a, k, m, tol, deps=_OPS_DEPS)
 
 
 def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:
@@ -1502,7 +1540,7 @@ def pinv(a: Any) -> Any:
     return _ops.pinv(a, deps=_OPS_DEPS)
 
 
-def eig(a: Any) -> tuple[Any, Any]:
+def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
@@ -1515,16 +1553,35 @@ def eig(a: Any) -> tuple[Any, Any]:
     complex-conjugate eigenvector columns, as NumPy. For symmetric or Hermitian input `eigh` is
     faster and exact in structure. The result is kept with the matrix (a derived value) until it changes.
 
+    **Top-k (`k`).** `pc.eig(a, k=10)` returns only the 10 eigenpairs of largest magnitude,
+    through matrix-vector products only: `a` is never copied, so it can be larger than RAM (a
+    file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
+    input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
+    matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
+    part, then the larger imaginary part; values and vectors complex128. For a non-normal
+    matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
+    its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`).
+
     Parameters
     ----------
     a : matrix or array-like
         Square.
+    k : int or None
+        None (the default): every eigenvalue, by the dense solver above. An integer: only the
+        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+    m : int or None
+        With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
+        `m` can converge in fewer passes and needs more memory.
+    tol : float or None
+        With `k`: the residual tolerance (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
     Returns
     -------
     tuple
         `(w, v)`: `w` the complex eigenvalues (complex64 or complex128) in LAPACK's order, `v` a
-        complex matrix whose columns are the normalised right eigenvectors.
+        complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by
+        descending magnitude, `v` n x k (complex128).
 
     Raises
     ------
@@ -1545,10 +1602,10 @@ def eig(a: Any) -> tuple[Any, Any]:
     eigvals : the eigenvalues only
     eigh : symmetric / Hermitian
     """
-    return _ops.eig(a, deps=_OPS_DEPS)
+    return _ops.eig(a, k, m, tol, deps=_OPS_DEPS)
 
 
-def eigvals(a: Any) -> Any:
+def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
     Every dtype, structure and view, computed in NumPy's result dtype: integers and bool in
@@ -1558,18 +1615,30 @@ def eigvals(a: Any) -> Any:
     single precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
     float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
     there, 4e-6 here). For those digits convert first: `pc.eigvals(a.astype("float64"))`
-    (`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`.
+    (`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`. With
+    `k`, the k of largest magnitude only, out of core: as `eig` with `k` (see there), without
+    the vectors.
 
     Parameters
     ----------
     a : matrix or array-like
         Square.
+    k : int or None
+        None (the default): every eigenvalue, by the dense solver above. An integer: only the
+        `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+    m : int or None
+        With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
+        `m` can converge in fewer passes and needs more memory.
+    tol : float or None
+        With `k`: the residual tolerance (None: 1e-6): every returned pair has
+        ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
     Returns
     -------
     DenseVector
         Complex (complex64 or complex128), in LAPACK's order (a triangular, diagonal or identity
-        matrix: the diagonal's order; NumPy promises no order either).
+        matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by
+        descending magnitude.
 
     Raises
     ------
@@ -1588,7 +1657,7 @@ def eigvals(a: Any) -> Any:
     eig : with the eigenvectors
     eigvalsh : symmetric / Hermitian
     """
-    return _ops.eigvals(a, deps=_OPS_DEPS)
+    return _ops.eigvals(a, k, m, tol, deps=_OPS_DEPS)
 
 
 def eigvals_skew(a: Any, k: int) -> Any:

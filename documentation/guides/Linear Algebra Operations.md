@@ -132,9 +132,11 @@ buffer, so they need it to fit in RAM, also when it is file-backed (a `DiagonalM
 `IdentityMatrix` is answered from its diagonal: no work buffer, LAPACK's values on that
 diagonal; `cholesky`, `lu`, `qr` and `eig`'s eigenvectors come back as diagonal or identity
 matrices, and `svd` gives exact zeros where LAPACK's dense route leaves ~1e-16). Matrix products and
-element-wise operations stream through larger-than-RAM matrices, and
-[[docs/functions/pycauset.eigvals_arnoldi.md|eigvals_arnoldi]] finds the largest eigenvalues
-of a file-backed matrix through matrix-vector products only.
+element-wise operations stream through larger-than-RAM matrices, and the eigen functions with
+`k` (`pc.eigh(M, k=10)`, `pc.eig`, `pc.eigvalsh`, `pc.eigvals`) find the `k` eigenpairs of
+largest magnitude of a file-backed matrix through matrix-vector products only: the matrix is
+never copied, only about 2k vectors of length n are kept. Every eigenpair (no `k`) needs the
+dense matrix in RAM; past it, use `k`.
 
 ## Troubleshooting & warnings
 

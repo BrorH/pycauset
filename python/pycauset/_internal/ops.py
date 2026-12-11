@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import numbers
 import operator
 from typing import Any
 
@@ -304,27 +305,70 @@ def _refuse_block(*operands: Any) -> None:
 # compute/cpu/CpuLinalg.cpp) for every dtype, structure and view, in NumPy's LAPACK dtype;
 # no NumPy fallback. eigh/eigvalsh/cholesky read the lower triangle, as NumPy does.
 
+def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, name: str, deps: OpsDeps) -> Any:
+    """The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k): the
+    iterative solvers of eigvals_arnoldi, through matrix-vector products only (native eig_topk,
+    math/Decompositions.cpp)."""
+    k_given = k
+    k = _eigen_count(k)
+    a = _linalg_matrix(a, deps=deps)
+    if k < 1:
+        raise ValueError(f"{name}: k must be positive, got {operator.index(k_given)}")
+    if k > a.rows():  # before the subspace is sized from k
+        raise ValueError(f"{name}: k ({operator.index(k_given)}) exceeds the matrix size ({a.rows()})")
+    if m is None:
+        m = 0  # the engine's default for the solver it takes
+    else:
+        m = _eigen_count(m, "m")
+        if m < 1:
+            raise ValueError(f"{name}: m must be positive, got {m}")
+    if isinstance(tol, bool) or not isinstance(tol, numbers.Real):
+        raise TypeError(f"{name}: tol must be a real number, not {type(tol).__name__}")
+    w, v = deps.native._eig_topk(a, k, m, float(tol), vectors, hermitian)
+    return (w, v) if vectors else w
+
+
+def _no_top_k_options(name: str, m: Any, tol: Any) -> None:
+    if m is not None or tol is not None:
+        raise TypeError(f"{name}: m and tol apply to the top-k solver only (pass k)")
+
+
 @_traced("eigh")
-def eigh(a: Any, *, deps: OpsDeps) -> tuple[Any, Any]:
-    """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix."""
+def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None, *, deps: OpsDeps) -> tuple[Any, Any]:
+    """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix; with k
+    the k of largest magnitude."""
+    if k is not None:
+        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=True, name="eigh", deps=deps)
+    _no_top_k_options("eigh", m, tol)
     return tuple(deps.native.eigh(_linalg_matrix(a, deps=deps)))
 
 
 @_traced("eigvalsh")
-def eigvalsh(a: Any, *, deps: OpsDeps) -> Any:
-    """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix."""
+def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None, *, deps: OpsDeps) -> Any:
+    """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix; with k the k of largest
+    magnitude."""
+    if k is not None:
+        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=True, name="eigvalsh", deps=deps)
+    _no_top_k_options("eigvalsh", m, tol)
     return deps.native.eigvalsh(_linalg_matrix(a, deps=deps))
 
 
 @_traced("eig")
-def eig(a: Any, *, deps: OpsDeps) -> tuple[Any, Any]:
-    """Complex eigenvalues and right eigenvectors of a general square matrix."""
+def eig(a: Any, k: Any = None, m: Any = None, tol: Any = None, *, deps: OpsDeps) -> tuple[Any, Any]:
+    """Complex eigenvalues and right eigenvectors of a general square matrix; with k the k of
+    largest magnitude."""
+    if k is not None:
+        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=False, name="eig", deps=deps)
+    _no_top_k_options("eig", m, tol)
     return tuple(deps.native.eig(_linalg_matrix(a, deps=deps)))
 
 
 @_traced("eigvals")
-def eigvals(a: Any, *, deps: OpsDeps) -> Any:
-    """Complex eigenvalues of a general square matrix."""
+def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None, *, deps: OpsDeps) -> Any:
+    """Complex eigenvalues of a general square matrix; with k the k of largest magnitude."""
+    if k is not None:
+        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=False, name="eigvals", deps=deps)
+    _no_top_k_options("eigvals", m, tol)
     return deps.native.eigvals(_linalg_matrix(a, deps=deps))
 
 

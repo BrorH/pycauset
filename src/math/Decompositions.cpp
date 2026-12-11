@@ -723,6 +723,65 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     return out;
 }
 
+// The k eigenpairs of largest magnitude through matrix-vector products only: eigh / eigvalsh
+// (`hermitian`) and eig / eigvals with k. The same solvers as eigvals_arnoldi (CpuSolver::
+// eig_topk): the matrix is never copied, so it can be file-backed or a lazy closure over the
+// causal bits; the memory is the solver's basis (about 2k vectors of length n) and the n x k
+// result. Hermitian: a real matrix that is exactly symmetric, or iD = i B with B real
+// antisymmetric (the Pauli-Jordan operator); real values, float64 vectors for a real matrix and
+// complex128 for iD. General: any real matrix, or iD / i(C + C^T); complex128 values and vectors.
+// `vectors` false: the values only (the second result is null).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
+    const MatrixBase& a,
+    int k,
+    int m,
+    double tol,
+    bool vectors,
+    bool hermitian,
+    const std::string& result_file
+) {
+    const char* op = hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
+    if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
+    if (m < 0) throw std::invalid_argument(std::string(op) + ": m must be positive, got " + std::to_string(m));
+    if (!(tol > 0.0) || !std::isfinite(tol)) throw std::invalid_argument(std::string(op) + ": tol must be positive and finite");
+    if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
+    const uint64_t n = a.rows();
+    if (static_cast<uint64_t>(k) > n)
+        throw std::invalid_argument(std::string(op) + ": k (" + std::to_string(k) + ") exceeds the matrix size (" +
+                                    std::to_string(n) + ")");
+
+    // iD = i B: B's eigenpairs, the values times i. Hermitian needs B antisymmetric.
+    std::unique_ptr<MatrixBase> b = imaginary_closure_as_real(a);
+    const MatrixBase& src = b ? *b : a;
+    if (!b) {
+        if (is_complex_dtype(a.get_data_type()))
+            throw dtype_error(std::string(op) + " with k: real matrices, or the Pauli-Jordan iD = i times a real "
+                              "antisymmetric one (the solver works in real arithmetic); got " +
+                              dtype_name(a.get_data_type()) + ". Without k: all the eigenpairs");
+    }
+    const bool symmetric = is_exactly_symmetric(src);
+    const bool skew = !symmetric && is_exactly_antisymmetric(src);
+    if (hermitian && (b ? !skew : !symmetric))
+        throw std::invalid_argument(
+            std::string(op) + " with k: the matrix is not " +
+            (b ? "Hermitian (i times a symmetric matrix)" : "exactly symmetric") +
+            "; the top-k solver reads the whole matrix, not one triangle (eig / eigvals with k for a general one)");
+    const auto kind = symmetric ? CpuSolver::TopkKind::Symmetric
+                      : skew    ? CpuSolver::TopkKind::Antisymmetric
+                                : CpuSolver::TopkKind::General;
+    const DataType vdt = hermitian ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+    const DataType edt = hermitian && !b ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR,
+                                          result_file.empty() || !vectors ? result_file : result_file + "_vals");
+    std::unique_ptr<MatrixBase> v;
+    if (vectors)
+        v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE,
+                                         result_file.empty() ? "" : result_file + "_vecs");
+    ComputeContext::instance().get_device()->eig_topk(src, *w, v.get(), k, m, tol, kind,
+                                                      b ? std::complex<double>(0.0, 1.0) : std::complex<double>(1.0, 0.0), op);
+    return std::make_pair(std::move(w), std::move(v));
+}
+
 std::unique_ptr<VectorBase> eigvals_skew(
     const MatrixBase& a,
     int k,

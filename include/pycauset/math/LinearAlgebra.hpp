@@ -77,6 +77,9 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a);
 
 std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol, const std::string& result_file = "");
+// The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k; Decompositions.cpp).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const std::string& result_file = "");
 std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k, const std::string& result_file = "");
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k, const std::string& result_file = "");
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in);

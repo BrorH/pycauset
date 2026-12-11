@@ -9,6 +9,9 @@ milestone corresponds to **v0.6.1**.
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of
+  largest magnitude through matrix-vector products only, so the matrix can be larger than RAM
+  (the Pauli-Jordan iD over a causal matrix in a file). Without `k`, every eigenpair as before.
 - `pc.plot(c)`: a causal set's Hasse diagram. A set built from a causal matrix (no coordinates)
   is drawn in layers.
 - `pc.causet(C)`: a causal set from a causal matrix or a 2-D array of 0 / 1 (as `matrix=`). PyCauset uses the

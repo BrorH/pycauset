@@ -31,7 +31,19 @@ namespace pycauset::cpu_detail {
     // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
     // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
     // CpuSolver::eigvals_arnoldi's path for that input).
-    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol);
+    // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
+    // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
+    // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are
+    // the vectors the fresh residual check multiplied: no product of their own.
+    struct BlockVectors {
+        std::vector<double> X;
+        uint64_t n = 0;
+        std::vector<int64_t> col;
+        std::vector<int> sign;
+    };
+    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+                                                         BlockVectors* vectors = nullptr,
+                                                         const char* op = "eigvals_arnoldi");
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eigvals_arnoldi takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);

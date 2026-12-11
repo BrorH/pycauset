@@ -42,6 +42,7 @@ struct OpState {
     std::atomic<double> step_estimate{-1.0};  // a blocking step's seconds, < 0: none
     std::atomic<bool> step_checks{false};     // the blocking step checks for Ctrl-C itself
     std::atomic<bool> stop{false};            // Ctrl-C seen: loops throw at their next check
+    std::atomic<bool> owned{false};           // an OwnProgress reports the fraction, not the loops
 };
 
 thread_local OpState* t_op = nullptr;       // set on an operation's worker thread
@@ -68,7 +69,7 @@ const char* operation_name() { return t_name; }
 bool in_watched_operation() { return t_op != nullptr; }
 
 void begin_blocking_step(double seconds, bool checks_ctrl_c) {
-    if (OpState* op = t_op) {
+    if (OpState* op = t_op; op && !op->owned.load(std::memory_order_relaxed)) {
         op->step_checks.store(checks_ctrl_c, std::memory_order_relaxed);
         op->fraction.store(-1.0, std::memory_order_relaxed);
         op->step_start_ns.store(ns_of(Clock::now()), std::memory_order_relaxed);
@@ -76,10 +77,28 @@ void begin_blocking_step(double seconds, bool checks_ctrl_c) {
     }
 }
 
+OwnProgress::OwnProgress() noexcept {
+    if (OpState* op = t_op; op && !op->owned.load(std::memory_order_relaxed)) {
+        op->fraction.store(-1.0, std::memory_order_relaxed);
+        op->step_estimate.store(-1.0, std::memory_order_relaxed);
+        op->step_start_ns.store(ns_of(Clock::now()), std::memory_order_relaxed);
+        op->owned.store(true, std::memory_order_relaxed);
+        active_ = true;
+    }
+}
+OwnProgress::~OwnProgress() {
+    if (active_)
+        if (OpState* op = t_op) op->owned.store(false, std::memory_order_relaxed);
+}
+void report_progress(double fraction) {
+    if (OpState* op = t_op; op && op->owned.load(std::memory_order_relaxed))
+        op->fraction.store(std::min(fraction, 0.99), std::memory_order_relaxed);
+}
+
 void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
     if (OpState* op = t_op) {
         if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
-        if (total != 0) {
+        if (total != 0 && !op->owned.load(std::memory_order_relaxed)) {
             op->fraction.store(static_cast<double>(done) / static_cast<double>(total), std::memory_order_relaxed);
             op->step_start_ns.store(ns_of(started), std::memory_order_relaxed);
             op->step_estimate.store(-1.0, std::memory_order_relaxed);

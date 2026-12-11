@@ -6,7 +6,7 @@ search:
 # pycauset.eigvals
 
 ```python
-pycauset.eigvals(a)
+pycauset.eigvals(a, *, k=None, m=None, tol=None)
 ```
 
 The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
@@ -18,15 +18,20 @@ eigenvalues are its diagonal entries (exact, no solve). Single-precision input i
 single precision (`sgeev` / `cgeev`); NumPy solves it in double and rounds the result, so its
 float32 eigenvalues are about 100x closer to the exact ones (n = 300: relative error 5e-8
 there, 4e-6 here). For those digits convert first: `pc.eigvals(a.astype("float64"))`
-(`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`.
+(`"complex128"` for complex64). For symmetric or Hermitian input prefer `eigvalsh`. With
+`k`, the k of largest magnitude only, out of core: as `eig` with `k` (see there), without
+the vectors.
 
 ## Parameters
 
 * **a** (*matrix or array-like*): Square.
+* **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+* **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
+* **tol** (*float or None*): With `k`: the residual tolerance (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
 ## Returns
 
-* **DenseVector**: Complex (complex64 or complex128), in LAPACK's order (a triangular, diagonal or identity matrix: the diagonal's order; NumPy promises no order either).
+* **DenseVector**: Complex (complex64 or complex128), in LAPACK's order (a triangular, diagonal or identity matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by descending magnitude.
 
 ## Raises
 

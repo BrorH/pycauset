@@ -6,7 +6,7 @@ search:
 # pycauset.eigvalsh
 
 ```python
-pycauset.eigvalsh(a)
+pycauset.eigvalsh(a, *, k=None, m=None, tol=None)
 ```
 
 The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
@@ -14,15 +14,20 @@ The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg
 Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 / float32 in float32, complex_float16 / complex_float32 in complex64, complex128 as is. LAPACK `?syevd` /
-`?heevd`. The result is kept with the matrix (a derived value) until it changes.
+`?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
+the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
+vectors.
 
 ## Parameters
 
 * **a** (*matrix or array-like*): Square.
+* **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
+* **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
+* **tol** (*float or None*): With `k`: the residual tolerance (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product.
 
 ## Returns
 
-* **DenseVector**: Real, ascending (float32 or float64).
+* **DenseVector**: Real, ascending (float32 or float64). With `k`: float64, by descending magnitude.
 
 ## Raises
 
@@ -34,6 +39,7 @@ float16 / float32 in float32, complex_float16 / complex_float32 in complex64, co
 import pycauset as pc
 
 assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]))) == [1.0, 3.0]
+assert list(pc.eigvalsh(pc.matrix([ [2.0, 1.0], [1.0, 2.0] ]), k=1)) == [3.0]
 ```
 
 ## See also

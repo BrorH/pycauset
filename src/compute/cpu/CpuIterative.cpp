@@ -25,6 +25,7 @@
 #include "pycauset/core/MemoryHints.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/Nvtx.hpp"
@@ -81,8 +82,8 @@ namespace {
 class MatVecOperator {
 public:
     using Scalar = double;
-    MatVecOperator(CpuSolver& solver, const MatrixBase& a)
-        : solver_(solver), a_(a), n_(a.rows()), x_(n_, "") {}
+    MatVecOperator(CpuSolver& solver, const MatrixBase& a, const char* op)
+        : solver_(solver), a_(a), n_(a.rows()), x_(n_, ""), op_(op) {}
     Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
     Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
     void perform_op(const double* x_in, double* y_out) const {
@@ -96,7 +97,7 @@ public:
         // An inf or nan in the matrix: Spectra's Schur step failed with an unrelated message, or
         // the values came back nan (as the block solver, which checks its products too).
         if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))
-            throw std::runtime_error("eigvals_arnoldi: a matrix-vector product is not finite (inf or nan in the matrix)");
+            throw std::runtime_error(std::string(op_) + ": a matrix-vector product is not finite (inf or nan in the matrix)");
         if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
         // Spectra squares its vectors' entries (norms, its Schur step): for a matrix scaled by
         // 1e-200 they underflowed ("a matrix-vector product is not finite"), by 1e160 overflowed
@@ -129,6 +130,7 @@ private:
     mutable uint64_t products_ = 0;
     mutable bool first_zero_ = false;
     mutable double scale_ = 0.0;  // 0: not yet fixed
+    const char* op_;
 };
 
 std::string tol_str(double tol) {
@@ -148,9 +150,9 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
 // Otherwise a column j holding a nonzero gives the start v0 + e_j, whose product A v0 + A e_j
 // = A e_j is that column: not zero.
 template <class Solver>
-bool start_krylov(Solver& eigs, MatVecOperator& op, const MatrixBase& a) {
+bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const char* op) {
     eigs.init();
-    if (!op.first_product_zero()) return true;
+    if (!mv.first_product_zero()) return true;
     const uint64_t n = a.rows();
     std::vector<double> row(n);
     uint64_t col = n;
@@ -168,10 +170,10 @@ bool start_krylov(Solver& eigs, MatVecOperator& op, const MatrixBase& a) {
     if (col == n) return false;
     Eigen::VectorXd v0 = Spectra::SimpleRandom<double>(0).random_vec(static_cast<Eigen::Index>(n));
     v0(static_cast<Eigen::Index>(col)) += 1.0;
-    op.reset_count();
+    mv.reset_count();
     eigs.init(v0.data());
-    if (op.first_product_zero()) {
-        throw std::runtime_error("eigvals_arnoldi: the starting vector's product is zero for a nonzero matrix");
+    if (mv.first_product_zero()) {
+        throw std::runtime_error(std::string(op) + ": the starting vector's product is zero for a nonzero matrix");
     }
     return true;
 }
@@ -179,61 +181,133 @@ bool start_krylov(Solver& eigs, MatVecOperator& op, const MatrixBase& a) {
 }  // namespace
 
 
-// Top-k eigenvalues by magnitude: symmetric and antisymmetric (`skew`) input -> block
-// Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh product), otherwise
-// implicitly restarted Arnoldi (Spectra, complex). Convergence is checked against `tol`;
-// non-convergence raises instead of returning approximations. Small problems where Krylov
-// parameters can't be satisfied use a dense eigensolver. `out` is DenseVector<double> for the
-// symmetric path and DenseVector<complex<double>> otherwise.
+namespace {
+
+// The order of top-k results: |value| descending; ties by the larger real part, then the larger
+// imaginary part (deterministic). The indices of `vals` in that order.
+std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals) {
+    std::vector<size_t> idx(vals.size());
+    for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t p, size_t q) {
+        const std::complex<double> x = vals[p], y = vals[q];
+        if (std::abs(x) != std::abs(y)) return std::abs(x) > std::abs(y);
+        if (x.real() != y.real()) return x.real() > y.real();
+        return x.imag() > y.imag();
+    });
+    return idx;
+}
+
+// The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
+// n x k eigenvector matrix (float64 or complex128, row-major, new storage).
+struct TopkOut {
+    DenseVector<double>* wr = nullptr;
+    DenseVector<std::complex<double>>* wc = nullptr;
+    DenseMatrix<double>* vr = nullptr;
+    DenseMatrix<std::complex<double>>* vc = nullptr;
+    uint64_t n = 0;
+    uint64_t k = 0;
+    bool vectors() const { return vr != nullptr || vc != nullptr; }
+    void value(uint64_t t, std::complex<double> z) {
+        if (wr) wr->set(t, z.real());
+        else wc->set(t, z);
+    }
+    // Column t from g(i), component i of the vector (double or complex<double>).
+    template <class G>
+    void column(uint64_t t, const G& g) {
+        if (vr) {
+            double* d = vr->data();
+            ParallelFor(0, n, [&](size_t i) { d[i * k + t] = std::real(g(i)); });
+        } else if (vc) {
+            std::complex<double>* d = vc->data();
+            ParallelFor(0, n, [&](size_t i) { d[i * k + t] = std::complex<double>(g(i)); });
+        }
+    }
+};
+
+// Writes the k leading candidates: value j is vals[j] times `factor`, its vector component i
+// vec(j, i).
+template <class Vec>
+void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::complex<double> factor, const Vec& vec) {
+    if (factor != std::complex<double>(1.0, 0.0))
+        for (std::complex<double>& z : vals) z *= factor;
+    const std::vector<size_t> order = topk_order(vals);
+    for (uint64_t t = 0; t < out.k; ++t) {
+        const size_t j = order[t];
+        out.value(t, vals[j]);
+        if (out.vectors()) out.column(t, [&](size_t i) { return vec(j, i); });
+    }
+}
+
+}  // namespace
+
+// The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
+// (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
+// (`kind`, decided exactly by the caller) -> block Krylov-Schur (block_krylov_schur,
+// CpuBlockKrylov.cpp; every value checked with a fresh product of its vector), otherwise
+// implicitly restarted Arnoldi (Spectra, complex; its vectors checked the same way here).
+// Convergence is checked against `tol`; non-convergence raises instead of returning
+// approximations. Small problems where Krylov parameters can't be satisfied use a dense
+// eigensolver. The values are multiplied by `factor` before they are ordered (i for iD = i B,
+// computed on B); the order is topk_order's.
 // The convergence test is a residual one: ||A x - theta x|| <= tol * max(|theta|,
 // eps^(2/3)) for a unit Ritz vector x, so theta is an exact eigenvalue of a matrix within that
-// distance of A. For a normal A that bounds theta's error; for a non-normal A no residual test
-// does (the causal matrix, nilpotent, gave "converged" values of modulus 0.09-6.4, each an
-// eigenvalue of a matrix within about 1e-15 ||A|| of it). The docstring says so.
-void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
+// distance of A. For a normal A that bounds theta's error, and x's error by that over the gap to
+// the next eigenvalue; for a non-normal A no residual test does (the causal matrix, nilpotent,
+// gave "converged" values of modulus 0.09-6.4, each an eigenvalue of a matrix within about
+// 1e-15 ||A|| of it). The docstrings say so.
+void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
+                         TopkKind kind, std::complex<double> factor, const char* op) {
     if (k <= 0 || m < 0) {
-        throw std::invalid_argument("CpuSolver::eigvals_arnoldi requires a positive k and m >= 0");
+        throw std::invalid_argument("CpuSolver::eig_topk requires a positive k and m >= 0");
     }
     if (a.rows() != a.cols()) {
-        throw std::invalid_argument("CpuSolver::eigvals_arnoldi requires a square matrix");
+        throw std::invalid_argument("CpuSolver::eig_topk requires a square matrix");
     }
     const int64_t n = static_cast<int64_t>(a.rows());
     if (k > n) {
-        throw std::invalid_argument("CpuSolver::eigvals_arnoldi: k exceeds the matrix size");
+        throw std::invalid_argument(std::string(op) + ": k exceeds the matrix size");
     }
-    if (out.size() < static_cast<uint64_t>(k)) {
-        throw std::invalid_argument("CpuSolver::eigvals_arnoldi output vector is too small");
+    if (values.size() < static_cast<uint64_t>(k)) {
+        throw std::invalid_argument("CpuSolver::eig_topk output vector is too small");
     }
-    auto* out_real = dynamic_cast<DenseVector<double>*>(&out);
-    auto* out_cplx = dynamic_cast<DenseVector<std::complex<double>>*>(&out);
-    if (!out_real && !out_cplx) {
-        throw std::runtime_error("CpuSolver::eigvals_arnoldi output must be a float64 or complex128 vector");
+    TopkOut out;
+    out.n = static_cast<uint64_t>(n);
+    out.k = static_cast<uint64_t>(k);
+    out.wr = dynamic_cast<DenseVector<double>*>(&values);
+    out.wc = dynamic_cast<DenseVector<std::complex<double>>*>(&values);
+    if (!out.wr && !out.wc) {
+        throw std::runtime_error("CpuSolver::eig_topk output must be a float64 or complex128 vector");
     }
-    const bool symmetric = out_real != nullptr;
+    if (vectors) {
+        out.vr = dynamic_cast<DenseMatrix<double>*>(vectors);
+        out.vc = dynamic_cast<DenseMatrix<std::complex<double>>*>(vectors);
+        if ((!out.vr && !out.vc) || vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() ||
+            vectors->is_transposed())
+            throw std::runtime_error("CpuSolver::eig_topk eigenvectors must be a new n x k float64 or complex128 matrix");
+    }
+    const bool want = out.vectors();
+    // The progress line: the block solver reports its convergence; Arnoldi's is unknown (the
+    // time spent alone), not each pass's loop from 0 to 100%.
+    const core::OwnProgress progress;
+    const bool symmetric = kind == TopkKind::Symmetric;
+    const bool skew = kind == TopkKind::Antisymmetric;
     constexpr int kMaxRestarts = 1000;
-
-    // Sort by |lambda| descending; ties broken by real then imaginary part (deterministic).
-    auto write_sorted = [&](std::vector<std::complex<double>> vals) {
-        std::stable_sort(vals.begin(), vals.end(), [](const auto& x, const auto& y) {
-            if (std::abs(x) != std::abs(y)) return std::abs(x) > std::abs(y);
-            if (x.real() != y.real()) return x.real() > y.real();
-            return x.imag() > y.imag();
-        });
-        for (int i = 0; i < k; ++i) {
-            if (symmetric) out_real->set(i, vals[i].real());
-            else out_cplx->set(i, vals[i]);
-        }
-    };
 
     // Structure rule (as eigvals): a triangular (either orientation), diagonal or identity
     // matrix's eigenvalues are its diagonal entries, exactly, with no iteration. The causal
     // matrix is strictly triangular: Arnoldi's values for it were far from its eigenvalues (all
     // 0), see above. As in eigvals, an inf or nan element (or scale) skips the rule: NumPy
-    // raises there, and the iteration does too; the diagonal alone would hide it.
+    // raises there, and the iteration does too; the diagonal alone would hide it. A diagonal's
+    // eigenvectors are the unit vectors; a triangular matrix's are not computed here.
     {
         const Structure st = a.get_structure();
         if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
             !a.is_subview()) {
+            if (want && st == Structure::TRIANGULAR)
+                throw std::invalid_argument(
+                    std::string(op) + ": the eigenvectors of a triangular matrix are not computed by the top-k "
+                    "solver (its eigenvalues are its diagonal: the values alone, without the vectors; all the "
+                    "eigenpairs without k)");
             const std::complex<double> f = a.get_scalar();
             bool finite = std::isfinite(f.real()) && std::isfinite(f.imag());
             if (finite && st == Structure::TRIANGULAR && !is_integer_or_bit(a.get_data_type())) {
@@ -248,7 +322,7 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
                 std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
                     return std::isfinite(z.real()) && std::isfinite(z.imag());
                 })) {
-                write_sorted(std::move(d));
+                finish_topk(out, std::move(d), factor, [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
                 return;
             }
         }
@@ -260,7 +334,7 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
     // before the dense route for small input too, so the documented error does not depend on n
     // (round 26: n = 20 symmetric float32 accepted tol=1e-8).
     if (a.get_data_type() == DataType::FLOAT32 && tol < static_cast<double>(std::numeric_limits<float>::epsilon())) {
-        throw std::invalid_argument("eigvals_arnoldi: tol=" + tol_str(tol) +
+        throw std::invalid_argument(std::string(op) + ": tol=" + tol_str(tol) +
                                     " is below float32's precision (1.19e-07): float32 input is multiplied in "
                                     "single precision; a larger tol, or the input as float64 for more digits");
     }
@@ -282,56 +356,130 @@ void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
         // As the iterative solvers (their products are checked): Eigen returned nan values.
-        if (!dense.allFinite()) throw std::runtime_error("eigvals_arnoldi: the matrix has an inf or nan element");
+        if (!dense.allFinite()) throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
+        const size_t nn = static_cast<size_t>(n);
         std::vector<std::complex<double>> vals;
         // Symmetric and antisymmetric: LAPACK, as eigvalsh and eigvals_skew (Eigen's solvers here
         // took 6-15x their time once the basis reached n: n = 2000, k = 1000 19-23 s against
         // 1.3-3.4; round 21).
         if (symmetric) {
             DenseVector<double> w(static_cast<uint64_t>(n), std::string());
-            eigvalsh(*plain, w);  // ascending
+            std::unique_ptr<DenseMatrix<double>> V;
+            if (want) {
+                V = std::make_unique<DenseMatrix<double>>(static_cast<uint64_t>(n), static_cast<uint64_t>(n), std::string());
+                eigh(*plain, w, *V);  // ascending; V's columns the vectors (row-major)
+            } else {
+                eigvalsh(*plain, w);
+            }
             for (int64_t i = 0; i < n; ++i) vals.emplace_back(w.data()[i], 0.0);
+            const double* v = want ? V->data() : nullptr;
+            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         } else if (skew) {
             // -iA is Hermitian: its real eigenvalues mu give A's i mu, real parts 0. The spectrum is
             // +- pairs exactly (and 0 for odd n), the solver's mu only to rounding: the ascending
             // mu_i and mu_(n-1-i) give the pair +-(mu_(n-1-i) - mu_i) / 2, so the order is +i mu
             // before -i mu as from the block solver (-4.358898943540673 sorted before +...672).
+            // The vector of +i mu is u_(n-1-i), that of -i mu its conjugate (A is real): an exact
+            // conjugate pair, as from the block solver.
             std::vector<std::complex<double>> h;
-            const std::vector<double> mu = skew_hermitian_solve(*plain, h, false, "eigvals_arnoldi");  // ascending
+            const std::vector<double> mu = skew_hermitian_solve(*plain, h, want, op);  // ascending
+            std::vector<std::pair<size_t, int>> src;  // (column of h, +1 as is / -1 conjugated)
             for (int64_t i = 0; i < n / 2; ++i) {
-                const double p = 0.5 * (mu[static_cast<size_t>(n - 1 - i)] - mu[static_cast<size_t>(i)]);
+                const size_t hi = static_cast<size_t>(n - 1 - i);
+                const double p = 0.5 * (mu[hi] - mu[static_cast<size_t>(i)]);
                 vals.emplace_back(0.0, p);
+                src.emplace_back(hi, 1);
                 vals.emplace_back(0.0, -p);
+                src.emplace_back(hi, -1);
             }
-            if (n % 2) vals.emplace_back(0.0, 0.0);
+            if (n % 2) {
+                vals.emplace_back(0.0, 0.0);
+                src.emplace_back(static_cast<size_t>(n / 2), 1);
+            }
+            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+                const std::complex<double> z = h[src[j].first * nn + i];  // column-major
+                return src[j].second > 0 ? z : std::conj(z);
+            });
         } else {
-            Eigen::EigenSolver<Eigen::MatrixXd> es(dense, false);
+            Eigen::EigenSolver<Eigen::MatrixXd> es(dense, want);
             for (int64_t i = 0; i < n; ++i) vals.push_back(es.eigenvalues()(i));
+            Eigen::MatrixXcd ev;
+            if (want) ev = es.eigenvectors();  // unit columns
+            finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+                return ev(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+            });
         }
-        write_sorted(std::move(vals));
         return;
     }
     if (symmetric || skew) {
-        write_sorted(block_krylov_schur(a, skew, k, m, tol));
+        BlockVectors bv;
+        std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
+        finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+            const uint64_t c = static_cast<uint64_t>(bv.col[j]);
+            const double re = bv.X[c * bv.n + i];
+            if (bv.sign[j] == 0) return std::complex<double>(re, 0.0);
+            const double im = bv.X[(c + 1) * bv.n + i];
+            return std::complex<double>(re, bv.sign[j] > 0 ? im : -im);
+        });
         return;
     }
 
-    MatVecOperator op(*this, a);
+    MatVecOperator mv(*this, a, op);
     std::vector<std::complex<double>> vals;
-    Spectra::GenEigsSolver<MatVecOperator> eigs(op, k, ncv);
-    if (!start_krylov(eigs, op, a)) {
-        write_sorted(std::vector<std::complex<double>>(static_cast<size_t>(k)));  // the zero matrix
+    Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
+    if (!start_krylov(eigs, mv, a, op)) {  // the zero matrix: every value 0, the unit vectors
+        finish_topk(out, std::vector<std::complex<double>>(static_cast<size_t>(k)), factor,
+                    [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
         return;
     }
     eigs.compute(Spectra::SortRule::LargestMagn, kMaxRestarts, tol, Spectra::SortRule::LargestMagn);
     if (eigs.info() != Spectra::CompInfo::Successful) {
-        throw std::runtime_error("eigvals_arnoldi did not converge to tol=" + tol_str(tol) +
+        throw std::runtime_error(std::string(op) + " did not converge to tol=" + tol_str(tol) +
                                  " (Arnoldi, k=" + std::to_string(k) + ", m=" + std::to_string(ncv) +
                                  "); increase m or tol");
     }
-    const Eigen::VectorXcd ev = eigs.eigenvalues();
-    for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / op.scale());
-    write_sorted(std::move(vals));
+    const Eigen::VectorXcd ev = eigs.eigenvalues();  // of the scaled operator
+    Eigen::MatrixXcd X;
+    if (want) {
+        // The vectors checked as the block solver's: each multiplied afresh (its real and imaginary
+        // parts, the same scaled operator), the residual within twice Spectra's own test plus the
+        // products' rounding. Arnoldi's vectors come from its basis, not from a product of their own.
+        X = eigs.eigenvectors();
+        const double eps = std::numeric_limits<double>::epsilon();
+        const double eps23 = std::pow(eps, 2.0 / 3.0);
+        const double top = ev.size() ? std::abs(ev(0)) : 0.0;
+        Eigen::VectorXd xr(n), xi(n), yr(n), yi(n);
+        for (Eigen::Index j = 0; j < X.cols(); ++j) {
+            xr = X.col(j).real();
+            xi = X.col(j).imag();
+            mv.perform_op(xr.data(), yr.data());
+            mv.perform_op(xi.data(), yi.data());
+            const Eigen::VectorXcd r = (yr.cast<std::complex<double>>() + std::complex<double>(0.0, 1.0) * yi.cast<std::complex<double>>()) -
+                                       ev(j) * X.col(j);
+            const double res = r.norm() / X.col(j).norm();
+            const double thr = 2.0 * tol * std::max(eps23, std::abs(ev(j))) + 64.0 * eps * std::sqrt(static_cast<double>(n)) * top;
+            if (!(res <= thr)) {
+                char msg[320];
+                std::snprintf(msg, sizeof msg,
+                              "%s: the eigenvalue (%.17g%+.17gj) failed its residual check (||a x - w x|| = %.3g > "
+                              "%.3g with a fresh product)",
+                              op, ev(j).real() / mv.scale(), ev(j).imag() / mv.scale(), res / mv.scale(), thr / mv.scale());
+                throw std::runtime_error(msg);
+            }
+        }
+    }
+    for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / mv.scale());
+    finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
+        return X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+    });
+}
+
+void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
+    // Symmetric input has a float64 output (real values), everything else complex128.
+    const bool symmetric = dynamic_cast<DenseVector<double>*>(&out) != nullptr;
+    eig_topk(a, out, nullptr, k, m, tol,
+             symmetric ? TopkKind::Symmetric : skew ? TopkKind::Antisymmetric : TopkKind::General,
+             std::complex<double>(1.0, 0.0), "eigvals_arnoldi");
 }
 
 namespace {
