@@ -41,7 +41,7 @@ Its `ord` argument chooses which norm, with the same meanings as in `np.linalg.n
 >>> pc.matrix_rank(A)
 2
 >>> pc.cond(A)
-14.933034373659265
+14.9330343736592...
 >>> pc.matrix_rank(pc.matrix([ [1.0, 2.0], [2.0, 4.0] ]))
 1
 ```

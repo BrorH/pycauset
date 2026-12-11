@@ -148,9 +148,10 @@ PyCauset and draw them with the plotting library you use:
 - [`c.longest_chain()`](../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain): an array
   of the element indices of a longest chain.
 
-For example, with matplotlib, the links of a sprinkle with a longest chain in orange:
+For example, with matplotlib, the links of a sprinkle with a longest chain in orange
+(matplotlib is not installed with PyCauset):
 
-```python
+```py
 import numpy as np
 from matplotlib.figure import Figure
 
