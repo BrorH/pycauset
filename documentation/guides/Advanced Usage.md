@@ -21,44 +21,40 @@ progress line in a batch job, a trace of what the engine did. Each one is a func
 
 ## Memory threshold and backing directory
 
-A new object up to the memory threshold lives in RAM. A larger one, or one that does not fit in
-free RAM, lives in a memory-mapped file in the backing directory: the operating system pages it
-in and out, so it can be larger than RAM, and every operation works on it in place. The file is
-named by the object's `backing_file` attribute, which is `':memory:'` for an object in RAM.
+A new object up to the memory threshold (1 GiB) lives in RAM. A larger one, or one that does
+not fit in free RAM, lives in a file in the backing directory, and works the same, so it can be
+larger than RAM. Its `backing_file` attribute names the file, and is `':memory:'` for an object
+in RAM.
 
-The backing directory is where those files go. Set it once, right after import and before you
-create anything large, and point it at a disk with room. In the session below a temporary folder
-stands in for that disk, and the threshold is lowered to 1 MiB, only so that a small matrix goes
-to a file:
+Set the backing directory once, right after import and before you create anything large, to a
+folder on a disk with room. Here the threshold is also lowered to 1 MiB, so that a 2 MB matrix
+goes to a file:
 
+<!-- A temporary folder stands in for the disk with room. -->
+<!--
 ```python
 import os
 import tempfile
 
 import pycauset as pc
 
-folder = tempfile.mkdtemp()
+my_folder = tempfile.mkdtemp()
 ```
+-->
 
 ```pycon
->>> pc.set_backing_dir(folder) is not None
-True
+>>> folder = pc.set_backing_dir(my_folder)
 >>> pc.set_memory_threshold(1024**2)
 1048576
 >>> M = pc.zeros((500, 500))
->>> M.backing_file
-'...pycauset-tmp'
->>> pc.zeros((10, 10)).backing_file
-':memory:'
+>>> M.backing_file == ":memory:"
+False
 >>> pc.set_memory_threshold(None)
 1073741824
 ```
 
-Objects made before a change of directory keep their files where they are, and a
-[`PyCausetStorageWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) says so. A
-file-backed object's `.pycauset-tmp` file is deleted when the last object using it goes (views
-and lazy results share it), and every backing directory used is cleaned up at exit; files left
-by a crashed run are removed at the next import. To keep a matrix, save it with
+The file is deleted when the last object using it goes, and every backing directory is cleaned
+up at exit (or, after a crash, at the next import). To keep a matrix, save it with
 [`pc.save`](../docs/functions/pycauset.save.md)
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).
 
@@ -69,12 +65,11 @@ by a crashed run are removed at the next import. To keep a matrix, save it with
 False
 ```
 
-## Memory reserve and memory pool
+## Memory reserve
 
-The **reserve** is RAM PyCauset leaves free for everything else on the machine. New objects go to
-files when RAM minus the reserve cannot hold them, and long computations pause while memory is
-short and PyCauset is what grows: the machine slows to the disk's speed instead of freezing.
-Results never depend on it.
+The reserve is RAM PyCauset leaves free for everything else on the machine: new objects go to
+files when the rest of RAM cannot hold them. Raise it on a machine you share with other
+programs. Results never depend on it.
 
 ```pycon
 >>> pc.set_memory_reserve(4 * 1024**3)
@@ -82,17 +77,6 @@ Results never depend on it.
 >>> pc.get_memory_reserve()
 4294967296
 >>> default = pc.set_memory_reserve(None)
-```
-
-The **pool** is freed memory that PyCauset keeps for the next result of the same size. You
-rarely change it; the limit is the most it keeps.
-
-```pycon
->>> before = pc.set_memory_pool(512 * 1024**2)
->>> pc.get_memory_pool()["limit"]
-536870912
->>> pc.set_memory_pool(before)
-536870912
 ```
 
 [[guides/Storage and Memory|Storage and Memory]] explains how the threshold, the reserve and
@@ -176,12 +160,10 @@ one call ([[guides/Numpy Integration|Numpy Integration]]).
 
 ## How bool matrices print
 
-By default a bool matrix prints as 1 and 0. The `"blocks"` style prints a grid, which shows the
-shape of a causal order at a glance. It takes `one` and `zero`, the text of a set and an unset
-cell; without them the cells are `"██"` and `"· "`, which need a terminal that shows Unicode.
-Here on the causal matrix of a small sprinkled causal set
-([`pc.causet`](../docs/functions/pycauset.causet.md)), with the previous setting put back
-afterwards:
+By default a bool matrix prints as 1 and 0.
+[`pc.set_bool_print("blocks")`](../docs/functions/pycauset.set_bool_print.md) prints a grid
+instead, where the pattern of a large matrix is easier to see. Its cells are `"██"` and `"· "`,
+or the text you give as `one` and `zero`:
 
 ```pycon
 >>> C = pc.causet(6, seed=1).C
@@ -200,14 +182,22 @@ afterwards:
 .....#
 .....#
 ......
->>> pc.set_bool_print(**previous) is not None
-True
 ```
+
+[`pc.set_bool_print(**previous)`](../docs/functions/pycauset.set_bool_print.md) puts the earlier setting back.
+
+<!--
+```python
+pc.set_bool_print(**previous)
+```
+-->
 
 ## IO traces
 
-[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records each traced
-`pc.<op>(...)` call: its operands' shape, dtype and storage, and the kernels the engine ran.
+When a call is slower than you expect, a trace tells you whether it ran from a file and which
+routine did the work. [`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md)
+records each `pc.<op>(...)` call: its operands' shape, dtype and storage, and the kernels the
+engine ran.
 Tracing covers the functions, not the operators, so write
 [`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md), the same product as `A.dot(B)`, to
 trace a product. The storage of an operand is one of:
@@ -220,7 +210,7 @@ trace a product. The storage of an operand is one of:
 | `"pending"` | a lazy product not computed yet |
 
 [`pc.last_io_trace("matmul")`](../docs/functions/pycauset.last_io_trace.md) returns the most
-recent record of that operation, `pc.last_io_trace()` the most recent of any. In the session the
+recent record of that operation, [`pc.last_io_trace()`](../docs/functions/pycauset.last_io_trace.md) the most recent of any. In the session the
 threshold is lowered again so that a small matrix is file-backed:
 
 ```pycon
@@ -234,47 +224,43 @@ threshold is lowered again so that a small matrix is file-backed:
 ['temp', 'memory']
 >>> trace["kernels"]
 ['cpu.matvec.gemv']
->>> pc.set_io_trace(previous)
-True
->>> pc.clear_io_traces()
->>> del F, y
->>> pc.set_memory_threshold(None)
-1073741824
 ```
 
+<!--
+```python
+pc.set_io_trace(previous)
+pc.clear_io_traces()
+del F, y
+pc.set_memory_threshold(None)
+```
+-->
+
 Traces answer "did this run from the file?" and "which kernel ran?". For a pending product `P`,
-`pc.matmul(P, x)` shows two `cpu.matvec.gemv` kernels and no matrix product
+[`pc.matmul(P, x)`](../docs/functions/pycauset.matmul.md) shows two `cpu.matvec.gemv` kernels and no matrix product
 ([[guides/Lazy Evaluation|Lazy Evaluation]]).
 
 ## Debug log
 
-With [`pc.debug_mode = True`](../docs/parameters/pycauset.debug_mode.md), each `pc.matmul`,
-`inv`, `solve`, `save` and `load` call writes one line to the error stream (its operands, their
-storage, the time taken), and so does each change of the memory threshold or backing directory.
-The session captures the lines to show them:
-
-```pycon
->>> import contextlib, io
->>> log = io.StringIO()
->>> with contextlib.redirect_stderr(log):
-...     pc.debug_mode = True
-...     A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
-...     B = pc.matmul(A, A)
-...     pc.debug_mode = False
->>> print(log.getvalue())
-[pycauset] matmul DenseMatrix 2x2 float64 RAM @ DenseMatrix 2x2 float64 RAM
-[pycauset] matmul: ...s
-<BLANKLINE>
-```
+With [`pc.debug_mode = True`](../docs/parameters/pycauset.debug_mode.md), each [`pc.matmul`](../docs/functions/pycauset.matmul.md),
+`inv`, `solve`, `save` and `load` call writes two lines to the error stream: one naming
+each operand's class, shape, dtype and storage (`DenseMatrix 2x2 float64 RAM`), and one with
+the time taken (`[pycauset] matmul: 0.000s`).
 
 ## Warnings
 
-PyCauset's warnings are subclasses of
-[`pc.PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md), which is itself a
-subclass of Python's `UserWarning`: `PyCausetDTypeWarning`, `PyCausetOverflowRiskWarning`,
-`PyCausetPerformanceWarning` and `PyCausetStorageWarning`. They follow Python's
-[`warnings`](https://docs.python.org/3/library/warnings.html) module, so they can be silenced or
-turned into errors as one group or by kind:
+PyCauset warns, and never fails, when it does something you may not have expected:
+
+| warning | for example |
+|---|---|
+| `PyCausetDTypeWarning` | `float32` with `float64` computed in `float32` |
+| `PyCausetOverflowRiskWarning` | a result that may need a wider integer type than you chose |
+| `PyCausetPerformanceWarning` | a plot that draws a sample of a large set |
+| `PyCausetStorageWarning` | objects left in an old backing directory |
+
+All are subclasses of [`pc.PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md),
+itself a `UserWarning`, so Python's
+[`warnings`](https://docs.python.org/3/library/warnings.html) module silences them or turns them
+into errors, as one group or by kind:
 
 ```pycon
 >>> import warnings

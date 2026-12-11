@@ -7,25 +7,12 @@ come second.
 ## Choose the structure
 
 The class of a matrix decides what an operation costs. Build a matrix in the class it is, and
-operations keep it there. A causal matrix stores one bit per pair of events, 8 times less than
-a NumPy bool array and 64 times less than float64, so every pass over it reads that much less.
-The causal matrix of a sprinkled causal set
-([`pc.causet`](../docs/functions/pycauset.causet.md)) has the number of related pairs as its
-sum:
+operations keep it there. A diagonal matrix ([`pc.diag`](../docs/functions/pycauset.diag.md))
+stores its diagonal, so its determinant and inverse are one pass over n numbers, and the
+inverse is diagonal again:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(1000, seed=7)
->>> C = c.C
->>> pc.sum(C)
-250299
-```
-
-A diagonal matrix ([`pc.diag`](../docs/functions/pycauset.diag.md)) stores its diagonal, so its
-determinant and inverse are one pass over n numbers, and the inverse is diagonal again. An
-identity ([`pc.identity`](../docs/functions/pycauset.identity.md)) stores nothing per element:
-
-```pycon
 >>> D = pc.diag([1.0, 2.0, 4.0])
 >>> pc.inv(D)
 DiagonalMatrix([[1.  , 0.  , 0.  ],
@@ -41,8 +28,10 @@ DiagonalMatrix([[1.  , 0.  , 0.  ],
 * A triangular system goes to
   [`pc.solve_triangular`](../docs/functions/pycauset.solve_triangular.md): one triangular
   solve, no LU.
-* `C + C.T` and `0.5 * (C - C.T)` built from a causal matrix take no extra memory until they
-  are read; the same matrices built from NumPy arrays take n^2 elements each.
+* A matrix of 0 and 1 above the diagonal, such as the causal matrix of a causal set, belongs in
+  [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md): one bit per pair, 8 times
+  less than a NumPy bool array and 64 times less than float64, so every pass over it reads that
+  much less. `C - C.T` and `C + C.T` of it take no memory of their own.
 
 [[guides/Matrix Guide|Matrix Guide]] lists the classes and what each stores. To see which kernel
 ran for a call, use an IO trace ([[guides/Advanced Usage|Advanced Usage]], "IO traces").
@@ -82,53 +71,45 @@ n = 20,000, each against the fastest route NumPy offers:
 
 ## Let laziness work for you
 
-A pending product, a scaled view or a causal-matrix view costs nothing until it is read, and some
-operations never need to read all of it ([[guides/Lazy Evaluation|Lazy Evaluation]]). What keeps
-it cheap:
+A product like `A.dot(B)` of large matrices is not computed when you write it, only when you
+read it, and some operations never need all of it: the trace of a product needs only its
+diagonal ([[guides/Lazy Evaluation|Lazy Evaluation]]). To make the most of it:
 
-* **Multiply chains by vectors, not by each other.** `A.dot(B).dot(M).dot(x)` is three
-  matrix-vector products; computing `A.dot(B).dot(M)` first is two full matrix products.
-* **Ask for the number, not the matrix.** `pc.sum(A.dot(B))` and `pc.trace(A.dot(B))` cost n^2
-  where the product costs n^3.
-* **Ask for the top of a spectrum when that is what you need.** The eigensolvers called with `k`
-  multiply by vectors; without `k` they build the dense matrix for LAPACK, which takes n^3 time
-  and n^2 memory:
-
-  ```pycon
-  >>> iD = pc.pauli_jordan(c)
-  >>> w = pc.eigvalsh(iD, k=3)
-  >>> len(w)
-  3
-  ```
-
-* **Keep one object.** `K = 0.5 * C` then `K - K.T` is a view over the bits of `C`. Written as
-  `0.5 * C - (0.5 * C).T` there are two separate objects, PyCauset cannot see that they are the
-  same, and the result is computed densely.
-* **Leave views as views.** [`pc.materialize`](../docs/functions/pycauset.materialize.md) is for
-  very many single-element reads of one view, not for speed in general.
+* **Multiply chains by vectors, not by each other.** `A.dot(B).dot(M).dot(x)` is computed
+  from the right, as three matrix-vector products; computing `A.dot(B).dot(M)` first and
+  keeping it is two full matrix products. The result is the same either way.
+* **Ask for the number, not the matrix.** [`pc.sum(A.dot(B))`](../docs/functions/pycauset.sum.md) and [`pc.trace(A.dot(B))`](../docs/functions/pycauset.trace.md) cost $n^2$
+  where the product costs $n^3$.
+* **Ask for the top of a spectrum when that is what you need.** The eigenvalue functions
+  called with `k` only multiply by vectors; without `k` they build the dense matrix, which takes
+  $n^3$ time and $n^2$ memory.
+* **Name a view once and reuse it.** With `K = 0.5 * C`, `K - K.T` stays a view over the bits
+  of `C`. Written as `0.5 * C - (0.5 * C).T`, the two halves are separate objects, PyCauset
+  cannot tell they are the same, and the result is computed in full.
+* **Leave views as views.** [`pc.materialize`](../docs/functions/pycauset.materialize.md) computes
+  a view into a matrix of its own. It helps only for very many single-element reads of one
+  view, not for speed in general.
 
 To time code fairly, see [[guides/howto/Time an Operation|Time an Operation]].
 
 ## Threads
 
-By default PyCauset uses every CPU the process may run on, and OpenBLAS the physical cores among
-them, because a core's second hardware thread slows OpenBLAS's factorizations down.
-[`pc.set_num_threads(n)`](../docs/functions/pycauset.set_num_threads.md) sets both; more threads
-than the machine has only warns and adds nothing. The setting, the environment variables that
+Import pycauset before numpy, or set `OPENBLAS_THREAD_TIMEOUT=18` in your shell. NumPy brings
+its own copy of the OpenBLAS library, and two copies whose idle threads keep spinning slow each
+other down; `import pycauset` sets that variable before NumPy reads it.
+
+By default PyCauset uses every core.
+[`pc.set_num_threads(n)`](../docs/functions/pycauset.set_num_threads.md) sets the number; more
+threads than the machine has only warn and add nothing. The setting, the environment variables that
 give the default, and the use of several Python threads are in
 [[guides/Advanced Usage|Advanced Usage]], "Threads".
 
-NumPy brings its own OpenBLAS, and two copies that both keep threads spinning after a call slow
-each other down. `import pycauset` sets `OPENBLAS_THREAD_TIMEOUT=18` before any BLAS loads, which
-avoids this, but NumPy reads it when NumPy is first imported. So import pycauset before numpy, or
-export `OPENBLAS_THREAD_TIMEOUT=18` in your shell.
-
 ## Memory and disk
 
-Matrices live in RAM up to the memory threshold and in files above it; an operation on a file
-runs at the speed of the disk, and out of core the number of passes over the file is the cost.
-[[guides/Storage and Memory|Storage and Memory]] explains where an object lives and what the
-settings do. BENCHMARKS.md, "Bigger than RAM", has the times of a causal set of 10^6 elements.
+A matrix over 1 GiB lives in a file, and an operation on it runs at the speed of the disk, so
+the number of passes over the file is what costs. [[guides/Storage and Memory|Storage and
+Memory]] explains where an object lives and the settings. The times for a causal set of a
+million events are in BENCHMARKS.md, "Bigger than RAM".
 
 ## Things to avoid
 
@@ -138,7 +119,7 @@ settings do. BENCHMARKS.md, "Bigger than RAM", has the times of a causal set of 
 * **Converting back and forth with NumPy inside a loop.** Each `np.asarray(A)` copies the matrix
   (and computes a pending one).
 * **Full spectra or inverses you do not need.** [`pc.solve(A, b)`](../docs/functions/pycauset.solve.md)
-  instead of `pc.inv(A).dot(b)`; `k=` on the eigensolvers for the top of a spectrum.
+  instead of [`pc.inv(A).dot(b)`](../docs/functions/pycauset.inv.md); `k=` on the eigensolvers for the top of a spectrum.
 * **Building in NumPy what PyCauset can build.**
   [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md),
   [`pc.causet`](../docs/functions/pycauset.causet.md), `C + C.T` and

@@ -5,8 +5,10 @@ recipes ("how do I solve a linear system"), see the [[guides/howto/index|how-to 
 
 ## 1. Counting elements in an interval
 
-A sprinkle at density $\rho$ puts about $\rho V$ elements in a region of spacetime volume $V$.
-Check this for one interval of a 2D sprinkle. Between two related events $x \prec y$ lies, in the
+In causal set theory, counting elements is how you measure volume: a sprinkle at density
+$\rho$ puts about $\rho V$ elements in a region of spacetime volume $V$. This example checks
+that rule on one interval of a 2D sprinkle, which is the first thing to test on any sprinkle you
+make. Between two related events $x \prec y$ lies, in the
 continuum, a diamond of volume $\tau^2/2$, with $\tau^2 = \Delta t^2 - \Delta x^2$ the squared
 proper time between them, so the count should be about $\rho\tau^2/2$.
 
@@ -33,6 +35,9 @@ The count matches the continuum volume to within the Poisson fluctuation $\sqrt{
 
 ## 2. Two estimates of the dimension
 
+A causal set is only a list of which events come before which, with no coordinates, so its
+dimension has to be read from the order itself. Two independent estimates that agree are a good
+sign the set behaves like the spacetime you meant.
 A sprinkle's dimension is set by the region it is sprinkled into: `spacetime=` of
 [`pc.causet`](../docs/functions/pycauset.causet.md) takes a
 [`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of the
@@ -72,8 +77,11 @@ corrections to $n^{1/d}$ that decay slowly in $n$), but it tells 2D from 4D.
 
 ## 3. The Sorkin-Johnston spectrum of a large set
 
-The largest eigenvalues of the Pauli-Jordan matrix $i\Delta$ of a 2D sprinkle of 20,000
-elements ([[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] explains it).
+The Pauli-Jordan matrix $i\Delta$ of a causal set describes a free quantum field on it, and its
+positive eigenpairs build the field's vacuum state, the Sorkin-Johnston state
+([[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] explains it). Often only the largest few are
+needed, and asking for just those is much faster than the whole spectrum of a 20,000 by 20,000
+matrix.
 [`pc.eigh`](../docs/functions/pycauset.eigh.md) with `k` returns the `k` largest eigenpairs of
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md), positive and negative of each
 pair, so `w[::2]` takes the positive ones:
@@ -89,8 +97,8 @@ DenseVector([4254.92237263, 1597.91248851, 1088.27235126,  796.940088  ,
 ```
 
 Beyond the first, the positive eigenvalues follow $\lambda_k \approx n / (2\pi k)$: for
-$k = 2, 3, 4, 5$ that is 1592, 1061, 796 and 637. The first eigenvalue is larger than
-$n / 2\pi = 3183$. The full spectrum of a small set shows the same law (the figure in
+$k = 2, 3, 4, 5$ that is 1592, 1061, 796 and 637. The first one does not follow the law:
+it is larger than $n / 2\pi = 3183$. The full spectrum of a small set shows the same law (the figure in
 [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]]).
 
 ## 4. The Laplacian of the link graph

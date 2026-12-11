@@ -1,6 +1,7 @@
 # Lazy evaluation
 
-PyCauset sometimes returns a result before it has computed it. It keeps the recipe, meaning the
+PyCauset can skip work you never need, and to do that it sometimes returns a result before it
+has computed it. It keeps the recipe, meaning the
 operands and the operation, and does the work when something first needs the values. The result
 is the same class, dtype, shape and values as the computed one, so you never write different code
 for it. What changes is when the work is done, and that is what this page is about.
@@ -107,103 +108,33 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 8.0
 ```
 
-## Views of a causal matrix
+## What waits and what does not
 
-For a causal set, the matrices physics asks about are built from the causal matrix `C`:
-`C - C.T` (the Pauli-Jordan matrix of [[guides/Pauli-Jordan|The Pauli-Jordan Matrix]] is a
-multiple of it in 2D) and `C + C.T`, which marks every related pair. These and their multiples
-are views read from the bits of `C`:
+| waits until read | computed at once |
+|---|---|
+| a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise arithmetic between matrices (`A + B`) and comparisons |
+| `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
+| `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
 
-```pycon
->>> C = pc.causet(5, seed=1).C
->>> C
-TriangularMatrix([[0, 0, 1, 1, 1],
-                  [0, 0, 1, 0, 1],
-                  [0, 0, 0, 0, 1],
-                  [0, 0, 0, 0, 0],
-                  [0, 0, 0, 0, 0]], dtype=bool)
->>> D = C - C.T
->>> D
-AntiSymmetricMatrix([[ 0,  0,  1,  1,  1],
-                     [ 0,  0,  1,  0,  1],
-                     [-1, -1,  0,  0,  1],
-                     [-1,  0,  0,  0,  0],
-                     [-1, -1, -1,  0,  0]], dtype=int8)
->>> D.is_lazy
-True
->>> (0.5 * D).is_lazy
-True
-```
+A chain of float products, `A.dot(B).dot(M)`, waits as a whole, so its product with a vector
+is three matrix-vector products. A chain of causal matrices is computed when it is formed (its
+integer dtype depends on the counts), so for its product with a vector write
+`C.dot(C.dot(C.dot(v)))`.
 
-The payoff is in eigenvalues. The eigenvalue functions called with `k`
-([`pc.eigvals`](../docs/functions/pycauset.eigvals.md),
-[`pc.eigh`](../docs/functions/pycauset.eigh.md) and the others) need only products with
-vectors, which read the bits directly, so they never build the matrix: for a million events,
-`C - C.T` written out as float64 would take 8 TB.
+### Causal matrices
+
+For a causal set ([[guides/Causal Sets|Causal Sets]]), the matrices one asks about are built from
+its causal matrix `C`, stored as one bit per pair. `C - C.T` is read from those bits instead of
+being written out, and the eigenvalue functions given `k` need only its products with vectors,
+so they never write it out at all. For a million events, written out as float64 it would take
+8 TB:
 
 ```pycon
 >>> c = pc.causet(300, seed=1)
->>> w = pc.eigvals(c.C - c.C.T, k=3)
->>> len(w)
-3
+>>> pc.eigvals(c.C - c.C.T, k=2)
+DenseVector([0.+132.04742619j, 0.-132.04742619j], dtype=complex_float64)
 ```
-
-Without `k` the solvers need the whole matrix in memory, so they write it out first. The
-[[guides/Performance Guide|Performance Guide]] has timings.
-
-## Products
-
-A large product of float or complex dense matrices is pending until it is read, and so is
-`C.dot(C)` of a causal matrix, whose entries count the events between each pair. Small products
-(under 65,536 elements) are computed at once.
-
-```pycon
->>> C = c.C
->>> K = C.dot(C)
->>> K.is_lazy
-True
->>> K[0, 299]
-273
->>> pc.sum(K)
-814679
->>> K.is_lazy
-True
-```
-
-Reading one element `K[x, y]` takes one row of `C` against one column and leaves `K` pending.
-[`pc.sum(K)`](../docs/functions/pycauset.sum.md), the number of chains of three events, comes from the row and column sums of `C`
-without the product.
-
-What else a pending product saves:
-
-* A chain of float products, `A.dot(B).dot(M)`, is kept as a recipe too, so its product with a
-  vector `x` is three matrix-vector products.
-* A chain of causal matrices, `C.dot(C).dot(C)`, is computed when it is formed, because its
-  integer dtype depends on the exact counts. For its product with a vector, write
-  `C.dot(C.dot(C.dot(v)))`:
-
-  ```pycon
-  >>> v = pc.ones(300)
-  >>> C.dot(C.dot(C.dot(v)))[0]
-  731550.0
-  ```
-
-* `(2 * A.dot(B)).T.dot(x)` is computed as `B.T.dot(A.T.dot(2 * x))`: views of a product are
-  seen through.
-
-A shape mismatch is raised by `A.dot(B)` itself, not by the line that reads it later.
-
-## What is not lazy
-
-* Element-wise arithmetic between matrices (`A + B`) and comparisons.
-* Products of integer dense matrices, of the structured classes, and small products.
-* Solves, inverses, determinants, decompositions and eigenproblems. They return stored results
-  and remember them (see [Remembered results](#remembered-results)).
-* `A.copy()` and `A.astype(...)`.
-* `A + A.T` and `A - A.T` of an ordinary stored matrix: they return a
-  [`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md) or an
-  [`AntiSymmetricMatrix`](../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md), written in one
-  pass.
 
 ## Forcing evaluation
 
@@ -211,6 +142,9 @@ A shape mismatch is raised by `A.dot(B)` itself, not by the line that reads it l
 stored: a pending product computed, a view written out. The values do not change.
 
 ```pycon
+>>> D = c.C - c.C.T
+>>> D.is_lazy
+True
 >>> E = pc.materialize(D)
 >>> E.is_lazy
 False
@@ -264,19 +198,13 @@ them off.
 
 ## Guarantees
 
-* **Same class, dtype and values as computing at once.** Integer results are exact and do not
-  wrap around.
-* **Floating point can differ in the last digit, the same way on every run.** A scaled view folds
-  its factors into one, and a reordered product rounds differently from computing the product
-  first. [[guides/Differences from NumPy|Differences from NumPy]] has the details.
-* **No aliasing.** Writing into a matrix never changes a view or product made from it earlier.
-* **Errors come from the line that asked.** A shape mismatch, an unsupported dtype or an integer
-  overflow is raised by the line that built the result, not by a later line that reads it.
-* **A saved file never depends on another.** A view or a pending product is saved as its values
-  ([[guides/The PyCauset File Format|The PyCauset File Format]]).
-
-Laziness has no switch: it never changes a result, and [`pc.materialize`](../docs/functions/pycauset.materialize.md) puts the work on a
-particular line when you want that.
+Laziness never changes a result: a result that waited has the class, dtype and values it would
+have had if computed at once (floating point can differ in the last digit, the same way on
+every run). Writing into a matrix never changes a view or product made from it earlier. An
+error, such as a shape mismatch, is raised by the line that asked for the result, not by a
+later line that reads it. There is no switch to turn laziness off;
+[`pc.materialize`](../docs/functions/pycauset.materialize.md) puts the work on a particular line
+when you want that.
 
 ## See also
 

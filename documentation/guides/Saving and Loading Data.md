@@ -26,7 +26,7 @@ A load returns the object you saved, not a plain array of numbers:
 |---|---|
 | the class ([`SymmetricMatrix`](../docs/classes/matrix/pycauset.SymmetricMatrix.md), [`TriangularMatrix`](../docs/classes/matrix/pycauset.TriangularMatrix.md), [`DiagonalMatrix`](../docs/classes/matrix/pycauset.DiagonalMatrix.md), ...) | the same class, with the same packed storage |
 | the dtype | the same dtype |
-| a transposed, scaled or conjugated matrix (`2.5 * A.T`) | the same, without a copy of the data |
+| a transposed, scaled or conjugated matrix (`2.5 * A.T`) | the same values |
 | a result not yet computed (`A.dot(B)`) | its values: the save computes them |
 | results already computed from the matrix (determinant, inverse, eigenvalues, ...) | the same results, not computed again |
 | a causal set | a [`CausalSet`](../docs/classes/spacetime/pycauset.CausalSet.md), with coordinates if it was sprinkled |
@@ -96,9 +96,9 @@ it is saved, and comes back, without a seed or coordinates.
 
 ## Computed results come back
 
-PyCauset remembers results such as the determinant, trace, norms and eigenvalues of a matrix, and
-inverses, eigenvectors and factorizations up to 64 MiB each, until the matrix changes
-([[guides/Lazy Evaluation|Lazy Evaluation]]). [`pc.save`](../docs/functions/pycauset.save.md) writes them into the file and [`pc.load`](../docs/functions/pycauset.load.md)
+PyCauset remembers results such as the determinant, norms, eigenvalues and factorisations of a
+matrix until the matrix changes ([[guides/Lazy Evaluation|Lazy Evaluation]]). For a large
+matrix they can take minutes to compute. [`pc.save`](../docs/functions/pycauset.save.md) writes them into the file and [`pc.load`](../docs/functions/pycauset.load.md)
 brings them back, so they are not computed again:
 
 ```pycon
@@ -110,9 +110,8 @@ brings them back, so they are not computed again:
 10.0
 ```
 
-Saved results are reused only when the file was written by the same PyCauset version and the
-values are unchanged; otherwise they are computed again. Editing the loaded matrix discards them,
-as it does for any matrix ([[guides/The PyCauset File Format|The PyCauset File Format]]).
+A file written by another PyCauset version has its results computed again, and editing the
+loaded matrix discards them, as it does for any matrix.
 
 ## Opening files larger than RAM
 
@@ -139,45 +138,35 @@ You can edit a loaded matrix; the file stays as it was until you save:
 10.0
 ```
 
-Editing a very large loaded matrix uses RAM; for heavy edits take a
-[`copy()`](../docs/classes/matrix/pycauset.MatrixBase.md) first ([`pc.load(path).copy()`](../docs/functions/pycauset.load.md)), which
-is placed like any new matrix, in a temporary file if need be
-([[guides/Storage and Memory|Storage and Memory]]).
-
-A save is atomic: the new file is written next to the target and renamed over it only once
-complete, so a crash leaves the old file or the new one, never a mixture. Saving over a file you
-have loaded is safe. Do not edit a saved file with another program while a loaded matrix is
-using it.
+Saving over the file you loaded from is safe: a crash during a save leaves the old file or the
+new one, never a mixture.
 
 ## NumPy files
 
-NumPy's `.npy` holds one array, and `.npz` bundles several arrays in one file.
+NumPy's `.npy` holds one array, and `.npz` several arrays by name.
 [`pc.save_npy`](../docs/functions/pycauset.save_npy.md) and
-[`pc.save_npz`](../docs/functions/pycauset.save_npz.md) write them from a
-[`pc.matrix`](../docs/functions/pycauset.matrix.md) or a
-[`pc.vector`](../docs/functions/pycauset.vector.md), and
-[`pc.load_npy`](../docs/functions/pycauset.load_npy.md) and
-[`pc.load_npz`](../docs/functions/pycauset.load_npz.md) read them. The save functions return the
-path they wrote:
+[`pc.load_npy`](../docs/functions/pycauset.load_npy.md) write and read the first (the save
+functions return the path they wrote):
 
 ```pycon
 >>> import numpy as np
->>> np.load(pc.save_npy(A, "A.npy"))
+>>> path = pc.save_npy(A, "A.npy")
+>>> np.load(path)
 array([[1., 2.],
        [3., 4.]])
 >>> pc.load_npy("A.npy")
 DenseMatrix([[1., 2.],
              [3., 4.]], dtype=float64)
->>> pc.load_npz(pc.save_npz(pc.vector([1.0, 2.0]), "v.npz", key="v"), key="v")
-DenseVector([1., 2.], dtype=float64)
 ```
 
-[`pc.convert_file(src, dst)`](../docs/functions/pycauset.convert_file.md) converts a file between
-`.pycauset`, `.npy` and `.npz` in either direction, reading the formats from the suffixes, and
-returns the path it wrote. For an `.npz` with several arrays, `npz_key=` picks one:
+[`pc.save_npz`](../docs/functions/pycauset.save_npz.md) and
+[`pc.load_npz`](../docs/functions/pycauset.load_npz.md) do the same for one array of an `.npz`
+archive, named by `key=`, and [`pc.convert_file`](../docs/functions/pycauset.convert_file.md)
+converts a file between `.pycauset`, `.npy` and `.npz`, reading the formats from the suffixes:
 
 ```pycon
->>> pc.load_npy(pc.convert_file("A.pycauset", "A2.npy"))
+>>> path = pc.convert_file("A.pycauset", "A2.npy")
+>>> pc.load_npy(path)
 DenseMatrix([[1., 2.],
              [3., 4.]], dtype=float64)
 ```
@@ -191,16 +180,23 @@ A NumPy file holds the values and nothing else:
 | `complex_float16` | NumPy has no such type: it is written as `complex64` and reads back as `complex_float32` |
 | a causal set | it is not an array: write its causal matrix with [`pc.save_npy(c.C, path)`](../docs/functions/pycauset.save_npy.md) |
 
-An `.npz` read without `npz_key` gives its alphabetically first array. Writing a NumPy file
-builds the whole array in RAM first, so the export size guard applies (`allow_huge=True` goes
-past it; [[guides/Storage and Memory|Storage and Memory]]).
+Writing a NumPy file builds the whole array in RAM first, as an export to NumPy does
+([[guides/Numpy Integration|NumPy Integration]]).
 
 ## Block matrices
 
-A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is saved as a file plus a
-folder of its blocks beside it, named `<name>.blocks.<token>`. To copy or move a saved block
-matrix, copy the file and its folder together into the same place. Each save replaces the
-folder.
+A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md), a matrix held as a grid of
+smaller ones ([[guides/Matrix Guide|Matrix Guide]]), saves and loads like any other:
+
+```pycon
+>>> I = pc.identity(2)
+>>> pc.save(pc.matrix([ [I, I], [I, I] ]), "bm.pycauset")
+>>> pc.load("bm.pycauset").shape
+(4, 4)
+```
+
+It is the one exception to "one file": its blocks go in a folder beside the file, and to copy
+or move it you copy both.
 
 ## See also
 

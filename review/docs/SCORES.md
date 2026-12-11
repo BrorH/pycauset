@@ -5,7 +5,7 @@ subagent (Sonnet) given only the persona, the pages and the grading instructions
 on top. Scores: 7 = fine, 9 = a pleasure. "Before" is the first judge, "after" the re-judge
 of the rewritten page (a different persona where noted).
 
-**Subagents used: 12 of 30.**
+**Subagents used: 15 of 30.**
 
 ## Resume note (for a restarted session)
 
@@ -19,12 +19,46 @@ of the rewritten page (a different persona where noted).
 
 ## Queue
 
-Waiting for a re-judge: Pauli-Jordan (physics persona), Causal Sets, Analyzing, home page
-("How it is built"), Linear Algebra (opening, what a product returns), Lazy Evaluation, Saving
-and Loading Data, Quickstart (two sentences added).
-Not judged yet: Installation,
-Examples, The PyCauset File Format, NxM Support (judged r3, 7-8, not rewritten),
-Performance Guide, Advanced Usage, the 15 how-tos, the API index and class pages.
+Waiting for a re-judge: Pauli-Jordan (physics persona), Causal Sets, Analyzing, Linear Algebra
+(opening, what a product returns), Lazy Evaluation and Saving and Loading (rewritten again in
+round 5), Quickstart (two sentences added), Examples (physics persona; the NumPy persona scored
+it as off-topic), Advanced Usage (bool print, IO traces, debug log).
+Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
+rewritten), the 15 how-tos, the API index and class pages.
+
+## Round 5
+
+Judges: M (default: Performance Guide, Advanced Usage, Examples), N (default: home page as a
+re-judge, Lazy Evaluation, Saving and Loading Data). Re-judge O (NumPy power user: Performance
+Guide, Advanced Usage, Examples). Judge M's per-section scores were lost to a context reset
+before they were written here; its main complaints were that Examples 1 and 3 had no "why
+would I want this", and Advanced Usage's demos were set up in ways a reader could not follow.
+
+Judge N (re-judge of rounds 3-4 rewrites):
+
+| page | section | score | main complaint |
+|---|---|---|---|
+| home | How it is built | 7 (was 5) | |
+| Lazy Evaluation | opening / first look / why / where time / views | 6 / 7 / 7 / 7 / 6 | |
+| Lazy Evaluation | causal views / products / not lazy | 5 / 5 / 5 | rewritten after (one table, causal matrices example) |
+| Lazy Evaluation | forcing / timing / remembered / guarantees | 7 / 7 / 7 / 6 | guarantees cut to a paragraph |
+| Saving and Loading | opening / save-load / what a file keeps | 8 / 9 / 7 | |
+| Saving and Loading | lazy / causal sets / computed results / opening large | 7 / 7 / 6 / 7 | |
+| Saving and Loading | changing / NumPy files / block matrices | 6 / 5 / 4 | rewritten after (unnested NumPy files, small block example) |
+
+Re-judge O (NumPy power user, after the rewrites):
+
+| page | section | score | main complaint |
+|---|---|---|---|
+| Performance Guide | opening / structure / dtype / vs NumPy | 8 / 7 / 7 / 8 | no structured timings in text, only in the figure |
+| Performance Guide | laziness | 6 | no example up front, mixed n^3 / $n^3$, materialize unexplained (fixed after) |
+| Performance Guide | threads / memory and disk / avoid / see also | 6 / 6 / 7 / 7 | import order without a symptom; 1 GiB file switch without a why |
+| Advanced Usage | opening / memory threshold / reserve | 7 / 6 / 6 | settings table up front; demo folders hidden |
+| Advanced Usage | threads / several Python threads / progress / exports | 7 / 7 / 8 / 7 | |
+| Advanced Usage | bool print / IO traces / debug log | 5 / 5 / 6 | developer detail (kernel names, storage states) |
+| Advanced Usage | warnings / see also | 8 / 7 | |
+| Examples | opening / 1 / 2 / 3 | 7 / 5 / 5 / 6 | physics terms for a NumPy reader (persona mismatch) |
+| Examples | 4 Laplacian / 5 save / see also | 8 / 7 / 7 | |
 
 ## Round 4
 
