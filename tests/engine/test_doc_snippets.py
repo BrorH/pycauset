@@ -89,6 +89,8 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
 
     root, threshold, lazy = pc._storage_root(), pc.get_memory_threshold(), pc._native._get_lazy()
     threads = pc.get_num_threads()
+    progress = pc.set_progress(True)  # (returns the previous setting)
+    pc.set_progress(progress)
     pc._native._set_lazy(True)  # the pages describe the default (PYCAUSET_LAZY=0 runs too)
     try:
         exec(compile("\n".join(blocks), page, "exec"), {"__name__": "__doc_snippet__"})
@@ -100,6 +102,7 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
         pc._native._set_lazy(lazy)
         pc.set_num_threads(threads)  # (two pages set it: the rest of the run kept their count)
         pc.debug_mode = False
+        pc.set_progress(progress)  # (the Linear Algebra guide turns the progress line off)
         pc.set_memory_threshold(threshold)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
