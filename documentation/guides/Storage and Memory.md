@@ -6,8 +6,7 @@ want to keep are the subject of [[guides/Saving and Loading Data|Saving and Load
 
 ## RAM or file
 
-A new matrix or vector is placed once, when it is made. Up to 1 GiB it goes to RAM, as long as
-enough RAM is left for the rest of the machine. A larger one goes to a temporary file on disk,
+A new matrix or vector is placed once, when it is made. A matrix of up to 1 GiB goes to RAM, provided enough RAM is left for the rest of the machine. A larger one goes to a temporary file on disk,
 which it reads and writes as if it were memory. You do not have to do anything for this, and
 every operation works the same either way, only slower from disk.
 
@@ -20,7 +19,7 @@ A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says 
 ':memory:'
 ```
 
-The 1 GiB limit is the memory threshold, and
+This 1 GiB limit is called the memory threshold;
 [`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md) changes it.
 Lowered to 1 MB, it sends an 8 MB matrix to a file (the files go to the folder given to
 [`pc.set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md), here the current one):
@@ -122,8 +121,7 @@ behind.
 ## Keeping the machine usable
 
 When the machine runs short of memory, PyCauset puts new results in files and slows down to
-the speed of the disk rather than letting the machine freeze. No value changes. The memory
-reserve above is the one setting for this.
+the speed of the disk rather than letting the machine freeze. No value changes. The memory reserve, above, is the setting for this.
 
 ## Long calls
 
@@ -153,8 +151,7 @@ made them ([[guides/Differences from NumPy|Differences from NumPy]],
 ```
 
 To keep `V` unchanged, the first write to `M` while `V` exists copies `M`; later writes go to
-the copy. For a large matrix, avoid a loop that takes a slice and then writes into the matrix
-each time round: each write would copy the whole matrix. Drop the view first (`del V`), or
+the copy. For a large matrix, avoid a loop that takes a slice and then writes into the matrix on every pass: each write would copy the whole matrix. Drop the view first (`del V`), or
 copy the small slice instead (`M[i:i+1, :].copy()`).
 
 ## Several processes

@@ -5,7 +5,7 @@ factorizations and eigenvalues. The functions have NumPy's names and give NumPy'
 you know `np.linalg.solve`, you know [`pc.solve`](../docs/functions/pycauset.solve.md). Two
 things are added:
 
-* **Results keep their shape where the mathematics allows it.** The inverse of a diagonal
+* **Results keep their structure where the mathematics allows it.** The inverse of a diagonal
   matrix is a diagonal matrix, stored as its n diagonal entries instead of n x n numbers, so it
   costs less memory and every later step on it is faster
   ([[guides/Matrix Guide.md|Matrix Guide]] lists these kinds of matrix).
@@ -149,7 +149,7 @@ from the two factors with $n^2$ multiplications instead of the $n^3$ of the prod
 True
 ```
 
-`P.is_lazy` says the product has still not been computed. A consequence: a timer around
+`P.is_lazy` is still `True`: the product itself was never computed. A consequence: a timer around
 `B.dot(B)` alone measures almost nothing, and the time shows up where the values are first
 used. [[guides/Lazy Evaluation.md|Lazy Evaluation]] says what is deferred and how to time an
 operation fairly.
@@ -316,8 +316,9 @@ IdentityMatrix([[0.5, 0. , 0. ],
                 [0. , 0. , 0.5]], dtype=float64)
 ```
 
-An [`IdentityMatrix`](../docs/classes/matrix/pycauset.IdentityMatrix.md) carries a scale
-factor, so `2 * pc.identity(3)` is still one, and so is its inverse.
+`2 * pc.identity(3)` is still an
+[`IdentityMatrix`](../docs/classes/matrix/pycauset.IdentityMatrix.md), since the class stores a
+scale factor, and so is its inverse.
 
 The determinant of a triangular or diagonal matrix is the product of its diagonal. When the
 determinant is too large for a float, [`pc.slogdet`](../docs/functions/pycauset.slogdet.md)
@@ -365,7 +366,7 @@ DenseMatrix([[2.        , 0.        ],
 DenseVector([7.34846923, 1.        ], dtype=float64)
 ```
 
-Sign conventions follow NumPy. NumPy has no `lu`; PyCauset's follows SciPy's.
+Signs follow NumPy's conventions, and `lu`, which NumPy lacks, follows SciPy's.
 
 ## Norms, rank, conditioning and the pseudoinverse
 
@@ -482,8 +483,8 @@ measured example.
 A real antisymmetric matrix has purely imaginary eigenvalues, in pairs $\pm i\lambda$.
 [`pc.eigvals_skew`](../docs/functions/pycauset.eigvals_skew.md) and
 [`pc.eig_skew`](../docs/functions/pycauset.eig_skew.md) use that structure. Unlike the
-functions above, they always compute the whole spectrum; their second argument, `k`, only says
-how many of the largest to return:
+functions above, they always compute the whole spectrum, so their second argument, `k`, saves no
+time: it only says how many of the largest to return:
 
 ```pycon
 >>> pc.eigvals_skew(pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
@@ -529,8 +530,8 @@ Memory]]. For linear algebra:
 | the eigenvalue functions with `k` | the n x k result and a working set a few times that size; the matrix stays where it is |
 | solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k` | a copy of the whole matrix in RAM |
 
-A diagonal or identity matrix is the exception to the last row: everything is answered from its
-diagonal. Progress lines and thread counts are covered in
+Diagonal and identity matrices are the exception to the last row: everything about them is
+computed from the diagonal alone. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and
 [[guides/howto/Threads and Memory.md|Threads and Memory]].
 

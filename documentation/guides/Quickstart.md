@@ -1,7 +1,8 @@
 # Quickstart
 
-A first tour: some matrices, a causal set, a few questions asked of it, its spectrum, and how the
-same code runs on matrices far larger than memory. If PyCauset is not installed yet, `pip install pycauset` ([[guides/Installation|Installation]]).
+A first tour of PyCauset: matrices, a causal set and some questions to ask of it, its spectrum,
+and matrices far larger than memory. To install it, run `pip install pycauset`
+([[guides/Installation|Installation]] has the details).
 
 ## Matrices
 
@@ -33,8 +34,8 @@ array([[4., 1.],
        [2., 3.]])
 ```
 
-Results follow NumPy's, value for value. Where PyCauset differs on purpose it says so: integer
-arithmetic, for one, never wraps around. A sum that does not fit in `int8` comes back in a
+Results match NumPy's, value for value, apart from a few deliberate differences. One is that
+integer arithmetic never wraps around. A sum that does not fit in `int8` comes back in a
 wider type:
 
 ```pycon
@@ -47,8 +48,8 @@ DenseVector([200,   2], dtype=int16)
 
 ## A causal set
 
-A causal set is a set of events in which some pairs are ordered, one before the other, the way
-events in spacetime are ordered by which can influence which. Causal set theory uses them as a
+A causal set is a set of events in which some pairs are ordered, one before the other, just as
+one event in spacetime comes before another when it can influence it. Causal set theory uses them as a
 discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
 scattering ("sprinkling") events at random through a region of spacetime, here a
 four-dimensional Minkowski diamond, and ordering them by causality:
@@ -59,8 +60,7 @@ four-dimensional Minkowski diamond, and ordering them by causality:
 <CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
 ```
 
-Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. Questions about the
-order are questions about this matrix, or methods of the set:
+Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
 
 ```pycon
 >>> C = c.C
@@ -94,8 +94,7 @@ One product gives every interval at once. Powers of `C` count longer chains in t
 ## Structure is kept
 
 A matrix remembers more than its shape. The causal matrix is stored as bits in its upper
-triangle, a diagonal matrix as its diagonal, a symmetric matrix as one triangle, and an
-operation keeps the structure when the result has it:
+triangle, a diagonal matrix as its diagonal, a symmetric matrix as one triangle, and an operation keeps the structure whenever its result is sure to have it:
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])
@@ -111,7 +110,7 @@ triangle it takes 62.5 GB, where a dense array of floats would take 8 TB.
 
 ## Work is done when it is needed
 
-Some results are not computed when you ask for them but when you first read them. A product
+Some results are computed only when you first read them, not when you ask for them. A product
 of two large matrices returns at once:
 
 ```pycon
@@ -125,9 +124,9 @@ True
 False
 ```
 
-The time is spent all the same, only later: in a print, a save or an export of the result.
-And some of it is never spent: `P.dot(x)` computed as `B.dot(B.dot(x))` needs no product of
-matrices at all. [[guides/Lazy Evaluation|Lazy Evaluation]] explains what is deferred and how
+The work is not skipped, only postponed until the result is printed, saved or exported. Some
+of it is never needed at all: `P.dot(x)` is computed as `B.dot(B.dot(x))`, two matrix-vector
+products, so the matrix product is never formed. [[guides/Lazy Evaluation|Lazy Evaluation]] explains what is deferred and how
 to time code that uses it.
 
 ## Saving
@@ -157,8 +156,8 @@ and matrices that do not fit in RAM.
 
 ## The spectrum
 
-The Pauli-Jordan matrix of a causal set, `iΔ`, is built from its causal matrix, and its
-eigenvalues and eigenvectors describe a quantum field living on the set.
+Physicists use the spectrum of a causal set to describe a quantum field on it. The matrix in
+question, the Pauli-Jordan matrix `iΔ`, is built from the causal matrix.
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md) returns it, and
 [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds the `k` eigenvalues of
 largest magnitude, as it does for any symmetric or Hermitian matrix, without making a dense

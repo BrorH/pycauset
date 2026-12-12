@@ -97,7 +97,7 @@ ValueError: symmetric() input is not symmetric: A != A.T (within tolerance)
 The structure comes from the constructor, never from the values: [`pc.matrix`](../docs/functions/pycauset.matrix.md) of a symmetric
 array is a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) all the same.
 
-The last row of the table is the matrix of an order, such as the order of a causal set
+The last row of the table is for orders, such as the order of events in a causal set
 ([[guides/Causal Sets|Causal Sets]]): `C[i, j]` is 1 when item `i` comes before item `j`. It
 is stored as bits, one per pair above the diagonal:
 
@@ -109,7 +109,7 @@ TriangularMatrix([[0, 1, 1],
                   [0, 0, 0]], dtype=bool)
 ```
 
-A triangle of another dtype comes out of operations on triangles, as in the next section.
+Triangles of other dtypes come from operations on triangles, shown in the next section.
 
 ## The structure classes
 
@@ -142,11 +142,15 @@ operands; only the class differs. For two operands of the same class:
 | antisymmetric | antisymmetric | symmetric | dense |
 | diagonal | diagonal | diagonal | diagonal |
 
-With mixed classes the result keeps whatever structure is guaranteed: anything element-wise times a
-diagonal matrix is diagonal, anything times a triangle is a triangle, a diagonal matrix added
-to a triangle or a symmetric matrix keeps that class, and a diagonal matrix times a triangle
-is a triangle. The identity leaves its partner's class alone in a product. A scalar keeps the
-class (`2 * S` is symmetric), and `A + A.T` of one real matrix is symmetric.
+With mixed classes the result keeps whatever structure is guaranteed:
+
+- anything multiplied element-wise by a diagonal matrix is diagonal;
+- anything multiplied element-wise by a triangle is a triangle;
+- a diagonal matrix added to a triangle or a symmetric matrix keeps that class;
+- a diagonal matrix times a triangle is a triangle;
+- in a product, the identity leaves the other matrix's class unchanged;
+- a scalar keeps the class (`2 * S` is symmetric), and `A + A.T` of one real matrix is
+  symmetric.
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])
@@ -183,8 +187,9 @@ True
 
 (Complex dtypes are named by their parts: `complex64` reads back as `'complex_float32'`.)
 
-The dtype of a result follows NumPy's rules, except that integer results never wrap around,
-Python integers become `int32`, and `float32` with `float64` stays `float32`;
+The dtype of a result follows NumPy's rules with three exceptions: integer results never wrap
+around, Python integers become `int32`, and `float32` with `float64` stays `float32` (so that a
+large single-precision matrix does not double in size by accident);
 [[guides/Differences from NumPy|Differences from NumPy]] explains each.
 
 ## Transposes and slices
@@ -262,7 +267,7 @@ DenseMatrix([[0., 2., 3.],
 
 A value that does not fit raises: writing 300 into an `int8` matrix raises `OverflowError`, a
 Python complex into a real matrix `TypeError`, and a non-zero value outside the stored part of
-a structured matrix `ValueError`. A NumPy array is cast as NumPy's `astype` casts it, with a
+a structured matrix `ValueError`. A NumPy array is converted with NumPy's own casting rules (as `astype` does), with a
 [`PyCausetDTypeWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) when the cast
 narrows ([[guides/Value Bounds|Value Bounds]]).
 

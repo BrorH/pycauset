@@ -54,6 +54,26 @@ it as off-topic), Advanced Usage (bool print, IO traces, debug log).
 Not judged yet: Installation, The PyCauset File Format, NxM Support (judged r3, 7-8, not
 rewritten), the 15 how-tos, the API index and class pages.
 
+## Round 12 (2026-12-12, prose)
+
+Bror: "it reads a bit awkwardly some places". The grading prompt gained one clause asking
+judges to quote sentences that read awkwardly and to list the 15 worst. Judges AD (default:
+README, home, Quickstart, User Guide, Causal Sets) and AE (NumPy user: Matrix Guide, Linear
+Algebra, Lazy Evaluation, Storage and Memory) quoted 30 sentences; all were rewritten. Re-judge
+AF (technical editor: README, Quickstart, User Guide, Matrix Guide, Lazy Evaluation) quoted 15
+more, mostly rewritten too. AF also found a contradiction introduced in round 12 (a causal
+product called "computed when formed", while `C.dot(C)` is lazy and only longer chains are
+computed: checked in code and fixed) and a wrong ratio (dense float64 against one bit per pair
+is 128 times, not 64).
+
+| page | section | AD / AE | AF |
+|---|---|---|---|
+| README | lead / license | 6 / 5 | 7 / 6 |
+| Quickstart | opening / matrices / causal set / lazy / spectrum | 6 / 8 / 6 / 6 / 5 | 8 / 9 / 7 / 6 / 6 |
+| User Guide | opening / matrices / transposes / lazy | 6 / 7 / 7 / 7 | 6 / 7 / 7 / 7 |
+| Matrix Guide | making / what an operation returns / dtypes / indexing | 7 / 6 / 6 / 7 | 7 / 6 / 7 / 6 |
+| Lazy Evaluation | opening / why it pays / what waits / timing | 7 / 6 / 6 / 6 | 7 / 6 / 5 (contradiction, fixed) / 6 |
+
 ## Round 11
 
 Judge AB (API persona) on how-tos not judged before; rewrites; re-judge AC (default).

@@ -1,8 +1,7 @@
 # Causal Sets
 
 A causal set is a finite collection of events in which some pairs are ordered: event x comes
-before event y when x could influence y. Causal set theory uses such sets as a discrete
-picture of spacetime, and PyCauset makes them, stores them and computes with them. This guide
+before event y when x could influence y. Causal set theory uses such sets as a discrete model of spacetime, and PyCauset makes them, stores them and computes with them. This guide
 shows how to make one, either by scattering events through a region of spacetime or from an
 order you write down, and how to save it.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] goes on to the questions you ask of
@@ -30,9 +29,9 @@ dimension).
 ## Sprinkling into Minkowski space
 
 Two sprinkled events are ordered when a signal no faster than light could travel from the
-earlier to the later. By default the events are scattered over a square of flat spacetime
-standing on one corner, with time running up from $t = 0$ to $t = 1$: one dimension of time,
-one of space, area 1/2. Physicists call this region a causal diamond.
+earlier to the later. By default the region is a square of flat spacetime standing on one corner, with time running
+upwards from $t = 0$ at the bottom corner to $t = 1$ at the top: one dimension of time and one
+of space. Its diagonals have length 1, so its area is 1/2. Physicists call this region a causal diamond.
 
 That is the default. For another dimension, pass a
 [`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of
@@ -48,7 +47,7 @@ that dimension, 2 or more:
 ### Fixed n or fixed density
 
 Give `n` for exactly n events, or a `density` for a random number of them, on average the
-density times the region's volume. Causal set theory usually uses the second.
+density times the region's volume. This second kind, Poisson sprinkling, is the one causal set theory usually uses.
 
 ```pycon
 >>> pc.causet(n=500, seed=3).n
@@ -57,7 +56,7 @@ density times the region's volume. Causal set theory usually uses the second.
 463
 ```
 
-With volume 1/2, the second set has about 500 events: 463 this time.
+The region's volume is 1/2, so the second call gives about 500 events, here 463.
 
 ### Seeds
 
@@ -85,8 +84,7 @@ array([[ 0.069,  0.062,  0.003,  0.002],
        [ 0.089, -0.024,  0.022,  0.019]])
 ```
 
-Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]), or to
-check a number counted from the order against the same quantity computed from positions, as
+Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]), or to compare a count from the order with the value the positions predict, as
 [[guides/Examples|Examples]] does for the volume of a region. A saved and reloaded set has them
 too.
 
@@ -128,8 +126,8 @@ TriangularMatrix([[0, 0, 0, 1, 2, 3],
                   [0, 0, 0, 0, 0, 0]], dtype=int8)
 ```
 
-Events 0 and 5 have three events between them: 1, 2 and 3. The counts come in the smallest
-integer type that holds the largest possible count, so a larger set gets a wider type. A pair
+Events 0 and 5 have three events between them: 1, 2 and 3. The counts are stored in the smallest integer type that can hold any count for a set of this
+size, so a larger set gets a wider type. A pair
 that is ordered with nothing in between is a link, the direct step from one event to the next.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] builds on these counts.
 
@@ -153,7 +151,8 @@ Two rules, both checked:
 
 - **Write the whole order.** If 0 comes before 1 and 1 before 2, then 0 comes before 2, and the
   matrix must say so. A missing entry raises `ValueError`, naming it.
-- **Number the events so that earlier comes first**: every 1 above the diagonal. Renumber
+- **Number the events so that earlier events come first**, which puts every 1 above the
+  diagonal. Renumber
   your events before building the matrix if they are not in such an order.
 
 The checks take time on a large matrix; `validate=False` skips them for a matrix you know is

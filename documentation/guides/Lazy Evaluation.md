@@ -1,8 +1,8 @@
 # Lazy evaluation
 
-PyCauset can skip work you never need, and to do that it sometimes returns a result before it
-has computed it. It keeps the recipe, meaning the
-operands and the operation, and does the work when something first needs the values. The result
+PyCauset sometimes returns a result before computing it, so that it can skip work you never
+need. It keeps the recipe (the operands and the operation) and does the work when something
+first needs the values. The result
 is the same class, dtype, shape and values as the computed one, so you never write different code
 for it. What changes is when the work is done, and that is what this page is about.
 
@@ -39,8 +39,8 @@ Asking for an element computes the product, once:
 False
 ```
 
-Nothing above would change if the product had been computed on the line `P = B.dot(B)`; only
-the time each line takes would.
+The results above would be the same if the product had been computed on the line
+`P = B.dot(B)`; only the time each line takes would differ.
 
 ## Why it pays
 
@@ -53,7 +53,7 @@ the time each line takes would.
   reads the original's data as it goes, so making it takes no time and no memory.
 * **Bits kept as bits.** A causal matrix (the 0/1 order matrix of a causal set,
   [[guides/Causal Sets|Causal Sets]]) stores one bit per pair, and `C - C.T` is read from those
-  bits. Written out as float64 it would take 64 times as much memory.
+  bits. Written out as a dense float64 matrix it would take 128 times as much memory.
 
 ## Where the time goes
 
@@ -118,14 +118,15 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
 
 A chain of float products, `A.dot(B).dot(M)`, waits as a whole, so its product with a vector
-is three matrix-vector products. A chain of causal matrices is computed when it is formed (its
-integer dtype depends on the counts), so for its product with a vector write
+is three matrix-vector products. Chains of causal matrices are the exception. `C.dot(C)` waits, but a longer chain such as
+`C.dot(C).dot(C)` is computed as soon as it is written, because the integer type of its counts
+depends on the values. To multiply such a chain by a vector cheaply, write
 `C.dot(C.dot(C.dot(v)))`.
 
 ### Causal matrices
 
-For a causal set ([[guides/Causal Sets|Causal Sets]]), the matrices one asks about are built from
-its causal matrix `C`, stored as one bit per pair. `C - C.T` is read from those bits instead of
+The matrices of interest for a causal set ([[guides/Causal Sets|Causal Sets]]) are built from
+its causal matrix `C`, which is stored as one bit per pair. `C - C.T` is read from those bits instead of
 being written out, and the eigenvalue functions given `k` need only its products with vectors,
 so they never write it out at all. For a million events, written out as float64 it would take
 8 TB:
@@ -161,7 +162,9 @@ factor again, and a stored matrix does not.
 Because the work moves, a stopwatch around one line can measure the wrong thing. Timing
 `A.dot(B)` of two large matrices measures only the bookkeeping, so time
 [`pc.materialize(A.dot(B))`](../docs/functions/pycauset.materialize.md) to measure the product. Time a whole pipeline when that is what you
-care about. A second [`pc.det(A)`](../docs/functions/pycauset.det.md) is a lookup, so time a cold one on `A.copy()`. [[guides/howto/Time an Operation|Time an Operation]]
+care about. PyCauset remembers results such as a determinant, so a second
+[`pc.det(A)`](../docs/functions/pycauset.det.md) is only a lookup; to time the computation, call
+it on a fresh `A.copy()`. [[guides/howto/Time an Operation|Time an Operation]]
 shows it.
 
 ## Remembered results
@@ -180,7 +183,7 @@ and answers the next [`pc.det`](../docs/functions/pycauset.det.md) of that matri
 1201.0
 ```
 
-The second call is a lookup, and the write forgot everything remembered about `A`, so the third
+The second call is a lookup, and the write discarded everything PyCauset had remembered about `A`, so the third
 is computed again.
 
 * Results of the expensive operations are remembered: determinants
@@ -203,8 +206,7 @@ have had if computed at once (floating point can differ in the last digit, the s
 every run). Writing into a matrix never changes a view or product made from it earlier. An
 error, such as a shape mismatch, is raised by the line that asked for the result, not by a
 later line that reads it. There is no switch to turn laziness off;
-[`pc.materialize`](../docs/functions/pycauset.materialize.md) puts the work on a particular line
-when you want that.
+[`pc.materialize`](../docs/functions/pycauset.materialize.md) does the work on the line you choose.
 
 ## See also
 

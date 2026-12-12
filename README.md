@@ -14,13 +14,12 @@
 
 PyCauset is a Python library for causal sets and the very large matrices that describe them,
 with NumPy's interface. A [causal set](https://en.wikipedia.org/wiki/Causal_sets) is a set of
-events ordered by "x can influence y"; causal set theory uses them as a discrete model of
-spacetime, made by scattering ("sprinkling") events at random through a region of spacetime.
-Most of what one computes about a causal set, from how many events lie between two others to
-its quantum field propagators, is linear algebra on its causal matrix, which has a row and a
-column for every event. PyCauset gives you the causal sets and that linear algebra in one place,
-at any size: a matrix too large for memory is kept in a file, and the same code runs on ten
-events or a million.
+events in which some pairs are ordered, one before the other. Causal set theory uses them as a
+discrete model of spacetime, made by scattering ("sprinkling") events at random through a region
+of spacetime. Most questions about a causal set, from how many events lie between two others to
+how a quantum field behaves on it, are linear algebra on its causal matrix, which has a row and
+a column for every event. PyCauset handles both, at any size: a matrix too large for memory is
+kept in a file, and the same code runs on ten events or a million.
 
 ```pycon
 >>> import pycauset as pc
@@ -66,8 +65,8 @@ clone (a C++20 compiler and CMake; see the
 
 ## Documentation
 
-[brorh.github.io/pycauset](https://brorh.github.io/pycauset/), starting with the
-[Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/). Measurements against NumPy
+The documentation is at [brorh.github.io/pycauset](https://brorh.github.io/pycauset/); start
+with the [Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/). Measurements against NumPy
 and SciPy are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Status

@@ -1,17 +1,16 @@
 # User Guide
 
 PyCauset works like NumPy, and most code you would write with NumPy arrays works on its
-matrices. A few ideas make it behave differently, and they are what this page is about: a
-matrix knows its structure, a matrix too large for memory lives in a file and works the same,
-integer results never overflow, a transpose behaves as a copy, and some results are computed
-only when you read them. Most of them exist so that the same code runs on a matrix of a few
-elements or of a million rows. Each section ends with the guide
-that goes further. The [[guides/Quickstart|Quickstart]] is a shorter first tour.
+matrices. This page is about the few ideas that make it behave differently. A matrix knows its structure.
+A matrix too large for memory lives in a file and works the same. Integer results never
+overflow. A transpose behaves as a copy. And some results are computed only when you read them.
+Most of these exist so that the same code runs on a 3 x 3 matrix and on one with a million
+rows. Each section ends with a link to the guide that goes further. The [[guides/Quickstart|Quickstart]] is a shorter first tour.
 
 ## Matrices, vectors and causal sets
 
 [`pc.matrix`](../docs/functions/pycauset.matrix.md) and
-[`pc.vector`](../docs/functions/pycauset.vector.md) make them from lists, and
+[`pc.vector`](../docs/functions/pycauset.vector.md) make a matrix or a vector from lists, and
 [`pc.zeros`](../docs/functions/pycauset.zeros.md) and
 [`pc.ones`](../docs/functions/pycauset.ones.md) make one of a given shape:
 
@@ -112,8 +111,8 @@ DenseVector([1, 2, 3], dtype=int32)
 ## Transposes and slices behave as copies
 
 In NumPy, `A.T` and a slice `A[0:1, :]` are views: they share memory with `A`, and a later
-change to `A` shows through them. In PyCauset they share memory too, so a transpose of a huge
-matrix is instant, but a write never shows through. The first write to either side gives it
+change to `A` shows through them. PyCauset's transposes and slices also share memory, so a transpose of a huge matrix is instant.
+The difference is that a write never shows through. The first write to either side gives it
 its own copy of the data, and the other keeps the values it had:
 
 ```pycon
@@ -151,10 +150,9 @@ This lets PyCauset skip work you never need. `P.dot(x)` for a vector `x` is comp
 `B.dot(B.dot(x))`, two cheap products in place of one expensive one, and a result you never
 read is never computed.
 
-The time is spent where the values are first used: a script that builds a large product and
-saves it spends it in [`pc.save`](../docs/functions/pycauset.save.md).
-[`pc.materialize`](../docs/functions/pycauset.materialize.md) computes
-a result on the spot when you want the time to land there.
+The time is spent where the values are first used: in a script that builds a large product and
+saves it, the product is computed inside [`pc.save`](../docs/functions/pycauset.save.md).
+[`pc.materialize`](../docs/functions/pycauset.materialize.md) computes a result on the spot, so that its time is spent on the line you choose.
 [[guides/Lazy Evaluation|Lazy Evaluation]] lists what is deferred.
 
 ## Saving, and matrices larger than memory
@@ -174,8 +172,7 @@ on disk instead of in RAM, and works the same way, limited by the disk's speed. 
 to ask for this, and the file is deleted when the matrix is gone.
 
 Operations that read a matrix in passes, such as products with vectors, sums and the largest
-eigenvalues, work on files far larger than RAM. Those that need the whole matrix at once, such
-as a full inverse, need it to fit. [[guides/Storage and Memory|Storage and Memory]] describes
+eigenvalues, work on files far larger than RAM. Operations that need the whole matrix at once, such as a full inverse, need it to fit in RAM. [[guides/Storage and Memory|Storage and Memory]] describes
 the limit and where the files go, and
 [[guides/Saving and Loading Data|Saving and Loading Data]] covers NumPy's `.npy` and `.npz`
 files too.

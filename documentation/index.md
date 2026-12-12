@@ -73,8 +73,7 @@ count the events between each pair.
 
 ![Hasse diagram of a sprinkled causal set](docs/assets/gallery/diamond_hasse.png)
 
-Nothing here is special to causal sets. The matrices are ordinary PyCauset matrices, and the
-library is a general linear-algebra library:
+Nothing here is special to causal sets: the same functions work on any matrix.
 
 ```pycon
 >>> A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
@@ -86,9 +85,8 @@ DenseVector([0.1, 0.6], dtype=float64)
 
 ## How it is built
 
-A C++ engine does the work, with the same BLAS and LAPACK as NumPy, and its results match
-NumPy's: dense operations run at about NumPy's speed, and structured ones faster, since they touch
-less data. [[guides/Performance Guide|The Performance Guide]] has the timings against NumPy, and
+Results match NumPy's. Dense operations run at about NumPy's speed and structured ones faster,
+since they touch less data; underneath, a C++ engine calls the same BLAS and LAPACK as NumPy. [[guides/Performance Guide|The Performance Guide]] has the timings against NumPy, and
 [[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]] the million-event run.
 
 ## Where to go next
