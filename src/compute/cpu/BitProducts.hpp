@@ -52,8 +52,8 @@ inline bool bit_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t
 // max_parts: exact::kMaxParts for exact sums (every product a caller asks for), or
 // exact::kOneDigit, which rounds each value to one digit of its column (about 13 significant
 // digits against the column's largest value at n = 10^5, 11 at 10^7) and runs as fast as plain
-// double sums: the eigensolvers' Krylov products only (matrix_block_multiply), whose vectors are
-// normalized and whose answers are checked with exact sums. Both are route-independent.
+// double sums: the eigensolvers' products only (matrix_block_multiply with BlockSums::OneDigit),
+// whose vectors are normalized (CpuBlockKrylov.cpp bounds the effect). Both are route-independent.
 template <typename T>
 void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y,
              int max_parts = exact::kMaxParts);

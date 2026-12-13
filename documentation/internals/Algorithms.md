@@ -39,7 +39,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   matrices take the row pass too; under 2^20 bits, one thread visits the set bits one by one.
   Integer vectors use the same lanes and raise when the result dtype cannot hold a sum; a bool
   vector counts with popcounts. The lazy closures `k (C +- C^T)` add both directions' digits
-  from one pass, round once and then scale by k.
+  from one pass, round once and then scale by k. The iterative eigensolver's own products take
+  one digit a value instead (below).
 - **Structured operands:** identity and diagonal products are O(N²) scalings; triangular
   products skip the zero triangle and keep the class when the result has it (float and complex
   triangles: `?gemm` by block rows of the product, `A[I, Ib:] @ B[Ib:, Ib:]` with the operands
@@ -70,8 +71,13 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   raises); those checked vectors are the eigenvectors returned (`BlockVectors`: no extra pass).
   Values tied at the cut (a +- pair) are all returned, and the caller's order (ties positive
   first) picks which are kept. Its block width is 4 where one pass multiplies several vectors (the lazy closures
-  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one row pass for all, each
-  product bit for bit the single one, as both sum exactly), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
+  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one row pass for all), 1 elsewhere.
+  Its products of a lazy closure, and the fresh check, round each vector value to one digit of
+  its column before summing exactly (`BlockSums::OneDigit`: about 13 significant digits of the
+  column's largest value at n = 10^5, 11 at 10^7; as fast as double sums, where exact sums made
+  eigenvalue calls 1.5-1.7x slower; the top Pauli-Jordan eigenvalues agree with today's and with
+  dense LAPACK to ~14 digits: PR 15). `pc._native._matrix_block_multiply(a, x, exact=True)` gives
+  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) and max(2k + 1, 30),
   raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
