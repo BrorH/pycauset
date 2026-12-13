@@ -15,4 +15,9 @@ namespace pycauset::order {
 bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t* x, uint64_t L, int64_t* up,
                     int64_t* down);
 
+// rank[j]: the length of the longest chain ending at j (chain_ranks), from the chart: decided
+// pairs by divide and conquer over the labels with sweeps (O(n log^2 n)), near-cone pairs by the
+// pair test. False (nothing written) when the chart does not pay, as for dominance_sums.
+bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* rank);
+
 }  // namespace pycauset::order

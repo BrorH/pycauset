@@ -293,7 +293,7 @@ def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route)
     C = _stored_from_pair_test(space, pts)
     n = len(pts)
     for fam, kw in _family_cases(n, np.random.default_rng(1)):
-        if fam in ("chain_ranks", "links"):
+        if fam == "links":
             continue  # no chart shortcut (the rows)
         got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
         assert log == [route], (fam, log)
@@ -316,6 +316,6 @@ def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
     x = np.random.default_rng(2).standard_normal((n, 8))
     for fam, kw in [("product", dict(x=x[:, 0])), ("product", dict(x=x, transposed=True)),
                     ("closure", dict(x=x, sign=-1, one_digit=True)), ("relation_count", {}),
-                    ("count_product", dict(x=x[:, 1] > 0, transposed=True))]:
+                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {})]:
         np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
                                       np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)

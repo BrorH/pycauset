@@ -9,6 +9,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/order/Families.hpp"
+#include "Sweeps.hpp"
 
 namespace pycauset::order {
 
@@ -24,6 +25,8 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     const uint64_t n = L.rows;
     std::vector<uint32_t> r(n, 1);
     if (n == 0) return r;
+    if (const DominanceChart* ch = m.dominance())  // the chart's sweeps (Sweeps.cpp), the same ranks
+        if (dominance_ranks(m, *ch, r.data())) return r;
     BitRows blk;
     // Push row i's relations in columns [c0, c1) (c0 > i).
     auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {
