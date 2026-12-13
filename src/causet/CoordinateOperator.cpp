@@ -5,9 +5,9 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
-#include "../compute/cpu/CpuKernelsCommon.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -87,139 +87,147 @@ void PointsOrder::row(OrderForm form, uint64_t i, double* out) const {
     }
 }
 
-// ---- 3D and up: every pair tested on the fly --------------------------------------------------
+// ---- 3D and up: every pair tested on the fly ----------------------------------------------------
+// The points are kept in time order (a stable sort; `order_` maps back to the caller's labels), so
+// the future of a point lies after it. A pass tests each row's pairs into bits with the
+// sprinkler's own kernel (MinkowskiDiamond::causal_row: the same relations, bit for bit), then
+// visits the set bits: the gather (C x) sums x over row i's bits, the scatter (C^T x) adds x_i to
+// each bit's column. The rows of a round are cut into kParts parts of equal pair counts, each
+// scattering into a buffer of its own, summed in part order at the end: the parts depend on n
+// alone, so the values never depend on the thread count.
 
 namespace {
+constexpr uint64_t kParts = 16;
 
-#if defined(__GNUC__) || defined(__clang__)
-#define PYCAUSET_PAIR_INLINE inline __attribute__((always_inline))
-#elif defined(_MSC_VER)
-#define PYCAUSET_PAIR_INLINE __forceinline
-#else
-#define PYCAUSET_PAIR_INLINE inline
-#endif
-
-// acc[0 .. w) = sum over j in [j0, j1) of (a_f [i precedes j] + a_p [j precedes i]) x_j, the
-// relation exactly MinkowskiDiamond::causal_row's: dt = t_j - t_i, dx2 summed over coordinates
-// 1 .. d-1 in order of (x_j - x_i)^2 (the squares of j's past test, (x_i - x_j)^2, are the same
-// numbers: a - b is exactly -(b - a)), i precedes j iff dt > 0 and dt^2 > dx2, j precedes i iff
-// dt < 0 and dt^2 > dx2. 64 pairs at a time (loops the compiler vectorises). D: the dimension, or
-// 0 for any (then `dim`).
-template <int D>
-PYCAUSET_PAIR_INLINE void pair_row(const double* __restrict c, uint64_t n, int dim, uint64_t i, uint64_t j0, uint64_t j1,
-                                   double a_f, double a_p, const double* __restrict x, uint64_t w,
-                                   double* __restrict acc) {
-    const int d = D ? D : dim;
-    const double ti = c[i];
-    alignas(32) double dx2[64], coef[64];
-    for (uint64_t k0 = j0; k0 < j1; k0 += 64) {
-        const uint64_t m = j1 - k0 < 64 ? j1 - k0 : 64;
-        for (uint64_t b = 0; b < m; ++b) dx2[b] = 0.0;
-        for (int q = 1; q < d; ++q) {
-            const double* __restrict xq = c + static_cast<uint64_t>(q) * n + k0;
-            const double xi = c[static_cast<uint64_t>(q) * n + i];
-            for (uint64_t b = 0; b < m; ++b) {
-                const double e = xq[b] - xi;
-                dx2[b] += e * e;
-            }
-        }
-        const double* __restrict t = c + k0;
-        bool any = false;
-        for (uint64_t b = 0; b < m; ++b) {
-            const double dt = t[b] - ti;
-            const bool in = dt * dt > dx2[b];
-            coef[b] = (in & (dt > 0.0)) ? a_f : (in & (dt < 0.0)) ? a_p : 0.0;
-            any |= coef[b] != 0.0;
-        }
-        if (!any) continue;
-        const double* __restrict xk = x + k0 * w;
-        for (uint64_t b = 0; b < m; ++b) {
-            if (coef[b] == 0.0) continue;
-            for (uint64_t q = 0; q < w; ++q) acc[q] += coef[b] * xk[b * w + q];
-        }
+// f(k) for k in [0, count) on the pool, also for fewer than ParallelFor's 32 items.
+template <typename Func>
+void each_part(size_t count, const Func& f) {
+    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
+    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
+        ParallelFor(0, count, f);
+        return;
     }
+    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &f);
 }
-
-using PairRow = void (*)(const double*, uint64_t, int, uint64_t, uint64_t, uint64_t, double, double, const double*,
-                         uint64_t, double*);
-
-template <int D>
-void pair_row_plain(const double* c, uint64_t n, int dim, uint64_t i, uint64_t j0, uint64_t j1, double a_f, double a_p,
-                    const double* x, uint64_t w, double* acc) {
-    pair_row<D>(c, n, dim, i, j0, j1, a_f, a_p, x, w, acc);
-}
-
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
-template <int D>
-__attribute__((target("avx2"))) void pair_row_avx2(const double* c, uint64_t n, int dim, uint64_t i, uint64_t j0,
-                                                   uint64_t j1, double a_f, double a_p, const double* x, uint64_t w,
-                                                   double* acc) {
-    pair_row<D>(c, n, dim, i, j0, j1, a_f, a_p, x, w, acc);
-}
-#define PYCAUSET_HAVE_AVX2_PAIRS 1
-#endif
-#undef PYCAUSET_PAIR_INLINE
-
-template <int D>
-PairRow pick_pairs() {
-#ifdef PYCAUSET_HAVE_AVX2_PAIRS
-    if (cpu_detail::cpu_has_avx2()) return pair_row_avx2<D>;
-#endif
-    return pair_row_plain<D>;
-}
-
 }  // namespace
 
 MinkowskiPointsOrder::MinkowskiPointsOrder(const double* points, uint64_t n, int d)
-    : n_(n), d_(d), c_(n * static_cast<uint64_t>(d)), time_sorted_(true) {
+    : n_(n), d_(d), c_(n * static_cast<uint64_t>(d)), order_(n), rank_(n), spacetime_(d >= 2 ? d : 2) {
     if (d < 3) throw std::invalid_argument("MinkowskiPointsOrder: dimension must be >= 3 (2D: LightConeOrder2D)");
-    for (uint64_t k = 0; k < n; ++k)
-        for (int q = 0; q < d; ++q) {
-            const double v = points[k * static_cast<uint64_t>(d) + static_cast<uint64_t>(q)];
-            if (!std::isfinite(v))
-                throw std::invalid_argument("coordinate operator: point " + std::to_string(k) + " has an inf or nan coordinate");
-            c_[static_cast<uint64_t>(q) * n + k] = v;
-        }
-    for (uint64_t k = 1; k < n && time_sorted_; ++k) time_sorted_ = c_[k - 1] <= c_[k];
+    for (uint64_t k = 0; k < n * static_cast<uint64_t>(d); ++k)
+        if (!std::isfinite(points[k]))
+            throw std::invalid_argument("coordinate operator: point " + std::to_string(k / static_cast<uint64_t>(d)) +
+                                        " has an inf or nan coordinate");
+    std::iota(order_.begin(), order_.end(), uint64_t{0});
+    std::stable_sort(order_.begin(), order_.end(), [&](uint64_t a, uint64_t b) {
+        return points[a * static_cast<uint64_t>(d)] < points[b * static_cast<uint64_t>(d)];
+    });
+    for (uint64_t k = 0; k < n; ++k) {
+        rank_[order_[k]] = k;
+        for (int q = 0; q < d; ++q)
+            c_[static_cast<uint64_t>(q) * n + k] = points[order_[k] * static_cast<uint64_t>(d) + static_cast<uint64_t>(q)];
+    }
 }
 
 bool MinkowskiPointsOrder::precedes(uint64_t i, uint64_t j) const {
-    const double dt = c_[j] - c_[i];
+    // In time order, as causal_row tests it (dt = t_b - t_a, the squares of x_b - x_a).
+    const uint64_t a = rank_[i], b = rank_[j];
+    if (a >= b) return false;
+    const double dt = c_[b] - c_[a];
     double dx2 = 0.0;
     for (int q = 1; q < d_; ++q) {
-        const double e = c_[static_cast<uint64_t>(q) * n_ + j] - c_[static_cast<uint64_t>(q) * n_ + i];
+        const double e = c_[static_cast<uint64_t>(q) * n_ + b] - c_[static_cast<uint64_t>(q) * n_ + a];
         dx2 += e * e;
     }
     return dt > 0.0 && dt * dt > dx2;
 }
 
 void MinkowskiPointsOrder::multiply(OrderForm form, const double* x, uint64_t w, double* y) const {
-    static const PairRow k3 = pick_pairs<3>(), k4 = pick_pairs<4>(), kd = pick_pairs<0>();
-    const PairRow kern = d_ == 3 ? k3 : d_ == 4 ? k4 : kd;
-    const double a_f = form == OrderForm::Transpose ? 0.0 : 1.0;
-    const double a_p = form == OrderForm::Causal ? 0.0 : form == OrderForm::Antisymmetric ? -1.0 : 1.0;
     const uint64_t n = n_;
-    // In time order a row of C reaches only j > i (C^T: j < i): half the tests, and rows of
-    // unequal length, visited i = 0, n-1, 1, n-2, ... so consecutive slots carry equal work.
-    const bool half = time_sorted_ && (form == OrderForm::Causal || form == OrderForm::Transpose);
-    const auto row_of = [n, half](uint64_t r) { return !half ? r : (r & 1) ? n - 1 - r / 2 : r / 2; };
-    // Rounds of about 2^27 pair tests: Ctrl-C is checked between them.
-    const uint64_t round = std::max<uint64_t>(256, (uint64_t{1} << 27) / std::max<uint64_t>(n, 1));
-    for (uint64_t r0 = 0; r0 < n; r0 += round) {
-        core::long_run_check_interrupt();
-        const uint64_t r1 = std::min(n, r0 + round);
-        ParallelFor(r0, r1, [&](size_t r) {
-            const uint64_t i = row_of(r);
-            double* yi = y + i * w;
-            for (uint64_t q = 0; q < w; ++q) yi[q] = 0.0;
-            uint64_t j0 = 0, j1 = n;
-            if (half) {
-                if (form == OrderForm::Causal) j0 = i + 1;
-                else j1 = i;
+    const bool gather = form != OrderForm::Transpose, scatter = form != OrderForm::Causal;
+    const double a_p = form == OrderForm::Antisymmetric ? -1.0 : 1.0;
+    // x in time order.
+    std::vector<double> xs(n * w), up(gather ? n * w : 0);
+    for (uint64_t k = 0; k < n; ++k)
+        for (uint64_t c = 0; c < w; ++c) xs[k * w + c] = x[order_[k] * w + c];
+    std::vector<double> parts(scatter ? kParts * n * w : 0, 0.0);
+    // Rounds of about 2^28 pair tests (Ctrl-C between them), each cut into kParts row ranges of
+    // equal pair counts (row i has n - i - 1 pairs).
+    const double total = 0.5 * static_cast<double>(n) * static_cast<double>(n > 0 ? n - 1 : 0);
+    const uint64_t rounds = std::max<uint64_t>(1, static_cast<uint64_t>(total / double(uint64_t{1} << 28)));
+    std::vector<uint64_t> cut{0};  // kParts * rounds row ranges
+    {
+        const uint64_t ranges = rounds * kParts;
+        double acc = 0.0;
+        uint64_t next = 1;
+        for (uint64_t i = 0; i < n; ++i) {
+            acc += static_cast<double>(n - i - 1);
+            while (next < ranges && acc >= total * static_cast<double>(next) / static_cast<double>(ranges)) {
+                cut.push_back(i + 1);
+                ++next;
             }
-            if (j0 < j1) kern(c_.data(), n, d_, i, j0, j1, a_f, a_p, x, w, yi);
+        }
+        while (cut.size() < ranges + 1) cut.push_back(n);
+        cut.back() = n;
+    }
+    const uint64_t words = (n + 63) / 64;
+    for (uint64_t r = 0; r < rounds; ++r) {
+        core::long_run_check_interrupt();
+        each_part(kParts, [&](size_t p) {
+            const uint64_t i0 = cut[r * kParts + p], i1 = cut[r * kParts + p + 1];
+            // Blocks of kRB rows tested into bits, then visited by column tiles, so the slices of
+            // x and of the buffer a tile touches stay in cache (as the stored pass does).
+            constexpr uint64_t kRB = 64;
+            const uint64_t tile = std::max<uint64_t>(64, 4096 / w) / 64 * 64;
+            std::vector<uint64_t> bits(kRB * words);
+            double* buf = scatter ? parts.data() + p * n * w : nullptr;
+            for (uint64_t b0 = i0; b0 < i1; b0 += kRB) {
+                const uint64_t b1 = std::min(i1, b0 + kRB);
+                for (uint64_t i = b0; i < b1; ++i)
+                    if (i + 1 < n) spacetime_.causal_row(c_.data(), n, i, bits.data() + (i - b0) * words);
+                // Row i's bit k is column i + 1 + k; tiles of columns [c0, c0 + tile).
+                for (uint64_t c0 = b0 + 1; c0 < n; c0 += tile) {
+                    const uint64_t c1 = std::min(n, c0 + tile);
+                    for (uint64_t i = b0; i < b1; ++i) {
+                        if (i + 1 >= c1) continue;
+                        const uint64_t* row = bits.data() + (i - b0) * words;
+                        const uint64_t lo = std::max(c0, i + 1) - (i + 1), hi = c1 - (i + 1);  // bit range
+                        const double* xi = xs.data() + i * w;
+                        double* ui = gather ? up.data() + i * w : nullptr;
+                        for (uint64_t q = lo / 64; q * 64 < hi; ++q) {
+                            uint64_t bw = row[q];
+                            if (lo > q * 64) bw &= ~uint64_t{0} << (lo - q * 64);
+                            if (hi < q * 64 + 64) bw &= (uint64_t{1} << (hi - q * 64)) - 1;
+                            while (bw) {
+                                const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bw));
+                                bw &= bw - 1;
+                                if (gather) {
+                                    const double* xj = xs.data() + j * w;
+                                    for (uint64_t c = 0; c < w; ++c) ui[c] += xj[c];
+                                }
+                                if (scatter) {
+                                    double* bj = buf + j * w;
+                                    for (uint64_t c = 0; c < w; ++c) bj[c] += xi[c];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         });
     }
+    // Back to the caller's labels: y = up + a_p * (the parts' sums, in part order).
+    ParallelForRange(0, n, [&](size_t k0, size_t k1) {
+        for (uint64_t k = k0; k < k1; ++k) {
+            double* yk = y + order_[k] * w;
+            for (uint64_t c = 0; c < w; ++c) {
+                double down = 0.0;
+                if (scatter)
+                    for (uint64_t p = 0; p < kParts; ++p) down += parts[(p * n + k) * w + c];
+                yk[c] = (gather ? up[k * w + c] : 0.0) + (scatter ? a_p * down : 0.0);
+            }
+        }
+    });
 }
 
 }  // namespace pycauset

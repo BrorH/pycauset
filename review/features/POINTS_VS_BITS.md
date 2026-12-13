@@ -14,14 +14,16 @@ many passes the work makes over the order, and how expensive the spacetime's pai
 | | storage | one-pass work (relation count, one row) | many-pass work (top-k eigenvalues: ~15 passes) | links, intervals (all relations, random access) |
 |---|---|---|---|---|
 | **2D, any spacetime with null coordinates** | points (n vs n^2) | points | **points, 30-40x faster a pass** | points (sweeps) |
-| **3D / 4D, closed-form pair test** (Minkowski, conformally flat, de Sitter, periodic) | points | **points** (no file to write) | **bits while they fit on the disk**: a pass from the points is ~3-5x slower on a CPU | **bits** |
+| **3D / 4D, closed-form pair test** (Minkowski, conformally flat, de Sitter, periodic) | points | **points** (no file to write) | **bits while they fit on the disk** (n >~ 30,000): a pass from the points is 5-8x slower on a CPU | **bits** |
 | **3D / 4D, beyond the disk** (n >~ 2-3 x 10^6 in 4D) | points | points | points (the only option on a CPU; a GPU estimated ~50-100x faster) | open research (R2.md §3) |
 | **no closed-form test** (Schwarzschild in 4D, a generic metric) | points + bits | bits | bits | bits |
 
 So "on average" the points win the storage outright, and in 2D they win everything. In 3D and
-up on a CPU they win only one-off work and sizes the disk cannot hold. Repeated work (the
-eigensolvers, links) runs 2.5-5x faster from the bits as long as the bits fit. With a spacetime
-whose pair test has no closed form, the points lose by four or more orders of magnitude a pass.
+up on a CPU they win small sets (below ~30,000 a pass from the points is as fast as one from the
+bits), one-off work and sizes the disk cannot hold. Repeated work on large sets (the
+eigensolvers, links) runs ~4-5x faster end to end from the bits as long as they fit: a pass
+from the points costs 5-8x a pass over the bits. With a spacetime whose pair test has no closed
+form, the points lose by four or more orders of magnitude a pass.
 
 ## 2. Measurements
 
@@ -37,20 +39,18 @@ the bits (in RAM below 1 GiB, to a file above): it is the cost of testing every 
 | 2 | 20,000 | 49% | 0.03 s | 0.16 s | 0.0045 s | 0.0025 s | **0.03** |
 | 2 | 50,000 | 50% | 0.17 s | 0.21 s | 0.0087 s | 0.0042 s | **0.04** |
 | 2 | 100,000 | 50% | 0.66 s | 0.77 s | 0.026 s | 0.011 s | **0.03** |
-| 3 | 20,000 | 23% | 0.04 s | 0.11 s | 0.56 s | 0.27 s | 4.9 |
-| 3 | 50,000 | 23% | 0.20 s | 0.13 s | 3.9 s | 1.9 s | 31 |
-| 3 | 100,000 | 23% | 1.11 s | 0.47 s | 15.0 s | 7.1 s | 32 |
-| 4 | 20,000 | 10% | 0.05 s | 0.07 s | 0.37 s | 0.18 s | 5.1 |
-| 4 | 50,000 | 10% | 0.27 s | 0.08 s | 2.5 s | 1.2 s | 30 |
-| 4 | 100,000 | 10% | 1.29 s | 0.32 s | 9.9 s | 5.0 s | 31 |
+| 3 | 20,000 | 23% | 0.04 s | 0.11 s | 0.081 s | 0.058 s | **0.7** |
+| 3 | 50,000 | 23% | 0.24 s | 0.13 s | 0.51 s | 0.40 s | 3.9 |
+| 3 | 100,000 | 23% | 1.27 s | 0.53 s | 3.06 s | 1.71 s | 5.8 |
+| 4 | 20,000 | 10% | 0.06 s | 0.08 s | 0.065 s | 0.052 s | **0.8** |
+| 4 | 50,000 | 10% | 0.33 s | 0.10 s | 0.50 s | 0.34 s | 4.8 |
+| 4 | 100,000 | 10% | 1.47 s | 0.37 s | 2.27 s | 1.80 s | 6.1 |
 
-2D: the sweep (O(n log n)) against reading n^2 / 16 bytes. 3D and 4D: the first pairwise kernel
-(PR "the 4D pair tests"), 30x slower than the stored pass. The sprinkle tests the same pairs
-8x faster than that kernel, because its loop only writes bits. A pass from the points can
-therefore reach **the sprinkle's test time plus the stored pass's own work**: in 4D at n = 10^5,
-1.29 + 0.32 = 1.6 s against 0.32 s, **about 5x the stored pass**. That faster kernel (tiles of
-rows tested into bits, then the stored pass's bit kernel on them) is not built yet; the figure is
-the sum of two measured parts.
+2D: the sweep (O(n log n)) against reading n^2 / 16 bytes. 3D and 4D: each block of 64 rows is
+tested into bits by the sprinkler's own kernel and then visited by column tiles, as the stored
+pass visits its bits. Its cost is therefore about the sprinkle's test time plus the stored
+pass's own work. A first version, which tested one pair at a time and summed as it went, was
+~30x slower than the stored pass; this one is 5-6x at n = 10^5.
 
 ### 2.2 Bigger, from a file (4D, n = 300,000, 5.6 GB of bits)
 
@@ -59,26 +59,25 @@ the sum of two measured parts.
 | sprinkle, the bits written to a file | 32 s |
 | stored pass, page cache dropped / warm | 3.4-3.5 s / 3.2 s (bound by the kernel, not this disk) |
 | top 10 eigenvalues of i(C - C^T) from the bits, page cache dropped | 55 s |
-| points pass (C), the first kernel | 47 s |
-| points pass (C - C^T), the faster kernel (estimate: 9 x 1.29 s tests + 3 s kernel) | ~15 s |
+| points pass, C - C^T / C alone | 24.8 s / 20.9 s |
 
 Top 10 eigenvalues, end to end: from the bits **32 + 55 = 87 s**. From the points, ~16 passes of
-~15 s = **~240 s** (estimate with the faster kernel). The bits win by ~2.8x. Break-even is at
-about 32 / (15 - 3.3) = **3 passes**: work of fewer passes (a relation count, row sums, a chain)
-is faster from the points because it skips writing the file.
+~25 s = **~400 s** (passes measured, their count taken from the bits' run). The bits win by
+~4.5x. Break-even is at about 32 / (24.8 - 3.3) = **1.5 passes**. A relation count (one pass of
+C) is still faster from the points: ~21 s against 32 s for the sprinkle alone.
 
 ### 2.3 The maintainer's machine, n = 10^6 in 4D (BENCHMARKS.md, R2.md §3; not re-run)
 
 i9-10850K, 10 cores, NVMe at ~2.5-3 GB/s with thermal throttling. The bits are 62.5 GB: sprinkle
-198-242 s, a pass 15-27 s, top 10 eigenvalues 344 s with the block solver. Scaled from §2.1's
-test rate (~1 ns a pair a core), a pass from the points would take ~50 s of tests plus ~9 s of
-kernel, so **~60 s against 15-27 s**. The top 10 would take ~16 x 60 s = ~16 min against
-242 + 344 s = ~10 min from the bits, but with 32 MB on disk instead of 62.5 GB. A relation count
-would take ~50 s from the points against 242 + 22 s.
+198-242 s, a pass 15-27 s, top 10 eigenvalues 344 s with the block solver. Scaling §2.2's pass
+(n^2, and 10 cores against 4) gives a pass from the points of **~110 s, against 15-27 s**. The
+top 10 would take ~16 x 110 s = ~30 min against 242 + 344 s = ~10 min from the bits, but with
+32 MB on disk instead of 62.5 GB. A relation count would take ~90 s from the points against
+242 + 22 s.
 
-At **n = 10^7** the bits are 6.25 TB and cannot be stored. From the points a pass is ~1.4 h on
-that CPU and the top 10 about a day. A GPU at the 50-100x of R2.md §3 (an estimate, not
-measured) would bring a pass to ~1-2 min.
+At **n = 10^7** the bits are 6.25 TB and cannot be stored. From the points a pass is ~3 h on
+that CPU and the top 10 about two days. A GPU at the 50-100x of R2.md §3 (an estimate, not
+measured) would bring a pass to ~2-4 min.
 
 ### 2.4 Other spacetimes: the cost of one pair test
 
@@ -113,13 +112,15 @@ Per pass over the order, for the pairs i < j (n^2 / 2 of them):
 - **from the bits:** read n^2 / 16 bytes, then the kernel's work per relation. In RAM this is
   ~15 G pairs/s on 4 cores. Out of core it is the disk's rate, 8 pairs a byte: ~25 G pairs/s
   at 3 GB/s.
-- **from the points:** test every pair (Minkowski: ~1 G pairs/s a core), then the same kernel
-  work. A CPU with c cores beats a disk of B GB/s only when c x 1 G > 8 B G, which means about
-  25 cores for one NVMe drive. Below that the bits are faster per pass. A GPU tests ~50-100x
+- **from the points:** test every pair (Minkowski: ~1 G pairs/s a core in the sprinkler's
+  kernel; ~0.5 G a core with the bit visits of a pass), then the same kernel work. A CPU with c
+  cores beats a disk of B GB/s only when c x 0.5 G > 8 B G, which means about 50 cores for one
+  NVMe drive. Below that the bits are faster per pass. A GPU tests ~50-100x
   faster than a CPU and crosses that line.
 - **making the bits** costs one pass of tests plus writing n^2 / 16 bytes. The points pay
   nothing up front, so they win every workload of fewer passes than (sprinkle time) / (points
-  pass - stored pass): about 3 in 4D.
+  pass - stored pass): about 1.5 in 4D at n = 300,000. They also win below n ~ 30,000, where the
+  stored pass's fixed costs dominate.
 - **2D is different in kind:** the sweep is O(n log n), not O(n^2), so the points win at every
   size.
 - **the pair test's cost multiplies the points' side only.** A closed-form test (1-1.2x
@@ -140,15 +141,15 @@ Per pass over the order, for the pairs i < j (n^2 / 2 of them):
 4. **2D, and any spacetime with global null coordinates:** never build the bits for products.
 5. **Spacetimes without a closed-form test** declare it. Their sprinkle computes the bits at once
    and keeps the points as well.
-6. **Next measurements:** build the faster 3D+ kernel (tests into bits, then the bit kernel) and
-   confirm the ~5x estimate. Re-run §2.3 on the maintainer's machine. Decide on a GPU (R2.md §5),
+6. **Next measurements:** re-run §2.3 on the maintainer's machine. Decide on a GPU (R2.md §5),
    which is what would make the points win in 4D outright.
 
 ## 5. Caveats
 
 - Measured on a 4-core VM; the maintainer's 10-core machine has a slower disk relative to its
   cores, which narrows the gap (§2.3 scales the VM's test rate, it is not a measurement).
-- The faster 3D+ kernel's time is the sum of two measured parts, not a measured kernel.
+- The eigensolver's pass count from the points is taken from its run on the bits (the same
+  operator, so the same iteration); the end-to-end time from the points is passes x pass time.
 - The Schwarzschild figure is a proxy of the method's cost, not a validated causality test.
 - GPU figures are R2.md's estimates; nothing was run on a GPU.
 - The pair-test benchmark (C++, `g++ -O3 -mavx2 -ffp-contract=off`, one thread): Minkowski as

@@ -6,13 +6,14 @@
 //   point j iff u_i < u_j and v_i < v_j (MinkowskiDiamond::causality() for d = 2, the same
 //   rounding per point), so a product C X is a dominance sum: the points swept in order of u, a
 //   Fenwick tree over the ranks of v. O(n log n) a product and O(n) memory.
-// - 3D and up (MinkowskiPointsOrder): no such sweep; every pair is tested on the fly, exactly as
-//   the sprinkler tests it (MinkowskiDiamond::causal_row), O(n^2) tests a product, threaded,
-//   O(n d) memory.
+// - 3D and up (MinkowskiPointsOrder): no such sweep; every pair is tested on the fly into bits by
+//   the sprinkler's own kernel (MinkowskiDiamond::causal_row), O(n^2) tests a product, threaded;
+//   O(n d) memory, and O(16 n w) for C^T's scatter.
 //
 // C[i][j] = 1 iff i precedes j, in the labels of the points given (any labelling: a sprinkle's is
 // its time order).
 
+#include "pycauset/causet/Spacetime.hpp"
 #include "pycauset/math/BlockOperator.hpp"
 
 #include <cstdint>
@@ -71,8 +72,10 @@ public:
 private:
     uint64_t n_;
     int d_;
-    std::vector<double> c_;  // coordinate-major: c_[c * n + k]
-    bool time_sorted_;       // then the future of i lies in j > i and its past in j < i
+    std::vector<double> c_;        // in time order, coordinate-major: c_[q * n + k]
+    std::vector<uint64_t> order_;  // order_[k]: the caller's label of the k-th point in time
+    std::vector<uint64_t> rank_;   // its inverse
+    MinkowskiDiamond spacetime_;   // its causal_row: the sprinkler's test
 };
 
 // A symmetric or antisymmetric form of an order as a BlockOperator (the block eigensolver's
