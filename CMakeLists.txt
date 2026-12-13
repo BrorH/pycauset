@@ -228,6 +228,7 @@ set(PYCAUSET_SOURCES
     src/order/families/Ranks.cpp
     src/order/families/Reduction.cpp
     src/order/families/Sweeps.cpp
+    src/order/families/Materialise.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
     src/compute/cpu/CpuElementwise.cpp

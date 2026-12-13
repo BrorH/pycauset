@@ -160,6 +160,7 @@ def _family_cases(n, rng):
     yield "relation_count", {}
     yield "chain_ranks", {}
     yield "links", {}
+    yield "materialise", {}
 
 
 @pytest.mark.parametrize("d", [2, 4])
@@ -293,7 +294,7 @@ def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route)
     C = _stored_from_pair_test(space, pts)
     n = len(pts)
     for fam, kw in _family_cases(n, np.random.default_rng(1)):
-        if fam == "links":
+        if fam in ("links", "materialise"):
             continue  # no chart shortcut (the rows)
         got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
         assert log == [route], (fam, log)
@@ -319,3 +320,18 @@ def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
                     ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {})]:
         np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
                                       np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)
+
+
+def test_materialised_points_are_the_sprinkles_stored_bits_word_for_word():
+    # The materialise family writes a relation out as stored bits: points give exactly the words a
+    # sprinkle of the same points stores (padding included), for wide sets and any thread count.
+    for d, n in [(2, 33000), (4, 5000)]:
+        C, P = _both(d, n, 17)
+        before = pc.get_num_threads()
+        try:
+            for threads in (1, before):
+                pc.set_num_threads(threads)
+                want = native._order_family(C, "materialise")
+                np.testing.assert_array_equal(native._order_family(P, "materialise"), want)
+        finally:
+            pc.set_num_threads(before)

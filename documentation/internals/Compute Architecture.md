@@ -46,6 +46,7 @@ them:
 | `order/families/Products.cpp` | bits times real or integer vectors and blocks, and the lazy closures `C +- C^T`, summed exactly on int64 digit lanes (`math/ExactSum.hpp`): the row pass, byte tables and a serial loop, chosen by size (Algorithms: "Bit matrix times a vector") |
 | `order/families/Counts.cpp` | bits times a bool vector (popcounts; bit-sliced column counters) and the relation count |
 | `order/families/Ranks.cpp` | chain ranks of a naturally labelled order, row blocks in label order |
+| `order/families/Materialise.cpp` | a relation written out as stored bits (`TriangularMatrix<bool>`), ranges of rows in parallel: the bits of a points-backed set, built once when a family reads rows many times |
 | `order/families/Sweeps.cpp` | the dominance shortcuts: for a relation with a dominance chart (2D Minkowski points), products and counts as two sweeps with a Fenwick tree, O(n w log n), plus a pair test for each pair near the light cone; the chart's margin makes its decisions the pair test's (`MinkowskiDiamond::dominance_chart`) |
 | `order/families/Reduction.cpp` | the links (transitive reduction), rows on demand, with the transitivity check |
 

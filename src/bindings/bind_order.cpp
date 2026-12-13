@@ -88,7 +88,8 @@ void bind_order(py::module_& m) {
 
     // One family on one representation. family: "product" (x: n or n x w float64; transposed;
     // one_digit), "closure" (x, sign, one_digit), "product_int" (x: int64), "count_product" (x:
-    // bool), "relation_count", "chain_ranks", "links" (the links' row words, the triangle layout).
+    // bool), "relation_count", "chain_ranks", "links", "materialise" (the row words of the result, the
+// triangle layout).
     m.def(
         "_order_family",
         [](const py::object& rel, const std::string& family, const py::object& x, bool transposed, int sign,
@@ -150,11 +151,11 @@ void bind_order(py::module_& m) {
                 if (!rk.empty()) std::memcpy(y.mutable_data(), rk.data(), rk.size() * sizeof(uint32_t));
                 return y;
             }
-            if (family == "links") {
+            if (family == "links" || family == "materialise") {
                 std::unique_ptr<TriangularMatrix<bool>> L;
                 {
                     py::gil_scoped_release nogil;
-                    L = order::links(R);
+                    L = family == "links" ? order::links(R) : order::materialise(R);
                 }
                 const uint64_t n = L->rows();
                 const uint64_t words = n < 2 ? 0 : (L->get_row_offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;
