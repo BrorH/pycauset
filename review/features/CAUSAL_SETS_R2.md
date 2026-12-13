@@ -19,7 +19,7 @@ set it is computed from the points rather than read from disk.
 |---|---|---|---|---|---|
 | **points** | `st.sprinkle(n)`, points given by the user | n x d float64 + the spacetime (+ seed) | 2D: dominance sweep, O(n log n). 3D+: pairwise tests on the fly, O(n^2 / threads), no file | O(d) | 2D sweeps; 4D the research item in R2.md §3 |
 | **bits** | a matrix, a poset string, growth models, percolation, an edited set | n^2 / 16 bytes (strict triangle) | today's bit kernels | one bit | today's `_transitive_reduction` |
-| **2-order** | two permutations (random 2-orders, the 2D sweep of any order of dimension 2) | 2 n integers | the 2D sweep (the same code: a 2-order *is* a 2D sprinkling up to coordinates) | O(1) | the 2D sweep |
+| **2-order** | two permutations (random 2-orders) | 2 n integers | the 2D sweep (the same code: a 2-order *is* a 2D sprinkling up to coordinates) | O(1) | the 2D sweep |
 | later: **links** | data posets (citation graphs) given as Hasse edges | the links | through the closure | | stored |
 
 Rules:
@@ -50,7 +50,7 @@ CausalSet(n=1000000, points in MinkowskiDiamond(2), seed=1)
 
 >>> p = pc.causet("a<b, b<c, a<d")       # a poset string (the maintainer's rules)
 >>> p.labels
-['a', 'b', 'd', 'c']                    # natural order of the user's labels
+['a', 'b', 'c', 'd']                    # the user's labels, in a natural order
 >>> p.C                                  # bits: a small set
 >>> pc.causet(C)                         # a causal matrix (relabelled when not natural)
 >>> pc.causet(links=[(0, 1), (1, 2)])    # Hasse edges, closed into bits
