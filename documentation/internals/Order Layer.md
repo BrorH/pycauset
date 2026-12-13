@@ -295,12 +295,14 @@ Built parts and their files; planned parts in italics. This table changes with t
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
 | the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
-| *embedded points; spaces* | *`src/order/`; `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`)* |
+| embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
+| the space contract: pair test, time key, row test in both directions | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17); *dominance chart, box bounds* |
+| test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_row_test`) |
 | *planner* | *`src/order/Planner.cpp`* |
 | *`RelationMatrix`* | *`include/pycauset/order/RelationMatrix.hpp`* |
 | *block operator seam* | *`include/pycauset/math/BlockOperator.hpp`* |
 | Python | `causet.py`, `spacetime.py` |
-| tests | `tests/engine` today (the families through the public calls); *`tests/order/`* |
+| tests | `tests/engine/test_order_points.py` (the conformance suite, route equality); the families through the public calls in `tests/engine` |
 
 ## Extending it
 
