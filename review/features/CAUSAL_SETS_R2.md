@@ -81,6 +81,21 @@ CausalSet(n=1000000, points in MinkowskiDiamond(2), seed=1)
 - The `.pycauset` container gets a "points" payload (n x d float64, spacetime, seed) and a
   "permutations" payload; the bit payload stays for bit-backed sets.
 
+## 4a. Other spacetimes
+
+What decides points-backed or bits-backed is the cost of one pair test, so a spacetime class
+gives: sampling (with its volume element), a pair test, and optionally a map to Minkowski
+coordinates. The sprinkle picks the storage from that; the user can override it.
+
+| kind | examples | relation from points | storage |
+|---|---|---|---|
+| conformally flat (the map given) | de Sitter in conformal coordinates, FLRW | Minkowski's test on the mapped points; only the density differs | points, with the 2D sweep / the pairwise operator |
+| any 2D spacetime with global null coordinates | 2D de Sitter, 2D black holes (Kruskal) | the 2D dominance sweep | points |
+| a cheap closed-form test | global de Sitter / AdS (embedding inner product), periodic directions (images) | the pairwise operator with that test | points (the 4D trade-off, §6) |
+| no closed form | 4D Schwarzschild, a generic metric | geodesics per pair: too slow per pass | bits, computed once; points kept too (plots, embedding) |
+
+The parked spacetime library (`experimental/physics`) is the starting point.
+
 ## 5. Order of work
 
 1. `PointsCausalMatrix` for 2D: matvec, block products, transpose, closures, rows, to-bits;
