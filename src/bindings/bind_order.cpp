@@ -108,7 +108,7 @@ void bind_order(py::module_& m) {
                 py::gil_scoped_release nogil;
                 if (family == "product") order::product<double>(R, transposed, xp, w, yp, parts);
                 else order::closure_product(R, sign, xp, w, yp, parts);
-                return std::move(y);
+                return y;
             }
             if (family == "product_int") {
                 const auto a = x.cast<py::array_t<int64_t, py::array::c_style | py::array::forcecast>>();
@@ -118,7 +118,7 @@ void bind_order(py::module_& m) {
                 int64_t* yp = y.mutable_data();
                 py::gil_scoped_release nogil;
                 order::product_int<int64_t>(R, transposed, xp, yp);
-                return std::move(y);
+                return y;
             }
             if (family == "count_product") {
                 const auto a = x.cast<py::array_t<bool, py::array::c_style | py::array::forcecast>>();
@@ -130,7 +130,7 @@ void bind_order(py::module_& m) {
                 int64_t* yp = y.mutable_data();
                 py::gil_scoped_release nogil;
                 order::count_product(R, transposed, bits.data(), nx, yp);
-                return std::move(y);
+                return y;
             }
             if (family == "relation_count") {
                 uint64_t c;
@@ -148,7 +148,7 @@ void bind_order(py::module_& m) {
                 }
                 py::array_t<uint32_t> y(static_cast<py::ssize_t>(rk.size()));
                 if (!rk.empty()) std::memcpy(y.mutable_data(), rk.data(), rk.size() * sizeof(uint32_t));
-                return std::move(y);
+                return y;
             }
             if (family == "links") {
                 std::unique_ptr<TriangularMatrix<bool>> L;
@@ -160,7 +160,7 @@ void bind_order(py::module_& m) {
                 const uint64_t words = n < 2 ? 0 : (L->get_row_offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;
                 py::array_t<uint64_t> y(static_cast<py::ssize_t>(words));
                 if (words) std::memcpy(y.mutable_data(), L->require_mapper()->get_data(), words * 8);
-                return std::move(y);
+                return y;
             }
             throw std::invalid_argument("_order_family: no family '" + family + "'");
         },
