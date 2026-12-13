@@ -281,6 +281,8 @@ class CausalSet:
             raise ValueError("Must provide either 'n' or 'density'.")
 
         # --- Matrix Generation / Assignment ---
+        self._points = None  # a sprinkled set's points (n x d, time order), below
+        self._order_cache = None  # the order computed from them (_points_order)
         if matrix is not None:
             if matrix.rows() != matrix.cols():  # said "does not match n (3)" with no n given
                 raise ValueError(f"a causal matrix must be square, got shape ({matrix.rows()}, {matrix.cols()})")
@@ -302,10 +304,15 @@ class CausalSet:
             elif validate:
                 validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
         else:
+            # A sprinkled set stores its points; its causal matrix is built from them when first
+            # needed (_bits): review/features/POINTS_VS_BITS.md.
             try:
-                self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
+                self._points = _native._sprinkle_points(self._spacetime._native_spacetime(), self._n, self._seed)
             except MemoryError as e:  # the engine says "bad allocation" (density=1e12: n ~ 5e11)
                 raise self._memory_error(self._n, f"more than this machine could allocate ({e})") from None
+            self._matrix = None
+            self._made_version = None
+            return
         # The order as made: a write into C afterwards (c.C[i, j] = False) makes it another order,
         # which its seed no longer makes and its coordinates contradict.
         self._made_version = _native._storage_version(self._matrix)
@@ -322,15 +329,63 @@ class CausalSet:
         if n * self._spacetime.dimension() * 8 > sys.maxsize:
             raise self._memory_error(n, "more than a process can address")
 
+    @classmethod
+    def _from_points(cls, points, spacetime, seed: int) -> "CausalSet":
+        """A sprinkled set from its saved points (load): the points as saved, the bits again
+        from the seed when needed."""
+        c = cls.__new__(cls)
+        c._embedded = c._seed_kept = True
+        c._seed, c._spacetime, c._n = int(seed), spacetime, int(points.shape[0])
+        c._points = _np.ascontiguousarray(points, dtype=_np.float64)
+        c._order_cache = None
+        c._matrix = None
+        c._made_version = None
+        return c
+
+    # Bits above this many bytes are announced when they are built (the build tests every pair
+    # and writes n^2 / 16 bytes: minutes at n = 10^6).
+    _ANNOUNCE_BITS_BYTES = 1 << 30
+
+    def _bits(self):
+        """The causal matrix, built from the sprinkle on first use (a sprinkled set stores its
+        points: the bits are a derived value, review/features/POINTS_VS_BITS.md). The bits are
+        the sprinkle's own, bit for bit the relations of the points."""
+        if self._matrix is None:
+            n = self._n
+            if n * (n - 1) / 16 >= self._ANNOUNCE_BITS_BYTES:
+                from ._internal.warnings import PyCausetPerformanceWarning, warn
+
+                warn(f"building the causal matrix of {n} elements from its points: "
+                     f"{n * (n - 1) / 16 / 1e9:.3g} GB, one test of every pair",
+                     PyCausetPerformanceWarning)
+            try:
+                self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), n, self._seed)
+            except MemoryError as e:
+                raise self._memory_error(n, f"more than this machine could allocate ({e})") from None
+            self._made_version = _native._storage_version(self._matrix)
+        return self._matrix
+
+    def _points_order(self):
+        """The order computed from the points (no matrix stored), or None for a set without
+        points."""
+        if self._points is None:
+            return None
+        if self._order_cache is None:
+            p = self._points
+            self._order_cache = (_native._LightConeOrder2D(p[:, 0], p[:, 1]) if p.shape[1] == 2
+                                 else _native._MinkowskiPointsOrder(p))
+        return self._order_cache
+
     @property
     def causal_matrix(self):
-        """The causal matrix (bit TriangularMatrix) representing the causal relations."""
-        return self._matrix
+        """The causal matrix (bit TriangularMatrix) representing the causal relations. A
+        sprinkled set builds it from its points on first use."""
+        return self._bits()
 
     @property
     def C(self):
         """Alias for causal_matrix."""
-        return self._matrix
+        return self._bits()
 
     @property
     def L(self):
@@ -379,7 +434,7 @@ class CausalSet:
 
     def _unchanged(self) -> bool:
         """Whether the causal matrix still holds the order the set was made with."""
-        return _native._storage_version(self._matrix) == self._made_version
+        return self._matrix is None or _native._storage_version(self._matrix) == self._made_version
 
     def __getstate__(self):
         # The matrix's write count is its own object's: a copy (copy.deepcopy, pickle) starts
@@ -387,11 +442,15 @@ class CausalSet:
         # instead (the copied set read as written to: seed None, coordinates() refused).
         state = dict(self.__dict__)
         state["_made_version"] = self._unchanged()
+        state["_order_cache"] = None  # rebuilt from the points
         return state
 
     def __setstate__(self, state):
         unchanged = state.pop("_made_version")
         self.__dict__.update(state)
+        if self._matrix is None:
+            self._made_version = None
+            return
         version = _native._storage_version(self._matrix)
         self._made_version = version if unchanged else version - 1
 
@@ -401,7 +460,7 @@ class CausalSet:
         Raises ``ValueError`` if the matrix is not reflexive-free, antisymmetric,
         and transitive.
         """
-        validate_causal_matrix(self._matrix, context="CausalSet")
+        validate_causal_matrix(self._bits(), context="CausalSet")
 
     # --- causal structure ---
 
@@ -415,7 +474,7 @@ class CausalSet:
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
         own = self.density if (self._embedded and d == 4) else None
-        return _pauli_jordan_of(self._matrix, d, own if density is None else density, self.links)
+        return _pauli_jordan_of(self._bits(), d, own if density is None else density, self.links)
 
     def links(self):
         """Transitive reduction (Hasse / link matrix): ``L = C & ~(C @ C > 0)``, the pairs
@@ -433,12 +492,12 @@ class CausalSet:
         # The engine's packed triangle itself (no export to a dense NumPy array: 8x the
         # memory of the bits, n^2 bytes).
         try:
-            return _native._transitive_reduction(self._matrix)
+            return _native._transitive_reduction(self._bits())
         except TypeError:  # the kernel's own refusal named an internal function
             raise TypeError(
                 f"links() needs the causal matrix in time order (a strictly upper triangular "
                 f"TriangularMatrix of dtype bool, as pc.causal_matrix makes); this set's matrix is a "
-                f"{type(self._matrix).__name__}: label the elements in time order and build the set "
+                f"{type(self._bits()).__name__}: label the elements in time order and build the set "
                 f"from pc.causal_matrix(...)") from None
 
     def _element(self, x) -> int:
@@ -463,18 +522,18 @@ class CausalSet:
 
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""
-        return _np.flatnonzero(self._line(self._matrix[:, self._element(x)]))
+        return _np.flatnonzero(self._line(self._bits()[:, self._element(x)]))
 
     def future(self, x):
         """Indices ``j`` with ``x \u227a j`` (row x of the causal matrix, O(n))."""
-        return _np.flatnonzero(self._line(self._matrix[self._element(x), :]))
+        return _np.flatnonzero(self._line(self._bits()[self._element(x), :]))
 
     def interval(self, x, y):
         """Alexandrov interval ``I(x, y) = future(x) \u2229 past(y)``."""
         # One pass over row x and column y (intersect1d of the two index lists sorted them:
         # 15-23x NumPy's `C[x] & C[:, y]`).
         x, y = self._element(x), self._element(y)
-        return _np.flatnonzero(self._line(self._matrix[x, :]) & self._line(self._matrix[:, y]))
+        return _np.flatnonzero(self._line(self._bits()[x, :]) & self._line(self._bits()[:, y]))
 
     def _distinct(self, elements) -> list:
         """The elements as distinct indices: a set of elements (a repeated one made
@@ -484,7 +543,7 @@ class CausalSet:
     def is_chain(self, elements) -> bool:
         """True if every pair of the (distinct) `elements` is comparable."""
         elements = self._distinct(elements)
-        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
+        C = self._bits()  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
                 i, j = elements[a], elements[b]
@@ -495,7 +554,7 @@ class CausalSet:
     def is_antichain(self, elements) -> bool:
         """True if no pair of the (distinct) `elements` is comparable."""
         elements = self._distinct(elements)
-        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
+        C = self._bits()  # either direction (a matrix given by the user need not be time-labelled)
         for a in range(len(elements)):
             for b in range(a + 1, len(elements)):
                 i, j = elements[a], elements[b]
@@ -513,13 +572,13 @@ class CausalSet:
             return _np.array([], dtype=int)
         # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
         # time-labelled).
-        return _native._longest_chain(self._matrix).astype(int, copy=False)
+        return _native._longest_chain(self._bits()).astype(int, copy=False)
 
     def layers(self):
         """Ranked layering: ``layers[k]`` = elements whose longest past-chain has length ``k+1``."""
         if self._n == 0:
             return []
-        rank = _native._chain_ranks(self._matrix)
+        rank = _native._chain_ranks(self._bits())
         order = _np.argsort(rank, kind="stable")
         counts = _np.bincount(rank)[1:]
         return [layer.astype(int, copy=False) for layer in _np.split(order, _np.cumsum(counts)[:-1])]
@@ -536,7 +595,11 @@ class CausalSet:
         """
         if self._n < 2:
             return float("nan")  # it was 0.0, the fraction of an antichain
-        R = int(_native.sum(self._matrix))  # popcount over the packed bits
+        if self._matrix is None and self._points is not None:
+            # From the points: one pass of C over ones (2D a sweep; no matrix built).
+            R = int(round(float(self._points_order().multiply(_np.ones(self._n), "causal").sum())))
+        else:
+            R = int(_native.sum(self._matrix))  # popcount over the packed bits
         return R / (self._n * (self._n - 1) / 2)
 
     def myrheim_meyer_dimension(self, dmin: float = 1.0, dmax: float = 8.0) -> float:
@@ -606,6 +669,8 @@ class CausalSet:
 
     def __str__(self):
         """The summary line, then the causal matrix's values as NumPy prints them."""
+        if self._matrix is None:
+            return f"{self!r}\n(its causal matrix is computed from its points; c.C builds it)"
         return f"{self!r}\n{self._matrix}"
 
     def __repr__(self):
@@ -651,6 +716,8 @@ class CausalSet:
         # Each index is an element (int(i) truncated 0.9 to 0 and read a bool mask as 0 / 1; the
         # engine dropped an index out of range and a negative one raised the binding's message).
         indices = list(range(self.n)) if indices is None else [self._element(i) for i in indices]
+        if self._points is not None:
+            return self._points[_np.asarray(indices, dtype=_np.int64)].reshape(len(indices), self._points.shape[1])
         coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
 
         # (K, d) for K = 0 too (np.array of no rows has shape (0,)).

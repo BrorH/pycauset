@@ -45,6 +45,14 @@ class MinkowskiDiamond:
     def __hash__(self) -> int:
         return hash((type(self).__name__, self.dimension()))
 
+    def sprinkle(self, n=None, *, density=None, seed=None):
+        """A causal set sprinkled into this region: `n` points (or a Poisson number at
+        `density` per unit volume) placed uniformly at random and related by the causal order;
+        `pycauset.sprinkle(self, ...)` has the details."""
+        from ._internal.api.construct import sprinkle
+
+        return sprinkle(self, n, density=density, seed=seed)
+
     def volume(self) -> float:
         """Spacetime volume of the diamond (1/2 in d = 2)."""
         return self._native.volume()

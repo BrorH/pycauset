@@ -6,6 +6,7 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
 #include <string>
@@ -72,6 +73,23 @@ void bind_causet_classes(py::module_& m) {
         py::arg("spacetime"),
         py::arg("n"),
         py::arg("seed"));
+
+    m.def(
+        "_sprinkle_points",
+        [](const std::shared_ptr<CausalSpacetime>& spacetime, uint64_t n, uint64_t seed) {
+            if (!spacetime) throw std::invalid_argument("spacetime must not be None");
+            const uint64_t d = static_cast<uint64_t>(spacetime->dimension());
+            std::vector<double> pts = released_and_watched(static_cast<double>(n) * static_cast<double>(d), [&] {
+                return Sprinkler::points(*spacetime, n, seed);
+            });
+            py::array_t<double> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(n), static_cast<py::ssize_t>(d)});
+            std::copy(pts.begin(), pts.end(), out.mutable_data());
+            return out;
+        },
+        py::arg("spacetime"),
+        py::arg("n"),
+        py::arg("seed"),
+        "The sprinkle's points in time order (n x d), without its causal matrix.");
 
     m.def(
         "_make_coordinates",

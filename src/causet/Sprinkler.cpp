@@ -110,6 +110,16 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     return matrix;
 }
 
+std::vector<double> Sprinkler::points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed) {
+    std::vector<std::vector<double>> coords;
+    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
+    const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
+    std::vector<double> out(n * d);
+    for (uint64_t k = 0; k < n; ++k)
+        for (uint64_t c = 0; c < d; ++c) out[k * d + c] = coords[order[k]][c];
+    return out;
+}
+
 std::vector<std::vector<double>> Sprinkler::make_coordinates(
     const CausalSpacetime& spacetime,
     uint64_t n,

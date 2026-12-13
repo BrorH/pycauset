@@ -21,6 +21,10 @@ public:
         uint64_t seed
     );
 
+    // The n points of the sprinkle (the same points as sprinkle() relates), in time order, row-
+    // major: points[k * d + c] is coordinate c of the k-th point. No causal matrix.
+    static std::vector<double> points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed);
+
     static std::vector<std::vector<double>> make_coordinates(
         const CausalSpacetime& spacetime,
         uint64_t n,

@@ -548,9 +548,18 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
 
     causet_obj: Any | None = None
     payload_obj = obj
-    if isinstance(obj, deps.CausalSet):  # its payload is the causal matrix
+    causet_points = False
+    if isinstance(obj, deps.CausalSet):
         causet_obj = obj
-        payload_obj = obj.causal_matrix
+        # A sprinkled set whose order is still the sprinkle's: its payload is the points (n x d
+        # float64, n d 8 bytes); otherwise the causal matrix.
+        causet_points = obj._points is not None and obj._unchanged()
+        if causet_points:
+            import pycauset as _pc
+
+            payload_obj = _pc.matrix(obj._points)
+        else:
+            payload_obj = obj.causal_matrix
 
     # Closure views read another object's storage; save their packed result.
     if isinstance(payload_obj, deps.native.MatrixBase):
@@ -626,6 +635,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta["embedded"] = bool(causet_obj._embedded and unchanged)
             # A random synthetic order keeps its generator's seed without coordinates.
             meta["seed_kept"] = bool(causet_obj._seed_kept and unchanged)
+            meta["storage"] = "points" if causet_points else "causal_matrix"
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = deps.native._structure_of(payload_obj)
@@ -916,6 +926,14 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
         st = metadata.get("spacetime", {})
         if st.get("type") != "MinkowskiDiamond":
             raise ValueError(f"unsupported spacetime in file: {st.get('type')!r}")
+        dimension = int(st["args"]["dimension"])
+        if metadata.get("storage") == "points":
+            import numpy as np
+
+            points = np.asarray(obj, dtype=np.float64)
+            if points.shape != (int(metadata["n"]), dimension):
+                raise ValueError(f"invalid file: the points are {points.shape}, not n x d")
+            return deps.CausalSet._from_points(points, MinkowskiDiamond(dimension), int(metadata["seed"]))
         # Written by save(), which only saves valid orders: no O(n^3) validation on load.
         embedded = bool(metadata.get("embedded", True))
         c = deps.CausalSet(n=int(metadata["n"]), spacetime=MinkowskiDiamond(int(st["args"]["dimension"])),
