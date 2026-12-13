@@ -91,12 +91,13 @@ CausalSet(n=1000000, points in MinkowskiDiamond(2), seed=1)
 4. 2-orders (random 2-orders as a generator; the 2D sweep reused).
 5. Later: links from points in 4D (R2.md §3), curved spacetimes, the links source.
 
-## 6. Questions for the maintainer (each with the recommendation)
+## 6. Decisions and open questions
 
-1. **`c.C` of a sprinkled set is computed from the points** (recommended), rather than a
-   separate `c.operator` next to a stored `c.C`. One object to learn; the price is that a few
-   operations write the bits out first.
-2. **`pc.causet(n=..., spacetime=...)` is removed** in favour of `st.sprinkle(n)` (recommended),
-   rather than kept as an alias.
-3. **User labels are kept** as `c.labels` and printed in place of numbers for small sets
-   (recommended), rather than dropped after relabelling.
+- **2026-12-13 (maintainer):** `pc.causet(n=..., spacetime=...)` is removed in favour of
+  `st.sprinkle(n)`; the user's labels are kept as `c.labels`.
+- **Open, to be measured and discussed:** `c.C` of a sprinkled set computed from the points (the
+  maintainer's lean). Settled for 2D by measurement (a pass 36x faster at n = 10^5, and possible
+  at 10^6+ where the bits are 62 GB). For 3D and 4D a pass is O(n^2) pair tests against a read
+  of n^2 / 16 bytes: measure the threaded pairwise operator against the stored pass (and the
+  file's write time and size) before deciding, with the option of keeping the bits as a derived
+  value when they fit and many passes are coming.
