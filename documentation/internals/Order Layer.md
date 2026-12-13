@@ -95,8 +95,8 @@ A tile is the relation's bits for a group of rows against a group of columns. It
 forms, picked once per call as a template argument of a family's innermost loop:
 
 - **Row block:** rows r0 .. r1-1 in label order, each as the words of the triangle layout stored
-  bits use (row i's bit 0 is column i + 1: `first(i)`, `nbits(i)`, `words(i)`, as `BitRows` in
-  `CpuSolverMatvec.cpp`), clipped to a column window. For stored bits it points into the
+  bits use (row i's bit 0 is column i + 1: `first(i)`, `nbits(i)`, `words(i)`: `BitRows` in
+  `order/Relation.hpp`), clipped to a column window. For stored bits it points into the
   storage, so the stored route copies nothing. For points, the producer fills a per-thread
   scratch buffer (`core::PoolScratch`) with the space's row test. Every producer makes row
   blocks.
@@ -121,6 +121,21 @@ Each family states the schedule it needs:
 | label order | row blocks front to back, earlier rows finished first | ranks, materialise |
 | rows on demand | any row by index, besides the rows being visited | reduction |
 | rows and columns | rows of C and rows of C^T (the past of j) | intervals |
+
+In the code (`include/pycauset/order/Relation.hpp`) a `Relation` serves the schedules through
+four calls, and a family uses only these:
+
+- `pass()`, made once per call on the calling thread (stored bits choose their read route there),
+  then `pass->rows(i0, i1, min_rows)` on any thread: a `RowSource` whose `next()` hands out row
+  blocks of rows [i0, i1) front to back, each at least `min_rows` rows (the last may be shorter).
+  One source per range of rows is the any-order schedule; one source over all rows is the label
+  order. `from_memory(i0, i1)` says which ranges a file's resident part serves, so a family
+  can interleave them with ranges read from disk.
+- `cursor()`, one per thread: `words(i)` for any row i, the rows-on-demand schedule.
+- `resident()`: every row at once, for a representation that holds them (stored bits in RAM or
+  mapped), or null. The routes that visit rows in no particular order (the products family's byte
+  tables and its serial loop) read it; for a producer without it the planner takes the row pass.
+- `pair(i, j)`: the scalar definition every faster form must reproduce (invariant 1).
 
 Points make columns as cheaply as rows (a space tests in both directions), but a row on demand
 costs a row test each time it is asked for, so a family that asks for the same rows many times
@@ -158,7 +173,7 @@ which is slow, so such a sprinkle builds stored bits once and says so. Fast spac
 | products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n); box bounds: cell tiles |
 | counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: inversion counting, O(n log n); box bounds: full tiles counted untested |
 | ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: patience sorting, O(n log n) |
-| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (`transitive_reduction` in `CausalMatrix.cpp`) | dominance chart: 2D sweeps |
+| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: stored bits out, `order::links`) | dominance chart: 2D sweeps |
 | intervals | interval sizes, their abundances, the layer relations | rows and columns | popcount(row i AND column j) for each related pair | dominance chart: 2D range counting |
 | materialise | stored bits of any relation | label order | the row blocks written out | written while another pass reads the same tiles |
 | restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset | points: the subset of the points |
@@ -270,20 +285,22 @@ representation (the stored bits of a set whose space has no closed-form test).
 
 ## Where it lives
 
-Planned locations; this table changes with the code.
+Built parts and their files; planned parts in italics. This table changes with the code.
 
 | part | location |
 |---|---|
-| tiles (row blocks, cell tiles) | `include/pycauset/math/BitTiles.hpp` (row blocks exist as `BitRows` in `CpuSolverMatvec.cpp`) |
-| fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` |
-| relations, representations, producers | `include/pycauset/order/`, `src/order/` |
-| spaces | `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`) |
-| families | `src/order/families/` |
-| planner | `src/order/Planner.cpp` |
-| `RelationMatrix` | `include/pycauset/order/RelationMatrix.hpp` |
-| block operator seam | `include/pycauset/math/BlockOperator.hpp` |
+| relation, row blocks (`BitRows`), passes, sources, cursors | `include/pycauset/order/Relation.hpp` (M2, #16) |
+| stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
+| families: products, counts, ranks, reduction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction}.cpp` (M2) |
+| fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
+| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, chain ranks), `Reductions.cpp` (relation count) |
+| *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
+| *embedded points; spaces* | *`src/order/`; `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`)* |
+| *planner* | *`src/order/Planner.cpp`* |
+| *`RelationMatrix`* | *`include/pycauset/order/RelationMatrix.hpp`* |
+| *block operator seam* | *`include/pycauset/math/BlockOperator.hpp`* |
 | Python | `causet.py`, `spacetime.py` |
-| tests | `tests/order/` |
+| tests | `tests/engine` today (the families through the public calls); *`tests/order/`* |
 
 ## Extending it
 
