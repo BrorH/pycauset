@@ -154,7 +154,7 @@ space for k-orders). Its contract:
 | required | a time key, with `precedes(u, v)` implying `key(u) < key(v)` in floating point; safest written into the test itself (Minkowski's begins with dt > 0) | natural labelling by a sort; only pairs i < j are tested |
 | required, slow default | `row_test(points, i, j0, j1, direction, bits)`: one point against a range, as the earlier or the later point, vectorised | row blocks and columns; the default loops `precedes` |
 | optional | `box_relation(box_a, box_b)`: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
-| optional | a dominance chart: two null coordinates in which the relation is "both larger" | 2D sweeps in O(n log n) |
+| optional | a dominance chart: two coordinates in which the relation is "both larger", and a margin delta: a pair whose two differences both exceed delta is related, and one with a difference below -delta is not, exactly as the pair test says; every other pair (near the cone) gets the pair test | 2D sweeps in O(n log n) (built for 2D Minkowski: the null coordinates, delta = 64 ulps of the largest coordinate; the proof in `Spacetime.cpp`) |
 | optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps; `coordinates()` maps back |
 | measured | the pair test's cost per pair | the planner |
 
@@ -170,12 +170,12 @@ which is slow, so such a sprinkle builds stored bits once and says so. Fast spac
 
 | family | answers | schedule | generic route | shortcuts |
 |---|---|---|---|---|
-| products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n); box bounds: cell tiles |
-| counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: inversion counting, O(n log n); box bounds: full tiles counted untested |
-| ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: patience sorting, O(n log n) |
+| products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n) (built); box bounds: cell tiles |
+| counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: the products' sweep with x = 1 (built); box bounds: full tiles counted untested |
+| ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: divide and conquer over the labels with sweeps of maxima, O(n log² n) (built; exact with the near-cone pairs) |
 | reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: stored bits out, `order::links`) | dominance chart: 2D sweeps |
 | intervals | interval sizes, their abundances, the layer relations | rows and columns | popcount(row i AND column j) for each related pair | dominance chart: 2D range counting |
-| materialise | stored bits of any relation | label order | the row blocks written out | written while another pass reads the same tiles |
+| materialise | stored bits of any relation | any order (rows written in place) | the row blocks written out (built: `order::materialise`, as fast as the sprinkler) | written while another pass reads the same tiles |
 | restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset | points: the subset of the points |
 
 The Pauli-Jordan operator in four dimensions, i a (L − L^T), is a product with the links
@@ -291,12 +291,13 @@ Built parts and their files; planned parts in italics. This table changes with t
 |---|---|
 | relation, row blocks (`BitRows`), passes, sources, cursors | `include/pycauset/order/Relation.hpp` (M2, #16) |
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
-| families: products, counts, ranks, reduction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction}.cpp` (M2) |
+| families: products, counts, ranks, reduction, materialise | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise}.cpp` (M2; materialise M3, #18) |
+| the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay) | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
 | the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
-| the space contract: pair test, time key, row test in both directions | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17); *dominance chart, box bounds* |
+| the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
 | test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_row_test`) |
 | *planner* | *`src/order/Planner.cpp`* |
 | *`RelationMatrix`* | *`include/pycauset/order/RelationMatrix.hpp`* |
