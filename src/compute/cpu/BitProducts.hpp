@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/math/ExactSum.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 
@@ -47,12 +48,20 @@ inline bool bit_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t
 // columns x (row-major: x[k * w + c]; nx = M's cols, or its rows when transposed), each output
 // the exactly rounded sum of the selected values. Every x is finite (the entries' non-finite rule
 // adds those terms; std::invalid_argument otherwise). T: double or float.
+//
+// max_parts: exact::kMaxParts for exact sums (every product a caller asks for), or
+// exact::kOneDigit, which rounds each value to one digit of its column (about 13 significant
+// digits against the column's largest value at n = 10^5, 11 at 10^7) and runs as fast as plain
+// double sums: the eigensolvers' Krylov products only (matrix_block_multiply), whose vectors are
+// normalized and whose answers are checked with exact sums. Both are route-independent.
 template <typename T>
-void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y);
+void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y,
+             int max_parts = exact::kMaxParts);
 
-// y = M x + sign M^T x (a square M; sign +-1) for w real columns, exactly rounded: the closures
-// C +- C^T, from one pass over the bits.
-void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, double* y);
+// y = M x + sign M^T x (a square M; sign +-1) for w real columns, rounded once: the closures
+// C +- C^T, from one pass over the bits. max_parts as for product.
+void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, double* y,
+                     int max_parts = exact::kMaxParts);
 
 // y = M x or M^T x for one integer vector, exact; std::overflow_error when an output does not fit
 // I (int8 .. int64, uint8 .. uint32).

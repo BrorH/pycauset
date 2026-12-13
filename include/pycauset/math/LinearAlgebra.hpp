@@ -101,9 +101,15 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file = "");
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
-// Y = M X for w float64 vectors (X, Y n x w row-major): column c bit for bit
-// matrix_vector_multiply(M, X[:, c]) as float64; a lazy closure C +- C^T in one pass over its bits.
-void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y);
+// How matrix_block_multiply sums a lazy closure's bit products (BitProducts.hpp): Exact, each
+// column bit for bit matrix_vector_multiply(M, X[:, c]); OneDigit, each value rounded to one
+// digit of its column first (about 13 significant digits at n = 10^5): the eigensolver's Krylov
+// products, as fast as plain double sums. Both are route-independent. Other matrices ignore it.
+enum class BlockSums { Exact, OneDigit };
+// Y = M X for w float64 vectors (X, Y n x w row-major): column c is matrix_vector_multiply(M,
+// X[:, c]) as float64 (bit for bit with BlockSums::Exact); a lazy closure C +- C^T in one pass over
+// its bits.
+void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums);
 // The block width the eigensolver uses for `m`: 4 where matrix_block_multiply takes one pass for
 // several vectors, else 1.
 uint64_t matrix_block_width(const MatrixBase& m);

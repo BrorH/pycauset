@@ -788,23 +788,31 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 }
 
 // Kernel contract (the block product of the iterative eigensolver, matrix_block_multiply): an
-// unmaterialized BitClosureMatrix k (C +- C^T) with no window, a real bit_unit k below 2^30 and at
-// least kRowPassCols columns (the size from which the eigensolver takes blocks), x n x w
-// row-major float64 with every value finite, w one of 4, 8, 16. Writes y (n x w, row-major) =
-// k (C x +- C^T x) from one pass over the bits: column c of y is the closure's
-// matrix_vector_multiply of x's column c, bit for bit (both sum exactly: bitprod::closure_product).
-// False outside the contract (the caller multiplies column by column).
-bool CpuSolver::closure_block_ok(const MatrixBase& m) {
+// unmaterialized BitClosureMatrix k (C +- C^T) with no window and a real bit_unit k below 2^30
+// (closure_product_ok), x n x w row-major float64 with every value finite, 1 <= w and
+// w * max_parts <= 64 (the lanes). Writes y (n x w, row-major) = k (C x +- C^T x) from one pass
+// over the bits, each value of x lifted onto max_parts digits (bitprod::closure_product): with
+// exact::kMaxParts column c of y is the closure's matrix_vector_multiply of x's column c, bit for
+// bit (both sum exactly). False outside the contract (the caller multiplies column by column).
+bool CpuSolver::closure_product_ok(const MatrixBase& m) {
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
     const std::optional<double> unit = cl->bit_unit();
     if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
     const auto b = bit_rows(cl->bits());
-    return b && bit_parallel(*b) && b->cols >= kRowPassCols && b->rows == m.rows();
+    return b && b->rows == m.rows();
 }
 
-bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y) {
-    if ((w != 4 && w != 8 && w != 16) || !closure_block_ok(m)) return false;
+bool CpuSolver::closure_block_ok(const MatrixBase& m) {
+    if (!closure_product_ok(m)) return false;
+    const auto b = bit_rows(dynamic_cast<const BitClosureMatrix&>(m).bits());
+    return bit_parallel(*b) && b->cols >= kRowPassCols;
+}
+
+bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts) {
+    if (w < 1 || max_parts < 1 || max_parts > exact::kMaxParts || w * static_cast<uint64_t>(max_parts) > 64 ||
+        !closure_product_ok(m))
+        return false;
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     const std::optional<double> unit = cl->bit_unit();
     const auto b = bit_rows(cl->bits());
@@ -812,7 +820,7 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
     for (uint64_t i = 0; i < n * w; ++i)
         if (!std::isfinite(x[i])) return false;
     const double k = *unit;
-    bitprod::closure_product(*b, cl->sign(), x, w, y);
+    bitprod::closure_product(*b, cl->sign(), x, w, y, max_parts);
     ParallelForRange(0, n * w, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i) y[i] *= k;
     });

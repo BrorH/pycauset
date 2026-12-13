@@ -165,14 +165,60 @@ def test_wide_products_match_exact_sums_and_every_thread_count(wide_causet):
             assert closure[i] == math.fsum(np.concatenate([x[r], -x[k]]))
 
 
+def _one_digit(X, max_terms):
+    """Each column of X rounded as the one-digit sums round it (math/ExactSum.hpp): to the
+    nearest multiple of 2^low, ties to even, low one bit above (62 - bit_length(max_terms)) bits
+    below the column's largest magnitude; a column that already fits is left alone."""
+    bits = 62 - int(max_terms).bit_length()
+    out = X.copy()
+    for c in range(X.shape[1]):
+        v = X[:, c][X[:, c] != 0]
+        if v.size == 0:
+            continue
+        m, e = np.frexp(np.abs(v))
+        hi = int(e.max())
+        lo = min(int(ee) - 53 + (int(np.ldexp(mm, 53)) & -int(np.ldexp(mm, 53))).bit_length() - 1
+                 for mm, ee in zip(m, e))
+        if hi - lo <= bits:
+            continue
+        low = hi + 1 - bits
+        out[:, c] = np.ldexp(np.rint(np.ldexp(X[:, c], -low)), low)
+    return out
+
+
 @requires_lazy
-def test_block_product_columns_match_single_products(wide_causet):
-    P = wide_causet - wide_causet.T
-    n = P.shape[0]
+@pytest.mark.parametrize("n", [1500, 33000])
+def test_block_products_exact_and_one_digit(n, wide_causet):
+    # The eigensolver's block product (matrix_block_multiply): exact=True, each column bit for bit
+    # the single product; exact=False (the Krylov products), each value first rounded to one digit
+    # of its column, then summed exactly: the single products of the rounded columns.
+    if n == 33000:
+        P = wide_causet - wide_causet.T
+    else:
+        bits = np.triu(np.random.default_rng(5).random((n, n)) < 0.2, 1)
+        C = pc.causal_matrix(bits)
+        P = C - C.T
     rng = np.random.default_rng(17)
-    for w in (4, 8, 16):
+    for w in (1, 4, 16):
         X = rng.standard_normal((n, w)) * 2.0 ** rng.integers(-20, 20, (n, w))
-        Y = pc._native._matrix_block_multiply(P, X)
+        Y = pc._native._matrix_block_multiply(P, X, exact=True)
         assert pc._native._debug_last_kernel_trace() == "cpu.matvec.bit_closure_block"
-        for c in (0, w - 1):
-            np.testing.assert_array_equal(Y[:, c], to_np(P @ pc.vector(np.ascontiguousarray(X[:, c]))))
+        F = pc._native._matrix_block_multiply(P, X, exact=False)
+        R = _one_digit(X, 2 * n)
+        assert not np.array_equal(R, X)  # these columns need more than one digit
+        for c in sorted({0, w - 1}):
+            single = to_np(P @ pc.vector(np.ascontiguousarray(X[:, c])))
+            np.testing.assert_array_equal(Y[:, c], single)
+            np.testing.assert_array_equal(F[:, c], to_np(P @ pc.vector(np.ascontiguousarray(R[:, c]))))
+            # one digit: ~13 significant digits of the column's largest value at these sizes
+            assert np.max(np.abs(F[:, c] - single)) <= 1e-11 * np.abs(X[:, c]).max() * np.sqrt(n)
+
+
+@requires_lazy
+def test_eigenvalues_with_one_digit_products_match_dense_lapack():
+    c = pc.causet(n=3000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=9)
+    PJ = c.pauli_jordan()
+    w = np.sort(to_np(pc.eigvalsh(PJ, k=20)).real)
+    dense = np.linalg.eigvalsh(to_np(PJ))
+    want = np.sort(dense[np.argsort(-np.abs(dense))[:20]])
+    np.testing.assert_allclose(w, want, rtol=0, atol=1e-12 * np.abs(dense).max())

@@ -30,7 +30,8 @@ using namespace cpu_detail;
 // is the residual of the kept part (rank <= w). Antisymmetric A: H's eigenvalues are i mu, from
 // the Hermitian -iH, and a pair +-i mu keeps the real plane (Re y, Im y), so everything stays real.
 // The products go through matrix_block_multiply (w vectors a pass for a lazy closure C - C^T or
-// C + C^T, else one at a time). Eigen's products run on one thread: the same values on any
+// C + C^T, its bits summed on one digit a value, else one at a time; the fresh check of the
+// answers sums exactly). Eigen's products run on one thread: the same values on any
 // thread count.
 namespace {
 
@@ -125,13 +126,15 @@ public:
     BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
         : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
 
-    // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width).
-    Mat apply(const Mat& Q, uint64_t width) {
+    // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). The
+    // Krylov products sum a closure's bits on one digit a value (BlockSums::OneDigit: as fast as
+    // double sums); the independent check of the answers sums exactly (BlockSums::Exact).
+    Mat apply(const Mat& Q, uint64_t width, BlockSums sums = BlockSums::OneDigit) {
         const Eigen::Index c = Q.cols();
         std::vector<double> x(n_ * width, 0.0), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
-        matrix_block_multiply(a_, x.data(), width, y.data());
+        matrix_block_multiply(a_, x.data(), width, y.data(), sums);
         ++passes_;
         Mat Y(static_cast<Eigen::Index>(n_), c);
         for (uint64_t i = 0; i < n_; ++i)
@@ -474,7 +477,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 Mat AXf(X.rows(), need);
                 for (Eigen::Index j0 = 0; j0 < need; j0 += static_cast<Eigen::Index>(cw)) {
                     const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);
-                    AXf.middleCols(j0, q) = bk.apply(X.middleCols(j0, q), cw);
+                    AXf.middleCols(j0, q) = bk.apply(X.middleCols(j0, q), cw, BlockSums::Exact);
                 }
                 if (const double off = eigen_check_offset(); off != 0.0) AXf += off * X;
                 const std::vector<double> chk = bk.residuals(r, nitems, X, AXf);

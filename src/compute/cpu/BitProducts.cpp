@@ -545,13 +545,13 @@ struct Lifted {
 };
 
 template <typename T>
-Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms) {
+Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int max_parts) {
     Lifted f;
     f.grids.resize(w);
     f.first.resize(w);
     uint64_t used = 0;
     for (uint64_t c = 0; c < w; ++c) {
-        f.grids[c] = exact::grid_of(x + c, n, w, max_terms);
+        f.grids[c] = exact::grid_of(x + c, n, w, max_terms, max_parts);
         f.first[c] = used;
         used += static_cast<uint64_t>(f.grids[c].parts);
     }
@@ -567,9 +567,9 @@ Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms) {
 }  // namespace
 
 template <typename T>
-void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y) {
+void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y, int max_parts) {
     const uint64_t nx = transposed ? b.rows : b.cols, ny = transposed ? b.cols : b.rows;
-    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(b.rows, b.cols));
+    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(b.rows, b.cols), max_parts);
     std::vector<int64_t> out(ny * f.L);
     lanes_product(b, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);
@@ -578,14 +578,14 @@ void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* 
             for (uint64_t c = 0; c < w; ++c) y[i * w + c] = exact::lower<T>(out.data() + i * f.L + f.first[c], f.grids[c]);
     });
 }
-template void product<double>(const BitRows&, bool, const double*, uint64_t, double*);
-template void product<float>(const BitRows&, bool, const double*, uint64_t, float*);
+template void product<double>(const BitRows&, bool, const double*, uint64_t, double*, int);
+template void product<float>(const BitRows&, bool, const double*, uint64_t, float*, int);
 
-void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, double* y) {
+void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, double* y, int max_parts) {
     if (b.rows != b.cols) throw std::logic_error("closure_product: the matrix must be square");
     const uint64_t n = b.rows;
     // up - down digit by digit: sums of up to 2 n terms
-    const Lifted f = lift_block(x, n, w, 2 * n);
+    const Lifted f = lift_block(x, n, w, 2 * n, max_parts);
     std::vector<int64_t> up(n * f.L), down(n * f.L);
     lanes_product(b, true, true, f.lanes.data(), f.L, up.data(), down.data());
     ParallelBlocks(n, f.L * 16, [&](size_t i0, size_t i1) {
@@ -606,7 +606,7 @@ void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, do
 template <typename I>
 void product_int(const BitRows& b, bool transposed, const int64_t* x, I* y) {
     const uint64_t nx = transposed ? b.rows : b.cols, ny = transposed ? b.cols : b.rows;
-    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(b.rows, b.cols));
+    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(b.rows, b.cols), exact::kMaxParts);
     std::vector<int64_t> out(ny * f.L);
     lanes_product(b, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);

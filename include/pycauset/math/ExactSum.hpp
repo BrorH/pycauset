@@ -10,9 +10,13 @@
 // exactly rounded result (one rounding, to float64, float32 or an integer type).
 //
 // The grid is chosen from the column's values (exact, not estimated): the fewest digits that hold
-// every value exactly, at most kMaxParts. A float column whose magnitudes span more than
-// kMaxParts * bits - 53 bits (about 2^73 to 2^82 for n up to 10^6) is cut below the grid's lowest
-// digit: deterministic, with an absolute error below max_terms * 2^low; it is never cut otherwise.
+// every value exactly, at most max_parts (kMaxParts: exact sums; kOneDigit: the eigensolvers'
+// products, BitProducts.hpp). A float column whose values need more digits is cut: every value is
+// rounded to the nearest multiple of the last digit's unit 2^low, which sits max_parts * bits - 1
+// bits below the column's largest magnitude (one bit of room for a value rounding up). That is
+// deterministic, with an error below 2^(low - 1) a value; with kMaxParts it only happens for
+// magnitudes spanning more than about 2^73 to 2^82 (n up to 10^6), with one digit for most float
+// vectors (about 13 significant digits against the column's largest value at n = 10^5).
 // Values are finite: the products' entries hand the kernels finite values and add the non-finite
 // terms by NumPy's rule themselves (LinearAlgebra.cpp, the non-finite rule).
 #include <bit>
@@ -24,12 +28,14 @@
 
 namespace pycauset::exact {
 
-inline constexpr int kMaxParts = 3;
+inline constexpr int kMaxParts = 3;  // exact sums (cut only past ~2^73 .. 2^82, above)
+inline constexpr int kOneDigit = 1;  // one digit a value: as fast as plain double sums
 
 struct Grid {
     int parts = 1;         // digits per value (1 .. kMaxParts); 0 for a column of zeros only
     int bits = 62;         // digit width
     int low = 0;           // exponent of the last digit's unit
+    bool cut = false;      // the values are rounded to multiples of 2^low (lift)
 };
 
 // Digit width for sums of up to max_terms values: max_terms * 2^bits <= 2^62.
@@ -68,9 +74,12 @@ inline uint64_t bits_of(uint64_t m, int s, int a, int n) {
 }
 }  // namespace detail
 
-// The grid of a column x[0], x[stride], ... (n values) for sums of up to max_terms of them.
+// The grid of a column x[0], x[stride], ... (n values) for sums of up to max_terms of them, at
+// most max_parts digits a value (1 .. kMaxParts; integer columns always kMaxParts).
 template <typename T>
-Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms) {
+Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms, int max_parts = kMaxParts) {
+    if (max_parts < 1 || max_parts > kMaxParts) throw std::invalid_argument("exact sums: max_parts out of range");
+    if constexpr (std::is_integral_v<T>) max_parts = kMaxParts;
     Grid g;
     g.bits = digit_bits(max_terms);
     int hi = std::numeric_limits<int>::min(), lo = std::numeric_limits<int>::max();
@@ -95,9 +104,10 @@ Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms) {
     if constexpr (std::is_integral_v<T>) {
         if (need > kMaxParts * g.bits) throw std::invalid_argument("exact sums: integer values too wide for the grid");
     }
-    g.parts = std::min(kMaxParts, (need + g.bits - 1) / g.bits);
+    g.parts = std::min(max_parts, (need + g.bits - 1) / g.bits);
     if (g.parts < 1) g.parts = 1;
-    g.low = hi - g.parts * g.bits;
+    g.cut = need > g.parts * g.bits;
+    g.low = hi + (g.cut ? 1 : 0) - g.parts * g.bits;
     return g;
 }
 
@@ -105,6 +115,11 @@ Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms) {
 template <typename T>
 inline void lift(T v, const Grid& g, int64_t* out) {
     for (int p = 0; p < g.parts; ++p) out[p] = 0;
+    if constexpr (std::is_floating_point_v<T>) {
+        // A cut grid: the nearest multiple of 2^low (ties to even; exact double arithmetic, as
+        // |v| 2^-low < 2^183 and low lies above the lowest subnormal bit of the column).
+        if (g.cut) v = static_cast<T>(std::ldexp(std::nearbyint(std::ldexp(static_cast<double>(v), -g.low)), g.low));
+    }
     if (v == T(0) || g.parts == 0) return;
     uint64_t m;
     int e;
