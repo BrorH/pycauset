@@ -1,6 +1,7 @@
 // CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
 // CpuSolver::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
 // Arnoldi, to keep the compile time of each down.
+#include "pycauset/math/BlockOperator.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -122,8 +123,8 @@ struct Ritz {
 
 class BlockKrylov {
 public:
-    BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
-        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
+    BlockKrylov(const BlockOperator& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
+        : a_(a), n_(a.size()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width).
     Mat apply(const Mat& Q, uint64_t width) {
@@ -131,7 +132,7 @@ public:
         std::vector<double> x(n_ * width, 0.0), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
-        matrix_block_multiply(a_, x.data(), width, y.data());
+        a_.multiply(x.data(), width, y.data());
         ++passes_;
         Mat Y(static_cast<Eigen::Index>(n_), c);
         for (uint64_t i = 0; i < n_; ++i)
@@ -297,7 +298,7 @@ public:
         last_ = 0;  // the next block: the residual of all of it
     }
 
-    const MatrixBase& a_;
+    const BlockOperator& a_;
     uint64_t n_;
     bool skew_;
     uint64_t w_, mcap_;
@@ -315,22 +316,22 @@ namespace cpu_detail {
 
 // The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
 // the operator's block width, at least 2 k + 2 w and at most n.
-uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
-    const uint64_t w = matrix_block_width(a);
+uint64_t block_krylov_subspace(const BlockOperator& a, int k, int m) {
+    const uint64_t w = a.block_width();
     const int64_t kk = k;
     const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(64, 2 * kk + 4 * static_cast<int64_t>(w)));
-    return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+    return std::min<uint64_t>(a.size(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
 // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
 // |value| descending, each checked by a fresh product (see CpuSolver::eig_topk); k + 1 when a
 // pair +-i mu is cut by k.
-std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, bool skew, int k, int m, double tol,
                                                      BlockVectors* vectors, const char* op_name) {
     const std::string op(op_name);
     constexpr int kMaxRestarts = 1000;
-    const uint64_t n = a.rows();
-    const uint64_t w = matrix_block_width(a);
+    const uint64_t n = a.size();
+    const uint64_t w = a.block_width();
     const int64_t kk = k;
     const uint64_t mcap = block_krylov_subspace(a, k, m);
     BlockKrylov bk(a, skew, w, mcap, op);
@@ -348,8 +349,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         std::vector<double> row(n);
         uint64_t col = n;
         for (uint64_t i = 0; i < n && col == n; ++i) {
-            if (!read_rows(a, i, i + 1, row.data()))
-                for (uint64_t j = 0; j < n; ++j) row[j] = a.get_element_as_double(i, j);
+            a.row(i, row.data());
             for (uint64_t j = 0; j < n; ++j)
                 if (row[j] != 0.0) { col = j; break; }
         }
@@ -485,7 +485,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                                       "%s: the eigenvalue %s%.17g failed its residual check "
                                       "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
                                       op.c_str(), skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
-                                      a.get_data_type() == DataType::FLOAT32
+                                      a.single_precision()
                                           ? "; float32 input is multiplied in single precision (its residuals stop "
                                             "near 1e-7 of the largest value): a larger tol, or the input as float64"
                                           : "");
@@ -556,5 +556,22 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
 }
 
 }  // namespace cpu_detail
+
+// ---- A stored matrix as a BlockOperator ---------------------------------------------------------
+uint64_t MatrixBlockOperator::size() const { return m_.rows(); }
+uint64_t MatrixBlockOperator::block_width() const { return matrix_block_width(m_); }
+void MatrixBlockOperator::multiply(const double* x, uint64_t w, double* y) const { matrix_block_multiply(m_, x, w, y); }
+void MatrixBlockOperator::row(uint64_t i, double* out) const {
+    if (!read_rows(m_, i, i + 1, out))
+        for (uint64_t j = 0; j < m_.cols(); ++j) out[j] = m_.get_element_as_double(i, j);
+}
+bool MatrixBlockOperator::single_precision() const { return m_.get_data_type() == DataType::FLOAT32; }
+
+std::vector<std::complex<double>> block_operator_eigvals(const BlockOperator& a, bool skew, int k, int m, double tol,
+                                                         const char* op) {
+    if (k < 1 || static_cast<uint64_t>(k) > a.size()) throw std::invalid_argument(std::string(op) + ": k must be in [1, n]");
+    if (!(tol > 0.0)) throw std::invalid_argument(std::string(op) + ": tol must be positive");
+    return block_krylov_schur(a, skew, k, m, tol, nullptr, op);
+}
 
 }  // namespace pycauset

@@ -12,7 +12,10 @@ import pytest
 
 
 def _minkowski_order(x: np.ndarray) -> np.ndarray:
-    """u < v iff t_v > t_u and (t_v - t_u)^2 > |x_v - x_u|^2 (NumPy reference)."""
+    """u < v iff t_v > t_u and (t_v - t_u)^2 > |x_v - x_u|^2 (NumPy reference); in 2D its
+    light-cone form, t - x and t + x both larger at v (rounded per point)."""
+    if x.shape[1] == 2:
+        return _lightcone_rows(x, slice(0, len(x)))
     dt = x[None, :, 0] - x[:, None, 0]
     dx2 = ((x[None, :, 1:] - x[:, None, 1:]) ** 2).sum(-1)
     return (dt > 0) & (dt * dt > dx2)
@@ -30,8 +33,16 @@ def test_sprinkle_is_minkowski_in_every_dimension(d):
     np.testing.assert_array_equal(np.asarray(c.C).astype(bool), np.triu(_minkowski_order(x), 1))
 
 
+def _lightcone_rows(x: np.ndarray, rows: slice) -> np.ndarray:
+    """The 2D relation for a block of rows: u = t - x and v = t + x both strictly larger."""
+    u, v = x[:, 0] - x[:, 1], x[:, 0] + x[:, 1]
+    return (u[None, :] > u[rows, None]) & (v[None, :] > v[rows, None])
+
+
 def _minkowski_rows(x: np.ndarray, rows: slice) -> np.ndarray:
     """_minkowski_order for a block of rows (dx2 summed coordinate by coordinate, in order)."""
+    if x.shape[1] == 2:
+        return _lightcone_rows(x, rows)
     u = x[rows]
     dt = x[None, :, 0] - u[:, None, 0]
     dx2 = np.zeros_like(dt)

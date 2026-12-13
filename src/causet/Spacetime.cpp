@@ -10,7 +10,7 @@ namespace pycauset {
 
 namespace {
 
-// One row, per pair exactly MinkowskiDiamond::causality(): dt = t_j - t_i, dx2 summed over
+// One row, per pair exactly MinkowskiDiamond::causality(). Three or more dimensions: dt = t_j - t_i, dx2 summed over
 // x_1 .. x_{d-1} in that order (-ffp-contract=off: no fused multiply-add), u < v iff dt > 0 and
 // dt^2 > dx2. A full word: 64 results as 0 / 1 bytes (loops the compiler vectorises), packed
 // eight bytes at a time by one multiply (byte k lands in bit 56 + k of v * 0x0102040810204080).
@@ -32,6 +32,30 @@ PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n,
     const int d = D ? D : dim;
     const uint64_t len = n - i - 1;
     const double ti = coords[i];
+    if constexpr (D == 2) {
+        // Two dimensions: MinkowskiDiamond::causality()'s light-cone form, u = t - x and
+        // v = t + x per point, i < j iff u_i < u_j and v_i < v_j (the coordinate operator's
+        // test, CoordinateOperator.hpp, so both give the same relations).
+        const double* __restrict x = coords + n;
+        const double ui = ti - x[i], vi = ti + x[i];
+        for (uint64_t w = 0, k0 = 0; k0 < len; ++w, k0 += 64) {
+            const uint64_t j0 = i + 1 + k0;
+            const uint64_t m = len - k0 < 64 ? len - k0 : 64;
+            alignas(8) uint8_t hit[64] = {};
+            for (uint64_t b = 0; b < m; ++b) {
+                const double tj = coords[j0 + b], xj = x[j0 + b];
+                hit[b] = static_cast<uint8_t>((tj - xj > ui) & (tj + xj > vi));
+            }
+            uint64_t word = 0;
+            for (int k = 0; k < 8; ++k) {
+                uint64_t v;
+                std::memcpy(&v, hit + 8 * k, 8);
+                word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
+            }
+            row[w] = word;
+        }
+        return;
+    }
     for (uint64_t w = 0, k0 = 0; k0 < len; ++w, k0 += 64) {
         const uint64_t j0 = i + 1 + k0;
         const uint64_t m = len - k0 < 64 ? len - k0 : 64;

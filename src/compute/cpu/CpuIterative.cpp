@@ -366,7 +366,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
     if (ncv < min_ncv || n <= 2 || dense_faster ||
-        ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
+        ((symmetric || skew) && block_krylov_subspace(MatrixBlockOperator(a), k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader reads the matrix in one call.
         auto plain = convert(a, DataType::FLOAT64);
@@ -442,7 +442,8 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     }
     if (symmetric || skew) {
         BlockVectors bv;
-        std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
+        std::vector<std::complex<double>> vals =
+            block_krylov_schur(MatrixBlockOperator(a), skew, k, m, tol, want ? &bv : nullptr, op);
         finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
             const uint64_t c = static_cast<uint64_t>(bv.col[j]);
             const double re = bv.X[c * bv.n + i];

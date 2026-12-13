@@ -54,6 +54,10 @@ def test_causal_matrix_matches_the_coordinates(order):
     ref = np.zeros((n, n), dtype=bool)
     for i0 in range(0, n, 512):
         p = pts[i0:i0 + 512, None, :]
+        if d == 2:  # the light-cone form (MinkowskiDiamond::causality)
+            t, x = pts[None, :, 0], pts[None, :, 1]
+            ref[i0:i0 + 512] = (t - x > p[..., 0] - p[..., 1]) & (t + x > p[..., 0] + p[..., 1])
+            continue
         dt = pts[None, :, 0] - p[..., 0]
         ref[i0:i0 + 512] = (dt > 0) & (dt * dt > np.sum((pts[None, :, 1:] - p[..., 1:]) ** 2, axis=-1))
     assert np.array_equal(Cb, ref)

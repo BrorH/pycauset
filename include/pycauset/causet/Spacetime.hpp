@@ -43,7 +43,8 @@ public:
 // in coordinates (t, x_1, ..., x_{d-1}), c = 1: the points with |x| < min(t, 1 - t).
 // Sampling: uniform in the bounding box t in [0, 1], x_i in [-1/2, 1/2], rejecting points
 // outside the diamond (exactly uniform; acceptance 2 V_{d-1} / (d 2^d): 1/2 in d = 2, ~0.13
-// in d = 4). Causality: u < v iff (t_v - t_u)^2 > |x_v - x_u|^2 and t_v > t_u.
+// in d = 4). Causality: u < v iff (t_v - t_u)^2 > |x_v - x_u|^2 and t_v > t_u (d = 2: its
+// light-cone form, causality()).
 class MinkowskiDiamond : public CausalSpacetime {
 public:
     explicit MinkowskiDiamond(int dimension) : dim_(dimension) {
@@ -74,7 +75,12 @@ public:
         }
     }
 
+    // Two dimensions: in light-cone coordinates, (t - x) and (t + x) both strictly larger at v
+    // (dt > |dx|, rounded per point, so that a sweep over points sorted by them gives the same
+    // relations: CoordinateOperator.hpp). It implies t_u < t_v exactly (rounding is monotone).
+    // Three or more: dt > 0 and dt^2 > |dx|^2.
     bool causality(const std::vector<double>& u, const std::vector<double>& v) const override {
+        if (dim_ == 2) return (v[0] - v[1] > u[0] - u[1]) && (v[0] + v[1] > u[0] + u[1]);
         const double dt = v[0] - u[0];
         if (dt <= 0.0) return false;
         double dx2 = 0.0;

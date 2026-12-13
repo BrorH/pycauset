@@ -2,6 +2,8 @@
 // Internal to src/compute/cpu: include after the solver headers, not part of the public API.
 #pragma once
 
+#include "pycauset/math/BlockOperator.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <complex>
@@ -41,12 +43,12 @@ namespace pycauset::cpu_detail {
         std::vector<int64_t> col;
         std::vector<int> sign;
     };
-    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+    std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, bool skew, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
-    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
+    uint64_t block_krylov_subspace(const BlockOperator& a, int k, int m);
 
     // A dense LAPACK call works in RAM: its operand copied whole, and its workspace (`bytes` in
     // all). Where that is more than the free RAM above the memory reserve, it is refused up front
