@@ -181,20 +181,29 @@ handled at the edge, once per call:
 | domain | values | families |
 |---|---|---|
 | **bits** | the relation itself; AND, OR, AND NOT, popcount | reduction, materialise, restriction |
-| **count** | int64, exact, with an int128 retry where a checked sum leaves int64 (as `bit_matvec` does) | counts, ranks, intervals; products with integer or bool vectors |
-| **fixed** | exact fixed-point sums of floating-point values | products with float or complex vectors |
+| **count** | int64, exact (integer vectors on the fixed domain's digit lanes; bool vectors by popcount) | counts, ranks, intervals; products with integer or bool vectors |
+| **fixed** | exact sums of floating-point values on int64 digit lanes | products with float or complex vectors |
 
-**The fixed domain.** Before a pass, each column of X gets a scale 2^(31−E) with
-max|x| < 2^E (one per column; a complex column is two real columns). Each value is split into two
-int64 parts of 31 bits on that grid; the split is exact in float64 arithmetic, and everything more
-than about 62 bits below the column's largest value is dropped. Sums of up to 2^31 such parts
-fit in int64 without rounding, so they are exact and associative: any order, any grouping, any
-thread count gives the same integers. At the end each output is formed exactly (an int128 of the
-two sums) and converted to the result dtype with **one** rounding. The absolute error of an output
-is at most n · 2^(E−62) plus half an ulp of the result: far below the worst case of a float64
-sum (about n · 2^−53 times the sum of the magnitudes), so results are at least as accurate as
-NumPy's, which stays the oracle within the usual tolerance. Infinities and nans are counted per output in the count domain (only when X has any,
-picked once per call) and give IEEE's result.
+**The fixed domain** (`include/pycauset/math/ExactSum.hpp`, built in M1, #8). Before a pass, each
+column of X (a complex column is two real columns) is put on a grid of int64 digits of
+`62 − bit_width(n)` bits, so n digits add without overflow. The grid has the fewest digits that
+hold every value of the column exactly, at most three: most float vectors need two, integer-valued
+ones one. Digit sums are exact and associative: any order, grouping or thread count gives the same
+integers. Each output is then formed exactly and converted to the result dtype with **one**
+correctly rounded conversion. A column whose magnitudes span more than about 2^73–2^82 is rounded
+to the third digit's unit (deterministic, error below half that unit a value). Infinities and nans
+never reach the domain: the product entry hands the kernels finite values and adds the non-finite
+terms by NumPy's rule.
+
+**One digit for the eigensolvers.** Two digits cost two int64 lanes where a double sum costs one:
+exact products measured 1.1–1.4x slower than float64 for `C @ x` and `x @ C`, and 1.5–1.7x for
+whole eigenvalue calls (PR 15). So the iterative eigensolver's products, the check of its answers
+included (`matrix_block_multiply`, `BlockSums::OneDigit`), first round each value to one digit of
+its column (about 13 significant digits of the column's largest value at n = 10^5, 11 at 10^7),
+then sum exactly: still route-independent, and as fast as float64 sums (eigenvalue calls 1.0–1.06x
+today's). Its top Pauli-Jordan eigenvalues agree with float64 sums and with dense LAPACK to about
+14 digits. Everything else multiplies exactly: one digit is wrong for a vector that mixes very
+large and very small values (rows that select only the small ones kept 3 digits in a test).
 
 **The edge, in three steps, around every family call:**
 

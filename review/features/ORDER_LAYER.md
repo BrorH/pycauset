@@ -39,6 +39,13 @@ set gave slightly different numbers depending on how it was held. The maintainer
   `pc.causet(n=..., spacetime=...)`; user labels kept as `c.labels`; a sprinkled set stores its
   points, with stored bits as a derived value built when a many-pass job finishes sooner with
   them, announced, which the user can force or forbid.
+- **2026-12-13, on M1's measurements (PR 15):** exact sums missed the 1.3x gate for float
+  vectors (two digits a value: `C @ x` 1.1-1.4x, closures and blocks 1.5-2.3x, whole eigenvalue
+  calls 1.5-1.7x). The maintainer chose exact sums for every product a caller asks for, and one
+  digit a value (rounded, then summed exactly) for the iterative eigensolver's products and the
+  check of its answers: eigenvalue calls at today's speed (1.0-1.06x), every route still
+  identical. ("Doing eigenvalue calculations is one of the most important parts and something
+  that we want to do quickly. So we cannot have big compromises on it.")
 
 ## 3. Alternatives considered
 
@@ -56,7 +63,7 @@ questions of speed only.
 
 ## 4. Exact sums
 
-The scheme (two int64 parts of 31 bits per value on a per-column grid, one rounding at the end) is in the reference, "Compute domains".
+The scheme (the fewest int64 digits that hold a column exactly, at most three, one rounding at the end; one digit inside the eigensolvers) is in the reference, "Compute domains". The toy numbers below assumed two fixed parts of 31 bits; M1's measurements are on PR 15.
 
 **Checked numerically** (a throwaway script, 300 random trials with values spread over 600
 decades, n up to 3,000, random subsets summed in two orders): the split was exact every time,
@@ -159,8 +166,7 @@ design does not depend on it.
 - The work: #8 (M1, exact sums; the gate for decision 1) -> #9 (M2, the waist) -> #10 (M3,
   points and spaces) -> #11 (M4, causal sets on relations) -> #12 (M5, remaining families);
   #13 (M6, cell pruning, a measurement) and #14 (M7, more spaces) after #10.
-- What would change the design: M1 costing more than ~1.3x in RAM (decision 1 goes back to the
-  maintainer; the fallback is §3 C); a space whose row test cannot match its pair test (the row
+- What would change the design: a space whose row test cannot match its pair test (the row
   test becomes the definition); 4D links dense enough that edges cost more than bits (reduction
   produces stored bits instead).
 - Open, none blocking: per-tile fill summaries for stored bits (only if measured to pay); how
