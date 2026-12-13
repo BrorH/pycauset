@@ -24,7 +24,7 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   paths: int32 for dense bit operands, int8 / int16 / int32 by n for `C @ C` (a count is at
   most n - 2; DType System §5.1).
 - **Bit matrix times a vector:** every output is the exact sum of the selected values, rounded
-  once to the result dtype (`BitProducts.cpp`; `math/ExactSum.hpp`). Each vector is lifted onto
+  once to the result dtype (`order/families/Products.cpp`; `math/ExactSum.hpp`). Each vector is lifted onto
   int64 digit lanes: the fewest digits (at most 3) of `62 - bit_width(n)` bits that hold every
   value exactly, so n digit adds never overflow and integer adds in any order give the same sums.
   A float vector whose magnitudes span more than about 2^73 to 2^82 is cut below its third

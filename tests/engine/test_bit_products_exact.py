@@ -1,4 +1,4 @@
-"""Exact sums in the stored bit products (src/compute/cpu/BitProducts.cpp; issue #8).
+"""Exact sums in the stored bit products (src/order/families/Products.cpp; issue #8).
 
 A bit matrix (dense or causal) times a real vector, either orientation, the lazy closures C +- C^T
 and the eigensolver's block product: every output is the exact sum of the selected values,

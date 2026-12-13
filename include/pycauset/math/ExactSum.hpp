@@ -11,7 +11,7 @@
 //
 // The grid is chosen from the column's values (exact, not estimated): the fewest digits that hold
 // every value exactly, at most max_parts (kMaxParts: exact sums; kOneDigit: the eigensolvers'
-// products, BitProducts.hpp). A float column whose values need more digits is cut: every value is
+// products, order/families/Products.cpp). A float column whose values need more digits is cut: every value is
 // rounded to the nearest multiple of the last digit's unit 2^low, which sits max_parts * bits - 1
 // bits below the column's largest magnitude (one bit of room for a value rounding up). That is
 // deterministic, with an error below 2^(low - 1) a value; with kMaxParts it only happens for

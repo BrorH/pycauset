@@ -101,7 +101,10 @@ switch; the engine itself does not read it.
 3. **Device:** `ComputeContext` holds the `CpuSolver`, which runs the kernel on the
    operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount
-   for bits, structure-specific loops; it records its tag in the kernel log
+   for bits, structure-specific loops; the questions about a relation's bits (products with
+   vectors, counts, chain ranks, links) are the order layer's families (`src/order`: a
+   relation hands out row blocks of its bits, a family consumes them, whatever stores them;
+   `documentation/internals/Order Layer.md`); it records its tag in the kernel log
    (`DebugTrace`), which `pc.last_io_trace` and the atlas read.
 5. **Result:** the Python object of its structure class.
 

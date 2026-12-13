@@ -1,12 +1,11 @@
-// Products of stored bit matrices with vectors and blocks, summed exactly: BitProducts.hpp.
+// The products family (documentation/internals/Order Layer.md, "Families"): C X, C^T X and
+// (C +- C^T) X over a Relation's row blocks, summed exactly (Families.hpp).
 //
 // The kernels add int64 digit lanes (math/ExactSum.hpp): a vector of w real columns becomes an
-// n x L block of int64 (L the columns' digits, padded to a lane width
-// below). Integer adds are exact and associative, so the routes below (a row pass in storage
-// order, byte tables, a serial loop) and every tiling, block width and thread count give the
-// same sums. The routes are chosen by size, for speed only.
-#include "BitProducts.hpp"
-
+// n x L block of int64 (L the columns' digits, padded to a lane width below). Integer adds are
+// exact and associative, so the routes below (a row pass in label order, byte tables, a serial
+// loop) and every tiling, block width and thread count give the same sums. The routes are chosen
+// by size, for speed only.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -18,11 +17,9 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/ExactSum.hpp"
-#include "pycauset/matrix/DenseBitMatrix.hpp"
-#include "pycauset/matrix/DenseMatrix.hpp"
-#include "CpuKernelsCommon.hpp"
+#include "pycauset/order/Families.hpp"
+#include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
@@ -32,23 +29,7 @@
 #define PYCAUSET_BITPROD_AVX2 1
 #endif
 
-namespace pycauset::bitprod {
-
-std::optional<BitRows> bit_rows(const MatrixBase& m) {
-    BitRows b;
-    b.rows = m.base_rows();
-    b.cols = m.base_cols();
-    if (auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m)) {
-        b.tri = t;
-    } else if (auto* d = dynamic_cast<const DenseMatrix<bool>*>(&m)) {
-        b.stride = d->stride_bytes();
-    } else {
-        return std::nullopt;
-    }
-    b.mapper = m.require_mapper();
-    b.base = static_cast<const char*>(b.mapper->get_data());
-    return b;
-}
+namespace pycauset::order {
 
 namespace {
 
@@ -248,7 +229,8 @@ void heavy_items(size_t count, const Func& f) {
 // matrix (out of core) is streamed once per pass. Exact sums: the ranges, waves and tiles are
 // chosen for memory and speed only.
 template <bool G, bool S>
-void rows_pass(const BitRows& b, const int64_t* x, uint64_t w, int64_t* up, int64_t* down) {
+void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, int64_t* down) {
+    const BitRows& b = rel.layout();
     const TileFn tile = pick_tile<G, S>(w);
     const uint64_t cols = b.cols;
     // Range boundaries: one lane's buffers at most 1 GiB together (no buffers without the scatter).
@@ -257,7 +239,7 @@ void rows_pass(const BitRows& b, const int64_t* x, uint64_t w, int64_t* up, int6
     const std::vector<uint64_t> cut = row_ranges(b, parts);
     const uint64_t P = cut.size() - 1;
     std::vector<uint64_t> lo(P, 0);
-    if (S && b.tri) {
+    if (S && b.triangle()) {
         for (uint64_t p = 0; p < P; ++p) {
             uint64_t l = cols;
             for (uint64_t i = cut[p]; i < cut[p + 1]; ++i)
@@ -295,9 +277,7 @@ void rows_pass(const BitRows& b, const int64_t* x, uint64_t w, int64_t* up, int6
     }
     std::unique_ptr<int64_t[]> buf(S ? new int64_t[wave_max] : nullptr);
     if constexpr (S) std::fill(down, down + cols * w, int64_t(0));
-    const pycauset::core::ReadRoute route = b.mapper ? pycauset::core::choose_read_route(*b.mapper)
-                                                     : pycauset::core::ReadRoute{b.base, ~uint64_t{0} / 2};
-    constexpr uint64_t kPiece = uint64_t{4} << 20;
+    const std::unique_ptr<RowPass> pass = rel.pass();  // on the calling thread (stored bits: the read route)
     // Blocks of kRB rows, each by column tiles whose slices of x and of the buffer stay in L1 / L2.
     constexpr uint64_t kRB = 128;
     const uint64_t tile_cols = std::max<uint64_t>(64, (w > 1 ? uint64_t{2048} : uint64_t{8192}) / w) / 64 * 64;
@@ -305,14 +285,14 @@ void rows_pass(const BitRows& b, const int64_t* x, uint64_t w, int64_t* up, int6
         const uint64_t p0 = wave[v], p1 = wave[v + 1];
         std::vector<uint64_t> start(p1 - p0 + 1, 0);
         for (uint64_t p = p0; p < p1; ++p) start[p - p0 + 1] = start[p - p0] + (S ? (cols - lo[p]) * w : 0);
-        // The ranges in memory (the resident part) spread among those read from disk, so their
-        // compute runs while the disk reads.
+        // The ranges read from memory (a file's resident part) spread among those read from disk,
+        // so their compute runs while the disk reads.
         std::vector<uint64_t> order;
         order.reserve(p1 - p0);
         {
             std::vector<uint64_t> disk, mem;
             for (uint64_t p = p0; p < p1; ++p)
-                (route.explicit_route() && b.offset(cut[p + 1] - 1) < route.resident ? mem : disk).push_back(p);
+                (pass->from_memory(cut[p], cut[p + 1]) ? mem : disk).push_back(p);
             for (uint64_t d = 0, m = 0; d < disk.size() || m < mem.size();) {
                 if (m < mem.size() && (d == disk.size() || m * disk.size() <= d * mem.size())) order.push_back(mem[m++]);
                 else order.push_back(disk[d++]);
@@ -323,27 +303,14 @@ void rows_pass(const BitRows& b, const int64_t* x, uint64_t w, int64_t* up, int6
             int64_t* yb = S ? buf.get() + start[p - p0] : nullptr;
             if (S) std::fill(yb, yb + (cols - lo[p]) * w, int64_t(0));
             const uint64_t i0 = cut[p], i1 = cut[p + 1];
-            pycauset::core::RangeReader reader(route);
-            BitRows bp = b;
-            uint64_t piece_end = i0;
+            const std::unique_ptr<RowSource> src = pass->rows(i0, i1, kRB);  // the range front to back
+            BitRows bp;
+            uint64_t piece_begin = i0, piece_end = i0;
             core::PoolScratch<int64_t> acc_buf(kRB * w);
             int64_t* acc = acc_buf.get();
             for (uint64_t s0 = i0; s0 < i1;) {
-                if (s0 >= piece_end) {  // the next piece: whole rows, at least kRB of them
-                    auto end_of = [&](uint64_t r0) {
-                        uint64_t r1 = r0 + 1;
-                        while (r1 < i1 && (r1 - r0 < kRB || b.row_end(r1) - b.offset(r0) <= kPiece)) ++r1;
-                        return r1;
-                    };
-                    const uint64_t o0 = b.offset(s0), r1 = end_of(s0);
-                    bp.base = reader.get(o0, b.row_end(r1 - 1) - o0);
-                    bp.origin = o0;
-                    piece_end = r1;
-                    if (r1 < i1) {
-                        const uint64_t r2 = end_of(r1);
-                        reader.prefetch(b.offset(r1), b.row_end(r2 - 1) - b.offset(r1));
-                    }
-                }
+                if (s0 >= piece_end && !src->next(bp, piece_begin, piece_end))
+                    throw std::logic_error("products: a row source ended early");
                 const uint64_t s1 = std::min({i1, s0 + kRB, piece_end});
                 uint64_t c_lo = cols, c_hi = 0;
                 for (uint64_t i = s0; i < s1; ++i) {
@@ -477,7 +444,7 @@ void scatter_tables(const BitRows& b, const int64_t* x, int64_t* down) {
         std::fill(buckets_p, buckets_p + 8 * 256 * W, int64_t(0));
         for (uint64_t i = 0; i < b.rows; ++i) {
             const ChunkReader& cr = rows[i];
-            if (b.tri && cr.f >= (q + 1) * 64) break;
+            if (b.triangle() && cr.f >= (q + 1) * 64) break;
             if (q < cr.q0 || q >= cr.q1) continue;
             const uint64_t v = cr.at(q);
             // branch-free: a zero byte adds into bucket 0, which is never read
@@ -522,16 +489,20 @@ constexpr uint64_t kRowPassCols = 32768;
 
 // The lanes product: up = M x (gather) and / or down = M^T x (scatter), x and the results n x w
 // int64 lanes, w one of kWidths. The route by size and density: exact sums, so only speed differs.
-void lanes_product(const BitRows& b, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
+// The serial loop and the byte tables visit rows in no particular order: they read a
+// representation that holds every row (resident(): stored bits), else the row pass serves.
+void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
-    if (!bit_parallel(b)) return serial_product(b, gather, scatter, x, w, up, down);
-    if (gather != scatter && w <= 2 && b.cols < kRowPassCols && tables_pay(b)) {
-        if (gather) return w == 1 ? gather_tables<1>(b, x, up) : gather_tables<2>(b, x, up);
-        return w == 1 ? scatter_tables<1>(b, x, down) : scatter_tables<2>(b, x, down);
+    if (const BitRows* b = rel.resident()) {
+        if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
+        if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {
+            if (gather) return w == 1 ? gather_tables<1>(*b, x, up) : gather_tables<2>(*b, x, up);
+            return w == 1 ? scatter_tables<1>(*b, x, down) : scatter_tables<2>(*b, x, down);
+        }
     }
-    if (gather && scatter) return rows_pass<true, true>(b, x, w, up, down);
-    if (gather) return rows_pass<true, false>(b, x, w, up, down);
-    return rows_pass<false, true>(b, x, w, up, down);
+    if (gather && scatter) return rows_pass<true, true>(rel, x, w, up, down);
+    if (gather) return rows_pass<true, false>(rel, x, w, up, down);
+    return rows_pass<false, true>(rel, x, w, up, down);
 }
 
 // ---- lifting and lowering ------------------------------------------------------------------------
@@ -567,27 +538,27 @@ Lifted lift_block(const T* x, uint64_t n, uint64_t w, uint64_t max_terms, int ma
 }  // namespace
 
 template <typename T>
-void product(const BitRows& b, bool transposed, const double* x, uint64_t w, T* y, int max_parts) {
-    const uint64_t nx = transposed ? b.rows : b.cols, ny = transposed ? b.cols : b.rows;
-    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(b.rows, b.cols), max_parts);
+void product(const Relation& rel, bool transposed, const double* x, uint64_t w, T* y, int max_parts) {
+    const uint64_t nx = transposed ? rel.rows() : rel.cols(), ny = transposed ? rel.cols() : rel.rows();
+    const Lifted f = lift_block(x, nx, w, std::max<uint64_t>(rel.rows(), rel.cols()), max_parts);
     std::vector<int64_t> out(ny * f.L);
-    lanes_product(b, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
+    lanes_product(rel, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);
     ParallelBlocks(ny, f.L * 16, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i)
             for (uint64_t c = 0; c < w; ++c) y[i * w + c] = exact::lower<T>(out.data() + i * f.L + f.first[c], f.grids[c]);
     });
 }
-template void product<double>(const BitRows&, bool, const double*, uint64_t, double*, int);
-template void product<float>(const BitRows&, bool, const double*, uint64_t, float*, int);
+template void product<double>(const Relation&, bool, const double*, uint64_t, double*, int);
+template void product<float>(const Relation&, bool, const double*, uint64_t, float*, int);
 
-void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, double* y, int max_parts) {
-    if (b.rows != b.cols) throw std::logic_error("closure_product: the matrix must be square");
-    const uint64_t n = b.rows;
+void closure_product(const Relation& rel, int sign, const double* x, uint64_t w, double* y, int max_parts) {
+    if (rel.rows() != rel.cols()) throw std::logic_error("closure_product: the matrix must be square");
+    const uint64_t n = rel.rows();
     // up - down digit by digit: sums of up to 2 n terms
     const Lifted f = lift_block(x, n, w, 2 * n, max_parts);
     std::vector<int64_t> up(n * f.L), down(n * f.L);
-    lanes_product(b, true, true, f.lanes.data(), f.L, up.data(), down.data());
+    lanes_product(rel, true, true, f.lanes.data(), f.L, up.data(), down.data());
     ParallelBlocks(n, f.L * 16, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i) {
             int64_t* u = up.data() + i * f.L;
@@ -604,22 +575,22 @@ void closure_product(const BitRows& b, int sign, const double* x, uint64_t w, do
 }
 
 template <typename I>
-void product_int(const BitRows& b, bool transposed, const int64_t* x, I* y) {
-    const uint64_t nx = transposed ? b.rows : b.cols, ny = transposed ? b.cols : b.rows;
-    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(b.rows, b.cols), exact::kMaxParts);
+void product_int(const Relation& rel, bool transposed, const int64_t* x, I* y) {
+    const uint64_t nx = transposed ? rel.rows() : rel.cols(), ny = transposed ? rel.cols() : rel.rows();
+    const Lifted f = lift_block(x, nx, 1, std::max<uint64_t>(rel.rows(), rel.cols()), exact::kMaxParts);
     std::vector<int64_t> out(ny * f.L);
-    lanes_product(b, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
+    lanes_product(rel, !transposed, transposed, f.lanes.data(), f.L, transposed ? nullptr : out.data(),
                   transposed ? out.data() : nullptr);
     const exact::Grid& g = f.grids[0];
     for (uint64_t i = 0; i < ny; ++i)
         y[i] = g.parts == 0 ? I(0) : exact::to_integer<I>(exact::combine(out.data() + i * f.L, g));
 }
-template void product_int<int64_t>(const BitRows&, bool, const int64_t*, int64_t*);
-template void product_int<int32_t>(const BitRows&, bool, const int64_t*, int32_t*);
-template void product_int<int16_t>(const BitRows&, bool, const int64_t*, int16_t*);
-template void product_int<int8_t>(const BitRows&, bool, const int64_t*, int8_t*);
-template void product_int<uint32_t>(const BitRows&, bool, const int64_t*, uint32_t*);
-template void product_int<uint16_t>(const BitRows&, bool, const int64_t*, uint16_t*);
-template void product_int<uint8_t>(const BitRows&, bool, const int64_t*, uint8_t*);
+template void product_int<int64_t>(const Relation&, bool, const int64_t*, int64_t*);
+template void product_int<int32_t>(const Relation&, bool, const int64_t*, int32_t*);
+template void product_int<int16_t>(const Relation&, bool, const int64_t*, int16_t*);
+template void product_int<int8_t>(const Relation&, bool, const int64_t*, int8_t*);
+template void product_int<uint32_t>(const Relation&, bool, const int64_t*, uint32_t*);
+template void product_int<uint16_t>(const Relation&, bool, const int64_t*, uint16_t*);
+template void product_int<uint8_t>(const Relation&, bool, const int64_t*, uint8_t*);
 
-}  // namespace pycauset::bitprod
+}  // namespace pycauset::order
