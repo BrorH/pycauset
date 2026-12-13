@@ -3,6 +3,14 @@
 Proposal, nothing built beyond the 2D operator (PR "R2: the 2D causal matrix computed from the
 points"). The maintainer decides; review/R2.md §0 and §1a are the background.
 
+> **Superseded in part (2026-12-13).** §4 (how it fits the engine), §4a (other spacetimes) and
+> §5 (order of work) are replaced by the order layer: `documentation/internals/Order Layer.md`
+> (reference) and `review/features/ORDER_LAYER.md` (design record, decisions, migration M1-M7).
+> In particular there is no `PointsCausalMatrix` special case; `c.C` is a `RelationMatrix` over
+> any representation, and 2-orders are points in a dominance space rather than a source of their
+> own. §1-§3 and §6 (the poset view, natural labelling, `c.labels`, `st.sprinkle`, the decisions)
+> stand.
+
 ## 1. The idea in one paragraph
 
 A `CausalSet` is a finite partial order on elements 0 .. n-1, always naturally labelled (i
@@ -69,6 +77,8 @@ CausalSet(n=1000000, points in MinkowskiDiamond(2), seed=1)
 
 ## 4. How it fits the engine
 
+*(Superseded: see the order layer, top of this page.)*
+
 - `c.C` of a points-backed set is a new engine class, `PointsCausalMatrix` (bool, strict upper
   triangular, `MatrixBase`), whose storage is the points. The dispatcher learns one rule:
   products with vectors and blocks go to its operator (the `BlockOperator` seam added with the
@@ -82,6 +92,8 @@ CausalSet(n=1000000, points in MinkowskiDiamond(2), seed=1)
   "permutations" payload; the bit payload stays for bit-backed sets.
 
 ## 4a. Other spacetimes
+
+*(Superseded: see the order layer, top of this page.)*
 
 What decides points-backed or bits-backed is the cost of one pair test, so a spacetime class
 gives: sampling (with its volume element), a pair test, and optionally a map to Minkowski
@@ -97,6 +109,8 @@ coordinates. The sprinkle picks the storage from that; the user can override it.
 The parked spacetime library (`experimental/physics`) is the starting point.
 
 ## 5. Order of work
+
+*(Superseded: see the order layer, top of this page.)*
 
 1. `PointsCausalMatrix` for 2D: matvec, block products, transpose, closures, rows, to-bits;
    `eigh` / `eigvals(..., k=)` through it. `st.sprinkle` returns a points-backed set; save and
