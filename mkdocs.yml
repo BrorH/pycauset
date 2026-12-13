@@ -307,7 +307,6 @@ nav:
       - project/protocols/index.md
       - project/protocols/Adding Operations.md
       - project/protocols/Adding Types.md
-      - project/protocols/Adding to the Order Layer.md
       - project/protocols/Documentation Protocol.md
       - project/protocols/NumPy Alignment Protocol.md
       - project/protocols/Pre-alpha Policy.md

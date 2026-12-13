@@ -8,8 +8,8 @@ If you are adding or changing behavior, start with:
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
 - [[project/protocols/Adding Operations|Adding Operations]]: the required procedure for any
   new or changed operation (contracts, normaliser, atlas and timing gates).
-- [[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]: the procedure for
-  causal-set code (spaces, questions, representations, faster routes).
+- [[internals/Order Layer|Order Layer]], "Extending it": the procedure for causal-set code
+  (spaces, questions, representations, faster routes).
 
 ## Protocols
 
@@ -17,6 +17,5 @@ If you are adding or changing behavior, start with:
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
 - [[project/protocols/Adding Operations|Adding Matrix/Vector Operations]]
 - [[project/protocols/Adding Types|Adding Matrix/Vector Types]]
-- [[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]
 - [[project/protocols/Release Process|Release Process]]
 - [[project/protocols/Testing and Bug Tracking|Testing and Bug Tracking]]

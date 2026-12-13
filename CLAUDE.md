@@ -15,11 +15,11 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   contracts; atlas and timing gates). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
-- `documentation/internals/Order Layer.md` and `documentation/project/protocols/Adding to the
-  Order Layer.md`: **how causal sets hold and answer their order** (representations produce
-  tiles, one family kernel per question consumes them, exact sums so every route agrees), and
-  the procedure for adding a spacetime, a question, a representation or a faster route. Any
-  causal-set code follows them; the design record is `review/features/ORDER_LAYER.md`.
+- `documentation/internals/Order Layer.md`: **how causal sets hold and answer their order**
+  (representations produce tiles, one family kernel per question consumes them, exact sums so
+  every route agrees) and, in "Extending it", the procedure for adding a spacetime, a question,
+  a representation or a faster route. Any causal-set code follows it; the work is GitHub issues
+  labelled `order layer`.
 - `documentation/project/protocols/Pre-alpha Policy.md`.
 
 ## Rules that are easy to break

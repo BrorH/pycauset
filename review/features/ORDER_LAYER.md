@@ -1,15 +1,8 @@
 # R2: the order layer (design record)
 
-The architecture itself, as a reference, is `documentation/internals/Order Layer.md`; the
-procedure for changing it is `documentation/project/protocols/Adding to the Order Layer.md`.
-This page is the record behind them: the question that started it, the decisions, the
-alternatives that were rejected and why, the measurements, how it fits the dtype work, and the
-migration plan. When the reference and this page disagree, the reference is updated by a
-decision recorded here.
-
-Status: designed, decisions taken (§2); nothing built beyond the prototypes (PR 4: the 2D sweep
-and the `BlockOperator` seam; PR 6: the 3D+ points operator and POINTS_VS_BITS.md). Work starts
-with M1 (§7).
+The architecture is `documentation/internals/Order Layer.md` (with its procedure, "Extending
+it"); the work is GitHub issues #8-#14 (label `order layer`, milestone R2). This page keeps only
+what neither holds: why it is built this way, the decisions, the evidence.
 
 ## 1. How it started
 
@@ -63,11 +56,7 @@ questions of speed only.
 
 ## 4. Exact sums
 
-**The scheme.** For each column of X: E with max|x| < 2^E; scale by 2^(31−E); split each value
-into hi = trunc(x 2^(31−E)) and lo = trunc((x 2^(31−E) − hi) 2^31), both below 2^31 in
-magnitude; the remainder (below 2^(E−62)) is dropped. Every step is exact in float64. Sums of up
-to 2^31 parts fit in int64 with no rounding, so any order gives the same integers. The output
-S = hi_sum 2^31 + lo_sum is exact in int128 and is converted to the result dtype once.
+The scheme (two int64 parts of 31 bits per value on a per-column grid, one rounding at the end) is in the reference, "Compute domains".
 
 **Checked numerically** (a throwaway script, 300 random trials with values spread over 600
 decades, n up to 3,000, random subsets summed in two orders): the split was exact every time,
@@ -88,15 +77,7 @@ free there; points passes spend most of their time in the pair test (0.8 ns per 
 against 0.2 to 0.3 ns of adds per pair at 5% density). The real price is in-RAM eigensolves on
 stored bits, up to about 2x per pass in the toy. M1 measures the threaded kernel at every width.
 
-**Pitfalls for the implementation:**
-- Lowering must round once, directly to the target type. `pycauset::int128` converts to double
-  with one correct rounding (`to_double_unsigned`), but its float conversion goes through double,
-  which rounds twice; float32 results need their own conversion. A result in the subnormal range
-  must not be rounded and then scaled.
-- A column whose largest value is 0 needs no pass; non-finite values are counted separately
-  (count domain) and only when present, picked once per call.
-- The scale is per column: a block's columns differ in magnitude (Krylov vectors).
-- Integer vectors keep the count domain (today's `bit_matvec`: exact int64 with an int128 retry).
+Implementation pitfalls (rounding once, subnormals, per-column scales): issue #8.
 
 **What it buys:** one products kernel for stored bits, points, the 2D sweep, cell tiles and a
 GPU, with identical answers; a planner that may choose by cost; exact equality tests between
@@ -173,59 +154,15 @@ estimate (undecided fraction of order h, the cell size, about n^(−1/4) m^(1/4)
 cell) says a few times fewer pair tests at n = 10^6; this is a hypothesis to measure, and the
 design does not depend on it.
 
-## 7. Migration, each step shippable
+## 7. Work, risks, open questions
 
-Each step is its own PR into r2, with the suites green and the workloads as the speed gate.
-
-| step | content | deletes or replaces | gate |
-|---|---|---|---|
-| M1 | exact sums in today's stored pass (`bit_rows_pass`, `bit_gather`, `bit_scatter`, the closures' block products); `math/ExactSum.hpp` | float64 accumulation in bit products | threaded timing at w = 1, 4, 8, 16, in RAM and out of core; decision 1's 1.3x |
-| M2 | `Relation`, row-block tiles, the stored-bits producer; products and counts families; ranks and reduction moved onto tiles | `bit_rows_pass` becomes the products consumer plus a schedule; `CausalMatrix.cpp`'s kernels become families | values identical to M1; no workload slower |
-| M3 | spaces (the contract on `CausalSpacetime`), the conformance suite, the points producer (PR 6's bits-then-tiles code, sorted on the way in), the 2D dominance shortcuts (PR 4's sweep, now exact) | `CoordinateOperator.*` prototypes | routes equality: points equal stored bits bit for bit |
-| M4 | `RelationMatrix`, `BitView` and closures over relations, `st.sprinkle` returning a points-backed set, points saved and loaded, `c.labels`, the planner's first rules, announcements, policy, the last plan | `CausalSet` holding a `TriangularMatrix<bool>`; `_unchanged()`; the paused branch claude/r2-points-causet is redone here | suites green (its 10 failing tests were symptoms of bolting points onto a bits-shaped class) |
-| M5 | intervals, restriction, links as an edges relation, the 4D Pauli-Jordan over links | the Python-side link handling in `_pauli_jordan_of` | routes equality; workloads |
-| M6 | box bounds for Minkowski and periodic spaces, the cell producer, fills in the consumers | nothing | measured against stored bits in 4D; adopted by the planner only where faster |
-| M7 | more spaces from experimental/physics (de Sitter and FLRW by their conformal chart, the cylinder, anti-de Sitter), k-orders; later a GPU producer and consumer pair | the parked Python spacetimes, as each is ported | conformance; workloads |
-
-`pc.causet(n=..., spacetime=...)` is removed with M4, after R1's docs land on main (250 uses in
-71 files, most in documentation).
-
-## 8. Risks, and what would change the design
-
-- **M1 costs more than 1.3x in RAM.** Then decision 1 goes back to the maintainer with the
-  measurements; the fallback (§3 C) keeps the waist and the families but restricts route
-  switching to routes that share one summation order.
-- **Row blocks add overhead to the stored pass.** The stored producer must hand out pointers
-  into the storage, as `BitRows` does today; M2's gate is "no workload slower".
-- **A space's row test cannot match its pair test bit for bit** (vector and scalar code rounding
-  differently). Then the row test is the definition and the scalar test is generated from it;
-  conformance catches the mismatch either way.
-- **Cell pruning does not pay in 4D.** Nothing else depends on it.
-- **Links in 4D are dense enough that edges cost more than bits.** The reduction family can
-  produce stored bits instead; the representation choice is the planner's.
-
-## 9. Open questions (none blocks M1 to M4)
-
-- Whether stored bits should keep per-tile fill summaries (only if a measurement shows a win in
-  natural labelling, where tiles of one time slab span the whole space).
-- How much of a derived links relation to save in a file.
-- The names of the user-facing policy and inspection calls (`bits=` policy, forcing a route,
-  reading the last plan): decided with M4's API review.
-- The first GPU vendor stack (R2.md §5).
-
-## Appendix: today's CausalSet methods and their families
-
-| method | family / part |
-|---|---|
-| `c.C`, `c.causal_matrix` | `RelationMatrix` of the relation |
-| `c.L`, `links()` | reduction (an edges relation, or stored bits) |
-| `past(x)`, `future(x)` | one column or row block |
-| `interval(x, y)` | rows and columns, or restriction for the set itself |
-| `is_chain`, `is_antichain` | pair queries |
-| `longest_chain()`, `layers()` | ranks |
-| `relation_fraction()`, `myrheim_meyer_dimension()` | counts |
-| `pauli_jordan()` | products over C ± C^T (2D) or over the links (4D) |
-| `coordinates()`, `plot_embedding()`, `plot_hasse()` | the embedding (and links) |
-| `plot_causal_matrix()` | materialise for small sets |
-| `save()`, `load()`, pickling | the representation's payload |
-| `validate()` | not needed for relations made by the layer (strict and natural by construction); kept for user-given matrices at input |
+- The work: #8 (M1, exact sums; the gate for decision 1) -> #9 (M2, the waist) -> #10 (M3,
+  points and spaces) -> #11 (M4, causal sets on relations) -> #12 (M5, remaining families);
+  #13 (M6, cell pruning, a measurement) and #14 (M7, more spaces) after #10.
+- What would change the design: M1 costing more than ~1.3x in RAM (decision 1 goes back to the
+  maintainer; the fallback is §3 C); a space whose row test cannot match its pair test (the row
+  test becomes the definition); 4D links dense enough that edges cost more than bits (reduction
+  produces stored bits instead).
+- Open, none blocking: per-tile fill summaries for stored bits (only if measured to pay); how
+  much of a links relation to save; the names of the policy and plan-inspection calls (M4's API
+  review); the GPU stack (R2.md §5).

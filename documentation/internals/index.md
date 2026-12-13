@@ -13,8 +13,7 @@ what happens under a call.
 3. **[[internals/Codebase Structure|Codebase Structure]]**: what lives where.
 4. **[[project/protocols/Adding Operations|Adding Operations]]** and
    **[[project/protocols/Adding Types|Adding Types]]**: the procedures for changing the
-   engine; **[[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]** for
-   causal-set code.
+   engine; **[[internals/Order Layer|Order Layer]]** ("Extending it") for causal-set code.
 
 ## How it works
 

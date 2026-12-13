@@ -127,8 +127,7 @@ its answer is the same whichever route ran. A planner picks the route by cost, a
 overridable; `c.C` is a read-only matrix view whose products go to the families and whose other
 operations materialise stored bits. Dtypes reach the layer only at its edge (result dtype from
 the engine's rules, inputs lifted into a compute domain, results lowered once). The design and
-its status, part by part: [[internals/Order Layer|Order Layer]]; the procedure for changes:
-[[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]. Until a part is built,
+the procedure for changes: [[internals/Order Layer|Order Layer]]. Until a part is built,
 the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 ## Storage

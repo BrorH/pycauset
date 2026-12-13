@@ -2,16 +2,14 @@
 
 How PyCauset holds a causal set's order and answers questions about it: products for the
 eigensolvers, past and future sizes, chains and layers, links, intervals. Read this before
-changing anything in causal-set code, adding a spacetime, or adding a question a causal set
-answers. The procedure for those changes is
-[[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]; the design record
-(why it is built this way, the measurements, the alternatives that were rejected) is
-`review/features/ORDER_LAYER.md`.
+changing causal-set code; "Extending it" is the procedure for adding a spacetime, a question, a
+way of holding a relation or a faster route. Why it is built this way (decisions, rejected
+alternatives, measurements) is in `review/features/ORDER_LAYER.md`.
 
-**Status.** This page describes the target design. The table in "Where it lives" says which
-parts exist. Until a part exists, the code it replaces (`TriangularMatrix<bool>` causal
-matrices, the kernels in `src/math/CausalMatrix.cpp`, the bit products in
-`src/compute/cpu/CpuSolverMatvec.cpp`) is what runs.
+**Status.** This page describes the target design; the work is tracked as GitHub issues
+(label `order layer`). Until a part is built, the code it replaces runs: `TriangularMatrix<bool>`
+causal matrices, the kernels in `src/math/CausalMatrix.cpp`, the bit products in
+`src/compute/cpu/CpuSolverMatvec.cpp`.
 
 ## The idea
 
@@ -263,20 +261,60 @@ representation (the stored bits of a set whose space has no closed-form test).
 
 ## Where it lives
 
-The planned layout; names may change as parts are built, and this table is updated with them.
+Planned locations; this table changes with the code.
 
-| part | location | built |
+| part | location |
+|---|---|
+| tiles (row blocks, cell tiles) | `include/pycauset/math/BitTiles.hpp` (row blocks exist as `BitRows` in `CpuSolverMatvec.cpp`) |
+| fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` |
+| relations, representations, producers | `include/pycauset/order/`, `src/order/` |
+| spaces | `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`) |
+| families | `src/order/families/` |
+| planner | `src/order/Planner.cpp` |
+| `RelationMatrix` | `include/pycauset/order/RelationMatrix.hpp` |
+| block operator seam | `include/pycauset/math/BlockOperator.hpp` |
+| Python | `causet.py`, `spacetime.py` |
+| tests | `tests/order/` |
+
+## Extending it
+
+| you want | you add | you do not touch |
 |---|---|---|
-| tiles (row blocks, cell tiles) | `include/pycauset/math/BitTiles.hpp` | the row-block form exists as `BitRows` in `CpuSolverMatvec.cpp` |
-| fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` | no |
-| relations, representations, producers | `include/pycauset/order/`, `src/order/` | no |
-| spaces | `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`) | Minkowski diamond; row test as `causal_row` |
-| families | `src/order/families/` | products as bit kernels (`CpuSolverMatvec.cpp`); ranks and reduction for stored bits (`src/math/CausalMatrix.cpp`); products from 2D and 3D+ points as prototypes, not merged |
-| planner | `src/order/Planner.cpp` | no |
-| `RelationMatrix` | `include/pycauset/order/RelationMatrix.hpp` | no |
-| block operator seam | `include/pycauset/math/BlockOperator.hpp` | prototype, not merged |
-| Python | `causet.py`, `spacetime.py` | `CausalSet` holds a `TriangularMatrix<bool>` |
-| tests | `tests/order/`: conformance (spaces, producers), families x representations x routes for exact equality, NumPy on the generic stored route | the prototypes' tests (`tests/engine/test_coordinate_operator.py`), not merged |
+| sprinkling into a new spacetime | a space | families, producers, the planner |
+| a new question about causal sets | a family | spaces, producers |
+| a new way of holding a relation | a representation and its producer | families, spaces |
+| a faster route for a family | a capability and a shortcut | the generic route, other families |
+
+If an addition seems to need changes in two rows at once, a capability is probably missing:
+write down why in the design record before writing code.
+
+- **A space:** the scalar pair test first (begin it with the time-key comparison); sampling,
+  volume, dimension; the row test in both directions with the same floating-point operations in
+  the same order; optional capabilities ("unknown" whenever a box bound is unsure); a name and
+  parameters for the file. It joins the conformance suite and must pass it. A space without a
+  closed-form test is still a space: its sprinkle builds stored bits once, announced.
+- **A family:** the question written down exactly (ties, empty sets) with a plain reference for
+  small sets; its domain (bits, count, fixed) and schedule; one generic consumer over row blocks
+  (and cell tiles for "any order"), templated on tile form and width; lift and lower through the
+  shared domain functions. A question whose arithmetic is not exact in a domain does not belong
+  here. Tests: the reference on small exhaustive and random sets, every representation.
+- **A representation:** its scalar `pair(i, j)`; row blocks (required), cell tiles (optional),
+  the file payload, `restrict` if cheaper than through bits; its capabilities and costs. The
+  routes-equality suite then runs every family on it.
+- **A shortcut:** only where it changes the complexity; the capability goes on the space or
+  representation, not the family; its answer equals the generic route's exactly; it joins the
+  routes-equality suite and the planner's route list with a cost estimate, measured on the
+  workloads.
+
+**Gates:** conformance; routes equality (every family x representation x route equals the
+generic stored route exactly); the generic route against NumPy on small sets; `tests/order`,
+`tests/engine` and `tests/blockmatrix` in both lazy modes; the workloads no slower; this page's
+tables updated.
+
+**Forbidden:** a kernel per representation x question; a dtype-specific route or a family that
+reads dtypes; a second definition of a relation; floating-point accumulation in a family; a route
+chosen by cost that can change a value; writing into a relation; caching outside the
+derived-value cache; building a derived value silently above the announcement thresholds.
 
 ## Testing
 
@@ -302,7 +340,6 @@ layer, and the table of cases is a sum, not a product:
 
 ## See also
 
-- [[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]
 - [[internals/Architecture|Architecture]]
 - [[internals/DType System|DType System]]
 - [[internals/Compute Architecture|Compute Architecture]]

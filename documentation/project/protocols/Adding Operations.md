@@ -253,7 +253,7 @@ as storage (a temporary matrix), so it is placed like one. See
 ## See also
 
 - [[project/protocols/Adding Types|Adding Types]]: new structures and dtypes
-- [[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]: causal-set code
+- [[internals/Order Layer|Order Layer]]: causal-set code (its "Extending it" section)
 - [[internals/DType System|DType System]]: promotion, overflow, bit rules
 - [[project/protocols/NumPy Alignment Protocol|NumPy Alignment Protocol]]
 - `review/features/ATLAS.md`: the atlas design
