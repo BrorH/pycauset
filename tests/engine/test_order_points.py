@@ -226,23 +226,35 @@ def test_points_out_of_time_order_are_refused():
 
 
 def _stored_from_pair_test(space, pts):
-    """Stored bits of arbitrary sorted points, made by the pair test one pair at a time."""
-    n = len(pts)
-    dense = np.zeros((n, n), dtype=bool)
-    for i in range(n):
-        for j in range(i + 1, n):
-            dense[i, j] = space.causality(list(pts[i]), list(pts[j]))
+    """Stored bits of arbitrary sorted 2D points, made by the pair test's arithmetic in NumPy (dt =
+    t_j - t_i, dx = x_j - x_i, related iff dt > 0 and dt * dt > 0.0 + dx * dx: causality() for d = 2,
+    elementwise, no fused multiply-add), checked against causality() itself on a sample."""
+    t, x = pts[:, 0], pts[:, 1]
+    dt = t[None, :] - t[:, None]
+    dx = x[None, :] - x[:, None]
+    dense = (dt > 0) & (dt * dt > 0.0 + dx * dx)
+    rng = np.random.default_rng(0)
+    for i, j in rng.integers(0, len(pts), (300, 2)):
+        assert dense[i, j] == space.causality(list(pts[i]), list(pts[j]))
     return pc.causal_matrix(dense)
 
 
 def _lattice(n, seed):
-    """Points on a coarse dyadic lattice: many pairs exactly on the light cone (t_j - t_i = |x_j - x_i|),
-    many ties in t, a and b, some points repeated."""
+    """Points of a coarse dyadic lattice among random ones: many pairs exactly on the light cone
+    (t_j - t_i = |x_j - x_i|), ties in t, a and b, some points repeated."""
     rng = np.random.default_rng(seed)
-    t = rng.integers(0, 16, n) / 16.0
-    x = rng.integers(-8, 9, n) / 16.0
+    m = n // 10
+    t = np.concatenate([rng.integers(0, 16, m) / 16.0, rng.uniform(0, 1, n - m)])
+    x = np.concatenate([rng.integers(-8, 9, m) / 16.0, rng.uniform(-0.5, 0.5, n - m)])
     pts = np.stack([t, x], axis=1)
     return pts[np.argsort(pts[:, 0], kind="stable")]
+
+
+def _route(fn):
+    """fn() and the order layer's route entries of the kernel log."""
+    native._debug_kernel_log_start()
+    out = fn()
+    return out, sorted({k for k in native._debug_kernel_log_stop() if k.startswith("order.")})
 
 
 def _scaled(pts, s):
@@ -250,22 +262,30 @@ def _scaled(pts, s):
 
 
 @pytest.mark.parametrize(
-    "kind", ["near_null", "lattice", "tiny", "huge", "sprinkled_shifted"]
+    ("kind", "route"),
+    [("near_null", "order.sweep"), ("lattice", "order.sweep"), ("tiny", "order.rows: near-cone pairs"),
+     ("huge", "order.sweep"), ("sprinkled_shifted", "order.sweep"), ("all_null", "order.rows: near-cone pairs")],
 )
-def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind):
-    # Points that put many pairs at the chart's margin: on the cone exactly (the lattice), within an
-    # ulp of it (near_null), at magnitudes where the margin is set by underflow (tiny) or close to
-    # the chart's limit (huge), and away from the origin (sprinkled points shifted by 10^6, where
-    # the margin is 64 ulps of 10^6). Every family with the chart equals the stored bits.
+def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route):
+    # Points that put many pairs at the chart's margin: on the cone exactly (a lattice among random
+    # points), within an ulp of it (near_null), at magnitudes where the margin is set by underflow
+    # (tiny: every pair is within the margin) or close to the chart's limit (huge), away from the
+    # origin (a sprinkle shifted by 10^6: the margin is 64 ulps of 10^6), and the whole set on a
+    # lattice (all_null). Every family with the chart equals the stored bits; the sweep runs where
+    # few pairs are near the cone, and the rows where most are (the same values).
     space = _space(2)
     if kind == "near_null":
         pts = _near_null(2, 300, 3)
     elif kind == "lattice":
-        pts = _lattice(300, 3)
+        pts = _lattice(1500, 3)
     elif kind == "tiny":
         pts = _scaled(_near_null(2, 200, 4), 2.0**-1000)
     elif kind == "huge":
         pts = _scaled(_near_null(2, 200, 5), 2.0**390)
+    elif kind == "all_null":
+        rng = np.random.default_rng(8)
+        pts = np.stack([rng.integers(0, 16, 3000) / 16.0, rng.integers(-8, 9, 3000) / 16.0], axis=1)
+        pts = pts[np.argsort(pts[:, 0], kind="stable")]
     else:
         pts = _points(space, 300, 6) + np.array([1e6, -3e5])
     P = native._EmbeddedPoints(space, pts)
@@ -275,8 +295,10 @@ def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind):
     for fam, kw in _family_cases(n, np.random.default_rng(1)):
         if fam in ("chain_ranks", "links"):
             continue  # no chart shortcut (the rows)
-        np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
-                                      np.asarray(native._order_family(C, fam, **kw)), err_msg=f"{kind} {fam}")
+        got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
+        assert log == [route], (fam, log)
+        np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(C, fam, **kw)),
+                                      err_msg=f"{kind} {fam}")
 
 
 def test_beyond_the_charts_range_there_is_no_chart():

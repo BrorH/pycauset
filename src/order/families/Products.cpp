@@ -496,7 +496,7 @@ constexpr uint64_t kRowPassCols = 32768;
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
-        return dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr);
+        if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) return;
     if (const BitRows* b = rel.resident()) {
         if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
         if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {

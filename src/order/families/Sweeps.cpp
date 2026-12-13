@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
@@ -64,11 +65,44 @@ uint64_t rank_upto(const std::vector<double>& s, double v) {  // how many values
 
 }  // namespace
 
-void dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t* x, uint64_t L, int64_t* up,
+bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t* x, uint64_t L, int64_t* up,
                     int64_t* down) {
     const uint64_t n = ch.a.size();
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
+    // The near-cone windows of each i (below): their total size first. Points in general position
+    // have few; degenerate sets (a lattice, points on null lines, magnitudes at the margin's floor)
+    // can put most pairs there, and then the rows are faster: no sweep (the same values either way).
+    auto a_window = [&](uint64_t i) {
+        const auto lo = std::partition_point(ch.by_a.begin(), ch.by_a.end(), [&](uint64_t j) { return a[j] < ch.lo(a[i]); });
+        const auto hi = std::partition_point(lo, ch.by_a.end(), [&](uint64_t j) { return a[j] <= ch.hi(a[i]); });
+        return std::make_pair(lo, hi);
+    };
+    auto b_window = [&](uint64_t i) {
+        const auto lo = std::partition_point(ch.by_b.begin(), ch.by_b.end(), [&](uint64_t j) { return b[j] < ch.lo(b[i]); });
+        const auto hi = std::partition_point(lo, ch.by_b.end(), [&](uint64_t j) { return b[j] <= ch.hi(b[i]); });
+        return std::make_pair(lo, hi);
+    };
+    {
+        std::vector<uint64_t> sizes((n + 255) / 256, 0);
+        ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+            uint64_t c = 0;
+            for (size_t i = i0; i < i1; ++i) {
+                const auto [a0, a1] = a_window(i);
+                const auto [b0, b1] = b_window(i);
+                c += static_cast<uint64_t>((a1 - a0) + (b1 - b0));
+            }
+            sizes[i0 / 256] = c;
+        }, 256);
+        uint64_t total = 0;
+        for (const uint64_t c : sizes) total += c;
+        // A near-cone pair costs a pair test through the relation (~50 row-test pairs): worth it
+        // below ~n^2 / 128 of them.
+        if (total > (uint64_t{1} << 16) + n * n / 128) {
+            debug_trace::log_only("order.rows: near-cone pairs");
+            return false;
+        }
+    }
     std::vector<int64_t> acc(L);
     // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i).
     if (up) {
@@ -108,30 +142,38 @@ void dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
     // Pairs near the cone: for each i, the j with a_j in [lo(a_i), hi(a_i)], then those with b_j in
     // [lo(b_i), hi(b_i)] outside that window; neither excluded by the other coordinate
     // (a_j < lo(a_i) or b_j < lo(b_i): decided "not before"). Every pair is decided or here, once.
-    std::vector<std::vector<std::pair<uint64_t, uint64_t>>> found((n + 255) / 256);
-    ParallelForRange(0, n, [&](size_t i0, size_t i1) {
-        std::vector<std::pair<uint64_t, uint64_t>>& out = found[i0 / 256];
-        for (size_t i = i0; i < i1; ++i) {
-            const double alo = ch.lo(a[i]), ahi = ch.hi(a[i]), blo = ch.lo(b[i]), bhi = ch.hi(b[i]);
-            auto in_a = [&](uint64_t j) { return a[j] >= alo && a[j] <= ahi; };
-            auto test = [&](uint64_t j) {
-                if (j != i && a[j] >= alo && b[j] >= blo && rel.pair(i, j)) out.emplace_back(i, j);
-            };
-            // (lo / hi as the sorts compare: by value; the windows of the sorted orders)
-            auto first_a = std::partition_point(ch.by_a.begin(), ch.by_a.end(), [&](uint64_t j) { return a[j] < alo; });
-            for (auto it = first_a; it != ch.by_a.end() && a[*it] <= ahi; ++it) test(*it);
-            auto first_b = std::partition_point(ch.by_b.begin(), ch.by_b.end(), [&](uint64_t j) { return b[j] < blo; });
-            for (auto it = first_b; it != ch.by_b.end() && b[*it] <= bhi; ++it)
-                if (!in_a(*it)) test(*it);
-        }
-    }, 256);
-    for (const auto& part : found)
-        for (const auto& [i, j] : part) {
-            for (uint64_t c = 0; c < L; ++c) {
-                if (up) up[i * L + c] += x[j * L + c];
-                if (down) down[j * L + c] += x[i * L + c];
+    // In chunks of i (bounded memory; Ctrl-C between them): the pairs found per range of 256, then
+    // added on this thread (down_j is shared between the ranges).
+    constexpr uint64_t kChunk = uint64_t{1} << 14;
+    std::vector<std::vector<std::pair<uint64_t, uint64_t>>> found(kChunk / 256);
+    for (uint64_t c0 = 0; c0 < n; c0 += kChunk) {
+        core::long_run_check_interrupt();
+        const uint64_t c1 = std::min(n, c0 + kChunk);
+        ParallelForRange(c0, c1, [&](size_t i0, size_t i1) {
+            std::vector<std::pair<uint64_t, uint64_t>>& out = found[(i0 - c0) / 256];
+            out.clear();
+            for (size_t i = i0; i < i1; ++i) {
+                const double alo = ch.lo(a[i]), ahi = ch.hi(a[i]), blo = ch.lo(b[i]);
+                auto test = [&](uint64_t j) {
+                    if (j != i && a[j] >= alo && b[j] >= blo && rel.pair(i, j)) out.emplace_back(i, j);
+                };
+                const auto [a0, a1] = a_window(i);
+                for (auto it = a0; it != a1; ++it) test(*it);
+                const auto [b0, b1] = b_window(i);
+                for (auto it = b0; it != b1; ++it)
+                    if (a[*it] > ahi) test(*it);  // (outside the a-window: found there otherwise)
             }
-        }
+        }, 256);
+        for (uint64_t r = 0; r < (c1 - c0 + 255) / 256; ++r)
+            for (const auto& [i, j] : found[r]) {
+                for (uint64_t c = 0; c < L; ++c) {
+                    if (up) up[i * L + c] += x[j * L + c];
+                    if (down) down[j * L + c] += x[i * L + c];
+                }
+            }
+    }
+    debug_trace::log_only("order.sweep");
+    return true;
 }
 
 }  // namespace pycauset::order
