@@ -52,6 +52,7 @@
 #endif
 
 #include "CpuKernelsCommon.hpp"
+#include "BitProducts.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -272,689 +273,13 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
     return fused4_complex<R, G, S>;
 }
 
-// Packed bit rows of a DenseMatrix<bool> or TriangularMatrix<bool> in storage orientation: row
-// i holds the bits of columns first(i) .. first(i) + nbits(i) - 1, in 64-bit words (padding
-// bits are masked, not trusted).
-struct BitRows {
-    const char* base = nullptr;
-    uint64_t rows = 0, cols = 0, stride = 0;
-    const TriangularMatrix<bool>* tri = nullptr;
-    const MemoryMapper* mapper = nullptr;  // the storage (its read route: core/RangeReader.hpp)
-    // base holds the storage bytes from `origin` on (a piece read by a RangeReader: an integer
-    // origin, never a pointer formed before the piece).
-    uint64_t origin = 0;
-    uint64_t offset(uint64_t i) const { return tri ? tri->get_row_offset(i) : i * stride; }
-    uint64_t row_end(uint64_t i) const { return offset(i) + (nbits(i) + 63) / 64 * 8; }
-    const uint64_t* words(uint64_t i) const {
-        return reinterpret_cast<const uint64_t*>(base + (offset(i) - origin));
-    }
-    uint64_t first(uint64_t i) const { return tri ? tri->first_col(i) : 0; }
-    uint64_t nbits(uint64_t i) const { return tri ? tri->row_bits(i) : cols; }
-};
-
-std::optional<BitRows> bit_rows(const MatrixBase& m) {
-    BitRows b;
-    b.rows = m.base_rows();
-    b.cols = m.base_cols();
-    if (auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m)) {
-        b.tri = t;
-    } else if (auto* d = dynamic_cast<const DenseMatrix<bool>*>(&m)) {
-        b.stride = d->stride_bytes();
-    } else {
-        return std::nullopt;
-    }
-    b.mapper = m.require_mapper();
-    b.base = static_cast<const char*>(b.mapper->get_data());
-    return b;
-}
-
-// Checked = false: plain sums (floating point, or integers whose largest possible sum fits).
-template <bool Checked, typename Acc>
-inline Acc bit_add(Acc a, Acc b) {
-    if constexpr (Checked) {
-        if ((b > 0 && a > (std::numeric_limits<Acc>::max)() - b) || (b < 0 && a < (std::numeric_limits<Acc>::min)() - b)) {
-            throw std::overflow_error("Integer matmul overflow: accumulator overflow");
-        }
-    }
-    return a + b;
-}
-
-// Below ~2^20 bits one thread beats waking the pool.
-inline bool bit_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 20); }
-// bit_tables_pay's threshold: the byte tables win from about 3-5% set bits (n = 4000 and 8000,
-// four threads). At n = 8000 and 10%, C @ v 1.8 ms and v @ C 2.2 against NumPy's
-// float32 gemv 3.8 / 3.6; below the threshold the set bits are visited one by one.
-constexpr double kBitTableDensity = 0.05;
-
-// y_i = sum of x over the set bits of row i (y has b.rows entries): visits set bits only.
-template <bool Checked, typename Acc>
-void bit_gather(const BitRows& b, const Acc* x, Acc* y) {
-    auto one_row = [&](size_t i) {
-        const uint64_t* w = b.words(i);
-        const uint64_t nb = b.nbits(i);
-        const Acc* xs = x + b.first(i);
-        Acc acc = 0;
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t bits = w[q];
-            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
-            const Acc* xq = xs + q * 64;
-            while (bits) {
-                acc = bit_add<Checked>(acc, xq[std::countr_zero(bits)]);
-                bits &= bits - 1;
-            }
-        }
-        y[i] = acc;
-    };
-    if (bit_parallel(b)) ParallelFor(0, b.rows, one_row);
-    else for (uint64_t i = 0; i < b.rows; ++i) one_row(i);
-}
-
-// The 8 bits of each byte value as 0 / 1 of Acc (bit k of b is lanes[b][k]): a vectorizable
-// expansion of a bit word (SSE2 has no 64-bit integer to double conversion).
-template <typename Acc>
-const std::array<std::array<Acc, 8>, 256>& bit_lanes() {
-    static const auto table = [] {
-        std::array<std::array<Acc, 8>, 256> t{};
-        for (int b = 0; b < 256; ++b)
-            for (int k = 0; k < 8; ++k) t[b][k] = static_cast<Acc>((b >> k) & 1);
-        return t;
-    }();
-    return table;
-}
-
-template <bool Checked, typename Acc, bool Gather, bool Scatter = true>
-void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w = 1);
-// From this many columns the row pass (bit_rows_pass) serves every bit matrix-vector product.
+// The stored bits (BitProducts.hpp): the real and integer products sum exactly there.
+using bitprod::BitRows;
+using bitprod::bit_parallel;
+using bitprod::bit_rows;
+// From this many columns a lazy closure's block product (closure_block_multiply) takes the
+// eigensolver's blocks (matrix_block_width).
 constexpr uint64_t kRowPassCols = 32768;
-
-// y_j = sum_i bit(i, j) x_i (y has b.cols entries): a scatter, parallel over disjoint column
-// blocks so no two tasks write the same y_j.
-template <bool Checked, typename Acc>
-void bit_scatter(const BitRows& b, const Acc* x, Acc* y) {
-    std::fill(y, y + b.cols, Acc(0));
-    // At least 64 blocks when parallel (ParallelFor runs fewer than 32 inline), 64-column
-    // aligned; each block scans the rows that reach it (a triangle's rows start later and later).
-    const bool par = bit_parallel(b);
-    // Rows i0, i0 + step, ... scattered into yout's columns [c0, c1).
-    auto scatter_rows = [&](Acc* yout, uint64_t c0, uint64_t c1, uint64_t i0, uint64_t step) {
-        for (uint64_t i = i0; i < b.rows; i += step) {
-            const uint64_t f = b.first(i), nb = b.nbits(i);
-            if (b.tri && f >= c1) break;
-            const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
-            if (j_lo >= j_hi || x[i] == Acc(0)) continue;
-            const uint64_t* w = b.words(i);
-            const Acc xi = x[i];
-            const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // bit range [b_lo, b_hi)
-            // A word with many set bits (a dense causal set): all 64 lanes y += x * bit, which
-            // vectorizes (one dependent add per set bit ran v @ C at 0.42x NumPy's float32 gemv,
-            // n = 4000 at 10% density). Only whole words inside this task's columns
-            // (the zero lanes write too) and a finite x (inf * 0 would be nan); exact for floats
-            // and unchecked integers alike.
-            bool finite = true;
-            if constexpr (std::is_floating_point_v<Acc>) finite = std::isfinite(xi);
-            for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
-                uint64_t bits = w[q];
-                const uint64_t q0 = q * 64;
-                if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
-                if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-                Acc* yq = yout + f + q0;
-                if constexpr (!Checked) {
-                    if (finite && f + q0 >= c0 && f + q0 + 64 <= c1 && std::popcount(bits) >= 12) {
-                        static const auto& lanes = bit_lanes<Acc>();  // byte -> its 8 bits as 0 / 1
-                        for (int byte = 0; byte < 8; ++byte) {
-                            const Acc* __restrict l = lanes[(bits >> (8 * byte)) & 0xFF].data();
-                            Acc* __restrict yb = yq + 8 * byte;
-                            for (int k = 0; k < 8; ++k) yb[k] += xi * l[k];
-                        }
-                        continue;
-                    }
-                }
-                while (bits) {
-                    const int t = std::countr_zero(bits);
-                    yq[t] = bit_add<Checked>(yq[t], xi);
-                    bits &= bits - 1;
-                }
-            }
-        }
-    };
-    // Parallel: 32 tasks, each scattering every 32nd row's whole bit rows into a private buffer,
-    // summed in task order (deterministic) while the buffers stay small (<= 8 MB). Column blocks
-    // (each scanning every row's header for its few words) ran v @ C at 0.42x NumPy's float32
-    // gemv (n = 4000). Larger: the column blocks (no scratch).
-    constexpr uint64_t kTasks = 32;
-    if (par && double(b.cols) * kTasks * sizeof(Acc) <= double(uint64_t{8} << 20)) {
-        std::vector<Acc> buf(kTasks * b.cols, Acc(0));
-        ParallelFor(0, kTasks, [&](size_t t) { scatter_rows(buf.data() + t * b.cols, 0, b.cols, t, kTasks); });
-        ParallelForRange(0, b.cols, [&](size_t j0, size_t j1) {
-            for (size_t j = j0; j < j1; ++j) {
-                Acc acc = Acc(0);
-                for (uint64_t t = 0; t < kTasks; ++t) acc = bit_add<Checked>(acc, buf[t * b.cols + j]);
-                y[j] = acc;
-            }
-        }, 1024);
-        return;
-    }
-    // Larger: contiguous row ranges, each read once in storage order (bit_rows_pass).
-    if (par) {
-        bit_rows_pass<Checked, Acc, false>(b, x, nullptr, y);
-        return;
-    }
-    scatter_rows(y, 0, b.cols, 0, 1);
-}
-
-// Up to `parts` contiguous row ranges of about equal bit counts (a triangle's rows shorten):
-// boundaries fixed by the matrix, not the thread count, so a float sum over them is the same
-// on every machine.
-inline std::vector<uint64_t> bit_row_ranges(const BitRows& b, uint64_t parts) {
-    uint64_t total = 0;
-    for (uint64_t i = 0; i < b.rows; ++i) total += b.nbits(i);
-    std::vector<uint64_t> cut{0};
-    uint64_t acc = 0, k = 1;
-    for (uint64_t i = 0; i < b.rows && k < parts; ++i) {
-        acc += b.nbits(i);
-        if (acc * parts >= total * k) {
-            cut.push_back(i + 1);
-            while (k < parts && acc * parts >= total * k) ++k;
-        }
-    }
-    if (cut.back() != b.rows) cut.push_back(b.rows);
-    return cut;
-}
-
-// f(k) for k in [0, count), each item on the pool even when there are fewer than ParallelFor's
-// 32 (it runs those inline): for a few items of seconds each, such as a wave of row ranges.
-template <typename Func>
-void heavy_items(size_t count, const Func& f) {
-    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
-    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
-        ParallelFor(0, count, f);
-        return;
-    }
-    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &f);
-}
-
-// The innermost loop of bit_rows_pass: rows [s0, s1) of one block over the column tile [c0, c1),
-// for W vectors at once (x, up and the buffer row-major, W values per index; W = 1 is the single
-// product). acc holds the block's gathered sums (W per row); yb is the range's scatter buffer,
-// which starts at column lo. Every up_i and y_j adds its terms in column and row order, whatever
-// W, so column c of a W-wide pass is the single pass of column c, bit for bit: the single pass
-// skips an x_i of 0 and adds x_i * 0 for the clear bits of a dense word, where a W-wide pass adds
-// x_i for the set bits only, and adding a zero leaves a sum unchanged (a sum that starts at +0 is
-// never -0).
-// A W-wide row (W > 1, doubles, the gather and the scatter): row i's values and gathered sums in
-// registers (the scatter's adds pair into vector adds only from locals). A macro, as the fused4
-// bodies: the AVX2 copy (bit_rows_tile_wide) compiles the same text for another target.
-#define PYCAUSET_BIT_BLOCK_ROW_BODY                                                                            \
-    Acc xi[W], a[W];                                                                                           \
-    for (int c = 0; c < W; ++c) xi[c] = x[i * W + c];                                                          \
-    for (int c = 0; c < W; ++c) a[c] = acc[(i - s0) * W + c];                                                  \
-    for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {                                                         \
-        uint64_t bits = w[q];                                                                                  \
-        const uint64_t q0 = q * 64;                                                                            \
-        if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);                                                    \
-        if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;                                          \
-        while (bits) {                                                                                         \
-            const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));                         \
-            const Acc* __restrict xj = x + j * W;                                                              \
-            for (int c = 0; c < W; ++c) a[c] += xj[c];                                                         \
-            Acc* __restrict yj = yb + (j - lo) * W;                                                            \
-            for (int c = 0; c < W; ++c) yj[c] += xi[c];                                                        \
-            bits &= bits - 1;                                                                                  \
-        }                                                                                                      \
-    }                                                                                                          \
-    for (int c = 0; c < W; ++c) acc[(i - s0) * W + c] = a[c];
-
-template <bool Checked, typename Acc, bool Gather, bool Scatter, int W>
-void bit_rows_tile(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1, const Acc* x, Acc* yb,
-                   uint64_t lo, Acc* acc) {
-    for (uint64_t i = s0; i < s1; ++i) {
-        const uint64_t f = bp.first(i), nb = bp.nbits(i);
-        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
-        if (j_lo >= j_hi) continue;
-        const uint64_t* w = bp.words(i);
-        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;  // row bits [b_lo, b_hi)
-        if constexpr (W == 1) {
-            const Acc xi = x[i];
-            bool dense_ok = !Checked;
-            if constexpr (std::is_floating_point_v<Acc>) dense_ok = dense_ok && std::isfinite(xi);
-            const bool scatter = Scatter && xi != Acc(0);
-            if (!scatter && !Gather) continue;
-            Acc a = acc[i - s0];
-            for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
-                uint64_t bits = w[q];
-                const uint64_t q0 = q * 64;
-                if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
-                if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-                if (!bits) continue;
-                const Acc* xq = x + f + q0;
-                Acc* yq = Scatter ? yb + (f + q0 - lo) : nullptr;
-                if constexpr (!Checked) {
-                    if (Scatter && dense_ok && scatter && b_lo <= q0 && q0 + 64 <= b_hi && std::popcount(bits) >= 12) {
-                        // A word with many set bits: all 64 lanes y += x * bit (vectorizes;
-                        // adding x * 0 leaves a sum unchanged).
-                        static const auto& lanes = bit_lanes<Acc>();
-                        for (int byte = 0; byte < 8; ++byte) {
-                            const Acc* __restrict l = lanes[(bits >> (8 * byte)) & 0xFF].data();
-                            Acc* __restrict yy = yq + 8 * byte;
-                            for (int k = 0; k < 8; ++k) yy[k] += xi * l[k];
-                        }
-                        if constexpr (Gather)
-                            for (uint64_t t = bits; t; t &= t - 1) a += xq[std::countr_zero(t)];
-                        continue;
-                    }
-                }
-                while (bits) {
-                    const int t = std::countr_zero(bits);
-                    if constexpr (Gather) a = bit_add<Checked>(a, xq[t]);
-                    if (scatter) yq[t] = bit_add<Checked>(yq[t], xi);
-                    bits &= bits - 1;
-                }
-            }
-            acc[i - s0] = a;
-        } else {
-            static_assert(!Checked && std::is_same_v<Acc, double> && Gather && Scatter,
-                          "a block pass sums doubles, with the gather and the scatter");
-            PYCAUSET_BIT_BLOCK_ROW_BODY
-        }
-    }
-}
-
-// The W-wide pass's rows (bit_rows_tile, W > 1) on wider lanes, chosen once per call
-// (bit_rows_pass): the same adds in the same order, so the same values bit for bit. Each set bit
-// costs 2 W loads, 2 W adds and W stores; on the SSE2 baseline an 8-wide pass cost 3.5-3.7
-// single passes in RAM on a 10-core i9 (MSVC; 2.2 on a 4-core Linux VM), above the disk's time
-// out of core at n = 10^6. GCC / Clang: the same body compiled for AVX2 (`target`); MSVC: the body
-// over SSE2 or AVX lanes (fused_lanes).
-#if defined(PYCAUSET_HAS_AVX2_FUSED4)
-#define PYCAUSET_HAS_WIDE_BIT_TILE 1
-template <int W>
-__attribute__((target("avx2"))) void bit_rows_tile_wide(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0,
-                                                       uint64_t c1, const double* x, double* yb, uint64_t lo,
-                                                       double* acc) {
-    using Acc = double;
-    for (uint64_t i = s0; i < s1; ++i) {
-        const uint64_t f = bp.first(i), nb = bp.nbits(i);
-        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
-        if (j_lo >= j_hi) continue;
-        const uint64_t* w = bp.words(i);
-        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;
-        PYCAUSET_BIT_BLOCK_ROW_BODY
-    }
-}
-template <int W>
-auto pick_bit_rows_tile_wide() -> decltype(&bit_rows_tile<false, double, true, true, W>) {
-    return cpu_has_avx2() ? &bit_rows_tile_wide<W> : &bit_rows_tile<false, double, true, true, W>;
-}
-#elif defined(PYCAUSET_HAS_LANE_FUSED4)
-#define PYCAUSET_HAS_WIDE_BIT_TILE 1
-template <typename L, int W>
-void bit_rows_tile_lanes(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1, const double* x,
-                         double* yb, uint64_t lo, double* acc) {
-    using V = typename L::V;
-    constexpr int kN = static_cast<int>(L::n), kV = W / kN;
-    static_assert(W % kN == 0, "a block width is whole vectors");
-    for (uint64_t i = s0; i < s1; ++i) {
-        const uint64_t f = bp.first(i), nb = bp.nbits(i);
-        const uint64_t j_lo = std::max(c0, f), j_hi = std::min(c1, f + nb);
-        if (j_lo >= j_hi) continue;
-        const uint64_t* w = bp.words(i);
-        const uint64_t b_lo = j_lo - f, b_hi = j_hi - f;
-        V xi[kV], a[kV];
-        for (int v = 0; v < kV; ++v) xi[v] = L::load(x + i * W + v * kN);
-        for (int v = 0; v < kV; ++v) a[v] = L::load(acc + (i - s0) * W + v * kN);
-        for (uint64_t q = b_lo / 64; q * 64 < b_hi; ++q) {
-            uint64_t bits = w[q];
-            const uint64_t q0 = q * 64;
-            if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);
-            if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;
-            while (bits) {
-                const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));
-                const double* xj = x + j * W;
-                double* yj = yb + (j - lo) * W;
-                for (int v = 0; v < kV; ++v) a[v] = L::add(a[v], L::load(xj + v * kN));
-                for (int v = 0; v < kV; ++v) L::store(yj + v * kN, L::add(L::load(yj + v * kN), xi[v]));
-                bits &= bits - 1;
-            }
-        }
-        for (int v = 0; v < kV; ++v) L::store(acc + (i - s0) * W + v * kN, a[v]);
-    }
-}
-template <int W>
-auto pick_bit_rows_tile_wide() -> decltype(&bit_rows_tile<false, double, true, true, W>) {
-    return cpu_has_avx2() ? &bit_rows_tile_lanes<fused_lanes::AvxD, W> : &bit_rows_tile_lanes<fused_lanes::Sse2D, W>;
-}
-#endif
-
-// The block widths a pass takes (bit_rows_pass's w): a caller with another count pads with zero
-// vectors.
-inline constexpr uint64_t kBitBlockWidths[] = {1, 4, 8, 16};
-
-// One pass over the rows in storage order: y_j = sum_i bit(i, j) x_i (the scatter, M^T x) and,
-// with Gather, up_i = sum of x over the set bits of row i (M x) from the same reads, for w
-// vectors at once (x, up and y row-major n x w: index j's w values together; w one of
-// kBitBlockWidths, more than 1 only for unchecked float sums with the gather and the scatter, the
-// Pauli-Jordan block product). Each of up to 64 contiguous row ranges scatters into its own
-// buffer (from the range's first column on), summed in range order (deterministic). The ranges'
-// boundaries depend on the matrix alone, never on w or the thread count, so column c of a w-wide
-// pass is the single pass of x's column c, bit for bit. Each range is read front to back with
-// read-ahead, so a file-backed matrix (out of core) is streamed once per pass, for all w
-// vectors. The column blocks it replaces each scanned every row for a strip of it: v @ C at
-// n = 200,000 took 4.6x C @ v in RAM, and out of core the threads jumped through the file and
-// re-read pages.
-template <bool Checked, typename Acc, bool Gather, bool Scatter>
-void bit_rows_pass(const BitRows& b, const Acc* x, Acc* up, Acc* y, uint64_t w) {
-    using TileFn = void (*)(const BitRows&, uint64_t, uint64_t, uint64_t, uint64_t, const Acc*, Acc*, uint64_t, Acc*);
-    TileFn tile = &bit_rows_tile<Checked, Acc, Gather, Scatter, 1>;
-    if constexpr (!Checked && std::is_same_v<Acc, double> && Gather && Scatter) {
-#ifdef PYCAUSET_HAS_WIDE_BIT_TILE
-        if (w == 4) tile = pick_bit_rows_tile_wide<4>();
-        else if (w == 8) tile = pick_bit_rows_tile_wide<8>();
-        else if (w == 16) tile = pick_bit_rows_tile_wide<16>();
-#else
-        if (w == 4) tile = &bit_rows_tile<false, double, true, true, 4>;
-        else if (w == 8) tile = &bit_rows_tile<false, double, true, true, 8>;
-        else if (w == 16) tile = &bit_rows_tile<false, double, true, true, 16>;
-#endif
-        else if (w != 1) throw std::logic_error("bit_rows_pass: block width not in kBitBlockWidths");
-    } else if (w != 1) {
-        throw std::logic_error("bit_rows_pass: a block pass is for unchecked double sums with the gather and the scatter");
-    }
-    const uint64_t cols = b.cols;
-    // The range boundaries: the buffers of a single pass at most 1 GiB together (no buffers
-    // without the scatter). Never from w: they fix the summation order.
-    uint64_t parts = Scatter ? 64 : 256;
-    while (parts > 1 && double(parts) * double(cols) * sizeof(Acc) > double(uint64_t{1} << 30)) parts /= 2;
-    const std::vector<uint64_t> cut = bit_row_ranges(b, parts);
-    const uint64_t P = cut.size() - 1;
-    // Range p's rows reach columns lo[p] .. cols - 1 only (a triangle's rows start later and
-    // later): its buffer holds those.
-    std::vector<uint64_t> lo(P, 0);
-    if (Scatter && b.tri) {
-        for (uint64_t p = 0; p < P; ++p) {
-            uint64_t l = cols;
-            for (uint64_t i = cut[p]; i < cut[p + 1]; ++i)
-                if (b.nbits(i)) l = std::min(l, b.first(i));
-            lo[p] = std::min(l, cols);
-        }
-    }
-    // Waves of consecutive ranges whose buffers fit the budget (at least one range per thread; a
-    // wave of fewer than 32 runs on the pool all the same, heavy_items): all of them for a single
-    // pass (the boundaries above), maybe several for a wide one (n = 10^6, w = 8: 64 MB a range,
-    // ~2.7 GB in all). Each wave's buffers are added into y in range order, so the sums are the
-    // single pass's whatever the waves. Each wave ends with the disk idle while its last ranges
-    // compute: n = 10^6 out of core, a 4-wide pass in two waves took 21.8 s and in one 19.0 s (a
-    // single pass's time), an 8-wide one in three 33-34 s and in one 26-27 s. So the budget is a
-    // quarter of the available memory, between 1 and 4 GiB (never below the single pass's 1 GiB).
-    std::vector<uint64_t> wave{0};
-    if (Scatter) {
-        const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-        const double wave_budget =
-            w == 1 ? double(uint64_t{1} << 30)
-                   : std::clamp(double(pycauset::core::MemoryGovernor::instance().get_available_system_ram()) / 4.0,
-                                double(uint64_t{1} << 30), double(uint64_t{4} << 30));
-        double bytes = 0.0;
-        for (uint64_t p = 0; p < P; ++p) {
-            const double sz = double(cols - lo[p]) * double(w) * sizeof(Acc);
-            if (p > wave.back() && bytes + sz > wave_budget && p - wave.back() >= threads) {
-                wave.push_back(p);
-                bytes = 0.0;
-            }
-            bytes += sz;
-        }
-    }
-    if (wave.back() != P) wave.push_back(P);
-    uint64_t wave_max = 0;  // the largest wave's buffers (values)
-    for (size_t v = 0; v + 1 < wave.size(); ++v) {
-        uint64_t sz = 0;
-        for (uint64_t p = wave[v]; p < wave[v + 1]; ++p) sz += Scatter ? (cols - lo[p]) * w : 0;
-        wave_max = std::max(wave_max, sz);
-    }
-    std::unique_ptr<Acc[]> buf(Scatter ? new Acc[wave_max] : nullptr);
-    if constexpr (Scatter) std::fill(y, y + cols * w, Acc(0));
-    // Each range reads its rows in pieces of whole rows of about kPiece bytes through a
-    // RangeReader (out of core: explicit reads, ~20 in flight; documentation/internals/Out of
-    // Core.md). The route is chosen once, here, for every range; the values never depend on it.
-    const pycauset::core::ReadRoute route = b.mapper ? pycauset::core::choose_read_route(*b.mapper)
-                                                     : pycauset::core::ReadRoute{b.base, ~uint64_t{0} / 2};
-    constexpr uint64_t kPiece = uint64_t{4} << 20;
-    // Within a range: blocks of kRB rows, read in storage order; each block by column tiles of
-    // kTile / w columns, so the x and buffer slices it touches stay in L2 (a row at a time
-    // scattered over the whole buffer: 1.4x slower in RAM at n = 200,000 than the column blocks).
-    // Every y_j and up_i still adds its terms in row and column order: the same sums as untiled.
-    constexpr uint64_t kRB = 128, kTile = 8192, kTileWide = 2048;
-    // A wide pass's tiles are narrower (2,048 values of x and of the buffer: 16 KB each, L1): an
-    // 8-wide pass in RAM 5% faster than with 8,192 (n = 200,000; 16,384: 25% slower).
-    const uint64_t tile_cols = std::max<uint64_t>(64, (w > 1 ? kTileWide : kTile) / w);
-    for (size_t v = 0; v + 1 < wave.size(); ++v) {
-        const uint64_t p0 = wave[v], p1 = wave[v + 1];
-        std::vector<uint64_t> start(p1 - p0 + 1, 0);
-        for (uint64_t p = p0; p < p1; ++p) start[p - p0 + 1] = start[p - p0] + (Scatter ? (cols - lo[p]) * w : 0);
-        // The ranges in memory (the resident part) spread evenly among those read from disk: their
-        // compute then runs while the disk reads (all at the end, the disk sat idle while they
-        // were computed: ~0.7 GB/s for the last seconds of each pass at n = 10^6). Each range
-        // writes only its own buffer, added in range order below, so the order of work changes
-        // no value.
-        std::vector<uint64_t> order;
-        order.reserve(p1 - p0);
-        {
-            std::vector<uint64_t> disk, mem;
-            for (uint64_t p = p0; p < p1; ++p)
-                (route.explicit_route() && b.offset(cut[p + 1] - 1) < route.resident ? mem : disk).push_back(p);
-            for (uint64_t d = 0, m = 0; d < disk.size() || m < mem.size();) {
-                // the next from whichever list is behind its share of the order
-                if (m < mem.size() && (d == disk.size() || m * disk.size() <= d * mem.size())) order.push_back(mem[m++]);
-                else order.push_back(disk[d++]);
-            }
-        }
-        heavy_items(p1 - p0, [&](size_t k) {
-            const uint64_t p = order[k];
-            Acc* yb = Scatter ? buf.get() + start[p - p0] : nullptr;
-            if (Scatter) std::fill(yb, yb + (cols - lo[p]) * w, Acc(0));
-            const uint64_t i0 = cut[p], i1 = cut[p + 1];
-            pycauset::core::RangeReader reader(route);
-            BitRows bp = b;  // rows [s0, piece_end) at bp.base
-            uint64_t piece_end = i0;
-            Acc acc[kRB * 16];
-            for (uint64_t s0 = i0; s0 < i1;) {
-                if (s0 >= piece_end) {  // the next piece: whole rows, at least kRB of them
-                    // (full kRB-row blocks: a block reloads its column tiles of the scatter buffer,
-                    // so pieces of ~32 rows at the top of a 10^6 triangle made the pass CPU-bound)
-                    auto end_of = [&](uint64_t r0) {
-                        uint64_t r1 = r0 + 1;
-                        while (r1 < i1 && (r1 - r0 < kRB || b.row_end(r1) - b.offset(r0) <= kPiece)) ++r1;
-                        return r1;
-                    };
-                    const uint64_t o0 = b.offset(s0), r1 = end_of(s0);
-                    bp.base = reader.get(o0, b.row_end(r1 - 1) - o0);
-                    bp.origin = o0;
-                    piece_end = r1;
-                    if (r1 < i1) {  // the piece after it is read while this one is computed
-                        const uint64_t r2 = end_of(r1);
-                        reader.prefetch(b.offset(r1), b.row_end(r2 - 1) - b.offset(r1));
-                    }
-                }
-                const uint64_t s1 = std::min({i1, s0 + kRB, piece_end});  // (blocks never cross a piece)
-                uint64_t c_lo = cols, c_hi = 0;  // the block's columns
-                for (uint64_t i = s0; i < s1; ++i) {
-                    if (b.nbits(i)) { c_lo = std::min(c_lo, b.first(i)); c_hi = std::max(c_hi, b.first(i) + b.nbits(i)); }
-                }
-                std::fill(acc, acc + (s1 - s0) * w, Acc(0));
-                for (uint64_t c0 = c_lo / tile_cols * tile_cols; c0 < c_hi; c0 += tile_cols)
-                    tile(bp, s0, s1, c0, std::min(cols, c0 + tile_cols), x, yb, lo[p], acc);
-                if constexpr (Gather)
-                    for (uint64_t i = s0; i < s1; ++i)
-                        for (uint64_t c = 0; c < w; ++c) up[i * w + c] = acc[(i - s0) * w + c];
-                s0 = s1;
-            }
-        });
-        if constexpr (Scatter) {
-            ParallelForRange(0, cols, [&](size_t j0, size_t j1) {
-                for (uint64_t p = p0; p < p1; ++p) {
-                    const Acc* __restrict bb = buf.get() + start[p - p0];
-                    for (size_t j = std::max<size_t>(j0, lo[p]); j < j1; ++j)
-                        for (uint64_t c = 0; c < w; ++c)
-                            y[j * w + c] = bit_add<Checked>(y[j * w + c], bb[(j - lo[p]) * w + c]);
-                }
-            }, 1024);
-        }
-    }
-}
-
-// Byte tables (the "four Russians" method) for unchecked sums. A row read as 64-bit chunks at
-// absolute columns 64 q .. 64 q + 63, zero outside its stored columns [first, first + nbits):
-// the row's header resolved once (its words, the shift of its first column within a chunk).
-struct ChunkReader {
-    const uint64_t* w;
-    uint64_t f, end, sw, q0, q1;  // chunks q0 .. q1 - 1 hold its bits
-    unsigned s;                   // f mod 64: chunk q starts at bit 64 (q - q0) - s of the row
-    ChunkReader(const BitRows& b, uint64_t i) {
-        f = b.first(i);
-        const uint64_t nb = b.nbits(i);
-        end = f + nb;
-        w = b.words(i);
-        sw = (nb + 63) / 64;
-        q0 = f / 64;
-        q1 = nb ? (end + 63) / 64 : q0;
-        s = static_cast<unsigned>(f % 64);
-    }
-    uint64_t at(uint64_t q) const {
-        // Row bits [64 (q - q0) - s, + 64): word k = q - q0 shifted, plus the word below it.
-        const uint64_t k = q - q0;
-        const uint64_t hi = k < sw ? w[k] : 0;
-        uint64_t v = s ? (hi << s) | (k > 0 && k - 1 < sw ? w[k - 1] >> (64 - s) : 0) : hi;
-        if (q * 64 + 64 > end) v &= (uint64_t{1} << (end - q * 64)) - 1;  // the row's end (padding is not trusted)
-        return v;
-    }
-};
-
-// y_i = sum of x over the set bits of row i, by byte: per 8-column group a table of the 256
-// subset sums of its x (each the sum without its lowest member plus that member), then one lookup
-// per byte of a row. A set bit at a time (a dependent add each) ran C @ v at 0.68x NumPy's float32
-// gemv at n = 4000, 10% density.
-template <typename Acc>
-void bit_gather_tables(const BitRows& b, const Acc* x, Acc* y) {
-    const uint64_t chunks = (b.cols + 63) / 64, groups = chunks * 8;
-    std::vector<Acc> t(groups * 256);
-    ParallelForRange(0, groups, [&](size_t g0, size_t g1) {
-        for (size_t g = g0; g < g1; ++g) {
-            Acc* tg = t.data() + g * 256;
-            const uint64_t lanes = 8 * g < b.cols ? std::min<uint64_t>(8, b.cols - 8 * g) : 0;
-            tg[0] = Acc(0);
-            for (unsigned v = 1; v < 256; ++v) {
-                const unsigned k = static_cast<unsigned>(std::countr_zero(v));
-                tg[v] = k < lanes ? tg[v & (v - 1)] + x[8 * g + k] : tg[v & (v - 1)];
-            }
-        }
-    }, 16);
-    // Blocks of 32 rows, chunk by chunk: a chunk's 8 tables (16 KB of double) stay in L1 while
-    // the block's rows use them (a row at a time swept the whole table, 1 MB at n = 4000).
-    constexpr uint64_t kRB = 32;
-    ParallelFor(0, (b.rows + kRB - 1) / kRB, [&](size_t blk) {
-        const uint64_t i0 = blk * kRB, i1 = std::min<uint64_t>(b.rows, i0 + kRB);
-        std::vector<ChunkReader> rows;
-        rows.reserve(i1 - i0);
-        uint64_t qa = ~uint64_t{0}, qb = 0;
-        for (uint64_t i = i0; i < i1; ++i) {
-            rows.emplace_back(b, i);
-            if (rows.back().q0 < rows.back().q1) {
-                qa = std::min(qa, rows.back().q0);
-                qb = std::max(qb, rows.back().q1);
-            }
-        }
-        Acc acc[kRB][8] = {};
-        for (uint64_t q = qa; q < qb; ++q) {
-            const Acc* tq = t.data() + q * 8 * 256;
-            for (uint64_t r = 0; r < i1 - i0; ++r) {
-                const ChunkReader& cr = rows[r];
-                if (q < cr.q0 || q >= cr.q1) continue;
-                const uint64_t v = cr.at(q);
-                for (unsigned k = 0; k < 8; ++k) acc[r][k] += tq[k * 256 + ((v >> (8 * k)) & 0xFF)];
-            }
-        }
-        // (Lanes summed in a fixed order: deterministic.)
-        for (uint64_t r = 0; r < i1 - i0; ++r)
-            y[i0 + r] = ((acc[r][0] + acc[r][1]) + (acc[r][2] + acc[r][3])) + ((acc[r][4] + acc[r][5]) + (acc[r][6] + acc[r][7]));
-    });
-}
-
-// y_j = sum_i bit(i, j) x_i by byte: each task owns one 64-column chunk; per 8-column group it
-// adds x_i into the bucket of row i's byte there (rows in order), then each bucket into the
-// columns of its set bits. No two tasks write one y_j. A set bit at a time ran v @ C at
-// 0.23-0.5x NumPy's float32 gemv at n = 4000.
-template <typename Acc>
-void bit_scatter_tables(const BitRows& b, const Acc* x, Acc* y) {
-    const uint64_t chunks = (b.cols + 63) / 64;
-    std::vector<ChunkReader> rows;  // each row's header once, shared by the tasks
-    rows.reserve(b.rows);
-    for (uint64_t i = 0; i < b.rows; ++i) rows.emplace_back(b, i);
-    ParallelFor(0, chunks, [&](size_t q) {
-        std::vector<Acc> buckets(8 * 256, Acc(0));
-        for (uint64_t i = 0; i < b.rows; ++i) {
-            const ChunkReader& cr = rows[i];
-            if (b.tri && cr.f >= (q + 1) * 64) break;  // a triangle's rows start later and later
-            if (q < cr.q0 || q >= cr.q1) continue;
-            const Acc xi = x[i];
-            const uint64_t v = cr.at(q);
-            // Branch-free: a zero byte adds into bucket 0, which is never read (a branch on the
-            // byte mispredicted half the time at 10% density: 6 ms on one thread).
-            for (unsigned k = 0; k < 8; ++k) buckets[k * 256 + ((v >> (8 * k)) & 0xFF)] += xi;
-        }
-        const uint64_t c0 = q * 64, c1 = std::min<uint64_t>(b.cols, c0 + 64);
-        for (uint64_t c = c0; c < c1; ++c) y[c] = Acc(0);
-        for (unsigned k = 0; k < 8; ++k) {
-            for (unsigned byte = 1; byte < 256; ++byte) {
-                const Acc s = buckets[k * 256 + byte];
-                if (s == Acc(0)) continue;  // (adding +-0 to a sum that started at +0 changes nothing)
-                for (unsigned bits = byte; bits; bits &= bits - 1) {
-                    const uint64_t c = c0 + 8 * k + static_cast<unsigned>(std::countr_zero(bits));
-                    if (c < c1) y[c] += s;
-                }
-            }
-        }
-    });
-}
-
-// The set-bit fraction above which the byte tables win (one lookup per byte against one add
-// per set bit; measured at n = 4000).
-inline bool bit_tables_pay(const BitRows& b) {
-    if (!bit_parallel(b)) return false;
-    // Every 16th row's bits: an estimate; the choice is speed only (exact sums either way; a
-    // float sum's order differs, deterministically for the same data).
-    uint64_t set = 0, total = 0;
-    for (uint64_t i = 0; i < b.rows; i += 16) {
-        const uint64_t* w = b.words(i);
-        const uint64_t nb = b.nbits(i);
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t bits = w[q];
-            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
-            set += static_cast<uint64_t>(std::popcount(bits));
-        }
-        total += nb;
-    }
-    return total > 0 && double(set) >= kBitTableDensity * double(total);
-}
-
-// M x for a bit matrix in either orientation: the gather over its rows, or the scatter for M^T.
-template <bool Checked, typename Acc>
-void bit_times(const BitRows& b, bool transposed, const Acc* x, Acc* y) {
-    // Large: one pass over the rows in storage order, tiled by columns (bit_rows_pass), for either
-    // orientation; a file-backed matrix is streamed once. n = 200,000 in RAM: v @ C 1.9 s by the
-    // byte tables. The choice is by size only (the sums' order is fixed by the matrix).
-    if (bit_parallel(b) && b.cols >= kRowPassCols) {
-        if (transposed) bit_rows_pass<Checked, Acc, false, true>(b, x, nullptr, y);
-        else bit_rows_pass<Checked, Acc, true, false>(b, x, y, nullptr);
-        return;
-    }
-    if constexpr (!Checked) {
-        if (bit_tables_pay(b)) {
-            if (transposed) bit_scatter_tables(b, x, y);
-            else bit_gather_tables(b, x, y);
-            return;
-        }
-    }
-    if (transposed) bit_scatter<Checked>(b, x, y);
-    else bit_gather<Checked>(b, x, y);
-}
 
 // A bool vector times a bit matrix: the vector's bits against the rows' bits. M x counts
 // popcount(row_i & x) per row; M^T x adds the rows selected by x into bit-sliced column counters
@@ -1101,38 +426,10 @@ void bit_count_times(const BitRows& b, bool transposed, const uint64_t* x, uint6
     else for (uint64_t blk = 0; blk < blocks; ++blk) one_block(blk);
 }
 
-// bit_times for int64 x summed exactly in 128 bits, one thread, set bits visited one by one; raises
-// when a result does not fit int64. For the rare product whose checked int64 partial sums left
-// int64 (bit_matvec).
-void bit_times_exact(const BitRows& b, bool transposed, const int64_t* x, int64_t* y) {
-    const uint64_t ny = transposed ? b.cols : b.rows;
-    std::vector<int128> sums(ny, int128(0));
-    for (uint64_t i = 0; i < b.rows; ++i) {
-        const uint64_t* w = b.words(i);
-        const uint64_t nb = b.nbits(i), f = b.first(i);
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t bits = w[q];
-            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
-            while (bits) {
-                const uint64_t j = f + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                if (transposed) sums[j] += int128(x[i]);
-                else sums[i] += int128(x[j]);
-                bits &= bits - 1;
-            }
-        }
-    }
-    for (uint64_t k = 0; k < ny; ++k) {
-        if (sums[k] < int128((std::numeric_limits<int64_t>::min)()) || sums[k] > int128((std::numeric_limits<int64_t>::max)())) {
-            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-        }
-        y[k] = static_cast<int64_t>(sums[k]);
-    }
-}
-
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
-// int8..int64, uint8..uint32, float32 or float64. Integers sum exactly in int64 and raise when
-// the sum does not fit R; floats sum in double.
+// int8..int64, uint8..uint32, float32 or float64. Every output is the exact sum of the selected
+// values, rounded once to R (bitprod::product); an integer sum that does not fit R raises.
 template <typename R>
 bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     auto* out = dynamic_cast<DenseVector<R>*>(&result);
@@ -1143,40 +440,24 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t nx = tr ? b->rows : b->cols, ny = tr ? b->cols : b->rows;
     R* y = out->data();
     if constexpr (std::is_integral_v<R>) {
-        std::vector<int64_t> acc(ny);
         const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
+            std::vector<int64_t> acc(ny);
             bit_count_times(*b, tr, xb->data(), nx, acc.data());  // counts: at most nx, no overflow
+            for (uint64_t i = 0; i < ny; ++i) {
+                if (acc[i] > static_cast<int64_t>((std::numeric_limits<R>::max)()))
+                    throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+                y[i] = static_cast<R>(acc[i]);
+            }
         } else {
             std::vector<int64_t> x(nx);
             if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
-            uint64_t maxabs = 0;
-            for (int64_t e : x) maxabs = std::max<uint64_t>(maxabs, e < 0 ? uint64_t(0) - uint64_t(e) : uint64_t(e));
-            const bool exact = nx == 0 || maxabs <= static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) / nx;
-            if (exact) {
-                bit_times<false>(*b, tr, x.data(), acc.data());
-            } else {
-                // Checked int64 sums; a partial sum past int64 does not mean the result is ([0, M, M, -M]
-                // gives M), so that product is summed again in 128 bits.
-                try {
-                    bit_times<true>(*b, tr, x.data(), acc.data());
-                } catch (const std::overflow_error&) {
-                    bit_times_exact(*b, tr, x.data(), acc.data());
-                }
-            }
-        }
-        for (uint64_t i = 0; i < ny; ++i) {
-            if (acc[i] < static_cast<int64_t>((std::numeric_limits<R>::min)()) ||
-                acc[i] > static_cast<int64_t>((std::numeric_limits<R>::max)())) {
-                throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-            }
-            y[i] = static_cast<R>(acc[i]);
+            bitprod::product_int<R>(*b, tr, x.data(), y);
         }
     } else {
-        std::vector<double> x(nx), acc(ny);
+        std::vector<double> x(nx);
         if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
-        bit_times<false>(*b, tr, x.data(), acc.data());
-        for (uint64_t i = 0; i < ny; ++i) y[i] = static_cast<R>(acc[i]);
+        bitprod::product<R>(*b, tr, x.data(), 1, y);
     }
     out->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.bit");
@@ -1508,11 +789,11 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 
 // Kernel contract (the block product of the iterative eigensolver, matrix_block_multiply): an
 // unmaterialized BitClosureMatrix k (C +- C^T) with no window, a real bit_unit k below 2^30 and at
-// least kRowPassCols columns (from there matrix_vector_multiply runs the row pass), x n x w
+// least kRowPassCols columns (the size from which the eigensolver takes blocks), x n x w
 // row-major float64 with every value finite, w one of 4, 8, 16. Writes y (n x w, row-major) =
 // k (C x +- C^T x) from one pass over the bits: column c of y is the closure's
-// matrix_vector_multiply of x's column c, bit for bit (the same row pass, its range boundaries
-// fixed by the matrix). False outside the contract (the caller multiplies column by column).
+// matrix_vector_multiply of x's column c, bit for bit (both sum exactly: bitprod::closure_product).
+// False outside the contract (the caller multiplies column by column).
 bool CpuSolver::closure_block_ok(const MatrixBase& m) {
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
@@ -1530,11 +811,10 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
     const uint64_t n = m.rows();
     for (uint64_t i = 0; i < n * w; ++i)
         if (!std::isfinite(x[i])) return false;
-    const double k = *unit, sg = static_cast<double>(cl->sign());
-    std::vector<double> up(n * w), down(n * w);
-    bit_rows_pass<false, double, true, true>(*b, x, up.data(), down.data(), w);
+    const double k = *unit;
+    bitprod::closure_product(*b, cl->sign(), x, w, y);
     ParallelForRange(0, n * w, [&](size_t i0, size_t i1) {
-        for (size_t i = i0; i < i1; ++i) y[i] = k * (up[i] + sg * down[i]);
+        for (size_t i = i0; i < i1; ++i) y[i] *= k;
     });
     debug_trace::set_last("cpu.matvec.bit_closure_block");
     return true;
@@ -1588,22 +868,16 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             v.get_data_type() != DataType::COMPLEX_FLOAT64) {
             debug_trace::set_last("cpu.matvec.bit_closure");
             const auto b = bit_rows(cl->bits());
-            const double sg = static_cast<double>(cl->sign());
             const uint64_t n = rows;
             std::vector<double> x(n);
             // The typed reader (the atlas flagged the per-element accessor as a generic path).
             if (!read_rows(*as_row_matrix(v), 0, 1, x.data()))
                 for (uint64_t j = 0; j < n; ++j) x[j] = v.get_element_as_double(j);
-            std::vector<double> up(n), down(n);
-            // C x and C^T x from one pass over the bits (two passes read a file-backed C twice).
-            if (bit_parallel(*b) && b->cols >= kRowPassCols) {
-                bit_rows_pass<false, double, true, true>(*b, x.data(), up.data(), down.data(), 1);
-            } else {
-                bit_gather<false>(*b, x.data(), up.data());
-                bit_scatter<false>(*b, x.data(), down.data());
-            }
+            // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
+            // summed exactly and rounded once; then the factor.
             double* y = out->data();
-            for (uint64_t i = 0; i < n; ++i) y[i] = k * (up[i] + sg * down[i]);
+            bitprod::closure_product(*b, cl->sign(), x.data(), 1, y);
+            for (uint64_t i = 0; i < n; ++i) y[i] *= k;
             out->set_scalar(1.0);
             return;
         }
@@ -1634,7 +908,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             std::vector<double> x(nx), acc(ny);
             if (read_rows(*as_row_matrix(v), 0, 1, x.data())) {
                 debug_trace::set_last("cpu.matvec.bit_scaled");
-                bit_times<false>(*b, tr, x.data(), acc.data());
+                bitprod::product<double>(*b, tr, x.data(), 1, acc.data());
                 double* y = out->data();
                 if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
                 else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];

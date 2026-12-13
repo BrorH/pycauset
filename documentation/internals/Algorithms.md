@@ -23,14 +23,23 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   stored bit matrix compute the symmetric half over one set of packed rows. The result counts
   paths: int32 for dense bit operands, int8 / int16 / int32 by n for `C @ C` (a count is at
   most n - 2; DType System §5.1).
-- **Bit matrix times a vector:** from 32,768 columns (in parallel), one pass over the rows in
-  storage order, tiled by columns, for either orientation (`bit_rows_pass`,
-  `CpuSolverMatvec.cpp`): a file-backed matrix is read once, through explicit reads out of core
-  ([[internals/Out of Core|Out of Core]]). Below that, above ~5% set bits, byte tables (the "four Russians" method):
-  `C @ x` looks up, per row byte, the sum of x over that byte's set bits (a 256-entry table
-  per 8 columns); `x @ C` adds x_i into the bucket of each row byte, per 64-column chunk, then
-  each bucket into its columns. Sparser matrices visit the set bits one by one. Integer vectors
-  sum exactly (int64, raising when the result dtype cannot hold it).
+- **Bit matrix times a vector:** every output is the exact sum of the selected values, rounded
+  once to the result dtype (`BitProducts.cpp`; `math/ExactSum.hpp`). Each vector is lifted onto
+  int64 digit lanes: the fewest digits (at most 3) of `62 - bit_width(n)` bits that hold every
+  value exactly, so n digit adds never overflow and integer adds in any order give the same sums.
+  A float vector whose magnitudes span more than about 2^73 to 2^82 is cut below its third
+  digit (deterministic, an absolute error below n times the last digit's unit). So the value
+  never depends on the route, the thread count or the block width, and the routes are chosen
+  for speed alone: from 32,768 columns (in parallel), one pass over the rows in storage order,
+  tiled by columns, for either orientation (the row pass): a file-backed matrix is read once,
+  through explicit reads out of core ([[internals/Out of Core|Out of Core]]). Below that, above
+  ~5% set bits, byte tables (the "four Russians" method): `C @ x` looks up, per row byte, the
+  sum of x over that byte's set bits (a 256-entry table per 8 columns); `x @ C` adds x_i into
+  the bucket of each row byte, per 64-column chunk, then each bucket into its columns. Sparser
+  matrices take the row pass too; under 2^20 bits, one thread visits the set bits one by one.
+  Integer vectors use the same lanes and raise when the result dtype cannot hold a sum; a bool
+  vector counts with popcounts. The lazy closures `k (C +- C^T)` add both directions' digits
+  from one pass, round once and then scale by k.
 - **Structured operands:** identity and diagonal products are O(N²) scalings; triangular
   products skip the zero triangle and keep the class when the result has it (float and complex
   triangles: `?gemm` by block rows of the product, `A[I, Ib:] @ B[Ib:, Ib:]` with the operands
@@ -61,8 +70,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   raises); those checked vectors are the eigenvectors returned (`BlockVectors`: no extra pass).
   Values tied at the cut (a +- pair) are all returned, and the caller's order (ties positive
   first) picks which are kept. Its block width is 4 where one pass multiplies several vectors (the lazy closures
-  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one `bit_rows_pass` for all, each
-  product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
+  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one row pass for all, each
+  product bit for bit the single one, as both sum exactly), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
   raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
