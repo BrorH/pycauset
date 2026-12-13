@@ -141,7 +141,7 @@ readers' internals, the normaliser, the atlas. None of these is re-implemented i
 
 **What the dtype redesign may reuse from it** (offered, not imposed): the same three-part cut for
 matrices, with structure-and-view producers making tiles in a compute dtype (the normaliser's
-`Layout::Tiles` and `tile::read_tile` are already a start), one kernel per family per compute
+`rows_operand` and the bulk reads of `math/TileRead.hpp` are already a start), one kernel per family per compute
 domain, and the dtype only at the edge. That is the tiers rule (compute in c(s), convert back)
 generalised from six storage dtypes to all of them. Where exact arithmetic is cheap (integers,
 0/1 products) the redesign can also make answers route-independent; where it is not (dense float
