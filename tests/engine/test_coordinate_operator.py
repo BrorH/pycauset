@@ -109,3 +109,66 @@ def test_bad_input():
         op.eigvals(1, "causal")
     with pytest.raises(IndexError):
         op.precedes(0, 3)
+
+
+# ---- 3D and up: the pair tests on the fly -----------------------------------------------------
+
+
+def _sprinkled_nd(d: int, n: int, seed: int):
+    c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=seed)
+    return c, _native._MinkowskiPointsOrder(c.coordinates(force=True))
+
+
+@pytest.mark.parametrize("d", [3, 4, 5])
+def test_nd_relations_are_the_sprinkles(d):
+    n = 300
+    c, op = _sprinkled_nd(d, n, seed=d)
+    C = np.asarray(c.C).astype(bool)
+    got = np.array([[op.precedes(i, j) for j in range(n)] for i in range(n)], dtype=bool)
+    np.testing.assert_array_equal(got, C)
+
+
+@pytest.mark.parametrize("d", [3, 4, 6])
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("threads", [1, 4])
+def test_nd_products_equal_the_stored_matrix(d, form, threads):
+    n = 1100  # rows of every length mod 64, several rounds of rows
+    c, op = _sprinkled_nd(d, n, seed=2)
+    C = np.asarray(c.C).astype(np.float64)
+    x = np.random.default_rng(3).integers(-50, 50, size=(n, 4)).astype(np.float64)
+    previous = pc.get_num_threads()
+    try:
+        pc.set_num_threads(threads)
+        got = op.multiply(x, form)
+    finally:
+        pc.set_num_threads(previous)
+    np.testing.assert_array_equal(got, _dense(C, form) @ x)
+
+
+def test_nd_any_labelling():
+    c, _ = _sprinkled_nd(4, 500, seed=9)
+    x = c.coordinates(force=True)
+    perm = np.random.default_rng(0).permutation(500)
+    op = _native._MinkowskiPointsOrder(x[perm])
+    C = np.asarray(c.C).astype(np.float64)[np.ix_(perm, perm)]
+    v = np.arange(500.0)
+    for form in FORMS:
+        np.testing.assert_array_equal(op.multiply(v, form), _dense(C, form) @ v)
+
+
+def test_nd_top_eigenvalues():
+    n, k = 1200, 6
+    c, op = _sprinkled_nd(4, n, seed=4)
+    C = np.asarray(c.C).astype(np.float64)
+    want = np.sort(np.abs(np.linalg.eigvalsh(1j * (C - C.T))))[::-1][:k]
+    got = np.asarray(op.eigvals(k, "antisymmetric"))
+    np.testing.assert_allclose(np.sort(np.abs(got.imag))[::-1][:k], want, rtol=1e-9)
+
+
+def test_nd_bad_input():
+    with pytest.raises(ValueError, match=">= 3"):
+        _native._MinkowskiPointsOrder(np.zeros((3, 2)))
+    with pytest.raises(ValueError, match="inf or nan"):
+        _native._MinkowskiPointsOrder(np.array([[0.0, 0.0, np.inf]]))
+    with pytest.raises(ValueError, match="n x d"):
+        _native._MinkowskiPointsOrder(np.zeros(3))
