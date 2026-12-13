@@ -110,9 +110,8 @@ The parked spacetime library (`experimental/physics`) is the starting point.
 
 - **2026-12-13 (maintainer):** `pc.causet(n=..., spacetime=...)` is removed in favour of
   `st.sprinkle(n)`; the user's labels are kept as `c.labels`.
-- **Open, to be measured and discussed:** `c.C` of a sprinkled set computed from the points (the
-  maintainer's lean). Settled for 2D by measurement (a pass 36x faster at n = 10^5, and possible
-  at 10^6+ where the bits are 62 GB). For 3D and 4D a pass is O(n^2) pair tests against a read
-  of n^2 / 16 bytes: measure the threaded pairwise operator against the stored pass (and the
-  file's write time and size) before deciding, with the option of keeping the bits as a derived
-  value when they fit and many passes are coming.
+- **2026-12-13 (maintainer), after review/features/POINTS_VS_BITS.md:** a sprinkled set stores
+  its points only; `c.C` is computed from them; the bits are a derived value, built (with a
+  one-line note of size and time) when a many-pass job would finish sooner with them and they
+  fit, kept for later jobs; the user can force or forbid it (allowed by default). Never for
+  products in 2D; always at once for spacetimes without a closed-form pair test.
