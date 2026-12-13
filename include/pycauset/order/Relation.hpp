@@ -113,7 +113,8 @@ struct DominanceChart {
     std::vector<double> a, b;
     double delta = 0;
     std::vector<uint64_t> by_a, by_b;  // the elements by a, by b ascending (ties by label)
-    std::vector<double> b_sorted;      // the values of b ascending
+    std::vector<double> a_sorted;      // the values of a ascending (a[by_a[k]])
+    std::vector<double> b_sorted;      // the values of b ascending (b[by_b[k]])
     std::vector<double> bhi_sorted;    // the values of hi(b) ascending
     double hi(double v) const { return v + delta; }
     double lo(double v) const { return v - delta; }

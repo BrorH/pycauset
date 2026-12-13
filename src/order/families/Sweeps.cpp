@@ -22,39 +22,17 @@ void DominanceChart::build() {
     std::iota(by_b.begin(), by_b.end(), uint64_t{0});
     std::stable_sort(by_a.begin(), by_a.end(), [&](uint64_t p, uint64_t q) { return a[p] < a[q]; });
     std::stable_sort(by_b.begin(), by_b.end(), [&](uint64_t p, uint64_t q) { return b[p] < b[q]; });
+    a_sorted.resize(n);
     b_sorted.resize(n);
     bhi_sorted.resize(n);
     for (uint64_t k = 0; k < n; ++k) {
+        a_sorted[k] = a[by_a[k]];
         b_sorted[k] = b[by_b[k]];
         bhi_sorted[k] = hi(b[by_b[k]]);  // hi is non-decreasing: still sorted
     }
 }
 
 namespace {
-
-// A Fenwick tree of L-lane int64 rows over keys 1 .. R.
-class Fenwick {
-public:
-    Fenwick(uint64_t R, uint64_t L) : R_(R), L_(L), t_((R + 1) * L, 0) {}
-    void add(uint64_t k, const int64_t* v) {
-        for (; k <= R_; k += k & (~k + 1)) {
-            int64_t* node = t_.data() + k * L_;
-            for (uint64_t c = 0; c < L_; ++c) node[c] += v[c];
-        }
-    }
-    // acc = sum of keys 1 .. k.
-    void prefix(uint64_t k, int64_t* acc) const {
-        std::fill(acc, acc + L_, int64_t{0});
-        for (; k > 0; k -= k & (~k + 1)) {
-            const int64_t* node = t_.data() + k * L_;
-            for (uint64_t c = 0; c < L_; ++c) acc[c] += node[c];
-        }
-    }
-
-private:
-    uint64_t R_, L_;
-    std::vector<int64_t> t_;
-};
 
 uint64_t rank_below(const std::vector<double>& s, double v) {  // how many values are < v
     return static_cast<uint64_t>(std::lower_bound(s.begin(), s.end(), v) - s.begin());
@@ -123,17 +101,13 @@ public:
 
 private:
     using It = std::vector<uint64_t>::const_iterator;
-    std::pair<It, It> a_window(uint64_t i) const {
-        const std::vector<double>& a = ch_.a;
-        const double lo = ch_.lo(a[i]), hi = ch_.hi(a[i]);
-        const It l = std::partition_point(ch_.by_a.begin(), ch_.by_a.end(), [&](uint64_t j) { return a[j] < lo; });
-        return {l, std::partition_point(l, ch_.by_a.end(), [&](uint64_t j) { return a[j] <= hi; })};
-    }
-    std::pair<It, It> b_window(uint64_t i) const {
-        const std::vector<double>& b = ch_.b;
-        const double lo = ch_.lo(b[i]), hi = ch_.hi(b[i]);
-        const It l = std::partition_point(ch_.by_b.begin(), ch_.by_b.end(), [&](uint64_t j) { return b[j] < lo; });
-        return {l, std::partition_point(l, ch_.by_b.end(), [&](uint64_t j) { return b[j] <= hi; })};
+    // The windows as ranges of by_a / by_b: binary searches over the sorted values (contiguous).
+    std::pair<It, It> a_window(uint64_t i) const { return window(ch_.a_sorted, ch_.by_a, ch_.a[i]); }
+    std::pair<It, It> b_window(uint64_t i) const { return window(ch_.b_sorted, ch_.by_b, ch_.b[i]); }
+    std::pair<It, It> window(const std::vector<double>& sorted, const std::vector<uint64_t>& by, double v) const {
+        const auto l = std::lower_bound(sorted.begin(), sorted.end(), ch_.lo(v));
+        const auto h = std::upper_bound(l, sorted.end(), ch_.hi(v));
+        return {by.begin() + (l - sorted.begin()), by.begin() + (h - sorted.begin())};
     }
     const Relation& rel_;
     const DominanceChart& ch_;
@@ -155,42 +129,91 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
     const std::vector<double>& b = ch.b;
     const NearCone near(rel, ch);
     if (!chart_pays(near, n)) return false;  // the rows (the same values)
-    std::vector<int64_t> acc(L);
-    // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i).
+    // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i). Two sweeps over the elements by a:
+    // up, i descending, the j with a_j > hi(a_i) inserted at b_j's rank, then the sum over those with
+    // b_j > hi(b_i) (all inserted minus the ranks <= hi(b_i)); down, j ascending, the i with
+    // hi(a_i) < a_j inserted at hi(b_i)'s rank, then the sum over those with hi(b_i) < b_j. The keys,
+    // the queries and how far each step inserts are the same for every lane: found once, then one
+    // task per (sweep, lane), each with a Fenwick tree of its own (the lanes are independent).
+    std::vector<uint64_t> key_up, q_up, end_up, key_dn, q_dn, end_dn;
     if (up) {
-        // i by a descending; the j with a_j > hi(a_i) inserted at b_j's rank, then the sum over those
-        // with b_j > hi(b_i): all inserted minus the ranks <= hi(b_i).
-        Fenwick f(n, L);
-        std::vector<int64_t> total(L, 0);
-        uint64_t p = n;  // by_a[p ..] inserted
-        for (uint64_t s = n; s-- > 0;) {
-            if ((s & 0xFFFF) == 0) core::long_run_check_interrupt();
-            const uint64_t i = ch.by_a[s];
-            const double ai = ch.hi(a[i]);
-            while (p > 0 && a[ch.by_a[p - 1]] > ai) {
-                const uint64_t k = ch.by_a[--p];
-                f.add(rank_below(ch.b_sorted, b[k]) + 1, x + k * L);
-                for (uint64_t c = 0; c < L; ++c) total[c] += x[k * L + c];
+        key_up.resize(n), q_up.resize(n), end_up.resize(n);
+        ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) {
+                key_up[k] = rank_below(ch.b_sorted, b[k]) + 1;
+                q_up[k] = rank_upto(ch.b_sorted, ch.hi(b[k]));
             }
-            f.prefix(rank_upto(ch.b_sorted, ch.hi(b[i])), acc.data());
-            for (uint64_t c = 0; c < L; ++c) up[i * L + c] = total[c] - acc[c];
+        });
+        for (uint64_t s = n, p = n; s-- > 0;) {  // step s (i = by_a[s]) inserts by_a[end_up[s] ..]
+            const double ai = ch.hi(a[ch.by_a[s]]);
+            while (p > 0 && a[ch.by_a[p - 1]] > ai) --p;
+            end_up[s] = p;
         }
     }
     if (down) {
-        // j by a ascending; the i with hi(a_i) < a_j inserted at hi(b_i)'s rank, then the sum over
-        // those with hi(b_i) < b_j.
-        Fenwick f(n, L);
-        uint64_t p = 0;  // by_a[.. p) inserted
-        for (uint64_t s = 0; s < n; ++s) {
-            if ((s & 0xFFFF) == 0) core::long_run_check_interrupt();
-            const uint64_t j = ch.by_a[s];
-            while (p < n && ch.hi(a[ch.by_a[p]]) < a[j]) {
-                const uint64_t k = ch.by_a[p++];
-                f.add(rank_below(ch.bhi_sorted, ch.hi(b[k])) + 1, x + k * L);
+        key_dn.resize(n), q_dn.resize(n), end_dn.resize(n);
+        ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) {
+                key_dn[k] = rank_below(ch.bhi_sorted, ch.hi(b[k])) + 1;
+                q_dn[k] = rank_below(ch.bhi_sorted, b[k]);
             }
-            f.prefix(rank_below(ch.bhi_sorted, b[j]), down + j * L);
+        });
+        for (uint64_t s = 0, p = 0; s < n; ++s) {  // step s (j = by_a[s]) inserts by_a[.. end_dn[s])
+            const double aj = a[ch.by_a[s]];
+            while (p < n && ch.hi(a[ch.by_a[p]]) < aj) ++p;
+            end_dn[s] = p;
         }
     }
+    core::long_run_check_interrupt();
+    // Tasks: (sweep, group of lanes), about one per thread; a group's lanes share each tree node (a
+    // node's G lanes in one cache line or two: the sweeps are bound by the tree's random accesses).
+    const uint64_t sweeps = (up ? 1 : 0) + (down ? 1 : 0);
+    const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
+    // (no outputs: an empty relation's buffers are null)
+    const uint64_t groups = sweeps ? std::min<uint64_t>(L, std::max<uint64_t>(1, (threads + sweeps - 1) / sweeps)) : 0;
+    const uint64_t G = groups ? (L + groups - 1) / groups : 0;  // lanes per group (the last may have fewer)
+    if (n > 0 && groups > 0) ParallelBlocks(sweeps * groups, n * 24 * G, [&](size_t t0, size_t t1) {
+        std::vector<int64_t> tree((n + 1) * G), acc(G);
+        for (size_t t = t0; t < t1; ++t) {
+            const bool is_up = up && t < groups;
+            const uint64_t c0 = (t % groups) * G, g = std::min(G, L - std::min(L, c0));
+            if (g == 0) continue;
+            std::fill(tree.begin(), tree.end(), int64_t{0});
+            auto add = [&](uint64_t k, const int64_t* v) {
+                for (; k <= n; k += k & (~k + 1))
+                    for (uint64_t c = 0; c < g; ++c) tree[k * G + c] += v[c];
+            };
+            auto prefix = [&](uint64_t k) {
+                std::fill(acc.begin(), acc.end(), int64_t{0});
+                for (; k > 0; k -= k & (~k + 1))
+                    for (uint64_t c = 0; c < g; ++c) acc[c] += tree[k * G + c];
+            };
+            if (is_up) {
+                std::vector<int64_t> total(g, 0);
+                for (uint64_t s = n, p = n; s-- > 0;) {
+                    for (; p > end_up[s]; --p) {
+                        const uint64_t k = ch.by_a[p - 1];
+                        add(key_up[k], x + k * L + c0);
+                        for (uint64_t c = 0; c < g; ++c) total[c] += x[k * L + c0 + c];
+                    }
+                    const uint64_t i = ch.by_a[s];
+                    prefix(q_up[i]);
+                    for (uint64_t c = 0; c < g; ++c) up[i * L + c0 + c] = total[c] - acc[c];
+                }
+            } else {
+                for (uint64_t s = 0, p = 0; s < n; ++s) {
+                    for (; p < end_dn[s]; ++p) {
+                        const uint64_t k = ch.by_a[p];
+                        add(key_dn[k], x + k * L + c0);
+                    }
+                    const uint64_t j = ch.by_a[s];
+                    prefix(q_dn[j]);
+                    for (uint64_t c = 0; c < g; ++c) down[j * L + c0 + c] = acc[c];
+                }
+            }
+        }
+    });
+    core::long_run_check_interrupt();
     near.each([&](uint64_t i, uint64_t j) {
         for (uint64_t c = 0; c < L; ++c) {
             if (up) up[i * L + c] += x[j * L + c];
