@@ -21,6 +21,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
   _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
+                                        (being replaced by the order layer, below)
  ──────────────────────────────────────────────────────────────────────────────────
  libraries     scipy-openblas64 (OpenBLAS + LAPACKE, ILP64, pinned; compute/cpu/Blas.hpp),
                Eigen 3.4 (header-only, single-threaded), Spectra 1.0.1
@@ -116,6 +117,20 @@ from per-routine factors it learns from each call ([[internals/Out of Core|Out o
 The procedure for adding or changing an operation is
 [[project/protocols/Adding Operations|Adding Operations]].
 
+## Causal sets: the order layer
+
+A causal set's order is a **relation** on elements in natural labelling, held by one
+**representation** (embedded points in a space, stored bits, or edges). Every representation
+produces **tiles** of the relation's bits, and every question (products, counts, chains and
+layers, links, intervals) is one **family** kernel that consumes tiles, computing exactly so that
+its answer is the same whichever route ran. A planner picks the route by cost, announced and
+overridable; `c.C` is a read-only matrix view whose products go to the families and whose other
+operations materialise stored bits. Dtypes reach the layer only at its edge (result dtype from
+the engine's rules, inputs lifted into a compute domain, results lowered once). The design and
+its status, part by part: [[internals/Order Layer|Order Layer]]; the procedure for changes:
+[[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]. Until a part is built,
+the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
+
 ## Storage
 
 Objects up to the memory threshold (default 1 GiB) live in RAM, larger ones in temporary
@@ -145,7 +160,7 @@ linear-algebra glue, `persistence.py` the
 container, `blockmatrix.py` / `thunks.py` the Python-level block matrices
 ([[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the
 Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet` is a bit
-`TriangularMatrix` plus its spacetime and seed.
+`TriangularMatrix` plus its spacetime and seed (the order layer replaces this; see above).
 
 ## Verification
 

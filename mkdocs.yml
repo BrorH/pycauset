@@ -286,6 +286,7 @@ nav:
     - Storage Semantics: internals/Storage Semantics.md
     - Container Format: internals/PyCauset Container Format.md
     - Out of Core: internals/Out of Core.md
+    - Order Layer: internals/Order Layer.md
     - Algorithms: internals/Algorithms.md
     - Block Matrices: internals/Block Matrices.md
     - Python Internals: internals/Python Internals.md
@@ -306,6 +307,7 @@ nav:
       - project/protocols/index.md
       - project/protocols/Adding Operations.md
       - project/protocols/Adding Types.md
+      - project/protocols/Adding to the Order Layer.md
       - project/protocols/Documentation Protocol.md
       - project/protocols/NumPy Alignment Protocol.md
       - project/protocols/Pre-alpha Policy.md

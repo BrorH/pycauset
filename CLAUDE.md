@@ -15,16 +15,28 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   contracts; atlas and timing gates). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
+- `documentation/internals/Order Layer.md` and `documentation/project/protocols/Adding to the
+  Order Layer.md`: **how causal sets hold and answer their order** (representations produce
+  tiles, one family kernel per question consumes them, exact sums so every route agrees), and
+  the procedure for adding a spacetime, a question, a representation or a faster route. Any
+  causal-set code follows them; the design record is `review/features/ORDER_LAYER.md`.
 - `documentation/project/protocols/Pre-alpha Policy.md`.
 
 ## Rules that are easy to break
 - One definition of view semantics: `include/pycauset/math/ViewValue.hpp`. Never re-derive it.
 - No silent fallbacks, no NumPy behind a PyCauset call, no result caching outside the
   derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `review/features/DERIVED_CACHE.md`). Structure is the
-  class (there is no assertion/flag store). Guesses (sampling, heuristics) may warn, never decide.
+  class (there is no assertion/flag store). Guesses (sampling, heuristics, cost estimates) may
+  warn, never decide a value. The order layer's planner may choose a route by cost only because
+  every route gives the same answer there (exact families: Order Layer.md).
 - One code path per operation; one templated kernel per family, not per dtype. An operator or
   mode that would multiply a whole kernel is a template argument of the innermost loop's
   function only, picked once per call (CompareKernels.hpp's row functions; Build System.md).
+- Order layer: a relation has one scalar definition per representation (a space's pair test, a
+  bit, an edge); every faster form equals it bit for bit. Families compute exactly (count, bits
+  or fixed-point domains; never float accumulation) and never see a dtype: inputs are lifted and
+  results lowered once at the edge. No kernel per representation x question: add a producer, a
+  family or a capability.
 - A header compiled into several units with different settings (CompareKernels.hpp: one
   kind of right-hand side per unit) keeps every function in it static or in an anonymous namespace: an
   external template instantiation is shared by all the units, with one unit's settings.

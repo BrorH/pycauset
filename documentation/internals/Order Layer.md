@@ -1,0 +1,310 @@
+# Order Layer
+
+How PyCauset holds a causal set's order and answers questions about it: products for the
+eigensolvers, past and future sizes, chains and layers, links, intervals. Read this before
+changing anything in causal-set code, adding a spacetime, or adding a question a causal set
+answers. The procedure for those changes is
+[[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]; the design record
+(why it is built this way, the measurements, the alternatives that were rejected) is
+`review/features/ORDER_LAYER.md`.
+
+**Status.** This page describes the target design. The table in "Where it lives" says which
+parts exist. Until a part exists, the code it replaces (`TriangularMatrix<bool>` causal
+matrices, the kernels in `src/math/CausalMatrix.cpp`, the bit products in
+`src/compute/cpu/CpuSolverMatvec.cpp`) is what runs.
+
+## The idea
+
+A causal set can be held in several ways: as points in a spacetime, as a bit matrix, or as
+lists of edges. It must answer many kinds of question. If every way of holding it implemented
+every question, the code would be a table of N x M kernels that grows in both directions, and
+the same set would give different answers depending on how it was held. The matrix engine paid
+for that shape with its dtype x structure x view cells.
+
+The order layer has a narrow waist instead:
+
+```
+ representations (how the order is held)            families (what is asked)
+   embedded points  ─┐                          ┌─  products   C X, C^T X, (C ± C^T) X
+   stored bits      ─┼──>  tiles of the   ──>───┼─  counts     relations, past / future sizes
+   edges            ─┘     relation's bits      ├─  ranks      longest chain, layers
+                                                ├─  reduction  links
+   (a new one: one producer)                    ├─  intervals  interval sizes, abundances
+                                                ├─  materialise / restriction
+                                                └─  (a new one: one consumer)
+```
+
+Every representation produces tiles. Every family is one kernel that consumes tiles. A new
+representation is one producer, and every family works with it; a new family is one consumer,
+and every representation answers it.
+
+## Invariants
+
+These hold for every part of the layer. A change that breaks one is wrong even if its tests
+pass.
+
+1. **One definition per representation.** Each representation has a scalar reference for
+   "does i precede j": the space's pair test on two stored points, one stored bit, one edge
+   lookup. Every faster form (a vectorised row test, a sweep, a GPU kernel) gives exactly that
+   answer; the conformance tests check it. This is the rule of `math/ViewValue.hpp` applied to
+   orders.
+2. **Natural labelling.** Elements are 0 .. n-1 and i precedes j only if i < j. Input in another
+   labelling is relabelled once on the way in (points sorted by the space's time key, a matrix
+   or a poset string sorted topologically), and the set keeps the map to the user's labels.
+   Nothing below the Python layer sees another labelling.
+3. **Answers do not depend on the route.** Every family computes exactly: counts, ranks and
+   links in integers, products with floating-point vectors in exact fixed-point sums ("Compute
+   domains" below). A value depends on the relation and the inputs only, never on the
+   representation, the order in which tiles are visited, the thread count, the machine, or any
+   decision of the planner.
+4. **Shortcuts are bounded and proven.** A family may have a faster route that uses a capability
+   of the representation (a 2D dominance chart, box bounds). A shortcut exists only where it
+   changes the complexity (n log n instead of n², or skipping most pairs), never for a constant
+   factor, and its answer is tested for exact equality with the generic route.
+5. **Relations are immutable.** A causal set never changes its order; an edit makes a new set.
+   Derived values (the bits of a points-backed set, its links, a cell index) are computed at most
+   once, held in the derived-value cache, and never go stale.
+6. **Decisions are visible and can be overridden.** The planner announces anything that
+   allocates much memory or disk or will take long, the user can force or forbid each choice,
+   and the last plan can be inspected.
+
+## Relations and representations
+
+A **relation** is a strict relation on 0 .. n-1 in natural labelling. A causal order is a
+transitive relation; its links are another relation on the same elements, as are the layer
+relations of the Benincasa-Dowker operators. Families work on relations, so they answer
+questions about links as readily as about the order.
+
+| representation | holds | pair (i, j) | tiles | payload in a file |
+|---|---|---|---|---|
+| **embedded points** | n x d float64 in natural order, the space, its parameters, the seed | the space's pair test | the space's row test, per block of rows; cell tiles when the space has box bounds | the points, the space's name and parameters, the seed |
+| **stored bits** | the strict upper triangle, n²/16 bytes, in RAM or a file | one bit | pointers into the storage, read ahead out of core | the bit payload |
+| **edges** | sorted adjacency lists (CSR), for sparse relations such as links or data posets | a binary search | rows expanded from the lists | the lists |
+
+- **Permutations are points.** A 2-order is a set of points in the plane under the dominance
+  test (both coordinates smaller); a k-order is points in R^k under the same test; a chain is a
+  1-order. Random 2-orders, product orders and the 2D light-cone form share one representation
+  and one sweep.
+- **An embedding is not a representation.** Any set may carry coordinates for plots, for
+  `coordinates()` and for field code, whatever holds its relation. A sprinkle into a spacetime
+  whose pair test has no closed form (Schwarzschild) keeps its points as an embedding and its
+  relation as stored bits, computed once.
+- A relation's representation is fixed when it is made. Other forms are derived values.
+
+## Tiles
+
+A tile is the relation's bits for a group of rows against a group of columns. It comes in two
+forms, picked once per call as a template argument of a family's innermost loop:
+
+- **Row block:** rows r0 .. r1-1 in label order, each as the words of the triangle layout stored
+  bits use (row i's bit 0 is column i + 1: `first(i)`, `nbits(i)`, `words(i)`, as `BitRows` in
+  `CpuSolverMatvec.cpp`), clipped to a column window. For stored bits it points into the
+  storage, so the stored route copies nothing. For points, the producer fills a per-thread
+  scratch buffer (`core::PoolScratch`) with the space's row test. Every producer makes row
+  blocks.
+- **Cell tile:** a list of rows against a list of columns, in any grouping, with a fill flag:
+  empty, full, or mixed (with its bits). A producer that groups points by place rather than time
+  uses these to decide whole groups of pairs without testing them. Optional.
+
+The fill flag is a promise: "empty" means no bit is set and "full" means every bit is set.
+Consumers skip empty tiles and add one block sum for a full tile. With exact sums this gives the
+same value as adding bit by bit, so a producer that can promise fills makes every family faster
+without changing an answer.
+
+The bit tile is not specific to causal sets: a `DenseMatrix<bool>` produces row blocks with
+`first(i) = 0`, so the products family serves every bit matrix, as the bit kernels of the
+matrix engine do.
+
+Each family states the schedule it needs:
+
+| schedule | meaning | families |
+|---|---|---|
+| any order | tiles in any order and grouping, any thread split | products, counts |
+| label order | row blocks front to back, earlier rows finished first | ranks, materialise |
+| rows on demand | any row by index, besides the rows being visited | reduction |
+| rows and columns | rows of C and rows of C^T (the past of j) | intervals |
+
+Points make columns as cheaply as rows (a space tests in both directions), but a row on demand
+costs a row test each time it is asked for, so a family that asks for the same rows many times
+is planned over stored bits. Stored bits make columns from the transposed bits, a derived value,
+or the family uses a row-only formulation.
+
+## Spaces
+
+A **space** is what a physicist adds to get a new kind of sprinkle (a spacetime, or a dominance
+space for k-orders). Its contract:
+
+| | member | used for |
+|---|---|---|
+| required | dimension, volume, `sample(rng, n)` with its volume element | sprinkling at a density |
+| required | `precedes(u, v)`: the scalar pair test on stored float64 coordinates | the definition (invariant 1) |
+| required | a time key, with `precedes(u, v)` implying `key(u) < key(v)` in floating point; safest written into the test itself (Minkowski's begins with dt > 0) | natural labelling by a sort; only pairs i < j are tested |
+| required, slow default | `row_test(points, i, j0, j1, direction, bits)`: one point against a range, as the earlier or the later point, vectorised | row blocks and columns; the default loops `precedes` |
+| optional | `box_relation(box_a, box_b)`: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
+| optional | a dominance chart: two null coordinates in which the relation is "both larger" | 2D sweeps in O(n log n) |
+| optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps; `coordinates()` maps back |
+| measured | the pair test's cost per pair | the planner |
+
+A space passes the **conformance suite** before it is used: `row_test` equals `precedes` bit for
+bit on random and near-null pairs, in both directions; box bounds are never wrong; the time key
+holds; sampling is uniform in the volume element (fixed seeds, statistical bounds); a save and
+load gives the same relation. A space that passes works with every family without further tests.
+
+Spaces written in Python are allowed. Their row test is called with the interpreter lock held,
+which is slow, so such a sprinkle builds stored bits once and says so. Fast spaces are C++.
+
+## Families
+
+| family | answers | schedule | generic route | shortcuts |
+|---|---|---|---|---|
+| products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n); box bounds: cell tiles |
+| counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: inversion counting, O(n log n); box bounds: full tiles counted untested |
+| ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: patience sorting, O(n log n) |
+| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (`transitive_reduction` in `CausalMatrix.cpp`) | dominance chart: 2D sweeps |
+| intervals | interval sizes, their abundances, the layer relations | rows and columns | popcount(row i AND column j) for each related pair | dominance chart: 2D range counting |
+| materialise | stored bits of any relation | label order | the row blocks written out | written while another pass reads the same tiles |
+| restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset | points: the subset of the points |
+
+The Pauli-Jordan operator in four dimensions, i a (L − L^T), is a product with the links
+relation; a Benincasa-Dowker operator, Σ c_k L_k, is a product with each layer relation,
+combined in a fixed order.
+
+Every family follows the engine's kernel rules: one kernel per family, templated on the tile
+form and the vector width (picked once per call); loops run through `ParallelFor` or call
+`core::long_run_tick`, so Ctrl-C and the progress line work; scratch buffers come from
+`core::PoolScratch`; Windows rules apply (wide integer lanes have SSE2 and AVX forms chosen at
+run time, as `fused_lanes`).
+
+## Compute domains (and how dtypes reach the layer)
+
+A family never sees a dtype. It computes in one of three **compute domains**, and the dtype is
+handled at the edge, once per call:
+
+| domain | values | families |
+|---|---|---|
+| **bits** | the relation itself; AND, OR, AND NOT, popcount | reduction, materialise, restriction |
+| **count** | int64, exact, with an int128 retry where a checked sum leaves int64 (as `bit_matvec` does) | counts, ranks, intervals; products with integer or bool vectors |
+| **fixed** | exact fixed-point sums of floating-point values | products with float or complex vectors |
+
+**The fixed domain.** Before a pass, each column of X gets a scale 2^(31−E) with
+max|x| < 2^E (one per column; a complex column is two real columns). Each value is split into two
+int64 parts of 31 bits on that grid; the split is exact in float64 arithmetic, and everything more
+than about 62 bits below the column's largest value is dropped. Sums of up to 2^31 such parts
+fit in int64 without rounding, so they are exact and associative: any order, any grouping, any
+thread count gives the same integers. At the end each output is formed exactly (an int128 of the
+two sums) and converted to the result dtype with **one** rounding. The absolute error of an output
+is at most n · 2^(E−62) plus half an ulp of the result: far below the worst case of a float64
+sum (about n · 2^−53 times the sum of the magnitudes), so results are at least as accurate as
+NumPy's, which stays the oracle within the usual tolerance. Infinities and nans are counted per output in the count domain (only when X has any,
+picked once per call) and give IEEE's result.
+
+**The edge, in three steps, around every family call:**
+
+1. **The result dtype** is decided at the operation's entry, by the engine's rules
+   (`promotion::resolve`, value bounds; [[internals/DType System|DType System]]). The order layer
+   has no dtype rules of its own: `C @ x` gives the dtype it gives for any bool matrix.
+2. **Lift:** the operand is read into its domain: integer and bool vectors into count, float and
+   complex vectors (storage-tier dtypes through their compute dtype) into fixed. The reading goes
+   through the engine's readers (`read_rows`), so every structure and view of the operand is
+   handled once, there.
+3. **Lower:** the exact result is converted to the result dtype with one correctly rounded
+   conversion (directly to the target: an int128 rounded to float64 and then to float32 would round
+   twice), checked narrowing for integers, and the relation matrix's view factor applied by the
+   view rule.
+
+So the order layer adds no cells to the dtype x structure x view table: its kernels exist per
+domain (three), not per dtype (sixteen). Whatever the matrix engine's dtype handling becomes, the
+layer depends on it only through these three steps.
+
+## The planner
+
+For each family call, the planner lists the routes the representation's capabilities allow (the
+generic tile route always; shortcuts where a capability exists), plus "build the stored bits
+first, or while the first pass runs, then read them", and picks the one it expects to finish
+first. Its inputs: the family, n, the vector width, the number of passes the caller expects (the
+block eigensolver knows its bounds; a single product says one), the derived values already
+built, the measured costs (the space's pair test, the machine's bit-pass rate in RAM and from its
+disk, the fraction of pairs a cell route must still test, from a small fixed sample), the memory
+and disk budgets (`MemoryGovernor`), and the user's policy.
+
+Because every route gives the same answer (invariant 3), choosing by cost is a choice of speed,
+never of value. The choice is deterministic for a given call, machine and policy. A choice above
+the announcement thresholds (stored bits of 1 GiB or more, a pass expected to take minutes)
+prints one `PyCausetPerformanceWarning` saying what, how large and why. The user's policy wins:
+derived bits allowed, forbidden or required; a route can be forced for tests and benchmarks; the
+last plan (routes considered, estimates, choice) can be read back.
+
+## Derived values
+
+Stored bits of a points-backed set, transposed bits, links, layer relations and a cell index are
+derived values in the derived-value cache (`math/DerivedCache.hpp`) of the relation's storage
+(the points' storage for embedded points), keyed on the quantity. A relation never changes, so
+they are never invalidated. They are built at most once, also when two threads ask at the same
+time, and placed like any new object (RAM or a file, by the memory threshold). A file saves the
+representation's payload; derived values are not saved, except where the derived value is the
+representation (the stored bits of a set whose space has no closed-form test).
+
+## The causal matrix as a matrix
+
+- `c.C` and `c.L` are read-only `RelationMatrix` views: bool, strict upper triangular, a
+  `MatrixBase` holding a relation. For a stored-bits relation the storage is the
+  `TriangularMatrix<bool>` storage the matrix engine already reads.
+- The operation entries send products, transposes, the closures C ± C^T, scalings and
+  reductions of a `RelationMatrix` to the families. Everything else (C @ C, inv, a dense eig,
+  export) materialises stored bits first, through the derived-value cache, under the memory guard,
+  announced above the thresholds. `RelationMatrix` is a `BitView` (`BitClosureMatrix.hpp`), whose
+  `materialized_copy` the normaliser, conversions, scalar and bitwise operations and the bindings
+  already call, so it adds no special cases there.
+- A `BitClosureMatrix` holds a relation rather than C's storage, so `C - C.T` of a points-backed
+  set is a closure over the points.
+- The products family is a `BlockOperator` (`math/BlockOperator.hpp`): the block Krylov-Schur
+  eigensolver runs on any relation.
+- Writing into `c.C` raises, and says to copy it (`c.C.copy()`, plain bits) and make a new set.
+
+## Where it lives
+
+The planned layout; names may change as parts are built, and this table is updated with them.
+
+| part | location | built |
+|---|---|---|
+| tiles (row blocks, cell tiles) | `include/pycauset/math/BitTiles.hpp` | the row-block form exists as `BitRows` in `CpuSolverMatvec.cpp` |
+| fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` | no |
+| relations, representations, producers | `include/pycauset/order/`, `src/order/` | no |
+| spaces | `include/pycauset/order/Space.hpp` (from `causet/Spacetime.hpp`) | Minkowski diamond; row test as `causal_row` |
+| families | `src/order/families/` | products as bit kernels (`CpuSolverMatvec.cpp`); ranks and reduction for stored bits (`src/math/CausalMatrix.cpp`); products from 2D and 3D+ points as prototypes, not merged |
+| planner | `src/order/Planner.cpp` | no |
+| `RelationMatrix` | `include/pycauset/order/RelationMatrix.hpp` | no |
+| block operator seam | `include/pycauset/math/BlockOperator.hpp` | prototype, not merged |
+| Python | `causet.py`, `spacetime.py` | `CausalSet` holds a `TriangularMatrix<bool>` |
+| tests | `tests/order/`: conformance (spaces, producers), families x representations x routes for exact equality, NumPy on the generic stored route | the prototypes' tests (`tests/engine/test_coordinate_operator.py`), not merged |
+
+## Testing
+
+Because answers do not depend on the route, the tests are mostly exact comparisons inside the
+layer, and the table of cases is a sum, not a product:
+
+- each space and producer against its scalar definition (conformance);
+- each family's every route against its generic route on the stored representation, for exact
+  equality, over small exhaustive sets and random ones;
+- the generic route against NumPy on small sets (the oracle, within the usual tolerance);
+- the edge (lift and lower) per dtype, once, independent of the families;
+- the workloads (sprinkle, eigensolve, links, chains at scale) for speed, in RAM and out of core.
+
+## Debugging
+
+- A route disagrees with the generic route: the shortcut or the producer is wrong (invariants 1
+  and 3). Force each route on the smallest failing set and compare tiles.
+- A space fails conformance near the light cone: the row test rounds differently from the pair
+  test. Write both with the same operations in the same order (`-ffp-contract=off` is already the
+  build's setting).
+- A call is slower than expected: read the last plan, then force the other routes to see their
+  real times; a wrong estimate costs speed, never correctness.
+
+## See also
+
+- [[project/protocols/Adding to the Order Layer|Adding to the Order Layer]]
+- [[internals/Architecture|Architecture]]
+- [[internals/DType System|DType System]]
+- [[internals/Compute Architecture|Compute Architecture]]
+- [[internals/Out of Core|Out of Core]]
+- [[project/protocols/Adding Operations|Adding Operations]]
