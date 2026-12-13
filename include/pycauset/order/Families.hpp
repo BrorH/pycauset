@@ -44,7 +44,8 @@ void product_int(const Relation& m, bool transposed, const int64_t* x, I* y);
 
 // ---- counts (any order): src/order/families/Counts.cpp ---------------------------------------------
 // y = M x or M^T x for a bool vector x (nx bits, LSB first): counts of the selected relations,
-// popcount(row_i & x) per row or bit-sliced column counters. y: ny int64 counts.
+// popcount(row_i & x) per row or bit-sliced column counters over resident rows; for rows made on
+// demand, the products family's row pass over x as 0 / 1 integers. y: ny int64 counts.
 void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y);
 
 // The number of set bits (the relation count R of a causal order).

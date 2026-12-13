@@ -10,11 +10,12 @@ namespace pycauset {
 
 namespace {
 
-// One row, per pair exactly MinkowskiDiamond::causality(): dt = t_j - t_i, dx2 summed over
-// x_1 .. x_{d-1} in that order (-ffp-contract=off: no fused multiply-add), u < v iff dt > 0 and
-// dt^2 > dx2. A full word: 64 results as 0 / 1 bytes (loops the compiler vectorises), packed
+// One row test, per pair exactly MinkowskiDiamond::causality(u, v): dt = t_v - t_u, dx2 summed
+// over (x_v - x_u)^2, x_1 .. x_{d-1} in that order (-ffp-contract=off: no fused multiply-add),
+// u < v iff dt > 0 and dt^2 > dx2. Point i is u against the points [j0, j1) (L = false) or v
+// (L = true). A full word: 64 results as 0 / 1 bytes (loops the compiler vectorises), packed
 // eight bytes at a time by one multiply (byte k lands in bit 56 + k of v * 0x0102040810204080).
-// D is the dimension, or 0 for any (then `dim`).
+// D is the dimension, or 0 for any (then `dim`); L the direction, both picked once per call.
 static_assert(std::endian::native == std::endian::little, "minkowski_row packs little-endian bytes");
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -26,14 +27,14 @@ static_assert(std::endian::native == std::endian::little, "minkowski_row packs l
 #endif
 
 // The one body; inlined into each entry below, so each is compiled for its own target.
-template <int D>
-PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n, uint64_t i, uint64_t* __restrict row,
-                                    int dim) {
+template <int D, bool L>
+PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n, uint64_t i, uint64_t jb, uint64_t je,
+                                    uint64_t* __restrict row, int dim) {
     const int d = D ? D : dim;
-    const uint64_t len = n - i - 1;
+    const uint64_t len = je - jb;
     const double ti = coords[i];
     for (uint64_t w = 0, k0 = 0; k0 < len; ++w, k0 += 64) {
-        const uint64_t j0 = i + 1 + k0;
+        const uint64_t j0 = jb + k0;
         const uint64_t m = len - k0 < 64 ? len - k0 : 64;
         alignas(32) double dx2[64];
         alignas(8) uint8_t hit[64];
@@ -44,12 +45,12 @@ PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n,
                 const double* __restrict x = coords + c * n + j0;
                 const double xi = coords[c * n + i];
                 for (int b = 0; b < 64; ++b) {
-                    const double e = x[b] - xi;
+                    const double e = L ? xi - x[b] : x[b] - xi;
                     dx2[b] += e * e;
                 }
             }
             for (int b = 0; b < 64; ++b) {
-                const double dt = t[b] - ti;
+                const double dt = L ? ti - t[b] : t[b] - ti;
                 hit[b] = static_cast<uint8_t>((dt > 0.0) & (dt * dt > dx2[b]));
             }
             uint64_t word = 0;
@@ -64,10 +65,10 @@ PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n,
             for (uint64_t b = 0; b < m; ++b) {
                 double s = 0.0;
                 for (int c = 1; c < d; ++c) {
-                    const double e = coords[c * n + j0 + b] - coords[c * n + i];
+                    const double e = L ? coords[c * n + i] - coords[c * n + j0 + b] : coords[c * n + j0 + b] - coords[c * n + i];
                     s += e * e;
                 }
-                const double dt = coords[j0 + b] - ti;
+                const double dt = L ? ti - coords[j0 + b] : coords[j0 + b] - ti;
                 word |= static_cast<uint64_t>((dt > 0.0) & (dt * dt > s)) << b;
             }
             row[w] = word;
@@ -75,39 +76,50 @@ PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n,
     }
 }
 
-template <int D>
-void minkowski_row(const double* __restrict coords, uint64_t n, uint64_t i, uint64_t* __restrict row, int dim) {
-    row_body<D>(coords, n, i, row, dim);
+template <int D, bool L>
+void minkowski_row(const double* __restrict coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1,
+                   uint64_t* __restrict row, int dim) {
+    row_body<D, L>(coords, n, i, j0, j1, row, dim);
 }
 
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
 // The same loops compiled for AVX2 (four doubles a lane), chosen at run time.
-template <int D>
+template <int D, bool L>
 __attribute__((target("avx2"))) void minkowski_row_avx2(const double* __restrict coords, uint64_t n, uint64_t i,
-                                                        uint64_t* __restrict row, int dim) {
-    row_body<D>(coords, n, i, row, dim);
+                                                        uint64_t j0, uint64_t j1, uint64_t* __restrict row, int dim) {
+    row_body<D, L>(coords, n, i, j0, j1, row, dim);
 }
 #define PYCAUSET_HAVE_AVX2_ROW 1
 #endif
 #undef PYCAUSET_FORCE_INLINE
 
-using RowKernel = void (*)(const double*, uint64_t, uint64_t, uint64_t*, int);
+using RowKernel = void (*)(const double*, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t*, int);
 
-template <int D>
+template <int D, bool L>
 RowKernel pick() {
 #ifdef PYCAUSET_HAVE_AVX2_ROW
-    if (cpu_detail::cpu_has_avx2()) return minkowski_row_avx2<D>;
+    if (cpu_detail::cpu_has_avx2()) return minkowski_row_avx2<D, L>;
 #endif
-    return minkowski_row<D>;
+    return minkowski_row<D, L>;
+}
+
+struct RowKernels {
+    RowKernel k2, k3, k4, kd;
+    RowKernel of(int dim) const { return dim == 2 ? k2 : dim == 3 ? k3 : dim == 4 ? k4 : kd; }
+};
+template <bool L>
+RowKernels pick_all() {
+    return {pick<2, L>(), pick<3, L>(), pick<4, L>(), pick<0, L>()};
 }
 
 }  // namespace
 
-void MinkowskiDiamond::causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const {
+void MinkowskiDiamond::row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                                uint64_t* bits) const {
     // The common dimensions get their own loops (the coordinate loop unrolled).
-    static const RowKernel k2 = pick<2>(), k3 = pick<3>(), k4 = pick<4>(), kd = pick<0>();
-    const RowKernel k = dim_ == 2 ? k2 : dim_ == 3 ? k3 : dim_ == 4 ? k4 : kd;
-    k(coords, n, i, row, dim_);
+    static const RowKernels earlier_k = pick_all<false>(), later_k = pick_all<true>();
+    if (j1 <= j0) return;
+    (later ? later_k : earlier_k).of(dim_)(coords, n, i, j0, j1, bits, dim_);
 }
 
 }  // namespace pycauset

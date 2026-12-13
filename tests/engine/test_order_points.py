@@ -1,0 +1,222 @@
+"""Embedded points, the order layer's points representation (src/order/EmbeddedPoints.cpp; M3, #10).
+
+Two parts (documentation/internals/Order Layer.md, "Spaces" and "Testing"):
+
+* The space conformance suite, for the Minkowski diamond in d = 2..5. The row test must equal the
+  pair test bit for bit, in both directions, on random pairs and on pairs near the light cone. The
+  time key must hold (u before v implies t_u < t_v). Sampling must be uniform in the diamond.
+* Route equality. Every family over embedded points must give exactly what it gives over the
+  stored bits of a sprinkle of the same points. That is the same integers and the same exactly
+  summed floats, with any thread count. The points route makes rows on demand and always takes
+  the row pass; the stored route takes the serial loop, byte tables or row pass by size. So this
+  also crosses the routes.
+"""
+from __future__ import annotations
+
+import math
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+native = pc._native
+
+
+def _space(d):
+    return native._MinkowskiDiamond(d)
+
+
+def _points(space, n, seed):
+    pts = native._make_coordinates(space, n, seed, list(range(n)))
+    return np.array(pts, dtype=np.float64).reshape(n, space.dimension())
+
+
+def _row_reference(space, pts, i, j0, j1, later):
+    """The pair test, one pair at a time, packed as the row test packs it."""
+    words = np.zeros((j1 - j0 + 63) // 64, dtype=np.uint64)
+    u = list(pts[i])
+    for k in range(j1 - j0):
+        v = list(pts[j0 + k])
+        if space.causality(v, u) if later else space.causality(u, v):
+            words[k // 64] |= np.uint64(1) << np.uint64(k % 64)
+    return words
+
+
+def _near_null(d, n, seed):
+    """Points near each other's light cones: pairs on, just inside and just outside the cone (one
+    ulp of the spatial step either way), ties in time, and a few far-apart points, sorted by time."""
+    rng = np.random.default_rng(seed)
+    out = []
+    while len(out) < n:
+        u = np.empty(d)
+        u[0] = rng.uniform(0.2, 0.4)
+        u[1:] = rng.uniform(-0.05, 0.05, d - 1)
+        dt = rng.uniform(1e-3, 0.2)
+        direction = rng.standard_normal(d - 1)
+        direction /= np.linalg.norm(direction)
+        for scale in (1.0, np.nextafter(1.0, 0.0), np.nextafter(1.0, 2.0)):
+            v = np.empty(d)
+            v[0] = u[0] + dt
+            v[1:] = u[1:] + direction * dt * scale
+            out += [u.copy(), v]
+        w = u.copy()
+        w[1:] += rng.uniform(-0.01, 0.01, d - 1)  # a tie in time
+        out.append(w)
+    pts = np.array(out[:n])
+    return pts[np.argsort(pts[:, 0], kind="stable")]
+
+
+# ---- the space conformance suite -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("d", [2, 3, 4, 5])
+@pytest.mark.parametrize("kind", ["sprinkled", "near_null"])
+def test_the_row_test_is_the_pair_test_bit_for_bit_in_both_directions(d, kind):
+    space = _space(d)
+    n = 300
+    pts = _points(space, n, 5) if kind == "sprinkled" else _near_null(d, n, 5)
+    rng = np.random.default_rng(d)
+    cases = [(0, 0, n), (n - 1, 0, n), (5, 6, n), (100, 37, 37), (100, 0, 1), (200, 0, 129)]
+    cases += [(int(i), int(min(a, b)), int(max(a, b))) for i, a, b in rng.integers(0, n, (40, 3))]
+    for i, j0, j1 in cases:
+        for later in (False, True):
+            got = native._row_test(space, pts, i, j0, j1, later)
+            want = _row_reference(space, pts, i, j0, j1, later)
+            np.testing.assert_array_equal(got, want, err_msg=f"{i} {j0} {j1} {later}")
+
+
+@pytest.mark.parametrize("d", [2, 3, 4, 5])
+def test_near_null_pairs_are_decided_both_ways(d):
+    # The suite's near-null points hold related and unrelated pairs at the cone's edge (|dx| / dt
+    # within 1e-12 of 1), else the test above would not be probing the edge.
+    space = _space(d)
+    pts = _near_null(d, 120, 7)
+    seen = set()
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            dt = pts[j][0] - pts[i][0]
+            if dt > 0 and abs(np.linalg.norm(pts[j][1:] - pts[i][1:]) / dt - 1) < 1e-12:
+                seen.add(space.causality(list(pts[i]), list(pts[j])))
+    assert seen == {True, False}
+
+
+@pytest.mark.parametrize("d", [2, 3, 4, 5])
+def test_the_time_key_holds(d):
+    # u before v implies t_u < t_v (so natural labelling is a sort by time, and only pairs i < j
+    # are tested), on sprinkled and near-null pairs.
+    space = _space(d)
+    for pts in (_points(space, 200, 2), _near_null(d, 200, 2)):
+        for i in range(0, len(pts), 7):
+            for j in range(len(pts)):
+                if space.causality(list(pts[i]), list(pts[j])):
+                    assert pts[i][0] < pts[j][0]
+
+
+@pytest.mark.parametrize("d", [2, 3, 4])
+def test_sampling_is_uniform_in_the_diamond(d):
+    # Fixed seed. Every point lies in the diamond; the time marginal of the diamond is
+    # proportional to min(t, 1 - t)^(d - 1), so E[t] = 1/2 and P(t < 1/2) = 1/2, and the spatial
+    # coordinates are symmetric. Bounds of 5 standard errors.
+    space = _space(d)
+    n = 20000
+    pts = _points(space, n, 11)
+    t, x = pts[:, 0], pts[:, 1:]
+    r = np.linalg.norm(x, axis=1)
+    assert np.all(r < np.minimum(t, 1 - t))
+    se = 0.5 / math.sqrt(n)
+    assert abs(np.mean(t < 0.5) - 0.5) < 5 * se
+    assert np.all(np.abs(np.mean(x, axis=0)) < 5 * np.std(x, axis=0) / math.sqrt(n))
+    # The radial law in d = 2: |x| < min(t, 1 - t), the density uniform in (t, x), so
+    # P(|x| < h) for the diamond is 1 - (1 - 2h)^2 at h <= 1/2.
+    if d == 2:
+        h = 0.2
+        assert abs(np.mean(r < h) - (1 - (1 - 2 * h) ** 2)) < 5 * se
+
+
+# ---- route equality: embedded points against stored bits ------------------------------------------
+
+
+def _both(d, n, seed):
+    space = _space(d)
+    pts = _points(space, n, seed)
+    return native._sprinkle(space, n, seed), native._EmbeddedPoints(space, pts)
+
+
+def _family_cases(n, rng):
+    x = rng.standard_normal((n, 16))
+    x[::5] *= 2.0**30  # a spread of magnitudes: double sums in different orders differ
+    yield "product", dict(x=x[:, 0])
+    yield "product", dict(x=x[:, 0], transposed=True)
+    yield "product", dict(x=x[:, :8], transposed=True)
+    yield "product", dict(x=x[:, :4], one_digit=True)
+    for w in (1, 4, 16):
+        yield "closure", dict(x=x[:, :w], sign=-1)
+        yield "closure", dict(x=x[:, :w], sign=1, one_digit=True)
+    yield "product_int", dict(x=rng.integers(-(2**40), 2**40, n))
+    yield "product_int", dict(x=rng.integers(-(2**40), 2**40, n), transposed=True)
+    yield "count_product", dict(x=rng.random(n) < 0.5)
+    yield "count_product", dict(x=rng.random(n) < 0.5, transposed=True)
+    yield "relation_count", {}
+    yield "chain_ranks", {}
+    yield "links", {}
+
+
+@pytest.mark.parametrize("d", [2, 4])
+@pytest.mark.parametrize("n", [0, 1, 2, 63, 64, 65, 700, 2500])
+def test_every_family_gives_the_same_values_on_points_and_on_stored_bits(d, n):
+    C, P = _both(d, n, 13)
+    assert len(P) == n
+    for fam, kw in _family_cases(n, np.random.default_rng(n)):
+        a = native._order_family(C, fam, **kw)
+        b = native._order_family(P, fam, **kw)
+        if isinstance(a, int):
+            assert a == b, fam
+        else:
+            np.testing.assert_array_equal(np.asarray(b), np.asarray(a), err_msg=f"{fam} {kw.keys()}")
+
+
+@pytest.mark.parametrize("threads", [1, 3, None])
+def test_the_points_route_does_not_depend_on_the_thread_count(threads):
+    C, P = _both(3, 1500, 4)
+    x = np.random.default_rng(4).standard_normal((1500, 8))
+    before = pc.get_num_threads()
+    try:
+        if threads:
+            pc.set_num_threads(threads)
+        for fam, kw in [("closure", dict(x=x, sign=-1)), ("chain_ranks", {}), ("relation_count", {}), ("links", {})]:
+            np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
+                                          np.asarray(native._order_family(C, fam, **kw)))
+    finally:
+        pc.set_num_threads(before)
+
+
+def test_a_wide_set_takes_the_row_pass_on_both_and_agrees():
+    # From 32768 columns the stored route's products take the row pass too (kRowPassCols): the two
+    # representations meet on the same route, with blocks of rows of different sizes.
+    C, P = _both(2, 33000, 6)
+    x = np.random.default_rng(6).standard_normal((33000, 4))
+    for kw in (dict(x=x, sign=-1), dict(x=x, sign=-1, one_digit=True)):
+        want = native._order_family(C, "closure", **kw)
+        np.testing.assert_array_equal(native._order_family(P, "closure", **kw), want)
+    assert native._order_family(P, "relation_count") == native._order_family(C, "relation_count")
+
+
+def test_the_pair_test_is_the_stored_bit():
+    C, P = _both(4, 200, 9)
+    for i in range(0, 200, 3):
+        for j in range(200):
+            assert P.pair(i, j) == (i < j and bool(C[i, j]))
+
+
+def test_points_out_of_time_order_are_refused():
+    space = _space(2)
+    pts = _points(space, 50, 1)[::-1].copy()
+    with pytest.raises(ValueError, match="natural labelling"):
+        native._EmbeddedPoints(space, pts)
+    bad = _points(space, 50, 1)
+    bad[10, 0] = np.nan
+    with pytest.raises(ValueError, match="natural labelling"):
+        native._EmbeddedPoints(space, bad)
+    with pytest.raises(ValueError, match="n x 2"):
+        native._EmbeddedPoints(space, np.zeros((5, 3)))

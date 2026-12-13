@@ -28,6 +28,7 @@ void bind_matrix_classes(py::module_& m);
 void bind_vector_classes(py::module_& m);
 void bind_math_ops(py::module_& m);
 void bind_causet_classes(py::module_& m);
+void bind_order(py::module_& m);
 
 // ---------------------------------------------------------------------------
 // One Python class per structure.

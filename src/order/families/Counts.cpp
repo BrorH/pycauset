@@ -51,7 +51,17 @@ inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64
 }  // namespace
 
 void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y) {
-    const BitRows& b = m.layout();  // first(i), nbits(i); the words: resident rows, or cursors
+    const BitRows* all = m.resident();
+    if (!all) {
+        // Rows made on demand (embedded points): the products family's row pass over x as 0 / 1
+        // integers, one pass over the rows in either direction (the bit-sliced counters below
+        // read each selected row once per block of output words). The same integers.
+        std::vector<int64_t> xi(nx);
+        for (uint64_t k = 0; k < nx; ++k) xi[k] = static_cast<int64_t>((x[k / 64] >> (k % 64)) & 1);
+        product_int<int64_t>(m, transposed, xi.data(), y);
+        return;
+    }
+    const BitRows& b = *all;  // every row in place
     const uint64_t xwords = (nx + 63) / 64;
     if (!transposed) {
         // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets
@@ -66,22 +76,13 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
         if (cpu_has_popcnt()) count = and_count_hw;
 #endif
-        auto one_row = [&](const uint64_t* words, uint64_t i) {
+        auto one_row = [&](uint64_t i) {
             const uint64_t f = b.first(i);
             const uint64_t* xs = b.triangle() ? shifted.data() + (f % 64) * xwords + f / 64 : x;
-            y[i] = count(words, xs, b.nbits(i));
+            y[i] = count(b.words(i), xs, b.nbits(i));
         };
-        if (const BitRows* all = m.resident()) {  // every row in place: a row per item
-            if (count_parallel(b)) ParallelFor(0, b.rows, [&](size_t i) { one_row(all->words(i), i); });
-            else for (uint64_t i = 0; i < b.rows; ++i) one_row(all->words(i), i);
-        } else {  // rows on demand: a cursor per range of rows
-            auto rows = [&](size_t i0, size_t i1) {
-                const std::unique_ptr<RowCursor> cur = m.cursor();
-                for (size_t i = i0; i < i1; ++i) one_row(cur->words(i), i);
-            };
-            if (count_parallel(b)) ParallelForRange(0, b.rows, rows, 64);
-            else rows(0, b.rows);
-        }
+        if (count_parallel(b)) ParallelFor(0, b.rows, one_row);
+        else for (uint64_t i = 0; i < b.rows; ++i) one_row(i);
         return;
     }
     // Output words [c0, c1) (columns 64 c0 ..): the selected rows' words that reach them added into
@@ -89,6 +90,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     // about two word operations), rows in order. Blocks of words are independent (parallel
     // without a merge).
     const uint64_t ny = b.cols, ywords = (ny + 63) / 64, rows = std::min<uint64_t>(b.rows, nx);
+    if (ywords == 0) return;  // no columns (an empty set): nothing to count
     const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
     std::vector<uint64_t> sel;  // the selected rows
     for (uint64_t i = 0; i < rows; ++i)
@@ -101,8 +103,6 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     auto one_block = [&](size_t blk) {
         const uint64_t c0 = blk * block, c1 = std::min(ywords, c0 + block), width = c1 - c0;
         if (width == 0) return;
-        const BitRows* all = m.resident();  // rows in place, else on demand through a cursor
-        const std::unique_ptr<RowCursor> cur = all ? nullptr : m.cursor();
         std::vector<uint64_t> p(planes * width, 0);  // plane k of word c at p[(c - c0) * planes + k]
         std::vector<uint64_t> ones(width, 0), twos(width, 0), fours(width, 0);
         auto ripple = [&](uint64_t c, uint64_t w, uint64_t k) {  // add w at level k
@@ -119,7 +119,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             const uint64_t nb = b.nbits(i), f = b.first(i), s = f % 64, rc = f / 64;
             if (c < rc) return 0;
             const uint64_t q = c - rc, nw = (nb + 63) / 64;
-            const uint64_t* r = all ? all->words(i) : cur->words(i);
+            const uint64_t* r = b.words(i);
             auto word = [&](uint64_t t) {
                 uint64_t w = r[t];
                 if (nb - t * 64 < 64) w &= (uint64_t{1} << (nb - t * 64)) - 1;

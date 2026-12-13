@@ -19,6 +19,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  C++ engine    structure classes        include/pycauset/{matrix,vector}
  (linked into  operation entries        src/math (structure rules, normaliser)
   _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
+               order layer              src/order: relations (stored bits, points) -> families
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
  ──────────────────────────────────────────────────────────────────────────────────
