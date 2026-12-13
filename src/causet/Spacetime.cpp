@@ -3,7 +3,9 @@
 
 #include "../compute/cpu/CpuKernelsCommon.hpp"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace pycauset {
@@ -120,6 +122,33 @@ void MinkowskiDiamond::row_test(const double* coords, uint64_t n, uint64_t i, ui
     static const RowKernels earlier_k = pick_all<false>(), later_k = pick_all<true>();
     if (j1 <= j0) return;
     (later ? later_k : earlier_k).of(dim_)(coords, n, i, j0, j1, bits, dim_);
+}
+
+// The chart's decisions are the pair test's (causality(): dt = fl(t_j - t_i), dx = fl(x_j - x_i),
+// related iff dt > 0 and fl(dt * dt) > fl(dx * dx)). With u = 2^-53 and every |t|, |x| <= M:
+// a_k = fl(t_k - x_k) is within 2uM of t_k - x_k, so a decision a_j > fl(a_i + delta) means
+// Du = Dt - Dx > delta - 6uM - (rounding of hi) >= 56uM (likewise Dv = Dt + Dx), so
+// Dt - |Dx| > 56uM. Then dt - |dx| > 56uM - u (|Dt| + |Dx|) >= 52uM > 2u |dx| (|dx| <= 2M(1+u)),
+// which puts fl(dt^2) > fl(dx^2) (each square within a relative u): related. The "not related"
+// decision is the mirror image (dt <= 0, or |dx| > dt (1 + 2u) and fl(dx^2) >= fl(dt^2)).
+// Underflow: a decided pair has Dt > 56uM; when M is so small that squares of that could leave
+// the normal range, delta is raised to 2^-450 (squares >= 2^-900: normal). Overflow: no chart
+// past M = 2^400.
+bool MinkowskiDiamond::dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const {
+    if (dim_ != 2) return false;
+    const double* t = coords;
+    const double* x = coords + n;
+    double m = 0.0;
+    for (uint64_t k = 0; k < n; ++k) {
+        if (!std::isfinite(t[k]) || !std::isfinite(x[k])) return false;  // (no chart: the pair test decides)
+        m = std::max({m, std::fabs(t[k]), std::fabs(x[k])});
+        a[k] = t[k] - x[k];
+        b[k] = t[k] + x[k];
+    }
+    // Squares of differences of up to 2M must stay finite (an overflow to inf would tie them).
+    if (m > std::ldexp(1.0, 400)) return false;
+    delta = std::max(64.0 * std::ldexp(m, -53), std::ldexp(1.0, -450));
+    return true;
 }
 
 }  // namespace pycauset

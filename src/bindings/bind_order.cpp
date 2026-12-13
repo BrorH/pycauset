@@ -59,16 +59,17 @@ Rel relation_of(const py::object& o) {
 
 void bind_order(py::module_& m) {
     py::class_<order::EmbeddedPoints, std::shared_ptr<order::EmbeddedPoints>>(m, "_EmbeddedPoints")
-        .def(py::init([](const std::shared_ptr<CausalSpacetime>& space, const F64& pts) {
+        .def(py::init([](const std::shared_ptr<CausalSpacetime>& space, const F64& pts, bool chart) {
                  if (!space) throw std::invalid_argument("space must not be None");
                  const uint64_t d = static_cast<uint64_t>(space->dimension());
                  return std::make_shared<order::EmbeddedPoints>(space, coordinate_major(pts, d),
-                                                                static_cast<uint64_t>(pts.shape(0)));
+                                                                static_cast<uint64_t>(pts.shape(0)), chart);
              }),
-             py::arg("space"), py::arg("points"),
+             py::arg("space"), py::arg("points"), py::arg("chart") = true,
              "Embedded points (the order layer's points representation): n points sorted by time, a row each.")
         .def("__len__", [](const order::EmbeddedPoints& p) { return p.rows(); })
-        .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"));
+        .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"))
+        .def_property_readonly("has_chart", [](const order::EmbeddedPoints& p) { return p.dominance() != nullptr; });
 
     // The row test of a space on n points (a row per point): point i against [j0, j1), as the
     // earlier point or the later one; the words, LSB first.

@@ -22,12 +22,15 @@ public:
     // n points, coordinate-major (coords[c * n + k]: coordinate c of point k; d = the space's
     // dimension), sorted by time: coordinate 0 never decreases (std::invalid_argument otherwise:
     // a pair i < j with t_j < t_i would be left out of the triangle).
-    EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std::vector<double> coords, uint64_t n);
+    // use_chart = false leaves out the space's dominance chart (the tests' second route).
+    EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std::vector<double> coords, uint64_t n,
+                   bool use_chart = true);
 
     bool pair(uint64_t i, uint64_t j) const override;  // i < j and the space's pair test
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
     // resident(): null (rows are made on demand).
+    const DominanceChart* dominance() const override { return chart_.get(); }
 
     const CausalSpacetime& space() const { return *space_; }
     const double* coords() const { return coords_.data(); }
@@ -36,6 +39,7 @@ private:
     std::shared_ptr<const CausalSpacetime> space_;
     std::vector<double> coords_;
     std::vector<uint64_t> offsets_;  // the triangle layout's row offsets in bytes
+    std::unique_ptr<DominanceChart> chart_;  // where the space has one
 };
 
 }  // namespace pycauset::order

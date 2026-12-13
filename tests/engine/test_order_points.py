@@ -220,3 +220,80 @@ def test_points_out_of_time_order_are_refused():
         native._EmbeddedPoints(space, bad)
     with pytest.raises(ValueError, match="n x 2"):
         native._EmbeddedPoints(space, np.zeros((5, 3)))
+
+
+# ---- the 2D dominance chart: exact shortcuts --------------------------------------------------------
+
+
+def _stored_from_pair_test(space, pts):
+    """Stored bits of arbitrary sorted points, made by the pair test one pair at a time."""
+    n = len(pts)
+    dense = np.zeros((n, n), dtype=bool)
+    for i in range(n):
+        for j in range(i + 1, n):
+            dense[i, j] = space.causality(list(pts[i]), list(pts[j]))
+    return pc.causal_matrix(dense)
+
+
+def _lattice(n, seed):
+    """Points on a coarse dyadic lattice: many pairs exactly on the light cone (t_j - t_i = |x_j - x_i|),
+    many ties in t, a and b, some points repeated."""
+    rng = np.random.default_rng(seed)
+    t = rng.integers(0, 16, n) / 16.0
+    x = rng.integers(-8, 9, n) / 16.0
+    pts = np.stack([t, x], axis=1)
+    return pts[np.argsort(pts[:, 0], kind="stable")]
+
+
+def _scaled(pts, s):
+    return pts * s
+
+
+@pytest.mark.parametrize(
+    "kind", ["near_null", "lattice", "tiny", "huge", "sprinkled_shifted"]
+)
+def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind):
+    # Points that put many pairs at the chart's margin: on the cone exactly (the lattice), within an
+    # ulp of it (near_null), at magnitudes where the margin is set by underflow (tiny) or close to
+    # the chart's limit (huge), and away from the origin (sprinkled points shifted by 10^6, where
+    # the margin is 64 ulps of 10^6). Every family with the chart equals the stored bits.
+    space = _space(2)
+    if kind == "near_null":
+        pts = _near_null(2, 300, 3)
+    elif kind == "lattice":
+        pts = _lattice(300, 3)
+    elif kind == "tiny":
+        pts = _scaled(_near_null(2, 200, 4), 2.0**-1000)
+    elif kind == "huge":
+        pts = _scaled(_near_null(2, 200, 5), 2.0**390)
+    else:
+        pts = _points(space, 300, 6) + np.array([1e6, -3e5])
+    P = native._EmbeddedPoints(space, pts)
+    assert P.has_chart
+    C = _stored_from_pair_test(space, pts)
+    n = len(pts)
+    for fam, kw in _family_cases(n, np.random.default_rng(1)):
+        if fam in ("chain_ranks", "links"):
+            continue  # no chart shortcut (the rows)
+        np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
+                                      np.asarray(native._order_family(C, fam, **kw)), err_msg=f"{kind} {fam}")
+
+
+def test_beyond_the_charts_range_there_is_no_chart():
+    space = _space(2)
+    pts = _scaled(_near_null(2, 50, 5), 2.0**420)
+    assert not native._EmbeddedPoints(space, pts).has_chart
+    assert not native._EmbeddedPoints(_space(3), _near_null(3, 50, 5)).has_chart
+
+
+@pytest.mark.parametrize("n", [1000, 20000])
+def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
+    space = _space(2)
+    pts = _points(space, n, 21)
+    P, R = native._EmbeddedPoints(space, pts), native._EmbeddedPoints(space, pts, chart=False)
+    x = np.random.default_rng(2).standard_normal((n, 8))
+    for fam, kw in [("product", dict(x=x[:, 0])), ("product", dict(x=x, transposed=True)),
+                    ("closure", dict(x=x, sign=-1, one_digit=True)), ("relation_count", {}),
+                    ("count_product", dict(x=x[:, 1] > 0, transposed=True))]:
+        np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
+                                      np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)

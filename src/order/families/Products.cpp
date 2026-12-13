@@ -19,6 +19,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Families.hpp"
+#include "Sweeps.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -489,10 +490,13 @@ constexpr uint64_t kRowPassCols = 32768;
 
 // The lanes product: up = M x (gather) and / or down = M^T x (scatter), x and the results n x w
 // int64 lanes, w one of kWidths. The route by size and density: exact sums, so only speed differs.
-// The serial loop and the byte tables visit rows in no particular order: they read a
+// A relation with a dominance chart takes its sweeps (Sweeps.cpp). The serial loop and the byte
+// tables visit rows in no particular order: they read a
 // representation that holds every row (resident(): stored bits), else the row pass serves.
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
+    if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
+        return dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr);
     if (const BitRows* b = rel.resident()) {
         if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
         if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {

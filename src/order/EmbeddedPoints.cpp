@@ -11,7 +11,8 @@
 
 namespace pycauset::order {
 
-EmbeddedPoints::EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std::vector<double> coords, uint64_t n)
+EmbeddedPoints::EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std::vector<double> coords, uint64_t n,
+                               bool use_chart)
     : space_(std::move(space)), coords_(std::move(coords)) {
     if (!space_) throw std::invalid_argument("embedded points: no space");
     const uint64_t d = static_cast<uint64_t>(space_->dimension());
@@ -32,6 +33,13 @@ EmbeddedPoints::EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std
     static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
     layout_.rows = layout_.cols = n;
     layout_.offsets = n ? offsets_.data() : &kNoRows;
+    auto chart = std::make_unique<DominanceChart>();
+    chart->a.resize(n);
+    chart->b.resize(n);
+    if (use_chart && space_->dominance_chart(coords_.data(), n, chart->a.data(), chart->b.data(), chart->delta)) {
+        chart->build();
+        chart_ = std::move(chart);
+    }
 }
 
 bool EmbeddedPoints::pair(uint64_t i, uint64_t j) const {
