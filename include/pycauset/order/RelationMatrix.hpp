@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/order/Relation.hpp"
@@ -84,6 +85,15 @@ bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_byte
 // of i's past (and i) related to every element of j's future (and j): |past(i)| (n - j) / 64 word
 // operations. Unrelating needs no element between them: O(n). Reads the relation (no bits built).
 std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool related);
+
+// The causal matrix of `moved`, a relation that differs from the one behind `before` (a causal
+// matrix: strict upper bool triangle, no view) only in the rows and columns of the elements
+// `changed` (a set's points after some of them moved, labels kept). While before's bits are not
+// built: relation_matrix(moved) (nothing is built). Otherwise a copy of before's bits with those
+// rows (moved's cursor) and columns (its pair test) made again: one copy of the bits and
+// O(|changed| n) tests, not a build. Read-only, as relation_matrix's.
+std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, std::shared_ptr<const Relation> moved,
+                                                     const std::vector<uint64_t>& changed);
 
 // The bytes r's bits take as stored bits.
 uint64_t bits_bytes(const Relation& r);

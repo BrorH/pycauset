@@ -83,7 +83,8 @@ For a set made from a matrix it is the set's source and can be written to ([Edit
 For a set made from a sprinkle (`st.sprinkle`, `pc.causet(n=...)`) or a random generator
 (`pc.synthetic.transitive_percolation`, ...) it is read-only (`c.C.writeable` is `False`):
 `c.C[0, 5] = False` raises `ValueError`, so the order is always the one the points or the seed
-make. Views (`c.C.T`, `2 * c.C`) and copies (`c.C.copy()`) are writable and write to their own
+make. A sprinkled set is edited by moving its points instead
+([Editing](#editing)). Views (`c.C.T`, `2 * c.C`) and copies (`c.C.copy()`) are writable and write to their own
 storage. For a set of stored points, `c.C` is computed from the points (see
 [Sets of stored points](#sets-of-stored-points)).
 
@@ -116,6 +117,30 @@ array([1, 3])
     until the matrix is an order again.
 *   Values computed on the matrix (cached sums, spectra) are dropped by the write, as for any
     matrix.
+
+A sprinkled set (`st.sprinkle`, `pc.causet(n=...)`, a loaded one) changes through its points, and
+its order follows them:
+
+```pycon
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(100, seed=1)
+>>> X = c.coordinates()
+>>> X[50, 1] = 0.0            # element 50 to the spatial centre, at the same time
+>>> X[:, 1] *= 0.5            # squeeze every point towards the centre
+>>> c.seed is None            # no longer the sprinkle of a seed
+True
+```
+
+*   A write (any NumPy index: `X[i] = (t, x)`, `X[i, 1] = v`, `X[mask] = rows`, `X[i] += d`) is
+    checked as a whole before anything changes, and refused with `ValueError` when a point
+    would leave the region or pass another element in time. Elements are labelled in time
+    order, so a moved point keeps its time between its neighbours'; a move past one would
+    relabel the set, which is not supported yet. Equal times are allowed.
+*   `c.C` becomes the causal matrix of the new points: a new matrix (one taken before keeps the
+    old order). If its bits were not built, nothing is built; if they were, only the moved
+    elements' rows and columns are made again, on a copy of the bits.
+*   The seed becomes `None`, and values computed on the old matrix are not reused.
+*   Write through the array in one index: `X[i][1] = v` raises, since `X[i]` is a copy and the
+    write would not reach the set.
 
 ### L
 
@@ -188,15 +213,31 @@ Validates that the order is a strict partial order (reflexive-free, antisymmetri
 ### coordinates
 
 ```py
-def coordinates(self, indices=None, force=False) -> np.ndarray
+def coordinates(self, indices=None) -> Coordinates | np.ndarray
 ```
 
-Returns the spacetime coordinates of the elements, `(n, d)`: a set of stored points returns a copy of them (no size limit); any other sprinkled set regenerates them from `(spacetime, seed)` (the sprinkle's RNG stream, the same points `st.sprinkle` stores), time-labelled like the matrix; with `indices`, those elements' rows, `(len(indices), d)` (`(0, d)` for none). Indices follow the element rules below (integers, negative from the end; `TypeError` for a float or a bool, `IndexError` out of range). Without `indices`, it raises `ValueError` above 100,000 elements unless `force=True`; with `indices` there is no limit.
+The elements' spacetime coordinates, rows in label (time) order, columns `(t, x, ...)`.
 
-A causal set built from a matrix ([`pc.causet(C)`](../../functions/pycauset.causet.md), `CausalSet(matrix=M)`, [`pc.synthetic`](../../functions/pycauset.synthetic.md)) without both a `spacetime` and a `seed` has no coordinates:
-there is no sprinkling to regenerate them from, so this raises `ValueError` (and so does
-`plot_embedding`; `plot_hasse` draws such a set in layers, and `plot_causal_matrix` works). So
-A loaded causal set keeps what it had when saved.
+Without `indices` it returns the set's coordinates as a live `Coordinates` array, `(n, d)`. The
+array reads like a NumPy array (`np.asarray(X)`, `X[i]`, `X[:, 0]`, `X.shape`, arithmetic, NumPy
+functions; each gives NumPy arrays and numbers) and always shows the current points. Writing to
+it moves points, and the order follows: see [Editing](#editing). `np.asarray(X)` of a set of
+stored points is the points themselves, read-only and not copied; `np.array(X)` or `X.copy()`
+is a copy of your own.
+
+With `indices` it returns a NumPy copy of those elements' rows, `(len(indices), d)` (`(0, d)`
+for none). Indices follow the element rules below (integers, negative from the end; `TypeError`
+for a float or a bool, `IndexError` out of range).
+
+A set of stored points (`st.sprinkle`, a loaded one) reads them. A set sprinkled by
+`pc.causet(n=..., spacetime=..., seed=...)` regenerates them from `(spacetime, seed)` (the
+sprinkle's random stream, the same points `st.sprinkle` stores), and stores them the first time
+it is written to.
+
+A causal set built from a matrix ([`pc.causet(C)`](../../functions/pycauset.causet.md), `CausalSet(matrix=M)`, [`pc.synthetic`](../../functions/pycauset.synthetic.md)) without both a `spacetime` and a `seed` has no coordinates: its
+order was given, not sprinkled, so `coordinates()` raises `ValueError` and points to `c.C`, which
+is how such a set is edited (so does `plot_embedding`; `plot_hasse` draws such a set in layers,
+and `plot_causal_matrix` works). A loaded causal set keeps what it had when saved.
 
 ### pauli_jordan
 

@@ -84,18 +84,8 @@ def test_subsets_titles_dimensions_warnings_and_random(c):
     assert random.random() == a
 
 
-def test_force_renders_everything_above_the_coordinate_guard(c, monkeypatch):
-    """C-3: force=True raised above 100,000 elements (the guard raised UserWarning)."""
-    seen = {}
-    real = CausalSet.coordinates
-
-    def coordinates(self, indices=None, force=False):
-        seen["force"] = force
-        return real(self, indices=indices, force=force)
-
-    monkeypatch.setattr(CausalSet, "coordinates", coordinates)
-    pc.plot_embedding(c, force=True)
-    assert seen["force"] is True
-    c._n = 200_000
-    with pytest.raises(ValueError):
-        real(c)  # the guard is a ValueError now
+def test_force_renders_every_element(c):
+    """C-3: force=True raised above 100,000 elements (a guard in coordinates(), since removed:
+    coordinates() is live and reads nothing until used)."""
+    fig = pc.plot_embedding(c, force=True)
+    assert fig is not None

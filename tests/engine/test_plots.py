@@ -32,21 +32,6 @@ class TestVisualization(unittest.TestCase):
         self.assertTrue(np.allclose(coords_sub[0], coords_all[0]))
         self.assertTrue(np.allclose(coords_sub[2], coords_all[99]))
 
-    def test_coordinates_safety(self):
-        # Create a small causet to avoid expensive sprinkling
-        c_huge = CausalSet(n=100, spacetime=spacetime.MinkowskiDiamond(2))
-        # Hack the size to simulate a large set
-        c_huge._n = 200000
-        
-        # Should warn if trying to get all
-        with self.assertRaises(ValueError):
-            c_huge.coordinates()
-            
-        # Should work with force=True
-        # We don't actually run this because make_coordinates might try to generate 200k points
-        # even if we hacked _n, passing the hacked _n to C++ might cause it to try to generate that many.
-        # So we just test the guard clause.
-        pass
 
     def test_plot_embedding_2d(self):
         # Should return a Figure object (or mock)

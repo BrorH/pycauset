@@ -74,7 +74,7 @@ even when you gave none and one was picked at random, so any set you made can be
 ### Coordinates
 
 [`c.coordinates()`](../docs/classes/spacetime/pycauset.CausalSet.md#coordinates) gives the
-positions of the events as an (n, d) NumPy array, time first, one row per event. Events are
+positions of the events as an (n, d) array, time first, one row per event. Events are
 numbered in time order, so row 0 is the earliest. Pass a list of event numbers for some of
 them:
 
@@ -87,6 +87,11 @@ array([[ 0.069,  0.062,  0.003,  0.002],
 Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]), or to compare a count from the order with the value the positions predict, as
 [[guides/Examples|Examples]] does for the volume of a region. A saved and reloaded set has them
 too.
+
+`c.coordinates()` with no list is live: it always shows the set's current points, and writing
+to it moves them, with the order following the new positions (`X = c.coordinates()`, then
+`X[5, 1] = 0.0`). A moved point keeps its place in time order, and the set loses its seed. The
+details are under [Editing](../docs/classes/spacetime/pycauset.CausalSet.md#editing).
 
 ## The causal matrix
 

@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include <bit>
+#include <complex>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -144,6 +146,41 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
         }
     }
     return {};
+}
+
+std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, std::shared_ptr<const Relation> moved,
+                                                     const std::vector<uint64_t>& changed) {
+    if (!moved) throw std::invalid_argument("moved_matrix: no relation");
+    const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&before);
+    if (!t || t->has_diagonal() || before.is_transposed() || before.is_subview() ||
+        before.get_scalar() != std::complex<double>(1.0, 0.0))
+        throw std::invalid_argument("moved_matrix: a causal matrix (strict upper bool triangle, no view)");
+    const uint64_t n = moved->rows();
+    if (before.rows() != n) throw std::invalid_argument("moved_matrix: the sizes differ");
+    for (const uint64_t m : changed)
+        if (m >= n) throw std::out_of_range("moved_matrix: element out of range");
+    if (pending_relation(before) || n < 2) return relation_matrix(std::move(moved));
+    const BitRows& L = moved->layout();
+    if (!L.triangle() || L.diag || L.rows != L.cols)
+        throw std::invalid_argument("moved_matrix: a strict upper triangle (natural labelling) only");
+    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
+    for (uint64_t k = 0; k < n; ++k)
+        if (out->get_row_offset(k) != L.offset(k) || t->get_row_offset(k) != L.offset(k))
+            throw std::logic_error("moved_matrix: the row layouts differ");
+    char* base = reinterpret_cast<char*>(out->data());
+    std::memcpy(base, t->data(), bits_bytes(*moved));
+    const auto cur = moved->cursor();
+    for (const uint64_t m : changed) {
+        if (m + 1 < n) std::memcpy(base + L.offset(m), cur->words(m), L.row_end(m) - L.offset(m));  // row m
+        for (uint64_t k = 0; k < m; ++k) {  // column m: bit m - k - 1 of row k
+            const uint64_t b = m - k - 1;
+            uint64_t& w = reinterpret_cast<uint64_t*>(base + L.offset(k))[b / 64];
+            const uint64_t bit = uint64_t{1} << (b % 64);
+            w = moved->pair(k, m) ? (w | bit) : (w & ~bit);
+        }
+    }
+    out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);
+    return out;
 }
 
 bool build_planned(const MatrixBase& m) {

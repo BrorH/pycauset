@@ -49,7 +49,7 @@ def test_causal_matrix_is_a_strict_partial_order(order):
 
 def test_causal_matrix_matches_the_coordinates(order):
     d, n, cs, Cb = order
-    pts = np.asarray(cs.coordinates(force=True))
+    pts = np.asarray(cs.coordinates())
     assert pts.shape == (n, d)
     ref = np.zeros((n, n), dtype=bool)
     for i0 in range(0, n, 512):
@@ -118,7 +118,7 @@ def test_save_and_load(order, tmp_path):
     cs.save(str(path))
     back = pc.CausalSet.load(str(path))
     assert np.array_equal(to_np(back.C).astype(bool), Cb)
-    assert np.array_equal(np.asarray(back.coordinates(force=True)), np.asarray(cs.coordinates(force=True)))
+    assert np.array_equal(np.asarray(back.coordinates()), np.asarray(cs.coordinates()))
 
 
 # --- Pauli-Jordan ---------------------------------------------------------------------------
