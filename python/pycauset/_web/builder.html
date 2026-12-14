@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Causal set builder · PyCauset</title>
+<meta name="claude:search" content="An interactive causal set builder: click to place points, drag to move them and right-drag to draw causal relations, or let the light cones of 2D Minkowski space decide the order. It shows the Hasse diagram, a longest chain, layers, pasts, futures and intervals, the counts and the causal matrix to copy. A plain technical drawing tool, like a poset or Hasse diagram editor.">
 <!--
   The causal set builder (issue #20): draw a small causal set, see its order, copy its matrix.
   One static page, no dependencies: the same file is served by pc.draw() (with a session that
@@ -15,15 +16,22 @@
     --page: #f3f3f1; --paper: #ffffff; --ink: #1c1c1c; --soft: #5f5f5f; --faint: #8b8b8b;
     --rule: #dcdcd8; --grid: #ececea; --hover: #f0f0ee;
     --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3;
-    --warn: #8a3a12; --warnbg: #fbf1ea;
+    --warn: #8a3a12; --warnbg: #fbf1ea; color-scheme: light;
   }
+  /* Dark: the system's choice, unless the page's host sets data-theme. */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme=light]) {
       --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
       --rule: #333331; --grid: #262625; --hover: #242423;
       --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
-      --warn: #f0b48c; --warnbg: #2a1f18;
+      --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
     }
+  }
+  :root[data-theme=dark] {
+    --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
+    --rule: #333331; --grid: #262625; --hover: #242423;
+    --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
+    --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -195,7 +203,7 @@
   // A point's name is its label. Without "keep labels" the names follow the natural labelling
   // after every edit; with it they stay put (new points take the next name).
   const SESSION = window.PYCAUSET_SESSION || null;
-  const STORE = "pycauset-builder-v2", OPTS = "pycauset-builder-options";
+  const STORE = "pycauset-builder-v1", OPTS = "pycauset-builder-options";
   let S = { mode: "rel", points: [], edges: [], next: 0 };  // points {id, x, t, name}; edges [idA, idB]: A < B
   let tool = "add";
   let selected = [];       // point ids (one: past and future; two: the interval)
@@ -754,6 +762,9 @@
     }
   });
   window.addEventListener("resize", render);
+  // The drawing takes its colours when drawn: draw again when the theme changes.
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 
   // ---- loading sets --------------------------------------------------------------------------
   // A relation given as a 0 / 1 matrix (any labelling: its labels are the points' names), drawn
