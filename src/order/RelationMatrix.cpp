@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -19,10 +20,26 @@ namespace pycauset::order {
 
 namespace {
 std::atomic<BuildNotice> g_notice{nullptr};
+std::atomic<Route> g_route{Route::Auto};
 thread_local int t_planned = 0;  // open PlannedBuild scopes on this thread
+
+// A relation without its dominance chart (Route::PointsRows): every family takes its rows route.
+class WithoutChart final : public Relation {
+public:
+    explicit WithoutChart(std::shared_ptr<const Relation> r) : r_(std::move(r)) { layout_ = r_->layout(); }
+    bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
+    std::unique_ptr<RowPass> pass() const override { return r_->pass(); }
+    std::unique_ptr<RowCursor> cursor() const override { return r_->cursor(); }
+    const BitRows* resident() const override { return r_->resident(); }
+
+private:
+    std::shared_ptr<const Relation> r_;
+};
 }  // namespace
 
 void set_build_notice(BuildNotice notice) { g_notice.store(notice, std::memory_order_release); }
+void set_route(Route r) { g_route.store(r, std::memory_order_relaxed); }
+Route route() { return g_route.load(std::memory_order_relaxed); }
 
 PlannedBuild::PlannedBuild() { ++t_planned; }
 PlannedBuild::~PlannedBuild() { --t_planned; }
@@ -33,6 +50,7 @@ uint64_t bits_bytes(const Relation& r) {
 }
 
 void RelationRecipe::before_realize() const {
+    debug_trace::log_only(t_planned > 0 ? "order.build: bits, planned" : "order.build: bits, on read");
     if (t_planned > 0 || noticed_.load(std::memory_order_acquire)) return;
     if (const BuildNotice notice = g_notice.load(std::memory_order_acquire))
         notice(relation->rows(), bits_bytes(*relation));  // may throw: no build, noticed again next time
@@ -69,7 +87,21 @@ std::shared_ptr<const Relation> pending_relation(const MatrixBase& m) {
 }
 
 std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
-    if (auto r = pending_relation(m)) return r;
+    if (auto r = pending_relation(m)) {
+        switch (route()) {
+            case Route::Bits:
+                debug_trace::log_only("order.route: bits (forced)");
+                build_planned(m);
+                break;  // the stored bits, below
+            case Route::PointsRows:
+                debug_trace::log_only("order.route: points, rows (forced)");
+                return r->dominance() ? std::make_shared<const WithoutChart>(std::move(r)) : r;
+            default:
+                debug_trace::log_only(r->dominance() ? "order.route: points, dominance chart"
+                                                     : "order.route: points, rows");
+                return r;
+        }
+    }
     auto s = StoredBits::of(m);
     if (!s) return nullptr;
     return std::make_shared<const StoredBits>(std::move(*s));
@@ -193,7 +225,10 @@ bool build_planned(const MatrixBase& m) {
 
 bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes) {
     const auto r = pending_relation(m);
-    if (!r || r->resident() || r->dominance() || passes < kPaysFromPasses || bits_bytes(*r) > budget_bytes) return false;
+    if (!r || route() != Route::Auto || r->resident() || r->dominance() || passes < kPaysFromPasses ||
+        bits_bytes(*r) > budget_bytes)
+        return false;
+    debug_trace::log_only("order.plan: build the bits (rows from points, no chart, 4 or more passes)");
     return build_planned(m);
 }
 

@@ -285,6 +285,7 @@ say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] expl
 | [[docs/functions/pycauset.set_io_trace.md|set_io_trace]] | Record what each call read and wrote. |
 | [[docs/functions/pycauset.last_io_trace.md|last_io_trace]] | The record of the last traced call. |
 | [[docs/functions/pycauset.clear_io_traces.md|clear_io_traces]] | Forget the records. |
+| [[docs/functions/pycauset.set_order_route.md|set_order_route]] | Force how sets of stored points are read (points, rows, bits), for tests and benchmarks. |
 | [[docs/functions/pycauset.set_bool_print.md|set_bool_print]], [[docs/functions/pycauset.get_bool_print.md|get_bool_print]] | Print bool matrices as 1 / 0 or as a grid of blocks. |
 
 ## Causal sets

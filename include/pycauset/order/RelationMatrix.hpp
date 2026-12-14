@@ -48,8 +48,22 @@ std::shared_ptr<const Relation> pending_relation(const MatrixBase& m);
 
 // The relation that answers for m's storage: pending_relation(m), or the stored bits of a
 // DenseMatrix<bool> / TriangularMatrix<bool> (StoredBits::of); null for any other class.
-// Never builds bits.
+// Never builds bits, unless route() is Bits (then a pending relation's bits are built, as
+// planned, and read); route() PointsRows answers without the dominance chart.
 std::shared_ptr<const Relation> relation_of(const MatrixBase& m);
+
+// The route for a relation without stored bits (Order Layer.md, principle 6: decisions are
+// visible and can be overridden). Auto: the planner's rules (build_for_passes and the readers
+// that need bits). Points: never build the bits by choice (build_for_passes declines; a reader
+// with no route over points still builds them, announced). PointsRows: as Points, without the
+// space's dominance chart (rows made from the points). Bits: build the bits (planned, no notice)
+// the first time the order layer reads the relation, and read them. Process-wide (a test and
+// benchmark switch, as the IO trace). Each decision is written to the kernel log
+// (debug_trace::log_only): "order.route: ..." where relation_of answers for pending bits,
+// "order.plan: ..." where build_for_passes builds, "order.build: ..." where bits are built.
+enum class Route { Auto, Bits, Points, PointsRows };
+void set_route(Route r);
+Route route();
 
 // The build notice: called on the thread that first touches a relation matrix's storage, before
 // the bits are built (bits_bytes: their size), unless a PlannedBuild is open on that thread.

@@ -242,6 +242,28 @@ void bind_order(py::module_& m) {
         },
         py::arg("matrix"));
 
+    // The order layer's route (RelationMatrix.hpp, Route): "auto", "bits", "points", "points-rows";
+    // returns the previous one.
+    m.def(
+        "_set_order_route",
+        [](const std::string& name) {
+            static const std::pair<const char*, order::Route> names[] = {{"auto", order::Route::Auto},
+                                                                         {"bits", order::Route::Bits},
+                                                                         {"points", order::Route::Points},
+                                                                         {"points-rows", order::Route::PointsRows}};
+            const order::Route prev = order::route();
+            const char* prev_name = "auto";
+            for (const auto& [k, v] : names)
+                if (v == prev) prev_name = k;
+            for (const auto& [k, v] : names)
+                if (name == k) {
+                    order::set_route(v);
+                    return std::string(prev_name);
+                }
+            throw std::invalid_argument("order route: \"auto\", \"bits\", \"points\" or \"points-rows\", got \"" + name + "\"");
+        },
+        py::arg("route"));
+
     m.def(
         "_set_build_notice_bytes",
         [](uint64_t bytes) { return g_notice_bytes.exchange(bytes); }, py::arg("bytes"),
