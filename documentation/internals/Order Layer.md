@@ -273,8 +273,17 @@ reads the storage, before the build; a thread of the pool, which cannot warn, qu
 calling thread gives it when its operation ends (it can no longer stop that build).
 `save(..., keep_matrix=True)` requires the bits (built as planned).
 
-*Not built yet:* forcing a route for tests and benchmarks; reading back the last plan; costs from
-a cell route's sample; the disk budget (bits built out of core).
+**Forcing and reading back (M4, #11).** `pc.set_order_route` (`order::Route`, process-wide)
+forces a route: `"points"` never builds the bits by choice, `"points-rows"` does the same and also
+hides the dominance chart, `"bits"` builds them (planned) the first time the order layer reads the
+relation, and `"auto"` gives the choice back. The switch acts only where the route is decided
+(`relation_of`, `build_for_passes`), so no family knows it exists. Each decision is a kernel-log
+entry, read by `pc.last_io_trace()["kernels"]`: `order.route: ...` where a call read the points,
+`order.plan: ...` where the planner built, and `order.build: bits, planned` or `order.build: bits,
+on read`. Stored bits log nothing. Every route gives the same values, bit for bit
+(`tests/engine/test_order_routes.py`).
+
+*Not built yet:* costs from a cell route's sample; the disk budget (bits built out of core).
 
 ## Derived values
 
@@ -333,7 +342,7 @@ Built parts and their files; planned parts in italics. This table changes with t
 | the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
 | test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_row_test`) |
 | the causal matrix of a relation (pending storage), `relation_of`, the planner's first rules, the build notice | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` (M4, #11); the notice and the end-of-operation hook in `src/bindings/bind_order.cpp`, `core/LongRun.hpp` |
-| *the rest of the planner (forced routes, the last plan)* | *`src/order/RelationMatrix.cpp`* |
+| forced routes (`Route`), the decisions in the kernel log | `src/order/RelationMatrix.cpp`; `pc.set_order_route` in `_internal/api/settings.py` |
 | Python: `st.sprinkle`, sets of stored points, save / load | `spacetime.py`, `causet.py`, `_internal/persistence.py` (M4) |
 | tests | `tests/engine/test_order_points.py` (the conformance suite, route equality), `tests/engine/test_points_causet.py` (sets of stored points against the stored-bits sprinkle; M4); the families through the public calls in `tests/engine` |
 
@@ -396,8 +405,8 @@ layer, and the table of cases is a sum, not a product:
 - A space fails conformance near the light cone: the row test rounds differently from the pair
   test. Write both with the same operations in the same order (`-ffp-contract=off` is already the
   build's setting).
-- A call is slower than expected: read the last plan, then force the other routes to see their
-  real times; a wrong estimate costs speed, never correctness.
+- A call is slower than expected: read its route in the IO trace, then force the other routes
+  (`pc.set_order_route`) to see their real times; a wrong estimate costs speed, never correctness.
 
 ## See also
 
