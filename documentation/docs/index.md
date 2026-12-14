@@ -320,6 +320,7 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 | :-- | :-- |
 | [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into. |
 | [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|spacetime.MinkowskiDiamond]] | The causal diamond in `d`-dimensional Minkowski space. |
+| [[docs/classes/spacetime/pycauset.spacetime.KOrder.md|spacetime.KOrder]] | The unit cube under the dominance order: random k-orders. |
 
 ## Synthetic orders
 

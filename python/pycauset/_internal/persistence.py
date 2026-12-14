@@ -631,7 +631,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
         if causet_obj is not None:
             meta["object_type"] = "CausalSet"
             meta["n"] = int(causet_obj.n)
-            meta["spacetime"] = {"type": "MinkowskiDiamond", "args": {"dimension": causet_obj.spacetime.dimension()}}
+            meta["spacetime"] = {"type": type(causet_obj.spacetime).__name__,
+                                 "args": {"dimension": causet_obj.spacetime.dimension()}}
             meta["seed"] = int(causet_obj._seed)
             meta["embedded"] = bool(causet_obj._embedded)
             # A random synthetic order keeps its generator's seed without coordinates.
@@ -965,12 +966,12 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
     "points"), or both (representation "points+bits": the points a section)."""
     import numpy as np
 
-    from ..spacetime import MinkowskiDiamond
+    from ..spacetime import _SPACES
 
     st = metadata.get("spacetime", {})
-    if st.get("type") != "MinkowskiDiamond":
+    if st.get("type") not in _SPACES:
         raise ValueError(f"unsupported spacetime in file: {st.get('type')!r}")
-    spacetime = MinkowskiDiamond(int(st["args"]["dimension"]))
+    spacetime = _SPACES[st["type"]](int(st["args"]["dimension"]))
     representation = metadata.get("representation")
     if representation in ("points", "points+bits"):
         if representation == "points":

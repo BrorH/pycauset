@@ -115,4 +115,35 @@ private:
     int dim_;
 };
 
+// The dominance order on the unit cube [0, 1)^k (k >= 1): u precedes v when every coordinate of
+// v is larger. A sprinkle of n points is a random k-order (the intersection of k random linear
+// orders); k = 2 the random 2-orders, k = 1 a chain. Volume 1, sampling uniform in the cube.
+// Comparisons only, so every test is exact: the row test and the chart (k = 2: a, b the two
+// coordinates, delta = 0; equal coordinates go to the pair test) agree with causality() trivially.
+class DominanceCube : public CausalSpacetime {
+public:
+    explicit DominanceCube(int k) : k_(k) {
+        if (k < 1) throw std::invalid_argument("DominanceCube: k must be >= 1");
+    }
+    int dimension() const override { return k_; }
+    double volume() const override { return 1.0; }
+    std::vector<double> generate_point(std::mt19937_64& rng) const override {
+        std::uniform_real_distribution<double> u(0.0, 1.0);
+        std::vector<double> p(k_);
+        for (int c = 0; c < k_; ++c) p[c] = u(rng);
+        return p;
+    }
+    bool causality(const std::vector<double>& u, const std::vector<double>& v) const override {
+        for (int c = 0; c < k_; ++c)
+            if (!(v[c] > u[c])) return false;
+        return true;
+    }
+    void row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                  uint64_t* bits) const override;
+    bool dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const override;
+
+private:
+    int k_;
+};
+
 }  // namespace pycauset

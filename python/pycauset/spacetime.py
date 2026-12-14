@@ -1,9 +1,10 @@
-"""Spacetimes to sprinkle causal sets into.
+"""Spacetimes (and other spaces) to sprinkle causal sets into.
 
-R1 offers the Minkowski causal diamond in any dimension; the rest of the spacetime library
-(cylinders, boxes, de Sitter, FLRW, Schwarzschild, custom spacetimes) is parked in
-`experimental/physics`. Sampling and causality are one native implementation
-(`include/pycauset/causet/Spacetime.hpp`); this class only describes it.
+`MinkowskiDiamond(d)`, the Minkowski causal diamond in any dimension, and `KOrder(k)`, the unit
+cube under the dominance order (its sprinkles are random k-orders). The rest of the spacetime
+library (cylinders, de Sitter, FLRW, ...) is parked in `experimental/physics` while it is ported
+(issue #14). Sampling and causality are one native implementation each
+(`include/pycauset/causet/Spacetime.hpp`); these classes only describe them.
 """
 from __future__ import annotations
 
@@ -16,7 +17,65 @@ import numpy as np
 _native = import_module("._pycauset", package=__package__)
 
 
-class MinkowskiDiamond:
+_SPACES: dict = {}  # a saved set's space by its class name (persistence)
+
+
+class _Space:
+    """What every space shares: a native implementation (`_native`), its arguments (`_args`,
+    for equality, pickling and files), sprinkling and the pair test."""
+
+    _native = None
+
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        _SPACES[cls.__name__] = cls
+
+    def _args(self) -> tuple:
+        return (self.dimension(),)
+
+    def dimension(self) -> int:
+        return self._native.dimension()
+
+    # Equal when the same region (a loaded set's `spacetime` equals the original's), not by identity.
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._args() == other._args()
+
+    def __hash__(self) -> int:
+        return hash((type(self).__name__,) + self._args())
+
+    def volume(self) -> float:
+        return self._native.volume()
+
+    def sprinkle(self, n: int, seed: int | str | None = None):
+        from .causet import CausalSet
+
+        return CausalSet._sprinkled(self, n, seed)
+
+    def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
+        """True when point `u` precedes point `v`. Both are points of the region: `dimension()`
+        coordinates each; ValueError otherwise."""
+        pu, pv = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
+        if pu.ndim != 1 or pv.ndim != 1:  # 2-D input is refused here, not by NumPy's scalar conversion
+            raise ValueError(f"is_causal: a point is a sequence of coordinates (1-D), got {pu.ndim}-D and {pv.ndim}-D")
+        pu, pv = pu.tolist(), pv.tolist()
+        d = self.dimension()
+        if len(pu) != d or len(pv) != d:  # 2-vectors in a 3D diamond were compared
+            raise ValueError(
+                f"is_causal: points of this {d}-dimensional region have {d} coordinates, "
+                f"got {len(pu)} and {len(pv)}")
+        return bool(self._native.causality(pu, pv))
+
+    def _native_spacetime(self):
+        return self._native
+
+    def __reduce__(self):
+        # Pickling (a CausalSet holds its spacetime): rebuilt from its arguments.
+        return (type(self), self._args())
+
+
+class MinkowskiDiamond(_Space):
     """The causal diamond between (t, x) = (0, 0) and (1, 0) in d-dimensional Minkowski space
     (c = 1): the points with |x| < min(t, 1 - t). Coordinates are (t, x_1, ..., x_{d-1}).
 
@@ -32,18 +91,6 @@ class MinkowskiDiamond:
         if dimension >= 2**31:  # past the engine's int: not pybind11's signature dump
             raise ValueError(f"MinkowskiDiamond: dimension {dimension} is too large")
         self._native = _native._MinkowskiDiamond(dimension)
-
-    def dimension(self) -> int:
-        return self._native.dimension()
-
-    # Equal when the same region (a loaded set's `spacetime` equals the original's), not by identity.
-    def __eq__(self, other: object) -> bool:
-        if type(other) is not type(self):
-            return NotImplemented
-        return self.dimension() == other.dimension()
-
-    def __hash__(self) -> int:
-        return hash((type(self).__name__, self.dimension()))
 
     def volume(self) -> float:
         """Spacetime volume of the diamond (1/2 in d = 2)."""
@@ -72,20 +119,6 @@ class MinkowskiDiamond:
 
         return CausalSet._sprinkled(self, n, seed)
 
-    def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
-        """True when point `u` is in the causal past of point `v`. Both are points of the region:
-        `dimension()` coordinates each (t first); ValueError otherwise."""
-        pu, pv = np.asarray(u, dtype=float), np.asarray(v, dtype=float)
-        if pu.ndim != 1 or pv.ndim != 1:  # 2-D input is refused here, not by NumPy's scalar conversion
-            raise ValueError(f"is_causal: a point is a sequence of coordinates (1-D), got {pu.ndim}-D and {pv.ndim}-D")
-        pu, pv = pu.tolist(), pv.tolist()
-        d = self.dimension()
-        if len(pu) != d or len(pv) != d:  # 2-vectors in a 3D diamond were compared
-            raise ValueError(
-                f"is_causal: points of this {d}-dimensional region have {d} coordinates, "
-                f"got {len(pu)} and {len(pv)}")
-        return bool(self._native.causality(pu, pv))
-
     def _inside(self, points) -> np.ndarray:
         """Whether each row of `points` (k x d) lies inside the diamond: |x| < min(t, 1 - t)."""
         t, x = points[:, 0], points[:, 1:]
@@ -112,17 +145,57 @@ class MinkowskiDiamond:
     def display_axes(self):
         return ["t", "x", "y", "z"][: self.dimension()] if self.dimension() <= 4 else None
 
-    def _native_spacetime(self):
-        return self._native
-
-    def __reduce__(self):
-        # Pickling (a CausalSet holds its spacetime): rebuilt from the dimension.
-        return (type(self), (self.dimension(),))
-
     def __repr__(self) -> str:
         return f"MinkowskiDiamond(dimension={self.dimension()})"
 
 
+class KOrder(_Space):
+    """The unit cube [0, 1)^k under the dominance order: `u` precedes `v` when every coordinate
+    of `v` is larger than `u`'s. A sprinkle is a random k-order (the intersection of k random
+    linear orders): `KOrder(2).sprinkle(n)` the random 2-orders (2D Minkowski in light-cone
+    coordinates, without the diamond's shape), `KOrder(1)` a chain. Volume 1; labels in order of
+    the first coordinate.
+
+    Comparisons only, so the order is exact: no rounding near a light cone. In 2D the points
+    answer products, sums and ranks through the same dominance sweeps as the 2D diamond.
+    """
+
+    def __init__(self, k: int = 2):
+        from ._internal.coercion import as_count
+
+        k = as_count(k, "KOrder: k")
+        if k < 1:
+            raise ValueError(f"KOrder: k must be at least 1, got {k}")
+        if k >= 2**31:
+            raise ValueError(f"KOrder: k {k} is too large")
+        self._native = _native._DominanceCube(k)
+
+    def volume(self) -> float:
+        """1 (the unit cube)."""
+        return 1.0
+
+    def _inside(self, points) -> np.ndarray:
+        """Whether each row of `points` lies in the cube [0, 1)^k."""
+        return np.all((points >= 0.0) & (points < 1.0), axis=1)
+
+    def boundary(self):
+        """The square (k = 2) or the cube's edges (k = 3); none above."""
+        k = self.dimension()
+        if k == 2:
+            return [np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]])]
+        if k == 3:
+            c = np.array([[a, b, d] for a in (0.0, 1.0) for b in (0.0, 1.0) for d in (0.0, 1.0)])
+            return [np.array([c[i], c[j]]) for i in range(8) for j in range(i + 1, 8)
+                    if np.sum(c[i] != c[j]) == 1]
+        return []
+
+    def display_axes(self):
+        return [f"x{c}" for c in range(self.dimension())] if self.dimension() <= 4 else None
+
+    def __repr__(self) -> str:
+        return f"KOrder(k={self.dimension()})"
+
+
 def __dir__():
     # The public names only (the module's imports cluttered tab completion: math, np, operator, ...).
-    return ["MinkowskiDiamond"]
+    return ["KOrder", "MinkowskiDiamond"]

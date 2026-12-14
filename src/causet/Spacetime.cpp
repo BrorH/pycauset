@@ -151,4 +151,43 @@ bool MinkowskiDiamond::dominance_chart(const double* coords, uint64_t n, double*
     return true;
 }
 
+// The dominance cube: v[c] > u[c] for every c, 64 points a word (bytes ANDed over the
+// coordinates, packed as in row_body). Comparisons only: exact, the same bits as causality().
+void DominanceCube::row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                             uint64_t* bits) const {
+    if (j1 <= j0) return;
+    const uint64_t len = j1 - j0;
+    for (uint64_t w = 0, k0 = 0; k0 < len; ++w, k0 += 64) {
+        const uint64_t jb = j0 + k0, m = std::min<uint64_t>(64, len - k0);
+        alignas(8) uint8_t hit[64];
+        for (uint64_t b = 0; b < 64; ++b) hit[b] = b < m ? 1 : 0;
+        for (int c = 0; c < k_; ++c) {
+            const double* __restrict x = coords + static_cast<uint64_t>(c) * n + jb;
+            const double xi = coords[static_cast<uint64_t>(c) * n + i];
+            if (later)
+                for (uint64_t b = 0; b < m; ++b) hit[b] &= static_cast<uint8_t>(xi > x[b]);
+            else
+                for (uint64_t b = 0; b < m; ++b) hit[b] &= static_cast<uint8_t>(x[b] > xi);
+        }
+        uint64_t word = 0;
+        for (int k = 0; k < 8; ++k) {
+            uint64_t v;
+            std::memcpy(&v, hit + 8 * k, 8);
+            word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
+        }
+        bits[w] = word;
+    }
+}
+
+bool DominanceCube::dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const {
+    if (k_ != 2) return false;
+    for (uint64_t k = 0; k < n; ++k) {
+        if (!std::isfinite(coords[k]) || !std::isfinite(coords[n + k])) return false;
+        a[k] = coords[k];
+        b[k] = coords[n + k];
+    }
+    delta = 0.0;  // the chart's comparisons are the pair test's own
+    return true;
+}
+
 }  // namespace pycauset

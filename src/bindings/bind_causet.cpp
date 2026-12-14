@@ -49,6 +49,13 @@ void bind_causet_classes(py::module_& m) {
         .def("causality", &MinkowskiDiamond::causality, py::arg("u"), py::arg("v"),
              "True when u is in the causal past of v.");
 
+    py::class_<DominanceCube, CausalSpacetime, std::shared_ptr<DominanceCube>>(m, "_DominanceCube")
+        .def(py::init<int>(), py::arg("k"))
+        .def("dimension", &DominanceCube::dimension)
+        .def("volume", &DominanceCube::volume)
+        .def("causality", &DominanceCube::causality, py::arg("u"), py::arg("v"),
+             "True when every coordinate of v is larger than u's.");
+
     m.def(
         "_sprinkle",
         [](const std::shared_ptr<CausalSpacetime>& spacetime, uint64_t n, uint64_t seed) {
