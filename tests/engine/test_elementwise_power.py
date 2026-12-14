@@ -38,6 +38,21 @@ def _exact(a, s, reflected):
     return [int(v) for v in np.ravel(s**o if reflected else o**s)]
 
 
+def _condition(a, s, reflected, ref):
+    """1, or for a complex power past NumPy's integer loop, 1 + |e log z|: exp(e log z) carries
+    the rounding of e log z relative to its size, and NumPy's own value differs between platforms
+    by as much (glibc's cpow, NumPy's fallback, single precision on Linux)."""
+    if ref.dtype.kind != "c":
+        return 1.0
+    e, z = (a, complex(s)) if reflected else (complex(s), a)
+    e = np.asarray(e, np.complex128)
+    if not reflected and e.imag == 0 and e.real == np.trunc(e.real) and abs(e.real) < 100:
+        return 1.0  # repeated products, as NumPy
+    with np.errstate(all="ignore"):
+        k = 1.0 + np.abs(e * np.log(np.asarray(z, np.complex128)))
+    return np.where(np.isfinite(k), k, 1.0)
+
+
 @pytest.mark.parametrize(("s", "reflected"), list(_cases()), ids=lambda v: repr(v))
 def test_power_matches_numpy_in_every_cell(s, reflected):
     failures = []
@@ -95,16 +110,7 @@ def test_power_matches_numpy_in_every_cell(s, reflected):
                         warnings.simplefilter("ignore")
                         t = a.astype(target)
                         ref = np.power(target.type(s), t) if reflected else np.power(t, target.type(s))
-                ok = _ulp_close(g, ref, half)
-                if not ok and ref.dtype == np.complex64:
-                    # complex64 powers are computed in complex128 (one rounding): NumPy's single
-                    # precision cpow loses the bits of e log z, so the gate is either reference.
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("ignore")
-                        s64 = complex(np.complex64(s))
-                        t = a.astype(np.complex64).astype(np.complex128)
-                        ref2 = (np.power(s64, t) if reflected else np.power(t, s64)).astype(np.complex64)
-                    ok = _ulp_close(g, ref2, half)
+                ok = _ulp_close(g, ref, half, _condition(a, s, reflected, ref))
                 if not ok:
                     failures.append((cell, "values"))
     assert not failures, failures[:20]
