@@ -1,0 +1,93 @@
+# Drawing causal sets
+
+The causal set builder is a page in the browser for small causal sets: place points, draw
+relations (or let light cones decide them), and see the order as you go. It works on a phone
+too.
+
+- **On the documentation site:** <a href="../../builder/">open the builder</a>. Nothing to
+  install; copy the causal matrix it shows.
+- **From Python:** [`pc.draw()`](../docs/functions/pycauset.draw.md) opens the same page and
+  returns the set you send back.
+
+```py
+# (not run by the docs check: each call waits for the page)
+import pycauset as pc
+
+c = pc.draw()                                                     # draw from scratch
+c = pc.draw(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))  # start from a sprinkle
+c = c.draw()                                                      # edit a set you have
+```
+
+## Drawing
+
+With a mouse, nothing needs a mode:
+
+- **click** to add a point, **drag** a point to move it;
+- **right-drag** from one point to a later one to relate them;
+- **double-click** a point or a relation to delete it;
+- **click** a point for its past and future, **Shift+click** a second one for the interval
+  between them; **Esc** clears the selection.
+
+On a phone: tap to add, drag to move, double-tap and drag from a point to relate it, and
+double-tap or hold a point or a relation to delete it. The *Add*, *Relate* and *Delete* buttons
+change what a plain click, tap or drag does (with *Relate*, a drag relates). The
+line under the drawing says what each gesture does. *Undo* and *Redo* go back and forth (Ctrl+Z,
+Ctrl+Shift+Z). Away from Python, the page keeps the last set in the browser.
+
+## Two ways to make the order
+
+- **Relations.** The order is the transitive closure of the relations you draw, so draw the
+  links only. A relation that would make a cycle is refused.
+- **Light cones.** The points live in the 2D causal diamond of
+  [`MinkowskiDiamond(2)`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), and
+  `x < y` when `y` is in the future light cone of `x`. Drag a point and its relations follow.
+  Sent to Python, this is a set of stored points ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]],
+  "Sets of stored points") whose order the engine computes.
+
+Switching from light cones back to relations brings back the relations drawn before; with none
+drawn, the light cones' links become the drawn relations.
+
+## Labels
+
+Elements are labelled upwards, in natural labelling (`i < j` whenever `i` precedes `j`; lower
+points first among those free), so moving a point past another relabels them. With *Keep labels
+when points move* each point keeps its label and a new point takes the next one. Kept labels need
+not be natural; the page then says so, and *Renumber naturally* starts again from the natural
+labelling. A set sent to Python carries kept labels as `c.labels` (in Python, as there,
+indices follow the natural labelling).
+
+## View
+
+The *View* options show the labels, a grid (a square grid, or the null lines of the diamond
+with light cones) and *Snap to the grid*, a longest chain, the layers coloured by rank, every
+relation rather than only the links, the light cones of the selected point, and *Pick two points
+for their interval* (the phone's Shift+click).
+
+## Results
+
+On the right: the counts (elements, relations, links, the longest chain, layers, the relation
+fraction and the Myrheim-Meyer dimension, and the past, future or interval of the selection),
+the causal matrix (hover a cell to name the pair; dark cells are links), and the matrix as
+nested lists. *Copy matrix* copies just those lists, in the labels shown:
+
+```py
+[[0, 1, 1],
+ [0, 0, 1],
+ [0, 0, 0]]
+```
+
+which `pc.causet` takes as it is, or, with kept labels that are not natural, through
+[`pc.natural_labelling`](../docs/functions/pycauset.natural_labelling.md) first.
+
+*Load* takes a 0/1 causal matrix in any labelling (Python's `True` / `False` too), or relation
+pairs such as `[(0, 1), (1, 2)]` as [`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md)
+takes them, and draws the Hasse diagram in layers. A matrix's labelling is kept when *Keep
+labels* is on.
+
+The counts on the page are computed in the browser, for display; the set you get from
+`pc.draw` or from the matrix is the engine's.
+
+## See also
+
+- [[guides/Causal Sets|Causal Sets]]
+- [[guides/Visualization|Visualization]]

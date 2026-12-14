@@ -385,6 +385,18 @@ Its bits are not saved, even when built: they take n / (8 d) times the points' b
 against 32 MB for a million 4D points), and are rebuilt only by an operation that needs them.
 `keep_matrix=True` saves them too, building them first if needed.
 
+### draw
+
+```py
+def draw(self, *, open_browser=True) -> CausalSet | None
+```
+
+Opens the set in the causal set builder in the browser, the same as
+[`pc.draw(c)`](../../functions/pycauset.draw.md): a set with 2D coordinates at its points (the
+order from the light cones), any other as its Hasse diagram. Returns the set sent back from the
+page (a new set), or `None` when cancelled. At most 500 elements. See
+[[guides/Drawing Causal Sets|Drawing Causal Sets]].
+
 ### plot_embedding, plot_hasse, plot_causal_matrix
 
 ```py
