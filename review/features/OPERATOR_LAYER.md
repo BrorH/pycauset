@@ -176,9 +176,8 @@ reinstated.
    C library: fast, within 1-3 ulp of NumPy, but Linux and Windows can give different last bits.
    (b) One vendored implementation compiled into PyCauset (correctly rounded, CORE-MATH, MIT
    licence): the same bits on every machine and thread count, at or below 0.5 ulp from the true
-   value, scalar code (likely slower than NumPy's SIMD on large dense float64). Recommended: (a)
-   now, gated at "within 4 ulp of NumPy", with (b) kept open if machine independence of these
-   values matters for your results.
+   value, scalar code (likely slower than NumPy's SIMD on large dense float64).
+   **Decided 2026-12-14: (a)**, gated at "within 4 ulp of NumPy".
 2. **NumPy parity elsewhere (R2.md §3.2's open question).** With one reader, keeping NumPy's
    exact values and dtypes in every cell costs no extra code (the plain path computes in the
    same dtype NumPy does), so the recommendation is to keep full parity, and let only speed
