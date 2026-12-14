@@ -242,46 +242,79 @@ layer depends on it only through these three steps.
 
 For each family call, the planner lists the routes the representation's capabilities allow (the
 generic tile route always; shortcuts where a capability exists), plus "build the stored bits
-first, or while the first pass runs, then read them", and picks the one it expects to finish
-first. Its inputs: the family, n, the vector width, the number of passes the caller expects (the
-block eigensolver knows its bounds; a single product says one), the derived values already
-built, the measured costs (the space's pair test, the machine's bit-pass rate in RAM and from its
-disk, the fraction of pairs a cell route must still test, from a small fixed sample), the memory
-and disk budgets (`MemoryGovernor`), and the user's policy.
+first, then read them", and picks the one it expects to finish first. Because every route gives
+the same answer (invariant 3), choosing by cost is a choice of speed, never of value, and the
+choice is a fixed function of the call, the representation and the memory budget (no timing
+samples).
 
-Because every route gives the same answer (invariant 3), choosing by cost is a choice of speed,
-never of value. The choice is deterministic for a given call, machine and policy. A choice above
-the announcement thresholds (stored bits of 1 GiB or more, a pass expected to take minutes)
-prints one `PyCausetPerformanceWarning` saying what, how large and why. The user's policy wins:
-derived bits allowed, forbidden or required; a route can be forced for tests and benchmarks; the
-last plan (routes considered, estimates, choice) can be read back.
+**Built (M4, #11): the first rules.**
+
+- *Many passes without a shortcut* (`order::build_for_passes`, `RelationMatrix.hpp`): a caller
+  that will make `passes` passes over a relation that makes its rows on demand and has no
+  dominance chart builds the stored bits first when `passes >= 4` and the bits take at most half
+  the free memory (`MemoryGovernor`). Measured at n = 40,000: a pass over rows made from points
+  costs 1.6x (2D without its chart), 2.0x (3D) and 3.2x (4D) a pass over stored bits, and
+  building the bits about one pass over the points, so from four passes the bits pay. The block
+  Krylov-Schur eigensolver calls it with the passes its first basis takes (`mcap / w`). With a
+  chart the points are faster than bits (2D: about 8x for the eigensolver's block product) and
+  are kept.
+- *A dense copy anyway*: an operation whose working input is a dense copy of the matrix (LAPACK's
+  input, `lapack_input` in `Decompositions.cpp`) builds the bits as planned: the copy takes 64 to
+  128 times their memory.
+- *Everything else that reads the storage* builds the bits once, unplanned, and announces it (see
+  below).
+
+**Announcements and policy.** An unplanned build of at least 64 MiB of bits (about 32,000
+elements) is announced once per set by a `PyCausetPerformanceWarning` naming the size and the
+operation. The policy is Python's warning filter: `warnings.simplefilter("error",
+pc.PyCausetPerformanceWarning)` forbids unplanned builds (the warning becomes an error, which
+stops the build; the set stays on its points). The notice is given on the thread that first
+reads the storage, before the build; a thread of the pool, which cannot warn, queues it, and the
+calling thread gives it when its operation ends (it can no longer stop that build).
+`save(..., keep_matrix=True)` requires the bits (built as planned).
+
+*Not built yet:* forcing a route for tests and benchmarks; reading back the last plan; costs from
+a cell route's sample; the disk budget (bits built out of core).
 
 ## Derived values
 
-Stored bits of a points-backed set, transposed bits, links, layer relations and a cell index are
-derived values in the derived-value cache (`math/DerivedCache.hpp`) of the relation's storage
-(the points' storage for embedded points), keyed on the quantity. A relation never changes, so
-they are never invalidated. They are built at most once, also when two threads ask at the same
-time, and placed like any new object (RAM or a file, by the memory threshold). A file saves the
-representation's payload; derived values are not saved, except where the derived value is the
-representation (the stored bits of a set whose space has no closed-form test).
+A points-backed set's stored bits are not a cache entry: they are the causal matrix's own storage,
+deferred. The matrix is a `TriangularMatrix<bool>` whose storage is pending
+(`MemoryMapper::pending`, the mechanism of lazy products, LAZY.md L3); its recipe is the relation,
+its producer `order::materialise`. Building the bits realises that storage once (thread-safe,
+retried after a failure) and changes neither the storage version nor the derived values: the
+values are the same. So the project rule "no result caching outside the derived-value cache" holds:
+the bits are a representation of the value, not a result.
+
+Results (eigenvalues, sums, extremes) are ordinary derived values in the derived-value cache
+(`math/DerivedCache.hpp`) of the matrix's storage, shared by its views and closures as for stored
+bits; they need no bits. A file of a points-backed set saves the points (the payload), the
+spacetime, the seed and those derived values; the bits only with `keep_matrix=True` (then the
+points are a section beside them). *Planned:* links, transposed bits, layer relations and a cell
+index as derived values.
 
 ## The causal matrix as a matrix
 
-- `c.C` and `c.L` are read-only `RelationMatrix` views: bool, strict upper triangular, a
-  `MatrixBase` holding a relation. For a stored-bits relation the storage is the
-  `TriangularMatrix<bool>` storage the matrix engine already reads.
-- The operation entries send products, transposes, the closures C ± C^T, scalings and
-  reductions of a `RelationMatrix` to the families. Everything else (C @ C, inv, a dense eig,
-  export) materialises stored bits first, through the derived-value cache, under the memory guard,
-  announced above the thresholds. `RelationMatrix` is a `BitView` (`BitClosureMatrix.hpp`), whose
-  `materialized_copy` the normaliser, conversions, scalar and bitwise operations and the bindings
-  already call, so it adds no special cases there.
-- A `BitClosureMatrix` holds a relation rather than C's storage, so `C - C.T` of a points-backed
-  set is a closure over the points.
-- The products family is a `BlockOperator` (`math/BlockOperator.hpp`): the block Krylov-Schur
-  eigensolver runs on any relation.
-- Writing into `c.C` raises, and says to copy it (`c.C.copy()`, plain bits) and make a new set.
+**Built (M4, #11).** There is no second matrix class. `c.C` of a points-backed set is a
+`TriangularMatrix<bool>` with pending storage over the relation (`order::relation_matrix`,
+`RelationMatrix.hpp`), so every view the engine makes of a causal matrix works unchanged: `C.T`,
+the closures `C ± C^T` (`BitClosureMatrix`) and the cast views `k * C` share the pending storage
+as they share stored bits.
+
+- **One question decides the route:** `order::relation_of(m)` gives the relation behind a bool
+  matrix's storage: the relation itself while the bits are not built, stored bits after (or for
+  any stored matrix). It never builds. The engine's order-layer entries ask it: the bit and
+  closure products (`CpuSolverMatvec.cpp`, the eigensolvers' block products included), the
+  relation count (`Reductions.cpp`), links, chain ranks and the longest chain (`CausalMatrix.cpp`),
+  element reads (`TriangularMatrix<bool>::get`: the pair test), and a set's rows and columns
+  (`_order_line`).
+- **Anything else** touches the storage, which builds the bits (the planner's rules above).
+- **Read-only:** a per-object flag at the write gate (`PersistentObject::ensure_unique`). Every
+  causal set's `c.C` has it (sprinkled, points-backed or given as a matrix: a read-only view of
+  the user's storage, which stays writable for them); views and copies do not, and write to their
+  own storage (copy on write).
+- **The block operator:** the block Krylov-Schur eigensolver already reaches every relation through
+  the closures' block product; no separate seam was needed.
 
 ## Where it lives
 
@@ -299,11 +332,10 @@ Built parts and their files; planned parts in italics. This table changes with t
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
 | the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
 | test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_row_test`) |
-| *planner* | *`src/order/Planner.cpp`* |
-| *`RelationMatrix`* | *`include/pycauset/order/RelationMatrix.hpp`* |
-| *block operator seam* | *`include/pycauset/math/BlockOperator.hpp`* |
-| Python | `causet.py`, `spacetime.py` |
-| tests | `tests/engine/test_order_points.py` (the conformance suite, route equality); the families through the public calls in `tests/engine` |
+| the causal matrix of a relation (pending storage), `relation_of`, the planner's first rules, the build notice | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` (M4, #11); the notice and the end-of-operation hook in `src/bindings/bind_order.cpp`, `core/LongRun.hpp` |
+| *the rest of the planner (forced routes, the last plan)* | *`src/order/RelationMatrix.cpp`* |
+| Python: `st.sprinkle`, sets of stored points, save / load | `spacetime.py`, `causet.py`, `_internal/persistence.py` (M4) |
+| tests | `tests/engine/test_order_points.py` (the conformance suite, route equality), `tests/engine/test_points_causet.py` (sets of stored points against the stored-bits sprinkle; M4); the families through the public calls in `tests/engine` |
 
 ## Extending it
 
@@ -343,7 +375,7 @@ tables updated.
 **Forbidden:** a kernel per representation x question; a dtype-specific route or a family that
 reads dtypes; a second definition of a relation; floating-point accumulation in a family; a route
 chosen by cost that can change a value; writing into a relation; caching outside the
-derived-value cache; building a derived value silently above the announcement thresholds.
+derived-value cache; building the bits unplanned and silently above the announcement threshold.
 
 ## Testing
 
