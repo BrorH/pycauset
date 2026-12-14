@@ -49,4 +49,4 @@ assert s == pc.sum(c.C)
 ## See also
 
 * [[docs/functions/pycauset.set_io_trace.md|pycauset.set_io_trace]]: record the route each call took
-* [[internals/Order Layer.md|Order Layer]]
+* [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] : sets of stored points and their routes
