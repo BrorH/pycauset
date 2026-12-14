@@ -15,6 +15,7 @@ from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
+from . import ufuncs as _ufuncs
 from .compute import _NO_VALUE, _axis_of, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
 from .construct import asarray, diagonal
 from .io import save, to_numpy
@@ -37,8 +38,11 @@ def _install_array_export_hook(native_type: Any) -> None:
     if getattr(native_type, "__pycauset_array_wrapped__", False):
         return
     native_type.__array__ = _guarded_array_export
-    # Disallow ufuncs so standard ops take precedence (forcing __radd__ over NumPy's buffer path)
-    native_type.__array_ufunc__ = None
+    # NumPy's ufuncs: the element-wise math functions answer through the engine, the operator
+    # ufuncs as the operators (ndarray + M is M.__radd__), every other one is refused with NumPy's
+    # TypeError: nothing is exported behind the caller's back (ufuncs.py).
+    native_type.__array_ufunc__ = _ufuncs.array_ufunc
+    native_type.__abs__ = _ufuncs.abs_method
     native_type.__array_priority__ = 1e6
     setattr(native_type, "__pycauset_array_wrapped__", True)
 

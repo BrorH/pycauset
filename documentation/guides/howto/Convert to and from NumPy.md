@@ -87,17 +87,12 @@ DenseMatrix([[2., 3.],
 DenseVector([3., 7.], dtype=float64)
 ```
 
-(`M @ np.ones(2)` is the same product.) NumPy's element-wise functions, such as `np.sin` and
-`np.exp`, refuse PyCauset objects instead of converting them silently, and PyCauset has no
-element-wise `sin` or `exp` of its own. The route is to convert, apply the function and
-convert back:
+(`M @ np.ones(2)` is the same product.) NumPy's element-wise math functions, such as `np.sin`
+and `np.exp`, compute in PyCauset and return a PyCauset object (`pc.sin`, `pc.exp`, ... are
+the same functions):
 
 ```pycon
 >>> np.sin(M)
-Traceback (most recent call last):
-    ...
-TypeError: ... does not support ufuncs (__array_ufunc__=None)
->>> pc.matrix(np.sin(np.asarray(M)))
 DenseMatrix([[ 0.84147098,  0.90929743],
              [ 0.14112001, -0.7568025 ]], dtype=float64)
 ```

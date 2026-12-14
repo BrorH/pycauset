@@ -137,6 +137,7 @@ nav:
       - Matrix Guide: guides/Matrix Guide.md
       - Vector Guide: guides/Vector Guide.md
       - Linear Algebra Operations: guides/Linear Algebra Operations.md
+      - Element-wise Math: guides/Element-wise Math.md
       - NxM Support: guides/NxM Support.md
       - Lazy Evaluation: guides/Lazy Evaluation.md
       - Value Bounds: guides/Value Bounds.md
