@@ -186,6 +186,11 @@ class MatrixBase:
     def __pos__(self) -> MatrixBase:
         ...
 
+    def __pow__(self, other: typing.Any) -> typing.Any:
+        """
+        M ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).
+"""
+
     def __radd__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -206,6 +211,11 @@ class MatrixBase:
 
     def __ror__(self, other: typing.Any) -> typing.Any:
         ...
+
+    def __rpow__(self, other: typing.Any) -> typing.Any:
+        """
+        s ** M: s to the power of every element (np.power).
+"""
 
     def __rsub__(self, other: typing.Any) -> typing.Any:
         ...
@@ -560,6 +570,11 @@ class VectorBase:
     def __pos__(self) -> VectorBase:
         ...
 
+    def __pow__(self, other: typing.Any) -> typing.Any:
+        """
+        v ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).
+"""
+
     def __radd__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -583,6 +598,11 @@ class VectorBase:
 
     def __ror__(self, other: typing.Any) -> typing.Any:
         ...
+
+    def __rpow__(self, other: typing.Any) -> typing.Any:
+        """
+        s ** v: s to the power of every element (np.power).
+"""
 
     def __rsub__(self, other: typing.Any) -> typing.Any:
         ...

@@ -13,6 +13,8 @@
 
 namespace pycauset {
 
+struct ScalarArg;
+
 enum class MathFn {
     Abs, Sign, Sqrt, Cbrt, Square,
     Exp, Exp2, Expm1, Log, Log2, Log10, Log1p,
@@ -29,5 +31,14 @@ const char* math_fn_name(MathFn f);
 // f applied to every element of a (its logical values: view applied). Raises dtype_error where
 // NumPy has no loop for the dtype (np.sign of bool, np.floor of complex, np.cbrt of complex).
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f);
+
+// a ** s (s ** a when reflected), element-wise: NumPy's result dtype (bool ** int is int8) and
+// values (the C library's pow; NumPy's complex power, repeated products for an integer exponent
+// below 100). An integer result is exact under value bounds: the dtype widens where a value
+// needs it (NumPy wraps), std::overflow_error past 64 bits; a negative integer exponent raises
+// std::invalid_argument, as NumPy. The class follows the map's algebra (x ** 2 of an
+// antisymmetric matrix is symmetric, x ** 3 antisymmetric, x ** k of a triangle a triangle for
+// k > 0).
+std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected);
 
 }  // namespace pycauset

@@ -12,6 +12,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/Bitwise.hpp"
@@ -179,7 +180,7 @@ T* row_of(MatrixBase& m, uint64_t i, uint64_t& len) {
 uint64_t row_count(const MatrixBase& m) { return m.get_structure() == Structure::DIAGONAL ? (m.rows() > 0 ? 1 : 0) : m.rows(); }
 
 // out = f(in) row by row (the same layout: same class and element size, or the same class with
-// rows found per type). `in` and `out` may be the same object.
+// rows found per type). `in` and `out` may be the same object; `in` is only read.
 template <typename In, typename Out, typename F>
 void map_rows(MatrixBase& in, MatrixBase& out, F f) {
     ParallelFor(0, row_count(in), [&](size_t i) {
@@ -214,10 +215,22 @@ bool has_branch_cut(MathFn f) {
     }
 }
 
+// A map's declared algebra: what the result's class follows from.
+struct Algebra {
+    bool zero;        // f(0) = 0
+    int parity;       // 1 odd, 2 even, 0 neither
+    bool conj;        // f(conj z) = conj f(z), reals to reals
+    bool branch_cut;  // complex f with a branch cut: its parity is not used for complex operands
+};
+Algebra algebra_of(MathFn f) {
+    const FnInfo& fi = info(f);
+    return {fi.zero, fi.parity, fi.conj, has_branch_cut(f)};
+}
+
 // The class of f(a) (OPERATOR_LAYER.md §3.2).
-Structure result_structure(const MatrixBase& a, FnInfo fi) {
+Structure result_structure(const MatrixBase& a, Algebra fi) {
     if (a.is_subview() || a.rows() != a.cols()) return Structure::DENSE;
-    if (is_complex_dtype(a.get_data_type()) && has_branch_cut(fi.fn)) fi.parity = 0;
+    if (is_complex_dtype(a.get_data_type()) && fi.branch_cut) fi.parity = 0;
     switch (a.get_structure()) {
         case Structure::TRIANGULAR:
         case Structure::DIAGONAL: return fi.zero ? a.get_structure() : Structure::DENSE;
@@ -365,28 +378,91 @@ std::unique_ptr<MatrixBase> narrowed(std::unique_ptr<MatrixBase> r, DataType wan
 
 // ---- the routes --------------------------------------------------------------------------------
 
-std::unique_ptr<MatrixBase> float_map(const MatrixBase& a, MathFn f, DataType result) {
-    const FnInfo& fi = info(f);
-    const DataType c = compute_dtype(result);
-    Structure st = result_structure(a, fi);
+// Whether m is one of the classes row_of<T> reads (a closure or a lazy sum reporting the same
+// structure is not).
+template <typename T>
+bool stored_rows_typed(const MatrixBase& m) {
+    switch (m.get_structure()) {
+        case Structure::DENSE: return dynamic_cast<const DenseMatrix<T>*>(&m) != nullptr;
+        case Structure::DIAGONAL: return dynamic_cast<const DiagonalMatrix<T>*>(&m) != nullptr;
+        case Structure::TRIANGULAR: return dynamic_cast<const TriangularMatrix<T>*>(&m) != nullptr;
+        default: return is_symmetric_family(m.get_structure()) && dynamic_cast<const SymmetricMatrix<T>*>(&m) != nullptr;
+    }
+}
+bool stored_rows(const MatrixBase& m, DataType c) {
+    switch (c) {
+        case DataType::FLOAT32: return stored_rows_typed<float>(m);
+        case DataType::FLOAT64: return stored_rows_typed<double>(m);
+        case DataType::COMPLEX_FLOAT32: return stored_rows_typed<std::complex<float>>(m);
+        case DataType::COMPLEX_FLOAT64: return stored_rows_typed<std::complex<double>>(m);
+        case DataType::INT8: return stored_rows_typed<int8_t>(m);
+        case DataType::INT16: return stored_rows_typed<int16_t>(m);
+        case DataType::INT32: return stored_rows_typed<int32_t>(m);
+        case DataType::INT64: return stored_rows_typed<int64_t>(m);
+        case DataType::UINT64: return stored_rows_typed<uint64_t>(m);
+        default: return false;
+    }
+}
+
+// The one map route: a's values in compute dtype c, in the class the algebra keeps (or dense),
+// `run(in, out)` over its stored rows, narrowed to `result`. `out` is `in` (computed in place)
+// or a fresh sibling of the symmetric family (antisymmetric into symmetric, skew-Hermitian into
+// Hermitian) of the same layout.
+template <class Run>
+std::unique_ptr<MatrixBase> map_route(const MatrixBase& a, Algebra alg, DataType c, DataType result, const char* trace,
+                                      Run run) {
+    Structure st = result_structure(a, alg);
     const Structure src = a.get_structure();
+    // A plain operand already stored in c and in the result's class is read where it lies (one
+    // pass, as NumPy's; the copy first made a 4096^2 float64 power 1.7x NumPy's time). Not for the
+    // classes whose stored diagonal holds more than its value (clean_diagonal).
+    if (a.get_data_type() == c && st == src && writable_plain(a, src) && stored_rows(a, c) &&
+        src != Structure::ANTISYMMETRIC && src != Structure::HERMITIAN && src != Structure::SKEW_HERMITIAN) {
+        MatrixOptions opts;
+        if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&a)) opts.has_diagonal = t->has_diagonal();
+        auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), c, st, "", opts);
+        run(const_cast<MatrixBase&>(a), *out);  // read only: map_rows writes `out`
+        debug_trace::set_last(trace);
+        return narrowed(std::move(out), result);
+    }
     auto in = operand_as(a, c, st);
     clean_diagonal(*in, src, c);
-    // The result in the source's class, or a sibling of the symmetric family (antisymmetric into
-    // symmetric, skew-Hermitian into Hermitian): a fresh object of the same layout.
     std::unique_ptr<MatrixBase> fresh;
     if (st != Structure::DENSE && st != in->get_structure())
         fresh = ObjectFactory::create_matrix(a.rows(), a.cols(), c, st, "");
-    MatrixBase& out = fresh ? *fresh : *in;
-    switch (c) {
-        case DataType::FLOAT32: map_dispatch<float>(f, *in, out); break;
-        case DataType::FLOAT64: map_dispatch<double>(f, *in, out); break;
-        case DataType::COMPLEX_FLOAT32: map_dispatch<std::complex<float>>(f, *in, out); break;
-        case DataType::COMPLEX_FLOAT64: map_dispatch<std::complex<double>>(f, *in, out); break;
-        default: throw std::logic_error("unary_math: compute dtype");
-    }
-    debug_trace::set_last("map.float");
+    run(*in, fresh ? *fresh : *in);
+    debug_trace::set_last(trace);
     return narrowed(fresh ? std::move(fresh) : std::move(in), result);
+}
+
+// f(compute type tag) for a compute dtype.
+template <class F>
+void by_compute_dtype(DataType c, F&& f) {
+    switch (c) {
+        case DataType::FLOAT32: f(float{}); return;
+        case DataType::FLOAT64: f(double{}); return;
+        case DataType::COMPLEX_FLOAT32: f(std::complex<float>{}); return;
+        case DataType::COMPLEX_FLOAT64: f(std::complex<double>{}); return;
+        case DataType::INT8: f(int8_t{}); return;
+        case DataType::INT16: f(int16_t{}); return;
+        case DataType::INT32: f(int32_t{}); return;
+        case DataType::INT64: f(int64_t{}); return;
+        case DataType::UINT64: f(uint64_t{}); return;
+        default: throw std::logic_error(std::string("map: no compute type for ") + dtype_name(c));
+    }
+}
+
+std::unique_ptr<MatrixBase> float_map(const MatrixBase& a, MathFn f, DataType result) {
+    const DataType c = compute_dtype(result);
+    return map_route(a, algebra_of(f), c, result, "map.float", [&](MatrixBase& in, MatrixBase& out) {
+        switch (c) {
+            case DataType::FLOAT32: map_dispatch<float>(f, in, out); break;
+            case DataType::FLOAT64: map_dispatch<double>(f, in, out); break;
+            case DataType::COMPLEX_FLOAT32: map_dispatch<std::complex<float>>(f, in, out); break;
+            case DataType::COMPLEX_FLOAT64: map_dispatch<std::complex<double>>(f, in, out); break;
+            default: throw std::logic_error("unary_math: compute dtype");
+        }
+    });
 }
 
 // |z| of a complex operand: a real result (a Hermitian or skew-Hermitian matrix's is symmetric).
@@ -394,7 +470,7 @@ std::unique_ptr<MatrixBase> complex_abs(const MatrixBase& a) {
     const DataType result = real_of_complex(a.get_data_type());
     const DataType c = compute_dtype(a.get_data_type());
     const DataType rc = real_of_complex(c);
-    Structure st = result_structure(a, info(MathFn::Abs));
+    Structure st = result_structure(a, algebra_of(MathFn::Abs));
     const Structure src = a.get_structure();
     auto in = operand_as(a, c, st);
     clean_diagonal(*in, src, c);
@@ -410,29 +486,23 @@ std::unique_ptr<MatrixBase> complex_abs(const MatrixBase& a) {
     return narrowed(std::move(out), result);
 }
 
+template <MathFn F, typename T>
+void int_rows(MatrixBase& in, MatrixBase& out) {
+    map_rows<T, T>(in, out, [](T x) { return int_fn<F>(x); });
+}
+
 template <MathFn F>
 std::unique_ptr<MatrixBase> int_map_typed(const MatrixBase& a, DataType c, DataType result) {
-    Structure st = result_structure(a, info(F));
-    const Structure src = a.get_structure();
-    auto in = operand_as(a, c, st);
-    clean_diagonal(*in, src, c);
-    std::unique_ptr<MatrixBase> fresh;
-    if (st != Structure::DENSE && st != in->get_structure()) fresh = ObjectFactory::create_matrix(a.rows(), a.cols(), c, st, "");
-    MatrixBase& out = fresh ? *fresh : *in;
-    auto run = [&](auto tag) {
-        using T = decltype(tag);
-        map_rows<T, T>(*in, out, [](T x) { return int_fn<F>(x); });
-    };
-    switch (c) {
-        case DataType::INT8: run(int8_t{}); break;
-        case DataType::INT16: run(int16_t{}); break;
-        case DataType::INT32: run(int32_t{}); break;
-        case DataType::INT64: run(int64_t{}); break;
-        case DataType::UINT64: run(uint64_t{}); break;
-        default: throw std::logic_error("unary_math: integer compute dtype");
-    }
-    debug_trace::set_last("map.int");
-    return narrowed(fresh ? std::move(fresh) : std::move(in), result);
+    return map_route(a, algebra_of(F), c, result, "map.int", [&](MatrixBase& in, MatrixBase& out) {
+        switch (c) {
+            case DataType::INT8: int_rows<F, int8_t>(in, out); break;
+            case DataType::INT16: int_rows<F, int16_t>(in, out); break;
+            case DataType::INT32: int_rows<F, int32_t>(in, out); break;
+            case DataType::INT64: int_rows<F, int64_t>(in, out); break;
+            case DataType::UINT64: int_rows<F, uint64_t>(in, out); break;
+            default: throw std::logic_error("unary_math: integer compute dtype");
+        }
+    });
 }
 
 // abs and sign of integers; floor, ceil, trunc of integers and bool are their values.
@@ -472,6 +542,215 @@ std::unique_ptr<MatrixBase> predicate(const MatrixBase& a, MathFn f) {
     return bitwise(*not_nan, *not_finite, BitwiseOp::And);
 }
 
+// ---- power: a ** s, s ** a (OPERATOR_LAYER.md §3.5) -----------------------------------------
+
+// b^k in 64-bit modular arithmetic: the exact value whenever it fits 64 bits (the callers' value
+// bounds make it fit the result dtype).
+inline uint64_t ipow_u64(uint64_t b, uint64_t k) {
+    uint64_t r = 1;
+    while (k) {
+        if (k & 1) r *= b;
+        k >>= 1;
+        if (k) b *= b;
+    }
+    return r;
+}
+template <typename T>
+inline uint64_t bits64(T x) {
+    if constexpr (std::is_signed_v<T>) return static_cast<uint64_t>(static_cast<int64_t>(x));
+    else return static_cast<uint64_t>(x);
+}
+
+// NumPy's complex power (npy_cpow): 1 for a zero exponent; 0 or nan for a zero base; an integer
+// exponent below 100 in magnitude by repeated products (then 1 / r for a negative one, Smith's
+// division); the C library's cpow otherwise.
+template <typename C>
+inline C cmul(C a, C b) {
+    return C(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
+}
+template <typename C>
+inline C cdiv(C a, C b) {
+    using P = typename C::value_type;
+    const P ar = a.real(), ai = a.imag(), br = b.real(), bi = b.imag();
+    if (std::fabs(br) >= std::fabs(bi)) {
+        if (br == P(0) && bi == P(0)) return C(ar / std::fabs(br), ai / std::fabs(bi));
+        const P rat = bi / br, scl = P(1) / (br + bi * rat);
+        return C((ar + ai * rat) * scl, (ai - ar * rat) * scl);
+    }
+    const P rat = br / bi, scl = P(1) / (bi + br * rat);
+    return C((ar * rat + ai) * scl, (ai * rat - ar) * scl);
+}
+template <typename C>
+inline C npy_cpow(C a, C b) {
+    using P = typename C::value_type;
+    const P br = b.real(), bi = b.imag();
+    if (br == P(0) && bi == P(0)) return C(1, 0);
+    if (a.real() == P(0) && a.imag() == P(0))
+        return br > P(0) ? C(0, 0) : C(std::numeric_limits<P>::quiet_NaN(), std::numeric_limits<P>::quiet_NaN());
+    if (bi == P(0) && std::fabs(br) < P(100) && br == std::trunc(br)) {
+        int n = static_cast<int>(br);
+        if (n == 1) return a;
+        if (n == 2) return cmul(a, a);
+        if (n == 3) return cmul(a, cmul(a, a));
+        if (n < 0) n = -n;
+        C aa(1, 0), p = a;
+        for (int mask = 1;; mask <<= 1) {
+            if (n & mask) aa = cmul(aa, p);
+            if (n < (mask << 1)) break;
+            p = cmul(p, p);
+        }
+        return br < P(0) ? cdiv(C(1, 0), aa) : aa;
+    }
+    return std::pow(a, b);
+}
+
+template <typename T>
+inline T pow_value(T x, T e) {
+    if constexpr (is_cplx_v<T>) return npy_cpow(x, e);
+    else return std::pow(x, e);
+}
+
+// The exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt; pow otherwise.
+enum class PowKind { General, Square, Sqrt };
+
+template <PowKind K, typename T>
+void pow_rows(MatrixBase& in, MatrixBase& out, T e) {
+    if constexpr (K == PowKind::Square) {
+        if constexpr (is_cplx_v<T>) map_rows<T, T>(in, out, [](T x) { return cmul(x, x); });
+        else map_rows<T, T>(in, out, [](T x) { return x * x; });
+    } else if constexpr (K == PowKind::Sqrt) {
+        map_rows<T, T>(in, out, [](T x) { return std::sqrt(x); });
+    } else {
+        map_rows<T, T>(in, out, [e](T x) { return pow_value(x, e); });
+    }
+}
+template <typename T>
+void rpow_rows(MatrixBase& in, MatrixBase& out, T b) {
+    map_rows<T, T>(in, out, [b](T x) { return pow_value(b, x); });
+}
+template <typename T>
+void int_pow_rows(MatrixBase& in, MatrixBase& out, uint64_t s, bool reflected) {
+    if (reflected) map_rows<T, T>(in, out, [s](T x) { return static_cast<T>(ipow_u64(s, bits64(x))); });
+    else if (s == 2) map_rows<T, T>(in, out, [](T x) { return static_cast<T>(x * x); });  // exact: value bounds
+    else map_rows<T, T>(in, out, [s](T x) { return static_cast<T>(ipow_u64(bits64(x), s)); });
+}
+
+// The scalar as the result's precision holds it (NumPy converts a Python scalar to the array's
+// dtype first: float16 M ** 0.1 raises to float16(0.1)).
+double held_as(double x, DataType result) {
+    switch (result) {
+        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return static_cast<float>(float16_t(x));
+        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return static_cast<double>(static_cast<float>(x));
+        default: return x;
+    }
+}
+
+int128 ipow_sat(int128 b, uint64_t k) {
+    int128 r = 1;
+    while (k) {
+        if (k & 1) r = range_mul({r, r}, {b, b}).lo;
+        k >>= 1;
+        if (k) b = range_mul({b, b}, {b, b}).lo;
+    }
+    return r;
+}
+
+// The exact range of x^k for x in r (k >= 0), saturated.
+IntRange pow_range(IntRange r, uint64_t k) {
+    if (k == 0) return {1, 1};
+    if (k & 1) return {ipow_sat(r.lo, k), ipow_sat(r.hi, k)};
+    const int128 alo = r.lo < 0 ? -r.lo : r.lo, ahi = r.hi < 0 ? -r.hi : r.hi;
+    const int128 small_mag = (r.lo <= 0 && r.hi >= 0) ? int128(0) : std::min(alo, ahi);
+    return {ipow_sat(small_mag, k), ipow_sat(std::max(alo, ahi), k)};
+}
+
+// The exact range of s^e for e in r (0 <= r.lo): its extremes are at the two ends of r and next
+// to them (|s| >= 2 grows with e, a negative s alternates sign; s in -1..1 takes at most 2 values).
+IntRange rpow_range(int128 s, IntRange r) {
+    int128 lo = 0, hi = 0;
+    bool first = true;
+    const int128 es[4] = {r.lo, r.lo + 1, r.hi - 1, r.hi};
+    for (const int128 e : es) {
+        if (e < r.lo || e > r.hi) continue;
+        const int128 v = ipow_sat(s, static_cast<uint64_t>(e));
+        if (first || v < lo) lo = v;
+        if (first || v > hi) hi = v;
+        first = false;
+    }
+    return {lo, hi};
+}
+
+[[noreturn]] void negative_int_power() {
+    throw std::invalid_argument("Integers to negative integer powers are not allowed.");
+}
+
+// An integer result: exact under value bounds (the dtype widens where a value needs it; NumPy
+// wraps), computed in 64-bit modular arithmetic.
+std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType floor) {
+    const auto ar = int_range(a);
+    const auto sr = int_range(s);
+    if (!ar || !sr) throw std::logic_error("power: integer range");
+    const int128 sv = sr->lo;
+    IntRange r{};
+    Algebra alg{false, 0, true, false};
+    if (!reflected) {
+        if (sv < 0) negative_int_power();
+        const uint64_t k = static_cast<uint64_t>(sv);
+        r = pow_range(*ar, k);
+        alg = {k > 0, k == 0 || (k & 1) == 0 ? 2 : 1, true, false};
+    } else {
+        if (a.rows() * a.cols() > 0 && ar->lo < 0) negative_int_power();
+        r = a.rows() * a.cols() > 0 ? rpow_range(sv, *ar) : IntRange{1, 1};
+    }
+    const auto dt = bounded_int_dtype(r, floor);
+    if (!dt) throw std::overflow_error("power: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    const DataType c = *dt == DataType::UINT64 ? DataType::UINT64 : compute_dtype(*dt);
+    const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
+    return map_route(a, alg, c, *dt, "map.power.int", [&](MatrixBase& in, MatrixBase& out) {
+        by_compute_dtype(c, [&](auto tag) {
+            if constexpr (std::is_integral_v<decltype(tag)>) int_pow_rows<decltype(tag)>(in, out, sbits, reflected);
+            else throw std::logic_error("power: integer compute dtype");
+        });
+    });
+}
+
+// A float or complex result, in its compute dtype (float16 in float32, as NumPy).
+std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType result) {
+    const DataType c = compute_dtype(result);
+    const bool cplx = is_complex_dtype(result);
+    const std::complex<double> v0 = s.as_complex();
+    const std::complex<double> v(held_as(v0.real(), result), held_as(v0.imag(), result));
+    Algebra alg{false, 0, false, cplx};
+    if (!reflected) {
+        const double e = v.real();
+        const bool integral = v.imag() == 0.0 && std::isfinite(e) && e == std::trunc(e);
+        // Complex: an integer exponent below 100 is repeated products (odd / even, conjugation
+        // compatible); others are the C library's cpow with its branch cut.
+        const bool products = integral && (!cplx || std::fabs(e) < 100.0);
+        const int parity = !integral ? 0 : std::fmod(e, 2.0) == 0.0 ? 2 : 1;
+        alg = {e > 0.0, products ? parity : 0, products || !cplx, cplx && !products};
+    } else {
+        // s ** x = exp(x log s): conjugation compatible for a positive real s.
+        alg.conj = v.imag() == 0.0 && v.real() > 0.0;
+    }
+    return map_route(a, alg, c, result, "map.power", [&](MatrixBase& in, MatrixBase& out) {
+        by_compute_dtype(c, [&](auto tag) {
+            using T = decltype(tag);
+            if constexpr (is_cplx_v<T> || std::is_floating_point_v<T>) {
+                T e;
+                if constexpr (is_cplx_v<T>) e = T(static_cast<typename T::value_type>(v.real()), static_cast<typename T::value_type>(v.imag()));
+                else e = static_cast<T>(v.real());
+                if (reflected) rpow_rows<T>(in, out, e);
+                else if (v == std::complex<double>(2.0, 0.0)) pow_rows<PowKind::Square, T>(in, out, e);
+                else if (v == std::complex<double>(0.5, 0.0)) pow_rows<PowKind::Sqrt, T>(in, out, e);
+                else pow_rows<PowKind::General, T>(in, out, e);
+            } else {
+                throw std::logic_error("power: float compute dtype");
+            }
+        });
+    });
+}
+
 }  // namespace
 
 std::optional<MathFn> math_fn_by_name(std::string_view name) {
@@ -482,6 +761,26 @@ std::optional<MathFn> math_fn_by_name(std::string_view name) {
 }
 
 const char* math_fn_name(MathFn f) { return info(f).name; }
+
+DataType power_result_dtype(DataType a, const ScalarArg& s) {
+    // NumPy has no bool power loop: bool ** bool and bool ** a Python int are int8.
+    if (a == DataType::BIT && s.kind == ScalarArg::Kind::Int && (!s.strong || s.strong_dtype == DataType::BIT))
+        return DataType::INT8;
+    const DataType r = scalar_result_dtype(a, ScalarOpKind::Mul, s);
+    return r == DataType::BIT ? DataType::INT8 : r;
+}
+
+std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected) {
+    // A lower triangle: the power of its transpose, transposed (element-wise).
+    if (a.get_structure() == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview())
+        return scalar_power(*a.transpose(), s, reflected)->transpose();
+    const DataType d = a.get_data_type();
+    if (s.beyond_64_bits && (d == DataType::BIT || is_int_dtype(d)))
+        throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
+    const DataType result = power_result_dtype(d, s);
+    if (result == DataType::BIT || is_int_dtype(result)) return int_power(a, s, reflected, result);
+    return float_power(a, s, reflected, result);
+}
 
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
     const DataType d = a.get_data_type();

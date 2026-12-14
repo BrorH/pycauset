@@ -1,4 +1,5 @@
-﻿#include "pycauset/math/Compare.hpp"
+﻿#include "pycauset/math/ElementwiseMath.hpp"
+#include "pycauset/math/Compare.hpp"
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "scalar_args.hpp"
@@ -464,6 +465,22 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 }
 
 
+// v ** s and s ** v (element-wise, NumPy's power): the matrix route on the vector's 1 x n row.
+inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bool reflected) {
+    pycauset::core::OperationName name("power");
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
+    ScalarArg s;
+    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
+    if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
+    auto out = maybe_without_gil(a.size(), {&a}, [&] {
+        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected), a.is_transposed());
+    });
+    return py::cast(std::shared_ptr<VectorBase>(out.release()));
+}
+
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
@@ -722,6 +739,10 @@ void bind_vector_classes(py::module_& m) {
         .def("__mul__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Mul, false); }, py::arg("other"), py::is_operator())
         .def("__rmul__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Mul, true); }, py::arg("other"), py::is_operator())
         .def("__truediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
+        .def("__pow__", [](const VectorBase& a, const py::object& b) { return vector_pow(a, b, false); }, py::arg("other"), py::is_operator(),
+             "v ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
+        .def("__rpow__", [](const VectorBase& a, const py::object& b) { return vector_pow(a, b, true); }, py::arg("other"), py::is_operator(),
+             "s ** v: s to the power of every element (np.power).")
         .def("__rtruediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def("__neg__", [](const VectorBase& a) { return std::shared_ptr<VectorBase>(pycauset::negate(a).release()); })
         .def(

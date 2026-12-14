@@ -15,6 +15,7 @@
 
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Determinant.hpp"
+#include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -312,6 +313,21 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
 }
 
+// M ** s and s ** M (element-wise, NumPy's power) for a Python / NumPy scalar or a 0-d array.
+// Two matrices are not offered yet: NotImplemented, so Python raises its TypeError.
+inline py::object matrix_pow(const MatrixBase& a, const py::object& other_in, bool reflected) {
+    pycauset::core::OperationName name("power");
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
+    pycauset::ScalarArg s;
+    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
+    if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
+    auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_power(a, s, reflected); });
+    return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+}
+
 // M[i, j] and M[i, j] = x through CPython's mapping slots (fast_subscript.hpp): a tuple of two
 // integers in range is the key matrixbase_getitem_dispatch / matrixbase_setitem_dispatch hand to
 // element_get / element_set; any other call goes to the bound __getitem__ / __setitem__. B is the
@@ -544,6 +560,10 @@ void bind_matrix_classes(py::module_& m) {
         .def("__mul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, false); }, py::arg("other"), py::is_operator())
         .def("__rmul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, true); }, py::arg("other"), py::is_operator())
         .def("__truediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
+        .def("__pow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, false); }, py::arg("other"), py::is_operator(),
+             "M ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
+        .def("__rpow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, true); }, py::arg("other"), py::is_operator(),
+             "s ** M: s to the power of every element (np.power).")
         .def("__rtruediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def(
             "__neg__",
