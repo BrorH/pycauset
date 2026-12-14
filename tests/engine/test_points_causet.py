@@ -20,6 +20,10 @@ import pytest
 
 native = pc._native
 
+# The closures C - C.T and C + C.T are lazy views (over the points) only with lazy results on;
+# PYCAUSET_LAZY=0 writes them out (their write-out builds the bits, as planned).
+requires_lazy = pytest.mark.skipif(not native._get_lazy(), reason="closures are lazy views only with lazy results")
+
 
 @pytest.fixture
 def notice_every_build():
@@ -53,6 +57,7 @@ def test_a_sprinkle_stores_the_points_of_the_bits_sprinkle(d, n):
     assert list(c.labels) == list(range(n))
 
 
+@requires_lazy
 @pytest.mark.parametrize("d", [2, 4])
 def test_the_order_layers_operations_answer_from_the_points(d, notice_every_build):
     n = 1500
@@ -93,6 +98,7 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
     assert native._take_build_notices() == []
 
 
+@requires_lazy  # (eager: 1j * (C - C.T) is a 25.6 GB dense matrix at n = 40,000)
 def test_2d_eigenvalues_run_on_the_points_and_agree_bit_for_bit(notice_every_build):
     c, r = _pair(2, 40000, seed=3)
     with warnings.catch_warnings():
@@ -102,6 +108,7 @@ def test_2d_eigenvalues_run_on_the_points_and_agree_bit_for_bit(notice_every_bui
     assert c.C._pending  # (the chart: faster than the bits, never built)
 
 
+@requires_lazy
 def test_4d_eigenvalues_build_the_bits_as_planned_and_agree(notice_every_build):
     c, r = _pair(4, 40000, seed=3)
     with warnings.catch_warnings():
@@ -195,7 +202,8 @@ def test_saving_writes_the_points_and_the_results(tmp_path, d):
     hits = native._derived_cache_stats()[0]
     assert pc.sum(c2.C) == total
     _same(pc.eigvalsh(1j * (c2.C - c2.C.T)), ev)
-    assert native._derived_cache_stats()[0] >= hits + 2  # the saved results, not recomputed
+    # The saved results, not recomputed (eagerly, 1j * (C - C.T) is a new matrix with its own cache).
+    assert native._derived_cache_stats()[0] >= hits + (2 if native._get_lazy() else 1)
     assert pc.sum(c2.C != r.C) == 0
 
 

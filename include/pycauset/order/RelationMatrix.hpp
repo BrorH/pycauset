@@ -65,6 +65,11 @@ public:
     PlannedBuild& operator=(const PlannedBuild&) = delete;
 };
 
+// Builds the bits behind m's storage now, on this thread, as planned (no notice), when m (a causal
+// matrix of a relation, or a view or closure sharing its storage) has them pending; true if it did.
+// A planned build must happen here, not inside a parallel loop: PlannedBuild is per thread.
+bool build_planned(const MatrixBase& m);
+
 // The planner's rule for a family that makes `passes` passes over m's relation (an eigensolver's
 // block products): when the relation is pending and makes its rows on demand with no dominance
 // chart (points in 3D, 4D: each pass costs 2-5 passes over stored bits, and building the bits

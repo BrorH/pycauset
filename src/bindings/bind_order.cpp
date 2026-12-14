@@ -100,7 +100,7 @@ void build_notice(uint64_t n, uint64_t bytes) {
 }
 
 // The end of an operation on a Python thread: the notices its thread pool raised, as warnings
-// (the build is done: an error filter cannot stop it, so an error here is not raised).
+// (the build is done: an error filter cannot stop it, so it is reported, not raised).
 void flush_build_notices() {
     {
         const std::lock_guard<std::mutex> lock(g_notice_mutex);
@@ -115,7 +115,11 @@ void flush_build_notices() {
     try {
         const py::module_ w = py::module_::import("pycauset._internal.warnings");
         for (const auto& t : all) w.attr("warn")(t, w.attr("PyCausetPerformanceWarning"));
-    } catch (py::error_already_set&) {
+    } catch (py::error_already_set& e) {
+        // An error filter: too late to stop that build, and the operation's result stands. The
+        // error is reported as unraisable (sys.unraisablehook: printed), never dropped.
+        e.discard_as_unraisable("pycauset: bits built on a worker thread despite an error filter on "
+                                "PyCausetPerformanceWarning");
     }
 }
 
@@ -221,12 +225,8 @@ void bind_order(py::module_& m) {
         "_build_bits",
         [](const std::shared_ptr<MatrixBase>& c) {
             if (!order::pending_relation(*c)) return false;
-            released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->rows()), [&] {
-                const order::PlannedBuild planned;
-                c->require_mapper()->ensure();
-                return 0;
-            });
-            return true;
+            return released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->rows()),
+                                        [&] { return order::build_planned(*c); });
         },
         py::arg("matrix"));
 

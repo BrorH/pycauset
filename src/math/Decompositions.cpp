@@ -71,9 +71,9 @@ DataType lapack_dtype(DataType a, DataType b) {
 static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt) {
     dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     if (a.get_structure() == Structure::DENSE && a.get_data_type() == dt && is_plain(a)) return nullptr;
-    // A causal matrix of points (or a closure over one) builds its bits here as planned: the dense
-    // copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp, no notice).
-    const order::PlannedBuild planned;
+    // A causal matrix of points (or a closure over one) builds its bits here as planned, on this
+    // thread: the dense copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp).
+    order::build_planned(a);
     return convert(a, dt);
 }
 

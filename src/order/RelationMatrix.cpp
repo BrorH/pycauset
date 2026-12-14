@@ -75,12 +75,18 @@ std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
 // passes the bits pay (passes > r / (r - 1) for r = 1.6).
 constexpr uint64_t kPaysFromPasses = 4;
 
+bool build_planned(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || !std::dynamic_pointer_cast<const RelationRecipe>(mp->recipe())) return false;
+    const PlannedBuild planned;
+    mp->ensure();
+    return true;
+}
+
 bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes) {
     const auto r = pending_relation(m);
     if (!r || r->resident() || r->dominance() || passes < kPaysFromPasses || bits_bytes(*r) > budget_bytes) return false;
-    PlannedBuild planned;
-    m.require_mapper()->ensure();
-    return true;
+    return build_planned(m);
 }
 
 }  // namespace pycauset::order
