@@ -80,6 +80,26 @@ def _build(payload: dict):
     return pc.causet(matrix, labels=labels)
 
 
+def _file(payload: dict) -> bytes:
+    """A `.pycauset` file of the page's set, written by the engine (`pycauset.save`): its causal
+    matrix ("what": "matrix") or the CausalSet itself ("set"), the bytes of the file."""
+    import tempfile
+
+    import pycauset as pc
+
+    what = payload.get("what")
+    if what not in ("matrix", "set"):
+        raise ValueError('"what" must be "matrix" or "set"')
+    c = _build(payload)
+    with tempfile.TemporaryDirectory(prefix="pycauset-draw-") as tmp:
+        path = Path(tmp) / "set.pycauset"
+        if what == "matrix":
+            pc.save(c.C, path)
+        else:
+            c.save(path)
+        return path.read_bytes()
+
+
 class _Session:
     """One builder page and its answer."""
 
@@ -131,6 +151,12 @@ class _Session:
                     return self._reply(403, b"not this session")
                 if session_ref.done.is_set():
                     return self._reply(409, b"this session has ended")
+                if payload.get("action") == "save":  # a file to download; the session stays open
+                    try:
+                        data = _file(payload)
+                    except Exception as e:  # noqa: BLE001 (the page shows the reason)
+                        return self._reply(400, str(e).encode("utf-8"))
+                    return self._reply(200, data, "application/octet-stream")
                 if payload.get("action") == "cancel":
                     session_ref.result = None
                     session_ref.done.set()
@@ -177,8 +203,10 @@ def draw(c: Any = None, *, open_browser: bool = True) -> Any:
     Opens the causal set builder: a page where you place points and draw relations (or let the
     light cones of 2D Minkowski space decide them), with the Hasse diagram, the causal matrix,
     links, a longest chain, layers, pasts, futures and intervals, and the matrix to copy. "Send
-    to Python" returns the set here; "Cancel" returns None. The same page is on the
-    documentation site, without the Python session.
+    to Python" returns the set here; "Cancel" returns None. "Save matrix" and "Save causal set"
+    download `.pycauset` files of it, written by the engine (`pycauset.save` of `c.C`, or of the
+    set), without ending the session. The same page is on the documentation site, without the
+    Python session (and without saving files).
 
     Parameters
     ----------

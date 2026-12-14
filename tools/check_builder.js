@@ -8,6 +8,7 @@ const path = require('path');
 const args = process.argv.slice(2);
 const send = args.includes('--send');
 const shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
+const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : null;  // --send: download the .pycauset files here
 const url = args.find((a) => /^(https?|file):/.test(a)) ||
   'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
 
@@ -60,6 +61,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
     // What Copy copies: the matrix alone.
+    if (!send) check(!(await page.isVisible('#save-set')) && await page.isVisible('#savenote'), `${name}: no saving without Python`);
     const text = await page.textContent('#code');
     check(text === '[[0, 1, 1, 1],\n [0, 0, 0, 1],\n [0, 0, 0, 0],\n [0, 0, 0, 0]]', `${name}: matrix text ${JSON.stringify(text)}`);
     if (phone) await page.click('#t-add');
@@ -80,6 +82,14 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.mouse.move(...pts[3]); await page.mouse.down(); await page.mouse.move(...at(0.75, 0.15), { steps: 6 }); await page.mouse.up();
       a = await analysis();
       check(JSON.stringify(a.names) === '[0,1,3,2]', `send: kept labels ${a.names}`);
+      check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), 'send: the save buttons');
+      if (saves) {
+        for (const [button, file] of [['#save-matrix', 'causal_matrix.pycauset'], ['#save-set', 'causal_set.pycauset']]) {
+          const [download] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
+          check(download.suggestedFilename() === file, `send: ${download.suggestedFilename()}`);
+          await download.saveAs(path.join(saves, file));
+        }
+      }
       await page.click('#send');
       await page.waitForTimeout(300);
       check((await page.textContent('body')).includes('Sent to Python'), 'send');

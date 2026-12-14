@@ -92,6 +92,9 @@
   #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
   #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
+  #saves { display: none; }
+  .live #saves { display: flex; }
+  .live #savenote { display: none; }
   #labelnote { display: none; margin-top: 8px; font-size: 12px; color: var(--soft); }
   #labelnote.show { display: block; }
   #labelnote code { font-size: 11.5px; }
@@ -187,6 +190,8 @@
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
       <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
+      <div class="row" id="saves"><button id="save-matrix" title="The causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="The causal set, as c.save(path) writes it">Save causal set</button><span class="quiet">.pycauset</span></div>
+      <p class="note" id="savenote">Saving <code>.pycauset</code> files needs the engine: open this page from Python with <code>pc.draw()</code>.</p>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
         <div class="row"><button id="renumber">Renumber naturally</button></div></div>
@@ -882,20 +887,42 @@
     const r = await fetch(SESSION.submit, { method: "POST", headers: { "Content-Type": "application/json" },
                                              body: JSON.stringify(Object.assign({ token: SESSION.token }, body)) });
     if (!r.ok) throw new Error(await r.text());
+    return r.blob();
   }
   if (SESSION) {
     $("session").classList.add("live");
-    $("send").onclick = async () => {
-      // In natural labelling, with the labels when they are not 0 .. n-1 in that order.
+    document.body.classList.add("live");
+    // The set as Python takes it: in natural labelling, with the labels when they are not
+    // 0 .. n-1 in that order (null when a point is outside the diamond).
+    const theSet = () => {
       const points = S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null;
-      if (points && S.points.some((p) => !inside(p))) { toast("Move every point inside the diamond first."); return; }
+      if (points && S.points.some((p) => !inside(p))) { toast("Move every point inside the diamond first."); return null; }
+      if (!A.n) { toast("The set is empty: add a point first."); return null; }
       const labels = A.order.map((v) => A.name[v]);
+      return { mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points, labels: labels.every((m, k) => m === k) ? null : labels };
+    };
+    $("send").onclick = async () => {
+      const set = theSet();
+      if (!set) return;
       try {
-        await post({ action: "send", mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points,
-                     labels: labels.every((m, k) => m === k) ? null : labels });
+        await post(Object.assign({ action: "send" }, set));
         document.body.innerHTML = "<p style='padding:2em'>Sent to Python. You can close this tab.</p>";
       } catch (e) { toast("Python did not take it: " + e.message); }
     };
+    // A .pycauset file, written by the engine, downloaded.
+    async function save(what, name) {
+      const set = theSet();
+      if (!set) return;
+      try {
+        const blob = await post(Object.assign({ action: "save", what }, set));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      } catch (e) { toast("Could not save: " + e.message); }
+    }
+    $("save-matrix").onclick = () => save("matrix", "causal_matrix.pycauset");
+    $("save-set").onclick = () => save("set", "causal_set.pycauset");
     $("cancel").onclick = async () => {
       try { await post({ action: "cancel" }); } catch (e) { /* the session may be gone */ }
       document.body.innerHTML = "<p style='padding:2em'>Cancelled. You can close this tab.</p>";

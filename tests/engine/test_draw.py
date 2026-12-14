@@ -91,6 +91,43 @@ def test_kept_labels_come_back_with_the_set():
     t.join(10)
 
 
+def _save(s, body):
+    data = json.dumps(dict(body, token=s.token, action="save")).encode()
+    req = urllib.request.Request(s.url + "submit", data=data, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_the_page_saves_pycauset_files_and_the_session_stays_open(tmp_path):
+    s, t, out = _start()
+    M = [[0, 1, 1], [0, 0, 1], [0, 0, 0]]
+    code, data = _save(s, {"what": "matrix", "mode": "rel", "matrix": M})
+    assert code == 200 and data[:8] == b"PYCAUSET"
+    (tmp_path / "m.pycauset").write_bytes(data)
+    m = pc.load(tmp_path / "m.pycauset", verify=True)
+    assert isinstance(m, pc.TriangularMatrix)
+    np.testing.assert_array_equal(pc.to_numpy(m).astype(int), M)
+    code, data = _save(s, {"what": "set", "mode": "rel", "matrix": M, "labels": [2, 0, 1]})
+    (tmp_path / "c.pycauset").write_bytes(data)
+    c = pc.load(tmp_path / "c.pycauset", verify=True)
+    assert isinstance(c, pc.CausalSet) and list(c.labels) == [2, 0, 1]
+    pts = [[0.2, 0.0], [0.5, 0.1], [0.8, 0.05]]
+    code, data = _save(s, {"what": "set", "mode": "cone", "points": pts})
+    (tmp_path / "p.pycauset").write_bytes(data)
+    np.testing.assert_array_equal(np.asarray(pc.load(tmp_path / "p.pycauset").coordinates()), pts)
+    code, msg = _save(s, {"what": "nothing", "mode": "rel", "matrix": M})
+    assert code == 400 and b"what" in msg
+    code, msg = _save(s, {"what": "set", "mode": "rel", "matrix": [[0, 0], [1, 0]]})
+    assert code == 400 and b"natural_labelling" in msg
+    assert not s.done.is_set()
+    _post(s, {"action": "cancel"})
+    t.join(10)
+    assert out["result"] is None
+
+
 def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
     s, t, out = _start()
     assert _post(s, {"action": "cancel"}, token="nope")[0] == 403
@@ -147,16 +184,22 @@ def test_the_page_in_a_headless_browser_on_a_desktop_and_a_phone():
 
 
 @pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
-def test_a_set_drawn_in_the_browser_reaches_python():
+def test_a_set_drawn_in_the_browser_reaches_python(tmp_path):
     import subprocess
     from pathlib import Path
 
     s, t, out = _start()
     tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
-    r = subprocess.run([_node_with_playwright(), str(tool), s.url, "--send"], capture_output=True, text=True,
-                       timeout=180)
+    saves = tmp_path
+    r = subprocess.run([_node_with_playwright(), str(tool), s.url, "--send", "--saves", str(saves)],
+                       capture_output=True, text=True, timeout=180)
     t.join(10)
     assert r.returncode == 0, r.stdout + r.stderr
     c = out["result"]
     assert c.n == 4 and int(pc.sum(c.C)) == 4 and len(c.longest_chain()) == 3
     assert list(c.labels) == [0, 1, 3, 2]  # kept while a point moved past another
+    # The files the page downloaded: the same set, and its causal matrix.
+    saved = pc.load(saves / "causal_set.pycauset", verify=True)
+    assert list(saved.labels) == [0, 1, 3, 2]
+    np.testing.assert_array_equal(pc.to_numpy(saved.C), pc.to_numpy(c.C))
+    np.testing.assert_array_equal(pc.to_numpy(pc.load(saves / "causal_matrix.pycauset", verify=True)), pc.to_numpy(c.C))
