@@ -438,6 +438,13 @@
       const p = P[drag.v];
       el("line", { x1: sx(p.x), y1: sy(p.t), x2: drag.px, y2: drag.py, stroke: col.pick, "stroke-width": 1.5, "stroke-dasharray": "4 3" });
     }
+    // The matrix cell under the pointer: its two elements, faintly, and the relation between them.
+    if (hoverCell && hoverCell[0] < n && hoverCell[1] < n) {
+      const [i, j] = hoverCell, p = P[A.byName[i]], q = P[A.byName[j]];
+      if (i !== j && (A.M[i][j] || A.M[j][i]))
+        el("line", { x1: sx(p.x), y1: sy(p.t), x2: sx(q.x), y2: sy(q.t), stroke: col.pick, "stroke-width": 6, "stroke-opacity": 0.22, "stroke-linecap": "round" });
+      for (const u of i === j ? [p] : [p, q]) el("circle", { cx: sx(u.x), cy: sy(u.t), r: fine ? 11 : 14, fill: col.pick, "fill-opacity": 0.18 });
+    }
     const chainSet = O.chain ? new Set(A.chain) : new Set();
     const r = fine ? 4.5 : 6;
     for (let v = 0; v < n; v++) {
@@ -691,12 +698,13 @@
     const cv = $("matrix"), r = cv.getBoundingClientRect(), cell = cv._cell || 1;
     const j = Math.floor((e.clientX - r.left) / cell), i = Math.floor((e.clientY - r.top) / cell);
     if (i < 0 || j < 0 || i >= A.n || j >= A.n) return;
+    if (hoverCell && hoverCell[0] === i && hoverCell[1] === j) return;
     hoverCell = [i, j];
     const a = A.nat[A.byName[i]], b = A.nat[A.byName[j]];
     $("matrixinfo").textContent = i === j ? `element ${i}` :
       A.M[i][j] ? `${i} < ${j}` + (A.links.some(([x, y]) => x === a && y === b) ? ", a link" : "") + (i > j ? " (below the diagonal)" : "") :
       A.M[j][i] ? `${j} < ${i}` : `${i} and ${j} are unrelated`;
-    drawMatrix(selected.map((id) => S.points.findIndex((p) => p.id === id)).filter((v) => v >= 0));
+    render();
   });
   $("matrix").addEventListener("mouseleave", () => { hoverCell = null; $("matrixinfo").textContent = ""; render(); });
 

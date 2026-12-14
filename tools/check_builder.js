@@ -64,6 +64,16 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     check(text === '[[0, 1, 1, 1],\n [0, 0, 0, 1],\n [0, 0, 0, 0],\n [0, 0, 0, 0]]', `${name}: matrix text ${JSON.stringify(text)}`);
     if (phone) await page.click('#t-add');
 
+    // Hovering a matrix cell marks its two elements and their relation in the drawing.
+    if (!phone) {
+      const mb = await page.locator('#matrix').boundingBox(), cell = mb.width / 4;
+      await page.mouse.move(mb.x + 2.5 * cell, mb.y + 0.5 * cell);  // row 0, column 2: 0 < 2
+      const marks = await page.evaluate(() => document.querySelectorAll('#canvas circle[fill-opacity="0.18"]').length +
+                                              document.querySelectorAll('#canvas line[stroke-opacity="0.22"]').length);
+      check(marks === 3 && (await page.textContent('#matrixinfo')).startsWith('0 < 2'), `${name}: matrix hover ${marks}`);
+      await page.mouse.move(5, 5);
+    }
+
     if (send) {
       // Keep the labels and move point 3 (label 2) to the top: it keeps label 2.
       await click('#o-keep');
