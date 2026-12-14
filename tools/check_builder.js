@@ -111,9 +111,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await tap(at(0.1, 0.9));
     await page.waitForTimeout(450);
     check((await page.$$('#stats tr.pick')).length === 0 && (await analysis()).n === 4, `${name}: a click on the background clears`);
-    // The matrix's legend: links, relations implied by transitivity, 0s, and the diagonal (4 points: big cells).
-    const legend = await page.evaluate(() => [...document.querySelectorAll('#legend > span')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent));
-    check(JSON.stringify(legend) === '["1, a link","1, implied by transitivity","0","the diagonal (0)"]', `${name}: legend ${JSON.stringify(legend)}`);
+    // The matrix: every 1 drawn alike (link or implied by transitivity), every 0 (the diagonal too) empty.
+    const cells = await page.evaluate(() => {
+      const cv = document.getElementById('matrix'), g = cv.getContext('2d'), c = cv._cell, n = window.__builder.analysis.n;
+      const px = (i, j) => Array.from(g.getImageData(j * c + c / 2 | 0, i * c + c / 2 | 0, 1, 1).data).join();
+      return { link: px(0, 1), implied: px(0, 3), zero: px(1, 0), diag: px(0, 0) };
+    });
+    check(cells.link === cells.implied && cells.zero === cells.diag && cells.link !== cells.zero && !(await page.$('#legend')), `${name}: matrix cells ${JSON.stringify(cells)}`);
     // What Copy copies: the matrix alone.
     check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), `${name}: the save buttons`);
     const text = await page.textContent('#code');
