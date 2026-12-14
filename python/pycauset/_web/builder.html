@@ -1026,8 +1026,10 @@
   }
   // A page in Claude's artifact viewer cannot start downloads (and its file saver takes no
   // .pycauset): there the buttons give way to a note.
-  if (window.claude && typeof window.claude.use === "function") document.body.classList.add("nosave");
+  const inViewer = () => !!(window.claude && typeof window.claude.use === "function");
+  if (inViewer()) document.body.classList.add("nosave");
   function download(what, name) {
+    if (inViewer()) { document.body.classList.add("nosave"); return; }
     let bytes;
     try { bytes = fileOf(what); } catch (e) { toast("Could not save: " + e.message); return; }
     const a = document.createElement("a");
