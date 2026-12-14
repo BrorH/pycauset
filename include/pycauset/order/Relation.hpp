@@ -1,0 +1,102 @@
+#pragma once
+// The order layer's waist (documentation/internals/Order Layer.md): a relation produces tiles of
+// its bits, and every family is one kernel that consumes them. A new representation is one
+// producer (a Relation); a new question is one family.
+//
+// M2 (#9) builds the waist with one representation, stored bits (StoredBits.hpp), and the row
+// block tile. Cell tiles and other representations (embedded points: #10) come later.
+#include <cstdint>
+#include <memory>
+
+
+namespace pycauset::order {
+
+// The row block tile: rows of a bit matrix in the layout stored bits use. Row i holds the bits of
+// columns first(i) .. first(i) + nbits(i) - 1, in 64-bit words from words(i) (padding bits are
+// masked, never trusted). `base` holds the layout's bytes from byte `origin` on: a block covers
+// some rows only, and words(i) is valid for those (an integer origin, never a pointer formed
+// before the block). A triangle (offsets set) is the strict upper triangle (first(i) = i + 1) or
+// the upper one (diag: first(i) = i), each row at offsets[i] (TriangularMatrix's table, or a
+// producer's own); otherwise every row is `cols` bits from column 0, `stride` bytes apart.
+struct BitRows {
+    const char* base = nullptr;
+    uint64_t rows = 0, cols = 0, stride = 0;
+    const uint64_t* offsets = nullptr;  // a triangle's row offsets in bytes; null: rectangular
+    bool diag = false;                  // a triangle with its diagonal
+    uint64_t origin = 0;
+    bool triangle() const { return offsets != nullptr; }
+    uint64_t offset(uint64_t i) const { return offsets ? offsets[i] : i * stride; }
+    uint64_t row_end(uint64_t i) const { return offset(i) + (nbits(i) + 63) / 64 * 8; }
+    const uint64_t* words(uint64_t i) const {
+        return reinterpret_cast<const uint64_t*>(base + (offset(i) - origin));
+    }
+    uint64_t first(uint64_t i) const { return offsets ? (diag ? i : i + 1) : 0; }
+    uint64_t nbits(uint64_t i) const {
+        if (!offsets) return cols;
+        const uint64_t f = first(i);
+        return f < cols ? cols - f : 0;
+    }
+};
+
+// Row blocks of rows [i0, i1) in label order, front to back, for one thread (the label-order
+// schedule; the any-order schedule runs one source per range of rows).
+class RowSource {
+public:
+    virtual ~RowSource() = default;
+    // The next block, rows [r0, r1) readable through `block` until the next call; false at the end.
+    virtual bool next(BitRows& block, uint64_t& r0, uint64_t& r1) = 0;
+};
+
+// One pass over a relation's rows (stored bits: the read route of this call, chosen once on the
+// calling thread). Sources may be made and used on any thread while the pass lives.
+class RowPass {
+public:
+    virtual ~RowPass() = default;
+    // Rows [i0, i1) in blocks of at least min_rows rows (the last may be shorter), whole rows.
+    virtual std::unique_ptr<RowSource> rows(uint64_t i0, uint64_t i1, uint64_t min_rows) const = 0;
+    // Whether rows [i0, i1) come from memory on a pass that reads the rest from a file (the
+    // resident part of a file on the explicit read route): a family visiting ranges in any order
+    // spreads those among the ranges read from disk, so their compute overlaps the reads.
+    virtual bool from_memory(uint64_t i0, uint64_t i1) const {
+        (void)i0;
+        (void)i1;
+        return false;
+    }
+};
+
+// Rows on demand: any row by index (the reduction's schedule). One per thread.
+class RowCursor {
+public:
+    virtual ~RowCursor() = default;
+    // Row i's words (first(i), nbits(i) of the relation's layout), valid until the next call.
+    virtual const uint64_t* words(uint64_t i) = 0;
+};
+
+// A relation's bits on rows x cols elements: a causal order or its links in natural labelling
+// (a strict upper triangle), or any bit matrix (a DenseMatrix<bool>: the products family serves
+// every bit matrix). Immutable while families read it.
+class Relation {
+public:
+    virtual ~Relation() = default;
+    uint64_t rows() const { return layout_.rows; }
+    uint64_t cols() const { return layout_.cols; }
+    // The layout of every row (first, nbits; offsets for a producer). Its base is not data.
+    const BitRows& layout() const { return layout_; }
+    // The scalar definition: bit (i, j) (invariant 1: every faster form gives exactly this).
+    virtual bool pair(uint64_t i, uint64_t j) const = 0;
+    // A pass over the rows: call on the calling thread, before the family's parallel loop.
+    virtual std::unique_ptr<RowPass> pass() const = 0;
+    virtual std::unique_ptr<RowCursor> cursor() const = 0;
+    // Every row at once without a copy, where the representation holds them (stored bits in RAM
+    // or mapped): the routes that visit rows in no particular order (byte tables, the serial
+    // loop) read it directly. Null for a representation that makes rows on demand.
+    virtual const BitRows* resident() const { return nullptr; }
+
+protected:
+    BitRows layout_;
+};
+
+// Below ~2^20 bits one thread beats waking the pool.
+inline bool parallel_size(const Relation& r) { return r.rows() * r.cols() >= (uint64_t{1} << 20); }
+
+}  // namespace pycauset::order

@@ -1,0 +1,64 @@
+#pragma once
+// The order layer's families (documentation/internals/Order Layer.md, "Families"): one kernel
+// each, consuming a Relation's tiles. Values never depend on the route, the tiling or the thread
+// count (invariant 3): products sum exactly (math/ExactSum.hpp), counts, ranks and links are
+// integers.
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "pycauset/math/ExactSum.hpp"
+#include "pycauset/order/Relation.hpp"
+
+namespace pycauset {
+template <typename T>
+class TriangularMatrix;
+}
+
+namespace pycauset::order {
+
+// ---- products (any order): src/order/families/Products.cpp ----------------------------------------
+// y = M x (transposed = false: the gather over rows) or M^T x (true: the scatter), for w real
+// columns x (row-major: x[k * w + c]; nx = M's cols, or its rows when transposed), each output
+// the sum of the selected values summed exactly and rounded once. Every x is finite (the
+// entries' non-finite rule adds those terms; std::invalid_argument otherwise). T: double or float.
+//
+// max_parts: exact::kMaxParts for exact sums (every product a caller asks for), or
+// exact::kOneDigit, which rounds each value to one digit of its column (about 13 significant
+// digits against the column's largest value at n = 10^5, 11 at 10^7) and runs as fast as plain
+// double sums: the eigensolvers' products only (matrix_block_multiply with BlockSums::OneDigit),
+// whose vectors are normalized (CpuBlockKrylov.cpp bounds the effect). Both are route-independent.
+template <typename T>
+void product(const Relation& m, bool transposed, const double* x, uint64_t w, T* y,
+             int max_parts = exact::kMaxParts);
+
+// y = M x + sign M^T x (a square M; sign +-1) for w real columns, rounded once: the closures
+// C +- C^T, from one pass over the bits. max_parts as for product.
+void closure_product(const Relation& m, int sign, const double* x, uint64_t w, double* y,
+                     int max_parts = exact::kMaxParts);
+
+// y = M x or M^T x for one integer vector, exact; std::overflow_error when an output does not fit
+// I (int8 .. int64, uint8 .. uint32).
+template <typename I>
+void product_int(const Relation& m, bool transposed, const int64_t* x, I* y);
+
+// ---- counts (any order): src/order/families/Counts.cpp ---------------------------------------------
+// y = M x or M^T x for a bool vector x (nx bits, LSB first): counts of the selected relations,
+// popcount(row_i & x) per row or bit-sliced column counters. y: ny int64 counts.
+void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y);
+
+// The number of set bits (the relation count R of a causal order).
+uint64_t relation_count(const Relation& m);
+
+// ---- ranks (label order): src/order/families/Ranks.cpp ---------------------------------------------
+// rank[j]: the length of the longest chain ending at j (1 for a minimal element), for a strict
+// upper triangle (natural labelling): pushed in label order, a rank final before it pushes.
+std::vector<uint32_t> chain_ranks(const Relation& m);
+
+// ---- reduction (rows on demand): src/order/families/Reduction.cpp ----------------------------------
+// The links (transitive reduction) of a transitively closed strict upper triangle, as stored
+// bits: (i, j) is a link iff i precedes j and no k with i < k < j between them. Raises
+// std::invalid_argument when the order is not transitive (a by-product of the walk).
+std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m);
+
+}  // namespace pycauset::order

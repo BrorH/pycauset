@@ -101,7 +101,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file = "");
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
-// How matrix_block_multiply sums a lazy closure's bit products (BitProducts.hpp): Exact, each
+// How matrix_block_multiply sums a lazy closure's bit products (order/Families.hpp): Exact, each
 // column bit for bit matrix_vector_multiply(M, X[:, c]); OneDigit, each value rounded to one
 // digit of its column first (about 13 significant digits at n = 10^5): the eigensolver's Krylov
 // products, as fast as plain double sums. Both are route-independent. Other matrices ignore it.

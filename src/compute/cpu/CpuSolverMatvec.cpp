@@ -52,7 +52,8 @@
 #endif
 
 #include "CpuKernelsCommon.hpp"
-#include "BitProducts.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/StoredBits.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -273,177 +274,28 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
     return fused4_complex<R, G, S>;
 }
 
-// The stored bits (BitProducts.hpp): the real and integer products sum exactly there.
-using bitprod::BitRows;
-using bitprod::bit_parallel;
-using bitprod::bit_rows;
 // From this many columns a lazy closure's block product (closure_block_multiply) takes the
 // eigensolver's blocks (matrix_block_width).
 constexpr uint64_t kRowPassCols = 32768;
 
-// A bool vector times a bit matrix: the vector's bits against the rows' bits. M x counts
-// popcount(row_i & x) per row; M^T x adds the rows selected by x into bit-sliced column counters
-// (plane k holds bit k of every column's count; adding a row is a carry chain, about two word
-// operations). n = 1024: ~10 us, against 0.18 / 0.26 ms through the byte tables over x as int64.
-// x: nx bits, LSB first (DenseVector<bool>); y: ny counts.
-inline uint64_t bits_at(const uint64_t* x, uint64_t nwords, uint64_t pos) {  // 64 bits from bit pos
-    const uint64_t k = pos / 64, s = pos % 64;
-    if (k >= nwords) return 0;
-    uint64_t w = x[k] >> s;
-    if (s && k + 1 < nwords) w |= x[k + 1] << (64 - s);
-    return w;
-}
-// popcount(r & x) over a row of nb bits, x aligned with the row; the POPCNT copy where the CPU
-// has it (the baseline build's std::popcount is a libgcc call per word).
-inline int64_t and_count_sw(const uint64_t* r, const uint64_t* x, uint64_t nb) {
-    const uint64_t full = nb / 64, rest = nb % 64;
-    int64_t c = 0;
-    for (uint64_t q = 0; q < full; ++q) c += std::popcount(r[q] & x[q]);
-    if (rest) c += std::popcount(r[full] & x[full] & ((uint64_t{1} << rest) - 1));
-    return c;
-}
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-__attribute__((target("popcnt"))) int64_t and_count_hw(const uint64_t* r, const uint64_t* x, uint64_t nb) {
-    const uint64_t full = nb / 64, rest = nb % 64;
-    int64_t c = 0;
-    for (uint64_t q = 0; q < full; ++q) c += __builtin_popcountll(r[q] & x[q]);
-    if (rest) c += __builtin_popcountll(r[full] & x[full] & ((uint64_t{1} << rest) - 1));
-    return c;
-}
-#endif
-// Worth the thread pool from n ~ 4096 (a pass is ~n^2 / 64 word operations).
-inline bool bit_count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 24); }
-
-void bit_count_times(const BitRows& b, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y) {
-    const uint64_t xwords = (nx + 63) / 64;
-    if (!transposed) {
-        // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets
-        // (n words in all), so every row reads aligned words.
-        std::vector<uint64_t> shifted;
-        if (b.tri) {
-            shifted.resize(64 * xwords);
-            for (uint64_t k = 0; k < 64; ++k)
-                for (uint64_t w = 0; w < xwords; ++w) shifted[k * xwords + w] = bits_at(x, xwords, w * 64 + k);
-        }
-        auto count = and_count_sw;
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-        if (cpu_has_popcnt()) count = and_count_hw;
-#endif
-        auto one_row = [&](size_t i) {
-            const uint64_t f = b.first(i);
-            const uint64_t* xs = b.tri ? shifted.data() + (f % 64) * xwords + f / 64 : x;
-            y[i] = count(b.words(i), xs, b.nbits(i));
-        };
-        if (bit_count_parallel(b)) ParallelFor(0, b.rows, one_row);
-        else for (uint64_t i = 0; i < b.rows; ++i) one_row(i);
-        return;
-    }
-    // Output words [c0, c1) (columns 64 c0 ..): the selected rows' words that reach them added into
-    // bit-sliced counters (plane k holds bit k of every column's count; adding is a carry chain,
-    // about two word operations), rows in order. Blocks of words are independent (parallel
-    // without a merge).
-    const uint64_t ny = b.cols, ywords = (ny + 63) / 64, rows = std::min<uint64_t>(b.rows, nx);
-    const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
-    std::vector<uint64_t> sel;  // the selected rows
-    for (uint64_t i = 0; i < rows; ++i)
-        if ((x[i / 64] >> (i % 64)) & 1) sel.push_back(i);
-    const bool par = bit_count_parallel(b) && ywords >= 32;
-    const uint64_t block = par ? (ywords + 31) / 32 : ywords;
-    // Rows are taken eight at a time through a carry-save adder tree (Harley-Seal: ones, twos,
-    // fours per word; only the eights ripple into the counters), since a ripple per row runs as
-    // deep as the deepest of 64 lanes (~7 levels).
-    auto one_block = [&](size_t blk) {
-        const uint64_t c0 = blk * block, c1 = std::min(ywords, c0 + block), width = c1 - c0;
-        if (width == 0) return;
-        std::vector<uint64_t> p(planes * width, 0);  // plane k of word c at p[(c - c0) * planes + k]
-        std::vector<uint64_t> ones(width, 0), twos(width, 0), fours(width, 0);
-        auto ripple = [&](uint64_t c, uint64_t w, uint64_t k) {  // add w at level k
-            uint64_t* pc = p.data() + (c - c0) * planes;
-            for (; w && k < planes; ++k) {
-                const uint64_t carry = pc[k] & w;
-                pc[k] ^= w;
-                w = carry;
-            }
-        };
-        // Row i's word reaching output word c: its word c - first / 64 shifted up by first % 64,
-        // with the top bits of the word before (disjoint bits: one word).
-        auto reach = [&](uint64_t i, uint64_t c) -> uint64_t {
-            const uint64_t nb = b.nbits(i), f = b.first(i), s = f % 64, rc = f / 64;
-            if (c < rc) return 0;
-            const uint64_t q = c - rc, nw = (nb + 63) / 64;
-            const uint64_t* r = b.words(i);
-            auto word = [&](uint64_t t) {
-                uint64_t w = r[t];
-                if (nb - t * 64 < 64) w &= (uint64_t{1} << (nb - t * 64)) - 1;
-                return w;
-            };
-            uint64_t w = q < nw ? word(q) << s : 0;
-            if (s && q >= 1 && q - 1 < nw) w |= word(q - 1) >> (64 - s);
-            return w;
-        };
-        auto csa = [](uint64_t& h, uint64_t& l, uint64_t a, uint64_t b2, uint64_t c) {
-            const uint64_t u = a ^ b2;
-            h = (a & b2) | (u & c);
-            l = u ^ c;
-        };
-        const size_t groups = sel.size() / 8;
-        for (size_t g = 0; g < groups; ++g) {
-            const uint64_t* rows8 = sel.data() + 8 * g;
-            for (uint64_t c = c0; c < c1; ++c) {
-                const uint64_t k = c - c0;
-                uint64_t d[8];
-                for (int t = 0; t < 8; ++t) d[t] = reach(rows8[t], c);
-                uint64_t twosA, twosB, foursA, foursB, eights;
-                csa(twosA, ones[k], ones[k], d[0], d[1]);
-                csa(twosB, ones[k], ones[k], d[2], d[3]);
-                csa(foursA, twos[k], twos[k], twosA, twosB);
-                csa(twosA, ones[k], ones[k], d[4], d[5]);
-                csa(twosB, ones[k], ones[k], d[6], d[7]);
-                csa(foursB, twos[k], twos[k], twosA, twosB);
-                csa(eights, fours[k], fours[k], foursA, foursB);
-                ripple(c, eights, 3);
-            }
-        }
-        for (size_t t = 8 * groups; t < sel.size(); ++t)
-            for (uint64_t c = c0; c < c1; ++c) ripple(c, reach(sel[t], c), 0);
-        for (uint64_t c = c0; c < c1; ++c) {
-            const uint64_t k = c - c0;
-            ripple(c, ones[k], 0);
-            ripple(c, twos[k], 1);
-            ripple(c, fours[k], 2);
-            const uint64_t j0 = c * 64, j1 = std::min(ny, j0 + 64);
-            for (uint64_t j = j0; j < j1; ++j) y[j] = 0;
-            const uint64_t* pc = p.data() + k * planes;
-            for (uint64_t lv = 0; lv < planes; ++lv)
-                for (uint64_t w = pc[lv]; w; w &= w - 1) {
-                    const uint64_t j = j0 + static_cast<uint64_t>(std::countr_zero(w));
-                    if (j < j1) y[j] += int64_t{1} << lv;
-                }
-        }
-    };
-    const uint64_t blocks = (ywords + block - 1) / std::max<uint64_t>(block, 1);
-    if (par) ParallelFor(0, blocks, one_block);
-    else for (uint64_t blk = 0; blk < blocks; ++blk) one_block(blk);
-}
-
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
 // int8..int64, uint8..uint32, float32 or float64. Every output is the exact sum of the selected
-// values, rounded once to R (bitprod::product); an integer sum that does not fit R raises.
+// values, rounded once to R (order::product); an integer sum that does not fit R raises.
 template <typename R>
 bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     auto* out = dynamic_cast<DenseVector<R>*>(&result);
     if (!out || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
-    const auto b = bit_rows(m);
+    const auto b = order::StoredBits::of(m);
     if (!b) return false;
     const bool tr = m.is_transposed();
-    const uint64_t nx = tr ? b->rows : b->cols, ny = tr ? b->cols : b->rows;
+    const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
     R* y = out->data();
     if constexpr (std::is_integral_v<R>) {
         const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
             std::vector<int64_t> acc(ny);
-            bit_count_times(*b, tr, xb->data(), nx, acc.data());  // counts: at most nx, no overflow
+            order::count_product(*b, tr, xb->data(), nx, acc.data());  // counts: at most nx, no overflow
             for (uint64_t i = 0; i < ny; ++i) {
                 if (acc[i] > static_cast<int64_t>((std::numeric_limits<R>::max)()))
                     throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
@@ -452,12 +304,12 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
         } else {
             std::vector<int64_t> x(nx);
             if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
-            bitprod::product_int<R>(*b, tr, x.data(), y);
+            order::product_int<R>(*b, tr, x.data(), y);
         }
     } else {
         std::vector<double> x(nx);
         if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
-        bitprod::product<R>(*b, tr, x.data(), 1, y);
+        order::product<R>(*b, tr, x.data(), 1, y);
     }
     out->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.bit");
@@ -791,7 +643,7 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // unmaterialized BitClosureMatrix k (C +- C^T) with no window and a real bit_unit k below 2^30
 // (closure_product_ok), x n x w row-major float64 with every value finite, 1 <= w and
 // w * max_parts <= 64 (the lanes). Writes y (n x w, row-major) = k (C x +- C^T x) from one pass
-// over the bits, each value of x lifted onto max_parts digits (bitprod::closure_product): with
+// over the bits, each value of x lifted onto max_parts digits (order::closure_product): with
 // exact::kMaxParts column c of y is the closure's matrix_vector_multiply of x's column c, bit for
 // bit (both sum exactly). False outside the contract (the caller multiplies column by column).
 bool CpuSolver::closure_product_ok(const MatrixBase& m) {
@@ -799,14 +651,14 @@ bool CpuSolver::closure_product_ok(const MatrixBase& m) {
     if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
     const std::optional<double> unit = cl->bit_unit();
     if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
-    const auto b = bit_rows(cl->bits());
-    return b && b->rows == m.rows();
+    const auto b = order::StoredBits::of(cl->bits());
+    return b && b->rows() == m.rows();
 }
 
 bool CpuSolver::closure_block_ok(const MatrixBase& m) {
     if (!closure_product_ok(m)) return false;
-    const auto b = bit_rows(dynamic_cast<const BitClosureMatrix&>(m).bits());
-    return bit_parallel(*b) && b->cols >= kRowPassCols;
+    const auto b = order::StoredBits::of(dynamic_cast<const BitClosureMatrix&>(m).bits());
+    return order::parallel_size(*b) && b->cols() >= kRowPassCols;
 }
 
 bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts) {
@@ -815,12 +667,12 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
         return false;
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     const std::optional<double> unit = cl->bit_unit();
-    const auto b = bit_rows(cl->bits());
+    const auto b = order::StoredBits::of(cl->bits());
     const uint64_t n = m.rows();
     for (uint64_t i = 0; i < n * w; ++i)
         if (!std::isfinite(x[i])) return false;
     const double k = *unit;
-    bitprod::closure_product(*b, cl->sign(), x, w, y, max_parts);
+    order::closure_product(*b, cl->sign(), x, w, y, max_parts);
     ParallelForRange(0, n * w, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i) y[i] *= k;
     });
@@ -875,7 +727,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             v.get_data_type() != DataType::COMPLEX_FLOAT16 && v.get_data_type() != DataType::COMPLEX_FLOAT32 &&
             v.get_data_type() != DataType::COMPLEX_FLOAT64) {
             debug_trace::set_last("cpu.matvec.bit_closure");
-            const auto b = bit_rows(cl->bits());
+            const auto b = order::StoredBits::of(cl->bits());
             const uint64_t n = rows;
             std::vector<double> x(n);
             // The typed reader (the atlas flagged the per-element accessor as a generic path).
@@ -884,7 +736,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
             // summed exactly and rounded once; then the factor.
             double* y = out->data();
-            bitprod::closure_product(*b, cl->sign(), x.data(), 1, y);
+            order::closure_product(*b, cl->sign(), x.data(), 1, y);
             for (uint64_t i = 0; i < n; ++i) y[i] *= k;
             out->set_scalar(1.0);
             return;
@@ -910,13 +762,13 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         const DataType vt = v.get_data_type();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
         if (const auto u = real_v ? unit() : std::nullopt) {
-            const auto b = bit_rows(*u->bits);
+            const auto b = order::StoredBits::of(*u->bits);
             const bool tr = m.is_transposed();
-            const uint64_t nx = tr ? b->rows : b->cols, ny = tr ? b->cols : b->rows;
+            const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
             std::vector<double> x(nx), acc(ny);
             if (read_rows(*as_row_matrix(v), 0, 1, x.data())) {
                 debug_trace::set_last("cpu.matvec.bit_scaled");
-                bitprod::product<double>(*b, tr, x.data(), 1, acc.data());
+                order::product<double>(*b, tr, x.data(), 1, acc.data());
                 double* y = out->data();
                 if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
                 else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];

@@ -25,6 +25,8 @@ public:
     }
 
     bool has_diagonal() const { return has_diagonal_; }
+    // Every row's byte offset (rows() entries): the layout as a table (order/Relation.hpp's tiles).
+    const uint64_t* row_offsets_data() const { return row_offsets_.data(); }
 
 protected:
     std::vector<uint64_t> row_offsets_;

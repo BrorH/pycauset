@@ -27,12 +27,24 @@ flowchart LR
 | `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
 | `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
-| `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits: the rules, then `BitProducts.cpp`; structured: over the packed storage, see below) |
-| `BitProducts.cpp` | stored bit matrices times real or integer vectors and blocks, and the lazy closures `C +- C^T`, summed exactly on int64 digit lanes (`math/ExactSum.hpp`): the row pass, byte tables and a serial loop, chosen by size (Algorithms: "Bit matrix times a vector") |
+| `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits: the rules, then the order layer's products and counts families; structured: over the packed storage, see below) |
 | `CpuIterative.cpp` | `CpuSolver::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
 | `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |
+
+Bit matrices (a causal matrix, its links, any `DenseMatrix<bool>`) are read through the order
+layer (`include/pycauset/order`, `src/order`; `documentation/internals/Order Layer.md`): a
+`Relation` hands out row blocks of its bits (`StoredBits`: pointers into the storage, no copy;
+out of core through a `RangeReader`, the next block read ahead), and each family is one kernel
+over those blocks, whatever produced them:
+
+| File | Family |
+|---|---|
+| `order/families/Products.cpp` | bits times real or integer vectors and blocks, and the lazy closures `C +- C^T`, summed exactly on int64 digit lanes (`math/ExactSum.hpp`): the row pass, byte tables and a serial loop, chosen by size (Algorithms: "Bit matrix times a vector") |
+| `order/families/Counts.cpp` | bits times a bool vector (popcounts; bit-sliced column counters) and the relation count |
+| `order/families/Ranks.cpp` | chain ranks of a naturally labelled order, row blocks in label order |
+| `order/families/Reduction.cpp` | the links (transitive reduction), rows on demand, with the transitivity check |
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
 the bulk reader (`math/RawRows.hpp`: stored values a tile of rows at a time, transposes
