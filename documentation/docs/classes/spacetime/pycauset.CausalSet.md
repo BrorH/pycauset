@@ -396,6 +396,14 @@ In 2D the points answer through a dominance chart, faster than the bits (an eige
 product about 8 times faster at 50,000 points); in 3D and 4D rows are made from the points on
 demand, 2-3 times slower than reading bits, which is why the eigensolvers build them there.
 
+To see which route a call took, turn on the IO trace: with `pc.set_io_trace(True)`,
+`pc.last_io_trace()["kernels"]` lists `"order.route: points, dominance chart"` or
+`"order.route: points, rows"` where a call read the points, `"order.plan: ..."` where the
+planner chose to build the bits, and `"order.build: ..."` where they were built.
+[`pc.set_order_route`](../../functions/pycauset.set_order_route.md) forces a route (`"points"`,
+`"points-rows"`, `"bits"`) for tests and benchmarks; every route gives the same values, bit for
+bit.
+
 ## Printing, length and copies
 
 `len(c)` is `c.n`. `repr(c)` is a summary line (`<CausalSet n=500 spacetime=MinkowskiDiamond(dimension=2) seed=42>`);

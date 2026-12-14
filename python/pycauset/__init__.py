@@ -124,6 +124,7 @@ from ._internal.api.settings import (
     set_memory_reserve,
     set_memory_threshold,
     set_num_threads,
+    set_order_route,
     set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
@@ -234,7 +235,7 @@ __all__ = [
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
     "plot_hasse", "plot_causal_matrix", "show", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",
-    "last_io_trace", "clear_io_traces", "set_io_trace", "set_memory_pool", "get_memory_pool",
+    "last_io_trace", "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool",
     "set_memory_reserve", "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve",
     "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
     "convert_file", "causal_matrix", "matmul", "dot", "array", "asarray", "add", "subtract",
