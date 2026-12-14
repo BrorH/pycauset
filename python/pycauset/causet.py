@@ -776,6 +776,14 @@ class CausalSet:
             points = _native._EmbeddedPoints(space, _np.ascontiguousarray(coords[order]))
             matrix = _native._relation_matrix(points)
             self._labels = _np.array(labels[order])
+            from ._internal.warnings import PyCausetWarning, warn
+
+            shifted = _np.flatnonzero(order != _np.arange(self._n))
+            k = int(changed[0])
+            now = int(_np.flatnonzero(order == k)[0])
+            warn(f"this write moved points past others in time, so the set was relabelled to keep "
+                 f"indices in time order: {shifted.size} elements changed index (element {k} is now "
+                 f"{now}); c.labels[i] is the label of the element at index i", PyCausetWarning)
         else:
             points = _native._EmbeddedPoints(space, coords)
             matrix = _native._moved_matrix(self._matrix, points, [int(i) for i in changed])
@@ -817,7 +825,8 @@ class Coordinates:
 
     A point moved past another in time re-sorts the set by time: indices follow time order, so
     the elements between change index, and each keeps its label (`c.labels[k]` is the label of
-    the element now at index k). The bits of `c.C` are then built again only when needed.
+    the element now at index k). Such a write warns (`PyCausetWarning`, saying how many
+    elements changed index). The bits of `c.C` are then built again only when needed.
 
     Reads give copies: write through the array in one index (`X[i, 1] = v`), not through a row
     read from it (`X[i][1] = v` raises, since it would change a copy).

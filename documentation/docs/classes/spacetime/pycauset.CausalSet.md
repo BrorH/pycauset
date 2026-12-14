@@ -139,13 +139,17 @@ True
 *   Indices follow time order (that is what keeps `c.C` upper triangular). A point moved past
     another in time takes the index its new time gives it, and the elements in between shift
     by one; the rest keep theirs. Each element keeps its label: `c.labels[k]` is the label of
-    the element now at index `k` (equal times keep their order). After such a move the bits of
-    `c.C` are built again only when needed.
+    the element now at index `k` (equal times keep their order). Such a write warns
+    (`PyCausetWarning`, saying how many elements changed index), so code that holds indices
+    notices. After it the bits of `c.C` are built again only when needed.
 
     ```pycon
     >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=3)
     >>> X = c.coordinates()
-    >>> X[2, 0] = (X[5, 0] + X[6, 0]) / 2   # element 2 to a time between elements 5 and 6
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore", pc.PyCausetWarning)   # the relabelling notice
+    ...     X[2, 0] = (X[5, 0] + X[6, 0]) / 2   # element 2 to a time between elements 5 and 6
     >>> c.labels[:7].tolist()
     [0, 1, 3, 4, 5, 2, 6]
     ```

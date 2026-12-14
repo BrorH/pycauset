@@ -205,6 +205,7 @@ def test_moved_sets_pickle_and_save(tmp_path):
             np.testing.assert_array_equal(_bits(e), _order(np.asarray(e.coordinates())))
 
 
+@pytest.mark.filterwarnings("ignore:this write moved points past others in time")
 @pytest.mark.parametrize("d", [2, 4])
 @pytest.mark.parametrize("built", [False, True])
 def test_moves_past_others_in_time_relabel_and_keep_labels(d, built):
@@ -233,6 +234,7 @@ def test_moves_past_others_in_time_relabel_and_keep_labels(d, built):
     assert sorted(c.labels) == list(range(c.n)) and c.seed is None
 
 
+@pytest.mark.filterwarnings("ignore:this write moved points past others in time")
 def test_a_relabelled_set_keeps_its_labels_through_copies_and_files(tmp_path):
     c = MinkowskiDiamond(3).sprinkle(60, seed=11)
     assert c.labels == range(60)
@@ -258,5 +260,19 @@ def test_a_relabelled_set_keeps_its_labels_through_copies_and_files(tmp_path):
 def test_equal_times_keep_their_order_when_relabelling():
     c = MinkowskiDiamond(2).sprinkle(30, seed=12)
     X = c.coordinates()
-    X[2, 0] = X[20, 0]  # passes 3 .. 19 and ties with 20: stays before it
+    with pytest.warns(pc.PyCausetWarning, match=r"18 elements changed index \(element 2 is now 19\)"):
+        X[2, 0] = X[20, 0]  # passes 3 .. 19 and ties with 20: stays before it
     assert list(c.labels[:3]) == [0, 1, 3] and int(c.labels[19]) == 2 and int(c.labels[20]) == 20
+
+
+def test_only_a_relabelling_write_warns():
+    import warnings
+
+    c = MinkowskiDiamond(2).sprinkle(40, seed=13)
+    X = c.coordinates()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        X[:, 1] *= 0.5  # no time changes
+        X[10, 0] = (X[9, 0] + X[11, 0]) / 2  # between its neighbours
+    with pytest.warns(pc.PyCausetWarning, match="relabelled"):
+        X[10, 0] = X[30, 0]
