@@ -54,6 +54,10 @@ private:
     const char* previous_;
 };
 const char* operation_name();  // this thread's, or nullptr
+// Called on the calling thread when its outermost operation name ends (the bindings: notices
+// raised on the thread pool during the operation become Python warnings). Must not throw.
+using OperationEndHook = void (*)();
+void set_operation_end_hook(OperationEndHook hook);
 
 // The phase of the operation a progress line names after it ("save: computing a lazy result",
 // "save: writing", "load: verifying"), for as long as it lives: one Python call is often several

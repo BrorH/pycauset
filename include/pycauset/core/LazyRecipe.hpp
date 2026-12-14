@@ -11,6 +11,9 @@ struct LazyRecipe {
     virtual ~LazyRecipe() = default;
     // Nesting depth (an operand's recipe counts): deep trees are computed at once (LAZY.md §7).
     int depth = 1;
+    // Called on the thread that first reads the storage, before it is computed (and again by a
+    // read after a failed attempt). Throwing stops the computation: the storage stays pending.
+    virtual void before_realize() const {}
 };
 
 }  // namespace pycauset

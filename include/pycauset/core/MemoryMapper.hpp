@@ -117,6 +117,10 @@ public:
     // fresh one, never the version its source had (a Python staleness pin compared versions of
     // different storages).
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
+    // Read-only storage refuses every write (PersistentObject::ensure_unique, the write gate),
+    // as a NumPy array with writeable False: a causal set's matrix. A copy is writable.
+    void set_read_only(bool read_only) { read_only_.store(read_only, std::memory_order_release); }
+    bool is_read_only() const { return read_only_.load(std::memory_order_acquire); }
     void bump_version() {
         if (private_) written_.store(true, std::memory_order_release);
         version_.store(next_version(), std::memory_order_release);
@@ -157,6 +161,7 @@ private:
     static uint64_t next_version();
     std::atomic<uint64_t> version_{next_version()};
     std::atomic<bool> has_cache_{false};
+    std::atomic<bool> read_only_{false};
     mutable std::mutex cache_mutex_;
     struct CacheEntry {
         uint64_t computed_at;

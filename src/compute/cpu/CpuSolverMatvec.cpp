@@ -53,7 +53,7 @@
 
 #include "CpuKernelsCommon.hpp"
 #include "pycauset/order/Families.hpp"
-#include "pycauset/order/StoredBits.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -286,7 +286,7 @@ template <typename R>
 bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     auto* out = dynamic_cast<DenseVector<R>*>(&result);
     if (!out || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
-    const auto b = order::StoredBits::of(m);
+    const auto b = order::relation_of(m);
     if (!b) return false;
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
@@ -651,13 +651,13 @@ bool CpuSolver::closure_product_ok(const MatrixBase& m) {
     if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
     const std::optional<double> unit = cl->bit_unit();
     if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
-    const auto b = order::StoredBits::of(cl->bits());
+    const auto b = order::relation_of(cl->bits());
     return b && b->rows() == m.rows();
 }
 
 bool CpuSolver::closure_block_ok(const MatrixBase& m) {
     if (!closure_product_ok(m)) return false;
-    const auto b = order::StoredBits::of(dynamic_cast<const BitClosureMatrix&>(m).bits());
+    const auto b = order::relation_of(dynamic_cast<const BitClosureMatrix&>(m).bits());
     return order::parallel_size(*b) && b->cols() >= kRowPassCols;
 }
 
@@ -667,7 +667,7 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
         return false;
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     const std::optional<double> unit = cl->bit_unit();
-    const auto b = order::StoredBits::of(cl->bits());
+    const auto b = order::relation_of(cl->bits());
     const uint64_t n = m.rows();
     for (uint64_t i = 0; i < n * w; ++i)
         if (!std::isfinite(x[i])) return false;
@@ -727,7 +727,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             v.get_data_type() != DataType::COMPLEX_FLOAT16 && v.get_data_type() != DataType::COMPLEX_FLOAT32 &&
             v.get_data_type() != DataType::COMPLEX_FLOAT64) {
             debug_trace::set_last("cpu.matvec.bit_closure");
-            const auto b = order::StoredBits::of(cl->bits());
+            const auto b = order::relation_of(cl->bits());
             const uint64_t n = rows;
             std::vector<double> x(n);
             // The typed reader (the atlas flagged the per-element accessor as a generic path).
@@ -762,7 +762,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         const DataType vt = v.get_data_type();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
         if (const auto u = real_v ? unit() : std::nullopt) {
-            const auto b = order::StoredBits::of(*u->bits);
+            const auto b = order::relation_of(*u->bits);
             const bool tr = m.is_transposed();
             const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
             std::vector<double> x(nx), acc(ny);

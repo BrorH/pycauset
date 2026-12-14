@@ -4,7 +4,11 @@
 // through the matrix engine and, from M4 (#11), the causal set.
 #include "bindings_common.hpp"
 
+#include <atomic>
+#include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <vector>
 #include <optional>
 #include <string>
 
@@ -14,6 +18,8 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/EmbeddedPoints.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/core/LongRun.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/order/StoredBits.hpp"
 
 using namespace pycauset;
@@ -34,25 +40,79 @@ std::vector<double> coordinate_major(const F64& pts, uint64_t d) {
     return c;
 }
 
-// The relation behind a Python object: stored bits of a bool matrix, or embedded points.
-struct Rel {
-    std::optional<order::StoredBits> stored;
-    std::shared_ptr<order::EmbeddedPoints> points;
-    const order::Relation& get() const {
-        if (points) return *points;
-        return *stored;
-    }
-};
-Rel relation_of(const py::object& o) {
-    Rel r;
-    if (py::isinstance<order::EmbeddedPoints>(o)) {
-        r.points = o.cast<std::shared_ptr<order::EmbeddedPoints>>();
-        return r;
-    }
-    const auto m = o.cast<std::shared_ptr<MatrixBase>>();
-    r.stored = order::StoredBits::of(*m);
-    if (!r.stored) throw std::invalid_argument("_order_family: a bool matrix (stored bits) or _EmbeddedPoints");
+// The relation behind a Python object: embedded points, or a bool matrix's relation (stored bits,
+// or the points of a causal matrix whose bits are not built). `hold` keeps the matrix alive.
+std::shared_ptr<const order::Relation> rel_of(const py::object& o, std::shared_ptr<MatrixBase>& hold) {
+    if (py::isinstance<order::EmbeddedPoints>(o)) return o.cast<std::shared_ptr<order::EmbeddedPoints>>();
+    hold = o.cast<std::shared_ptr<MatrixBase>>();
+    auto r = order::relation_of(*hold);
+    if (!r) throw std::invalid_argument("_order_family: a bool matrix (stored bits) or _EmbeddedPoints");
     return r;
+}
+
+// Build notices raised where no Python warning could be (a thread without the GIL), for the next
+// one that can (and pycauset's flush: _take_build_notices).
+std::mutex g_notice_mutex;
+std::vector<std::string> g_notices;
+
+std::string notice_text(uint64_t n, uint64_t bytes) {
+    char size[64];
+    const double b = static_cast<double>(bytes);
+    if (b >= 1e9) std::snprintf(size, sizeof size, "%.1f GB", b / 1e9);
+    else if (b >= 1e6) std::snprintf(size, sizeof size, "%.1f MB", b / 1e6);
+    else std::snprintf(size, sizeof size, "%.0f kB", b / 1e3);
+    const char* op = core::operation_name();
+    return std::string("building the causal matrix's bits from the points (") + std::to_string(n) + " elements, " +
+           size + ")" + (op ? std::string(" for ") + op : std::string()) +
+           ": this operation reads the bits, which the points alone do not answer. They are built once and "
+           "kept for the set. To make this an error: "
+           "warnings.simplefilter('error', pycauset.PyCausetPerformanceWarning).";
+}
+
+// Builds of at least this many bytes are announced (smaller bits cost less than noticing them:
+// 64 MiB is about 32,000 elements). _set_build_notice_bytes changes it (the tests).
+std::atomic<uint64_t> g_notice_bytes{uint64_t{64} << 20};
+
+void build_notice(uint64_t n, uint64_t bytes) {
+    if (bytes < g_notice_bytes.load(std::memory_order_relaxed)) return;
+    std::string text = notice_text(n, bytes);
+    // A thread with no Python state (the thread pool's) cannot warn: its notice waits for the next
+    // one that can. A Python thread that released the GIL (an operation running without it, as
+    // most do) takes it back for the warning.
+    if (!PyGILState_Check() && PyGILState_GetThisThreadState() == nullptr) {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        g_notices.push_back(std::move(text));
+        return;
+    }
+    const py::gil_scoped_acquire gil;
+    std::vector<std::string> all;
+    {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        all.swap(g_notices);
+    }
+    all.push_back(std::move(text));
+    const py::module_ w = py::module_::import("pycauset._internal.warnings");
+    for (const auto& t : all) w.attr("warn")(t, w.attr("PyCausetPerformanceWarning"));  // may raise: no build
+}
+
+// The end of an operation on a Python thread: the notices its thread pool raised, as warnings
+// (the build is done: an error filter cannot stop it, so an error here is not raised).
+void flush_build_notices() {
+    {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        if (g_notices.empty()) return;
+    }
+    if (!PyGILState_Check()) return;
+    std::vector<std::string> all;
+    {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        all.swap(g_notices);
+    }
+    try {
+        const py::module_ w = py::module_::import("pycauset._internal.warnings");
+        for (const auto& t : all) w.attr("warn")(t, w.attr("PyCausetPerformanceWarning"));
+    } catch (py::error_already_set&) {
+    }
 }
 
 }  // namespace
@@ -70,6 +130,31 @@ void bind_order(py::module_& m) {
         .def("__len__", [](const order::EmbeddedPoints& p) { return p.rows(); })
         .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"))
         .def_property_readonly("has_chart", [](const order::EmbeddedPoints& p) { return p.dominance() != nullptr; });
+
+    // The causal matrix of points (RelationMatrix.hpp): a TriangularMatrix bool whose bits are built
+    // from the points the first time an operation reads them.
+    order::set_build_notice(&build_notice);
+    core::set_operation_end_hook(&flush_build_notices);
+    m.def(
+        "_relation_matrix",
+        [](const std::shared_ptr<order::EmbeddedPoints>& p) -> std::shared_ptr<MatrixBase> {
+            if (!p) throw std::invalid_argument("_relation_matrix: points must not be None");
+            return std::shared_ptr<MatrixBase>(order::relation_matrix(p).release());
+        },
+        py::arg("points"), "The causal matrix of embedded points, its bits built when an operation needs them.");
+    m.def(
+        "_set_build_notice_bytes",
+        [](uint64_t bytes) { return g_notice_bytes.exchange(bytes); }, py::arg("bytes"),
+        "The size from which building a causal matrix's bits is announced; returns the previous one.");
+    m.def(
+        "_take_build_notices",
+        [] {
+            const std::lock_guard<std::mutex> lock(g_notice_mutex);
+            std::vector<std::string> out;
+            out.swap(g_notices);
+            return out;
+        },
+        "The build notices raised on threads without the GIL since the last call (emitted as warnings by pycauset).");
 
     // The row test of a space on n points (a row per point): point i against [j0, j1), as the
     // earlier point or the later one; the words, LSB first.
@@ -94,8 +179,9 @@ void bind_order(py::module_& m) {
         "_order_family",
         [](const py::object& rel, const std::string& family, const py::object& x, bool transposed, int sign,
            bool one_digit) -> py::object {
-            const Rel r = relation_of(rel);
-            const order::Relation& R = r.get();
+            std::shared_ptr<MatrixBase> hold;
+            const auto r = rel_of(rel, hold);
+            const order::Relation& R = *r;
             const int parts = one_digit ? exact::kOneDigit : exact::kMaxParts;
             const uint64_t nx = transposed ? R.rows() : R.cols(), ny = transposed ? R.cols() : R.rows();
             if (family == "product" || family == "closure") {
