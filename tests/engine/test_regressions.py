@@ -3896,9 +3896,9 @@ def test_causet_from_a_matrix_alone_takes_its_size():
     # Session 11: pc.causet(matrix=C) raised "Must provide either 'n' or 'density'".
     C = pc.causet(n=30, seed=2).causal_matrix  # a transitive order (validated)
     c = pc.causet(matrix=C)
-    # The set's matrix is a read-only view of C's storage (no copy; the order never changes).
+    # The set's matrix shares C's storage (no copy; copy on write) and is the set's source.
     assert len(c) == 30 and native._storage_version(c.causal_matrix) == native._storage_version(C)
-    assert not c.causal_matrix.writeable
+    assert c.causal_matrix.writeable
     with pytest.raises(ValueError):
         pc.causet(n=31, matrix=C)
 
