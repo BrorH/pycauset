@@ -91,41 +91,74 @@ def test_kept_labels_come_back_with_the_set():
     t.join(10)
 
 
-def _save(s, body):
-    data = json.dumps(dict(body, token=s.token, action="save")).encode()
-    req = urllib.request.Request(s.url + "submit", data=data, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()
+def _node_with_playwright():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        return None
+    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
+    return node if ok else None
 
 
-def test_the_page_saves_pycauset_files_and_the_session_stays_open(tmp_path):
-    s, t, out = _start()
-    M = [[0, 1, 1], [0, 0, 1], [0, 0, 0]]
-    code, data = _save(s, {"what": "matrix", "mode": "rel", "matrix": M})
-    assert code == 200 and data[:8] == b"PYCAUSET"
-    (tmp_path / "m.pycauset").write_bytes(data)
-    m = pc.load(tmp_path / "m.pycauset", verify=True)
-    assert isinstance(m, pc.TriangularMatrix)
-    np.testing.assert_array_equal(pc.to_numpy(m).astype(int), M)
-    code, data = _save(s, {"what": "set", "mode": "rel", "matrix": M, "labels": [2, 0, 1]})
-    (tmp_path / "c.pycauset").write_bytes(data)
-    c = pc.load(tmp_path / "c.pycauset", verify=True)
-    assert isinstance(c, pc.CausalSet) and list(c.labels) == [2, 0, 1]
-    pts = [[0.2, 0.0], [0.5, 0.1], [0.8, 0.05]]
-    code, data = _save(s, {"what": "set", "mode": "cone", "points": pts})
-    (tmp_path / "p.pycauset").write_bytes(data)
-    np.testing.assert_array_equal(np.asarray(pc.load(tmp_path / "p.pycauset").coordinates()), pts)
-    code, msg = _save(s, {"what": "nothing", "mode": "rel", "matrix": M})
-    assert code == 400 and b"what" in msg
-    code, msg = _save(s, {"what": "set", "mode": "rel", "matrix": [[0, 0], [1, 0]]})
-    assert code == 400 and b"natural_labelling" in msg
-    assert not s.done.is_set()
-    _post(s, {"action": "cancel"})
-    t.join(10)
-    assert out["result"] is None
+@pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
+def test_the_pages_pycauset_files_are_the_engines(tmp_path):
+    """The page writes .pycauset files itself (it has no engine on the documentation site): the
+    same payload, sections and metadata as pycauset.save, and they load with verify=True."""
+    import subprocess
+    from pathlib import Path
+
+    from pycauset._internal import persistence
+
+    rng = np.random.default_rng(7)
+    sprinkled = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=5)
+    C = pc.to_numpy(sprinkled.C).astype(int).tolist()
+    pts = np.asarray(sprinkled.coordinates()).tolist()
+    perm = [int(v) for v in rng.permutation(150)]
+    cases = [
+        {"name": "matrix", "what": "matrix", "C": C, "points": None, "labels": None},
+        {"name": "set", "what": "set", "C": C, "points": None, "labels": None},
+        {"name": "set_labels", "what": "set", "C": C, "points": None, "labels": perm},
+        {"name": "points", "what": "set", "C": C, "points": pts, "labels": None},
+        {"name": "points_labels", "what": "set", "C": C, "points": pts, "labels": perm},
+        {"name": "small", "what": "matrix", "C": [[0, 1, 1], [0, 0, 1], [0, 0, 0]], "points": None, "labels": None},
+        {"name": "one", "what": "set", "C": [[0]], "points": None, "labels": None},
+    ]
+    (tmp_path / "cases.json").write_text(json.dumps(cases))
+    tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
+    r = subprocess.run([_node_with_playwright(), str(tool), "--files", str(tmp_path / "cases.json"), str(tmp_path)],
+                       capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, r.stdout + r.stderr
+    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for"}
+    for case in cases:
+        page = tmp_path / (case["name"] + ".pycauset")
+        payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
+                   "labels": case["labels"]}
+        c = draw_mod._build(payload)
+        engine = tmp_path / (case["name"] + "_engine.pycauset")
+        pc.save(c.C if case["what"] == "matrix" else c, engine)
+        slots, metas = [], []
+        for f in (page, engine):
+            slot, _, meta = persistence._read_active_slot_and_typed_metadata(f)
+            slots.append(slot)
+            metas.append(meta)
+        assert {k: v for k, v in metas[0].items() if k not in ignored} == \
+            {k: v for k, v in metas[1].items() if k not in ignored}, case["name"]
+        a, b = page.read_bytes(), engine.read_bytes()
+        assert slots[0]["payload_length"] == slots[1]["payload_length"]
+        end = 4096 + slots[0]["payload_length"]
+        if "labels" in metas[0]:
+            end = metas[0]["labels"]["offset"] + metas[0]["labels"]["length"]
+        assert a[:16] == b[:16] and a[4096:end] == b[4096:end], case["name"]  # preamble, payload, sections
+        loaded = pc.load(page, verify=True)
+        if case["what"] == "matrix":
+            np.testing.assert_array_equal(pc.to_numpy(loaded), pc.to_numpy(c.C))
+        else:
+            np.testing.assert_array_equal(pc.to_numpy(loaded.C), pc.to_numpy(c.C))
+            assert list(loaded.labels) == list(c.labels)
+            if case["points"]:
+                np.testing.assert_array_equal(np.asarray(loaded.coordinates()), np.asarray(c.coordinates()))
 
 
 def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
@@ -160,17 +193,6 @@ def test_a_set_to_start_from():
         draw_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
     with pytest.raises(TypeError, match="CausalSet"):
         draw_mod._Session(np.zeros((2, 2)))
-
-
-def _node_with_playwright():
-    import shutil
-    import subprocess
-
-    node = shutil.which("node")
-    if not node:
-        return None
-    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
-    return node if ok else None
 
 
 @pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")

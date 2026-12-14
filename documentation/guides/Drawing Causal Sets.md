@@ -84,11 +84,11 @@ pairs such as `[(0, 1), (1, 2)]` as [`pc.synthetic.poset`](../docs/functions/pyc
 takes them, and draws the Hasse diagram in layers. A matrix's labelling is kept when *Keep
 labels* is on.
 
-From `pc.draw`, *Save matrix* and *Save causal set* download `.pycauset` files of the set,
-written by the engine: its causal matrix as `pc.save(c.C, path)` writes it, and the set as
-`c.save(path)` does (with kept labels and, from light cones, the points). Load them with
-[`pc.load`](../docs/functions/pycauset.load.md). The session stays open. The page on the
-documentation site has no engine behind it, so it does not save files.
+*Save matrix* and *Save causal set* download `.pycauset` files of the set: its causal matrix,
+the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
+labels and, from light cones, the points). Load them with
+[`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
+the documentation site too; the test suite checks its files byte for byte against the engine's.
 
 The counts on the page are computed in the browser, for display; the set you get from
 `pc.draw` or from the matrix is the engine's.

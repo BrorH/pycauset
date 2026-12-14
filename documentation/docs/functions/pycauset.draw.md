@@ -15,9 +15,9 @@ Opens the causal set builder: a page where you place points and draw relations (
 light cones of 2D Minkowski space decide them), with the Hasse diagram, the causal matrix,
 links, a longest chain, layers, pasts, futures and intervals, and the matrix to copy. "Send
 to Python" returns the set here; "Cancel" returns None. "Save matrix" and "Save causal set"
-download `.pycauset` files of it, written by the engine (`pycauset.save` of `c.C`, or of the
-set), without ending the session. The same page is on the documentation site, without the
-Python session (and without saving files).
+download `.pycauset` files of it (as `pycauset.save` of `c.C`, or of the set, writes them),
+without ending the session. The same page is on the documentation site, without the Python
+session.
 
 ## Parameters
 

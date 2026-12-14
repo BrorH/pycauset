@@ -92,9 +92,9 @@
   #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
   #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
-  #saves { display: none; }
-  .live #saves { display: flex; }
-  .live #savenote { display: none; }
+  #savenote { display: none; }
+  .nosave #saves { display: none; }
+  .nosave #savenote { display: block; }
   #labelnote { display: none; margin-top: 8px; font-size: 12px; color: var(--soft); }
   #labelnote.show { display: block; }
   #labelnote code { font-size: 11.5px; }
@@ -190,8 +190,8 @@
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
       <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
-      <div class="row" id="saves"><button id="save-matrix" title="The causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="The causal set, as c.save(path) writes it">Save causal set</button><span class="quiet">.pycauset</span></div>
-      <p class="note" id="savenote">Saving <code>.pycauset</code> files needs the engine: open this page from Python with <code>pc.draw()</code>.</p>
+      <div class="row" id="saves"><button id="save-matrix" title="The causal matrix, the file pc.save(c.C, path) writes">Save matrix</button><button id="save-set" title="The causal set, the file c.save(path) writes">Save causal set</button><span class="quiet">.pycauset</span></div>
+      <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.draw()</code>.</p>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
         <div class="row"><button id="renumber">Renumber naturally</button></div></div>
@@ -882,12 +882,168 @@
   }
   $("preset").onchange = (e) => { if (e.target.value) preset(e.target.value); e.target.value = ""; };
 
+
+  // ---- .pycauset files -----------------------------------------------------------------------
+  // The page writes the files pc.save writes (documentation/internals/PyCauset Container
+  // Format.md), for the two objects it makes: the causal matrix (a strictly upper triangular
+  // bool matrix) and the causal set (that matrix, or from light cones its n x 2 points (t, x),
+  // with its labels when they are not 0 .. n-1). tests/engine/test_draw.py checks them byte for
+  // byte against the engine's files and loads them with verify=True.
+  const PycausetFile = (() => {
+    const M64 = (1n << 64n) - 1n;
+    class F { constructor(v) { this.v = v; } }  // a float in the metadata (1.0 is not 1)
+    const te = new TextEncoder();
+    let crcTable = null;
+    function crc32(b) {
+      if (!crcTable) { crcTable = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; } }
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    // The payload checksum (bind_core.cpp, payload_checksum): four multiply-rotate lanes.
+    function checksum(b) {
+      const P1 = 11400714785074694791n, P2 = 14029467366897019727n, P3 = 1609587929392839161n, P4 = 9650029242287828579n, P5 = 2870177450012600261n;
+      const rotl = (x, r) => ((x << BigInt(r)) | (x >> BigInt(64 - r))) & M64;
+      const mix = (acc, w) => (rotl((acc + w * P2) & M64, 31) * P1) & M64;
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), n = b.length;
+      const v = [(P1 + P2) & M64, P2, 0n, (0n - P1) & M64];
+      let i = 0;
+      for (; i + 32 <= n; i += 32) for (let l = 0; l < 4; l++) v[l] = mix(v[l], dv.getBigUint64(i + 8 * l, true));
+      let h = (rotl(v[0], 1) + rotl(v[1], 7) + rotl(v[2], 12) + rotl(v[3], 18) + BigInt(n)) & M64;
+      for (; i + 8 <= n; i += 8) h = (rotl(h ^ mix(0n, dv.getBigUint64(i, true)), 27) * P1 + P4) & M64;
+      for (; i < n; i++) h = (rotl(h ^ ((BigInt(b[i]) * P5) & M64), 11) * P1) & M64;
+      h ^= h >> 33n; h = (h * P2) & M64; h ^= h >> 29n; h = (h * P3) & M64; h ^= h >> 32n;
+      return h.toString(16).padStart(16, "0");
+    }
+    // The typed metadata map (tags: 1 bool, 2 i64, 3 u64, 4 f64, 5 string, 7 array, 8 map).
+    function encode(value, out) {
+      const u8 = (x) => out.push(x), u16 = (x) => out.push(x & 255, x >>> 8);
+      const u32 = (x) => out.push(x & 255, (x >>> 8) & 255, (x >>> 16) & 255, x >>> 24);
+      const u64 = (x) => { const d = new DataView(new ArrayBuffer(8)); d.setBigUint64(0, BigInt.asUintN(64, BigInt(x)), true); out.push(...new Uint8Array(d.buffer)); };
+      if (typeof value === "boolean") { u8(1); u8(value ? 1 : 0); }
+      else if (value instanceof F) { u8(4); const d = new DataView(new ArrayBuffer(8)); d.setFloat64(0, value.v, true); out.push(...new Uint8Array(d.buffer)); }
+      else if (typeof value === "number") { if (!Number.isInteger(value)) throw new Error("a float without F"); u8(value < 0 ? 2 : 3); u64(value); }
+      else if (typeof value === "string") { const b = te.encode(value); u8(5); u32(b.length); out.push(...b); }
+      else if (Array.isArray(value)) { u8(7); u32(value.length); for (const x of value) encode(x, out); }
+      else {
+        const keys = Object.keys(value).sort();
+        u8(8); u32(keys.length);
+        for (const k of keys) { const b = te.encode(k); u16(b.length); out.push(...b); encode(value[k], out); }
+      }
+      return out;
+    }
+    const align = (x, a) => Math.ceil(x / a) * a;
+    const scalar = () => ({ real: new F(1), imag: new F(0) });
+    const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
+    // A strict upper triangle of bits: row i holds columns i+1 .. n-1, least significant bit
+    // first, in ceil((n - 1 - i) / 64) little-endian 64-bit words (one word at least in all).
+    function triangle(C) {
+      const n = C.length;
+      let words = 0;
+      for (let i = 0; i < n; i++) words += Math.ceil((n - 1 - i) / 64);
+      const b = new Uint8Array(Math.max(1, words) * 8);  // the engine stores at least one word
+      let off = 0;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) if (C[i][j]) { const k = j - i - 1; b[off + (k >> 3)] |= 1 << (k & 7); }
+        off += Math.ceil((n - 1 - i) / 64) * 8;
+      }
+      return b;
+    }
+    function section(bytes, offset, extra) {
+      return Object.assign({ offset, length: bytes.length, checksum: checksum(bytes), seed: 0, is_transposed: false, is_conjugated: false, scalar: scalar() }, extra);
+    }
+    // The container: the 4096-byte header (preamble, slot A generation 1, slot B generation 0),
+    // the payload at 4096, sections at 64-byte boundaries, the metadata block at a 16-byte one.
+    function container(payload, sections, meta) {
+      let end = 4096 + payload.length;
+      const parts = [];
+      for (const [key, bytes, extra] of sections) {
+        const offset = align(end, 64);
+        meta[key] = section(bytes, offset, extra);
+        parts.push([offset, bytes]);
+        end = offset + bytes.length;
+      }
+      meta.payload_checksum = checksum(payload);
+      const body = new Uint8Array(encode(meta, []));
+      const block = new Uint8Array(32 + body.length), bd = new DataView(block.buffer);
+      block.set(te.encode("PCMB"), 0);
+      bd.setUint32(4, 1, true); bd.setUint32(8, 1, true); bd.setBigUint64(16, BigInt(body.length), true); bd.setUint32(24, crc32(body), true);
+      block.set(body, 32);
+      const metaOffset = align(end, 16), file = new Uint8Array(metaOffset + block.length), fd = new DataView(file.buffer);
+      file.set(te.encode("PYCAUSET"), 0);
+      fd.setUint32(8, 1, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
+      for (const [at, gen] of [[16, 1], [144, 0]]) {
+        [gen, 4096, payload.length, metaOffset, block.length, 0, 0].forEach((x, k) => fd.setBigUint64(at + 8 * k, BigInt(x), true));
+        fd.setUint32(at + 56, crc32(file.subarray(at, at + 56)), true);
+      }
+      file.set(payload, 4096);
+      for (const [offset, bytes] of parts) file.set(bytes, offset);
+      file.set(block, metaOffset);
+      return file;
+    }
+    function matrixMeta(n) {
+      return { rows: n, cols: n, seed: 0, payload_uuid: uuid(), structure: "triangular", dtype: "bool", has_diagonal: false,
+               payload_layout: { kind: "raw_triangular", params: {} },
+               view: { is_transposed: false, is_conjugated: false, scalar: scalar() } };
+    }
+    // The causal matrix C (natural labelling), as pc.save(c.C, path).
+    function matrix(C) { return container(triangle(C), [], matrixMeta(C.length)); }
+    // The causal set, as c.save(path): its matrix, or its points (t, x) in natural labelling;
+    // labels: element k's label, or null for 0 .. n-1.
+    function causalSet(C, points, labels) {
+      const n = C.length, sections = [];
+      let payload, meta;
+      if (points) {
+        payload = new Uint8Array(n * 16);
+        const dv = new DataView(payload.buffer);
+        points.forEach(([t, x], k) => { dv.setFloat64(16 * k, t, true); dv.setFloat64(16 * k + 8, x, true); });
+        meta = { rows: n, cols: 2, seed: 0, payload_uuid: uuid(), structure: "dense", dtype: "float64", representation: "points",
+                 payload_layout: { kind: "raw_dense", params: {} }, view: { is_transposed: false, is_conjugated: false, scalar: scalar() } };
+      } else {
+        payload = triangle(C);
+        meta = matrixMeta(n);
+      }
+      Object.assign(meta, { object_type: "CausalSet", n, spacetime: { type: "MinkowskiDiamond", args: { dimension: 2 } },
+                            embedded: !!points, seed_kept: false });
+      if (labels) {
+        const b = new Uint8Array(8 * n), dv = new DataView(b.buffer);
+        labels.forEach((v, k) => dv.setBigInt64(8 * k, BigInt(v), true));
+        sections.push(["labels", b, { structure: "vector", dtype: "int64", rows: n, cols: 1 }]);
+      }
+      return container(payload, sections, meta);
+    }
+    return { matrix, causalSet, checksum };
+  })();
+
+  // The set as the files hold it: natural labelling, the labels when they are not 0 .. n-1.
+  function fileOf(what) {
+    if (!A.n) throw new Error("the set is empty: add a point first");
+    if (S.mode === "cone" && S.points.some((p) => !inside(p))) throw new Error("move every point inside the diamond first");
+    if (what === "matrix") return PycausetFile.matrix(A.C);
+    const labels = A.order.map((v) => A.name[v]);
+    return PycausetFile.causalSet(A.C, S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null,
+                                  labels.every((m, k) => m === k) ? null : labels);
+  }
+  // A page in Claude's artifact viewer cannot start downloads (and its file saver takes no
+  // .pycauset): there the buttons give way to a note.
+  if (window.claude && typeof window.claude.use === "function") document.body.classList.add("nosave");
+  function download(what, name) {
+    let bytes;
+    try { bytes = fileOf(what); } catch (e) { toast("Could not save: " + e.message); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  $("save-matrix").onclick = () => download("matrix", "causal_matrix.pycauset");
+  $("save-set").onclick = () => download("set", "causal_set.pycauset");
+
   // ---- a session with Python (pc.draw) -------------------------------------------------------
   async function post(body) {
     const r = await fetch(SESSION.submit, { method: "POST", headers: { "Content-Type": "application/json" },
                                              body: JSON.stringify(Object.assign({ token: SESSION.token }, body)) });
     if (!r.ok) throw new Error(await r.text());
-    return r.blob();
   }
   if (SESSION) {
     $("session").classList.add("live");
@@ -909,20 +1065,6 @@
         document.body.innerHTML = "<p style='padding:2em'>Sent to Python. You can close this tab.</p>";
       } catch (e) { toast("Python did not take it: " + e.message); }
     };
-    // A .pycauset file, written by the engine, downloaded.
-    async function save(what, name) {
-      const set = theSet();
-      if (!set) return;
-      try {
-        const blob = await post(Object.assign({ action: "save", what }, set));
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob); a.download = name;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      } catch (e) { toast("Could not save: " + e.message); }
-    }
-    $("save-matrix").onclick = () => save("matrix", "causal_matrix.pycauset");
-    $("save-set").onclick = () => save("set", "causal_set.pycauset");
     $("cancel").onclick = async () => {
       try { await post({ action: "cancel" }); } catch (e) { /* the session may be gone */ }
       document.body.innerHTML = "<p style='padding:2em'>Cancelled. You can close this tab.</p>";
@@ -944,7 +1086,8 @@
   showMode();
   changed();
   window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; },
-                       loadMatrix, setMode, setTool, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText };
+                       loadMatrix, setMode, setTool, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,
+                       fileOf, PycausetFile };
 })();
 </script>
 </body>

@@ -9,6 +9,9 @@ const args = process.argv.slice(2);
 const send = args.includes('--send');
 const shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
 const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : null;  // --send: download the .pycauset files here
+// --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
+// labels}) into dir (tests/engine/test_draw.py compares them with the engine's), and stop.
+const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
 const url = args.find((a) => /^(https?|file):/.test(a)) ||
   'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
 
@@ -16,6 +19,19 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
 
 (async () => {
   const browser = await chromium.launch(process.env.PYCAUSET_CHROMIUM ? { executablePath: process.env.PYCAUSET_CHROMIUM } : {});
+  if (files) {
+    const fs = require('fs');
+    const page = await browser.newPage();
+    await page.goto(url);
+    for (const c of JSON.parse(fs.readFileSync(files[0], 'utf8'))) {
+      const bytes = await page.evaluate(({ what, C, points, labels }) => Array.from(what === 'matrix'
+        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels)), c);
+      fs.writeFileSync(path.join(files[1], c.name + '.pycauset'), Buffer.from(bytes));
+    }
+    await browser.close();
+    console.log('ok');
+    return;
+  }
   const runs = send ? [['desktop', { viewport: { width: 1280, height: 800 } }]]
                     : [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', devices['iPhone 13']]];
   for (const [name, opts] of runs) {
@@ -61,7 +77,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
     // What Copy copies: the matrix alone.
-    if (!send) check(!(await page.isVisible('#save-set')) && await page.isVisible('#savenote'), `${name}: no saving without Python`);
+    check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), `${name}: the save buttons`);
     const text = await page.textContent('#code');
     check(text === '[[0, 1, 1, 1],\n [0, 0, 0, 1],\n [0, 0, 0, 0],\n [0, 0, 0, 0]]', `${name}: matrix text ${JSON.stringify(text)}`);
     if (phone) await page.click('#t-add');
@@ -82,7 +98,6 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.mouse.move(...pts[3]); await page.mouse.down(); await page.mouse.move(...at(0.75, 0.15), { steps: 6 }); await page.mouse.up();
       a = await analysis();
       check(JSON.stringify(a.names) === '[0,1,3,2]', `send: kept labels ${a.names}`);
-      check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), 'send: the save buttons');
       if (saves) {
         for (const [button, file] of [['#save-matrix', 'causal_matrix.pycauset'], ['#save-set', 'causal_set.pycauset']]) {
           const [download] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
