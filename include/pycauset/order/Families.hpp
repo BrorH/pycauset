@@ -62,4 +62,10 @@ std::vector<uint32_t> chain_ranks(const Relation& m);
 // std::invalid_argument when the order is not transitive (a by-product of the walk).
 std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m);
 
+// ---- materialise (any order: rows written in place): src/order/families/Materialise.cpp ----------
+// The relation as stored bits (a strict upper triangle in natural labelling): its row blocks
+// copied into a new TriangularMatrix<bool> (RAM or a file by size, as any new matrix). Ranges of
+// rows in parallel, each from its own source: points run their row tests in parallel too.
+std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m);
+
 }  // namespace pycauset::order

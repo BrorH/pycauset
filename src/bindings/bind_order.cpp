@@ -59,16 +59,17 @@ Rel relation_of(const py::object& o) {
 
 void bind_order(py::module_& m) {
     py::class_<order::EmbeddedPoints, std::shared_ptr<order::EmbeddedPoints>>(m, "_EmbeddedPoints")
-        .def(py::init([](const std::shared_ptr<CausalSpacetime>& space, const F64& pts) {
+        .def(py::init([](const std::shared_ptr<CausalSpacetime>& space, const F64& pts, bool chart) {
                  if (!space) throw std::invalid_argument("space must not be None");
                  const uint64_t d = static_cast<uint64_t>(space->dimension());
                  return std::make_shared<order::EmbeddedPoints>(space, coordinate_major(pts, d),
-                                                                static_cast<uint64_t>(pts.shape(0)));
+                                                                static_cast<uint64_t>(pts.shape(0)), chart);
              }),
-             py::arg("space"), py::arg("points"),
+             py::arg("space"), py::arg("points"), py::arg("chart") = true,
              "Embedded points (the order layer's points representation): n points sorted by time, a row each.")
         .def("__len__", [](const order::EmbeddedPoints& p) { return p.rows(); })
-        .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"));
+        .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"))
+        .def_property_readonly("has_chart", [](const order::EmbeddedPoints& p) { return p.dominance() != nullptr; });
 
     // The row test of a space on n points (a row per point): point i against [j0, j1), as the
     // earlier point or the later one; the words, LSB first.
@@ -87,7 +88,8 @@ void bind_order(py::module_& m) {
 
     // One family on one representation. family: "product" (x: n or n x w float64; transposed;
     // one_digit), "closure" (x, sign, one_digit), "product_int" (x: int64), "count_product" (x:
-    // bool), "relation_count", "chain_ranks", "links" (the links' row words, the triangle layout).
+    // bool), "relation_count", "chain_ranks", "links", "materialise" (the row words of the result, the
+// triangle layout).
     m.def(
         "_order_family",
         [](const py::object& rel, const std::string& family, const py::object& x, bool transposed, int sign,
@@ -149,11 +151,11 @@ void bind_order(py::module_& m) {
                 if (!rk.empty()) std::memcpy(y.mutable_data(), rk.data(), rk.size() * sizeof(uint32_t));
                 return y;
             }
-            if (family == "links") {
+            if (family == "links" || family == "materialise") {
                 std::unique_ptr<TriangularMatrix<bool>> L;
                 {
                     py::gil_scoped_release nogil;
-                    L = order::links(R);
+                    L = family == "links" ? order::links(R) : order::materialise(R);
                 }
                 const uint64_t n = L->rows();
                 const uint64_t words = n < 2 ? 0 : (L->get_row_offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;

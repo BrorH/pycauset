@@ -7,6 +7,7 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Families.hpp"
+#include "Sweeps.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 namespace pycauset::order {
@@ -182,6 +183,15 @@ uint64_t relation_count(const Relation& m) {
     const BitRows& b = m.layout();
     const uint64_t n = b.rows;
     if (n == 0) return 0;
+    if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
+        const std::vector<int64_t> ones(n, 1);
+        std::vector<int64_t> up(n);
+        if (dominance_sums(m, *ch, ones.data(), 1, up.data(), nullptr)) {
+            uint64_t out = 0;
+            for (const int64_t v : up) out += static_cast<uint64_t>(v);
+            return out;
+        }
+    }
     const uint64_t total = b.row_end(n - 1);
     // Ranges: ~16 per thread for files (a range is ~16 MB-250 MB at n = 10^6); one below ~32K words.
     const uint64_t parts = total / 8 < (uint64_t{1} << 15) ? 1 : std::min<uint64_t>(n, 256);

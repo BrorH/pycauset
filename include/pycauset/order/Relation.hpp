@@ -7,6 +7,7 @@
 // block tile. Cell tiles and other representations (embedded points: #10) come later.
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 
 namespace pycauset::order {
@@ -72,6 +73,8 @@ public:
     virtual const uint64_t* words(uint64_t i) = 0;
 };
 
+struct DominanceChart;  // below
+
 // A relation's bits on rows x cols elements: a causal order or its links in natural labelling
 // (a strict upper triangle), or any bit matrix (a DenseMatrix<bool>: the products family serves
 // every bit matrix). Immutable while families read it.
@@ -91,9 +94,32 @@ public:
     // or mapped): the routes that visit rows in no particular order (byte tables, the serial
     // loop) read it directly. Null for a representation that makes rows on demand.
     virtual const BitRows* resident() const { return nullptr; }
+    // The representation's dominance chart, where its space has one (2D Minkowski points); null
+    // otherwise. Shortcuts only: every family also works without it.
+    virtual const DominanceChart* dominance() const { return nullptr; }
 
 protected:
     BitRows layout_;
+};
+
+// A dominance chart (documentation/internals/Order Layer.md, "Spaces"): two coordinates a, b per
+// element and a margin delta such that, for every pair, a_j > hi(a_i) and b_j > hi(b_i) decide
+// "i precedes j" and a_j < lo(a_i) or b_j < lo(b_i) decide "it does not" (hi(v) = v + delta,
+// lo(v) = v - delta, both rounded), exactly as the pair test would; any other pair is near the
+// cone and goes to the pair test. Families with a chart shortcut (a sweep over a, a Fenwick tree
+// over b: O(n log n)) give the same values as over the bits. Built once with the relation
+// (Dominance.cpp: the orders the sweeps read).
+struct DominanceChart {
+    std::vector<double> a, b;
+    double delta = 0;
+    std::vector<uint64_t> by_a, by_b;  // the elements by a, by b ascending (ties by label)
+    std::vector<double> a_sorted;      // the values of a ascending (a[by_a[k]])
+    std::vector<double> b_sorted;      // the values of b ascending (b[by_b[k]])
+    std::vector<double> bhi_sorted;    // the values of hi(b) ascending
+    double hi(double v) const { return v + delta; }
+    double lo(double v) const { return v - delta; }
+    // Sorts the orders; a and b and delta set.
+    void build();
 };
 
 // Below ~2^20 bits one thread beats waking the pool.

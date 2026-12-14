@@ -160,6 +160,7 @@ def _family_cases(n, rng):
     yield "relation_count", {}
     yield "chain_ranks", {}
     yield "links", {}
+    yield "materialise", {}
 
 
 @pytest.mark.parametrize("d", [2, 4])
@@ -220,3 +221,117 @@ def test_points_out_of_time_order_are_refused():
         native._EmbeddedPoints(space, bad)
     with pytest.raises(ValueError, match="n x 2"):
         native._EmbeddedPoints(space, np.zeros((5, 3)))
+
+
+# ---- the 2D dominance chart: exact shortcuts --------------------------------------------------------
+
+
+def _stored_from_pair_test(space, pts):
+    """Stored bits of arbitrary sorted 2D points, made by the pair test's arithmetic in NumPy (dt =
+    t_j - t_i, dx = x_j - x_i, related iff dt > 0 and dt * dt > 0.0 + dx * dx: causality() for d = 2,
+    elementwise, no fused multiply-add), checked against causality() itself on a sample."""
+    t, x = pts[:, 0], pts[:, 1]
+    dt = t[None, :] - t[:, None]
+    dx = x[None, :] - x[:, None]
+    dense = (dt > 0) & (dt * dt > 0.0 + dx * dx)
+    rng = np.random.default_rng(0)
+    for i, j in rng.integers(0, len(pts), (300, 2)):
+        assert dense[i, j] == space.causality(list(pts[i]), list(pts[j]))
+    return pc.causal_matrix(dense)
+
+
+def _lattice(n, seed):
+    """Points of a coarse dyadic lattice among random ones: many pairs exactly on the light cone
+    (t_j - t_i = |x_j - x_i|), ties in t, a and b, some points repeated."""
+    rng = np.random.default_rng(seed)
+    m = n // 10
+    t = np.concatenate([rng.integers(0, 16, m) / 16.0, rng.uniform(0, 1, n - m)])
+    x = np.concatenate([rng.integers(-8, 9, m) / 16.0, rng.uniform(-0.5, 0.5, n - m)])
+    pts = np.stack([t, x], axis=1)
+    return pts[np.argsort(pts[:, 0], kind="stable")]
+
+
+def _route(fn):
+    """fn() and the order layer's route entries of the kernel log."""
+    native._debug_kernel_log_start()
+    out = fn()
+    return out, sorted({k for k in native._debug_kernel_log_stop() if k.startswith("order.")})
+
+
+def _scaled(pts, s):
+    return pts * s
+
+
+@pytest.mark.parametrize(
+    ("kind", "route"),
+    [("near_null", "order.sweep"), ("lattice", "order.sweep"), ("tiny", "order.rows: near-cone pairs"),
+     ("huge", "order.sweep"), ("sprinkled_shifted", "order.sweep"), ("all_null", "order.rows: near-cone pairs")],
+)
+def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route):
+    # Points that put many pairs at the chart's margin: on the cone exactly (a lattice among random
+    # points), within an ulp of it (near_null), at magnitudes where the margin is set by underflow
+    # (tiny: every pair is within the margin) or close to the chart's limit (huge), away from the
+    # origin (a sprinkle shifted by 10^6: the margin is 64 ulps of 10^6), and the whole set on a
+    # lattice (all_null). Every family with the chart equals the stored bits; the sweep runs where
+    # few pairs are near the cone, and the rows where most are (the same values).
+    space = _space(2)
+    if kind == "near_null":
+        pts = _near_null(2, 300, 3)
+    elif kind == "lattice":
+        pts = _lattice(1500, 3)
+    elif kind == "tiny":
+        pts = _scaled(_near_null(2, 200, 4), 2.0**-1000)
+    elif kind == "huge":
+        pts = _scaled(_near_null(2, 200, 5), 2.0**390)
+    elif kind == "all_null":
+        rng = np.random.default_rng(8)
+        pts = np.stack([rng.integers(0, 16, 3000) / 16.0, rng.integers(-8, 9, 3000) / 16.0], axis=1)
+        pts = pts[np.argsort(pts[:, 0], kind="stable")]
+    else:
+        pts = _points(space, 300, 6) + np.array([1e6, -3e5])
+    P = native._EmbeddedPoints(space, pts)
+    assert P.has_chart
+    C = _stored_from_pair_test(space, pts)
+    n = len(pts)
+    for fam, kw in _family_cases(n, np.random.default_rng(1)):
+        if fam in ("links", "materialise"):
+            continue  # no chart shortcut (the rows)
+        got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
+        assert log == [route], (fam, log)
+        np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(C, fam, **kw)),
+                                      err_msg=f"{kind} {fam}")
+
+
+def test_beyond_the_charts_range_there_is_no_chart():
+    space = _space(2)
+    pts = _scaled(_near_null(2, 50, 5), 2.0**420)
+    assert not native._EmbeddedPoints(space, pts).has_chart
+    assert not native._EmbeddedPoints(_space(3), _near_null(3, 50, 5)).has_chart
+
+
+@pytest.mark.parametrize("n", [1000, 20000])
+def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
+    space = _space(2)
+    pts = _points(space, n, 21)
+    P, R = native._EmbeddedPoints(space, pts), native._EmbeddedPoints(space, pts, chart=False)
+    x = np.random.default_rng(2).standard_normal((n, 8))
+    for fam, kw in [("product", dict(x=x[:, 0])), ("product", dict(x=x, transposed=True)),
+                    ("closure", dict(x=x, sign=-1, one_digit=True)), ("relation_count", {}),
+                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {})]:
+        np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
+                                      np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)
+
+
+def test_materialised_points_are_the_sprinkles_stored_bits_word_for_word():
+    # The materialise family writes a relation out as stored bits: points give exactly the words a
+    # sprinkle of the same points stores (padding included), for wide sets and any thread count.
+    for d, n in [(2, 33000), (4, 5000)]:
+        C, P = _both(d, n, 17)
+        before = pc.get_num_threads()
+        try:
+            for threads in (1, before):
+                pc.set_num_threads(threads)
+                want = native._order_family(C, "materialise")
+                np.testing.assert_array_equal(native._order_family(P, "materialise"), want)
+        finally:
+            pc.set_num_threads(before)

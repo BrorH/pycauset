@@ -41,6 +41,14 @@ public:
         }
     }
 
+    // An optional dominance chart (order/Relation.hpp, DominanceChart): a[k], b[k] for each of the
+    // n points and the margin delta that makes the chart's decisions the pair test's, exactly
+    // (the conformance suite checks them). False: none (the default).
+    virtual bool dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const {
+        (void)coords, (void)n, (void)a, (void)b, (void)delta;
+        return false;
+    }
+
     // Row i of the causal matrix of n time-sorted points: the row test against the later points,
     // bit b of row[w] is causality(point i, point i + 1 + 64 w + b).
     void causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const {
@@ -98,6 +106,10 @@ public:
     // same bits). Spacetime.cpp: vectorised, AVX2 where the CPU has it.
     void row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
                   uint64_t* bits) const override;
+
+    // d = 2: the null coordinates a = t - x, b = t + x (rounded), delta = 64 u M with u = 2^-53 and
+    // M the largest |t| or |x| (Spacetime.cpp: the error bound). Other dimensions: none.
+    bool dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const override;
 
 private:
     int dim_;
