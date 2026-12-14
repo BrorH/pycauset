@@ -23,7 +23,8 @@ std::atomic<BuildNotice> g_notice{nullptr};
 std::atomic<Route> g_route{Route::Auto};
 thread_local int t_planned = 0;  // open PlannedBuild scopes on this thread
 
-// A relation without its dominance chart (Route::PointsRows): every family takes its rows route.
+// A relation without its dominance chart or lists (Route::PointsRows): every family takes its
+// rows route.
 class WithoutChart final : public Relation {
 public:
     explicit WithoutChart(std::shared_ptr<const Relation> r) : r_(std::move(r)) { layout_ = r_->layout(); }
@@ -53,7 +54,8 @@ void RelationRecipe::before_realize() const {
     debug_trace::log_only(t_planned > 0 ? "order.build: bits, planned" : "order.build: bits, on read");
     if (t_planned > 0 || noticed_.load(std::memory_order_acquire)) return;
     if (const BuildNotice notice = g_notice.load(std::memory_order_acquire))
-        notice(relation->rows(), bits_bytes(*relation));  // may throw: no build, noticed again next time
+        notice(relation->rows(), bits_bytes(*relation),
+               relation->sparse() ? "a relation held as lists (the links)" : "the causal matrix, from its points");  // may throw: no build, noticed again next time
     noticed_.store(true, std::memory_order_release);
 }
 
@@ -94,11 +96,12 @@ std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
                 build_planned(m);
                 break;  // the stored bits, below
             case Route::PointsRows:
-                debug_trace::log_only("order.route: points, rows (forced)");
-                return r->dominance() ? std::make_shared<const WithoutChart>(std::move(r)) : r;
+                debug_trace::log_only(r->sparse() ? "order.route: edges, rows (forced)" : "order.route: points, rows (forced)");
+                return r->dominance() || r->sparse() ? std::make_shared<const WithoutChart>(std::move(r)) : r;
             default:
-                debug_trace::log_only(r->dominance() ? "order.route: points, dominance chart"
-                                                     : "order.route: points, rows");
+                debug_trace::log_only(r->sparse()      ? "order.route: edges, lists"
+                                      : r->dominance() ? "order.route: points, dominance chart"
+                                                       : "order.route: points, rows");
                 return r;
         }
     }
@@ -225,10 +228,17 @@ bool build_planned(const MatrixBase& m) {
 
 bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes) {
     const auto r = pending_relation(m);
-    if (!r || route() != Route::Auto || r->resident() || r->dominance() || passes < kPaysFromPasses ||
+    if (!r || route() != Route::Auto || r->resident() || r->dominance() || r->sparse() || passes < kPaysFromPasses ||
         bits_bytes(*r) > budget_bytes)
         return false;
     debug_trace::log_only("order.plan: build the bits (rows from points, no chart, 4 or more passes)");
+    return build_planned(m);
+}
+
+bool build_for_rows_on_demand(const MatrixBase& m, uint64_t budget_bytes) {
+    const auto r = pending_relation(m);
+    if (!r || route() != Route::Auto || r->resident() || r->sparse() || bits_bytes(*r) > budget_bytes) return false;
+    debug_trace::log_only("order.plan: build the bits (rows on demand from points)");
     return build_planned(m);
 }
 

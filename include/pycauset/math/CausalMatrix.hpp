@@ -15,6 +15,13 @@ namespace pycauset {
 // iff C_ij and no k with C_ik and C_kj. Bit kernel, ~(#links) * n/64 word ORs per row.
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c);
 
+// Interval abundances of a causal matrix (strict upper bool triangle): counts[k], k = 0 .. kmax
+// (clamped to n - 2), the related pairs with k elements between them; and the layer relations
+// k = 0 .. layers - 1 (the pairs with exactly k between them; layer 0 is the links), each a
+// read-only bool triangle over an edges relation.
+std::pair<std::vector<uint64_t>, std::vector<std::unique_ptr<MatrixBase>>> interval_counts(
+    const TriangularMatrix<bool>& c, uint64_t kmax, uint64_t layers);
+
 // rank[j]: the length of the longest chain ending at j (1 for a minimal element), of the strict
 // order a bool causal matrix holds, in any labelling. A causal triangle (time-labelled) by an
 // in-order push over its bits, rows on the pool; any other bool matrix by the futures of the

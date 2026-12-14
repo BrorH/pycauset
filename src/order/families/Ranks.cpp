@@ -27,6 +27,11 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     if (n == 0) return r;
     if (const DominanceChart* ch = m.dominance())  // the chart's sweeps (Sweeps.cpp), the same ranks
         if (dominance_ranks(m, *ch, r.data())) return r;
+    if (const SparseRows* s = m.sparse()) {  // the lists in label order: O(edges), the same pushes
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t k = s->ptr[i]; k < s->ptr[i + 1]; ++k) r[s->cols[k]] = std::max(r[s->cols[k]], r[i] + 1);
+        return r;
+    }
     BitRows blk;
     // Push row i's relations in columns [c0, c1) (c0 > i).
     auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {

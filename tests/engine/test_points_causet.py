@@ -73,7 +73,6 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
         "0.25 C @ x": lambda C: (0.25 * C) @ x,
         "elements": lambda C: [C[i, j] for i in range(0, n, 97) for j in range(0, n, 89)],
         "transposed elements": lambda C: [C.T[i, j] for i in range(0, n, 97) for j in range(0, n, 89)],
-        "links": lambda C: np.asarray(native._transitive_reduction(C)),
         "ranks": lambda C: native._chain_ranks(C),
         "longest chain": lambda C: native._longest_chain(C),
     }
@@ -95,6 +94,12 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
         assert c.relation_fraction() == r.relation_fraction()
         assert c.is_chain(list(c.longest_chain())) and c.is_antichain(list(c.layers()[0][:5]))
         assert c.C._pending
+        # The links ask for rows on demand (each row from the points costs n pair tests every time):
+        # the planner builds the bits first, as planned (no notice), and the links are lists.
+        a, b = native._edges_lists(c.L), native._edges_lists(r.L)
+        _same(a[0], b[0])
+        _same(a[1], b[1])
+        assert not c.C._pending
     assert native._take_build_notices() == []
 
 
@@ -127,7 +132,7 @@ def test_a_dense_eigensolver_builds_the_bits_without_a_notice(notice_every_build
 
 def test_an_operation_that_reads_every_element_builds_the_bits_once_with_a_notice(notice_every_build):
     c, r = _pair(4, 900)
-    with pytest.warns(pc.PyCausetPerformanceWarning, match="building the causal matrix's bits") as w:
+    with pytest.warns(pc.PyCausetPerformanceWarning, match="building the bits of the causal matrix") as w:
         _same(np.asarray(c.C), np.asarray(r.C))
     assert len([m for m in w if issubclass(m.category, pc.PyCausetPerformanceWarning)]) == 1
     assert not c.C._pending
@@ -138,7 +143,7 @@ def test_an_operation_that_reads_every_element_builds_the_bits_once_with_a_notic
 
 def test_a_build_on_the_thread_pool_is_announced_after_the_operation(notice_every_build):
     c, r = _pair(4, 900)
-    with pytest.warns(pc.PyCausetPerformanceWarning, match="building the causal matrix's bits"):
+    with pytest.warns(pc.PyCausetPerformanceWarning, match="building the bits of the causal matrix"):
         _same(c.C @ c.C, r.C @ r.C)  # (the product's workers touch the bits first)
     assert native._take_build_notices() == []
 

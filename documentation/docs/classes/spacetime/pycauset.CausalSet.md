@@ -175,8 +175,8 @@ True
 def L(self) -> TriangularMatrix (bool)
 ```
 
-The link matrix, the same as `links()`. It is computed on each access (bit work on `C`: about
-5 s at n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once.
+The link matrix, the same as `links()`. Computed once per set and kept: a second `c.L` costs
+nothing.
 
 ### n / N
 
@@ -276,7 +276,8 @@ def pauli_jordan(self, d=None, density=None) -> AntiSymmetricMatrix
 ```
 
 The Pauli-Jordan matrix iΔ of this set: `0.5j * (C - C.T)` in 2D, `1j * a * (L - L.T)` with
-`a = sqrt(density) / (2 pi sqrt(6))` in 4D, a lazy complex128 view over the bits. `d` defaults to
+`a = sqrt(density) / (2 pi sqrt(6))` in 4D, a lazy complex128 view over the bits of `C` (2D) or
+the lists of the links (4D: products cost one add per link, not n / 64 words per element). `d` defaults to
 the spacetime's dimension, `density` to the set's; a `d` other than 2 or 4 raises `ValueError`. The same as
 [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]; the
 [[guides/Pauli-Jordan|Pauli-Jordan]] guide shows its spectrum.
@@ -295,7 +296,20 @@ matrix itself), `L[i, j]` is `True` when `j` covers `i`. Use it like any PyCause
 
 Computed on the bits without forming `C @ C`, which needs a transitive order: raises
 `ValueError` for a matrix that is not (passed with `validate=False`; `validate()` names a
-violation). The check costs n²/64 word operations.
+violation). The check costs n²/64 word operations. Computed once per set and kept.
+
+The links are held as lists of their pairs, not as n²/16 bytes of bits (a 4D sprinkle of 40,000
+elements has 158 links an element: 50 MB of lists in both directions instead of 100 MB of bits,
+and the top 10 eigenvalues of its Pauli-Jordan matrix take 1.1 s instead of 1.6 s; the gap grows
+with n, since the bits grow as n² and the links far slower). The matrix is read-only (`L.copy()`
+is yours to write). Products with vectors and blocks, `pc.sum(L)`, `L[i, j]`, the closures
+`L - L.T` and `L + L.T` (the 4D Pauli-Jordan matrix, its eigenvalues included) read the lists;
+anything that reads every element (`np.asarray(L)`, `L @ L`, slices) builds the bits once, with a
+`PyCausetPerformanceWarning` from 64 MiB of bits, as for a set of stored points below.
+
+A set of points (a sprinkle) builds the bits of `C` first when they fit in half the free memory:
+the walk asks for each link's row, which costs n pair tests every time from the points (3-11x
+slower at n = 20,000).
 
 ### past / future
 
@@ -314,7 +328,49 @@ they are not subject to `set_export_max_bytes`.
 def interval(self, x, y) -> np.ndarray
 ```
 
-The Alexandrov interval `I(x, y) = future(x) ∩ past(y)`.
+The Alexandrov interval `I(x, y) = future(x) ∩ past(y)`, as indices; `c.restrict(c.interval(x, y))`
+makes it a causal set of its own.
+
+### interval_abundances
+
+```py
+def interval_abundances(self, kmax=None) -> np.ndarray (int64)
+```
+
+`N[k]`, the number of related pairs `x ≺ y` whose interval holds exactly `k` elements, for
+`k = 0 .. kmax` (`N[0]` counts the links; `kmax` at most `n - 2`, all sizes by default). The
+dimension estimators and the Benincasa-Dowker action are sums over these. A small `kmax` is
+faster: a pair stops counting once it holds more (4D, n = 30,000: about 1.5 s for `kmax=0`, 2.7 s
+for `kmax=4`, 7 s for all; 4 cores). Exact integers; computed once per set and `kmax`.
+
+Every pair's interval is counted from a row and a column of the bits (`C` and its transpose:
+`n²/8` bytes in all), so a set of points builds its bits first when they fit.
+
+### interval_layers
+
+```py
+def interval_layers(self, count) -> list[TriangularMatrix]
+```
+
+The first `count` layer relations: `layers[k][x, y]` is `True` when `x ≺ y` and the interval
+holds exactly `k` elements (`layers[0]` is `L`). Each is a read-only bool matrix held as lists of
+its pairs, like `links()`. The Benincasa-Dowker d'Alembertians are fixed combinations of these, for
+example in 4D `B = (4 / sqrt(6)) sqrt(density) (-I + L0 - 9 L1 + 16 L2 - 8 L3)` (up to the sign and
+transposition convention for acting on the past).
+
+### restrict
+
+```py
+def restrict(self, elements) -> CausalSet
+```
+
+The causal set on `elements` (indices, in any order; repeats ignored), with this set's order
+between them. Its elements come in increasing index order (it stays naturally labelled) and keep
+their labels: `s.labels[k]` is the label here of its k-th element. A set with coordinates keeps
+them: the new set holds the chosen points, in the same spacetime and at this set's density (which
+`density` and the 4D `pauli_jordan` read), with no bits built. Any other set gets the bits of the
+sub-order. `c.restrict(c.interval(x, y))` is an Alexandrov interval, `c.restrict(c.past(x))` a
+past.
 
 ### is_chain / is_antichain
 
@@ -414,8 +470,8 @@ longest chain ending at it). `plot_causal_matrix` works for every set.
 
 | | |
 |---|---|
-| from the points, bits never built | `C @ x`, `x @ C`, `C.T @ x`, the closures `C - C.T` / `C + C.T` (and their multiples) times vectors and blocks, `pc.sum(C)`, `C[i, j]`, `links()`, `layers()`, `longest_chain()`, `past` / `future` / `interval`, `relation_fraction()`, `myrheim_meyer_dimension()` |
-| bits built as planned, no notice | the iterative eigensolvers (`k=`) where the spacetime has no dominance chart (3D, 4D): from four passes the bits pay for themselves, and they are built when they take at most half the free memory; the dense eigensolvers (their dense input takes 64-128 times the bits' memory); `save(..., keep_matrix=True)` |
+| from the points, bits never built | `C @ x`, `x @ C`, `C.T @ x`, the closures `C - C.T` / `C + C.T` (and their multiples) times vectors and blocks, `pc.sum(C)`, `C[i, j]`, `layers()`, `longest_chain()`, `past` / `future` / `interval`, `restrict`, `relation_fraction()`, `myrheim_meyer_dimension()` |
+| bits built as planned, no notice | `links()`, `interval_abundances()` and `interval_layers()` when the bits fit in half the free memory (they ask for rows many times); the iterative eigensolvers (`k=`) where the spacetime has no dominance chart (3D, 4D): from four passes the bits pay for themselves, and they are built when they take at most half the free memory; the dense eigensolvers (their dense input takes 64-128 times the bits' memory); `save(..., keep_matrix=True)` |
 | bits built once and kept, with a notice | everything else that reads every element (`np.asarray(C)`, `C @ C`, `C & D`, slices, comparisons) |
 
 The notice is a `PyCausetPerformanceWarning` naming the bits' size, once per set, from 64 MiB of
@@ -428,7 +484,8 @@ demand, 2-3 times slower than reading bits, which is why the eigensolvers build 
 
 To see which route a call took, turn on the IO trace: with `pc.set_io_trace(True)`,
 `pc.last_io_trace()["kernels"]` lists `"order.route: points, dominance chart"` or
-`"order.route: points, rows"` where a call read the points, `"order.plan: ..."` where the
+`"order.route: points, rows"` where a call read the points (`"order.route: edges, lists"` where it
+read the lists of `L` or a layer relation), `"order.plan: ..."` where the
 planner chose to build the bits, and `"order.build: ..."` where they were built.
 [`pc.set_order_route`](../../functions/pycauset.set_order_route.md) forces a route (`"points"`,
 `"points-rows"`, `"bits"`) for tests and benchmarks; every route gives the same values, bit for

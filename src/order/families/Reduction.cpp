@@ -1,5 +1,5 @@
 // The reduction family (documentation/internals/Order Layer.md, "Families"): the links of a
-// transitively closed strict upper triangle (Families.hpp), rows on demand.
+// transitively closed strict upper triangle (Families.hpp), rows on demand, as an edges relation.
 #include <atomic>
 #include <bit>
 #include <memory>
@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
 
 namespace pycauset::order {
@@ -20,24 +20,33 @@ namespace pycauset::order {
 // A relation that is not transitive raises: the walk gave neither the links nor C & ~(C @ C > 0)
 // for it. The check is a by-product: the futures of row i's links must lie inside future(i), n/64
 // words a row.
-std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m) {
+std::shared_ptr<const Edges> links(const Relation& m) {
     const BitRows& L = m.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("links: a strict upper triangle (natural labelling) only");
     const uint64_t n = L.rows;
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
-    if (n < 2) return out;
+    EdgesBuilder out(n);
+    if (n < 2) {
+        out.add({0, std::vector<uint32_t>(n, 0), {}});
+        return out.finish();
+    }
     std::atomic<bool> not_transitive{false};
-    auto* obase = static_cast<char*>(out->require_mapper()->get_data());
     const uint64_t full_words = (n + 63) / 64 + 1;
-    ParallelForRange(0, n - 1, [&](size_t i0, size_t i1) {
+    ParallelForRange(0, n, [&](size_t i0, size_t i1) {
         const std::unique_ptr<RowCursor> rows = m.cursor(), futures = m.cursor();
         std::vector<uint64_t> covered(full_words);  // absolute column bitset
+        EdgesBuilder::Range range;
+        range.i0 = i0;
+        range.counts.reserve(i1 - i0);
         for (size_t i = i0; i < i1; ++i) {
             if (not_transitive.load(std::memory_order_relaxed)) return;
-            const uint64_t* row = rows->words(i);
-            auto* orow = reinterpret_cast<uint64_t*>(obase + out->get_row_offset(i));
+            const uint64_t before = range.cols.size();
             const uint64_t nbits = n - 1 - i;
+            if (nbits == 0) {
+                range.counts.push_back(0);
+                continue;
+            }
+            const uint64_t* row = rows->words(i);
             std::fill(covered.begin(), covered.end(), uint64_t{0});
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
                 uint64_t bits = row[q];
@@ -48,7 +57,7 @@ std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m) {
                     bits &= bits - 1;
                     const uint64_t j = i + 1 + q * 64 + t;
                     if ((covered[j >> 6] >> (j & 63)) & 1ULL) continue;
-                    orow[q] |= uint64_t{1} << t;  // (i, j) is a link
+                    range.cols.push_back(static_cast<uint32_t>(j));  // (i, j) is a link (j increasing)
                     // covered |= future(j): row j bit b is column j + 1 + b.
                     const uint64_t jb = n - 1 - j;
                     if (jb == 0) continue;
@@ -79,14 +88,16 @@ std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m) {
                     return;
                 }
             }
+            range.counts.push_back(static_cast<uint32_t>(range.cols.size() - before));
         }
+        out.add(std::move(range));
     }, 8);
     if (not_transitive.load(std::memory_order_relaxed)) {
         throw std::invalid_argument(
             "links: the causal matrix is not transitive (a relation i -> k -> j without i -> j: it was passed "
             "with validate=False, or written into); CausalSet.validate() names one");
     }
-    return out;
+    return out.finish();
 }
 
 }  // namespace pycauset::order

@@ -428,8 +428,10 @@ class CausalSet:
     def density(self):
         """The density of the sprinkling, n / the spacetime's volume. A set built from a matrix
         alone was not sprinkled: it reports n / the volume of its `spacetime` (the default 2D
-        diamond unless one was given), a number that says nothing about the order."""
-        return self._n / self._spacetime.volume()
+        diamond unless one was given), a number that says nothing about the order. A set made by
+        `restrict` keeps the density of the set it came from."""
+        density = getattr(self, "_density", None)
+        return self._n / self._spacetime.volume() if density is None else density
 
     @property
     def rho(self):
@@ -553,6 +555,47 @@ class CausalSet:
                 f"{type(self._matrix).__name__}: label the elements in time order and build the set "
                 f"from pc.causal_matrix(...)") from None
 
+    def interval_abundances(self, kmax: int | None = None):
+        """The interval abundances: ``N[k]``, the number of related pairs ``x \u227a y`` whose
+        interval ``I(x, y)`` holds exactly ``k`` elements, for ``k = 0 .. kmax`` (``N[0]`` is the
+        number of links). An int64 NumPy array of ``kmax + 1`` counts (``kmax`` at most ``n - 2``,
+        the most an interval can hold; all of them by default).
+
+        A small `kmax` is faster: a pair stops counting once it holds more. Computed once per set
+        (kept with the causal matrix's derived values); rows and columns of the bits are read, so a
+        set of points builds its bits first when they fit in memory.
+        """
+        n = self._n
+        top = max(n - 2, 0)
+        if kmax is None:
+            kmax = top
+        else:
+            kmax = operator.index(kmax)
+            if kmax < 0:
+                raise ValueError(f"interval_abundances: kmax must be >= 0, got {kmax}")
+        if n < 2:
+            return _np.zeros(min(kmax, top) + 1, dtype=_np.int64)
+        self._require_order()
+        counts, _ = _native._interval_counts(self._matrix, min(kmax, top), 0)
+        return counts
+
+    def interval_layers(self, count: int):
+        """The first `count` layer relations: ``layers[k]`` holds the pairs ``x \u227a y`` whose
+        interval has exactly ``k`` elements (``layers[0]`` is the links), each a read-only bool
+        ``TriangularMatrix`` held as lists of its pairs, like `links()`: products, sums and
+        closures (``Lk - Lk.T``) read the lists. The Benincasa-Dowker operators are sums of
+        these with fixed coefficients. Computed once per set, with the abundances up to
+        ``count - 1``.
+        """
+        count = operator.index(count)
+        if count < 0:
+            raise ValueError(f"interval_layers: count must be >= 0, got {count}")
+        if count == 0:
+            return []
+        self._require_order()
+        _, mats = _native._interval_counts(self._matrix, count - 1, count)
+        return list(mats)
+
     def _element(self, x) -> int:
         """`x` as an element's index: an integer in 0 .. n - 1 (negative counts from the end)."""
         if isinstance(x, (bool, _np.bool_)):  # True was element 1
@@ -589,6 +632,36 @@ class CausalSet:
         # 15-23x NumPy's `C[x] & C[:, y]`).
         x, y = self._element(x), self._element(y)
         return _np.flatnonzero(self._line(x, False) & self._line(y, True))
+
+    def restrict(self, elements) -> 'CausalSet':
+        """The sub-causal set on `elements`: a new `CausalSet` whose order is this one's between
+        those elements (``x \u227a y`` in it exactly when ``x \u227a y`` here). For example
+        ``c.restrict(c.interval(x, y))``, an Alexandrov interval as a set of its own, or
+        ``c.restrict(c.past(x))``.
+
+        `elements` are indices (any order, repeats ignored); the new set lists them in increasing
+        order, so it stays naturally labelled, and keeps their labels (``new.labels[k]`` is the
+        label of its k-th element here). A set with coordinates keeps them: the new set holds the
+        chosen points (its bits are not built), in the same spacetime, at this set's density
+        (``density`` and the 4D `pauli_jordan` use it). Any other set gets the bits of the
+        sub-order (m^2 / 2 bit reads for m elements).
+        """
+        idx = _np.array(sorted({self._element(e) for e in elements}), dtype=_np.int64)
+        m = len(idx)
+        labels = _np.asarray(self.labels, dtype=_np.int64)[idx]
+        if self._embedded:
+            coords = _np.ascontiguousarray(self._coordinate_array()[idx]) if m else _np.zeros(
+                (0, self._spacetime.dimension()))
+            points = _native._EmbeddedPoints(self._spacetime._native_spacetime(), coords)
+            out = CausalSet._from_points(self._spacetime, points, None)
+            out._density = self.density
+        else:
+            self._require_order()
+            bits = _native._restrict_bits(self._matrix, idx)
+            out = CausalSet(matrix=bits, spacetime=self._spacetime, validate=False)
+            out._matrix._set_order_checked()  # a sub-order of an order is one
+        out._labels = None if _np.array_equal(labels, _np.arange(m)) else labels
+        return out
 
     def _distinct(self, elements) -> list:
         """The elements as distinct indices: a set of elements (a repeated one made

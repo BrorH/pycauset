@@ -183,6 +183,7 @@ uint64_t relation_count(const Relation& m) {
     const BitRows& b = m.layout();
     const uint64_t n = b.rows;
     if (n == 0) return 0;
+    if (const SparseRows* s = m.sparse()) return s->edges();  // the lists' length
     if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
         const std::vector<int64_t> ones(n, 1);
         std::vector<int64_t> up(n);

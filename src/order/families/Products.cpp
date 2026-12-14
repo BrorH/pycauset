@@ -488,15 +488,40 @@ bool tables_pay(const BitRows& b) {
 
 constexpr uint64_t kRowPassCols = 32768;
 
+// The lists' sums (an edges relation): up_i = the sum of x_j over row i's list, down_j = the sum of
+// x_i over column j's (transposed) list, each output by one task: O(edges w), the same integers.
+void sparse_sums(const SparseRows& s, const SparseRows* t, const int64_t* x, uint64_t w, int64_t* up, int64_t* down) {
+    const uint64_t n = s.rows;
+    const uint64_t per_row = std::max<uint64_t>(1, s.edges() / std::max<uint64_t>(n, 1)) * w;
+    auto sums = [&](const SparseRows& l, int64_t* y) {
+        ParallelBlocks(n, per_row, [&](size_t i0, size_t i1) {
+            for (size_t i = i0; i < i1; ++i) {
+                int64_t* __restrict yi = y + i * w;
+                std::fill(yi, yi + w, int64_t{0});
+                for (uint64_t k = l.ptr[i]; k < l.ptr[i + 1]; ++k) {
+                    const int64_t* __restrict xj = x + uint64_t{l.cols[k]} * w;
+                    for (uint64_t c = 0; c < w; ++c) yi[c] += xj[c];
+                }
+            }
+        });
+    };
+    if (up) sums(s, up);
+    if (down) sums(*t, down);
+}
+
 // The lanes product: up = M x (gather) and / or down = M^T x (scatter), x and the results n x w
 // int64 lanes, w one of kWidths. The route by size and density: exact sums, so only speed differs.
-// A relation with a dominance chart takes its sweeps (Sweeps.cpp). The serial loop and the byte
+// A relation with a dominance chart takes its sweeps (Sweeps.cpp), one with lists (edges) sums
+// them. The serial loop and the byte
 // tables visit rows in no particular order: they read a
 // representation that holds every row (resident(): stored bits), else the row pass serves.
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
         if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) return;
+    if (const SparseRows* s = rel.sparse())  // the lists: O(edges w)
+        return sparse_sums(*s, scatter ? rel.sparse_transposed() : nullptr, x, w, gather ? up : nullptr,
+                           scatter ? down : nullptr);
     if (const BitRows* b = rel.resident()) {
         if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
         if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {

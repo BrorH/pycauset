@@ -69,7 +69,8 @@ Route route();
 // the bits are built (bits_bytes: their size), unless a PlannedBuild is open on that thread.
 // Throwing stops the build (the storage stays pending: the next read tries again). Set by the
 // bindings (a PyCausetPerformanceWarning, which a warnings filter can make an error).
-using BuildNotice = void (*)(uint64_t n, uint64_t bits_bytes);
+// `from` names what the bits are built from ("the causal matrix's points", "the links' lists").
+using BuildNotice = void (*)(uint64_t n, uint64_t bits_bytes, const char* from);
 void set_build_notice(BuildNotice notice);
 
 // Builds on this thread while alive are planned (no notice).
@@ -92,6 +93,13 @@ bool build_planned(const MatrixBase& m);
 // costs about one), build the bits now, as a planned build, when they take at most `budget_bytes`
 // (the caller's memory rule). True when it built them.
 bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes);
+
+// The planner's rule for a family that asks for rows on demand (reduction, intervals: each row
+// many times, the rows of the links or the related pairs): a row made from points costs n pair
+// tests each time it is asked for (the dominance chart does not help a single row), so the bits
+// are built first, as planned, when the relation is pending, makes its rows from points and the
+// bits take at most `budget_bytes`. Edges expand a row from their lists: never built for.
+bool build_for_rows_on_demand(const MatrixBase& m, uint64_t budget_bytes);
 
 // Whether writing `related` at (i, j) keeps the causal matrix c (a strict upper bool triangle in
 // natural labelling, a strict partial order) a strict partial order in natural labelling: empty
