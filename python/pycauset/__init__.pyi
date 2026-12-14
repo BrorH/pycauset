@@ -51,7 +51,7 @@ class MatrixBase:
 """
 
     @staticmethod
-    def save(obj: typing.Any, path: str | Path) -> None:
+    def save(obj: typing.Any, path: str | Path, *, keep_matrix: builtins.bool=False) -> None:
         """
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
@@ -70,6 +70,12 @@ class MatrixBase:
         path : str or Path
             The file. Missing directories on the way to it are created (NumPy's `np.save` raises
             FileNotFoundError there).
+        keep_matrix : bool, optional
+            For a causal set of stored points (`st.sprinkle`): also write its causal matrix's bits
+            (built now if they are not), so a load skips building them. Off by default: the file
+            holds the points, the spacetime, the seed and the derived values computed so far
+            (eigenvalues, counts), and the bits take n / (8 d) times the points' bytes (62.5 GB
+            against 32 MB at a million 4D points). No effect for other objects.
 
         Notes
         -----
@@ -221,6 +227,11 @@ class MatrixBase:
 
     def _io_prefetch(self) -> None:
         ...
+
+    def _read_only_view(self) -> MatrixBase:
+        """
+        Internal: the same matrix as a read-only object (a causal set's), storage shared.
+"""
 
     def _restore_conjugated(self) -> None:
         ...
@@ -380,6 +391,12 @@ class MatrixBase:
         complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
         an empty object.
 """
+
+    @property
+    def writeable(self) -> builtins.bool:
+        """
+        False for a read-only matrix (a causal set's): writing raises. Its copies are writable.
+"""
 class VectorBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0
     __array_ufunc__ = None
@@ -387,7 +404,7 @@ class VectorBase:
     __pycauset_array_wrapped__: typing.ClassVar[builtins.bool] = True
 
     @staticmethod
-    def save(obj: typing.Any, path: str | Path) -> None:
+    def save(obj: typing.Any, path: str | Path, *, keep_matrix: builtins.bool=False) -> None:
         """
         Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
@@ -406,6 +423,12 @@ class VectorBase:
         path : str or Path
             The file. Missing directories on the way to it are created (NumPy's `np.save` raises
             FileNotFoundError there).
+        keep_matrix : bool, optional
+            For a causal set of stored points (`st.sprinkle`): also write its causal matrix's bits
+            (built now if they are not), so a load skips building them. Off by default: the file
+            holds the points, the spacetime, the seed and the derived values computed so far
+            (eigenvalues, counts), and the bits take n / (8 d) times the points' bytes (62.5 GB
+            against 32 MB at a million 4D points). No effect for other objects.
 
         Notes
         -----
@@ -962,7 +985,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: str | None = None, max
 
 def load(path: str | os.PathLike[str], *, verify: builtins.bool = False) -> Any: ...
 
-def save(obj: Any, path: str | os.PathLike) -> None: ...
+def save(obj: Any, path: str | os.PathLike, *, keep_matrix: builtins.bool = False) -> None: ...
 
 def compute_k(matrix: TriangularMatrix, a: float) -> TriangularMatrix: ...
 
@@ -1049,6 +1072,8 @@ class CausalSet:
     def spacetime(self) -> Any: ...
     @property
     def seed(self) -> int | None: ...
+    @property
+    def labels(self) -> range: ...
     def coordinates(self, indices: Any | None = None, force: builtins.bool = False) -> Any: ...
     def future(self, x: int) -> Any: ...
     def past(self, x: int) -> Any: ...
@@ -1064,7 +1089,7 @@ class CausalSet:
     def plot_causal_matrix(self, **kwargs: Any) -> Any: ...
     def plot_embedding(self, **kwargs: Any) -> Any: ...
     def plot_hasse(self, **kwargs: Any) -> Any: ...
-    def save(self, path: str | os.PathLike[str]) -> None: ...
+    def save(self, path: str | os.PathLike[str], *, keep_matrix: builtins.bool = False) -> None: ...
     @staticmethod
     def load(path: str | os.PathLike[str], *, verify: builtins.bool = False) -> CausalSet: ...
     def validate(self) -> None: ...

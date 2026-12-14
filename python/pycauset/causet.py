@@ -436,9 +436,10 @@ class CausalSet:
             state = dict(state)
             state["_points"] = _native._EmbeddedPoints(space, points)
             matrix = state["_matrix"]
-            state["_matrix"] = (_native._relation_matrix(state["_points"]) if matrix is None
-                                else matrix._read_only_view())
+            state["_matrix"] = _native._relation_matrix(state["_points"]) if matrix is None else matrix
         self.__dict__.update(state)
+        if self._matrix.writeable:  # a copied matrix is writable: the copied set's is not
+            self._matrix = self._matrix._read_only_view()
 
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
