@@ -70,6 +70,14 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.mouse.move(...q, { steps: 6 }); await page.mouse.up({ button: 'right' });
     };
 
+    // The gestures card shows on a first visit; "?" brings it back.
+    check(await page.isVisible('#help'), `${name}: the gestures on a first visit`);
+    await page.click('#helpclose');
+    await page.click('#helpbtn');
+    check(await page.isVisible('#help'), `${name}: ? shows the gestures`);
+    await page.click('#helpbtn');
+    check(!(await page.isVisible('#help')), `${name}: ? hides them`);
+
     // Draw four points, then 0 < 1 < 2 and 0 < 3.
     await page.click('#clear');
     const pts = [at(0.5, 0.8), at(0.4, 0.5), at(0.6, 0.25), at(0.75, 0.5)];

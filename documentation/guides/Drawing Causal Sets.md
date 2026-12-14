@@ -31,9 +31,10 @@ With a mouse:
   goes back.
 
 On a phone: tap to add, drag to move, double-tap and drag from a point to relate it,
-double-tap or hold a point or a relation to delete it, and pinch to zoom. The
-line under the drawing says what each gesture does. *Undo* and *Redo* go back and forth (Ctrl+Z,
-Ctrl+Shift+Z). Away from Python, the page keeps the last set in the browser.
+double-tap or hold a point or a relation to delete it, and pinch to zoom. The **?** on the
+drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
+and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
+set in the browser.
 
 ## Two ways to make the order
 
