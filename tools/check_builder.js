@@ -81,6 +81,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       check(a.n === 3 && a.relations === 3, `${name}: double-click delete ${JSON.stringify(a)}`);
       await page.click('#undo');
       check((await analysis()).n === 4, `${name}: undo the delete`);
+      if (!phone) {  // a double-click held and dragged relates (3 < 2 is not drawn yet)
+        await page.mouse.click(...pts[3]);
+        await page.mouse.move(...pts[3]); await page.mouse.down(); await page.mouse.move(...pts[2], { steps: 6 }); await page.mouse.up();
+        check((await analysis()).relations === 5, `${name}: double-click and drag relates`);
+        await page.click('#undo');
+        check((await analysis()).relations === 4, `${name}: undo the relation`);
+      }
       // Moving a point relabels it; with "keep labels" it keeps its label.
       const move = async (p, q) => { await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(...q, { steps: 6 }); await page.mouse.up(); };
       await move(pts[3], at(0.75, 0.15));

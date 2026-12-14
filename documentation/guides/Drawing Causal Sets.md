@@ -28,8 +28,9 @@ With a mouse, nothing needs a mode:
 - **click** a point for its past and future, **Shift+click** a second one for the interval
   between them; **Esc** clears the selection.
 
-The *Add*, *Relate* and *Delete* buttons change what a plain click or drag does, which is how a
-phone draws: tap to add, drag to move (to relate, with *Relate*), double-tap to delete. The
+On a phone: tap to add, drag to move, double-tap and drag from a point to relate it, and
+double-tap or hold a point or a relation to delete it. The *Add*, *Relate* and *Delete* buttons
+change what a plain click, tap or drag does (with *Relate*, a drag relates). The
 line under the drawing says what each gesture does. *Undo* and *Redo* go back and forth (Ctrl+Z,
 Ctrl+Shift+Z). Away from Python, the page keeps the last set in the browser.
 
@@ -43,7 +44,8 @@ Ctrl+Shift+Z). Away from Python, the page keeps the last set in the browser.
   Sent to Python, this is a set of stored points ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]],
   "Sets of stored points") whose order the engine computes.
 
-Switching from light cones to relations keeps the order, as drawn links.
+Switching from light cones back to relations brings back the relations drawn before; with none
+drawn, the light cones' links become the drawn relations.
 
 ## Labels
 

@@ -76,7 +76,7 @@
   .quiet { color: var(--faint); font-size: 12px; }
 
   #stage { grid-area: stage; position: relative; min-height: 0; background: var(--paper); }
-  #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #help { position: absolute; left: 0; right: 0; bottom: 0; padding: 7px 14px; font-size: 12px; color: var(--soft);
           border-top: 1px solid var(--grid); background: var(--paper); pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 16px; }
   #help b { color: var(--ink); font-weight: 600; }
@@ -257,7 +257,7 @@
       order = [...Array(n).keys()].sort(byTime);
     } else {
       const succ = Array.from({ length: n }, () => []), indeg = new Array(n).fill(0);
-      for (const [a, b] of S.edges) { const i = idx.get(a), j = idx.get(b); succ[i].push(j); indeg[j]++; }
+      for (const [a, b] of S.edges) { const i = idx.get(a), j = idx.get(b); if (i === undefined || j === undefined || i === j) continue; succ[i].push(j); indeg[j]++; }
       // Kahn's algorithm, the lowest point first among those free (labels read upwards).
       order = [];
       const free = [...Array(n).keys()].filter((i) => !indeg[i]);
@@ -494,9 +494,10 @@
     const b = (k, v) => `<span><b>${k}</b> ${v}</span>`;
     if (tool === "del") return b(fine ? "Click" : "Tap", "a point or a relation to delete it") + b("Esc", "back to adding");
     if (!fine) {
-      const parts = [b("Tap", "to add a point"), b("Drag", tool === "rel" ? "from a point to a later one to relate them" : "a point to move it"),
-                     b("Double-tap", "a point to delete it")];
-      parts.push(S.mode === "cone" ? b("Light cones", "set the order") : tool === "rel" ? b("Add", "to move points again") : b("Relate", "to draw relations"));
+      const parts = [b("Tap", "to add a point"), b("Drag", tool === "rel" ? "from a point to a later one to relate them" : "a point to move it")];
+      if (S.mode === "rel" && tool !== "rel") parts.push(b("Double-tap and drag", "from a point to relate it"));
+      parts.push(b("Double-tap or hold", S.mode === "rel" ? "a point or relation to delete it" : "a point to delete it"));
+      if (S.mode === "cone") parts.push(b("Light cones", "set the order"));
       return parts.join("");
     }
     const parts = [b("Click", "to add a point"), b("Drag", tool === "rel" ? "from a point to relate" : "to move it")];
@@ -546,8 +547,8 @@
 
   // ---- interaction ---------------------------------------------------------------------------
   // Mouse: click adds, drag moves, right-drag relates, double-click deletes, Shift+click picks a
-  // second point. Touch: tap adds, drag moves (relates with Relate), double-tap deletes.
-  // The tools change what a plain click or drag does.
+  // second point. Touch: tap adds, drag moves, double-tap and drag relates, double-tap or hold
+  // deletes. The tools change what a plain click or drag does.
   let drag = null, lastTap = null;
   function pointAt(e) {
     const t = e.target;
@@ -581,20 +582,31 @@
       else if (link) deleteLink(link);
       return;
     }
+    const touch = e.pointerType !== "mouse";
     if (v !== null) {
+      // A second press on the same point: released, it deletes; dragged, it relates.
+      const id = S.points[v].id, again = !!lastTap && lastTap.key === "p" + id && performance.now() - lastTap.at < 400;
+      lastTap = null;
       svg.setPointerCapture(e.pointerId);
-      drag = { kind: tool === "rel" && S.mode === "rel" ? "rel" : "move", v, id: S.points[v].id, before: snapshot(), px, py, x0: px, y0: py, moved: false };
+      const rel = S.mode === "rel" && (tool === "rel" || again);
+      const d = drag = { kind: rel ? "rel" : "move", v, id, again, before: snapshot(), px, py, x0: px, y0: py, moved: false };
+      if (touch) d.timer = setTimeout(() => { if (drag === d && !d.moved) { drag = null; buzz(); deletePoint(id); } }, 550);
       return;
     }
-    if (link) { if (twice("link" + link)) deleteLink(link); return; }
+    if (link) {
+      if (touch) { const d = drag = { kind: "link", link, x0: px, y0: py, moved: false };
+                   d.timer = setTimeout(() => { if (drag === d && !d.moved) { drag = null; buzz(); deleteLink(link); } }, 550); }
+      else if (twice("link" + link)) deleteLink(link);
+      return;
+    }
     addPoint(px, py);
   });
 
   svg.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const [px, py] = local(e);
-    if (Math.hypot(px - drag.x0, py - drag.y0) > 4) drag.moved = true;
-    if (!drag.moved) return;
+    if (Math.hypot(px - drag.x0, py - drag.y0) > (e.pointerType === "mouse" ? 4 : 8)) { drag.moved = true; clearTimeout(drag.timer); }
+    if (!drag.moved || drag.kind === "link") return;
     if (drag.kind === "move") {
       const q = place(px, py), p = S.points[drag.v];
       if (S.mode === "cone" && !inside(q)) return;
@@ -606,11 +618,14 @@
     }
   });
 
-  svg.addEventListener("pointercancel", () => { drag = null; render(); });
+  svg.addEventListener("pointercancel", () => { if (drag) clearTimeout(drag.timer); drag = null; render(); });
   svg.addEventListener("pointerup", (e) => {
     if (!drag) return;
     const d = drag;
     drag = null;
+    clearTimeout(d.timer);
+    if (d.kind === "link") { if (!d.moved && twice("link" + d.link)) deleteLink(d.link); return; }
+    if (d.again && !d.moved) { deletePoint(d.id); return; }
     if (d.kind === "move") {
       if (d.moved) commit(d.before); else tapPoint(S.points[d.v].id, e.shiftKey);
       return;
@@ -621,8 +636,9 @@
     else render();
   });
 
+  const buzz = () => { if (navigator.vibrate) navigator.vibrate(15); };
   function tapPoint(id, shift) {
-    if (twice("p" + id)) { deletePoint(id); return; }
+    lastTap = { key: "p" + id, at: performance.now() };
     shift = shift || O.two;
     if (shift && selected.length >= 1 && !selected.includes(id)) selected = [selected[selected.length - 1], id];
     else selected = selected.length === 1 && selected[0] === id ? [] : [id];
@@ -702,9 +718,9 @@
     if (m === "cone") {
       const out = S.points.filter((p) => !inside(p)).length;
       if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (dashed): move ${out > 1 ? "them" : "it"} inside.`);
-    } else {  // keep the order: the light cones' links become drawn relations
+    } else if (!S.edges.length) {  // nothing drawn before: the light cones' links become drawn relations
       S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
-    }
+    }  // else the relations drawn before come back, as they were
     S.mode = m;
     showMode();
     commit(before);
