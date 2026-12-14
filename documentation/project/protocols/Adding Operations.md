@@ -201,6 +201,9 @@ write a fifth.
 - Silent fallbacks: `try { fast } catch { slow / NumPy }`. Errors surface.
 - Choosing a path or a result from anything but the class, the dtype, the view and the values;
   caching results outside the derived-value cache (`math/DerivedCache.hpp`) (F-081, `review/features/DERIVED_CACHE.md`).
+  One exception: where every path gives the same answer by construction, resources (memory,
+  disk, measured costs) may choose the path. The order layer is built for this (its families
+  compute exactly: [[internals/Order Layer|Order Layer]]); a row pass's memory waves already do it.
 - Per-dtype or per-class copy-paste branches where a template over the element type works.
 - A private copy of the view rule.
 - Guesses deciding results: sampling or heuristics may only produce warnings.
@@ -250,6 +253,7 @@ as storage (a temporary matrix), so it is placed like one. See
 ## See also
 
 - [[project/protocols/Adding Types|Adding Types]]: new structures and dtypes
+- [[internals/Order Layer|Order Layer]]: causal-set code (its "Extending it" section)
 - [[internals/DType System|DType System]]: promotion, overflow, bit rules
 - [[project/protocols/NumPy Alignment Protocol|NumPy Alignment Protocol]]
 - `review/features/ATLAS.md`: the atlas design

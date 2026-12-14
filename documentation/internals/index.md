@@ -13,7 +13,7 @@ what happens under a call.
 3. **[[internals/Codebase Structure|Codebase Structure]]**: what lives where.
 4. **[[project/protocols/Adding Operations|Adding Operations]]** and
    **[[project/protocols/Adding Types|Adding Types]]**: the procedures for changing the
-   engine.
+   engine; **[[internals/Order Layer|Order Layer]]** ("Extending it") for causal-set code.
 
 ## How it works
 
@@ -22,6 +22,7 @@ what happens under a call.
 *   **[[internals/Memory and Data|Memory & Data]]**: tiered storage, the Memory Governor, the IO Accelerator, the object hierarchy.
 *   **[[internals/Storage Semantics|Storage Semantics]]** and **[[internals/PyCauset Container Format|Container Format]]**: copy-on-write storage and the `.pycauset` file.
 *   **[[internals/Out of Core|Out of Core]]**: kernels on memory-mapped storage, write-behind, the resident part of a large file.
+*   **[[internals/Order Layer|Order Layer]]**: how a causal set holds its order (points, bits, edges) and answers questions about it through one shared form, the tile.
 *   **[[internals/Algorithms|Algorithms]]**: the solvers and how they are called.
 *   **[[internals/Block Matrices|Block Matrices]]**: the Python-level block matrices.
 *   **[[internals/Python Internals|Python Internals]]** and **[[internals/Bindings & Dispatch|Bindings & Dispatch]]**: the Python layer and the pybind11 bindings.

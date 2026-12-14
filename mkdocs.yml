@@ -288,6 +288,7 @@ nav:
     - Storage Semantics: internals/Storage Semantics.md
     - Container Format: internals/PyCauset Container Format.md
     - Out of Core: internals/Out of Core.md
+    - Order Layer: internals/Order Layer.md
     - Algorithms: internals/Algorithms.md
     - Block Matrices: internals/Block Matrices.md
     - Python Internals: internals/Python Internals.md
