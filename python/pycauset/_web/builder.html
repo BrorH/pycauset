@@ -583,16 +583,11 @@
     cv.style.width = cv.width + "px";
     const g = cv.getContext("2d");
     g.fillStyle = css("--paper"); g.fillRect(0, 0, cv.width, cv.height);
-    if (cell >= 6) {
-      g.fillStyle = css("--grid");
-      for (let a = 0; a < n; a++) g.fillRect(a * cell, a * cell, cell, cell);
-    }
-    const linkSet = new Set(A.links.map(([a, b]) => a * n + b)), m = cell > 4 ? 1 : 0;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (A.M[i][j]) {
-      const a = A.nat[A.byName[i]], b = A.nat[A.byName[j]];
-      g.fillStyle = linkSet.has(a * n + b) ? css("--edge") : css("--faint");
-      g.fillRect(j * cell + m, i * cell + m, cell - 2 * m, cell - 2 * m);
-    }
+    // A 1 is a filled cell, a 0 (the diagonal too) an empty one: links and relations implied by
+    // transitivity alike, as the matrix holds them.
+    const m = cell > 4 ? 1 : 0;
+    g.fillStyle = css("--edge");
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (A.M[i][j]) g.fillRect(j * cell + m, i * cell + m, cell - 2 * m, cell - 2 * m);
     g.strokeStyle = css("--pick"); g.lineWidth = 1;
     for (const v of sel) {
       const s = A.name[v];
@@ -812,7 +807,7 @@
     hoverCell = [i, j];
     const a = A.nat[A.byName[i]], b = A.nat[A.byName[j]];
     $("matrixinfo").textContent = i === j ? `element ${i}` :
-      A.M[i][j] ? `${i} < ${j}` + (A.links.some(([x, y]) => x === a && y === b) ? ", a link" : "") + (i > j ? " (below the diagonal)" : "") :
+      A.M[i][j] ? `${i} < ${j}` + (A.links.some(([x, y]) => x === a && y === b) ? ", a link" : ", implied by transitivity") + (i > j ? " (below the diagonal)" : "") :
       A.M[j][i] ? `${j} < ${i}` : `${i} and ${j} are unrelated`;
     render();
   });
