@@ -22,20 +22,29 @@ public:
     virtual bool causality(const std::vector<double>& u, const std::vector<double>& v) const = 0;
     virtual double volume() const = 0;
 
-    // Row i of the causal matrix of n points (the sprinkler's bulk form of causality()).
-    // `coords` is coordinate-major: coords[c * n + k] is coordinate c of point k. Writes
-    // ceil((n - i - 1) / 64) words: bit b of row[w] is causality(point i, point i + 1 + 64 w + b),
-    // the bits past n - 1 zero. Overrides must give exactly causality()'s answer.
-    virtual void causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const {
+    // The row test (documentation/internals/Order Layer.md, "Spaces"): point i against points
+    // [j0, j1) of n, as the earlier point (later = false: bit k is causality(point i, point j0 + k))
+    // or as the later one (later = true: causality(point j0 + k, point i)). `coords` is
+    // coordinate-major: coords[c * n + k] is coordinate c of point k. Writes ceil((j1 - j0) / 64)
+    // words, the bits past j1 - j0 zero. Overrides must give exactly causality()'s answer, bit for
+    // bit (the conformance suite: tests/engine/test_order_points.py).
+    virtual void row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                          uint64_t* bits) const {
         const int d = dimension();
-        std::vector<double> u(d), v(d);
-        for (int c = 0; c < d; ++c) u[c] = coords[c * n + i];
-        const uint64_t len = n - i - 1;
-        for (uint64_t w = 0; w < (len + 63) / 64; ++w) row[w] = 0;
+        std::vector<double> p(d), q(d);
+        for (int c = 0; c < d; ++c) p[c] = coords[c * n + i];
+        const uint64_t len = j1 - j0;
+        for (uint64_t w = 0; w < (len + 63) / 64; ++w) bits[w] = 0;
         for (uint64_t k = 0; k < len; ++k) {
-            for (int c = 0; c < d; ++c) v[c] = coords[c * n + i + 1 + k];
-            if (causality(u, v)) row[k / 64] |= uint64_t{1} << (k % 64);
+            for (int c = 0; c < d; ++c) q[c] = coords[c * n + j0 + k];
+            if (later ? causality(q, p) : causality(p, q)) bits[k / 64] |= uint64_t{1} << (k % 64);
         }
+    }
+
+    // Row i of the causal matrix of n time-sorted points: the row test against the later points,
+    // bit b of row[w] is causality(point i, point i + 1 + 64 w + b).
+    void causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const {
+        row_test(coords, n, i, i + 1, n, false, row);
     }
 };
 
@@ -87,7 +96,8 @@ public:
 
     // causality() 64 pairs at a time, the same arithmetic in the same order per pair (so the
     // same bits). Spacetime.cpp: vectorised, AVX2 where the CPU has it.
-    void causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const override;
+    void row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                  uint64_t* bits) const override;
 
 private:
     int dim_;

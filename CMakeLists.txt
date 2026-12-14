@@ -222,6 +222,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
     src/order/StoredBits.cpp
+    src/order/EmbeddedPoints.cpp
     src/order/families/Products.cpp
     src/order/families/Counts.cpp
     src/order/families/Ranks.cpp
@@ -328,6 +329,7 @@ python_add_library(_pycauset MODULE
     src/bindings/bind_vector.cpp
     src/bindings/bind_math.cpp
     src/bindings/bind_causet.cpp
+    src/bindings/bind_order.cpp
 )
 
 # Include directories
