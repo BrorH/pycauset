@@ -3,8 +3,8 @@
 `MinkowskiDiamond(d)`, the Minkowski causal diamond in any dimension; `DeSitter` (the flat
 patch) and `FLRW` (flat slices, a = t^p) on a diamond of their conformal chart; `KOrder(k)`, the
 unit cube under the dominance order (its sprinkles are random k-orders). The rest of the
-spacetime library (cylinders, global de Sitter, anti-de Sitter, ...) is parked in `experimental/physics` while it is ported
-(issue #14). Sampling and causality are one native implementation each
+spacetime library (cylinders, global de Sitter, anti-de Sitter, ...) is parked in
+`experimental/physics` while it is ported (issue #14). Sampling and causality are one native implementation each
 (`include/pycauset/causet/Spacetime.hpp`); these classes only describe them.
 """
 from __future__ import annotations
@@ -197,8 +197,10 @@ class _ConformalDiamond(_Space):
             a = np.linspace(0.0, 2 * math.pi, 65)
             m = e0 + h / 2
             rim = np.column_stack((np.full_like(a, m), h / 2 * np.cos(a), h / 2 * np.sin(a)))
-            spokes = [np.array([[e0, 0.0, 0.0], [m, h / 2 * math.cos(k * math.pi / 2), h / 2 * math.sin(k * math.pi / 2)],
-                                [e1, 0.0, 0.0]]) for k in range(4)]
+            spokes = []
+            for k in range(4):
+                x, y = h / 2 * math.cos(k * math.pi / 2), h / 2 * math.sin(k * math.pi / 2)
+                spokes.append(np.array([[e0, 0.0, 0.0], [m, x, y], [e1, 0.0, 0.0]]))
             return [rim] + spokes
         return []
 
