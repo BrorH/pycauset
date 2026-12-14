@@ -172,6 +172,12 @@ private:
 };
 
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
+// Below core::watch_from_elements() operand elements (2^18) the GIL stays held: a call of
+// microseconds that releases and retakes it starves every other Python thread waiting for it.
+// CPython's waiter asks the holder to drop the GIL only after an interval with no hand-off, and
+// a release and retake counts as one, so a thread looping over small calls kept the GIL for
+// seconds (a 0.6 ms gather on another thread took up to 0.7 s; on CI's runner over 4 minutes:
+// test_fancy_indexing's concurrent-threads test).
 // The operands' storage is pinned first (shared_mapper() by value), so a
 // close() from another thread cannot free memory the kernel reads; the threading
 // rule still holds (do not close or write an object another thread computes with). Nothing in
@@ -188,8 +194,8 @@ auto without_gil_sized(double elements, std::initializer_list<const PersistentOb
         pins.push_back(o->shared_mapper());
         elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
     }
-    GilRelease release;
     if (elements < pycauset::core::watch_from_elements()) return f();
+    GilRelease release;
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {
         pycauset::core::run_watched([&] { f(); });
@@ -208,8 +214,8 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f)
 // The same for work given by its size alone (no operands to pin).
 template <typename F>
 auto released_and_watched(double elements, F&& f) {
-    GilRelease release;
     if (elements < pycauset::core::watch_from_elements()) return f();
+    GilRelease release;
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {
         pycauset::core::run_watched([&] { f(); });
