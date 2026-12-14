@@ -251,6 +251,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuLinalg.cpp
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
+    src/math/ElementwiseMath.cpp
     src/math/LinearAlgebra.cpp
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp

@@ -8,13 +8,13 @@ deliberate, and ends with edge cases that matter only to the last digit.
 ## What PyCauset does not have
 
 PyCauset has matrices and vectors, nothing of three or more dimensions, and no `reshape`. A
-vector is not a 1 x n matrix. NumPy's ufuncs (`np.sin(M)`, `np.abs(M)`) do not accept
-PyCauset objects. Each of the following raises an error rather than doing something else, and
+vector is not a 1 x n matrix. NumPy's element-wise math functions (`np.sin(M)`, `np.abs(M)`,
+`abs(M)`) work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
+accept PyCauset objects. Each of the following raises an error rather than doing something else, and
 the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `abs(M)`, `np.abs(M)` | `TypeError` | [`pc.matrix(np.abs(np.asarray(M)))`](../docs/functions/pycauset.matrix.md) |
 | `M ** 2` | `TypeError` | `M * M` (element-wise), [`pc.matrix_power(M, 2)`](../docs/functions/pycauset.matrix_power.md) (the matrix power) |
 | `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
 | `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
@@ -24,13 +24,13 @@ the right column is the way round it:
 | `np.eye(n)` | no `eye` | [`pc.identity(n)`](../docs/functions/pycauset.identity.md) (`dtype=` as usual) |
 | `np.arange(n)` | no `arange` | [`pc.vector(np.arange(n))`](../docs/functions/pycauset.vector.md) |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
-| `np.sin(M)`, `np.sqrt`, `np.exp`, `np.where`, `np.concatenate`, `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.where`, `np.concatenate`, `np.kron`, `np.fmod`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc
 >>> import numpy as np
 >>> M = pc.matrix([ [1.0, -2.0], [3.0, 4.0] ])
->>> pc.matrix(np.abs(np.asarray(M)))
+>>> abs(M)
 DenseMatrix([[1., 2.],
              [3., 4.]], dtype=float64)
 >>> M.max()

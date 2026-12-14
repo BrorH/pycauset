@@ -130,6 +130,40 @@ from ._internal.api.settings import (
     set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
+from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
+    abs,
+    absolute,
+    arccos,
+    arccosh,
+    arcsin,
+    arcsinh,
+    arctan,
+    arctanh,
+    cbrt,
+    ceil,
+    cos,
+    cosh,
+    exp,
+    exp2,
+    expm1,
+    floor,
+    isfinite,
+    isinf,
+    isnan,
+    log,
+    log1p,
+    log2,
+    log10,
+    rint,
+    sign,
+    sin,
+    sinh,
+    sqrt,
+    square,
+    tan,
+    tanh,
+    trunc,
+)
 from ._internal.thunks import StaleThunkError as StaleThunkError
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
@@ -245,7 +279,9 @@ __all__ = [
     "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
     "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
     "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
-    "StaleThunkError",
+    "StaleThunkError", "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
+    "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

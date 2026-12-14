@@ -1,6 +1,8 @@
 #include "pycauset/math/VectorOps.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
+#include "pycauset/math/ElementwiseMath.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -49,6 +51,25 @@ void bind_math_ops(py::module_& m) {
         for (size_t k = 0; k < chain.size(); ++k) p[k] = static_cast<int64_t>(chain[k]);
         return out;
     }, py::arg("C").none(false), "Internal: a longest chain of a bool causal matrix, in order.");
+
+    // Element-wise math functions (math/ElementwiseMath.hpp): np.exp(M), pc.exp(M), ...
+    m.def("_unary_math", [](const std::shared_ptr<pycauset::MatrixBase>& a, const std::string& name) {
+        const auto f = pycauset::math_fn_by_name(name);
+        if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
+        pycauset::core::OperationName op(pycauset::math_fn_name(*f));
+        auto r = released_and_watched(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
+                                      [&] { return pycauset::unary_math(*a, *f); });
+        return std::shared_ptr<pycauset::MatrixBase>(r.release());
+    }, py::arg("a").none(false), py::arg("name"), "Internal: an element-wise math function of a matrix (NumPy's name).");
+    m.def("_unary_math", [](const std::shared_ptr<pycauset::VectorBase>& v, const std::string& name) {
+        const auto f = pycauset::math_fn_by_name(name);
+        if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
+        pycauset::core::OperationName op(pycauset::math_fn_name(*f));
+        auto r = released_and_watched(static_cast<double>(v->size()), [&] {
+            return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f), v->is_transposed());
+        });
+        return std::shared_ptr<pycauset::VectorBase>(r.release());
+    }, py::arg("v").none(false), py::arg("name"), "Internal: an element-wise math function of a vector (NumPy's name).");
 
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))

@@ -144,17 +144,21 @@ DenseVector([3., 7.], dtype=float64)
 ```
 
 NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
-functions). They are refused for a PyCauset matrix with a `TypeError`, because a ufunc would
-copy the whole matrix into RAM without saying so. To use one, export, compute and import:
+functions). The math ones work on a PyCauset matrix or vector and compute in PyCauset, with
+NumPy's values and result dtypes: no copy goes through RAM, and a triangle or diagonal keeps its
+class when the function keeps 0 at 0 (`np.sin`, `np.sqrt`, `abs`). The same functions are
+`pc.sin`, `pc.exp`, ... (the list: [[guides/Element-wise Math.md|Element-wise Math]]). Other
+ufuncs (`np.fmod`, `np.hypot`, ...) are refused with a `TypeError` instead of exporting the
+matrix silently:
 
 ```pycon
 >>> np.sin(A)
-Traceback (most recent call last):
-  ...
-TypeError: operand ... does not support ufuncs ...
->>> pc.matrix(np.sin(np.asarray(A)))
 DenseMatrix([[ 0.84147098,  0.90929743],
              [ 0.14112001, -0.7568025 ]], dtype=float64)
+>>> np.fmod(A, A)
+Traceback (most recent call last):
+  ...
+TypeError: operand type(s) all returned NotImplemented from __array_ufunc__...
 ```
 
 ## Checking a result against NumPy
