@@ -3896,7 +3896,9 @@ def test_causet_from_a_matrix_alone_takes_its_size():
     # Session 11: pc.causet(matrix=C) raised "Must provide either 'n' or 'density'".
     C = pc.causet(n=30, seed=2).causal_matrix  # a transitive order (validated)
     c = pc.causet(matrix=C)
-    assert len(c) == 30 and c.causal_matrix is C
+    # The set's matrix shares C's storage (no copy; copy on write) and is the set's source.
+    assert len(c) == 30 and native._storage_version(c.causal_matrix) == native._storage_version(C)
+    assert c.causal_matrix.writeable
     with pytest.raises(ValueError):
         pc.causet(n=31, matrix=C)
 
@@ -9103,9 +9105,10 @@ def test_links_of_an_order_that_is_not_transitive_raise():
     C = to_np(c.C)
     Ci = C.astype(np.int64)
     i, j = np.argwhere(C & ((Ci @ Ci) > 0))[0]  # a relation with an element between
-    c.C[int(i), int(j)] = False
+    M = c.C.copy()  # (a set's own matrix is read-only)
+    M[int(i), int(j)] = False
     with pytest.raises(ValueError, match="not transitive"):
-        c.links()
+        pc.CausalSet(matrix=M, validate=False).links()
 
 
 @pytest.mark.parametrize("dt", ["float16", "float32", "complex64"])
@@ -12955,24 +12958,25 @@ def test_floats_past_the_range_cast_to_narrow_integers_as_the_dense_class_does()
             assert got.tolist() == want.tolist(), (type(M).__name__, dt)
 
 
-def test_a_write_into_a_sprinkled_order_drops_its_seed_and_coordinates(tmp_path):
+def test_a_sprinkled_order_refuses_writes_and_keeps_its_seed_and_coordinates(tmp_path):
     # Round 23 (B2): after c.C[i, j] = False the set (and its saved file) kept seed=1 and the
-    # sprinkle's coordinates, which contradict the written order (the constructor refuses that).
+    # sprinkle's coordinates, which contradict the written order. M4 (#11): every set is
+    # read-only, so its order is always the one its seed makes; a copy of C is writable.
     c = pc.causet(n=50, seed=1)
-    assert c.seed == 1 and c.coordinates().shape == (50, 2)
     i, j = map(int, c.longest_chain()[:2])
-    c.C[i, j] = False
-    assert c.seed is None and "seed=" not in repr(c)
-    with pytest.raises(ValueError, match="written to"):
-        c.coordinates()
+    with pytest.raises(ValueError, match="read-only"):
+        c.C[i, j] = False
+    assert c.seed == 1 and c.C[i, j] and c.coordinates().shape == (50, 2)
+    D = c.C.copy()
+    D[i, j] = False
+    assert not D[i, j] and c.C[i, j]
     c.save(tmp_path / "w.pycauset")
     d = pc.CausalSet.load(tmp_path / "w.pycauset")
-    assert d.seed is None and not d.C[i, j]
-    with pytest.raises(ValueError):
-        d.coordinates()
+    assert d.seed == 1 and d.C[i, j] and not d.C.writeable
     p = pc.synthetic.transitive_percolation(0.5, 10, seed=3)
-    p.C[0, 9] = not p.C[0, 9]
-    assert p.seed is None
+    with pytest.raises(ValueError, match="read-only"):
+        p.C[0, 9] = not p.C[0, 9]
+    assert p.seed == 3
 
 
 def test_complex_extremes_of_a_transpose_return_numpys_first_nan():
@@ -14548,10 +14552,8 @@ def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
         assert np.array_equal(d.coordinates(), c.coordinates())
     for d in (copy.deepcopy(t), pickle.loads(pickle.dumps(t))):
         assert d.seed == 4974
-    d = copy.deepcopy(c)
-    d.C[0, 49] = True  # a write drops the seed, in the copy only, and travels with it
-    assert d.seed is None and c.seed == 4950
-    assert copy.deepcopy(d).seed is None and pickle.loads(pickle.dumps(d)).seed is None
+    with pytest.raises(ValueError, match="read-only"):
+        copy.deepcopy(c).C[0, 49] = True  # copies are sets too: read-only
 
 
 @pytest.mark.timed
@@ -15156,7 +15158,9 @@ def test_a_causal_set_from_a_causal_matrix():
     import pytest
 
     c = pc.causet(8, seed=3)
-    assert pc.causet(c.C).C is c.C and repr(pc.causet(c.C)) == "<CausalSet n=8>"
+    # A read-only view of the same storage (no copy).
+    assert pc._native._storage_version(pc.causet(c.C).C) == pc._native._storage_version(c.C)
+    assert repr(pc.causet(c.C)) == "<CausalSet n=8>"
     assert pc.causet(np.asarray(c.C).astype(np.int64)).n == 8
     chain = [[0, 1, 1], [0, 0, 1], [0, 0, 0]]
     with warnings.catch_warnings():

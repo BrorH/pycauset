@@ -216,6 +216,9 @@ void MemoryMapper::set_runner(Runner runner) {
 }
 
 void MemoryMapper::realize() const {
+    // The recipe's notice first, on this thread and outside the runner (a causal matrix of points
+    // announces building its bits: RelationMatrix.hpp); it may stop the computation.
+    if (const auto r = recipe(); r && is_pending()) r->before_realize();
     if (const Runner run = g_realize_runner.load(std::memory_order_acquire)) {
         run([this] { realize_now(); });
         return;

@@ -354,7 +354,9 @@ int matrix_ass_subscript(PyObject* self, PyObject* key, PyObject* value) noexcep
             MatrixBase& mat = *typed;
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
-                case fast::Key::Index: element_set(mat, i, j, py::reinterpret_borrow<py::object>(value)); return 0;
+                case fast::Key::Index:
+                    ::pycauset_bindings::indexing::element_set_checked(mat, i, j, py::reinterpret_borrow<py::object>(value));
+                    return 0;
                 case fast::Key::Error: return -1;
                 case fast::Key::Other: break;
             }
@@ -633,6 +635,27 @@ void bind_matrix_classes(py::module_& m) {
             if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) return true;  // a lazy product
             return mat.get_scalar() != std::complex<double>(1.0, 0.0) || mat.is_transposed() || mat.is_conjugated();
         }, "True when the elements are computed on read (a view or closure) rather than stored.")
+        .def_property_readonly("writeable", [](const MatrixBase& mat) { return !mat.is_read_only(); },
+            "False for a read-only matrix (the causal matrix of a set made from a sprinkle or a generator): "
+            "writing raises. Its copies are writable.")
+        .def("_read_only_view", [](const MatrixBase& mat) {
+            auto c = mat.clone();  // shares the storage (copy on write)
+            std::shared_ptr<MatrixBase> out(static_cast<MatrixBase*>(c.release()));
+            out->set_write_policy(::PersistentObject::WritePolicy::ReadOnly);
+            return out;
+        }, "Internal: the same matrix as a read-only object (a sprinkled set's), storage shared.")
+        .def("_order_view", [](const MatrixBase& mat) {
+            auto c = mat.clone();
+            std::shared_ptr<MatrixBase> out(static_cast<MatrixBase*>(c.release()));
+            out->set_write_policy(::PersistentObject::WritePolicy::Order);
+            out->set_order_checked(true);
+            return out;
+        }, "Internal: the same matrix as the source of a causal set made from it (a valid order): element "
+           "writes are checked to keep it an order, other writes mark it for validation. Storage shared.")
+        .def_property_readonly("_order_checked", [](const MatrixBase& mat) { return mat.order_checked(); },
+            "Internal: every write since the set last validated its order kept it an order.")
+        .def("_set_order_checked", [](MatrixBase& mat, bool checked) { mat.set_order_checked(checked); },
+            py::arg("checked") = true, "Internal: the set validated its order (or a copy carries that it has not).")
         .def_property_readonly("_pending", [](const MatrixBase& mat) {
             const auto mp = mat.shared_mapper();
             return mp && mp->is_pending();

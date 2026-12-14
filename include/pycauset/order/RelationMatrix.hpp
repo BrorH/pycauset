@@ -1,0 +1,91 @@
+#pragma once
+// The causal matrix of a relation without stored bits (documentation/internals/Order Layer.md,
+// "The causal matrix of a representation"; M4, #11). A TriangularMatrix<bool> whose storage is
+// pending (MemoryMapper::pending): its recipe is the relation, its producer writes the relation
+// out as stored bits (order::materialise) the first time anything reads the storage. So the
+// matrix is the causal matrix everywhere, with no second class: views (C.T), closures (C - C.T)
+// and cast views (0.5 * C) share the same pending storage, as they share stored bits.
+//
+// The order layer's entries (products, the closures' products of the eigensolvers, sums, links,
+// ranks) ask `relation_of` for the relation behind a matrix: the relation itself while the bits
+// are not built, stored bits after. Every other reader touches the storage and builds the bits
+// once: that is announced (build notice) unless the build is planned (PlannedBuild: a family
+// that makes many passes over a relation without a faster route builds the bits on purpose).
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "pycauset/core/LazyRecipe.hpp"
+#include "pycauset/order/Relation.hpp"
+
+namespace pycauset {
+class MatrixBase;
+template <typename T>
+class TriangularMatrix;
+}  // namespace pycauset
+
+namespace pycauset::order {
+
+// The recipe of a relation's causal matrix: the relation (shared by every view of the matrix).
+struct RelationRecipe final : LazyRecipe {
+    explicit RelationRecipe(std::shared_ptr<const Relation> r) : relation(std::move(r)) {}
+    std::shared_ptr<const Relation> relation;
+    void before_realize() const override;  // the build notice, once (unless it throws)
+
+private:
+    mutable std::atomic<bool> noticed_{false};
+};
+
+// A strict upper triangular bool matrix of r's rows x rows (r a strict upper triangle in natural
+// labelling) with pending storage over r.
+std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Relation> r);
+
+// The relation whose bits m's storage will hold, while they are not built; null otherwise (any
+// other storage, or built). m's view (transposition) is the caller's, as with stored bits.
+std::shared_ptr<const Relation> pending_relation(const MatrixBase& m);
+
+// The relation that answers for m's storage: pending_relation(m), or the stored bits of a
+// DenseMatrix<bool> / TriangularMatrix<bool> (StoredBits::of); null for any other class.
+// Never builds bits.
+std::shared_ptr<const Relation> relation_of(const MatrixBase& m);
+
+// The build notice: called on the thread that first touches a relation matrix's storage, before
+// the bits are built (bits_bytes: their size), unless a PlannedBuild is open on that thread.
+// Throwing stops the build (the storage stays pending: the next read tries again). Set by the
+// bindings (a PyCausetPerformanceWarning, which a warnings filter can make an error).
+using BuildNotice = void (*)(uint64_t n, uint64_t bits_bytes);
+void set_build_notice(BuildNotice notice);
+
+// Builds on this thread while alive are planned (no notice).
+class PlannedBuild {
+public:
+    PlannedBuild();
+    ~PlannedBuild();
+    PlannedBuild(const PlannedBuild&) = delete;
+    PlannedBuild& operator=(const PlannedBuild&) = delete;
+};
+
+// Builds the bits behind m's storage now, on this thread, as planned (no notice), when m (a causal
+// matrix of a relation, or a view or closure sharing its storage) has them pending; true if it did.
+// A planned build must happen here, not inside a parallel loop: PlannedBuild is per thread.
+bool build_planned(const MatrixBase& m);
+
+// The planner's rule for a family that makes `passes` passes over m's relation (an eigensolver's
+// block products): when the relation is pending and makes its rows on demand with no dominance
+// chart (points in 3D, 4D: each pass costs 2-5 passes over stored bits, and building the bits
+// costs about one), build the bits now, as a planned build, when they take at most `budget_bytes`
+// (the caller's memory rule). True when it built them.
+bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes);
+
+// Whether writing `related` at (i, j) keeps the causal matrix c (a strict upper bool triangle in
+// natural labelling, a strict partial order) a strict partial order in natural labelling: empty
+// when it does, else why not, naming a pair to change first. Relating i < j needs every element
+// of i's past (and i) related to every element of j's future (and j): |past(i)| (n - j) / 64 word
+// operations. Unrelating needs no element between them: O(n). Reads the relation (no bits built).
+std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool related);
+
+// The bytes r's bits take as stored bits.
+uint64_t bits_bytes(const Relation& r);
+
+}  // namespace pycauset::order

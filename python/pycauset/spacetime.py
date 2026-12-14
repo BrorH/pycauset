@@ -49,6 +49,29 @@ class MinkowskiDiamond:
         """Spacetime volume of the diamond (1/2 in d = 2)."""
         return self._native.volume()
 
+    def sprinkle(self, n: int, seed: int | str | None = None):
+        """A causal set of `n` points sprinkled uniformly into the diamond (a Poisson sprinkling
+        conditioned on n), labelled in time order.
+
+        The set stores its points (n x d float64), not its causal matrix: `c.C` is computed from
+        them. Products with vectors, the closures `C - C.T` and `C + C.T`, sums, links, ranks
+        and the eigensolvers read the points; in 2D through a dominance chart, faster than the
+        matrix's bits. An operation that reads every element builds the bits once and keeps
+        them (with a `PyCausetPerformanceWarning` from 64 MiB of bits); the iterative
+        eigensolvers build them themselves in 3D and 4D, where they pay for themselves within a
+        few passes and fit in half the free memory. The points are the set's source, so `c.C` is
+        read-only: `c.C[i, j] = ...` raises, `c.C.copy()` is writable.
+
+        Args:
+            n: the number of points.
+            seed: an integer in [0, 2**64), a string, or None (a fresh random seed, kept as
+                `c.seed`). The same spacetime, n and seed give the same points on every
+                platform.
+        """
+        from .causet import CausalSet
+
+        return CausalSet._sprinkled(self, n, seed)
+
     def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
         """True when point `u` is in the causal past of point `v`. Both are points of the region:
         `dimension()` coordinates each (t first); ValueError otherwise."""

@@ -6,7 +6,7 @@ search:
 # pycauset.save
 
 ```python
-pycauset.save(obj, path)
+pycauset.save(obj, path, *, keep_matrix=False)
 ```
 
 Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
@@ -23,6 +23,7 @@ complete, and a later change to the object does not change the file.
 
 * **obj** (*matrix, vector, BlockMatrix or CausalSet*): The object to save.
 * **path** (*str or Path*): The file. Missing directories on the way to it are created (NumPy's `np.save` raises FileNotFoundError there).
+* **keep_matrix** (*bool, optional*): For a causal set of stored points (`st.sprinkle`): also write its causal matrix's bits (built now if they are not), so a load skips building them. Off by default: the file holds the points, the spacetime, the seed and the derived values computed so far (eigenvalues, counts), and the bits take n / (8 d) times the points' bytes (62.5 GB against 32 MB at a million 4D points). No effect for other objects.
 
 ## Notes
 

@@ -21,7 +21,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/order/Families.hpp"
-#include "pycauset/order/StoredBits.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -68,9 +68,10 @@ Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero, uint64_t row_cost = uint6
 }
 
 // Number of set bits of a bit triangle (strict or with diagonal): the order layer's counts family
-// over its stored bits (order/Families.hpp, relation_count; out of core: explicit reads).
+// over its relation (order/Families.hpp, relation_count; stored bits out of core: explicit
+// reads; RelationMatrix.hpp: the points of a causal matrix whose bits are not built).
 int128 count_ones(const TriangularMatrix<bool>& c) {
-    return static_cast<int128>(order::relation_count(*order::StoredBits::of(c)));
+    return static_cast<int128>(order::relation_count(*order::relation_of(c)));
 }
 
 // Whether rows of bits (row i: row_bits(i) bits from the word at row(i)) include a set one and a

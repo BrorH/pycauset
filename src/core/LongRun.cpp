@@ -67,7 +67,15 @@ double watch_from_elements() { return g_watch_from.load(); }
 OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
     if (!t_name) t_name = name;
 }
-OperationName::~OperationName() { t_name = previous_; }
+namespace {
+std::atomic<OperationEndHook> g_operation_end{nullptr};
+}  // namespace
+void set_operation_end_hook(OperationEndHook hook) { g_operation_end.store(hook, std::memory_order_release); }
+OperationName::~OperationName() {
+    t_name = previous_;
+    if (!previous_)
+        if (const OperationEndHook hook = g_operation_end.load(std::memory_order_acquire)) hook();
+}
 const char* operation_name() { return t_name; }
 
 OperationPhase::OperationPhase(const char* phase) noexcept {

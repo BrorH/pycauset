@@ -117,6 +117,7 @@ public:
     // fresh one, never the version its source had (a Python staleness pin compared versions of
     // different storages).
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
+
     void bump_version() {
         if (private_) written_.store(true, std::memory_order_release);
         version_.store(next_version(), std::memory_order_release);

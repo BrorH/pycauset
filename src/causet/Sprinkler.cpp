@@ -62,6 +62,19 @@ std::vector<uint64_t> generate_time_sorted(
 
 } // namespace
 
+std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed) {
+    std::vector<std::vector<double>> coords;
+    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
+    // The time-sorted points, coordinate-major (the layout causal_row and EmbeddedPoints read).
+    const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
+    std::vector<double> pts(n * d);
+    for (uint64_t k = 0; k < n; ++k) {
+        const std::vector<double>& p = coords[order[k]];
+        for (uint64_t c = 0; c < d; ++c) pts[c * n + k] = p[c];
+    }
+    return pts;
+}
+
 std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     const CausalSpacetime& spacetime,
     uint64_t n,
@@ -73,18 +86,7 @@ std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
     uint64_t* const words = matrix->data();
     const TriangularMatrix<bool>& m = *matrix;
 
-    std::vector<std::vector<double>> coords;
-    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
-
-    // The time-sorted points, coordinate-major (the layout causal_row reads).
-    const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
-    std::vector<double> pts(n * d);
-    for (uint64_t k = 0; k < n; ++k) {
-        const std::vector<double>& p = coords[order[k]];
-        for (uint64_t c = 0; c < d; ++c) pts[c * n + k] = p[c];
-    }
-    coords.clear();
-    coords.shrink_to_fit();
+    const std::vector<double> pts = sprinkle_points(spacetime, n, seed);
 
     // Rows in parallel, each written whole (its own words, so no two threads share one). Row i
     // costs n - i - 1 pairs: the visiting order i = 0, n-1, 1, n-2, ... gives every run of

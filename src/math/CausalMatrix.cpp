@@ -13,14 +13,15 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
-#include "pycauset/order/StoredBits.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset {
 
 // Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C: the order layer's
-// reduction family over its stored bits (order/Families.hpp, links).
+// reduction family over its relation (order/Families.hpp, links; RelationMatrix.hpp: stored
+// bits, or the points of a causal matrix whose bits are not built).
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c) {
-    return order::links(*order::StoredBits::of(c));
+    return order::links(*order::relation_of(c));
 }
 
 namespace {
@@ -76,7 +77,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
 std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
     if (c.rows() != c.cols()) throw std::invalid_argument("chain ranks: the causal matrix must be square");
     if (c.get_data_type() != DataType::BIT) throw std::invalid_argument("chain ranks: the causal matrix must be bool");
-    if (const auto* t = plain_causal(c)) return order::chain_ranks(*order::StoredBits::of(*t));  // label order
+    if (const auto* t = plain_causal(c)) return order::chain_ranks(*order::relation_of(*t));  // label order
     const auto d = write_out(c);
     return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
 }
@@ -86,9 +87,10 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     if (r.empty()) return {};
     std::unique_ptr<MatrixBase> hold;
     const auto* t = plain_causal(c);
+    const auto rel = t ? order::relation_of(*t) : nullptr;  // (the relation's pair test: no bits built)
     if (!t && !(hold = write_out(c))) throw std::logic_error("longest_chain: write_out failed");
     const auto* d = static_cast<const DenseMatrix<bool>*>(hold.get());
-    auto related = [&](uint64_t i, uint64_t j) { return t ? (i < j && t->get(i, j)) : d->get(i, j); };
+    auto related = [&](uint64_t i, uint64_t j) { return rel ? (i < j && rel->pair(i, j)) : d->get(i, j); };
     // The first element of the largest rank, then at each step the first (by index) of its
     // predecessors one rank below (the Python loop's choices, kept).
     uint64_t j = static_cast<uint64_t>(std::max_element(r.begin(), r.end()) - r.begin());

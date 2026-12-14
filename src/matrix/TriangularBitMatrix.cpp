@@ -1,4 +1,5 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -84,6 +85,9 @@ bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
         std::swap(i, j);
     }
     if (j < first_col(i) || j >= cols()) return false;
+    // The causal matrix of points whose bits are not built: the pair test (RelationMatrix.hpp).
+    if (mapper_ && mapper_->is_pending())
+        if (const auto r = order::pending_relation(*this)) return r->pair(i, j);
 
     uint64_t bit_offset = j - first_col(i);
     uint64_t word_index = bit_offset / 64;
