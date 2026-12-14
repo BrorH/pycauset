@@ -108,8 +108,6 @@ def test_refused_writes_change_nothing():
     before, pts = _bits(c), np.array(X)
     with pytest.raises(ValueError, match="not inside"):
         X[10, 1] = 0.9
-    with pytest.raises(ValueError, match="would pass element"):
-        X[10, 0] = X[40, 0]  # inside, but later than 11 .. 40
     with pytest.raises(ValueError, match="finite"):
         X[10, 1] = np.nan
     with pytest.raises(ValueError, match="not inside"):  # a batch is refused as a whole
@@ -205,3 +203,76 @@ def test_moved_sets_pickle_and_save(tmp_path):
             np.testing.assert_array_equal(_bits(e), _bits(c))
             e.coordinates()[0, 1] *= 0.5  # a loaded set is edited the same way
             np.testing.assert_array_equal(_bits(e), _order(np.asarray(e.coordinates())))
+
+
+@pytest.mark.filterwarnings("ignore:this write moved points past others in time")
+@pytest.mark.parametrize("d", [2, 4])
+@pytest.mark.parametrize("built", [False, True])
+def test_moves_past_others_in_time_relabel_and_keep_labels(d, built):
+    """A move past another element in time re-sorts the set by time; each element keeps its
+    label (c.labels[k]: the label of the element at index k)."""
+    rng = np.random.default_rng(100 + d)
+    st = MinkowskiDiamond(d)
+    c = st.sprinkle(120, seed=d)
+    if built:
+        native._build_bits(c.C)
+    X = c.coordinates()
+    where = {k: np.array(X[k]) for k in range(c.n)}  # label -> point
+    for _ in range(25):
+        k = int(rng.integers(c.n))
+        while True:  # anywhere inside the diamond
+            p = rng.uniform([0.0] + [-0.5] * (d - 1), [1.0] + [0.5] * (d - 1))
+            if np.sqrt((p[1:] ** 2).sum()) < min(p[0], 1 - p[0]):
+                break
+        where[int(c.labels[k])] = p  # its label, before the write relabels
+        X[k] = p
+        a = np.asarray(X)
+        assert (np.diff(a[:, 0]) >= 0).all()
+        np.testing.assert_array_equal(_bits(c), _order(a))
+        for i, label in enumerate(c.labels):
+            np.testing.assert_array_equal(a[i], where[int(label)])
+    assert sorted(c.labels) == list(range(c.n)) and c.seed is None
+
+
+@pytest.mark.filterwarnings("ignore:this write moved points past others in time")
+def test_a_relabelled_set_keeps_its_labels_through_copies_and_files(tmp_path):
+    c = MinkowskiDiamond(3).sprinkle(60, seed=11)
+    assert c.labels == range(60)
+    X = c.coordinates()
+    X[3, 0] = X[30, 0] + 1e-9 if X[30, 0] + 1e-9 < X[31, 0] else X[30, 0]
+    X[3, 1:] = 0.0
+    labels = np.array(c.labels)
+    assert labels.dtype == np.int64 and not np.array_equal(labels, np.arange(60))
+    with pytest.raises(ValueError):
+        c.labels[0] = 5  # read-only
+    assert c.C._pending  # a relabel builds nothing
+    d = pickle.loads(pickle.dumps(c))
+    np.testing.assert_array_equal(d.labels, labels)
+    for keep in (False, True):
+        p = tmp_path / f"r{keep}.pycauset"
+        c.save(p, keep_matrix=keep)
+        e = pc.load(p)
+        np.testing.assert_array_equal(e.labels, labels)
+        np.testing.assert_array_equal(np.asarray(e.coordinates()), np.asarray(X))
+        np.testing.assert_array_equal(_bits(e), _bits(c))
+
+
+def test_equal_times_keep_their_order_when_relabelling():
+    c = MinkowskiDiamond(2).sprinkle(30, seed=12)
+    X = c.coordinates()
+    with pytest.warns(pc.PyCausetWarning, match=r"18 elements changed index \(element 2 is now 19\)"):
+        X[2, 0] = X[20, 0]  # passes 3 .. 19 and ties with 20: stays before it
+    assert list(c.labels[:3]) == [0, 1, 3] and int(c.labels[19]) == 2 and int(c.labels[20]) == 20
+
+
+def test_only_a_relabelling_write_warns():
+    import warnings
+
+    c = MinkowskiDiamond(2).sprinkle(40, seed=13)
+    X = c.coordinates()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        X[:, 1] *= 0.5  # no time changes
+        X[10, 0] = (X[9, 0] + X[11, 0]) / 2  # between its neighbours
+    with pytest.warns(pc.PyCausetWarning, match="relabelled"):
+        X[10, 0] = X[30, 0]
