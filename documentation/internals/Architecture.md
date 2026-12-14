@@ -50,7 +50,11 @@ storage another object (or a loaded snapshot file) shares gives the writer its o
 
 **One definition of view semantics:** `include/pycauset/math/ViewValue.hpp` (how scale,
 transposition and conjugation combine with a stored element). Every reader uses it;
-`ViewRead` reads whole blocks of a view into a typed buffer. Underneath, `math/RawRows.hpp`
+The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
+its compute type a row segment at a time (the storage itself where it already is that segment);
+the map family (`src/math/MapFamily.hpp`, element-wise math and powers) runs on it, and the
+rule's span forms there are the ones `ViewRead` uses. `ViewRead` reads whole blocks of a view
+into a typed buffer. Underneath, `math/RawRows.hpp`
 copies rows of stored values out of dense (windows, transposes), triangular,
 symmetric-family and diagonal storage in bulk (no per-element `get`); the view rule is then
 applied per element. Whole-matrix kernels (`convert`, element-wise row loads, sums) read

@@ -42,7 +42,7 @@ cells are not special code: they are the cells where the reader's copy is skippe
 
 ## 3. The pieces
 
-### 3.1 Value reader (`include/pycauset/math/Values.hpp`, new)
+### 3.1 Value reader (`src/math/Values.hpp`)
 ```cpp
 // A tile of an operand's logical values in compute type C, rows [i0, i1), columns [j0, j1).
 // Zero copy when the operand is stored in C with no view a span cannot carry (`direct`);
@@ -61,7 +61,7 @@ template <typename C> Span<C> values(const MatrixBase& m, Tile t, core::PoolScra
   all readable tile by tile. The 635 "written out first" cells become tile reads, and the
   normaliser's write-out (`rows_operand`) goes away.
 
-### 3.2 Pattern and structure algebra (`include/pycauset/math/Pattern.hpp`, new)
+### 3.2 Pattern and structure algebra (`src/math/Pattern.hpp`)
 - `Pattern { Dense | Upper(strict?) | Lower(strict?) | Diagonal | Identity | Mirror(sign,
   conj) | Bits }`, read from the class and the view once per call (a transposed upper is
   Lower; a symmetric is Mirror(+1), antisymmetric Mirror(-1), Hermitian Mirror(+1, conj)).
