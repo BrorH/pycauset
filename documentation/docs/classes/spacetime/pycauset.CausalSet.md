@@ -132,12 +132,23 @@ True
 
 *   A write (any NumPy index: `X[i] = (t, x)`, `X[i, 1] = v`, `X[mask] = rows`, `X[i] += d`) is
     checked as a whole before anything changes, and refused with `ValueError` when a point
-    would leave the region or pass another element in time. Elements are labelled in time
-    order, so a moved point keeps its time between its neighbours'; a move past one would
-    relabel the set, which is not supported yet. Equal times are allowed.
+    would leave the region or is not finite.
 *   `c.C` becomes the causal matrix of the new points: a new matrix (one taken before keeps the
     old order). If its bits were not built, nothing is built; if they were, only the moved
     elements' rows and columns are made again, on a copy of the bits.
+*   Indices follow time order (that is what keeps `c.C` upper triangular). A point moved past
+    another in time takes the index its new time gives it, and the elements in between shift
+    by one; the rest keep theirs. Each element keeps its label: `c.labels[k]` is the label of
+    the element now at index `k` (equal times keep their order). After such a move the bits of
+    `c.C` are built again only when needed.
+
+    ```pycon
+    >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=3)
+    >>> X = c.coordinates()
+    >>> X[2, 0] = (X[5, 0] + X[6, 0]) / 2   # element 2 to a time between elements 5 and 6
+    >>> c.labels[:7].tolist()
+    [0, 1, 3, 4, 5, 2, 6]
+    ```
 *   The seed becomes `None`, and values computed on the old matrix are not reused.
 *   Write through the array in one index: `X[i][1] = v` raises, since `X[i]` is a copy and the
     write would not reach the set.
@@ -194,11 +205,13 @@ The integer seed of the sprinkle: the one given, the integer a string seed stand
 
 ```py
 @property
-def labels(self) -> range
+def labels(self) -> range | np.ndarray
 ```
 
-The elements' labels in natural (time) order: `range(n)` for a sprinkle and for a matrix given in
-natural labelling.
+The elements' labels, by index: `labels[k]` is the label of the element at index `k` (indices
+follow time order). `range(n)` for a sprinkle and for a matrix given in natural labelling; after
+a move that passes an element past another in time ([Editing](#editing)), a read-only `int64`
+array, which copies, `pickle` and `save` keep.
 
 ## Methods
 

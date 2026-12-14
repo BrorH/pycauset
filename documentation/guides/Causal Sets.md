@@ -90,8 +90,8 @@ too.
 
 `c.coordinates()` with no list is live: it always shows the set's current points, and writing
 to it moves them, with the order following the new positions (`X = c.coordinates()`, then
-`X[5, 1] = 0.0`). A moved point keeps its place in time order, and the set loses its seed. The
-details are under [Editing](../docs/classes/spacetime/pycauset.CausalSet.md#editing).
+`X[5, 1] = 0.0`). The set loses its seed, and a point moved past another in time changes
+index, with `c.labels` saying which element is where. The details are under [Editing](../docs/classes/spacetime/pycauset.CausalSet.md#editing).
 
 ## The causal matrix
 

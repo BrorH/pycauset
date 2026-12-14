@@ -677,6 +677,21 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
             desc.update(offset=offset, length=length,
                         checksum=format(int(deps.native._payload_checksum(points_obj)), "016x"))
             meta["points"] = desc
+        labels = causet_obj._labels if causet_obj is not None else None
+        if labels is not None:  # a relabelled set's labels, by index: an int64 section
+            import pycauset as _pc
+
+            import numpy as np
+
+            labels_obj = _pc.vector(np.asarray(labels, dtype=np.int64))
+            last = meta["points"] if "points" in meta else None
+            after = int(last["offset"]) + int(last["length"]) if last else payload_offset + payload_length
+            offset = _align_up(after, 64)
+            length = _write_payload(labels_obj, handle, offset, path, deps=deps)
+            desc = _describe_section(labels_obj, deps=deps)
+            desc.update(offset=offset, length=length,
+                        checksum=format(int(deps.native._payload_checksum(labels_obj)), "016x"))
+            meta["labels"] = desc
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -687,8 +702,9 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
         # values only for these bytes. One read of the payload just written.
         meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
         end = payload_offset + payload_length
-        if "points" in meta:
-            end = int(meta["points"]["offset"]) + int(meta["points"]["length"])
+        for section in ("points", "labels"):
+            if section in meta:
+                end = max(end, int(meta[section]["offset"]) + int(meta[section]["length"]))
         if derived_objects:
             entries = []
             for key, sig, objs in derived_objects:
@@ -963,7 +979,13 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
                 raise ValueError(f"invalid file: the points of {path} do not match their checksum")
         P = deps.native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
-        return deps.CausalSet._from_points(spacetime, P, seed, matrix=bits)
+        c = deps.CausalSet._from_points(spacetime, P, seed, matrix=bits)
+        if "labels" in metadata:
+            labels = _open_section(metadata["labels"], path, deps=deps)
+            if labels is None:
+                raise ValueError(f"invalid file: the labels of {path} do not match their checksum")
+            c._labels = np.array(np.asarray(labels), dtype=np.int64)
+        return c
     # Written by save(), which only saves valid orders: no O(n^3) validation on load.
     embedded = bool(metadata.get("embedded", True))
     c = deps.CausalSet(n=int(metadata["n"]), spacetime=spacetime,

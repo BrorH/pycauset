@@ -212,6 +212,7 @@ class CausalSet:
         self._embedded = matrix is None or (spacetime is not None and seed is not None)
         self._seed_kept = self._embedded  # also True for a random synthetic order (its generator's seed)
         self._points = None  # the stored points (st.sprinkle, load): coordinates and the order's relation
+        self._labels = None  # the elements' labels after a relabelling move (None: range(n))
 
         # Arguments are checked here, in words: a float n was truncated, a string converted, a
         # density next to n ignored, and a negative n or seed surfaced as the binding's
@@ -321,6 +322,7 @@ class CausalSet:
         self = cls.__new__(cls)
         self._spacetime = spacetime
         self._points = points
+        self._labels = None
         self._n = len(points)
         self._embedded = True
         self._seed_kept = seed is not None
@@ -418,10 +420,15 @@ class CausalSet:
 
     @property
     def labels(self):
-        """The elements' labels in natural order (time order: ``i < j`` whenever ``i`` precedes
-        ``j``): ``range(n)`` for a set whose elements were never named otherwise (a sprinkle,
-        a causal matrix in natural labelling)."""
-        return range(self._n)
+        """The elements' labels, by index: ``labels[k]`` is the label of the element at index
+        ``k`` (indices follow time order: ``i < j`` whenever ``i`` precedes ``j``). ``range(n)``
+        until a move through `coordinates()` passes an element past another in time: the set
+        is then re-sorted by time, and each element keeps its label (a read-only int64 array)."""
+        if self._labels is None:
+            return range(self._n)
+        out = self._labels.view()
+        out.flags.writeable = False
+        return out
 
     def __getstate__(self):
         state = dict(self.__dict__)
@@ -442,6 +449,7 @@ class CausalSet:
             matrix = state["_matrix"]
             state["_matrix"] = _native._relation_matrix(state["_points"]) if matrix is None else matrix
         self.__dict__.update(state)
+        self.__dict__.setdefault("_labels", None)
         # A copied matrix is a new object: the copy's write policy is the set's (its source).
         if self._embedded or self._seed_kept:
             self._matrix = self._matrix._read_only_view()
@@ -745,9 +753,12 @@ class CausalSet:
         """Make `coords` (all n x d, a new array) the set's points, `changed` the elements whose
         rows differ (sorted): the write behind `Coordinates.__setitem__`. The points are the
         set's source, so the order follows them: `c.C` becomes the causal matrix of the new
-        points (a new matrix; one taken before keeps the old order). While its bits are not
-        built nothing is built; otherwise the changed rows and columns are made again on a copy
-        of the bits (`_moved_matrix`). The seed is dropped: the points are not its sprinkle."""
+        points (a new matrix; one taken before keeps the old order). Without a relabelling,
+        nothing is built while its bits are not built, otherwise the changed rows and columns
+        are made again on a copy of them (`_moved_matrix`). A point moved past another in time
+        re-sorts the set by time (stable: equal times keep their order), each element keeping
+        its label (`labels`); the bits are then built again only when needed. The seed is
+        dropped: the points are not its sprinkle."""
         if not len(changed):
             return
         new = coords[changed]
@@ -758,19 +769,19 @@ class CausalSet:
             k = int(_np.flatnonzero(outside)[0])
             raise ValueError(f"the point {new[k].tolist()} for element {changed[k]} is not inside {self._spacetime!r}")
         t = coords[:, 0]
-        bad = _np.flatnonzero(t[1:] < t[:-1])
-        if bad.size:
-            a = int(bad[0])
-            moved, other = (a, a + 1) if a in changed else (a + 1, a)
-            raise ValueError(
-                f"element {moved} at t = {t[moved]:.6g} would pass element {other} (t = {t[other]:.6g}) in time: "
-                f"elements are labelled in time order, so a point keeps its time between its neighbours' "
-                f"(moving past one relabels the set, which is not supported yet)")
-        points = _native._EmbeddedPoints(self._spacetime._native_spacetime(), coords)
-        self._matrix = _native._moved_matrix(self._matrix, points, [int(i) for i in changed])
+        space = self._spacetime._native_spacetime()
+        if (t[1:] < t[:-1]).any():  # out of time order: relabel
+            order = _np.argsort(t, kind="stable")
+            labels = _np.arange(self._n, dtype=_np.int64) if self._labels is None else self._labels
+            points = _native._EmbeddedPoints(space, _np.ascontiguousarray(coords[order]))
+            matrix = _native._relation_matrix(points)
+            self._labels = _np.array(labels[order])
+        else:
+            points = _native._EmbeddedPoints(space, coords)
+            matrix = _native._moved_matrix(self._matrix, points, [int(i) for i in changed])
+        self._matrix = matrix
         self._points = points
         self._seed_kept = False
-
 
     def save(self, path: str | os.PathLike, *, keep_matrix: bool = False):
         """Save the CausalSet to the single-file `.pycauset` container (`keep_matrix`: as
@@ -793,7 +804,7 @@ class CausalSet:
 class Coordinates:
     """The coordinates of a sprinkled causal set, live: `c.coordinates()`.
 
-    An n x d array of float64 (rows in label order, columns (t, x, ...)) that always shows the
+    An n x d array of float64 (rows by index, in time order; columns (t, x, ...)) that always shows the
     set's current points: `np.asarray(X)` (no copy: read-only), `X[i]`, `X[:, 0]`, `X.shape`,
     arithmetic (`X + 1`) and NumPy functions give NumPy arrays and numbers.
 
@@ -802,8 +813,11 @@ class Coordinates:
     matrix; one taken before keeps the old order). If the bits of `c.C` were built, only the
     moved elements' rows and columns are made again; otherwise nothing is built. The seed
     becomes None. Each write is checked first and refused as a whole (ValueError) when a point
-    would leave the region, or would pass another in time (the labels follow time; a write
-    that relabels the set is not supported yet).
+    would leave the region or is not finite.
+
+    A point moved past another in time re-sorts the set by time: indices follow time order, so
+    the elements between change index, and each keeps its label (`c.labels[k]` is the label of
+    the element now at index k). The bits of `c.C` are then built again only when needed.
 
     Reads give copies: write through the array in one index (`X[i, 1] = v`), not through a row
     read from it (`X[i][1] = v` raises, since it would change a copy).
