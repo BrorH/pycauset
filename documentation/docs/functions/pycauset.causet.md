@@ -6,7 +6,7 @@ search:
 # pycauset.causet
 
 ```python
-pycauset.causet(n=None, *, density=None, spacetime=None, seed=None, matrix=None, validate=True)
+pycauset.causet(n=None, *, density=None, spacetime=None, seed=None, matrix=None, validate=True, labels=None)
 ```
 
 A causal set: sprinkled into a spacetime region, or built from a causal matrix.
@@ -21,8 +21,9 @@ the set from a causal matrix `C` instead (the same as `matrix=C`).
 * **density** (*float or None*): The mean number of elements per unit volume (a Poisson number), instead of `n`.
 * **spacetime** (*MinkowskiDiamond or None*): The region; the 2-D causal diamond by default. With `matrix` and no `seed` it is only recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the set has no coordinates.
 * **seed** (*int, str or None*): The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed). With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
-* **matrix** (*causal matrix or None*): Build the set from this causal matrix instead (no coordinates): a square PyCauset matrix or 2-D array (NumPy, nested lists) of 0 and 1, 1 where element i precedes element j. It must be naturally labelled: relations above the diagonal only (relabelling comes in a later release). PyCauset uses the strict relation (x < y): set diagonal entries (the reflexive x <= x) are dropped with a `PyCausetWarning`. Its size is the set's; `density` does not apply.
+* **matrix** (*causal matrix or None*): Build the set from this causal matrix instead (no coordinates): a square PyCauset matrix or 2-D array (NumPy, nested lists) of 0 and 1, 1 where element i precedes element j. It must be naturally labelled: relations above the diagonal only (`natural_labelling` relabels one that is not). PyCauset uses the strict relation (x < y): set diagonal entries (the reflexive x <= x) are dropped with a `PyCausetWarning`. Its size is the set's; `density` does not apply.
 * **validate** (*bool*): With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric, transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their sprinkle (the coordinates are regenerated from them; O(n^2)). False trusts it: on a matrix that is not an order the results are not defined (`longest_chain` and `layers` assume transitivity and can return a chain `is_chain` rejects; `links` raises ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
+* **labels** (*sequence of int or None*): With `matrix`: the elements' labels by index (n distinct integers), kept as `c.labels`; for example the labels `natural_labelling` returns. `range(n)` by default.
 
 ## Returns
 

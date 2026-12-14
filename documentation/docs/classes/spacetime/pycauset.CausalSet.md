@@ -51,10 +51,21 @@ read-only: writing into it raises `ValueError`; `c.C.copy()` is an ordinary writ
 *   **seed** (*int | str, optional*): The random seed: an integer in `[0, 2**64)` (NumPy integers too) or a string. Defaults to a random seed. A float or a bool raises `TypeError`.
 *   **matrix** (*square matrix or 2-D array of 0 / 1, optional*): An order of your own instead of a sprinkle: a PyCauset matrix of any dtype, a NumPy array or nested lists, with 1 where element `i` comes before element `j`. The rules are under [A given matrix](#a-given-matrix).
 *   **validate** (*bool*): When `True` (default), a given `matrix` is checked to be an order (O(n³) bit operations). `False` skips the check; use it only for a matrix you know is right.
+*   **labels** (*sequence of int, optional*): With `matrix`, the elements' labels by index (`n` distinct integers), kept as [`c.labels`](#labels). Defaults to `range(n)`.
 
 ### A given matrix
 
-*   Relations go above the diagonal only (number the events so that earlier comes first). A relation below the diagonal raises `ValueError`, also with `validate=False`.
+*   Relations go above the diagonal only (number the events so that earlier comes first). A relation below the diagonal raises `ValueError`, also with `validate=False`. [`pc.natural_labelling(M)`](../../functions/pycauset.natural_labelling.md) relabels an order given in any labelling, and returns the labels to keep:
+
+    ```pycon
+    >>> M = [[0, 1, 0],
+    ...      [0, 0, 0],
+    ...      [1, 1, 0]]                       # 2 < 0 < 1
+    >>> C, labels = pc.natural_labelling(M)
+    >>> c = pc.causet(C, labels=labels)
+    >>> c.labels.tolist()                    # the element at index k was element labels[k] of M
+    [2, 0, 1]
+    ```
 *   The order is strict: diagonal entries are dropped with a `PyCausetWarning`.
 *   Values other than 0 and 1 raise `ValueError` ([[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]] takes the non-zeros as relations); a non-square matrix raises `ValueError`, data that is not 2-D `TypeError`.
 *   A strictly upper triangular bool `TriangularMatrix` is used as it is, without a copy (`c.C` shares its storage, copy on write: a write to your matrix leaves the set's order as it was, and a write to `c.C` leaves your matrix); anything else is converted.
@@ -213,9 +224,11 @@ def labels(self) -> range | np.ndarray
 ```
 
 The elements' labels, by index: `labels[k]` is the label of the element at index `k` (indices
-follow time order). `range(n)` for a sprinkle and for a matrix given in natural labelling; after
-a move that passes an element past another in time ([Editing](#editing)), a read-only `int64`
-array, which copies, `pickle` and `save` keep.
+follow time order). `range(n)` for a sprinkle and for a matrix given in natural labelling. A
+read-only `int64` array for a set given labels (`pc.causet(C, labels=...)`, as
+[`pc.natural_labelling`](../../functions/pycauset.natural_labelling.md) returns them) and after
+a move that passes an element past another in time ([Editing](#editing)); copies, `pickle` and
+`save` keep it.
 
 ## Methods
 

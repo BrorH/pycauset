@@ -88,18 +88,14 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
         )
 
 
-def _order_matrix(data, context: str):
-    """The causal matrix of `data` as given to `pc.causet(C)` / `CausalSet(matrix=...)`: a square
-    matrix or 2-D array of 0 / 1 (1: related), naturally labelled (relations above the
-    diagonal only).
+def _order_bits(data, context: str):
+    """`data` as given for a causal matrix (`pc.causet(C)`, `CausalSet(matrix=...)`,
+    `pc.natural_labelling`): a square matrix or 2-D array of 0 / 1 (1: related), as a bool
+    matrix of the strict relation, and whether it is `data` itself.
 
     PyCauset uses the strict relation (x < y; the computational standard: `C @ C` counts the
     elements strictly between two). A set diagonal entry (the reflexive x <= x of the
-    definition of a causal set, or any other) is dropped with a warning that says so. Relations
-    below the diagonal are refused: relabelling to a natural order is R2. A strictly upper
-    triangular bool matrix is used as it is (no copy)."""
-    import warnings
-
+    definition of a causal set, or any other) is dropped with a warning that says so."""
     import pycauset as _pc
 
     if isinstance(data, _native.MatrixBase):
@@ -125,16 +121,48 @@ def _order_matrix(data, context: str):
              f"{diagonal} diagonal entr{'y' if diagonal == 1 else 'ies'} set in this matrix "
              f"{'is' if diagonal == 1 else 'are'} dropped", PyCausetWarning)
         B = B ^ (B & _pc.identity(n, dtype=bool))  # the set diagonal entries cleared
+    return B
+
+
+def _order_matrix(data, context: str):
+    """The causal matrix of `data` as given to `pc.causet(C)` / `CausalSet(matrix=...)`
+    (`_order_bits`), naturally labelled (relations above the diagonal only): relations below it
+    are refused, pointing to `pc.natural_labelling`. A strictly upper triangular bool matrix is
+    used as it is (no copy)."""
+    import warnings
+
+    import pycauset as _pc
+
+    B = _order_bits(data, context)
     if _native._causal_input_check(B)[1]:
         raise ValueError(
             f"{context}: the matrix has relations below the diagonal, so its labelling is not natural "
-            f"(i < j in the order only when i < j as labels); relabelling a causal set to a natural "
-            f"order comes in a later release: reorder the elements (for example by time) first")
+            f"(i < j in the order only when i < j as labels); relabel it first: "
+            f"C, labels = pc.natural_labelling(M), then pc.causet(C, labels=labels)")
     if B is data and isinstance(data, _pc.TriangularMatrix):
         return data
     with warnings.catch_warnings():  # the diagonal and the lower triangle are checked above
         warnings.simplefilter("ignore", _pc.PyCausetWarning)
         return _pc.causal_matrix(B)
+
+
+def _labels_array(labels, n: int, context: str):
+    """`labels` as the read-only int64 array a set keeps (n distinct integers), or None."""
+    if labels is None:
+        return None
+    try:
+        a = _np.array(labels)
+    except Exception as e:  # noqa: BLE001 (any object: the message names it)
+        raise TypeError(f"{context}: labels must be a sequence of integers ({e})") from None
+    if a.ndim != 1 or len(a) != n:
+        raise ValueError(f"{context}: labels must be {n} integers, one per element, got shape {a.shape}")
+    if a.dtype == bool or not _np.issubdtype(a.dtype, _np.integer):
+        raise TypeError(f"{context}: labels must be integers, not {a.dtype}")
+    a = a.astype(_np.int64)
+    if len(_np.unique(a)) != n:
+        raise ValueError(f"{context}: labels must be distinct")
+    a.flags.writeable = False
+    return a
 
 
 def _check_seed(seed):
@@ -175,6 +203,7 @@ class CausalSet:
         seed: int | str = None,
         matrix=None,
         validate: bool = True,
+        labels=None,
     ):
         """
         Initialize a CausalSet.
@@ -204,6 +233,9 @@ class CausalSet:
             validate (bool): When True (default), a supplied `matrix` is validated as a
                 strict partial order (reflexive-free, antisymmetric, transitive); given with a
                 `spacetime` and `seed`, it must be their sprinkle instead (one O(n^2) compare).
+            labels (sequence of int, optional): with `matrix`, the elements' labels by index
+                (n distinct integers; `c.labels`), such as the labels `pc.natural_labelling`
+                returns. Defaults to range(n).
         """
         # An embedding (coordinates) exists for a sprinkled causet, or for an order given with
         # the spacetime and seed it was sprinkled with (load passes them). A causet made from a
@@ -305,6 +337,9 @@ class CausalSet:
                         "or the seed it was sprinkled with")
             elif validate:
                 validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
+            self._labels = _labels_array(labels, self._n, "CausalSet(labels=...)")
+        elif labels is not None:
+            raise ValueError("labels apply to a set built from a matrix (a sprinkle is labelled in time order)")
         else:
             try:
                 self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
@@ -422,8 +457,10 @@ class CausalSet:
     def labels(self):
         """The elements' labels, by index: ``labels[k]`` is the label of the element at index
         ``k`` (indices follow time order: ``i < j`` whenever ``i`` precedes ``j``). ``range(n)``
-        until a move through `coordinates()` passes an element past another in time: the set
-        is then re-sorted by time, and each element keeps its label (a read-only int64 array)."""
+        unless labels were given (`pc.causet(C, labels=...)`, as `pc.natural_labelling` returns
+        them), or a move through `coordinates()` passed an element past another in time (the set
+        is then re-sorted by time, and each element keeps its label): then a read-only int64
+        array."""
         if self._labels is None:
             return range(self._n)
         out = self._labels.view()

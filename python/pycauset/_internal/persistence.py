@@ -980,11 +980,7 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
         P = deps.native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         c = deps.CausalSet._from_points(spacetime, P, seed, matrix=bits)
-        if "labels" in metadata:
-            labels = _open_section(metadata["labels"], path, deps=deps)
-            if labels is None:
-                raise ValueError(f"invalid file: the labels of {path} do not match their checksum")
-            c._labels = np.array(np.asarray(labels), dtype=np.int64)
+        _load_labels(c, metadata, path, deps=deps)
         return c
     # Written by save(), which only saves valid orders: no O(n^3) validation on load.
     embedded = bool(metadata.get("embedded", True))
@@ -993,7 +989,21 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
     if not embedded and metadata.get("seed_kept", False):
         c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
         c._matrix = c._matrix._read_only_view()  # its source is the generator and the seed
+    _load_labels(c, metadata, path, deps=deps)
     return c
+
+
+def _load_labels(c: Any, metadata: dict, path: Path, *, deps: PersistenceDeps) -> None:
+    """A set's labels (`c.labels`), when saved: the int64 section described by meta["labels"]."""
+    import numpy as np
+
+    if "labels" not in metadata:
+        return
+    labels = _open_section(metadata["labels"], path, deps=deps)
+    if labels is None:
+        raise ValueError(f"invalid file: the labels of {path} do not match their checksum")
+    c._labels = np.array(np.asarray(labels), dtype=np.int64)
+    c._labels.flags.writeable = False
 
 
 def _save_blockmatrix(

@@ -16,6 +16,7 @@
 
 #include "pycauset/causet/Spacetime.hpp"
 #include "pycauset/causet/Sprinkler.hpp"
+#include "pycauset/math/CausalMatrix.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -211,6 +212,20 @@ void bind_order(py::module_& m) {
             return std::shared_ptr<MatrixBase>(order::moved_matrix(*before, moved, changed).release());
         },
         py::arg("matrix"), py::arg("points"), py::arg("changed"));
+
+    // A natural labelling of a bool matrix's relation (math/CausalMatrix.hpp): (the relabelled
+    // causal matrix, labels as int64).
+    m.def(
+        "_natural_labelling",
+        [](const std::shared_ptr<MatrixBase>& b) {
+            if (!b) throw std::invalid_argument("_natural_labelling: matrix must not be None");
+            NaturalLabelling r = released_and_watched(static_cast<double>(b->rows()) * static_cast<double>(b->rows()),
+                                                      [&] { return natural_labelling(*b); });
+            py::array_t<int64_t> labels(static_cast<py::ssize_t>(r.labels.size()));
+            std::copy(r.labels.begin(), r.labels.end(), labels.mutable_data());
+            return py::make_tuple(std::shared_ptr<MatrixBase>(r.matrix.release()), labels);
+        },
+        py::arg("matrix"));
 
     m.def(
         "_is_order_matrix",

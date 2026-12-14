@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -23,5 +24,18 @@ std::vector<uint32_t> chain_ranks(const MatrixBase& c);
 // A longest chain, in order: the first element of the largest rank, then at each step back the
 // first (by index) predecessor one rank below.
 std::vector<uint64_t> longest_chain(const MatrixBase& c);
+
+// A natural labelling of the strict relation a bool matrix b holds (a DenseMatrix<bool> or
+// TriangularMatrix<bool>, a view of one written out first; a zero diagonal): `labels` lists the elements in an order
+// where every relation goes forward (a topological order; among the elements free to come next,
+// the smallest index first, so a matrix already in natural labelling keeps its order), and
+// `matrix` is b relabelled, C(a, c) = b(labels[a], labels[c]): a strictly upper triangle.
+// O(n^2 / 64 + relations). std::invalid_argument naming a cycle when b holds one (no labelling
+// is natural); transitivity is not checked.
+struct NaturalLabelling {
+    std::unique_ptr<TriangularMatrix<bool>> matrix;
+    std::vector<uint64_t> labels;
+};
+NaturalLabelling natural_labelling(const MatrixBase& b);
 
 }  // namespace pycauset
