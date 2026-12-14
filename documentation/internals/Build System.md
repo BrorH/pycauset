@@ -92,8 +92,8 @@ everything needs both time and memory. Every unit measured alone before the spli
 
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
 a header of templates compiled by small units, split along the dimension that multiplies the
-work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: one integer result dtype per unit, a float or
-complex one in two; below), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
+work: `ScalarKernels.hpp` (since replaced by the map family, `MapFamily.hpp`, in
+`ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
 `CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
 integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
@@ -103,7 +103,6 @@ integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
 |---|---|---|
 | clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
 | `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
-| `math/ScalarKernels.hpp` | ~18 min | 3.4 min |
 | `compute/cpu/CpuElementwiseKernels.hpp` | ~6 min | 2.0 min |
 | `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
 
@@ -118,16 +117,12 @@ New kernels later grew two of them past the rule (the integer element-wise units
 unit, for two matrices, for a matrix against a float or complex 1 x 1 operand and against an
 integer or bool one (`kCompareUnit`; the matrix-pair unit forwards the scalar cases, and the
 kernels of the other kinds are templates on the unit compiled out by `if constexpr`). Measured:
-integer element-wise 1.9 / 2.1 GB. The scalar-op kernels likewise (3.4-3.7 GB per unit): one integer
-result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / complex result types in
-two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
-structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
-source's structure): 2.1 GB, 1.2 / 2.6 GB. `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
+integer element-wise 1.9 / 2.1 GB. (The sixteen scalar-op kernel units of that time are gone:
+the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
 products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
 2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
-`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB; the scalar
-kernel units take 0.42-0.64 GB.
+`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.
 
 **An operator in the row function.** The comparisons were those three kinds of unit once per
 operator (18 units, each compiling every reader, tile loop and structure rule for its own

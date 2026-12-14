@@ -50,7 +50,7 @@ tools/build.sh all                                    # every target (ctest's bi
                                                       # configured with -DBUILD_TESTS=ON: off by default)
 # Editing sources during a build is fine: build.sh rebuilds anything changed after it started.
 # No translation unit should need more than ~2.5 GB to compile (split heavy template files, as
-# ScalarKernels*.cpp / CompareKernels.hpp; documentation/internals/Build System.md).
+# CompareKernels.hpp; documentation/internals/Build System.md).
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
 PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # the same, as four processes
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider

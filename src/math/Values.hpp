@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "Pattern.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -135,6 +136,10 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t
     } else {
         if constexpr (!kComplexIn || is_complex_v<C>) {
             if (s == std::complex<double>(1.0, 0.0) && !conj) {  // the value itself
+                if (stride == 1) {  // (contiguous: vectorizes; a run-time stride kept it scalar)
+                    for (uint64_t q = 0; q < len; ++q) out[q] = static_cast<C>(src[q]);
+                    return;
+                }
                 for (uint64_t q = 0; q < len; ++q) out[q] = static_cast<C>(src[static_cast<int64_t>(q) * stride]);
                 return;
             }
@@ -142,6 +147,10 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t
         if constexpr (std::is_floating_point_v<In> && !is_complex_v<C>) {
             if (s.imag() == 0.0) {  // a real factor: the product rounded to the storage (ViewValue.hpp)
                 const double k = s.real();
+                if (stride == 1) {
+                    for (uint64_t q = 0; q < len; ++q) out[q] = static_cast<C>(static_cast<In>(static_cast<double>(src[q]) * k));
+                    return;
+                }
                 for (uint64_t q = 0; q < len; ++q)
                     out[q] = static_cast<C>(static_cast<In>(static_cast<double>(src[static_cast<int64_t>(q) * stride]) * k));
                 return;
@@ -221,9 +230,13 @@ void read_rows_into(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1,
     using In = std::decay_t<decltype(m.get(0, 0))>;
     bool done = false;
     if constexpr (has_raw_rows_v<In, Src>) {
-        const core::PoolScratch<In> raw((i1 - i0) * cols);
-        if (raw_rows<In>(m, i0, i1, raw.get())) {
-            logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
+        // Stored in C with no view: straight into dst (a copy through scratch was a third of a
+        // scaled causal matrix's (2.5 * C) + 1).
+        const bool direct = std::is_same_v<In, C> && s == std::complex<double>(1.0, 0.0) && !conj;
+        const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * cols);
+        In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
+        if (raw_rows<In>(m, i0, i1, into)) {
+            if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
             if (anti)
                 for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = C(0);
             done = true;
@@ -264,6 +277,29 @@ public:
     bool rows(uint64_t i0, uint64_t i1, C* buf) const { return rows_fn_ && rows_fn_(*this, i0, i1, buf); }
     bool reads_rows() const { return rows_fn_ != nullptr; }
 
+    // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
+    // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
+    // factor in its own loop instead of through a buffer. Null otherwise.
+    const C* scaled_row(uint64_t i, uint64_t j0) const { return scaled_ ? scaled_ + i * scaled_stride_ + j0 : nullptr; }
+    double scale() const { return s_.real(); }
+
+    // An upper triangle or a diagonal (no window, not transposed): row i holds its structural
+    // zero, zero(), outside columns [first(i), last(i)) (Pattern.hpp's stored columns), so a
+    // kernel maps that value once per call instead of once per element.
+    bool patterned() const { return pattern_ != Structure::DENSE; }
+
+    // Plain causal bits (a bool dense or triangular matrix without a view): rows [i0, i1) as 0 / 1
+    // bytes. Every value is C(0) or C(1), so a kernel maps those two once and selects per element.
+    bool reads_bits() const { return bits_fn_ != nullptr; }
+
+    // A diagonal's stored values [i0, i1) through the view (a diagonal storage only): one span
+    // for the whole diagonal instead of a row segment per element.
+    bool reads_diagonal() const { return diag_fn_ != nullptr; }
+    const C* diagonal(uint64_t i0, uint64_t i1, C* buf) const { return diag_fn_(*this, i0, i1, buf); }
+    void bit_rows(uint64_t i0, uint64_t i1, bool* buf) const { bits_fn_(*this, i0, i1, buf); }
+    pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
+    C zero() const { return zero_; }
+
 private:
     using Fn = const C* (*)(const Reader&, uint64_t, uint64_t, uint64_t, C*);
     using RowsFn = bool (*)(const Reader&, uint64_t, uint64_t, C*);
@@ -278,6 +314,37 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
+        constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
+        constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+        if constexpr (kTri || kDiag) {
+            if (!a_.is_transposed() && !a_.is_subview() && a_.rows() == a_.cols()) {
+                pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
+                if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
+                zero_ = structural_of<C, In>(s_, conj_);
+            }
+        }
+        if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+            if (!a_.is_subview() && a_.get_structure() == Structure::DIAGONAL)
+                diag_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, C* buf) -> const C* {
+                    const In* p = static_cast<const Src*>(r.typed_)->data() + i0;
+                    if constexpr (std::is_same_v<In, C>)
+                        if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
+                    logical_span<C>(p, 1, buf, i1 - i0, r.s_, r.conj_);
+                    return buf;
+                };
+        }
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
+            if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_)
+                bits_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, bool* buf) {
+                    raw_rows<bool>(*static_cast<const Src*>(r.typed_), i0, i1, buf);
+                };
+        }
+        if constexpr (std::is_same_v<Src, DenseMatrix<C>> && std::is_floating_point_v<C>) {
+            if (!a_.is_transposed() && s_.imag() == 0.0 && std::isfinite(s_.real()) && s_.real() != 1.0) {
+                scaled_stride_ = typed.base_cols();
+                scaled_ = typed.data() + typed.row_offset() * scaled_stride_ + typed.col_offset();
+            }
+        }
     }
 
     template <typename Src>
@@ -350,6 +417,13 @@ private:
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
     bool cheap_ = false;
+    const C* scaled_ = nullptr;
+    uint64_t scaled_stride_ = 0;
+    void (*bits_fn_)(const Reader&, uint64_t, uint64_t, bool*) = nullptr;
+    const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
+    Structure pattern_ = Structure::DENSE;
+    bool has_diagonal_ = false;
+    C zero_{};
 };
 
 // Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.

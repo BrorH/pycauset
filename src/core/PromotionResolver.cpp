@@ -266,4 +266,94 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     throw std::invalid_argument("promotion::resolve: unsupported dtype combination");
 }
 
+namespace {
+
+DataType complex_of(DataType real_float) {
+    switch (real_float) {
+        case DataType::FLOAT16: return DataType::COMPLEX_FLOAT16;
+        case DataType::FLOAT32: return DataType::COMPLEX_FLOAT32;
+        default: return DataType::COMPLEX_FLOAT64;
+    }
+}
+
+DataType real_of(DataType c) {
+    return c == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16
+         : c == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
+}
+
+// The dtype a scalar takes part as (one promotion rule for matrix (+) matrix
+// and matrix (+) scalar). A NumPy scalar is an operand of its own dtype (NumPy 2, NEP 50:
+// "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
+// float with an integer matrix is float64 and a Python complex with a real matrix is the
+// complex of its precision (complex128 for integers), as in NumPy. A Python int with a bool
+// matrix is int8 (int32 before): the value bounds widen the
+// result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
+DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
+    if (s.strong) return s.strong_dtype;
+    switch (s.kind) {
+        case ScalarArg::Kind::Int:
+            return a == DataType::BIT ? DataType::INT8 : a;
+        case ScalarArg::Kind::Float:
+            return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? real_of(a) : a;
+        case ScalarArg::Kind::Complex:
+            return is_complex_dtype(a) ? a : is_real_float_dtype(a) ? complex_of(a) : DataType::COMPLEX_FLOAT64;
+    }
+    return a;
+}
+
+}  // namespace
+
+DataType resolve_scalar(ScalarOpKind op, DataType a, const ScalarArg& s) {
+    // The matrix rules (promotion::resolve) with the scalar as an operand: within-float
+    // under-promotion applies to NumPy scalars too (a scalar never widens a matrix:
+    // float16 M + np.float32(1) is float16), signed (+) uint64 is exact in int64 or uint64 (value
+    // bounds; an element that fits neither raises), and integer
+    // division gives float32 for 8/16-bit operands (int8 M / 1 was float64).
+    const DataType b = scalar_operand_dtype(a, s);
+    BinaryOp bop = BinaryOp::Add;
+    switch (op) {
+        case ScalarOpKind::Add: bop = BinaryOp::Add; break;
+        case ScalarOpKind::Sub: case ScalarOpKind::RSub: bop = BinaryOp::Subtract; break;
+        case ScalarOpKind::Mul: bop = BinaryOp::ElementwiseMultiply; break;
+        case ScalarOpKind::TrueDiv: case ScalarOpKind::RTrueDiv: bop = BinaryOp::Divide; break;
+    }
+    if (a == DataType::BIT && b == DataType::BIT && bop == BinaryOp::ElementwiseMultiply) return DataType::BIT;
+    // An integer or bool matrix divided by (or dividing) a Python int is float64, as in NumPy (the maintainer's choice):
+    // bool counting results are int8, and
+    // the 8 / 16-bit rule (float32, below) made (C - C.T) / 2 and C / 3 float32, losing the
+    // precision and the lazy float64 views they had as int32. Two integer arrays (or a NumPy
+    // scalar) of 8 / 16 bits keep that rule.
+    if (bop == BinaryOp::Divide && !s.strong && s.kind == ScalarArg::Kind::Int && is_integer_or_bit(a))
+        return DataType::FLOAT64;
+    return resolve(bop, a, b).result_dtype;
+}
+
+DataType resolve_power(DataType a, const ScalarArg& s) {
+    if (a == DataType::BIT && s.kind == ScalarArg::Kind::Int && (!s.strong || s.strong_dtype == DataType::BIT))
+        return DataType::INT8;
+    const DataType r = resolve_scalar(ScalarOpKind::Mul, a, s);
+    return r == DataType::BIT ? DataType::INT8 : r;
+}
+
+DataType resolve_float(DataType d) {
+    switch (d) {
+        case DataType::BIT: case DataType::INT8: case DataType::UINT8: return DataType::FLOAT16;
+        case DataType::INT16: case DataType::UINT16: return DataType::FLOAT32;
+        case DataType::INT32: case DataType::INT64: case DataType::UINT32: case DataType::UINT64: return DataType::FLOAT64;
+        default: return d;
+    }
+}
+
+DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
+    if ((result == DataType::UINT8 || result == DataType::UINT16) && (is_real_float_dtype(operand) || is_complex_dtype(operand)))
+        return DataType::INT32;
+    if (result == DataType::UINT64) return result;
+    const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 ||
+                                operand == DataType::COMPLEX_FLOAT16 || operand == DataType::COMPLEX_FLOAT32;
+    const bool wide = kind == Compute::Mixed || (kind == Compute::Convert && !narrow_operand);
+    if (wide && result == DataType::FLOAT16) return DataType::FLOAT64;
+    if (wide && result == DataType::COMPLEX_FLOAT16) return DataType::COMPLEX_FLOAT64;
+    return compute_dtype(result);
+}
+
 } // namespace pycauset::promotion

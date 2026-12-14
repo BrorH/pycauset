@@ -280,7 +280,7 @@ commit; CI does not run it). (The hand-maintained support matrix it replaced is 
 ## 9) Matrix with scalar
 
 A scalar takes part in an operation as an operand of one dtype, and the matrix rules above
-decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotion::resolve`):
+decide the result (`promotion::resolve_scalar` in `core/PromotionResolver.cpp`, next to `promotion::resolve`):
 
 - A **NumPy scalar** (`np.float32(1)`, `np.int64(3)`) is an operand of its own dtype (NumPy's
   "strong" scalars). Within-float under-promotion applies to it too: a scalar never widens a
