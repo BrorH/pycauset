@@ -56,13 +56,12 @@ bool diagonal_is_finite(const MatrixBase& a) {
 }
 
 // Can an element-wise result keep structure t in dtype dt? The pair must exist (the catalogue,
-// DTypeDispatch.hpp) and the element-wise kernels must be able to write it: every dtype but bit
-// (the word kernels, math/Bitwise.cpp) and complex_float16 (its kernel writes dense results).
-// Complex32 / complex64 structured results (they were dense): the
-// zero-pattern and symmetry rules hold for complex values (Hermitian has its own rules below).
+// DTypeDispatch.hpp) and the zip family must write it: every dtype but bit (the word kernels,
+// math/Bitwise.cpp). The zero-pattern and symmetry rules hold for complex values (Hermitian has
+// its own rules below).
 bool can_make(Structure t, DataType dt) {
     if (t == Structure::DENSE) return true;
-    const bool writable = dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 && dt != DataType::UNKNOWN;
+    const bool writable = dt != DataType::BIT && dt != DataType::UNKNOWN;
     return writable && is_offered(t, dt);
 }
 
@@ -92,14 +91,10 @@ ResultStructure triangular_or_dense(bool has_diagonal, DataType dt) {
 }
 ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; }
 
-// Both operands are stored as structure t in the result dtype, with no view: the packed
-// element-wise kernel computes the result over the stored elements. That is the only way a
-// complex structured result is written (the per-element structured paths are real-only), so
-// the Hermitian rules below require it.
-// The packed kernel also reads views of float / complex storage element by
-// element (a finite factor, conjugation; no window, not transposed: CpuElementwiseKernels'
-// `stored_view`, the same conditions): a Hermitian kind times a real factor, or conjugated, is
-// still that kind (its class carries real factors only).
+// Both operands stored as structure t in the result dtype, read as stored or through a finite
+// factor or conjugation (no window, not transposed): the Hermitian rules below keep the class
+// only then (a Hermitian kind times a real factor, or conjugated, is still that kind; its class
+// carries real factors only). The zip family writes any class; these conditions are the rules'.
 bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
     if (m.get_structure() != t || m.get_data_type() != dt) return false;
     if (is_plain(m)) return true;
@@ -108,8 +103,7 @@ bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
            std::isfinite(f.imag());
 }
 bool packed_pair(const MatrixBase& a, Structure ta, const MatrixBase& b, Structure tb, DataType dt) {
-    return dt != DataType::COMPLEX_FLOAT16 &&  // its element-wise kernel writes dense results only
-           packed_operand(a, ta, dt) && packed_operand(b, tb, dt) && is_offered(ta, dt) && is_offered(tb, dt);
+    return packed_operand(a, ta, dt) && packed_operand(b, tb, dt) && is_offered(ta, dt) && is_offered(tb, dt);
 }
 bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
     return packed_pair(a, t, b, t, dt);
@@ -124,41 +118,6 @@ ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBas
     // broadcasts, and the n x n operand's structure does not survive that (Diagonal(3) +
     // Diagonal(1) lost its off-diagonal values).
     if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return {};
-
-    // complex_float16: its only structured writer is the packed complex32 kernel
-    // (CpuElementwiseKernels' packed_complex16), so a structure is kept only when both operands
-    // are that structure in one packed layout (the same class and triangle; read as stored, or a
-    // view of a finite factor / conjugation, not transposed except symmetric / diagonal, not an
-    // antisymmetric view: the kernel's stored_view) and the rules below would keep it. The packed kernel beats the general one
-    // (X + Y of two complex32 symmetric matrices at n = 1024: 5 ms through the general kernel).
-    if (dt == DataType::COMPLEX_FLOAT16) {
-        const Structure t = a.get_structure();
-        if (b.get_structure() != t || a.get_data_type() != dt || b.get_data_type() != dt || !is_offered(t, dt)) return {};
-        auto stored = [&](const MatrixBase& m) {
-            if (is_plain(m)) return true;
-            const std::complex<double> f = m.get_scalar();
-            if (m.is_subview() || !std::isfinite(f.real()) || !std::isfinite(f.imag())) return false;
-            if (t == Structure::DIAGONAL || t == Structure::SYMMETRIC) return true;
-            return (t == Structure::TRIANGULAR || t == Structure::HERMITIAN || t == Structure::SKEW_HERMITIAN) &&
-                   !m.is_transposed();
-        };
-        if (!stored(a) || !stored(b)) return {};
-        bool diag = false;
-        if (t == Structure::TRIANGULAR) {
-            const auto* ta = dynamic_cast<const TriangularMatrixBase*>(&a);
-            const auto* tb = dynamic_cast<const TriangularMatrixBase*>(&b);
-            if (!ta || !tb || ta->has_diagonal() != tb->has_diagonal()) return {};
-            diag = ta->has_diagonal();
-        } else if (t != Structure::DIAGONAL && t != Structure::SYMMETRIC && t != Structure::ANTISYMMETRIC &&
-                   t != Structure::HERMITIAN && t != Structure::SKEW_HERMITIAN) {
-            return {};  // identity (no storage), dense
-        }
-        const bool keep = (op == BinaryOp::Add || op == BinaryOp::Subtract) ||
-                          (op == BinaryOp::ElementwiseMultiply &&
-                           (t == Structure::DIAGONAL || t == Structure::TRIANGULAR || t == Structure::SYMMETRIC ||
-                            t == Structure::HERMITIAN));
-        return keep ? ResultStructure{t, diag} : ResultStructure{};
-    }
 
     if (op == BinaryOp::Add || op == BinaryOp::Subtract) {
         // A + A^T / A - A^T (e.g. the comparability matrix C + C^T, Pauli-Jordan-like C - C^T).

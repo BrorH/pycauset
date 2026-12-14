@@ -46,11 +46,6 @@ public:
     // over the bits for several vectors pays from kRowPassCols columns).
     bool closure_block_ok(const MatrixBase& m);
 
-    void add(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-    void subtract(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-    void elementwise_multiply(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-    void elementwise_divide(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-
     double dot(const VectorBase& a, const VectorBase& b);
     double l2_norm(const VectorBase& v);
 
