@@ -161,6 +161,31 @@ estimate (undecided fraction of order h, the cell size, about n^(−1/4) m^(1/4)
 cell) says a few times fewer pair tests at n = 10^6; this is a hypothesis to measure, and the
 design does not depend on it.
 
+### Cell pruning, measured (M6, #13, 2026-12-14)
+
+A prototype (`benchmarks/cell_pruning_4d.cpp`): `C x` over 4D diamond points by a dual-tree walk
+over kd cells (leaves of m points; pairs of cells decided by box bounds as empty, full or mixed;
+mixed leaf pairs tested pair by pair, scalar code), checked equal to the plain pair test. 4-core
+VM, int64 sums, one vector:
+
+| n | pairs tested (m = 32) | decided full | dual-tree walk | engine, rows from points | engine, stored bits |
+|---|---|---|---|---|---|
+| 50,000 | 21% | 0.7% | 0.23 s | 0.25 s | 0.045 s |
+| 200,000 | 13.5% | 2.2% | 2.3 s | 6.4 s | 0.73 s |
+
+Leaves of 16 test fewer pairs (16% at 50,000) but cost more in bookkeeping; 32-64 is best. Almost
+every pruned pair is pruned as *empty*: full cells are rare, so the gain is "test only pairs near
+the cone", not "add whole blocks". The walk scales as about n^1.66 (the untested fraction falls
+like n^-0.3), stored bits as n^2.
+
+**Reading.** In RAM, stored bits stay 3x faster at 200,000; with the leaf tests vectorised like
+the engine's row test (2-2.5x faster than this scalar loop) the walk would cross a stored pass
+near n ~ 10^6, which is about where the bits leave RAM (62.5 GB). So cell pruning is a route for
+sets beyond memory or disk: there it would replace rows made from points (about 3x faster at
+200,000, more as n grows), not stored bits. Not built into the engine yet: a vectorised leaf
+test, the proven box margin (the space's `box_relation`) and a cell-tile producer are the work;
+the planner would choose it only where bits cannot be built.
+
 ## 7. Work, risks, open questions
 
 - The work: #8 (M1, exact sums; the gate for decision 1) -> #9 (M2, the waist) -> #10 (M3,
