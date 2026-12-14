@@ -1,0 +1,66 @@
+#pragma once
+// Patterns and an operation's declared algebra (review/features/OPERATOR_LAYER.md §3.2): which
+// elements a class stores, and the class an element-wise map gives, from what the map does to 0,
+// to a sign and to a conjugate. One rule for every map; no operation decides its class itself.
+
+#include <cstdint>
+
+#include "pycauset/core/Types.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
+
+namespace pycauset::pattern {
+
+// What an element-wise map f declares about itself.
+struct Algebra {
+    bool zero = false;        // f(0) = 0: a triangle or a diagonal keeps its class
+    int parity = 0;           // 1 odd (f(-x) = -f(x)), 2 even (f(-x) = f(x)), 0 neither
+    bool conj = false;        // f(conj z) = conj f(z) and reals to reals: a Hermitian matrix stays one
+    bool branch_cut = false;  // complex f with a branch cut: on the cut the value depends on the
+                              // sign of a zero part, which a mirrored element (-z) does not carry
+                              // as the stored one does, so its parity is not used for complex operands
+};
+
+// The class of f(a) by its algebra (before the result dtype: unary_result).
+inline Structure unary_class(const MatrixBase& a, Algebra f) {
+    if (a.is_subview() || a.rows() != a.cols()) return Structure::DENSE;
+    if (is_complex_dtype(a.get_data_type()) && f.branch_cut) f.parity = 0;
+    switch (a.get_structure()) {
+        case Structure::TRIANGULAR:
+        case Structure::DIAGONAL: return f.zero ? a.get_structure() : Structure::DENSE;
+        case Structure::IDENTITY: return f.zero ? Structure::DIAGONAL : Structure::DENSE;
+        case Structure::SYMMETRIC: return Structure::SYMMETRIC;
+        case Structure::ANTISYMMETRIC:
+            if (f.parity == 2) return Structure::SYMMETRIC;
+            return f.parity == 1 && f.zero ? Structure::ANTISYMMETRIC : Structure::DENSE;
+        case Structure::HERMITIAN: return f.conj ? Structure::HERMITIAN : Structure::DENSE;
+        case Structure::SKEW_HERMITIAN:
+            if (!f.conj) return Structure::DENSE;
+            return f.parity == 1 ? Structure::SKEW_HERMITIAN : f.parity == 2 ? Structure::HERMITIAN : Structure::DENSE;
+        default: return Structure::DENSE;
+    }
+}
+
+// The class of f(a) as `result` dtype. A triangle here is an upper one (a lower triangle is mapped
+// through its transpose: map::unary); a window or a rectangle is dense; a real result of a
+// Hermitian class is symmetric (|z| of a Hermitian matrix).
+inline Structure unary_result(const MatrixBase& a, Algebra f, DataType result) {
+    const Structure st = unary_class(a, f);
+    if (is_complex_dtype(result)) return st;
+    return st == Structure::HERMITIAN ? Structure::SYMMETRIC : st == Structure::SKEW_HERMITIAN ? Structure::ANTISYMMETRIC : st;
+}
+
+// The columns [j0, j1) a class stores in row i of n (an upper triangle from its diagonal, or
+// past it when strict; the symmetric family's upper half with the diagonal; a diagonal's one).
+struct Columns {
+    uint64_t j0, j1;
+};
+inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint64_t n) {
+    switch (st) {
+        case Structure::DENSE: return {0, n};
+        case Structure::DIAGONAL: return {i, i + 1};
+        case Structure::TRIANGULAR: return {has_diagonal ? i : i + 1, n};
+        default: return {i, n};  // the symmetric family
+    }
+}
+
+}  // namespace pycauset::pattern

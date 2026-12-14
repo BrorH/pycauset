@@ -1,0 +1,366 @@
+#pragma once
+// The one value reader (review/features/OPERATOR_LAYER.md §3.1): an operand's logical values (the
+// view rule of ViewValue.hpp applied) in a kernel's compute type C, a row segment at a time.
+//
+//     values::Reader<double> r(a);                 // the class is dispatched here, once
+//     const double* x = r.segment(i, j0, j1, buf); // (i, j) for j in [j0, j1)
+//
+// The segment is the storage itself when the operand is stored in C, row-contiguous, with no
+// factor or conjugation (zero copy: the fast cells are the cells where the copy is skipped);
+// stored values converted by the rule when the segment lies in storage; the whole row read and
+// converted otherwise (bits, closures, transposed packed classes, identities). Every element a
+// class does not store is its structural zero (ViewValue.hpp's structural_zero), an antisymmetric
+// diagonal is 0 and a Hermitian diagonal real, as in every other reader.
+//
+// The helpers below (logical_of, logical_span, structural_of, the patches) are the rule's span
+// forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdint>
+#include <type_traits>
+
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Float16.hpp"
+#include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/ViewValue.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
+
+namespace pycauset::values {
+
+template <typename T>
+inline constexpr bool is_complex_v = std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
+
+// The compute types (TIERS.md's fast tier): a kernel is written for these only; every storage
+// dtype is read into one of them by this reader.
+template <typename C>
+inline constexpr bool is_compute_v = std::is_same_v<C, int8_t> || std::is_same_v<C, int16_t> ||
+                                     std::is_same_v<C, int32_t> || std::is_same_v<C, int64_t> ||
+                                     std::is_same_v<C, uint64_t> || std::is_same_v<C, float> ||
+                                     std::is_same_v<C, double> || is_complex_v<C>;
+
+// The view rule's value z as C: complex as it is (complex64 rounded once), real types its real part.
+template <typename C>
+PYCAUSET_VIEW_INLINE C rule_value_as(std::complex<double> z) {
+    if constexpr (is_complex_v<C>) return static_cast<C>(z);
+    else return static_cast<C>(z.real());
+}
+
+// A structural zero's logical value as C (ViewValue.hpp's structural_zero).
+template <typename C, typename In>
+inline C structural_of(std::complex<double> s, bool conj) {
+    return rule_value_as<C>(structural_zero<In>(s, conj));
+}
+
+// Integer storage under an exact integer factor k: exact, no detour through double.
+template <typename In>
+inline int64_t int_factor_value(const In& raw, int64_t k) {
+    return static_cast<int64_t>(k == 1 ? raw : scalar::wrap_scale(raw, k));
+}
+
+template <typename C, typename In>
+inline constexpr bool exact_int_v = std::is_integral_v<C> && !std::is_same_v<C, bool> && std::is_integral_v<In> &&
+                                    !std::is_same_v<In, bool>;
+
+// The logical value of a stored value `raw` (the class's typed get: transposition applied) as C.
+template <typename C, typename In>
+PYCAUSET_VIEW_INLINE C logical_of(const In& raw, std::complex<double> s, bool conj) {
+    if constexpr (exact_int_v<C, In>) {
+        if (scalar::is_exact_int_factor(s)) return static_cast<C>(int_factor_value(raw, static_cast<int64_t>(s.real())));
+        return static_cast<C>(view_value(raw, s, conj).real());
+    } else {
+        return rule_value_as<C>(view_value(raw, s, conj));
+    }
+}
+
+template <typename C, typename Src>
+inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, bool conj, bool anti) {
+    if (anti && i == j) return C(0);
+    return logical_of<C>(m.get(i, j), s, conj);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_SPAN_FLATTEN __attribute__((flatten))
+#else
+#define PYCAUSET_SPAN_FLATTEN
+#endif
+
+// out[q] = logical_of<C>(src[q * stride]) for q < len, the factor's case decided once per span.
+// A plain view (factor 1, no conjugation) is a conversion (vectorizes); half precision converts a
+// span at a time (F16C where present), then the rule on the same values; complex storage uses
+// the rule's span form (view_values).
+template <typename C, typename In>
+PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t stride, C* __restrict out,
+                                               uint64_t len, std::complex<double> s, bool conj) {
+    constexpr bool kHalf = std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>;
+    constexpr bool kComplexIn = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
+    if constexpr (kHalf) {
+        constexpr bool kC = std::is_same_v<In, complex_half>;
+        constexpr uint64_t per = kC ? 2 : 1, kChunk = 256;
+        float f[per * kChunk];
+        uint16_t h[per * kChunk];
+        const auto* raw = reinterpret_cast<const uint16_t*>(src);
+        for (uint64_t c0 = 0; c0 < len; c0 += kChunk) {
+            const uint64_t n = std::min(kChunk, len - c0);
+            const uint16_t* hp = raw + per * c0;
+            if (stride != 1) {
+                for (uint64_t q = 0; q < n; ++q)
+                    for (uint64_t p = 0; p < per; ++p) h[per * q + p] = raw[per * (c0 + q) * stride + p];
+                hp = h;
+            }
+            cpu_detail::halves_to_floats(hp, f, per * n);
+            if (s == std::complex<double>(1.0, 0.0) && !conj) {  // the value itself
+                for (uint64_t q = 0; q < n; ++q) {
+                    if constexpr (kC && is_complex_v<C>) out[c0 + q] = C(f[2 * q], f[2 * q + 1]);
+                    else if constexpr (kC) out[c0 + q] = static_cast<C>(f[2 * q]);
+                    else out[c0 + q] = static_cast<C>(f[q]);
+                }
+                continue;
+            }
+            for (uint64_t q = 0; q < n; ++q) {
+                // The rule on the widened values, rounded back to half precision as the rule does
+                // for half storage itself (ViewValue.hpp, round_to_storage).
+                if constexpr (kC)
+                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(
+                        view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj)));
+                else
+                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
+            }
+        }
+    } else if constexpr (kComplexIn && is_complex_v<C>) {
+        view_values(src, stride, len, s, conj, out);
+    } else {
+        if constexpr (!kComplexIn || is_complex_v<C>) {
+            if (s == std::complex<double>(1.0, 0.0) && !conj) {  // the value itself
+                for (uint64_t q = 0; q < len; ++q) out[q] = static_cast<C>(src[static_cast<int64_t>(q) * stride]);
+                return;
+            }
+        }
+        if constexpr (std::is_floating_point_v<In> && !is_complex_v<C>) {
+            if (s.imag() == 0.0) {  // a real factor: the product rounded to the storage (ViewValue.hpp)
+                const double k = s.real();
+                for (uint64_t q = 0; q < len; ++q)
+                    out[q] = static_cast<C>(static_cast<In>(static_cast<double>(src[static_cast<int64_t>(q) * stride]) * k));
+                return;
+            }
+        }
+        if constexpr (exact_int_v<C, In>) {
+            if (scalar::is_exact_int_factor(s)) {
+                const int64_t k = static_cast<int64_t>(s.real());
+                for (uint64_t q = 0; q < len; ++q)
+                    out[q] = static_cast<C>(int_factor_value(src[static_cast<int64_t>(q) * stride], k));
+                return;
+            }
+        }
+        for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<C>(src[static_cast<int64_t>(q) * stride], s, conj);
+    }
+}
+
+// The diagonal elements among dst[q * stride], q < n, of a Hermitian / skew-Hermitian matrix: a
+// real (imaginary) number under the view (ViewValue.hpp, hermitian_diagonal).
+template <typename C, typename Src>
+void patch_hermitian(const Src& m, const MatrixBase& a, C* dst, uint64_t n, uint64_t stride) {
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && is_complex_v<C>) {
+        const Structure k = m.kind();
+        if (k != Structure::HERMITIAN && k != Structure::SKEW_HERMITIAN) return;
+        const std::complex<double> s = a.get_scalar();
+        for (uint64_t q = 0; q < n; ++q) dst[q * stride] = hermitian_diagonal(dst[q * stride], s, k == Structure::SKEW_HERMITIAN);
+    }
+}
+
+// Structural zeros of rows [i0, i1) (dst full width) under a non-finite factor: the view rule
+// gives the stored zero times inf / nan (nan); a structural zero is 0. A finite factor gives the
+// same value either way, so only a non-finite one is patched (and the Hermitian diagonal).
+template <typename C, typename Src>
+void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, C* dst) {
+    const uint64_t cols = a.cols();
+    for (uint64_t i = i0; i < std::min(i1, cols); ++i) patch_hermitian<C>(m, a, dst + (i - i0) * cols + i, 1, 1);
+    const std::complex<double> s = a.get_scalar();
+    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
+    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+    if constexpr (kTri || kDiag) {
+        const C z = structural_of<C, In>(s, a.is_conjugated());
+        const bool tr = a.is_transposed();
+        for (uint64_t i = i0; i < i1; ++i) {
+            C* row = dst + (i - i0) * cols;
+            for (uint64_t j = 0; j < cols; ++j) {
+                bool structural;
+                if constexpr (kDiag) {
+                    structural = i != j;
+                } else {
+                    const uint64_t r = tr ? j : i, c = tr ? i : j;
+                    structural = m.has_diagonal() ? r > c : r >= c;
+                }
+                if (structural) row[j] = z;
+            }
+        }
+    }
+}
+
+// Can the class's typed get read a? Dense get honours windows and transposition; the other
+// classes' get (and the bit specialisation's) honour transposition, not windows: their windows
+// read through the virtual accessor.
+inline bool typed_readable(const MatrixBase& a) {
+    return !(a.is_subview() && (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT));
+}
+
+// Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
+// stored values in bulk (RawRows.hpp) where the class has a bulk reader, the rule over the span,
+// element by element otherwise. Not for windows of structured classes (typed_readable).
+template <typename C, typename Src>
+void read_rows_into(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, C* dst) {
+    const std::complex<double> s = a.get_scalar();
+    const bool conj = a.is_conjugated(), anti = a.get_structure() == Structure::ANTISYMMETRIC;
+    const uint64_t cols = a.cols();
+    using In = std::decay_t<decltype(m.get(0, 0))>;
+    bool done = false;
+    if constexpr (has_raw_rows_v<In, Src>) {
+        const core::PoolScratch<In> raw((i1 - i0) * cols);
+        if (raw_rows<In>(m, i0, i1, raw.get())) {
+            logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
+            if (anti)
+                for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = C(0);
+            done = true;
+        }
+    }
+    if (!done)
+        for (uint64_t i = i0; i < i1; ++i)
+            for (uint64_t j = 0; j < cols; ++j) dst[(i - i0) * cols + j] = logical<C>(m, i, j, s, conj, anti);
+    patch_structural<C>(m, a, i0, i1, dst);
+}
+
+// The reader. Built once per operand per call (one class dispatch); segment() is then a call
+// through one function pointer per row segment.
+template <typename C>
+class Reader {
+    static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
+
+public:
+    explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
+        if (!typed_readable(a)) {
+            fn_ = &Reader::read_virtual;
+            return;
+        }
+        visit_matrix(a, [&](const auto& typed) { bind(typed); });
+    }
+
+    // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
+    // else into buf (a.cols() elements: the general path reads the whole row and returns
+    // buf + j0).
+    const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const { return fn_(*this, i, j0, j1, buf); }
+
+    // Whether segments are read from storage (not the whole row): a kernel may split a long row.
+    bool segments_cheap() const { return cheap_; }
+
+    // Whole rows [i0, i1) into buf (row-major, cols() wide) where the class is read row by row
+    // anyway (bits, closures, transposed packed classes): one bulk read per tile instead of one
+    // per row. False where segments are read from storage (use segment()).
+    bool rows(uint64_t i0, uint64_t i1, C* buf) const { return rows_fn_ && rows_fn_(*this, i0, i1, buf); }
+    bool reads_rows() const { return rows_fn_ != nullptr; }
+
+private:
+    using Fn = const C* (*)(const Reader&, uint64_t, uint64_t, uint64_t, C*);
+    using RowsFn = bool (*)(const Reader&, uint64_t, uint64_t, C*);
+
+    template <typename Src>
+    void bind(const Src& typed) {
+        typed_ = &typed;
+        fn_ = &Reader::read_typed<Src>;
+        using In = std::decay_t<decltype(typed.get(0, 0))>;
+        cheap_ = std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>;
+        constexpr bool kStoredRows = (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) ||
+                                     (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
+                                     std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
+        if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
+    }
+
+    template <typename Src>
+    static bool rows_typed(const Reader& r, uint64_t i0, uint64_t i1, C* buf) {
+        read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, i0, i1, buf);
+        return true;
+    }
+
+    // Where the segment lies in storage: its first stored value and the step, or null.
+    template <typename Src, typename In>
+    const In* stored(const Src& m, uint64_t i, uint64_t j0, uint64_t j1, int64_t& stride) const {
+        stride = 1;
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+            const uint64_t bc = m.base_cols();
+            const In* base = m.data() + m.row_offset() * bc + m.col_offset();
+            if (!m.is_transposed()) return base + i * bc + j0;
+            stride = static_cast<int64_t>(bc);  // (i, j) is base[j * bc + i]
+            return base + j0 * bc + i;
+        } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
+                             std::is_same_v<Src, SymmetricMatrix<In>>) {
+            if (m.is_subview() || m.is_transposed()) return nullptr;
+            uint64_t first = i;
+            if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) first += m.has_diagonal() ? 0 : 1;
+            if (j0 < first || j1 <= j0) return nullptr;
+            return reinterpret_cast<const In*>(static_cast<const char*>(m.require_mapper()->get_data()) +
+                                               m.get_row_offset(i)) + (j0 - first);
+        } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+            if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
+            return m.data() + i;
+        } else {
+            (void)m, (void)i, (void)j0, (void)j1;
+            return nullptr;
+        }
+    }
+
+    template <typename Src>
+    static const C* read_typed(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
+        const Src& m = *static_cast<const Src*>(r.typed_);
+        using In = std::decay_t<decltype(m.get(0, 0))>;
+        int64_t stride = 1;
+        if (const In* p = r.template stored<Src, In>(m, i, j0, j1, stride)) {
+            // The antisymmetric diagonal reads 0 and the Hermitian one is real: the stored value
+            // is not the logical one there.
+            const bool diag = i >= j0 && i < j1 && is_symmetric_family(r.a_.get_structure()) &&
+                              r.a_.get_structure() != Structure::SYMMETRIC;
+            if constexpr (std::is_same_v<In, C>) {
+                if (stride == 1 && !diag && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
+            }
+            logical_span<C>(p, stride, buf, j1 - j0, r.s_, r.conj_);
+            if (diag) {
+                if (r.a_.get_structure() == Structure::ANTISYMMETRIC) buf[i - j0] = C(0);
+                else patch_hermitian<C>(m, r.a_, buf + (i - j0), 1, 1);
+            }
+            return buf;
+        }
+        read_rows_into<C>(m, r.a_, i, i + 1, buf);
+        return buf + j0;
+    }
+
+    // Windows of structured classes: the virtual accessor (view applied) per element.
+    static const C* read_virtual(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
+        for (uint64_t j = j0; j < j1; ++j) buf[j - j0] = rule_value_as<C>(r.a_.get_element_as_complex(i, j));
+        return buf;
+    }
+
+    const MatrixBase& a_;
+    std::complex<double> s_;
+    bool conj_;
+    const void* typed_ = nullptr;
+    Fn fn_ = nullptr;
+    RowsFn rows_fn_ = nullptr;
+    bool cheap_ = false;
+};
+
+// Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.
+extern template class Reader<int8_t>;
+extern template class Reader<int16_t>;
+extern template class Reader<int32_t>;
+extern template class Reader<int64_t>;
+extern template class Reader<uint64_t>;
+extern template class Reader<float>;
+extern template class Reader<double>;
+extern template class Reader<std::complex<float>>;
+extern template class Reader<std::complex<double>>;
+
+}  // namespace pycauset::values

@@ -28,6 +28,9 @@ jobs:
       - run: ruff check python tests benchmarks tools
       # Dead code: names nothing references (Skylos, pinned).
       - run: python tools/check_dead_code.py
+      # No new hand-written dtype switch or dynamic_cast in src/ (the operator rework); the
+      # baseline only goes down.
+      - run: python tools/check_dispatch.py
 
   docs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a
